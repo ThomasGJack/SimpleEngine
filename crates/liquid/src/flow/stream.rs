@@ -18,7 +18,7 @@ use se_net::{NetClient, NetServer};
 use serde::{Deserialize, Serialize};
 
 use super::field::FlowView;
-use super::sheet::{FlowSheet, PATCH_SIDE, Patch, PatchKey, read_patch, select};
+use super::sheet::{FlowSheet, PATCH_SIDE, Patch, PatchKey, is_moving, read_patch, select};
 use super::wire::{FRAME_KIND, News, Rounded, decode, encode, tolerance};
 use crate::Basins;
 
@@ -299,9 +299,7 @@ impl FlowStream {
 }
 
 fn moving(view: &FlowView, key: PatchKey) -> bool {
-    let span = (PATCH_SIDE as u32) << key.level;
-    let along = |rank: u16| u32::from(rank) * span..(u32::from(rank) + 1) * span;
-    view.grid().is_moving(along(key.x), along(key.z))
+    is_moving(view.grid(), key)
 }
 
 fn distance(body: &Announced, key: PatchKey, eye: Vec3) -> f32 {
@@ -748,6 +746,7 @@ impl Received {
             size: *size,
             liquid: liquid.clone(),
             patches,
+            ..FlowSheet::default()
         };
         if let Ok(mut e) = world.get_entity_mut(entity) {
             e.insert(sheet);

@@ -221,9 +221,6 @@ fn compare(past: &[Vec<f32>], screens: &[Screen], points: &[Vec3]) -> (f32, f32,
         let high = past.iter().map(|t| t[i]).fold(f32::MIN, f32::max);
         let gap = |d: f32| (low - d).max(d - high).max(0.0);
         let seen: Vec<f32> = screens.iter().map(|s| s.depth(*p)).collect();
-        if std::env::var_os("SE_DBG").is_some() && seen.iter().any(|d| gap(*d) > 0.1) {
-            println!("P {p} {low:.2} {high:.2} {seen:.2?}");
-        }
         for d in &seen {
             sum += gap(*d);
             most = most.max(gap(*d));

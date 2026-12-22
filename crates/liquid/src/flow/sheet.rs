@@ -3,7 +3,7 @@
 //! L'étendue est découpée en carrés de 32 × 32 valeurs, quatre fois plus grands à chaque niveau.
 //! L'image d'une partie locale et le réseau utilisent les mêmes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy_ecs::component::Component;
@@ -45,6 +45,18 @@ impl PatchKey {
             let shift = self.level - other.level;
             (other.x >> shift, other.z >> shift) == (self.x, self.z)
         }
+    }
+
+    /// `true` si les deux carrés se touchent, même par un coin.
+    #[must_use]
+    pub fn touches(self, other: Self) -> bool {
+        let range = |rank: u16, key: Self| {
+            let low = u32::from(rank) * key.span();
+            (low, low + key.span())
+        };
+        let near = |a: (u32, u32), b: (u32, u32)| a.0 <= b.1 && b.0 <= a.1;
+        near(range(self.x, self), range(other.x, other))
+            && near(range(self.z, self), range(other.z, other))
     }
 
     fn children(self) -> [Self; 4] {
@@ -120,6 +132,8 @@ struct Block {
     /// garde sa vraie profondeur vue de loin.
     bed: f32,
     flow: Vec2,
+    /// Sol le plus bas et le plus haut.
+    span: [f32; 2],
     wet: bool,
     inside: bool,
 }
@@ -131,6 +145,7 @@ fn block(grid: &FlowGrid, key: PatchKey, x: i64, z: i64) -> Block {
     let [w, h] = grid.size().map(i64::from);
     let (mut out, mut count, mut wet) = (Block::default(), 0.0_f32, 0.0_f32);
     let mut under = 0.0;
+    out.span = [f32::MAX, f32::MIN];
     let mut dz = stride / 2;
     while dz < size {
         let mut dx = stride / 2;
@@ -144,6 +159,7 @@ fn block(grid: &FlowGrid, key: PatchKey, x: i64, z: i64) -> Block {
             let bed = grid.bed(cx, cz);
             count += 1.0;
             out.bed += bed;
+            out.span = [out.span[0].min(bed), out.span[1].max(bed)];
             if grid.depth(cx, cz) > FILM {
                 wet += 1.0;
                 under += bed;
@@ -166,6 +182,12 @@ fn block(grid: &FlowGrid, key: PatchKey, x: i64, z: i64) -> Block {
         }
     }
     out
+}
+
+/// L'eau bouge-t-elle dans ce carré ?
+pub(super) fn is_moving(grid: &FlowGrid, key: PatchKey) -> bool {
+    let along = |rank: u16| u32::from(rank) * key.span()..(u32::from(rank) + 1) * key.span();
+    grid.is_moving(along(key.x), along(key.z))
 }
 
 /// Lit un carré. `None` s'il est sec.
@@ -215,6 +237,12 @@ pub(super) fn read_patch(grid: &FlowGrid, key: PatchKey) -> Option<Patch> {
                 (!found.is_empty()).then(|| found.iter().sum::<f32>() / found.len() as f32)
             };
             if let Some(surface) = mean(sides).or_else(|| mean(corners)) {
+                // Au loin, un mur plus mince qu'une valeur : l'eau ne ressort pas derrière.
+                let [low, high] = here.span;
+                let spacing = grid.cell() * (1_u32 << key.level) as f32;
+                if low < surface && high > surface && high - low > spacing {
+                    continue;
+                }
                 patch.wet[i] = Wet::Shore;
                 patch.height[i] = if here.bed >= surface {
                     surface
@@ -253,17 +281,48 @@ pub struct FlowSheet {
     pub liquid: String,
     /// Carrés mouillés, sans recouvrement.
     pub patches: BTreeMap<PatchKey, Arc<Patch>>,
+    /// Carrés où l'eau bougeait à la dernière lecture.
+    pub(super) moving: BTreeSet<PatchKey>,
 }
 
 impl FlowSheet {
     /// Surface de `view` pour qui regarde depuis `eye`.
     #[must_use]
     pub fn of(view: &FlowView, liquid: &str, eye: Vec3) -> Self {
+        let mut sheet = Self::default();
+        sheet.refresh(view, liquid, eye, true);
+        sheet
+    }
+
+    /// Relit `view` ; un carré dont l'eau n'a pas changé garde ses valeurs (le même `Arc`).
+    /// `all` : relit aussi les carrés endormis, si des ticks n'ont pas été lus.
+    pub fn refresh(&mut self, view: &FlowView, liquid: &str, eye: Vec3, all: bool) {
         let grid = view.grid();
         let corner = eye - view.origin();
         let keys = select(grid.size(), grid.cell(), Vec2::new(corner.x, corner.z));
-        let read = se_core::par_map(&keys, 4, |_, key| read_patch(grid, *key).map(Arc::new));
-        Self {
+        let same = self.origin == view.origin()
+            && (self.cell, self.size) == (grid.cell(), grid.size())
+            && self.liquid == liquid;
+        let (old, moved) = (&self.patches, &self.moving);
+        let moving: BTreeSet<PatchKey> = keys
+            .iter()
+            .copied()
+            .filter(|k| is_moving(grid, *k))
+            .collect();
+        let asleep = |key: &PatchKey| {
+            same && !all && !moving.contains(key) && !moved.contains(key) && old.contains_key(key)
+        };
+        let read = se_core::par_map(&keys, 4, |_, key| {
+            if asleep(key) {
+                return old.get(key).map(Arc::clone);
+            }
+            let new = read_patch(grid, *key)?;
+            match old.get(key) {
+                Some(known) if same && **known == new => Some(Arc::clone(known)),
+                _ => Some(Arc::new(new)),
+            }
+        });
+        *self = Self {
             origin: view.origin(),
             cell: grid.cell(),
             size: grid.size(),
@@ -273,7 +332,8 @@ impl FlowSheet {
                 .zip(read)
                 .filter_map(|(key, patch)| Some((key, patch?)))
                 .collect(),
-        }
+            moving,
+        };
     }
 
     /// Valeur du bloc (`x`, `z`) du niveau `level`, au plus fin connu à cet endroit.

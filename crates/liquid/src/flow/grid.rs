@@ -3,6 +3,8 @@
 //! Les hauteurs sont des **entiers** (environ un micromètre) : ce qui sort d'une case entre dans
 //! sa voisine au même nombre près, donc rien ne se perd, même après des heures.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Cases par côté d'un carreau.
@@ -162,6 +164,8 @@ pub struct FlowGrid {
     /// Côtés −X, +X, −Z, +Z.
     pub(super) edges: [Edge; 4],
     pub(super) counts: Counts,
+    /// Place prise par les corps plongés, en unités de hauteur (voir `wake`).
+    pub(super) taken: BTreeMap<(u32, u32), i32>,
     pub(super) substeps: u32,
     /// Durée du dernier pas (s).
     pub(super) last_dt: f32,
@@ -204,6 +208,7 @@ impl FlowGrid {
             hot: vec![false; count],
             awake: vec![false; count],
             edges: [Edge::Wall; 4],
+            taken: BTreeMap::new(),
             counts: Counts::default(),
             substeps: 0,
             last_dt: 0.05,
@@ -373,6 +378,24 @@ impl FlowGrid {
         given
     }
 
+    /// Ajoute ou retire de la place prise par un corps ; renvoie ce qui l'a été.
+    pub(super) fn shift(&mut self, x: u32, z: u32, wanted: i32) -> i32 {
+        let counts = self.counts;
+        let moved = self.pour_units(x, z, wanted);
+        self.counts = counts;
+        moved
+    }
+
+    /// Volume pris par les corps plongés (m³).
+    #[must_use]
+    pub fn displaced(&self) -> f64 {
+        self.cubic(self.taken_units())
+    }
+
+    fn taken_units(&self) -> i64 {
+        self.taken.values().map(|t| i64::from(*t)).sum()
+    }
+
     /// Pluie (positif) ou absorption (négatif) sur toutes les cases, en unités de hauteur.
     pub(super) fn sprinkle(&mut self, amount: i32) {
         for z in 0..self.size[1] {
@@ -493,7 +516,7 @@ impl FlowGrid {
     /// Volume de liquide (m³).
     #[must_use]
     pub fn volume(&self) -> f64 {
-        self.cubic(self.total())
+        self.cubic(self.total() - self.taken_units())
     }
 
     /// Entrées et sorties depuis le début.
@@ -511,7 +534,8 @@ impl FlowGrid {
     #[must_use]
     pub fn drift(&self) -> f64 {
         let c = self.counts;
-        self.cubic(self.total() - (c.added - c.removed - c.left + c.exchanged))
+        let water = self.total() - self.taken_units();
+        self.cubic(water - (c.added - c.removed - c.left + c.exchanged))
     }
 
     /// Pas de calcul faits au dernier tick (0 : l'eau est immobile, rien n'a été calculé).

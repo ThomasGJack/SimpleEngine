@@ -13,16 +13,22 @@ use se_core::interpolated_transform3d;
 use se_ecs::{LiquidTank, Wake, Water, WaterKind};
 use se_matter::Library;
 use se_render::{
-    LiquidLook, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail, WaterSurface,
+    FlowingSurface, LiquidLook, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+    WaterSurface,
 };
 use se_vehicle::wake;
+
+use crate::flow_view::FlowPicture;
 
 /// Couleur d'un liquide absent de la bibliothèque (nom mal écrit, mod retiré).
 const UNKNOWN: Vec3 = Vec3::new(0.02, 0.09, 0.14);
 
-/// Aspects déjà calculés, par nom de liquide.
+/// Viscosité au-delà de laquelle un liquide ne mousse plus (Pa·s) : dix fois l'eau.
+const THIN: f64 = 0.01;
+
+/// Aspects déjà calculés, par nom de liquide, et s'il mousse.
 #[derive(Resource, Default)]
-struct Looks(HashMap<String, LiquidLook>);
+struct Looks(HashMap<String, (LiquidLook, bool)>);
 
 fn compute(library: Option<&Library>, name: &str) -> LiquidLook {
     let Some(optics) = library.and_then(|l| l.liquid_optics(name).ok()) else {
@@ -111,8 +117,9 @@ pub(crate) fn surfaces(
     waters: Vec<(Water, Vec3)>,
     tanks: Vec<(LiquidTank, Vec3)>,
     alpha: f32,
+    flows: Vec<FlowPicture>,
 ) -> (Vec<WaterSurface>, Vec<TankSurface>) {
-    if waters.is_empty() && tanks.is_empty() {
+    if waters.is_empty() && tanks.is_empty() && flows.is_empty() {
         return (Vec::new(), Vec::new());
     }
     let trails = if waters.is_empty() {
@@ -128,16 +135,21 @@ pub(crate) fn surfaces(
         looks.0.clear();
     }
     let mut library = None;
-    let mut look = |world: &World, name: &str| -> LiquidLook {
+    let mut looked = |world: &World, name: &str| -> (LiquidLook, bool) {
         if let Some(known) = looks.0.get(name) {
             return known.clone();
         }
         let library = library.get_or_insert_with(|| MatterLibrary::of(world).ok());
-        let new = compute(library.as_ref(), name);
+        let foams = library
+            .as_ref()
+            .and_then(|l| l.fluid(name).ok())
+            .is_some_and(|f| f.viscosity.value < THIN);
+        let new = (compute(library.as_ref(), name), foams);
         looks.0.insert(name.to_owned(), new.clone());
         new
     };
-    let waters = waters
+    let mut look = |world: &World, name: &str| looked(world, name).0;
+    let mut waters: Vec<WaterSurface> = waters
         .into_iter()
         .map(|(water, center)| WaterSurface {
             center,
@@ -151,6 +163,7 @@ pub(crate) fn surfaces(
                 Some(color) => LiquidLook::painted(Vec3::from(color)),
                 None => look(world, &water.liquid),
             },
+            flowing: None,
         })
         .collect();
     let tanks = tanks
@@ -170,6 +183,25 @@ pub(crate) fn surfaces(
             glass: tank.glass,
         })
         .collect();
+    for flow in flows {
+        let (look, foams) = looked(world, &flow.liquid);
+        let (surface, depth) = flow.here.unwrap_or((flow.center.y, 0.0));
+        waters.push(WaterSurface {
+            wakes: None,
+            center: flow.center.with_y(surface),
+            size: flow.size,
+            river: true,
+            wave_height: 0.0,
+            flow: Vec2::ZERO,
+            depth,
+            look,
+            flowing: Some(FlowingSurface {
+                meshes: flow.meshes,
+                lag: flow.lag,
+                foams,
+            }),
+        });
+    }
     world.insert_resource(looks);
     (waters, tanks)
 }

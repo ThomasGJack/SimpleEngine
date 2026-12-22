@@ -71,8 +71,11 @@ fn pour(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<
 
 fn at(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let point: [f32; 3] = request(args)?;
-    let found = describe_flows(world, None, &[point]);
-    Ok(found["points"][0].clone())
+    let mut found = describe_flows(world, None, &[point])["points"][0].take();
+    if let Some(found) = found.as_object_mut() {
+        found.remove("position");
+    }
+    Ok(found)
 }
 
 fn state(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
