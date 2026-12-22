@@ -7,8 +7,8 @@ Un personnage animé explore une île, pousse des caisses et ramasse des cristau
 ## 1. Créer et jouer
 
 1. Sur l'écran d'accueil, choisis **Aventure 3D**, puis clique sur **Créer le projet**.
-2. Clique sur **Play** et place la souris sur la vue. Il y a huit cristaux à ramasser.
-3. **Stop** te ramène à l'édition.
+2. Clique sur **Jouer** et place la souris sur la vue. Il y a huit cristaux à ramasser.
+3. **Arrêter** te ramène à l'édition.
 
 | Clavier | Manette | Effet |
 |---|---|---|
@@ -39,10 +39,10 @@ En 3D, chaque position a trois nombres : X va vers la droite, Y vers le haut, et
 
 ## 4. Ajouter un objet qui tombe
 
-1. **+ Entité** ajoute un cube.
+1. **Ajouter** ajoute un cube.
 2. **+ Ajouter un composant**, puis **Collider3d** : il devient solide.
 3. **+ Ajouter un composant**, puis **RigidBody3d** : il tombe et se pousse.
-4. Monte-le de quelques mètres, puis clique sur **Play**.
+4. Monte-le de quelques mètres, puis clique sur **Jouer**.
 
 Un composant est un morceau de fiche ajouté à un objet : l'un dit où il est, un autre à quoi il ressemble, un autre comment il réagit aux chocs.
 
@@ -64,6 +64,6 @@ Copie un fichier `.glb` (exporté depuis Blender par exemple) dans le dossier `a
 
 ## 7. Compiler
 
-**Ctrl+S**, puis **Build**. Le jeu est dans le dossier qu'ouvre **Ouvrir le dossier du jeu**, dans le menu **Fichier**.
+**Ctrl+S**, puis **Exporter → Jeu pour ordinateur**. Le jeu est dans le dossier qu'ouvre **Ouvrir le dossier du jeu**, dans le menu **Fichier**.
 
 Suite : [Jeu de voiture](Tutoriel-jeu-de-voiture), [Arène multijoueur](Tutoriel-arene-multijoueur) ou l'exemple Circuit 3D, dans [Exemples](Exemples).

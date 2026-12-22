@@ -5,6 +5,7 @@
 //!
 //! - `physics` : rayons, zones de recherche, vitesses, poussées, gravité ;
 //! - `camera` : placer la caméra, suivre une entité, zoomer ;
+//! - `cine` : jouer une cinématique `.secine` ; `trail` : suivre un trajet `.setrail` ;
 //! - `scene` : niveau suivant, recommencer, retour au menu ;
 //! - `ui` : ouvrir un écran `.seui`, lire et changer ses valeurs ;
 //! - `nav` : envoyer un personnage quelque part, chercher un chemin ;
@@ -18,19 +19,22 @@
 //! sans boucle de jeu (client réseau).
 
 pub mod camera;
+pub mod cine;
 pub mod creator;
 pub mod nav;
 pub mod net;
 mod physics;
 pub mod scene;
 mod senses;
+mod trail;
 pub mod ui;
 mod vehicle;
 
 use std::sync::Arc;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::schedule::common_conditions::any_with_component;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId, entity_by_id};
@@ -41,6 +45,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 pub use camera::{Camera2d, CameraFollow, camera_step};
+pub use cine::{CinePlayback, CineStatus, cine_step, start_cinematics};
 pub use nav::NavTrip;
 pub use net::{NetOutbox, NetRole, OutgoingMessage, receive};
 pub use scene::{GameScenes, scene_opened, start_scenes, stop_scenes};
@@ -174,6 +179,10 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
             se_ecs::link_id_or_zero(v.get_mut("target"), map);
         });
     }
+    if !registry.contains("CinePlayback") {
+        registry.register::<CinePlayback>("CinePlayback")?;
+    }
+    se_trail::register_trail_components(registry)?;
     if !registry.contains("NavTrip") {
         registry.register::<nav::NavTrip>("NavTrip")?;
     }
@@ -194,6 +203,8 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         senses::FUNCTIONS,
         net::FUNCTIONS,
         vehicle::FUNCTIONS,
+        cine::FUNCTIONS,
+        trail::FUNCTIONS,
         creator::FUNCTIONS,
     ]
     .into_iter()
@@ -244,7 +255,21 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
             .chain(),
     );
     se_vehicle::install(engine)?;
+    engine.add_fixed_systems(
+        se_trail::trail_system
+            .run_if(
+                any_with_component::<se_trail::TrailPlayback>
+                    .or_else(any_with_component::<se_trail::TrailRecorder>),
+            )
+            .before(se_vehicle::vehicle_step_system),
+    );
     engine.add_fixed_systems((nav::report_arrivals, camera::follow_system));
+    // Après la caméra du jeu : une cinématique la remplace le temps de sa lecture.
+    engine.add_fixed_systems(
+        cine::cine_system
+            .run_if(any_with_component::<CinePlayback>)
+            .after(camera::follow_system),
+    );
     engine.add_fixed_systems(creator::step);
     Ok(())
 }
@@ -265,6 +290,8 @@ mod tests {
             senses::FUNCTIONS,
             net::FUNCTIONS,
             vehicle::FUNCTIONS,
+            cine::FUNCTIONS,
+            trail::FUNCTIONS,
             creator::FUNCTIONS,
         ]
         .into_iter()

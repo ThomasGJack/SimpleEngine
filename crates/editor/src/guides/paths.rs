@@ -99,7 +99,7 @@ const fn step(
 
 const STOP: GuideStep = step(
     "Arrête la partie",
-    "Clique sur Stop. La scène revient comme avant Play : tu peux tout essayer sans rien casser.",
+    "Clique sur « Arrêter ». La scène revient comme avant la partie : tu peux tout essayer sans rien casser.",
     Some(Target::Stop),
     Goal::Stop,
 );
@@ -127,7 +127,7 @@ pub const GUIDES: &[Guide] = &[
         steps: &[
             step(
                 "Joue d'abord",
-                "Clique sur Play, puis place la souris sur la vue. Flèches pour marcher, Espace \
+                "Clique sur « Jouer », puis place la souris sur la vue. Flèches pour marcher, Espace \
                  pour sauter.",
                 Some(Target::Play),
                 Goal::Play(60),
@@ -135,14 +135,14 @@ pub const GUIDES: &[Guide] = &[
             STOP,
             step(
                 "Choisis le héros",
-                "Dans la Hiérarchie, écris « heros » dans la case Filtrer, puis clique sur son \
+                "Dans le panneau Objets, écris « heros » dans la case de recherche, puis clique sur son \
                  nom. Tu peux aussi cliquer sur lui dans la vue.",
                 Some(Target::Hierarchy),
                 Goal::Select("heros"),
             ),
             step(
                 "Rends-le plus rapide",
-                "L'Inspecteur montre ses réglages. Dans « Data », la ligne « speed » est sa \
+                "L'Inspecteur montre ses réglages. Dans « Réglages du jeu », « Vitesse » est sa \
                  vitesse. Double-clique sur le nombre, écris 9, puis Entrée.",
                 Some(Target::Inspector),
                 Goal::Change("heros", "Data", "/speed"),
@@ -162,7 +162,7 @@ pub const GUIDES: &[Guide] = &[
             ),
             step(
                 "Essaie tes changements",
-                "Clique sur Play et va chercher ta pièce. Le héros court plus vite.",
+                "Clique sur « Jouer » et va chercher ta pièce. Le héros court plus vite.",
                 Some(Target::Play),
                 Goal::Play(100),
             ),
@@ -183,7 +183,7 @@ pub const GUIDES: &[Guide] = &[
         steps: &[
             step(
                 "Visite l'île",
-                "Clique sur Play, puis place la souris sur la vue. Flèches pour marcher, Espace \
+                "Clique sur « Jouer », puis place la souris sur la vue. Flèches pour marcher, Espace \
                  pour sauter.",
                 Some(Target::Play),
                 Goal::Play(60),
@@ -191,7 +191,7 @@ pub const GUIDES: &[Guide] = &[
             STOP,
             step(
                 "Pose un cube",
-                "Clique sur « + Entité ». Un cube apparaît devant toi. Molette : zoomer. Clic \
+                "Clique sur « Ajouter ». Un cube apparaît devant toi. Molette : zoomer. Clic \
                  droit maintenu : tourner la vue.",
                 Some(Target::AddEntity),
                 Goal::Add,
@@ -204,14 +204,14 @@ pub const GUIDES: &[Guide] = &[
             ),
             step(
                 "Allume une lumière",
-                "Dans la Hiérarchie, ouvre le menu « Autre », puis clique sur « Lumière ». Elle \
+                "Dans le panneau Objets, ouvre le menu « Autres », puis clique sur « Lumière ». Elle \
                  éclaire ce qui l'entoure.",
                 Some(Target::Other),
                 Goal::AddWith("PointLight"),
             ),
             step(
                 "Place la lumière",
-                "Fais-la glisser près du cube. Dans l'Inspecteur, « PointLight » règle sa couleur \
+                "Fais-la glisser près du cube. Dans l'Inspecteur, « Lampe » règle sa couleur \
                  et son intensité.",
                 None,
                 Goal::Move,
@@ -219,13 +219,13 @@ pub const GUIDES: &[Guide] = &[
             SAVE,
             step(
                 "Reviens sur l'île",
-                "Clique sur Play et va voir ton cube et ta lumière.",
+                "Clique sur « Jouer » et va voir ton cube et ta lumière.",
                 Some(Target::Play),
                 Goal::Play(100),
             ),
             STOP,
         ],
-        end: "Tu sais poser et éclairer des objets en 3D. Le panneau Assets contient des murs, des \
+        end: "Tu sais poser et éclairer des objets en 3D. Le panneau Fichiers contient des murs, des \
               meubles et des arbres à faire glisser dans la vue.",
         page: "Tutoriel-aventure-3D",
     },
@@ -239,7 +239,7 @@ pub const GUIDES: &[Guide] = &[
         steps: &[
             step(
                 "Fais un tour",
-                "Clique sur Play, puis sur Jouer dans le menu du jeu. Flèches pour conduire, \
+                "Clique sur « Jouer », puis encore sur « Jouer » dans le menu du jeu. Flèches pour conduire, \
                  Espace pour le frein à main.",
                 Some(Target::Play),
                 Goal::Play(100),
@@ -247,8 +247,8 @@ pub const GUIDES: &[Guide] = &[
             STOP,
             step(
                 "Trouve le circuit",
-                "Des points dessinent la route. Dans la Hiérarchie, écris « Point 3 » dans la case \
-                 Filtrer, puis clique sur « Point 3 ».",
+                "Des points dessinent la route. Dans le panneau Objets, écris « Point 3 » dans la case \
+                 de recherche, puis clique sur « Point 3 ».",
                 Some(Target::Hierarchy),
                 Goal::Select("Point 3"),
             ),
@@ -261,7 +261,7 @@ pub const GUIDES: &[Guide] = &[
             ),
             step(
                 "Essaie ton virage",
-                "Clique sur Play, puis sur Jouer, et roule jusqu'au virage.",
+                "Clique sur « Jouer », puis encore sur « Jouer », et roule jusqu'au virage.",
                 Some(Target::Play),
                 Goal::Play(100),
             ),
@@ -348,7 +348,7 @@ pub const GUIDES: &[Guide] = &[
             ),
             step(
                 "Essaie son travail",
-                "Attends la fin de sa réponse, puis clique sur Play et va voir les plateformes.",
+                "Attends la fin de sa réponse, puis clique sur « Jouer » et va voir les plateformes.",
                 Some(Target::Play),
                 Goal::Play(100),
             ),
@@ -362,7 +362,7 @@ pub const GUIDES: &[Guide] = &[
             ),
             SAVE,
         ],
-        end: "Demande une chose à la fois, dis ce que tu veux voir, puis essaie avec Play. Le \
+        end: "Demande une chose à la fois, dis ce que tu veux voir, puis essaie avec « Jouer ». Le \
               Journal IA garde la liste de tout ce que ton IA a fait.",
         page: "Premier-jeu-avec-l-IA",
     },

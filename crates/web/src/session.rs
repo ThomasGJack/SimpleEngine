@@ -554,10 +554,17 @@ impl WebSession {
         self.welcome.as_ref().map(|w| w.player)
     }
 
-    /// `true` quand la carte est prête : joueur accueilli, vent calculé autour des murs.
+    /// `true` quand la carte est prête : joueur accueilli, murs en place, vent calculé autour.
     #[must_use]
     pub fn is_ready(&self) -> bool {
-        self.state == SessionState::Connected && !self.colliders.is_settling()
+        self.has_walls() && !self.colliders.is_settling()
+    }
+
+    /// `true` quand le joueur est là et que les murs de la ville sont bâtis. Le plan de la ville
+    /// part juste après l'accueil, avant l'apparition du joueur : l'avatar reçu, le plan l'est
+    /// aussi.
+    fn has_walls(&self) -> bool {
+        self.state == SessionState::Connected && self.predicted.is_some() && self.new_city.is_none()
     }
 
     /// La connexion est perdue (à appeler quand le transport tombe).
@@ -573,7 +580,7 @@ impl WebSession {
 
     /// Une image : messages reçus, puis entrées à envoyer. À appeler après la mise à jour
     /// du transport et avant l'envoi de ses paquets.
-    pub fn update(&mut self, dt: Duration, input: MoveInput) {
+    pub fn update(&mut self, dt: Duration, mut input: MoveInput) {
         self.client.update(dt);
         if self.client.is_connected() && !self.hello_sent {
             let hello = ClientMessage::Hello {
@@ -596,6 +603,10 @@ impl WebSession {
         }
         self.place_obstacles();
         self.place_terrains();
+        // Un pas fait avant que les murs existent ici les traverserait, puis serait corrigé.
+        if !self.has_walls() {
+            input = MoveInput::default();
+        }
         self.colliders.lend();
         self.receive(dt, input);
         self.colliders.take_back();

@@ -155,7 +155,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_drive",
             description: leak(format!(
-                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Aéronef : throttle_up / throttle_down règlent les gaz ou le collectif (montgolfière : brûleur), yaw_left / yaw_right le palonnier ; `config` (un appui) change volets et train ou ouvre le parachute, `engine` (un appui) coupe ou relance le moteur : relâcher le bouton entre deux appuis. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
+                "Commandes tenues d'un véhicule `id` sans conducteur réseau (les joueurs connectés conduisent avec leurs touches) : `throttle` -1/0/1 (avant / frein-arrière ; avion : manche), `steer` -1/0/1 (+1 = droite ; avion : roulis), `buttons` parmi {buttons}. Aéronef : throttle_up / throttle_down règlent les gaz ou le collectif (montgolfière : brûleur), yaw_left / yaw_right le palonnier ; `config` (un appui) change volets et train ou ouvre le parachute, `engine` (un appui) coupe ou relance le moteur : relâcher le bouton entre deux appuis. Voiture retournée et arrêtée : `righting` tenu 1 s la remet sur ses roues. Restent appliquées à chaque tick jusqu'au prochain appel ; `throttle: 0, steer: 0` arrête. Désactive le bot du véhicule. Annulable."
             )),
             schema: object(
                 json!({

@@ -39,9 +39,14 @@ if ($Uninstall) {
 if (-not (Test-Path $Binary)) {
     throw "binaire « $Binary » introuvable (cargo build --release -p server)"
 }
-if (-not (Test-Path (Join-Path $GameDir "server.seserver"))) {
+# Même règle que l'option --game du serveur : server.seserver, serveur.seserver ou le seul présent.
+$configs = @(Get-ChildItem $GameDir -Filter "*.seserver" -File -ErrorAction SilentlyContinue | ForEach-Object Name)
+if ($configs.Count -eq 0) {
     $present = (Get-ChildItem $GameDir -ErrorAction SilentlyContinue | ForEach-Object Name) -join ", "
-    throw "« $GameDir\server.seserver » introuvable ; fichiers présents : $present"
+    throw "aucun fichier .seserver dans « $GameDir » ; fichiers présents : $present"
+}
+if ($configs.Count -gt 1 -and $configs -notcontains "server.seserver" -and $configs -notcontains "serveur.seserver") {
+    throw "plusieurs .seserver dans « $GameDir » ($($configs -join ', ')) : nommer « serveur.seserver » celui à lancer"
 }
 
 $bin = Join-Path $Prefix "bin"
@@ -56,7 +61,7 @@ Step "Copie vers $Prefix" {
 }
 
 $exe = Join-Path $bin "server.exe"
-$arguments = "--headless --config `"$game\server.seserver`" --port $Port --save-dir `"$data\save`" " +
+$arguments = "--headless --game `"$game`" --port $Port --save-dir `"$data\save`" " +
     "--restore --update-exit --health-file `"$data\health.json`" $Extra"
 Step "Tâche planifiée « $Name » : $exe $arguments" {
     $action = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $data

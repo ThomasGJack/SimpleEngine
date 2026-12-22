@@ -159,6 +159,7 @@ pub fn sync_settings(world: &mut World) {
     sync_language(world);
     if let Some(mut flow) = world.remove_non_send::<UiFlow>() {
         crate::accessibility::sync(world, &mut flow);
+        crate::player_options::sync(world, &mut flow);
         world.insert_non_send(flow);
     }
 }
@@ -224,11 +225,16 @@ fn panel_pointer(
     crate::world_panels::pointer(world, &view, click).1
 }
 
-/// Ce que le moteur fait lui-même des événements des écrans : accessibilité et repère de la
-/// carte. Renvoie les lignes pour la console.
+/// Ce que le moteur fait lui-même des événements des écrans : options, accessibilité et repère
+/// de la carte. Renvoie les lignes pour la console.
 pub fn on_events(world: &mut World, events: &[FlowEvent]) -> Option<String> {
     crate::world_map::on_events(world, events);
-    crate::accessibility::on_events(world, events)
+    let options = crate::player_options::on_events(world, events);
+    let access = crate::accessibility::on_events(world, events);
+    match (options, access) {
+        (Some(a), Some(b)) => Some(format!("{a}\n{b}")),
+        (a, b) => a.or(b),
+    }
 }
 
 /// UI en jeu d'un client.

@@ -301,6 +301,14 @@ impl Renderer3d {
                     },
                     count: None,
                 });
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ..texture_entry(
+                        RT_GLASS_BINDING,
+                        wgpu::TextureSampleType::Float { filterable: false },
+                        wgpu::TextureViewDimension::D2,
+                    )
+                });
                 let rt_scene = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     label: Some("se_render.scene3d_rt_layout"),
                     entries: &entries,
@@ -336,6 +344,8 @@ impl Renderer3d {
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     light: None,
+                    glass: crate::three::raytrace::GlassMirror::new(device),
+                    glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
                         size: 32,

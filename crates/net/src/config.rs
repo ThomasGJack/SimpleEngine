@@ -56,6 +56,8 @@ use crate::movement::DEFAULT_PLAYER_SPEED;
 
 /// Version actuelle du format `.seserver`.
 pub const SERVER_CONFIG_VERSION: u32 = 1;
+/// Noms reconnus d'abord dans un dossier de jeu ([`ServerConfig::find_in`]).
+pub const SERVER_CONFIG_NAMES: [&str; 2] = ["server.seserver", "serveur.seserver"];
 /// Extension des fichiers de configuration serveur.
 pub const SERVER_CONFIG_EXTENSION: &str = "seserver";
 
@@ -501,11 +503,91 @@ impl ServerConfig {
         }
         Ok(config)
     }
+
+    /// Fichier `.seserver` d'un dossier de jeu : `server.seserver`, sinon `serveur.seserver`,
+    /// sinon le seul présent.
+    ///
+    /// # Errors
+    /// [`NetError::Config`] : dossier illisible, aucun `.seserver`, ou plusieurs sans nom connu.
+    pub fn find_in(dir: &Path) -> Result<PathBuf, NetError> {
+        let err = |reason: String| NetError::Config {
+            path: dir.display().to_string(),
+            reason,
+        };
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map_err(|e| err(format!("dossier du jeu illisible : {e}")))?
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        let configs: Vec<&String> = names.iter().filter(|n| n.ends_with(".seserver")).collect();
+        let known = SERVER_CONFIG_NAMES
+            .iter()
+            .find(|known| configs.iter().any(|n| n == *known));
+        match (known, configs.as_slice()) {
+            (Some(name), _) => Ok(dir.join(name)),
+            (None, [only]) => Ok(dir.join(only)),
+            (None, []) => Err(err(format!(
+                "aucun fichier .seserver, ce jeu n'a pas encore de partie en ligne ; dans \
+                 l'éditeur, « Rendre jouable à plusieurs » (outil make_multiplayer) le crée ; \
+                 fichiers présents : {}",
+                if names.is_empty() {
+                    "aucun".to_owned()
+                } else {
+                    names.join(", ")
+                }
+            ))),
+            (None, several) => Err(err(format!(
+                "plusieurs .seserver ({}) : nommer « {} » celui à lancer",
+                several
+                    .iter()
+                    .map(|n| n.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                SERVER_CONFIG_NAMES[1]
+            ))),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_folder_gives_its_server_file() {
+        let dir = std::env::temp_dir().join(format!("se_seserver_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |name: &str| std::fs::write(dir.join(name), "version = 1").unwrap();
+        put("carte.sescene");
+        let e = ServerConfig::find_in(&dir).unwrap_err().to_string();
+        assert!(
+            e.contains("make_multiplayer") && e.contains("carte.sescene"),
+            "{e}"
+        );
+        put("duel.seserver");
+        assert_eq!(
+            ServerConfig::find_in(&dir).unwrap(),
+            dir.join("duel.seserver")
+        );
+        put("course.seserver");
+        let e = ServerConfig::find_in(&dir).unwrap_err().to_string();
+        assert!(e.contains("course.seserver, duel.seserver"), "{e}");
+        put("serveur.seserver");
+        assert_eq!(
+            ServerConfig::find_in(&dir).unwrap(),
+            dir.join("serveur.seserver")
+        );
+        put("server.seserver");
+        assert_eq!(
+            ServerConfig::find_in(&dir).unwrap(),
+            dir.join("server.seserver")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(ServerConfig::find_in(&dir).is_err());
+    }
 
     #[test]
     fn web_section_knows_the_tls_proxy() {

@@ -24,7 +24,7 @@ Dans l'éditeur, ouvre le panneau **Atelier**, à côté de l'inspecteur.
 
 Une couleur et des places se disent aussi : « une voiture rouge 7 places ». Pour en changer ensuite : « mets-la en bleu ».
 
-**Rendre le volant** arrête la conduite ; **Stop** remet la scène comme avant.
+**Rendre le volant** arrête la conduite ; **Arrêter** remet la scène comme avant.
 
 ## Exemples
 

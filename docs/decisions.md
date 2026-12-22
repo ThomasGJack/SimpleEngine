@@ -1692,6 +1692,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Reflets des surfaces lisses | Tracés à pleine résolution en « haut » (rugosité sous 0,4), environ 180 Mo de plus en 1080p | À demi-résolution, une carrosserie en mouvement se couvre de taches |
 | Suivi d'un reflet | Recherche de l'endroit qui montrait le même point, avec la courbure et la vitesse | La distance du point reflété ne suffit que pour un miroir plat |
 | Ombre d'un relief simplifié | Départ du rayon décollé de l'écart toléré entre les deux niveaux de détail | Les rayons voient le modèle complet, l'écran le modèle simplifié |
+| Reflet des vitres | Un rayon par pixel, pour la vitre la plus proche et de rugosité sous 0,4 ; environ 41 Mo en 1080p, seulement si une vitre est visible. Une vitre vue à moins de 3 m derrière une autre ne reflète rien | L'image d'ambiance, prise ailleurs, donnait un reflet strié et trop clair. Tracer chaque épaisseur de verre coûterait plusieurs fois plus |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
 
@@ -2020,6 +2021,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Arrêter une partie | L'horloge, les numéros d'objets et les caches de physique reviennent aussi à leur état d'avant | La partie suivante dépendait de la précédente : un défaut n'était pas reproductible |
 | Jouer dans une scène partagée | La scène partagée continue de recevoir le travail des autres à côté de la partie, et revient à l'arrêt | Ce que les autres faisaient pendant la partie était perdu pour celui qui jouait |
 | Place d'un objet attaché | Aucune place locale gardée si le parent n'a pas de placement du même genre (2D ou 3D) | Une place cachée réapparaissait plus tard, et différait d'un éditeur à l'autre |
+| Objet attaché qui a une place 2D et une place 3D | La place 3D compte seule ; si sa position locale ne convient plus, l'attache se refait sur place | Le résultat dépendait d'une mémoire interne absente chez les autres éditeurs |
 | Annuler sur un objet attaché | Une seule commande, `RestorePlacement`, remet le lien et la place de l'objet et de ses enfants | Remettre les composants un par un recalculait des places déjà changées |
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
@@ -2028,6 +2030,29 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Registre de matériaux | Créé avec la première dépense ou le premier gain, dans la même annulation | Il était créé dans la scène dès la première lecture, sans annulation possible |
 | Lecture par l'IA | Un service de lecture ne change jamais la scène ; les scripts gardent la création du registre au premier appel | Demander l'heure ajoutait un objet |
 | Fichiers écrits par l'IA | Scripts, traductions et guide de style passent par `WriteFile` ; captures et contenus générés restent hors de l'historique | Un texte écrit à la main ne se refait pas, un modèle généré se refait avec la même graine |
+
+## Du projet au jeu publié (défauts relevés à la lecture) — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Jeu à déployer | Le projet ouvert, donné par `--game` : son `.seserver` (`server`, `serveur`, sinon le seul présent), ses ressources, son `admin.toml` | Les modèles, écrits en français, créent `serveur.seserver` ; le déploiement envoyait la démo du moteur |
+| Console d'administration en Docker | Ouverte sur toutes les interfaces du conteneur, publiée sur `127.0.0.1` de l'hôte seulement, et si le jeu a un `admin.toml` | Écouter sur `127.0.0.1` dans un conteneur la rend injoignable ; l'ouvrir à Internet serait un risque |
+| Scripts hors ressources | Autorisés partout, serveur compris : ceux que la scène nomme, dans `assets/scripts/` | Le débutant garde ses scripts en ajoutant une ressource, et son jeu marche pareil en ligne |
+| Jeton MCP | Un seul par personne, pour tous les projets ouverts dans l'éditeur | On branche son IA une fois. Un projet téléchargé ne peut plus imposer un jeton connu d'un autre |
+| Cinématique dans le jeu | Un composant, `CinePlayback` ; `cine.play` ne fait que le poser | L'état reste dans l'ECS, un script rechargé ne l'interrompt pas |
+| Cinématique en ligne | Le serveur anime les objets, sans toucher à la caméra des joueurs | Aucun message réseau de plus ; chaque client peut jouer la sienne |
+| Licences | `LICENCES.txt` écrit par le build, sans réglage pour l'enlever | La mention est obligatoire |
+| Écrans `main.seui` et `servers.seui` | Leurs textes d'exemple restent | Ce sont des écrans de démonstration, remplacés par ceux du jeu |
+
+| Écrans d'options livrés | Le moteur applique lui-même son, graphismes et commandes, et garde les choix dans `options_user.json` (dossier du joueur) | Un débutant importe l'écran et il marche ; un script peut toujours régler un bus après |
+| Volumes avant tout choix | Ceux écrits dans l'écran audio du projet | Le curseur affichait 55 % pendant que la musique jouait à fond |
+| Graphismes avant tout choix | Ceux du jeu et de la machine ; l'écran montre l'état réel | Importer un menu ne doit pas passer le jeu en plein écran |
+| Distance d'affichage | Allonge ou raccourcit les niveaux de détail, sans couper le décor | Un paysage de montagne coupé à 300 m n'est plus le jeu du créateur |
+| Plein écran | Toujours sans bordure ; la taille choisie vaut pour la fenêtre | Aucun changement de mode de l'écran, retour au bureau immédiat |
+
+**Pas encore :** les touches changées par le joueur valent en solo et dans les courses en ligne ; les autres parties en ligne gardent les touches du moteur. La carte son ne se choisit pas (« Par défaut »).
+
+**Manque connu, non traité :** Relief (terrain volumique, `.serelief`) n'a ni outil MCP, ni fonction Luau, ni bouton dans l'éditeur.
 
 ## Version navigateur (chasse aux bugs) — 2026-12-22
 
@@ -2165,6 +2190,43 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | De loin | Une petite boule lumineuse par feu, de taille constante à l'image, jusqu'à 400 m | Un phare lointain ferait moins d'un pixel, alors qu'un vrai éblouit |
 | Compte-tours des autres | Régime déduit de la vitesse et de la boîte de leur voiture | Rien de plus sur le réseau |
 | Niveaux de détail | Calculés pour chaque pièce découpée, hors du fil d'affichage | Les pièces séparées n'en avaient pas : une voiture proche restait à pleine finesse jusqu'à 70 m |
+
+## Refonte de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Deux affichages | Simple au premier lancement (6 panneaux, textes plus grands), Complet à un clic (tous les panneaux, densité d'avant) | Un débutant trouve l'essentiel tout de suite, un habitué garde tout |
+| Noms des panneaux | Objets, Scène, Fichiers, Messages ; « Jouer », « Arrêter », « Exporter » | Des mots de tous les jours. `--detach` et MCP acceptent encore les anciens titres |
+| Noms des composants | Titre français dans `names.rs`, nom technique au survol et dans la recherche | Les scènes, scripts et outils MCP ne changent pas |
+| Réglages | Champs déduits de la valeur du composant | Un composant ajouté au moteur a ses champs sans code dans l'éditeur |
+| Texte JSON | Replié ; en affichage simple, seulement si un réglage n'a pas de champ | Rien n'est perdu, rien n'effraie |
+| Couleurs | Fonctions `theme::color::…` qui suivent le thème, plus de constantes | Le clair et le fondu de l'un à l'autre viennent sans toucher aux panneaux |
+| Icônes | Traits vectoriels dans le code | Nettes en 4K, de la couleur du texte, aucune dépendance |
+| Vignettes | Dessinées par le processeur, sur un fil à part | Le GPU reste à la scène, et l'image est la même partout |
+| Préférences | `affichage.json`, à côté des projets récents | Ouvrir le projet d'un autre ne change pas votre éditeur |
+| Animations | Courtes (0,1 à 0,3 s), coupées d'un seul réglage | Elles montrent ce qui change sans faire attendre |
+## Brancher une IA et guides de l'éditeur — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Réglages des logiciels d'IA | Une commande, `editor --mcp-lien <logiciel>`, et aucun jeton | Ces fichiers se partagent et se copient. Le jeton reste dans le `mcp.toml` de l'utilisateur, que lui seul peut lire |
+| Trouver l'éditeur | Chaque éditeur ouvert écrit son port, sans jeton, dans le dossier de données de l'utilisateur | Le branchement marche quel que soit le projet, le port et l'ordre de lancement |
+| Projet ouvert directement | Il garde ses propres clients et accepte aussi ceux de l'utilisateur | Sans cela, le même logiciel était refusé après un double-clic sur un `.seproj` |
+| Écriture chez un autre logiciel | Texte montré, case à cocher, puis copie de l'ancien fichier. Impossible par MCP | Une IA ne doit pas s'ouvrir l'accès elle-même |
+| Tests et parcours rejoués | Ils voient un ordinateur imaginaire (`Machine::sandbox`) | Un parcours lancé par une IA ne peut pas toucher les vrais réglages |
+| Outils listés | Une trentaine, puis `tool_help` et `use_tool`. Liste complète pour Claude Code, qui les charge à la demande | Plusieurs logiciels et les modèles locaux débordent avec plus de 500 outils |
+| Dépendances | `ureq` dans `se_mcp` et `toml` dans l'éditeur, déjà dans le workspace | Appeler l'éditeur ouvert, et modifier les réglages de Codex |
+| Parcours guidés | Même règle que le tutoriel : ils regardent, sans agir | Les gestes appris servent ensuite |
+
+## Voiture retournée et réglages fins en course — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Remettre sur ses roues | R tenue une seconde, décidée par le serveur, sur place et à l'arrêt ; sans effet sur une voiture debout ou qui roule | Une pression par erreur ne change rien, et personne ne s'en sert pour avancer |
+| Commande | Même bouton que le moteur des aéronefs (`BUTTON_RIGHTING`) | Une voiture n'en faisait rien ; protocole inchangé |
+| Réglages d'une voiture de course | `CarSpec.tuning`, posé sur le style, avec les noms de `RealCarParams` | Le style reste le point de départ ; un nom inconnu est refusé avec la liste |
+| Fichier `.sevehicle` en course | `race_cars` copie ses réglages et son modèle dans la scène | La course reste complète sans le fichier, et tout s'annule |
+
 ### Conducteur et passagers (lot 8)
 
 | Sujet | Décision | Pourquoi |
@@ -2236,7 +2298,7 @@ Pour plus tard :
 - la liste des coups d'une voiture repart en entier à chaque choc (7,7 Ko/s au pire) : n'envoyer que le nouveau coup ;
 - un événement Luau `on_vehicle_damage` ; aujourd'hui, le message `vehicle_damage` reçu par `message.on` ;
 - le temps déjà brûlé d'un moteur en feu n'est pas gardé dans la sauvegarde ;
-- la forme de collision ne se creuse pas avec la tôle ;
+- la forme de collision raccourcit avec l'avant et l'arrière écrasés, mais ne se creuse pas localement (trace d'un poteau, flanc enfoncé) ;
 - les véhicules de l'atelier plient, mais n'ont pas de portières ni de pare-chocs à perdre ;
 - coût d'affichage à mesurer sur une vraie carte graphique ;
 - `longue_route::every_vehicle_drives_for_hours` échoue aussi sans la déformation (trains et voilier immobiles).

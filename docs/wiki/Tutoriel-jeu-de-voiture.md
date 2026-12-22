@@ -16,7 +16,7 @@ Une phrase suffit pour avoir un jeu de course complet : menu, circuit, adversair
 
 **Sans l'IA** : sur l'écran d'accueil, choisis **Jeu de voiture**, puis clique sur **Créer le projet**. Tu obtiens huit voitures, une île et trois tours.
 
-Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
+Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/course-menu.jpg" alt="Menu d'une course dans le désert : nombre de tours, force des adversaires, Jouer, Jouer en ligne, Quitter" width="760"></p>
 
@@ -61,7 +61,7 @@ Quand l'IA change la route, un pilote automatique fait un tour d'essai : un circ
 
 Dans l'éditeur, **Jouer à plusieurs** lance un serveur et deux fenêtres. Les places sans joueur sont tenues par l'IA, et une nouvelle course part après chaque arrivée.
 
-Dans le jeu compilé (**Build**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
+Dans le jeu compilé (**Exporter → Jeu pour ordinateur**), le menu propose **Jouer en ligne**. L'adresse du serveur se règle avant la compilation dans le fichier `.seproj` du projet, section `[multiplayer]`, ou après dans `multijoueur.toml`, à côté du jeu. Voir [Déployer un serveur](Deployer-un-serveur).
 
 ## 5. Les outils de l'IA
 
@@ -72,7 +72,7 @@ Tu n'as pas besoin de les connaître : l'IA les choisit d'après ta phrase. Le M
 | `race_create` | Crée un jeu complet à partir d'une phrase |
 | `race_track`, `race_track_point` | Tracé, longueur, relief, largeur, virages relevés, barrières |
 | `race_rules` | Titre, mode, tours, difficulté, circulation, musique |
-| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, modèle, bruit du moteur (`engine`) |
+| `race_cars` | Nombre, style (voitures, motos, bateaux), couleur, conduite, suspension, vitesse, réglages fins (`tuning`, `vehicle`), modèle, bruit du moteur (`engine`) |
 | `race_scenery` | Paysage, décor, heure, météo |
 | `race_test_drive` | L'IA conduit et dit où ça coince |
 | `race_control`, `race_status` | Lancer, mettre en pause, finir la course ; état et classement |

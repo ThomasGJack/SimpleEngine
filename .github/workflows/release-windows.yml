@@ -42,10 +42,7 @@ jobs:
             ~/.cargo/git
             target
           key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}
-          # Seconde ligne : cache d'avant ce découpage, relu à la première exécution.
-          restore-keys: |
-            dist-v2-windows-
-            dist-Windows-
+          restore-keys: dist-v2-windows-
       - name: Build de distribution + vérification
         shell: pwsh
         run: ./scripts/build-release.ps1 -Project demo.seproj -Out dist/SimpleDemo

@@ -1256,6 +1256,8 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),
+    ("cine", "Cinématiques : objets, caméra et événements"),
+    ("trail", "Trajets à suivre (Sillage)"),
     ("scene", "Niveau suivant, recommencer, retour au menu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),

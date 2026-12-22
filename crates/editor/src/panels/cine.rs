@@ -136,7 +136,7 @@ impl Viewer<'_> {
                     RichText::new(
                         "Aucune cinématique ouverte. Choisissez un .secine ci-dessus ou créez-en un.\nL'IA peut tout faire par MCP : cine_create, cine_add_key, cine_preview, cine_export_video.",
                     )
-                    .color(color::MUTED),
+                    .color(color::muted()),
                 );
             });
             self.replay_bar(ui);
@@ -169,7 +169,7 @@ impl Viewer<'_> {
                     "{} · {:.1} s · {} i/s",
                     cine.name, cine.duration, cine.fps
                 ))
-                .color(color::MUTED),
+                .color(color::muted()),
             );
         });
         self.timeline(ui, &cine);
@@ -201,7 +201,7 @@ impl Viewer<'_> {
         }
         for event in cine.events_between(self.ui_state.cine.time - 1.5, self.ui_state.cine.time) {
             ui.label(
-                RichText::new(format!("{:.1} s : {}", event.t, event.text)).color(color::ACCENT),
+                RichText::new(format!("{:.1} s : {}", event.t, event.text)).color(color::accent()),
             );
         }
 
@@ -235,7 +235,7 @@ impl Viewer<'_> {
         });
         self.replay_bar(ui);
         if let Some((ok, text)) = &self.ui_state.cine.last_result {
-            let c = if *ok { color::OK } else { color::ERROR };
+            let c = if *ok { color::ok() } else { color::error() };
             ui.label(RichText::new(text).color(c));
         }
     }
@@ -393,7 +393,7 @@ impl Viewer<'_> {
             Sense::click_and_drag(),
         );
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, theme::CONTROL_RADIUS, color::VIEWPORT);
+        painter.rect_filled(rect, theme::CONTROL_RADIUS, color::viewport());
         let track_rect = Rect::from_min_max(Pos2::new(rect.left() + label_w, rect.top()), rect.max);
         let x_of = |t: f64| track_rect.left() + (t / cine.duration) as f32 * track_rect.width();
         // Graduations chaque seconde (chaque 5 s marquée).
@@ -405,20 +405,20 @@ impl Viewer<'_> {
                     Pos2::new(x_of(s), rect.top()),
                     Pos2::new(x_of(s), rect.top() + if major { 8.0 } else { 4.0 }),
                 ],
-                Stroke::new(1.0, color::BORDER),
+                Stroke::new(1.0, color::border()),
             );
             s += 1.0;
         }
         for e in &cine.events {
             let p = Pos2::new(x_of(e.t), rect.top() + row_h * 0.5 + 3.0);
-            painter.circle_filled(p, 3.5, color::WARN);
+            painter.circle_filled(p, 3.5, color::warn());
         }
         painter.text(
             Pos2::new(rect.left() + 6.0, rect.top() + row_h * 0.5 + 3.0),
             egui::Align2::LEFT_CENTER,
             "événements",
             egui::FontId::proportional(11.0),
-            color::MUTED,
+            color::muted(),
         );
         for (i, (label, keys)) in rows.iter().enumerate() {
             let y = rect.top() + row_h * (i as f32 + 1.5) + 3.0;
@@ -427,14 +427,14 @@ impl Viewer<'_> {
                 egui::Align2::LEFT_CENTER,
                 label,
                 egui::FontId::proportional(11.0),
-                color::TEXT,
+                color::text(),
             );
             painter.line_segment(
                 [
                     Pos2::new(track_rect.left(), y),
                     Pos2::new(track_rect.right(), y),
                 ],
-                Stroke::new(1.0, color::BORDER),
+                Stroke::new(1.0, color::border()),
             );
             for t in keys {
                 let c = Pos2::new(x_of(*t), y);
@@ -446,7 +446,7 @@ impl Viewer<'_> {
                         Pos2::new(c.x, c.y + d),
                         Pos2::new(c.x - d, c.y),
                     ],
-                    color::TEXT,
+                    color::text(),
                     Stroke::NONE,
                 ));
             }
@@ -454,7 +454,7 @@ impl Viewer<'_> {
         let x = x_of(self.ui_state.cine.time);
         painter.line_segment(
             [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-            Stroke::new(2.0, color::ACCENT),
+            Stroke::new(2.0, color::accent()),
         );
         painter.rect_stroke(
             rect,

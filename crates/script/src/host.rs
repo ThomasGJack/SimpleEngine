@@ -201,6 +201,8 @@ pub struct ScriptHost {
     lua: Lua,
     api: Table,
     root: PathBuf,
+    /// Scripts du projet hors ressources, quand `root` est le dossier des ressources.
+    loose: Option<PathBuf>,
     registry: ComponentRegistry,
     scripts: BTreeMap<String, Loaded>,
     /// Scripts dont le chargement a échoué, avec l'erreur (réessayés au prochain changement).
@@ -428,6 +430,7 @@ impl ScriptHost {
             lua,
             api,
             root: root.into(),
+            loose: None,
             registry,
             scripts: BTreeMap::new(),
             failed: BTreeMap::new(),
@@ -537,6 +540,36 @@ impl ScriptHost {
         &self.root
     }
 
+    /// Ajoute le dossier des scripts du projet qui n'appartiennent à aucune ressource
+    /// (`assets/scripts`) : [`Self::root`] est alors celui des ressources, et le filtre des
+    /// ressources ne s'applique qu'à lui. À appeler avant [`Self::watch`].
+    pub fn set_loose_folder(&mut self, folder: impl Into<PathBuf>) {
+        self.loose = Some(folder.into());
+    }
+
+    /// Dossier des scripts hors ressources ([`Self::set_loose_folder`]).
+    #[must_use]
+    pub fn loose_folder(&self) -> Option<&Path> {
+        self.loose.as_deref()
+    }
+
+    /// Dossier où se trouve (ou s'écrirait) le script `name` : une ressource garde les siens,
+    /// tout autre script est dans le dossier des scripts libres s'il y en a un.
+    #[must_use]
+    pub fn folder_of(&self, name: &str) -> &Path {
+        let Some(loose) = &self.loose else {
+            return &self.root;
+        };
+        let of_resource = name
+            .split_once('/')
+            .is_some_and(|(first, _)| self.root.join(first).is_dir());
+        if self.root.join(name).is_file() || (of_resource && !loose.join(name).is_file()) {
+            &self.root
+        } else {
+            loose
+        }
+    }
+
     /// Phase 157 : remplace la table des fonctions dépassées (tests d'une version à venir).
     pub fn set_replacements(&mut self, table: se_compat::Replacements, engine: se_compat::Version) {
         self.compat = Compat::new(table, engine);
@@ -619,7 +652,9 @@ impl ScriptHost {
     /// # Errors
     /// [`ScriptError::Watch`] si le dossier ne peut pas être surveillé.
     pub fn watch(&mut self) -> Result<(), ScriptError> {
-        self.watcher = Some(ScriptWatcher::new(&self.root)?);
+        self.watcher = Some(ScriptWatcher::new(
+            std::iter::once(self.root.as_path()).chain(self.loose.as_deref()),
+        )?);
         Ok(())
     }
 
@@ -974,6 +1009,7 @@ impl ScriptHost {
     /// [`ScriptError::Io`] ou [`ScriptError::Lua`] (fichier + ligne).
     pub fn reload(&mut self, name: &str) -> Result<(), ScriptError> {
         if let Some(filter) = &self.filter
+            && self.folder_of(name) == self.root
             && let Err(reason) = filter(name)
         {
             let message = ScriptError::Denied {
@@ -1031,14 +1067,14 @@ impl ScriptHost {
             return Vec::new();
         };
         let changed = watcher.changed();
-        let root = self
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| self.root.clone());
+        let folders: Vec<PathBuf> = std::iter::once(&self.root)
+            .chain(&self.loose)
+            .map(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()))
+            .collect();
         let mut reloaded = Vec::new();
         for path in changed {
             let path = path.canonicalize().unwrap_or(path);
-            let Ok(rel) = path.strip_prefix(&root) else {
+            let Some(rel) = folders.iter().find_map(|f| path.strip_prefix(f).ok()) else {
                 continue;
             };
             let short = rel.to_string_lossy().replace('\\', "/");
@@ -1692,12 +1728,14 @@ impl ScriptHost {
     /// Fichier du script `name`. Un chemin écrit depuis les assets, comme ceux des modèles
     /// (« scripts/porte.luau » au lieu de « porte.luau »), désigne le même fichier.
     fn script_file(&self, name: &str) -> PathBuf {
-        let path = se_core::asset_path(&self.root, name);
+        let path = se_core::asset_path(self.folder_of(name), name);
         if let Some(short) = name.strip_prefix(SCRIPTS_PREFIX)
-            && self.root.file_name().is_some_and(|n| n == "scripts")
             && !path.exists()
         {
-            return se_core::asset_path(&self.root, short);
+            let folder = self.folder_of(short);
+            if folder.file_name().is_some_and(|n| n == "scripts") {
+                return se_core::asset_path(folder, short);
+            }
         }
         path
     }

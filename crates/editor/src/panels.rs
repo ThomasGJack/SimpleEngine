@@ -10,11 +10,16 @@ use se_ecs::Name;
 use se_mcp::{Permission, client_config_snippet, generate_token};
 use serde_json::{Value, json};
 
+use crate::fx::{self, Toast};
+use crate::icons::{self, Icon};
 use crate::moving::Change;
+use crate::names;
 use crate::palette::{CommandPalette, GizmoTool, PaletteAction, PaletteEntry, SHORTCUTS, TABS};
 use crate::placing::{AssetKind, matches};
+use crate::prefs::Prefs;
 use crate::state::{EditorState, ObjectKind, PlayMode, Severity};
 use crate::theme::{self, color};
+use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
@@ -66,7 +71,9 @@ mod mods;
 pub use mods::ModsPanel;
 mod ai_link;
 mod assets;
+mod bar;
 mod compat;
+mod fields;
 mod scene2d;
 pub use compat::CompatWindow;
 mod scene3d;
@@ -142,9 +149,17 @@ impl Tab {
         Self::Workshop,
     ];
 
-    /// Panneau d'après son titre (sans tenir compte de la casse).
+    /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
+    /// marchent encore.
     #[must_use]
     pub fn from_title(title: &str) -> Option<Self> {
+        match title.trim().to_lowercase().as_str() {
+            "viewport" => return Some(Self::Viewport),
+            "hiérarchie" => return Some(Self::Hierarchy),
+            "console" => return Some(Self::Console),
+            "assets" => return Some(Self::Assets),
+            _ => {}
+        }
         Self::ALL
             .into_iter()
             .find(|t| t.title().eq_ignore_ascii_case(title.trim()))
@@ -152,12 +167,12 @@ impl Tab {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Viewport => "Viewport",
-            Self::Hierarchy => "Hiérarchie",
+            Self::Viewport => "Scène",
+            Self::Hierarchy => "Objets",
             Self::Inspector => "Inspecteur",
-            Self::Console => "Console",
+            Self::Console => "Messages",
             Self::Journal => "Journal IA",
-            Self::Assets => "Assets",
+            Self::Assets => "Fichiers",
             Self::PixelArt => "Pixel art",
             Self::Profiler => "Profileur",
             Self::Cinematic => "Cinématique",
@@ -176,39 +191,94 @@ impl Tab {
     }
 }
 
-/// Disposition par défaut : Hiérarchie à gauche, Inspecteur à droite, Viewport au centre
-/// avec Console / Journal IA / Assets en dessous.
+/// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
+/// Messages, Journal IA, Git et Profileur en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
-    let mut dock = DockState::new(vec![
-        Tab::Viewport,
-        Tab::PixelArt,
-        Tab::Cinematic,
-        Tab::Reflection,
-        Tab::Particles,
-        Tab::Layers,
-        Tab::Brains,
-        Tab::Code,
-        Tab::UiEditor,
-        Tab::Semis,
-        Tab::Pantin,
-        Tab::Mods,
-    ]);
-    let surface = dock.main_surface_mut();
-    let [center, _left] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Hierarchy]);
-    let [center, _right] = surface.split_right(center, 0.76, vec![Tab::Inspector, Tab::Workshop]);
-    surface.split_below(
-        center,
-        0.7,
+    dock_of(
         vec![
+            Tab::Viewport,
+            Tab::PixelArt,
+            Tab::Cinematic,
+            Tab::Reflection,
+            Tab::Particles,
+            Tab::Layers,
+            Tab::Brains,
+            Tab::Code,
+            Tab::UiEditor,
+            Tab::Semis,
+            Tab::Pantin,
+            Tab::Mods,
+        ],
+        vec![Tab::Inspector, Tab::Workshop],
+        vec![
+            Tab::Assets,
             Tab::Console,
             Tab::Journal,
-            Tab::Assets,
             Tab::Git,
             Tab::Profiler,
         ],
-    );
+    )
+}
+
+/// Disposition simple : la scène, les objets, leurs réglages, les fichiers, les messages et le
+/// code. Les autres panneaux s'ouvrent par le menu Fenêtre ou la recherche.
+#[must_use]
+pub fn simple_layout() -> DockState<Tab> {
+    dock_of(
+        vec![Tab::Viewport, Tab::Code],
+        vec![Tab::Inspector],
+        vec![Tab::Assets, Tab::Console],
+    )
+}
+
+fn layout(simple: bool) -> DockState<Tab> {
+    if simple {
+        simple_layout()
+    } else {
+        default_layout()
+    }
+}
+
+fn dock_of(center: Vec<Tab>, right: Vec<Tab>, bottom: Vec<Tab>) -> DockState<Tab> {
+    let mut dock = DockState::new(center);
+    let surface = dock.main_surface_mut();
+    let [middle, _left] = surface.split_left(NodeIndex::root(), 0.18, vec![Tab::Hierarchy]);
+    let [middle, _right] = surface.split_right(middle, 0.745, right);
+    surface.split_below(middle, 0.64, bottom);
     dock
+}
+
+/// Garde la largeur des colonnes Objets et Inspecteur quand la place du dock change (fenêtre
+/// redimensionnée, aide ouverte), au lieu de les rétrécir jusqu'à couper leur contenu. Une
+/// disposition refaite à la main n'est pas touchée.
+fn keep_sides(dock: &mut DockState<Tab>, before: f32, width: f32) {
+    const LEFT: f32 = 236.0;
+    const RIGHT: f32 = 286.0;
+    let tree = dock.main_surface_mut();
+    let root = NodeIndex::root();
+    let middle = root.right();
+    let holds = |node: NodeIndex, tab: Tab| {
+        tree.len() > node.0 && tree[node].tabs().is_some_and(|tabs| tabs.contains(&tab))
+    };
+    if width < 1.0 || !holds(root.left(), Tab::Hierarchy) || !holds(middle.right(), Tab::Inspector)
+    {
+        return;
+    }
+    let mut fraction = |node: NodeIndex, change: &dyn Fn(f32) -> f32| match &mut tree[node] {
+        egui_dock::Node::Horizontal(split) => {
+            split.fraction = change(split.fraction);
+            split.fraction
+        }
+        _ => 0.0,
+    };
+    let left = fraction(root, &|f| f);
+    let new = fraction(root, &|f| ((f * before).max(LEFT) / width).min(0.3));
+    let old = before * (1.0 - left);
+    let rest = width * (1.0 - new);
+    fraction(middle, &|f| {
+        (1.0 - (old * (1.0 - f)).max(RIGHT) / rest).max(0.5)
+    });
 }
 
 /// Style des onglets aux couleurs Forge Doux.
@@ -217,10 +287,10 @@ fn dock_style(style: &egui::Style) -> egui_dock::Style {
     s.dock_area_padding = Some(Margin::same(theme::PANEL_GAP as i8));
     s.main_surface_border_stroke = Stroke::NONE;
     s.separator.width = theme::PANEL_GAP;
-    s.separator.color_idle = color::APP_BG;
-    s.separator.color_hovered = color::ACCENT.gamma_multiply(0.5);
-    s.separator.color_dragged = color::ACCENT;
-    s.tab_bar.bg_fill = color::PANEL;
+    s.separator.color_idle = color::app_bg();
+    s.separator.color_hovered = color::accent().gamma_multiply(0.5);
+    s.separator.color_dragged = color::accent();
+    s.tab_bar.bg_fill = color::panel();
     s.tab_bar.corner_radius = CornerRadius {
         nw: theme::PANEL_RADIUS,
         ne: theme::PANEL_RADIUS,
@@ -228,8 +298,8 @@ fn dock_style(style: &egui::Style) -> egui_dock::Style {
         se: 0,
     };
     s.tab_bar.height = 30.0;
-    s.tab.tab_body.bg_fill = color::PANEL;
-    s.tab.tab_body.stroke = Stroke::new(1.0, color::BORDER);
+    s.tab.tab_body.bg_fill = color::panel();
+    s.tab.tab_body.stroke = Stroke::new(1.0, color::border());
     s.tab.tab_body.corner_radius = CornerRadius {
         nw: 0,
         ne: 0,
@@ -237,13 +307,13 @@ fn dock_style(style: &egui::Style) -> egui_dock::Style {
         se: theme::PANEL_RADIUS,
     };
     s.tab.tab_body.inner_margin = Margin::same(8);
-    s.tab.active.bg_fill = color::PANEL_HEADER;
-    s.tab.active.text_color = color::TEXT;
-    s.tab.focused.bg_fill = color::PANEL_HEADER;
-    s.tab.focused.text_color = color::ACCENT;
-    s.tab.inactive.bg_fill = color::PANEL;
-    s.tab.inactive.text_color = color::MUTED;
-    s.tab.hovered.text_color = color::TEXT;
+    s.tab.active.bg_fill = color::panel_header();
+    s.tab.active.text_color = color::text();
+    s.tab.focused.bg_fill = color::panel_header();
+    s.tab.focused.text_color = color::accent();
+    s.tab.inactive.bg_fill = color::panel();
+    s.tab.inactive.text_color = color::muted();
+    s.tab.hovered.text_color = color::text();
     s.tab.hline_below_active_tab_name = true;
     s
 }
@@ -277,6 +347,19 @@ pub struct EditorUi {
     pub dock: DockState<Tab>,
     /// Fenêtre Paramètres ouverte.
     pub show_settings: bool,
+    /// Fenêtre « Paramètres d'affichage » ouverte.
+    pub show_display: bool,
+    /// Préférences d'affichage.
+    pub prefs: Prefs,
+    prefs_loaded: bool,
+    /// Largeur du dock à la dernière image ; 0 : disposition neuve.
+    dock_width: f32,
+    toasts: Vec<Toast>,
+    /// Messages de la console déjà vus ([`EditorState::said`]).
+    seen_said: u64,
+    thumbs: Thumbs,
+    assets_shown: assets::Shown,
+    field_edit: Option<fields::Pending>,
     learn: learn::LearnPanel,
     ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
@@ -435,6 +518,15 @@ impl Default for EditorUi {
             current_window: None,
             dock: default_layout(),
             show_settings: false,
+            show_display: false,
+            prefs: Prefs::default(),
+            prefs_loaded: false,
+            dock_width: 0.0,
+            toasts: Vec::new(),
+            seen_said: 0,
+            thumbs: Thumbs::default(),
+            assets_shown: assets::Shown::default(),
+            field_edit: None,
             learn: learn::LearnPanel::default(),
             ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
@@ -510,9 +602,6 @@ fn entity_name(state: &mut EditorState, id: EntityId) -> String {
         .unwrap_or_default()
 }
 
-/// Mémoire d'egui : largeur des boutons de la barre d'outils à partir de « Play ».
-const TOOLBAR_AFTER: &str = "largeur_barre_lecture";
-
 impl EditorUi {
     /// Dessine toute l'interface pour une image.
     pub fn show(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
@@ -530,6 +619,10 @@ impl EditorUi {
         self.workshop.drive_frame(ui, state, viewport);
 
         self.current_window = None;
+        self.follow_prefs(ui.ctx(), state);
+        self.follow_messages(ui.ctx(), state);
+        let corner = ui.max_rect().right_bottom() - egui::vec2(18.0, 42.0);
+        fx::toasts(ui.ctx(), &mut self.toasts, corner);
         self.tab_rects.clear();
         if self.seen_project != state.project_generation {
             // Projet ouvert par l'IA (outils `create_project`, `open_project`…).
@@ -539,37 +632,49 @@ impl EditorUi {
             self.welcome_ui(ui, state);
             self.ai_link_window(ui.ctx(), state);
             self.unsaved_windows(ui.ctx(), state, viewport);
+            if self.show_display {
+                self.display_window(ui.ctx(), state);
+            }
+            if self.show_settings {
+                self.settings_window(ui.ctx(), state);
+            }
             return;
         }
         self.shortcuts(ui, state, viewport);
         egui::Panel::top("menubar")
             .frame(
                 egui::Frame::new()
-                    .fill(color::APP_BG)
+                    .fill(color::app_bg())
                     .inner_margin(Margin::symmetric(8, 4)),
             )
-            .show(ui, |ui| self.menubar(ui, state, viewport));
+            .show(ui, |ui| self.menubar(ui, state));
         egui::Panel::top("toolbar")
             .frame(
                 egui::Frame::new()
-                    .fill(color::APP_BG)
-                    .inner_margin(Margin::symmetric(8, 2)),
+                    .fill(color::app_bg())
+                    .inner_margin(Margin::symmetric(8, 4)),
             )
             .show(ui, |ui| self.toolbar(ui, state));
         egui::Panel::bottom("statusbar")
             .frame(
                 egui::Frame::new()
-                    .fill(color::APP_BG)
+                    .fill(color::app_bg())
                     .inner_margin(Margin::symmetric(10, 3)),
             )
             .show(ui, |ui| self.statusbar(ui, state));
         self.tutorial_panel(ui, state);
         self.learn_panel(ui, state);
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(color::APP_BG))
+            .frame(egui::Frame::new().fill(color::app_bg()))
             .show(ui, |ui| {
                 let style = dock_style(ui.style());
                 let mut dock = std::mem::replace(&mut self.dock, DockState::new(vec![]));
+                let width = ui.available_width();
+                if (width - self.dock_width).abs() > 0.5 {
+                    let new = self.dock_width < 1.0;
+                    keep_sides(&mut dock, if new { width } else { self.dock_width }, width);
+                    self.dock_width = width;
+                }
                 let mut viewer = Viewer {
                     ui_state: self,
                     state,
@@ -594,6 +699,9 @@ impl EditorUi {
         }
         if self.show_settings {
             self.settings_window(ui.ctx(), state);
+        }
+        if self.show_display {
+            self.display_window(ui.ctx(), state);
         }
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
@@ -628,11 +736,12 @@ impl EditorUi {
         tab: Tab,
     ) {
         self.current_window = Some(tab);
+        self.follow_prefs(ui.ctx(), state);
         self.shortcuts(ui, state, viewport);
         egui::Panel::bottom("window_status")
             .frame(
                 egui::Frame::new()
-                    .fill(color::APP_BG)
+                    .fill(color::app_bg())
                     .inner_margin(Margin::symmetric(10, 3)),
             )
             .show(ui, |ui| {
@@ -641,7 +750,7 @@ impl EditorUi {
                         egui::RichText::new(
                             "Ctrl+Maj+D : ramener · Ctrl+Maj+→ / ← : changer d'écran",
                         )
-                        .color(color::MUTED)
+                        .color(color::muted())
                         .small(),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -654,7 +763,7 @@ impl EditorUi {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(color::PANEL)
+                    .fill(color::panel())
                     .inner_margin(Margin::same(8)),
             )
             .show(ui, |ui| {
@@ -682,10 +791,10 @@ impl EditorUi {
             let name = entity_name(state, id);
             entries.push(PaletteEntry {
                 label: format!(
-                    "Entité : {} #{id}",
+                    "Objet : {} #{id}",
                     if name.is_empty() { "(sans nom)" } else { &name }
                 ),
-                group: "Entité",
+                group: "Objet",
                 shortcut: "",
                 action: PaletteAction::Select(id),
             });
@@ -753,7 +862,8 @@ impl EditorUi {
             PaletteAction::FrameSelection => self.want_frame_selection = true,
             PaletteAction::ResetLayout => {
                 self.os_windows.clear();
-                self.dock = default_layout();
+                self.dock = layout(self.prefs.simple);
+                self.dock_width = 0.0;
             }
             PaletteAction::Focus(tab) => self.focus_tab(tab),
             PaletteAction::Detach(tab) => self.detach(tab),
@@ -865,7 +975,7 @@ impl EditorUi {
             .show(ctx, |ui| {
                 let middle = SHORTCUTS
                     .iter()
-                    .position(|(_, _, group)| *group == "Viewport")
+                    .position(|(_, _, group)| *group == "Scène")
                     .unwrap_or(SHORTCUTS.len());
                 let (left, right) = SHORTCUTS.split_at(middle);
                 ui.horizontal_top(|ui| {
@@ -1052,337 +1162,6 @@ impl EditorUi {
         state.change_places(&ids, &change, label);
     }
 
-    fn menubar(&mut self, ui: &mut Ui, state: &mut EditorState, viewport: &mut Viewport) {
-        egui::MenuBar::new().ui(ui, |ui| {
-            ui.label(RichText::new("SimpleEngine").color(color::ACCENT).strong());
-            ui.add_space(8.0);
-            let file = ui.menu_button("Fichier", |ui| {
-                if ui.button("Nouveau projet ou ouvrir…").clicked() {
-                    self.welcome.show();
-                    ui.close();
-                }
-                ui.separator();
-                if ui.button("Nouvelle scène…").clicked() {
-                    self.request_discard(DiscardAction::NewScene, state);
-                    ui.close();
-                }
-                if ui.button("Enregistrer          Ctrl+S").clicked() {
-                    state.save_scene();
-                    ui.close();
-                }
-                if ui.button("Mettre à jour le projet…").clicked() {
-                    self.compat.show(state);
-                    ui.close();
-                }
-                let solo = state
-                    .project
-                    .as_ref()
-                    .is_some_and(|p| p.settings.multiplayer.is_none());
-                if ui
-                    .add_enabled(solo, egui::Button::new("Rendre jouable à plusieurs"))
-                    .on_hover_text(
-                        "Prépare la partie en ligne à partir de la scène ouverte : le jeu en solo \
-                         ne change pas, et Ctrl+Z annule tout",
-                    )
-                    .on_disabled_hover_text("Pour un jeu en solo ouvert dans l'éditeur")
-                    .clicked()
-                {
-                    ui.close();
-                    self.make_multiplayer(state);
-                }
-                if ui
-                    .add_enabled(
-                        state.project.is_some() && state.scene_path.is_some(),
-                        egui::Button::new("Définir comme scène de départ"),
-                    )
-                    .on_hover_text("Le jeu s'ouvre sur la scène affichée")
-                    .clicked()
-                {
-                    if let Err(e) = state.set_start_scene(None) {
-                        state.say(Severity::Error, e);
-                    }
-                    ui.close();
-                }
-                if ui.button("Ouvrir le dossier du jeu").clicked() {
-                    state.open_built_folder();
-                    ui.close();
-                }
-                if ui
-                    .button("Joueurs et plantages…")
-                    .on_hover_text(
-                        "Joueurs, niveau où ils abandonnent, images par seconde, plantages réunis",
-                    )
-                    .clicked()
-                {
-                    self.players.open(state);
-                    ui.close();
-                }
-                if ui.button("Collaboration…").clicked() {
-                    self.collab.open = true;
-                    ui.close();
-                }
-                ui.label(
-                    RichText::new("Ouvrir : double-clic dans Assets")
-                        .color(color::MUTED)
-                        .small(),
-                );
-            });
-            tutorial::spotlight(ui.ctx(), state, Target::File, &file.response);
-            ui.menu_button("Édition", |ui| {
-                if ui.button("Annuler        Ctrl+Z").clicked() {
-                    state.undo();
-                    ui.close();
-                }
-                if ui.button("Rétablir        Ctrl+Y").clicked() {
-                    state.redo();
-                    ui.close();
-                }
-                if ui.button("Supprimer l'entité   Suppr").clicked() {
-                    state.delete_selected();
-                    ui.close();
-                }
-                if ui.button("Dupliquer l'entité   Ctrl+D").clicked() {
-                    state.duplicate_selected();
-                    ui.close();
-                }
-            });
-            ui.menu_button("Affichage", |ui| {
-                if ui.button("Cadrer la scène        F").clicked() {
-                    self.want_frame_all = true;
-                    ui.close();
-                }
-                if ui.button("Réinitialiser la disposition").clicked() {
-                    self.dock = default_layout();
-                    ui.close();
-                }
-            });
-            ui.menu_button("Fenêtre", |ui| {
-                for (i, tab) in TABS.iter().enumerate() {
-                    if ui
-                        .add(
-                            egui::Button::new(tab.title()).shortcut_text(format!("Ctrl+{}", i + 1)),
-                        )
-                        .clicked()
-                    {
-                        self.focus_tab(*tab);
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                ui.menu_button("Détacher dans une fenêtre", |ui| {
-                    for tab in TABS {
-                        if ui.add(egui::Button::new(tab.title())).clicked() {
-                            self.run(PaletteAction::Detach(tab), state);
-                            ui.close();
-                        }
-                    }
-                });
-            });
-            let help = ui.menu_button("Aide", |ui| {
-                let parent = state.projects_dir.clone();
-                if ui.button("Brancher une IA…").clicked() {
-                    self.open_ai_assistant();
-                    ui.close();
-                }
-                if ui.button("Apprendre et chercher de l'aide").clicked() {
-                    self.open_learn();
-                    ui.close();
-                }
-                ui.separator();
-                if state.tutorial.is_none()
-                    && state.tutorial_resumable()
-                    && ui.button("Reprendre le tutoriel").clicked()
-                {
-                    let action = ProjectAction::Tutorial(parent.clone(), true);
-                    self.request_discard(DiscardAction::Project(action), state);
-                    ui.close();
-                }
-                if ui.button("Commencer le tutoriel").clicked() {
-                    let action = ProjectAction::Tutorial(parent, false);
-                    self.request_discard(DiscardAction::Project(action), state);
-                    ui.close();
-                }
-                ui.hyperlink_to("Ça ne marche pas", tutorial::HELP_PAGE);
-                ui.separator();
-                if ui.button("Palette de commandes   Ctrl+K").clicked() {
-                    self.palette.open_with("");
-                    ui.close();
-                }
-                if ui.button("Raccourcis clavier   F1").clicked() {
-                    self.show_shortcuts = true;
-                    ui.close();
-                }
-            });
-            tutorial::spotlight(ui.ctx(), state, Target::Help, &help.response);
-            ui.menu_button("Paramètres", |ui| {
-                if ui.button("IA (MCP)…").clicked() {
-                    self.show_settings = true;
-                    ui.close();
-                }
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.ai_pill(ui, state);
-            });
-        });
-        let _ = viewport;
-    }
-
-    fn toolbar(&mut self, ui: &mut Ui, state: &mut EditorState) {
-        ui.horizontal(|ui| {
-            let undo_hint = state
-                .history
-                .next_undo_source()
-                .map(|s| format!("Annuler ({s})"))
-                .unwrap_or_else(|| "Rien à annuler".into());
-            let undo = ui
-                .add_enabled(state.history.undo_len() > 0, egui::Button::new("Annuler"))
-                .on_hover_text(undo_hint);
-            tutorial::spotlight(ui.ctx(), state, Target::Undo, &undo);
-            if undo.clicked() {
-                state.undo();
-            }
-            if ui
-                .add_enabled(state.history.redo_len() > 0, egui::Button::new("Rétablir"))
-                .on_hover_text("Rétablir")
-                .clicked()
-            {
-                state.redo();
-            }
-            ui.separator();
-            for tool in GizmoTool::ALL {
-                if ui
-                    .add(egui::Button::selectable(self.tool == tool, tool.label()))
-                    .on_hover_text(format!("Outil {} ({})", tool.label(), tool.key()))
-                    .clicked()
-                {
-                    self.tool = tool;
-                }
-            }
-            scene2d::snap_menu(ui, state);
-            if ui
-                .add(egui::Button::new("Ctrl+K"))
-                .on_hover_text("Palette de commandes")
-                .clicked()
-            {
-                self.palette.open_with("");
-            }
-            let mode = state.mode();
-            // Lecture au milieu, sans pousser les derniers boutons hors de la fenêtre.
-            let width = ui.available_width();
-            let after = ui.data(|d| d.get_temp::<f32>(egui::Id::unique(TOOLBAR_AFTER)));
-            let gap = (width / 2.0 - 170.0).min(width - after.unwrap_or(width) - 16.0);
-            ui.add_space(gap.max(0.0));
-            let start = ui.cursor().left();
-            let play_label = if mode == PlayMode::Playing {
-                "En cours…"
-            } else {
-                "Play"
-            };
-            let play = theme::accent_button(ui, play_label);
-            tutorial::spotlight(ui.ctx(), state, Target::Play, &play);
-            if mode != PlayMode::Playing && play.on_hover_text("F5").clicked() {
-                self.play(state);
-            }
-            if ui
-                .add_enabled(mode == PlayMode::Playing, egui::Button::new("Pause"))
-                .clicked()
-            {
-                state.pause();
-            }
-            if ui.button("Step").on_hover_text("Un tick (50 ms)").clicked() {
-                state.step(1);
-            }
-            let stop = ui
-                .add_enabled(mode != PlayMode::Edit, egui::Button::new("Stop"))
-                .on_hover_text("Arrête et restaure la scène d'avant Play");
-            tutorial::spotlight(ui.ctx(), state, Target::Stop, &stop);
-            if stop.clicked() {
-                state.stop();
-            }
-            let online = state
-                .project
-                .as_ref()
-                .is_some_and(|p| p.settings.multiplayer.is_some());
-            if state.multiplayer_running() {
-                let stop = ui
-                    .button("Arrêter la partie")
-                    .on_hover_text("Ferme les fenêtres de jeu et le serveur local");
-                tutorial::spotlight(ui.ctx(), state, Target::Together, &stop);
-                if stop.clicked() {
-                    state.stop_multiplayer();
-                }
-            } else if online {
-                let together = ui.button("Jouer à plusieurs").on_hover_text(
-                    "Enregistre la scène, lance le serveur sur cet ordinateur et ouvre deux \
-                     fenêtres de jeu",
-                );
-                tutorial::spotlight(ui.ctx(), state, Target::Together, &together);
-                if together.clicked() {
-                    self.play_multiplayer(state);
-                }
-            }
-            ui.separator();
-            let building = state.build_running();
-            let build = ui
-                .add_enabled(
-                    !building,
-                    egui::Button::new(if building { "Build…" } else { "Build" }),
-                )
-                .on_hover_text(
-                    "Build de distribution (runtime sans éditeur ni MCP + data.sepak) \
-                     dans dist/ ; le résultat s'affiche dans la console",
-                );
-            tutorial::spotlight(ui.ctx(), state, Target::Build, &build);
-            if build.clicked() {
-                state.build();
-            }
-            if ui
-                .add_enabled(!building, egui::Button::new("Build web"))
-                .on_hover_text(
-                    "Version navigateur (WebGPU, WebGL2 en secours) dans dist/web : \
-                     index.html + client wasm, à servir en HTTP ; les joueurs navigateur \
-                     rejoignent un serveur dont la section [web] est ouverte",
-                )
-                .clicked()
-            {
-                state.build_web();
-            }
-            if ui
-                .add_enabled(!building, egui::Button::new("Build Android"))
-                .on_hover_text(
-                    "Application pour téléphone et tablette : un fichier .apk signé dans \
-                     dist/android, à ouvrir sur le téléphone pour l'installer. Commandes \
-                     tactiles : assets/touch.toml, sinon les boutons de manette du jeu",
-                )
-                .clicked()
-            {
-                state.build_android();
-            }
-            let deploying = state
-                .deploy_status()
-                .is_some_and(|s| s.phase == se_deploy::DeployPhase::Running);
-            if ui
-                .button(if deploying {
-                    "Déployer…"
-                } else {
-                    "Déployer"
-                })
-                .on_hover_text(
-                    "Met le serveur de jeu en ligne (Docker local ou distant, SSH + systemd) \
-                     selon la cible .sedeploy du projet ; étapes et journal dans la fenêtre",
-                )
-                .clicked()
-            {
-                self.deploy.open();
-            }
-            let used = ui.min_rect().right() - start;
-            if after != Some(used) {
-                ui.data_mut(|d| d.insert_temp(egui::Id::unique(TOOLBAR_AFTER), used));
-                ui.ctx().request_repaint();
-            }
-        });
-    }
-
     /// Lance le jeu et montre la vue, même depuis l'onglet Code.
     fn play(&mut self, state: &mut EditorState) {
         state.play();
@@ -1407,45 +1186,6 @@ impl EditorUi {
         }
     }
 
-    fn statusbar(&mut self, ui: &mut Ui, state: &mut EditorState) {
-        ui.horizontal(|ui| {
-            let mono = |t: String| RichText::new(t).monospace().color(color::MUTED).size(11.5);
-            let scene = state
-                .scene_path
-                .as_ref()
-                .map(|p| {
-                    p.strip_prefix(&state.assets_root)
-                        .unwrap_or(p)
-                        .display()
-                        .to_string()
-                })
-                .unwrap_or_else(|| "scène sans titre".into());
-            ui.label(mono(scene));
-            ui.separator();
-            let count = state.entity_count();
-            ui.label(mono(se_command::count(count, "entité")));
-            ui.separator();
-            ui.label(mono(format!("tick {}", state.engine.tick_count())));
-            ui.separator();
-            let mode = match state.mode() {
-                PlayMode::Edit => "édition",
-                PlayMode::Playing => "lecture",
-                PlayMode::Paused => "pause",
-            };
-            ui.label(mono(mode.into()));
-            if self.game_focus && state.mode() == PlayMode::Playing {
-                ui.label(
-                    RichText::new("· clavier → jeu")
-                        .color(color::ACCENT)
-                        .size(11.5),
-                );
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(mono(format!("{:.0} FPS", self.fps)));
-            });
-        });
-    }
-
     fn settings_window(&mut self, ctx: &egui::Context, state: &mut EditorState) {
         let mut open = true;
         egui::Window::new("Paramètres — IA (MCP)")
@@ -1466,7 +1206,7 @@ impl EditorUi {
             ui.add(egui::DragValue::new(&mut state.mcp_config.port).range(1024..=65535));
             ui.label(
                 RichText::new("sur 127.0.0.1 uniquement")
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
             );
         });
@@ -1474,15 +1214,15 @@ impl EditorUi {
             (Some(url), _) => {
                 ui.label(
                     RichText::new(format!("● actif : {url}"))
-                        .color(color::OK)
+                        .color(color::ok())
                         .monospace(),
                 );
             }
             (None, Some(e)) => {
-                ui.label(RichText::new(format!("● {e}")).color(color::ERROR));
+                ui.label(RichText::new(format!("● {e}")).color(color::error()));
             }
             (None, None) => {
-                ui.label(RichText::new("● arrêté").color(color::MUTED));
+                ui.label(RichText::new("● arrêté").color(color::muted()));
             }
         }
         ui.add_space(8.0);
@@ -1490,8 +1230,8 @@ impl EditorUi {
         let mut remove = None;
         for (index, client) in state.mcp_config.clients.iter_mut().enumerate() {
             egui::Frame::new()
-                .fill(color::PANEL_HEADER)
-                .stroke(Stroke::new(1.0, color::BORDER))
+                .fill(color::panel_header())
+                .stroke(Stroke::new(1.0, color::border()))
                 .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS))
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
@@ -1514,7 +1254,7 @@ impl EditorUi {
                                 .get(client.token.len().saturating_sub(4)..)
                                 .unwrap_or("")
                         );
-                        ui.label(RichText::new(masked).monospace().color(color::MUTED));
+                        ui.label(RichText::new(masked).monospace().color(color::muted()));
                         if ui.small_button("Copier").clicked() {
                             ui.ctx().copy_text(client.token.clone());
                             self.copied = Some(("jeton copié".into(), Instant::now()));
@@ -1569,14 +1309,14 @@ impl EditorUi {
             });
             ui.label(
                 RichText::new(format!("pour le client « {} »", client.name))
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
             );
         }
         if let Some((msg, at)) = &self.copied
             && at.elapsed() < Duration::from_secs(3)
         {
-            ui.label(RichText::new(format!("✓ {msg}")).color(color::OK));
+            ui.label(RichText::new(format!("✓ {msg}")).color(color::ok()));
         }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
@@ -1586,7 +1326,7 @@ impl EditorUi {
             ui.label(
                 RichText::new(state.mcp_config_path.display().to_string())
                     .monospace()
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
             );
         });
@@ -1694,14 +1434,11 @@ impl Viewer<'_> {
         self.ui_state.viewport_rect = rect;
         let response = ui.allocate_rect(rect, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, CornerRadius::same(4), color::VIEWPORT);
+        painter.rect_filled(rect, theme::CONTROL_RADIUS, color::viewport());
         if let Some(id) = self.viewport.texture_id {
-            painter.image(
-                id,
-                rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                Color32::WHITE,
-            );
+            egui::Image::new((id, rect.size()))
+                .corner_radius(theme::CONTROL_RADIUS)
+                .paint_at(ui, rect);
         }
         let playing = self.state.mode() == PlayMode::Playing;
         self.ui_state.game_focus = playing && response.hovered();
@@ -1792,9 +1529,12 @@ impl Viewer<'_> {
             self.draw_selection_2d(&painter, rect);
         }
 
+        if self.ui_state.prefs.simple {
+            return;
+        }
         painter.text(
-            rect.right_bottom() + egui::vec2(-10.0, -8.0),
-            egui::Align2::RIGHT_BOTTOM,
+            rect.left_bottom() + egui::vec2(10.0, -8.0),
+            egui::Align2::LEFT_BOTTOM,
             format!(
                 "{:.1} m · ({:.1}, {:.1})",
                 self.viewport.camera.view_height,
@@ -1802,41 +1542,63 @@ impl Viewer<'_> {
                 self.viewport.camera.position.y
             ),
             egui::FontId::monospace(11.0),
-            color::MUTED,
+            color::muted(),
         );
     }
 
-    /// Mode et outil courants, en haut à gauche de la vue.
-    /// Mode et outil, en haut à droite : le haut à gauche est la place habituelle du score.
-    fn mode_badge(&self, painter: &egui::Painter, rect: egui::Rect) {
-        let label = match self.state.mode() {
-            PlayMode::Edit => "Édition",
-            PlayMode::Playing => "Lecture",
-            PlayMode::Paused => "Pause",
-        };
-        let text_color = if self.state.mode() == PlayMode::Playing {
-            color::ACCENT
-        } else {
-            color::MUTED
-        };
-        painter.text(
-            rect.right_top() + egui::vec2(-10.0, 24.0),
-            egui::Align2::RIGHT_TOP,
-            format!(
-                "Outil : {} ({})",
-                self.ui_state.tool.label(),
-                self.ui_state.tool.key()
+    /// État du jeu et outil, en haut à droite : le haut à gauche est la place habituelle du score.
+    /// Pendant la partie, un cadre lumineux entoure la vue.
+    fn mode_badge(&mut self, painter: &egui::Painter, rect: egui::Rect) {
+        let playing = self.state.mode() == PlayMode::Playing;
+        let ctx = painter.ctx().clone();
+        let live = ctx.animate_bool_with_time(
+            egui::Id::unique("cadre_jeu"),
+            playing,
+            2.0 * ctx.global_style().animation_time,
+        );
+        fx::live_frame(painter, rect, live);
+        let (label, dot) = match self.state.mode() {
+            PlayMode::Edit => (
+                format!(
+                    "{} · {}",
+                    self.ui_state.tool.label(),
+                    self.ui_state.tool.key()
+                ),
+                color::muted(),
             ),
-            egui::FontId::proportional(11.0),
-            color::MUTED,
+            PlayMode::Playing => ("Le jeu tourne".to_owned(), color::accent()),
+            PlayMode::Paused => ("En pause".to_owned(), color::warn()),
+        };
+        badge(
+            painter,
+            rect.right_top() + egui::vec2(-10.0, 10.0),
+            &label,
+            dot,
         );
-        painter.text(
-            rect.right_top() + egui::vec2(-10.0, 8.0),
-            egui::Align2::RIGHT_TOP,
-            label,
+        if playing || rect.width() < 600.0 {
+            return;
+        }
+        let empty = self.state.entity_count() == 0;
+        let text = if empty {
+            "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter »"
+        } else if self.viewport.is_3d {
+            "Clic droit : tourner autour · Clic milieu : déplacer · Molette : zoomer · F : tout voir"
+        } else {
+            "Clic : choisir · Clic droit : déplacer la vue · Molette : zoomer · F : tout voir"
+        };
+        let galley = painter.layout_no_wrap(
+            text.to_owned(),
             egui::FontId::proportional(12.0),
-            text_color,
+            color::muted(),
         );
+        let place = if empty {
+            rect.center()
+        } else {
+            rect.right_bottom() - egui::vec2(galley.size().x / 2.0 + 20.0, 20.0)
+        };
+        let area = egui::Rect::from_center_size(place, galley.size() + egui::vec2(20.0, 10.0));
+        painter.rect_filled(area, 12.0, color::panel().gamma_multiply(0.82));
+        painter.galley(area.min + egui::vec2(10.0, 5.0), galley, color::muted());
     }
 
     fn hierarchy_ui(&mut self, ui: &mut Ui) {
@@ -1851,8 +1613,7 @@ impl Viewer<'_> {
                 self.viewport.camera.position.extend(0.0).as_dvec3()
             };
             let mut create = None;
-            let add = ui
-                .button("+ Entité")
+            let add = fx::icon_text_button(ui, Icon::Plus, "Ajouter")
                 .on_hover_text("Ajoute un carré (2D) ou un cube (3D) au centre de la vue");
             tutorial::spotlight(ui.ctx(), self.state, Target::AddEntity, &add);
             if add.clicked() {
@@ -1862,7 +1623,7 @@ impl Viewer<'_> {
                     ObjectKind::Square
                 });
             }
-            let other = ui.menu_button("Autre", |ui| {
+            let other = ui.menu_button("Autres", |ui| {
                 // Une scène est 2D ou 3D : seuls ses objets sont proposés, les deux si elle
                 // est vide.
                 if (empty || !is_3d) && ui.button("Carré 2D").clicked() {
@@ -1891,28 +1652,36 @@ impl Viewer<'_> {
             if let Some(kind) = create {
                 self.state.create_object(kind, at);
             }
-            if ui
-                .add_enabled(
-                    self.state.selected.is_some(),
-                    egui::Button::new("Supprimer"),
-                )
-                .clicked()
-            {
-                self.state.delete_selected();
-            }
+            ui.add_enabled_ui(self.state.selected.is_some(), |ui| {
+                if fx::icon_button(ui, Icon::Trash, "Supprimer").clicked() {
+                    self.state.delete_selected();
+                }
+            });
         });
-        ui.add(
-            egui::TextEdit::singleline(&mut self.ui_state.hierarchy_filter)
-                .hint_text("Filtrer…")
-                .desired_width(f32::INFINITY),
+        fx::search_field(
+            ui,
+            &mut self.ui_state.hierarchy_filter,
+            "Chercher un objet…",
         );
         ui.add_space(4.0);
         let filter = self.ui_state.hierarchy_filter.clone();
         // Phase 146 : seules les lignes visibles sont dessinées, quelle que soit la scène.
         let count = self.state.hierarchy_len(&filter);
+        if count == 0 {
+            let (title, text) = if filter.is_empty() {
+                (
+                    "Aucun objet",
+                    "Cliquez sur « Ajouter », ou glissez un modèle depuis Fichiers vers la scène.",
+                )
+            } else {
+                ("Aucun résultat", "Aucun objet ne porte ce nom.")
+            };
+            fx::empty_state(ui, Icon::Cube, title, text);
+        }
+        // La hauteur vraie d'une ligne : sinon la liste défile à côté.
         let height = (ui.text_style_height(&egui::TextStyle::Button)
             + 2.0 * ui.spacing().button_padding.y)
-            .max(22.0);
+            .max(ui.spacing().interact_size.y);
         let mut area = egui::ScrollArea::vertical().auto_shrink(false);
         if self.ui_state.hierarchy_selected != self.state.selected {
             // Sélection faite ailleurs (viewport, IA…) : sa ligne vient à l'écran.
@@ -1951,11 +1720,11 @@ impl Viewer<'_> {
                 let right = if watchers.is_empty() {
                     RichText::new(format!("#{id}"))
                         .monospace()
-                        .color(color::MUTED)
+                        .color(color::muted())
                         .small()
                 } else {
                     RichText::new(format!("{} · #{id}", watchers.join(", ")))
-                        .color(color::ACCENT)
+                        .color(color::accent())
                         .small()
                 };
                 let r = ui
@@ -1975,6 +1744,28 @@ impl Viewer<'_> {
                                 self.state.outline().fold(id, !folded);
                             }
                         }
+                        let (area, _) =
+                            ui.allocate_exact_size(egui::vec2(16.0, height), Sense::hover());
+                        let icon = self
+                            .state
+                            .entity(id)
+                            .map_or(Icon::Square, |e| object_icon(&self.state.engine.world, e));
+                        let icon = if icon == Icon::Square && row.parent {
+                            Icon::Folder
+                        } else {
+                            icon
+                        };
+                        let ink = if selected {
+                            color::accent()
+                        } else {
+                            color::muted()
+                        };
+                        icons::paint(
+                            ui.painter(),
+                            egui::Rect::from_center_size(area.center(), egui::Vec2::splat(15.0)),
+                            icon,
+                            ink,
+                        );
                         ui.add(
                             egui::Button::selectable(selected, RichText::new(label))
                                 .right_text(right)
@@ -2002,7 +1793,7 @@ impl Viewer<'_> {
                     ui.painter().rect_stroke(
                         r.rect,
                         4.0,
-                        egui::Stroke::new(1.5, color::ACCENT),
+                        egui::Stroke::new(1.5, color::accent()),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -2045,7 +1836,7 @@ impl Viewer<'_> {
                     self.ui_state.run(action, self.state);
                 }
                 r.on_hover_text(
-                    "Glisser sur une autre entité pour l'y attacher ; dans le vide sous la \
+                    "Glisser sur un autre objet pour l'y attacher ; dans le vide sous la \
                          liste (ou clic droit) pour la détacher",
                 );
             }
@@ -2075,21 +1866,135 @@ impl Viewer<'_> {
 
     fn inspector_ui(&mut self, ui: &mut Ui) {
         let Some(id) = self.state.selected else {
-            ui.label(RichText::new("Aucune entité sélectionnée").color(color::MUTED));
+            self.settle_fields(None);
+            fx::empty_state(
+                ui,
+                Icon::Select,
+                "Choisissez un objet",
+                "Cliquez sur un objet dans la scène ou dans la liste : ses réglages s'affichent ici.",
+            );
             return;
         };
         let Some(entity) = self.state.entity(id) else {
             self.state.selected = None;
             return;
         };
+        if self
+            .ui_state
+            .field_edit
+            .as_ref()
+            .is_some_and(|p| !p.is_on(id))
+        {
+            self.settle_fields(None);
+        }
         let components = self
             .state
             .engine
             .registry
             .serialize_entity(&self.state.engine.world, entity)
             .unwrap_or_default();
+        self.inspector_header(ui, id, entity, &components);
+
+        let mut remove = None;
+        for (name, value) in inspector_order(&components) {
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(color::panel_header())
+                .corner_radius(CornerRadius::same(theme::PANEL_RADIUS - 2))
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    let mut open = egui::collapsing_header::CollapsingState::load_with_default_open(
+                        ui.ctx(),
+                        egui::Id::unique(("composant", name)),
+                        true,
+                    );
+                    let article = crate::guides::help::for_component(name);
+                    match component_header(ui, name, &mut open, article) {
+                        Some(HeaderAsk::Remove) => remove = Some(name.clone()),
+                        Some(HeaderAsk::Help(id)) => self.ui_state.open_help(id),
+                        None => {}
+                    }
+                    // Champs clairs sur la carte.
+                    ui.visuals_mut().widgets.inactive.bg_fill = color::panel();
+                    ui.visuals_mut().widgets.inactive.weak_bg_fill = color::panel();
+                    open.show_body_unindented(ui, |ui| {
+                        ui.add_space(4.0);
+                        self.component_ui(ui, id, entity, name, value);
+                    });
+                });
+        }
+        if let Some(name) = remove {
+            self.state.component_on_selection(&name, None);
+        }
+
+        ui.add_space(6.0);
+        self.matter_ui(ui, id, entity);
+        self.liquid_ui(ui, id, entity);
+        self.sky_ui(ui, id, entity);
+        self.gas_ui(ui, id, entity);
+        self.heat_ui(ui, id, entity);
+        self.electric_ui(ui, id, entity);
+        self.destruction_ui(ui, id, entity);
+        self.structure_ui(ui, id, entity);
+        self.wind_ui(ui, id, entity);
+
+        ui.add_space(8.0);
+        self.add_component_ui(ui, id, &components);
+    }
+
+    /// Icône, nom et numéro de l'objet, puis les actions sur plusieurs objets.
+    fn inspector_header(
+        &mut self,
+        ui: &mut Ui,
+        id: EntityId,
+        entity: bevy_ecs::entity::Entity,
+        components: &se_ecs::SerializedComponents,
+    ) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Entité #{id}")).heading());
+            icons::show(
+                ui,
+                object_icon(&self.state.engine.world, entity),
+                22.0,
+                color::accent(),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!("#{id}"))
+                        .monospace()
+                        .color(color::muted())
+                        .small(),
+                )
+                .on_hover_text("Numéro de l'objet dans la scène");
+                let Some(Value::String(name)) = components.get("Name") else {
+                    ui.label(RichText::new("(sans nom)").color(color::muted()));
+                    return;
+                };
+                let key = (id.0, "Name".to_owned());
+                let buffer = self
+                    .ui_state
+                    .json_buffers
+                    .entry(key.clone())
+                    .or_insert_with(|| name.clone());
+                let r = ui.add(
+                    egui::TextEdit::singleline(buffer)
+                        .hint_text("Nom de l'objet")
+                        .font(theme::bold(15.0))
+                        .margin(Margin::symmetric(8, 5))
+                        .desired_width(f32::INFINITY),
+                );
+                if r.lost_focus() && *buffer != *name {
+                    let value = json!(buffer.clone());
+                    self.ui_state.json_buffers.remove(&key);
+                    self.state.execute(Command::SetComponent {
+                        id,
+                        name: "Name".into(),
+                        value,
+                    });
+                } else if !r.has_focus() {
+                    buffer.clone_from(name);
+                }
+            });
         });
         let several = self.state.selection_len();
         if several > 1 {
@@ -2097,7 +2002,7 @@ impl Viewer<'_> {
                 RichText::new(format!(
                     "{several} objets sélectionnés : chaque réglage s'applique à tous"
                 ))
-                .color(color::ACCENT),
+                .color(color::accent()),
             );
             ui.horizontal_wrapped(|ui| {
                 let mut action = None;
@@ -2115,85 +2020,54 @@ impl Viewer<'_> {
                 }
             });
         }
-        ui.add_space(4.0);
+    }
 
-        // Nom.
-        if let Some(Value::String(name)) = components.get("Name") {
-            let key = (id.0, "Name".to_owned());
-            let buffer = self
-                .ui_state
-                .json_buffers
-                .entry(key.clone())
-                .or_insert_with(|| name.clone());
-            let r = ui.add(egui::TextEdit::singleline(buffer).desired_width(f32::INFINITY));
-            if r.lost_focus() && *buffer != *name {
-                let value = json!(buffer.clone());
-                self.ui_state.json_buffers.remove(&key);
-                self.state.execute(Command::SetComponent {
-                    id,
-                    name: "Name".into(),
-                    value,
-                });
-            } else if !r.has_focus() {
-                *buffer = name.clone();
+    /// Réglages d'un composant.
+    fn component_ui(
+        &mut self,
+        ui: &mut Ui,
+        id: EntityId,
+        entity: bevy_ecs::entity::Entity,
+        name: &str,
+        value: &Value,
+    ) {
+        let partial = match name {
+            "Transform" => {
+                self.transform_fields(ui, id, entity);
+                return;
             }
+            "Transform3d" => {
+                self.transform3d_fields(ui, id, entity);
+                return;
+            }
+            "Data" => {
+                self.data_fields(ui, id, entity);
+                true
+            }
+            _ => {
+                self.color_field(ui, id, entity, name);
+                let skip: &[&str] = match name {
+                    "Sprite" => &["color"],
+                    "Model3d" => &["tint"],
+                    _ => &[],
+                };
+                self.auto_fields(ui, id, name, value, skip)
+            }
+        };
+        if partial || !self.ui_state.prefs.simple {
+            egui::CollapsingHeader::new(RichText::new("Texte JSON").color(color::muted()).small())
+                .id_salt(("json", id.0, name))
+                .show(ui, |ui| self.json_editor(ui, id, name, value));
         }
+    }
 
-        ui.add_space(6.0);
-        self.matter_ui(ui, id, entity);
-        self.liquid_ui(ui, id, entity);
-        self.sky_ui(ui, id, entity);
-        self.gas_ui(ui, id, entity);
-        self.heat_ui(ui, id, entity);
-        self.electric_ui(ui, id, entity);
-        self.destruction_ui(ui, id, entity);
-        self.structure_ui(ui, id, entity);
-        self.wind_ui(ui, id, entity);
-
-        let mut remove = None;
-        for (name, value) in inspector_order(&components) {
-            ui.add_space(6.0);
-            egui::Frame::new()
-                .fill(color::PANEL_HEADER)
-                .corner_radius(CornerRadius::same(theme::CONTROL_RADIUS))
-                .inner_margin(Margin::same(8))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        theme::section(ui, name);
-                        if let Some(article) = crate::guides::help::for_component(name) {
-                            self.ui_state.help_bubble(ui, article);
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .small_button("×")
-                                .on_hover_text("Retirer le composant")
-                                .clicked()
-                            {
-                                remove = Some(name.clone());
-                            }
-                        });
-                    });
-                    if name == "Transform" {
-                        self.transform_fields(ui, id, entity);
-                    } else if name == "Transform3d" {
-                        self.transform3d_fields(ui, id, entity);
-                    } else if name == "Data" {
-                        self.data_fields(ui, id, entity);
-                        egui::CollapsingHeader::new("Texte JSON")
-                            .id_salt(("data-json", id.0))
-                            .show(ui, |ui| self.json_editor(ui, id, name, value));
-                    } else {
-                        self.color_field(ui, id, entity, name);
-                        self.json_editor(ui, id, name, value);
-                    }
-                });
-        }
-        if let Some(name) = remove {
-            self.state.component_on_selection(&name, None);
-        }
-
-        ui.add_space(8.0);
-        let missing: Vec<&str> = self
+    fn add_component_ui(
+        &mut self,
+        ui: &mut Ui,
+        id: EntityId,
+        components: &se_ecs::SerializedComponents,
+    ) {
+        let mut missing: Vec<&str> = self
             .state
             .engine
             .registry
@@ -2201,57 +2075,82 @@ impl Viewer<'_> {
             .into_iter()
             .filter(|n| !components.contains_key(*n) && !se_mcp::ENGINE_COMPONENTS.contains(n))
             .collect();
-        if !missing.is_empty() {
-            if !components.contains_key("Script") {
-                let button = theme::accent_button(ui, "Ajouter un script")
-                    .on_hover_text("Crée un script de départ et l'ouvre dans l'onglet Code");
-                tutorial::spotlight(ui.ctx(), self.state, Target::AddScript, &button);
-                if button.clicked()
-                    && let Some(file) = self.state.add_script(id)
-                {
-                    self.code_show(&file);
-                }
-                ui.add_space(4.0);
+        if missing.is_empty() {
+            return;
+        }
+        missing.sort_by_cached_key(|n| (names::family(n), names::title(n)));
+        if !components.contains_key("Script") {
+            let button = fx::primary_button(ui, Some(Icon::Code), "Ajouter un script")
+                .on_hover_text("Crée un script de départ et l'ouvre dans l'onglet Code");
+            tutorial::spotlight(ui.ctx(), self.state, Target::AddScript, &button);
+            if button.clicked()
+                && let Some(file) = self.state.add_script(id)
+            {
+                self.code_show(&file);
             }
-            let menu = ui.menu_button("+ Ajouter un composant", |ui| {
-                let filter = &mut self.ui_state.component_filter;
-                let field =
-                    ui.add(egui::TextEdit::singleline(filter).hint_text("Chercher un composant…"));
-                // Ouvert : on peut taper tout de suite.
-                if ui.memory(|m| m.focused().is_none()) {
-                    field.request_focus();
-                }
-                let found: Vec<&str> = missing
-                    .into_iter()
-                    .filter(|name| matches(name, filter))
-                    .collect();
-                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let mut chosen = found.first().copied().filter(|_| enter);
-                egui::ScrollArea::vertical()
-                    .max_height(420.0)
-                    .show(ui, |ui| {
-                        for name in found {
-                            if ui.button(name).clicked() {
-                                chosen = Some(name);
-                            }
+            ui.add_space(4.0);
+        }
+        // Un clic dans le champ de recherche ne doit pas refermer le menu.
+        let stay = egui::containers::menu::MenuConfig::new()
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+        let button = egui::containers::menu::MenuButton::new("+ Ajouter un composant").config(stay);
+        let (_, menu) = button.ui(ui, |ui| {
+            ui.set_width(300.0);
+            let filter = &mut self.ui_state.component_filter;
+            let field = fx::search_field(ui, filter, "Chercher : son, lumière, porte…");
+            // Lu avant de reprendre le clavier : la demande efface l'information.
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            // Ouvert : on peut taper tout de suite.
+            if ui.memory(|m| m.focused().is_none()) {
+                field.request_focus();
+            }
+            let found: Vec<&str> = missing
+                .into_iter()
+                .filter(|name| {
+                    let family = names::family(name).title();
+                    matches(&format!("{} {name} {family}", names::title(name)), filter)
+                })
+                .collect();
+            let mut chosen = found.first().copied().filter(|_| enter);
+            egui::ScrollArea::vertical()
+                .max_height(420.0)
+                .show(ui, |ui| {
+                    let mut family = None;
+                    for name in found {
+                        let of = names::family(name);
+                        if family != Some(of) {
+                            family = Some(of);
+                            ui.add_space(6.0);
+                            theme::section(ui, of.title());
                         }
-                    });
-                if let Some(name) = chosen {
-                    if name == "Script" {
-                        // Un script a besoin de son fichier : même action que le bouton.
-                        if let Some(file) = self.state.add_script(id) {
-                            self.code_show(&file);
+                        let r = ui.horizontal(|ui| {
+                            icons::show(ui, names::icon(name), 16.0, color::muted());
+                            ui.add(
+                                egui::Button::new((names::title(name), egui::Atom::grow()))
+                                    .frame_when_inactive(false)
+                                    .min_size(egui::vec2(ui.available_width(), 0.0)),
+                            )
+                        });
+                        if r.inner.on_hover_text(name).clicked() {
+                            chosen = Some(name);
                         }
-                    } else {
-                        let value = se_mcp::starting_value(name);
-                        self.state.component_on_selection(name, Some(&value));
                     }
-                    ui.close();
+                });
+            if let Some(name) = chosen {
+                if name == "Script" {
+                    // Un script a besoin de son fichier : même action que le bouton.
+                    if let Some(file) = self.state.add_script(id) {
+                        self.code_show(&file);
+                    }
+                } else {
+                    let value = se_mcp::starting_value(name);
+                    self.state.component_on_selection(name, Some(&value));
                 }
-            });
-            if menu.inner.is_none() {
-                self.ui_state.component_filter.clear();
+                ui.close();
             }
+        });
+        if menu.is_none() {
+            self.ui_state.component_filter.clear();
         }
     }
 
@@ -2388,11 +2287,11 @@ impl Viewer<'_> {
             .show(ui, |ui| {
                 for (key, value) in &mut after.0 {
                     if let Value::Bool(on) = value {
-                        ui.label(key);
+                        ui.label(names::field(key)).on_hover_text(key.as_str());
                         responses.push(ui.checkbox(on, if *on { "oui" } else { "non" }));
                         ui.end_row();
                     } else if let Some(mut number) = value.as_f64() {
-                        ui.label(key);
+                        ui.label(names::field(key)).on_hover_text(key.as_str());
                         let r =
                             ui.add(egui::DragValue::new(&mut number).speed(0.1).max_decimals(3));
                         if r.changed() {
@@ -2542,7 +2441,7 @@ impl Viewer<'_> {
                 Err(e) => {
                     ui.label(
                         RichText::new(format!("JSON invalide : {e}"))
-                            .color(color::ERROR)
+                            .color(color::error())
                             .small(),
                     );
                 }
@@ -2557,7 +2456,7 @@ impl Viewer<'_> {
             }
             ui.label(
                 RichText::new(format!("{} messages", self.state.console.len()))
-                    .color(color::MUTED)
+                    .color(color::muted())
                     .small(),
             );
         });
@@ -2567,9 +2466,9 @@ impl Viewer<'_> {
             .show(ui, |ui| {
                 for line in &self.state.console {
                     let c = match line.severity {
-                        Severity::Info => color::TEXT,
-                        Severity::Warn => color::WARN,
-                        Severity::Error => color::ERROR,
+                        Severity::Info => color::text(),
+                        Severity::Warn => color::warn(),
+                        Severity::Error => color::error(),
                     };
                     ui.label(RichText::new(&line.text).monospace().color(c));
                 }
@@ -2592,19 +2491,19 @@ impl Viewer<'_> {
                 if self.ui_state.journal_view_commands {
                     for e in self.state.history.journal.entries() {
                         let (text, c) = match &e.result {
-                            Ok(s) => (s.clone(), color::TEXT),
-                            Err(s) => (s.clone(), color::ERROR),
+                            Ok(s) => (s.clone(), color::text()),
+                            Err(s) => (s.clone(), color::error()),
                         };
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
                                 RichText::new(format!("#{}", e.seq))
                                     .monospace()
-                                    .color(color::MUTED),
+                                    .color(color::muted()),
                             );
-                            ui.label(RichText::new(e.source.to_string()).color(color::ACCENT));
+                            ui.label(RichText::new(e.source.to_string()).color(color::accent()));
                             ui.label(
                                 RichText::new(format!("{:?}", e.action).to_lowercase())
-                                    .color(color::MUTED),
+                                    .color(color::muted()),
                             );
                             ui.label(RichText::new(text).color(c));
                         });
@@ -2612,21 +2511,21 @@ impl Viewer<'_> {
                 } else {
                     if self.state.mcp_log.is_empty() {
                         ui.label(
-                            RichText::new("Aucun appel MCP pour l'instant.").color(color::MUTED),
+                            RichText::new("Aucun appel MCP pour l'instant.").color(color::muted()),
                         );
                     }
                     for e in self.state.mcp_log.entries() {
                         let (text, c) = match &e.result {
-                            Ok(s) => (s.clone(), color::OK),
-                            Err(s) => (s.clone(), color::ERROR),
+                            Ok(s) => (s.clone(), color::ok()),
+                            Err(s) => (s.clone(), color::error()),
                         };
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
                                 RichText::new(format!("#{}", e.seq))
                                     .monospace()
-                                    .color(color::MUTED),
+                                    .color(color::muted()),
                             );
-                            ui.label(RichText::new(&e.client).color(color::ACCENT));
+                            ui.label(RichText::new(&e.client).color(color::accent()));
                             ui.label(RichText::new(&e.tool).monospace().strong());
                             let mut params = e.params.to_string();
                             if params.len() > 120 {
@@ -2636,7 +2535,7 @@ impl Viewer<'_> {
                             ui.label(
                                 RichText::new(params)
                                     .monospace()
-                                    .color(color::MUTED)
+                                    .color(color::muted())
                                     .small(),
                             );
                             ui.label(RichText::new(format!("→ {text}")).color(c));
@@ -2658,14 +2557,116 @@ fn shortcut_list(ui: &mut Ui, id: &str, shortcuts: &[(&str, &str, &str)]) {
             for (keys, label, of) in shortcuts {
                 if *of != group {
                     group = of;
-                    ui.label(RichText::new(of.to_uppercase()).color(color::MUTED).small());
+                    ui.label(
+                        RichText::new(of.to_uppercase())
+                            .color(color::muted())
+                            .small(),
+                    );
                     ui.end_row();
                 }
-                ui.label(RichText::new(*keys).monospace().color(color::ACCENT));
+                ui.label(RichText::new(*keys).monospace().color(color::accent()));
                 ui.label(*label);
                 ui.end_row();
             }
         });
+}
+
+/// Demande faite dans le titre d'une carte de composant.
+enum HeaderAsk {
+    Remove,
+    Help(&'static str),
+}
+
+/// Titre d'une carte de composant : cliquer dessus la replie.
+fn component_header(
+    ui: &mut Ui,
+    name: &str,
+    open: &mut egui::collapsing_header::CollapsingState,
+    article: Option<&'static crate::guides::help::Article>,
+) -> Option<HeaderAsk> {
+    let height = ui.spacing().interact_size.y + 6.0;
+    let mut ask = None;
+    ui.horizontal(|ui| {
+        let bubble = if article.is_some() { 30.0 } else { 0.0 };
+        let width = (ui.available_width() - height - 14.0 - bubble).max(40.0);
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+        let title = names::title(name);
+        let verb = if open.is_open() {
+            "Replier"
+        } else {
+            "Déplier"
+        };
+        r.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{verb} {title}"))
+        });
+        let hover = ui
+            .ctx()
+            .animate_bool_responsive(r.id.with("survol"), r.hovered() || r.has_focus());
+        let ink = color::muted().lerp_to_gamma(color::accent(), hover);
+        let painter = ui.painter();
+        let icon = |x: f32| {
+            egui::Rect::from_center_size(
+                rect.left_center() + egui::vec2(x, 0.0),
+                egui::Vec2::splat(17.0),
+            )
+        };
+        icons::paint(painter, icon(9.0), names::icon(name), ink);
+        let text = painter.layout_no_wrap(title, theme::bold(13.5), color::text());
+        let after = 26.0 + text.size().x + 12.0;
+        painter.galley(
+            rect.left_center() + egui::vec2(26.0, -text.size().y / 2.0),
+            text,
+            color::text(),
+        );
+        draw_fold_arrow(ui, icon(after), !open.is_open(), r.hovered());
+        if r.clicked() {
+            open.toggle(ui);
+        }
+        r.on_hover_text(name);
+        if let Some(article) = article
+            && learn::help_button(ui, article).clicked()
+        {
+            ask = Some(HeaderAsk::Help(article.id));
+        }
+        if fx::icon_button(ui, Icon::Close, "Retirer le composant").clicked() {
+            ask = Some(HeaderAsk::Remove);
+        }
+    });
+    ask
+}
+
+/// Icône d'un objet, d'après ce qu'il porte.
+fn object_icon(world: &bevy_ecs::world::World, entity: bevy_ecs::entity::Entity) -> Icon {
+    use se_ecs as e;
+    if world.get::<e::Camera3d>(entity).is_some() {
+        Icon::Camera
+    } else if world.get::<e::DirectionalLight>(entity).is_some()
+        || world.get::<e::PointLight>(entity).is_some()
+    {
+        Icon::Sun
+    } else if world.get::<e::Model3d>(entity).is_some() {
+        Icon::Cube
+    } else if world.get::<e::Sprite>(entity).is_some() {
+        Icon::Image
+    } else if world.get::<e::UiLabel>(entity).is_some() {
+        Icon::Text
+    } else {
+        Icon::Square
+    }
+}
+
+/// Pastille sur la vue : un point de couleur et un texte.
+fn badge(painter: &egui::Painter, right_top: egui::Pos2, text: &str, dot: Color32) {
+    let galley = painter.layout_no_wrap(
+        text.to_owned(),
+        egui::FontId::proportional(12.0),
+        color::text(),
+    );
+    let size = galley.size() + egui::vec2(32.0, 10.0);
+    let rect = egui::Align2::RIGHT_TOP.anchor_size(right_top, size);
+    painter.rect_filled(rect, 12.0, color::panel().gamma_multiply(0.82));
+    painter.circle_filled(rect.left_center() + egui::vec2(12.0, 0.0), 3.5, dot);
+    painter.galley(rect.min + egui::vec2(22.0, 5.0), galley, color::text());
 }
 
 /// Triangle d'une branche de l'arbre : vers la droite repliée, vers le bas dépliée.
@@ -2676,7 +2677,11 @@ fn draw_fold_arrow(ui: &Ui, area: egui::Rect, folded: bool, hovered: bool) {
     } else {
         [(-4.0, -2.5), (4.0, -2.5), (0.0, 3.0)]
     };
-    let fill = if hovered { color::TEXT } else { color::MUTED };
+    let fill = if hovered {
+        color::text()
+    } else {
+        color::muted()
+    };
     ui.painter().add(egui::Shape::convex_polygon(
         points
             .iter()
@@ -2688,8 +2693,8 @@ fn draw_fold_arrow(ui: &Ui, area: egui::Rect, folded: bool, hovered: bool) {
 }
 
 fn draw_gizmo(painter: &egui::Painter, tool: GizmoTool, center: egui::Pos2, rotation: f32) {
-    let red = Color32::from_rgb(0xff, 0x7b, 0x72);
-    let green = Color32::from_rgb(0x7b, 0xd8, 0x8f);
+    let red = color::axis_x();
+    let green = color::axis_y();
     let len = 56.0;
     let (sin, cos) = rotation.sin_cos();
     // Axes locaux (Y écran vers le bas).
@@ -2711,13 +2716,13 @@ fn draw_gizmo(painter: &egui::Painter, tool: GizmoTool, center: egui::Pos2, rota
             painter.rect_filled(
                 egui::Rect::from_min_size(center + egui::vec2(8.0, -20.0), egui::vec2(12.0, 12.0)),
                 CornerRadius::same(2),
-                color::ACCENT.gamma_multiply(0.6),
+                color::accent().gamma_multiply(0.6),
             );
         }
         GizmoTool::Rotate => {
-            painter.circle_stroke(center, len, Stroke::new(2.0, color::ACCENT));
+            painter.circle_stroke(center, len, Stroke::new(2.0, color::accent()));
             painter.line_segment([center, center + x_axis * len], Stroke::new(1.5, red));
-            painter.circle_filled(center + x_axis * len, 5.0, color::ACCENT);
+            painter.circle_filled(center + x_axis * len, 5.0, color::accent());
         }
         GizmoTool::Scale => {
             for (axis, c) in [(x_axis, red), (y_axis, green)] {
@@ -2732,7 +2737,7 @@ fn draw_gizmo(painter: &egui::Painter, tool: GizmoTool, center: egui::Pos2, rota
             painter.rect_filled(
                 egui::Rect::from_center_size(center, egui::vec2(10.0, 10.0)),
                 CornerRadius::same(2),
-                color::ACCENT,
+                color::accent(),
             );
         }
     }
@@ -2848,7 +2853,13 @@ mod tests {
     #[test]
     fn every_component_survives_its_life_in_the_editor() {
         let dir = std::env::temp_dir().join(format!("se_panels_vie_{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("cine")).unwrap();
+        // La cinématique que `CinePlayback` nomme au départ.
+        std::fs::write(
+            dir.join("cine/intro.secine"),
+            r#"{ "version": 1, "name": "intro", "duration": 1.0 }"#,
+        )
+        .unwrap();
         let mut state = EditorState::new(&dir, dir.join("mcp.json")).unwrap();
         let names: Vec<String> = state
             .engine
