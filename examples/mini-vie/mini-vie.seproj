@@ -1,4 +1,5 @@
 version = 1
+engine = "0.1.0"
 name = "Mini vie"
 game_version = "0.1.0"
 executable = "MiniVie"

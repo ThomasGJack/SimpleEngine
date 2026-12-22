@@ -30,6 +30,7 @@ mod api;
 mod budget;
 mod bytecode;
 mod completion;
+mod compat_api;
 mod component;
 mod convert;
 mod debug;

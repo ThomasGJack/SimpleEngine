@@ -125,6 +125,10 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "compatibilité",
+        &["project_compat", "upgrade_project", "rollback_project"],
+    ),
+    (
         "prefabs",
         &["prefab_create", "prefab_variant", "prefab_instantiate"],
     ),

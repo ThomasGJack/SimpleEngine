@@ -141,11 +141,21 @@ fn real_main() -> Result<()> {
     if let Some(project) = &args.open {
         let state = InstallState::load(&root)?.context("SimpleEngine n'est pas installé")?;
         let dir = system::project_dir_for(project);
-        system::launch(
-            &root,
-            &state,
-            &["--project".into(), dir.display().to_string()],
-        )?;
+        let launch_args = ["--project".into(), dir.display().to_string()];
+        // Phase 157 : chaque projet s'ouvre avec la version qui l'a enregistré, si elle est
+        // installée.
+        match system::project_engine(project) {
+            Some(engine) => {
+                let version = state.version_for(&engine).with_context(|| {
+                    format!(
+                        "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}) : installer la {engine} depuis « SimpleEngine Setup »",
+                        state.installed_list()
+                    )
+                })?;
+                system::launch_version(&root, version, &launch_args)?;
+            }
+            None => system::launch(&root, &state, &launch_args)?,
+        }
         return Ok(());
     }
     if args.info {

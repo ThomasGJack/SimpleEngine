@@ -15,6 +15,7 @@ use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
 
 use crate::api::{ApiContext, with_api};
+use crate::compat_api::Compat;
 use crate::budget::{ScriptBudget, ScriptProfiler, ScriptReport};
 use crate::bytecode::{BytecodeCache, BytecodeStats, CompileOptions, OPTIMIZATION_LEVEL};
 use crate::debug::{
@@ -210,6 +211,8 @@ pub struct ScriptHost {
     /// Scripts globaux dont `on_start()` doit être appelé au prochain tick.
     pending_start: BTreeSet<String>,
     filter: Option<LoadFilter>,
+    /// Phase 157 : fonctions dépassées encore servies.
+    compat: Compat,
     overlay: Option<EnvOverlay>,
     /// Erreurs d'exécution du dernier tick, répétées comprises (voir [`Self::take_tick_errors`]).
     tick_errors: Vec<(String, String)>,
@@ -339,6 +342,7 @@ impl ScriptHost {
             retry_starts: BTreeSet::new(),
             pending_start: BTreeSet::new(),
             filter: None,
+            compat: Compat::default(),
             overlay: None,
             tick_errors: Vec::new(),
             watcher: None,
@@ -436,6 +440,53 @@ impl ScriptHost {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Phase 157 : remplace la table des fonctions dépassées (tests d'une version à venir).
+    pub fn set_replacements(&mut self, table: se_compat::Replacements, engine: se_compat::Version) {
+        self.compat = Compat::new(table, engine);
+    }
+
+    /// Phase 157 : fonctions que les scripts peuvent appeler (`module.fonction`), triées,
+    /// extensions du jeu comprises et anciennes écritures exclues.
+    ///
+    /// # Errors
+    /// [`ScriptError::Lua`] si l'API ne peut pas être construite.
+    pub fn api_names(
+        &self,
+        world: &mut bevy_ecs::world::World,
+    ) -> Result<Vec<String>, ScriptError> {
+        let mut logs = ScriptLogs::default();
+        let compat = Compat::new(se_compat::Replacements::default(), se_compat::engine_version());
+        let ctx = ApiContext {
+            world: std::cell::RefCell::new(world),
+            registry: &self.registry,
+            logs: std::cell::RefCell::new(&mut logs),
+            current: std::cell::RefCell::new(String::new()),
+            entity: std::cell::Cell::new(None),
+            has_function: &|_, _| Ok(()),
+            compat: &compat,
+        };
+        let mut names = with_api(&self.lua, &self.api, &ctx, || -> mlua::Result<Vec<String>> {
+            let mut names = Vec::new();
+            for pair in self.api.pairs::<String, mlua::Value>() {
+                let (module, value) = pair?;
+                match value {
+                    mlua::Value::Table(table) => {
+                        for pair in table.pairs::<mlua::Value, mlua::Value>() {
+                            if let (mlua::Value::String(name), mlua::Value::Function(_)) = pair? {
+                                names.push(format!("{module}.{}", name.to_string_lossy()));
+                            }
+                        }
+                    }
+                    mlua::Value::Function(_) if module != DBG_FN => names.push(module),
+                    _ => {}
+                }
+            }
+            Ok(names)
+        })??;
+        names.sort();
+        Ok(names)
     }
 
     /// Change le temps maximal d'un appel de script.
@@ -665,6 +716,7 @@ impl ScriptHost {
 
     /// Exécute `source` comme script `name` dans un environnement neuf, puis le gèle.
     fn compile(&mut self, name: &str, source: String) -> Result<(), ScriptError> {
+        self.compat.forget(name);
         let env = self.lua.create_table()?;
         let meta = self.lua.create_table()?;
         let view = match &self.overlay {
@@ -1197,6 +1249,7 @@ impl ScriptHost {
                 current: std::cell::RefCell::new(String::new()),
                 entity: std::cell::Cell::new(None),
                 has_function: &has_function,
+                compat: &self.compat,
             };
             let epoch = self.epoch;
             let budget = self.budget;
@@ -1489,6 +1542,7 @@ impl ScriptHost {
                 current: std::cell::RefCell::new(target.clone()),
                 entity: std::cell::Cell::new(self_id),
                 has_function: &has_function,
+                compat: &self.compat,
             };
             let lua = &self.lua;
             self.arm();

@@ -1,6 +1,7 @@
 # Projet de démonstration SimpleEngine (build de distribution, phase 16).
 # Build : cargo run -p se_build --bin sebuild -- demo.seproj [--steam]
 version = 1
+engine = "0.1.0"
 name = "SimpleEngine Démo"
 game_version = "0.1.0"
 executable = "SimpleDemo"

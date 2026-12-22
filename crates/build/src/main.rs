@@ -11,6 +11,10 @@
 //!   --no-optimize     sans pipeline d'assets (tous les assets, archive deflate)
 //!   --web             build navigateur (WebGPU, phase 38) : index.html + client wasm
 //!   --sync-assets     ne construit rien : crée les fiches .semeta et répare les liens (phase 133)
+//!   --upgrade         met le projet à jour vers cette version du moteur (sauvegarde comprise)
+//!   --dry-run         (avec --upgrade) montre ce qui changerait, sans rien écrire
+//!   --rollback        rend le projet tel qu'avant la dernière mise à jour
+//!   --force           (avec --rollback) même si des fichiers ont été retouchés depuis
 //!   --server PARAMS   (avec --web) serveur par défaut de la page, ex. ws=ws://1.2.3.4:5001
 //! ```
 
@@ -21,7 +25,7 @@ use se_build::{BuildOptions, DistPlatform, ProjectFile, build};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
                      [--platform windows|linux|macos|steamdeck] [--target CIBLE] [--runtime FICHIER] \
-                     [--no-optimize] [--sync-assets] [--web [--server PARAMS]]";
+                     [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -34,6 +38,7 @@ fn main() -> Result<()> {
     let mut optimize = true;
     let mut web = false;
     let mut sync = false;
+    let (mut upgrade, mut dry_run, mut rollback, mut force) = (false, false, false, false);
     let mut server = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -47,6 +52,10 @@ fn main() -> Result<()> {
             "--no-optimize" => optimize = false,
             "--web" => web = true,
             "--sync-assets" => sync = true,
+            "--upgrade" => upgrade = true,
+            "--dry-run" => dry_run = true,
+            "--rollback" => rollback = true,
+            "--force" => force = true,
             "--server" => server = Some(args.next().context("--server attend des paramètres")?),
             "--platform" => {
                 let name = args.next().context("--platform attend un nom")?;
@@ -83,6 +92,19 @@ fn main() -> Result<()> {
     let Some(project) = project else {
         bail!("aucun fichier .seproj donné ; {USAGE}");
     };
+    if rollback {
+        let (backup, ops) = se_build::upgrade::rollback(&project, force)?;
+        se_build::upgrade::apply(&ops)?;
+        println!(
+            "{} fichier(s) rendus, projet revenu à la version {}",
+            backup.files.len(),
+            backup.from.as_deref().unwrap_or("d'avant la 0.2")
+        );
+        return Ok(());
+    }
+    if upgrade {
+        return upgrade_project(&project, dry_run);
+    }
     if sync {
         let dir = project.parent().map(PathBuf::from).unwrap_or_default();
         let assets = ProjectFile::load(&project)?.assets_dir(&dir);
@@ -112,5 +134,34 @@ fn main() -> Result<()> {
         optimize,
     })?;
     print!("{}", report.summary());
+    Ok(())
+}
+
+/// `--upgrade` : montre la mise à jour, puis l'écrit sauf avec `--dry-run`.
+fn upgrade_project(project: &std::path::Path, dry_run: bool) -> anyhow::Result<()> {
+    let plan = se_build::upgrade::plan(project)?;
+    println!("{}", plan.summary());
+    for file in &plan.files {
+        println!("  {} : {}", file.path, file.changes.join(", "));
+        for (line, before, after) in &file.preview {
+            println!("    {line:>5} - {before}\n          + {after}");
+        }
+    }
+    for fix in &plan.manual {
+        println!("  à la main, {}:{} : {}", fix.path, fix.line, fix.message);
+    }
+    if plan.newer {
+        bail!("mise à jour impossible");
+    }
+    if dry_run || plan.is_empty() {
+        return Ok(());
+    }
+    let (backup, ops) = plan.ops()?;
+    se_build::upgrade::apply(&ops)?;
+    println!(
+        "fait ; originaux dans {}/{} (retour arrière : --rollback)",
+        se_build::upgrade::BACKUP_DIR,
+        backup.name
+    );
     Ok(())
 }

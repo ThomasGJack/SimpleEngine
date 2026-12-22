@@ -518,6 +518,7 @@ fn main() -> Result<()> {
     if let Some(scene) = scene {
         state.open_scene(Path::new(&scene));
     }
+    state.announce_compat();
     if state.mcp_config.enabled {
         state.start_mcp();
         if let (Some(url), Some(client)) = (state.mcp_url(), state.mcp_config.clients.first()) {

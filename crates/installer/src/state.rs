@@ -139,6 +139,34 @@ impl InstallState {
             })
     }
 
+    /// Version à utiliser pour un projet fait avec le moteur `engine` (phase 157) : la même
+    /// version mineure si elle est installée (la plus récente des correctifs), sinon la
+    /// version courante si elle est plus récente que le projet, sinon la plus récente
+    /// installée qui sait l'ouvrir. `None` : il faut installer une version plus récente.
+    pub fn version_for(&self, engine: &str) -> Option<&InstalledVersion> {
+        let Some(wanted) = Version::parse(engine) else {
+            return self.current_version();
+        };
+        let minor = |v: &Version| (v.major, v.minor);
+        let mut known: Vec<(Version, &InstalledVersion)> = self
+            .versions
+            .iter()
+            .filter_map(|v| Some((Version::parse(&v.version)?, v)))
+            .collect();
+        known.sort_by(|a, b| a.0.cmp(&b.0));
+        if let Some((_, same)) = known.iter().rfind(|(v, _)| minor(v) == minor(&wanted)) {
+            return Some(same);
+        }
+        self.current_version()
+            .filter(|c| Version::parse(&c.version).is_some_and(|v| minor(&v) > minor(&wanted)))
+            .or_else(|| {
+                known
+                    .last()
+                    .filter(|(v, _)| minor(v) > minor(&wanted))
+                    .map(|(_, v)| *v)
+            })
+    }
+
     /// Liste lisible des versions installées.
     pub fn installed_list(&self) -> String {
         if self.versions.is_empty() {

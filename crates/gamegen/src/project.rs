@@ -464,6 +464,7 @@ pub fn write_project(
     let scene_rel = format!("scenes/{name}.sescene");
     let seproj = ProjectFile {
         version: 1,
+        engine: Some(se_core::ENGINE_VERSION.to_owned()),
         name: project.spec.title.clone(),
         game_version: "0.1.0".to_owned(),
         executable: Some(name.clone()),
