@@ -114,6 +114,8 @@ fn debris(e: &mut Engine) -> Vec<(Role, Vec3)> {
 #[test]
 fn a_wall_ruins_the_front_and_the_nose_stays_against_it() {
     let mut e = game();
+    // Le sol des pièces tombées.
+    wall(&mut e, Vec3::new(0.0, -0.5, 0.0), Vec3::new(80.0, 0.5, 80.0));
     wall(&mut e, Vec3::new(0.0, 1.5, -11.0), Vec3::new(6.0, 1.5, 1.0));
     let c = car(&mut e, 1, Vec2::ZERO, 0.0, 60.0);
     run(&mut e, 6);
