@@ -150,10 +150,20 @@ declare liquid: {
     tank: (args: {id: EntityId?, position: {number}?, size: {number}?, contents: {{liquid: string, liters: number}}?, add: {{liquid: string, liters: number}}?, outlet: {diameter: number?, length: number?, height: number?, open: boolean?, into: EntityId?}?, glass: boolean?}) -> EntityId,
     -- Crée ou modifie un lac, une mer ou une rivière de n'importe quel liquide.
     surface: (args: {id: EntityId?, position: {number}?, size: {number}?, depth: number?, liquid: string?, wave_height: number?, flow: {number}?}) -> EntityId,
-    -- Niveaux et débits des cuves, part immergée des objets, au dernier tick.
-    state: (args: {id: EntityId?}) -> {tanks: {any}, bodies: {any}, problems: {string}},
+    -- Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, au dernier tick.
+    state: (args: {id: EntityId?}) -> {tanks: {any}, flows: {any}, bodies: {any}, problems: {string}},
     -- Reflet selon l'angle (degrés) et couleur selon l'épaisseur (mètres) d'un liquide.
     optics: (args: {liquid: string, angles: {number}?, meters: {number}?}) -> any,
+    -- Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
+    flow: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, reset: boolean?}) -> EntityId,
+    -- Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
+    source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?}) -> EntityId,
+    -- Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
+    gate: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}) -> EntityId,
+    -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
+    pour: (args: {position: {number}, liters: number, radius: number?, liquid: string?}) -> EntityId,
+    -- Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
+    at: (position: {number}) -> {wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
 
 -- Gaz réels : pression, fuites, vérins, explosions
@@ -177,7 +187,7 @@ declare gas: {
 -- Atelier de véhicules : créer, régler, réparer pièce par pièce
 declare vehicle: {
     -- Crée un véhicule d'une phrase, d'un exemple ou de pièces, et le pose dans la scène.
-    create: (args: {text: string?, example: string?, family: string?, parts: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
+    create: (args: {text: string?, example: string?, family: string?, parts: any?, trailers: any?, assist: number?, wear: number?, position: {number}?, yaw: number?, name: string?}) -> EntityId,
     -- Noms des exemples de l'atelier : un ou plusieurs par famille de véhicule.
     examples: () -> {string},
     -- Masse (kg), vitesse, énergie restante (0 à 1) et état de chaque pièce (0 à 100).
@@ -186,10 +196,18 @@ declare vehicle: {
     set_part: (vehicle: EntityId, part: string, settings: any) -> number,
     -- Retire une pièce et renvoie la masse du véhicule (kg).
     remove_part: (vehicle: EntityId, part: string) -> number,
+    -- Attelle des remorques ou des wagons (noms, ou tables example, count, parts), et renvoie leur nombre. Une table vide dételle.
+    set_trailers: (vehicle: EntityId, trailers: any) -> number,
+    -- Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
+    set_arm: (vehicle: EntityId, angles: any, payload: number?) -> {tip: {number}, payload: number, lift_limit: number},
+    -- Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.
+    rails: (args: {points: {{number}}, closed: boolean?, gauge: number?, name: string?}) -> EntityId,
     -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
     repair: (vehicle: EntityId, part: string?) -> {string},
     -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.
     naval: (vehicle: EntityId) -> {draft_m: number?, freeboard_m: number?, metacentre_m: number?, capsize_deg: number?, displacement_m3: number, crush_depth_m: number?, dive_trim_deg: number?, depth_m: number?, flooded_kg: number, ballast_percent: number, air_percent: number, compartments: {{volume_m3: number, water_percent: number, hole_cm2: number}}},
+    -- Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.
+    leak: (vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?}) -> (),
     -- Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
     sonar: (vehicle: EntityId, mode: string?) -> {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}},
 }

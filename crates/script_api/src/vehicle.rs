@@ -150,7 +150,7 @@ pub(crate) const FUNCTIONS: Functions = &[
                     "{compartment: number?, hole_cm2: number?, water_percent: number?}",
                 ),
             ],
-            "()",
+            "",
             "Perce la coque (0 bouche le trou), remplit ou vide un compartiment : 0 à l'avant, tous sans numéro.",
             "local canot = vehicle.create({ example = \"bateau\", position = { 20, 0, 0 } })\nvehicle.leak(canot, { compartment = 0, hole_cm2 = 40 })\nvehicle.leak(canot, { hole_cm2 = 0, water_percent = 0 })",
         ),
