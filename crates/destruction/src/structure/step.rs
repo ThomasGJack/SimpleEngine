@@ -34,7 +34,7 @@ use crate::components::{
 };
 use crate::step::{
     BreakReport, Fallen, Frame, Ruins, break_up, forget, loosen, matter_name, modified, settings,
-    with_ruins,
+    sound_loose, with_ruins,
 };
 use crate::strength::{Failure, Impact};
 
@@ -1064,7 +1064,9 @@ fn aftermath(
                 })
                 .collect()
         });
-        let detached = loosen(world, physics, ruins, *entity, &frame, free);
+        let freed = loosen(world, physics, ruins, *entity, &frame, free);
+        sound_loose(world, ruins, *entity, point, &freed);
+        let detached = freed.len();
         tidy(world, physics, ruins, b, *entity, &own);
         let pieces = ruins.live.get(entity).map_or(0, |l| l.held.len());
         if detached > 0 {

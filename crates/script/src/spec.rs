@@ -185,6 +185,11 @@ pub const API_TYPES: &[ApiType] = &[
               de la surface.",
     },
     ApiType {
+        name: "SaveInfo",
+        definition: "{slot: string, title: string, saved_at: number, played: number}",
+        doc: "Partie enregistrée : emplacement, titre, date (secondes Unix) et temps de jeu (s).",
+    },
+    ApiType {
         name: "JointMotor",
         definition: "{speed: number?, position: number?, max_force: number?}",
         doc: "Moteur d'une articulation. speed seul : tourne sans fin (°/s ou m/s) ; position : \
@@ -1129,12 +1134,18 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
     ),
+    (
+        "structure",
+        "Bâtiments qui portent une charge et s'effondrent, explosions, débris",
+    ),
     ("wind", "Vent réel : force, abris, ventilateurs, drapeaux"),
     ("camera", "Caméra du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
     ("senses", "Vue, ouïe et mémoire des PNJ"),
     ("net", "Messages entre le serveur et les joueurs"),
+    ("save", "Parties enregistrées"),
+    ("stats", "Niveaux suivis par le créateur du jeu"),
     ("input", "Actions du joueur (input.toml)"),
     ("audio", "Sons et musique"),
     ("i18n", "Traductions"),

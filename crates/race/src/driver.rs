@@ -124,7 +124,25 @@ pub fn drive(
         }
     }
 
-    let target = track.sample(at.s + look).at(lateral.clamp(-room, room));
+    // Voitures à sa hauteur : garder sa file au lieu de se rabattre dessus.
+    let (mut left, mut right) = (-room, room);
+    for o in others {
+        if o.ahead.abs() < car.length + 1.0 {
+            if o.lateral > at.lateral {
+                right = right.min(o.lateral - gap);
+            } else {
+                left = left.max(o.lateral + gap);
+            }
+        }
+    }
+    lateral = if left <= right {
+        lateral.clamp(left, right)
+    } else {
+        // Trop serré des deux côtés : rester au milieu.
+        ((left + right) * 0.5).clamp(-room, room)
+    };
+
+    let target = track.sample(at.s + look).at(lateral);
     let to = glam::Vec2::new(target.x - state.position.x, target.z - state.position.z);
     let mut steer = steer_toward(car, state, to, debt, dt);
 

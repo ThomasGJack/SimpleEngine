@@ -373,6 +373,27 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Déploiement",
         mcp: tools(&["deploy_server"]),
     },
+    // Fenêtre Joueurs et plantages (phase 164)
+    EditorAction {
+        label: "Joueurs et plantages…",
+        place: "Fichier",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Relire les chiffres",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_dashboard", "creator_crashes"]),
+    },
+    EditorAction {
+        label: "Démarrer un serveur d'essai",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_setup"]),
+    },
+    EditorAction {
+        label: "Marquer corrigé",
+        place: "Joueurs et plantages",
+        mcp: tools(&["creator_crash_fixed"]),
+    },
     // Hiérarchie
     EditorAction {
         label: "+ Entité",
@@ -454,6 +475,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Frapper",
         place: "Inspecteur (Casse et corps mous)",
         mcp: tools(&["destruction_hit"]),
+    },
+    EditorAction {
+        label: "Rendre porteur",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Kilos posés dessus, Armatures et Posé sans scellement",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Remettre en place",
+        place: "Inspecteur (Structure porteuse)",
+        mcp: tools(&["structure_object", "structure_state"]),
+    },
+    EditorAction {
+        label: "Structure porteuse et Tout remettre en place",
+        place: "Hiérarchie",
+        mcp: tools(&["structure_object"]),
+    },
+    EditorAction {
+        label: "Déblayer les débris",
+        place: "Hiérarchie",
+        mcp: tools(&["debris_clear"]),
     },
     EditorAction {
         label: "Force, Vient de…, Sol…, Rafales et En marche",
