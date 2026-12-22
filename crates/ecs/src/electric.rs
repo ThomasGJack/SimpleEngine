@@ -433,9 +433,13 @@ pub struct ElectricState {
     pub fatigue: f64,
 }
 
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "forme demandée par serde"
+// Clippy ne le signale qu'en 64 bits : un `f64` y tient dans un pointeur, pas dans le navigateur.
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "forme demandée par serde"
+    )
 )]
 fn still(x: &f64) -> bool {
     *x == 0.0
