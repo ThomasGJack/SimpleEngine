@@ -15,12 +15,13 @@ use bevy_ecs::query::{Or, QueryState, With};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::world::{Mut, World};
-use glam::{Quat, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::{Material3d, Model3d, RealMaterial, Transform3d};
 use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
+use se_physics::convert::{from_exact, from_q, from_v, pose_of, rotation, single, v};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
@@ -104,11 +105,11 @@ pub struct RuinStats {
 /// ce qu'un choc ou la perte d'un appui les libère.
 #[derive(Clone, Default)]
 struct Rest {
-    place: Vec3,
+    place: DVec3,
     turn: Quat,
     ticks: u8,
     /// Appuis au moment où le morceau s'est figé, avec leur place.
-    supports: Option<Vec<(rp::ColliderHandle, Vec3, Quat)>>,
+    supports: Option<Vec<(rp::ColliderHandle, DVec3, Quat)>>,
 }
 
 /// Corps physiques d'un objet brisé.
@@ -591,7 +592,6 @@ fn release(
     state: &LooseShard,
 ) -> rp::RigidBodyHandle {
     let shard = &pattern.shards[usize::from(state.shard)];
-    let v = |p: Vec3| rp::Vector::new(p.x, p.y, p.z);
     let points: Vec<rp::Vector> = shard
         .shape
         .points()
@@ -602,17 +602,17 @@ fn release(
     let body = rp::RigidBodyBuilder::dynamic()
         .pose(rp::Pose::from_parts(
             v(state.position),
-            rp::Rotation::from_xyzw(q[0], q[1], q[2], q[3]),
+            rotation(Quat::from_array(q)),
         ))
         .linvel(v(state.velocity))
         .angvel(v(state.spin))
         // Un éclat de vitre est plus mince que ce qu'il parcourt en un sous-pas.
-        .soft_ccd_prediction(shard.radius.min(0.3))
+        .soft_ccd_prediction(shard.radius.min(0.3).into())
         .sleeping(state.resting);
     let collider = rp::ColliderBuilder::convex_hull(&points)
-        .unwrap_or_else(|| rp::ColliderBuilder::ball(0.3 * shard.radius))
-        .mass(frame.density * shard.volume)
-        .friction(frame.friction)
+        .unwrap_or_else(|| rp::ColliderBuilder::ball((0.3 * shard.radius).into()))
+        .mass((frame.density * shard.volume).into())
+        .friction(frame.friction.into())
         .collision_groups(CollisionMask::ALL.groups(CollisionLayer::Debris));
     physics.insert_part(entity, u64::from(state.shard), body, collider)
 }
@@ -675,9 +675,10 @@ fn collect_strikers(
             else {
                 continue;
             };
-            let before = Vec3::new(before.x, before.y, before.z);
-            let v = (center - before) / dt;
-            center = before;
+            let before = from_exact(before);
+            let moved = t.position() + (rotation * (c.offset * t.scale)).as_dvec3() - before;
+            let v = moved.as_vec3() / dt;
+            center = before.as_vec3();
             (v, v * (dt * LOOKAHEAD_TICKS))
         };
         let speed = velocity.length();
@@ -720,8 +721,7 @@ fn collect_strikers(
             let Some(body) = handle.and_then(|h| physics.rapier().bodies.get(h)) else {
                 continue;
             };
-            let v = body.linvel();
-            let velocity = Vec3::new(v.x, v.y, v.z);
+            let velocity = from_v(body.linvel());
             if body.is_sleeping()
                 || !body.is_dynamic()
                 || velocity.length_squared() < 4.0 * TOUCH * TOUCH
@@ -741,12 +741,12 @@ fn collect_strikers(
                 entity: *entity,
                 shard: Some(i),
                 shape: shape.shared_shape().clone(),
-                center: Vec3::new(p.x, p.y, p.z),
-                rotation: Quat::from_xyzw(r.x, r.y, r.z, r.w),
+                center: from_v(p),
+                rotation: from_q(*r),
                 velocity,
-                spin: Vec3::new(w.x, w.y, w.z),
+                spin: from_v(w),
                 delta: velocity * dt + gravity * (0.5 * dt * dt),
-                mass: body.mass(),
+                mass: single(body.mass()),
                 radius: 0.25 * size,
                 size,
                 young,
@@ -786,10 +786,7 @@ fn cast(
     let predicate = |_: rp::ColliderHandle, c: &rp::Collider| {
         !own(c) && accept(Entity::from_bits(c.user_data as u64), c)
     };
-    let pose = rp::Pose::from_parts(
-        rp::Vector::new(s.center.x, s.center.y, s.center.z),
-        rp::Rotation::from_xyzw(s.rotation.x, s.rotation.y, s.rotation.z, s.rotation.w),
-    );
+    let pose = pose_of(s.center, s.rotation);
     let delta = s.delta * reach;
     let options = ShapeCastOptions {
         max_time_of_impact: 1.0,
@@ -799,25 +796,21 @@ fn cast(
     let filter = rp::QueryFilter::default()
         .exclude_sensors()
         .predicate(&predicate);
-    let (handle, hit) = physics.rapier().cast_shape(
-        &pose,
-        rp::Vector::new(delta.x, delta.y, delta.z),
-        &*s.shape,
-        options,
-        filter,
-    )?;
+    let (handle, hit) = physics
+        .rapier()
+        .cast_shape(&pose, v(delta), &*s.shape, options, filter)?;
     let collider = physics.rapier().colliders.get(handle)?;
     let (entity, part) = physics.part_of_collider(handle)?;
     let debris = CollisionMask::ALL
         .groups(CollisionLayer::Debris)
         .memberships;
     Some((
-        reach * hit.time_of_impact,
+        reach * single(hit.time_of_impact),
         Hit {
             entity,
             shard: collider.parent().is_none().then_some(part as usize),
-            point: Vec3::new(hit.witness1.x, hit.witness1.y, hit.witness1.z),
-            normal: Vec3::new(hit.normal1.x, hit.normal1.y, hit.normal1.z),
+            point: from_v(hit.witness1),
+            normal: from_v(hit.normal1),
             layer_debris: collider.collision_groups().memberships == debris,
         },
     ))
@@ -1165,15 +1158,15 @@ fn carry(
     let direction = impact.direction.normalize_or_zero();
     let left = 1.0 - (failure.absorbed / failure.energy.max(f32::MIN_POSITIVE)).clamp(0.0, 1.0);
     let bodies = &mut physics.rapier_mut().bodies;
-    let near = |i: usize, p: &rp::Vector| {
-        let away = (Vec3::new(p.x, p.y, p.z) - impact.point).reject_from_normalized(direction);
+    let near = |i: usize, p: rp::Vector| {
+        let away = (from_v(p) - impact.point).reject_from_normalized(direction);
         away.length() - 0.7 * live.pattern.shards[i].radius
     };
     let mut path: Vec<(f32, rp::RigidBodyHandle)> = live
         .bodies
         .iter()
         .enumerate()
-        .filter_map(|(i, h)| Some((near(i, &bodies.get((*h)?)?.translation()), (*h)?)))
+        .filter_map(|(i, h)| Some((near(i, bodies.get((*h)?)?.translation()), (*h)?)))
         .collect();
     path.sort_by(|a, b| a.0.total_cmp(&b.0));
     // Le morceau touché, et tous ceux que le projectile rencontre.
@@ -1181,13 +1174,13 @@ fn carry(
     path.truncate(count.max(1));
     let mass: f32 = path
         .iter()
-        .filter_map(|(_, h)| Some(bodies.get(*h)?.mass()))
+        .filter_map(|(_, h)| Some(single(bodies.get(*h)?.mass())))
         .sum();
     let speed = impact.speed * left.sqrt() * impact.mass / (impact.mass + mass).max(1e-6);
     let push = direction * speed;
     for (_, h) in path {
         if let Some(body) = bodies.get_mut(h) {
-            let v = body.linvel() + rp::Vector::new(push.x, push.y, push.z);
+            let v = body.linvel() + v(push);
             body.set_linvel(v, true);
         }
     }
@@ -1282,13 +1275,11 @@ fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, g
                 continue;
             };
             let shard = &live.pattern.shards[i];
-            let p = body.translation();
-            let at = Vec3::new(p.x, p.y, p.z);
+            let at = from_v(body.translation());
             if body.is_sleeping() || !body.is_dynamic() || !basins.near(at, shard.radius) {
                 continue;
             }
-            let r = body.rotation();
-            let q = Quat::from_xyzw(r.x, r.y, r.z, r.w);
+            let q = from_q(*body.rotation());
             let (lo, hi) = shard.shape.bounds();
             let solid = Solid::convex(
                 shard.shape.placed(at, q),
@@ -1297,12 +1288,10 @@ fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, g
                 0.5 * (hi - lo),
                 shard.volume,
             );
-            let (v, w) = (body.linvel(), body.angvel());
-            let motion = (Vec3::new(v.x, v.y, v.z), Vec3::new(w.x, w.y, w.z));
-            if let Some(push) = basins.push(&solid, body.mass(), motion, gravity, dt) {
-                let (f, t) = (push.force, push.torque);
-                body.add_force(rp::Vector::new(f.x, f.y, f.z), push.settling);
-                body.add_torque(rp::Vector::new(t.x, t.y, t.z), push.settling);
+            let motion = (from_v(body.linvel()), from_v(body.angvel()));
+            if let Some(push) = basins.push(&solid, single(body.mass()), motion, gravity, dt) {
+                body.add_force(v(push.force), push.settling);
+                body.add_torque(v(push.torque), push.settling);
             }
         }
     }
@@ -1326,16 +1315,12 @@ pub fn after_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) 
     });
 }
 
-fn place(pose: &rp::Pose) -> (Vec3, Quat) {
-    let (p, r) = (pose.translation, pose.rotation);
-    (
-        Vec3::new(p.x, p.y, p.z),
-        Quat::from_xyzw(r.x, r.y, r.z, r.w),
-    )
+fn place(pose: &rp::Pose) -> (DVec3, Quat) {
+    (from_exact(pose.translation), from_q(pose.rotation))
 }
 
-fn moved((p, q): (Vec3, Quat), (at, turn): (Vec3, Quat), (far, cosine): (f32, f32)) -> bool {
-    p.distance_squared(at) > far * far || q.dot(turn).abs() < cosine
+fn moved((p, q): (DVec3, Quat), (at, turn): (DVec3, Quat), (far, cosine): (f32, f32)) -> bool {
+    p.distance_squared(at) > f64::from(far * far) || q.dot(turn).abs() < cosine
 }
 
 /// Fige les morceaux qui ne vont plus nulle part et libère ceux qui perdent un appui ou
@@ -1356,7 +1341,7 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             .and_then(rp::Collider::parent)
             .and_then(|b| physics.rapier().bodies.get(b))
             .filter(|b| !b.is_sleeping() && !b.is_fixed())
-            .map_or(0.0, |b| b.linvel().length())
+            .map_or(0.0, |b| single(b.linvel().length()))
     };
     for live in ruins.live.values_mut() {
         for (i, (handle, rest)) in live.bodies.iter().zip(&mut live.rest).enumerate() {
@@ -1417,7 +1402,7 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             } else {
                 2 * STAY_TICKS
             };
-            if rest.ticks < needed || basins.is_some_and(|b| b.near(now.0, 1.0)) {
+            if rest.ticks < needed || basins.is_some_and(|b| b.near(now.0.as_vec3(), 1.0)) {
                 continue;
             }
             let supports: Vec<rp::ColliderHandle> = touching().collect();
@@ -1462,12 +1447,10 @@ fn read_shards(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
                 continue;
             }
             changed = true;
-            let (p, r) = (body.translation(), body.rotation());
-            s.position = Vec3::new(p.x, p.y, p.z);
-            s.rotation = [r.x, r.y, r.z, r.w];
-            let (v, w) = (body.linvel(), body.angvel());
-            s.velocity = Vec3::new(v.x, v.y, v.z);
-            s.spin = Vec3::new(w.x, w.y, w.z);
+            s.position = from_v(body.translation());
+            s.rotation = from_q(*body.rotation()).to_array();
+            s.velocity = from_v(body.linvel());
+            s.spin = from_v(body.angvel());
             s.resting = resting;
         }
         if changed {
@@ -1489,7 +1472,7 @@ struct Load {
 fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
     let own = physics.collider_of(entity)?;
     let world = physics.rapier();
-    let h = world.integration_parameters.dt;
+    let h = single(world.integration_parameters.dt);
     if h <= 0.0 {
         return None;
     }
@@ -1513,7 +1496,7 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
         let impulse = pair.total_impulse();
         // La normale va du premier vers le second.
         let sign = if first { -1.0 } else { 1.0 };
-        let force = Vec3::new(impulse.x, impulse.y, impulse.z) * (sign / h);
+        let force = from_v(impulse) * (sign / h);
         if force == Vec3::ZERO {
             continue;
         }
@@ -1531,11 +1514,11 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
         for m in rigid.solver_manifolds() {
             for p in &m.points {
                 let at = *pose * p.local_p1;
-                if (speed(other, at) - speed(own, at)).length() > TOUCH {
+                if single((speed(other, at) - speed(own, at)).length()) > TOUCH {
                     here.clear();
                     break;
                 }
-                here.push((Vec3::new(at.x, at.y, at.z), p.data.impulse));
+                here.push((from_v(at), single(p.data.impulse)));
             }
         }
         if here.is_empty() {

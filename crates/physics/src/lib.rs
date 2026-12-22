@@ -29,6 +29,7 @@ mod character3d;
 pub mod components;
 mod contacts;
 pub mod controller;
+pub mod convert;
 pub mod error;
 mod family;
 pub mod fit;

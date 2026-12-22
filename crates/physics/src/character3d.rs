@@ -25,10 +25,15 @@ pub fn character_blockers() -> CollisionMask {
         .without(CollisionLayer::Debris)
 }
 
-/// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet`. Il ne
-/// dépend que d'elles : serveur et client font le même calcul.
+/// Phase 113 : point du monde d'où mesurer les positions d'un personnage placé en `feet` : le
+/// centre du monde près de lui, sinon le personnage lui-même, pour que ses pas ne soient pas
+/// arrondis. Il ne dépend que de `feet` : serveur et client font le même calcul.
 fn frame(feet: DVec3) -> DVec3 {
-    se_ecs::local_origin(feet)
+    if se_ecs::local_origin(feet) == DVec3::ZERO {
+        DVec3::ZERO
+    } else {
+        feet.with_y(0.0)
+    }
 }
 
 struct Space3d<'a> {

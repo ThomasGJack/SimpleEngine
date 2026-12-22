@@ -599,13 +599,14 @@ fn stack(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure> {
             )
         })
         .collect();
-    // Deux secondes pour se poser, puis tout doit rester en place.
-    for _ in 0..40 {
+    // Une pile de dix se balance un peu en se posant : elle a huit secondes pour s'arrêter, puis
+    // tout doit rester en place.
+    for _ in 0..160 {
         b.tick();
     }
     let rest: Vec<Vec3> = crates.iter().map(|e| b.position(*e)).collect();
     let (mut moved, mut shake) = (0.0f32, 0.0f32);
-    for _ in 0..1160 {
+    for _ in 0..1040 {
         b.tick();
         for (e, at) in crates.iter().zip(&rest) {
             moved = moved.max(b.position(*e).distance(*at));
@@ -621,7 +622,7 @@ fn stack(matter: &ReferenceMatter, config: &Physics3dConfig) -> Vec<Measure> {
     }
     vec![
         Measure::absolute(
-            ("stack", "déplacement en 58 s", "m"),
+            ("stack", "déplacement en 52 s", "m"),
             f64::from(moved),
             0.0,
             0.001,

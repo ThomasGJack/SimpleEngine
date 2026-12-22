@@ -18,6 +18,7 @@ use se_core::{Engine, FixedStep};
 use se_ecs::{RealMaterial, Transform3d};
 use se_liquid::Basins;
 use se_matter::{Library, Property};
+use se_physics::convert::{from_v as g, single, v};
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{CollisionLayer, CollisionMask, Physics3d, Physics3dConfig};
 use serde::Serialize;
@@ -159,14 +160,6 @@ pub(crate) fn install(engine: &mut Engine) {
     );
 }
 
-fn v(p: Vec3) -> rp::Vector {
-    rp::Vector::new(p.x, p.y, p.z)
-}
-
-fn g(p: rp::Vector) -> Vec3 {
-    Vec3::new(p.x, p.y, p.z)
-}
-
 fn stamps(world: &World, entity: Entity) -> [Tick; 4] {
     [
         modified::<SoftBody>(world, entity),
@@ -270,10 +263,10 @@ fn build(
         .collect();
     let loss = body.damping.clamp(0.0, 0.99);
     let material = rp::SoftBodyMaterial {
-        young_modulus: matter.young,
-        poisson_ratio: matter.poisson,
+        young_modulus: matter.young.into(),
+        poisson_ratio: matter.poisson.into(),
         // Énergie restante après une oscillation : exp(-4πζ).
-        elastic_damping_ratio: -(1.0 - loss).ln() / (4.0 * std::f32::consts::PI),
+        elastic_damping_ratio: f64::from(-(1.0 - loss).ln() / (4.0 * std::f32::consts::PI)),
         ..rp::SoftBodyMaterial::default()
     };
     let masses = mesh.masses(matter.density);
@@ -283,13 +276,13 @@ fn build(
         .cell_model(rp::SoftBodyCellModel::NeoHookean)
         .solver(rp::SoftBodySolver::Fem)
         .material(material)
-        .masses(masses)
-        .particle_radius((0.01 * mesh.finest()).clamp(0.0005, 0.002));
+        .masses(masses.into_iter().map(f64::from).collect())
+        .particle_radius((0.01 * mesh.finest()).clamp(0.0005, 0.002).into());
     if body.pinned {
         builder = builder.pinned_particles(mesh.base.iter().copied());
     }
     let surface = rp::ColliderBuilder::ball(1.0)
-        .friction(body.friction)
+        .friction(body.friction.into())
         .collision_groups(CollisionMask::ALL.groups(CollisionLayer::Object));
     let handle = physics.insert_soft(entity, builder, surface);
 
@@ -375,9 +368,9 @@ fn soak(world: &World, physics: &mut Physics3d, softs: &Softs, dt: f32, gravity:
         let water = ADDED_MASS * lift.length() / gravity.length().max(1e-3);
         let share = live.mass / (live.mass + water);
         let slowed = (lift + gravity * live.mass) * (share - 1.0) / live.mass;
-        let moving = (0..n).any(|i| body.particle_velocity(i).length() > STILL);
+        let moving = (0..n).any(|i| g(body.particle_velocity(i)).length() > STILL);
         for i in 0..n {
-            let m = body.particles()[i].mass();
+            let m = single(body.particles()[i].mass());
             if m <= 0.0 {
                 continue;
             }

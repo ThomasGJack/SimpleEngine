@@ -25,6 +25,7 @@ use se_ecs::{AttachedTo, ComponentRegistry, EcsError, RealMaterial, Transform3d}
 use serde::{Deserialize, Serialize};
 
 use crate::contacts::ContactRecorder3d;
+pub(crate) use crate::convert::*;
 use crate::family::Families;
 use crate::joints::{JointSet3d, Lines};
 use crate::layers::{CollisionLayer, CollisionMask};
@@ -572,48 +573,6 @@ impl Queries3d {
             },
         }
     }
-}
-
-pub(crate) fn v(x: Vec3) -> rp::Vector {
-    rp::Vector::new(x.x.into(), x.y.into(), x.z.into())
-}
-
-pub(crate) fn from_v(x: rp::Vector) -> Vec3 {
-    Vec3::new(x.x as f32, x.y as f32, x.z as f32)
-}
-
-/// Nombre de rapier 3D (double précision, phase 113) ramené à celui du moteur.
-pub(crate) fn single(x: impl Into<f64>) -> f32 {
-    x.into() as f32
-}
-
-/// Position exacte du monde, pour rapier (phase 113).
-pub(crate) fn exact(p: DVec3) -> rp::Vector {
-    rp::Vector::new(p.x, p.y, p.z)
-}
-
-pub(crate) fn from_exact(p: rp::Vector) -> DVec3 {
-    DVec3::new(p.x, p.y, p.z)
-}
-
-pub(crate) fn pose_of(translation: Vec3, q: Quat) -> rp::Pose {
-    pose_at(translation.as_dvec3(), q)
-}
-
-pub(crate) fn pose_at(place: DVec3, q: Quat) -> rp::Pose {
-    rp::Pose::from_parts(exact(place), rotation(q))
-}
-
-pub(crate) fn rotation(q: Quat) -> rp::Rotation {
-    rp::Rotation::from_xyzw(q.x.into(), q.y.into(), q.z.into(), q.w.into())
-}
-
-pub(crate) fn from_q(q: rp::Rotation) -> Quat {
-    Quat::from_xyzw(q.x as f32, q.y as f32, q.z as f32, q.w as f32)
-}
-
-pub(crate) fn pose(t: &Transform3d) -> rp::Pose {
-    pose_at(t.position(), t.quat())
 }
 
 /// Pose d'un collider sans corps, décalé de `offset` dans le repère de l'entité.
