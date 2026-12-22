@@ -41,6 +41,29 @@ pub fn start_resources(engine: &mut Engine, dir: &Path) -> Result<ResourceManage
     Ok(manager)
 }
 
+/// Sans dossier de ressources : exécute les scripts posés dans la scène (composant `Script`)
+/// depuis `assets/scripts`, comme en solo et dans l'éditeur.
+///
+/// # Errors
+/// Hôte de scripts impossible à créer.
+pub fn start_scene_scripts(engine: &mut Engine, assets: &Path) -> Result<()> {
+    let dir = assets.join("scripts");
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    if !engine.registry.contains("Script") {
+        register_script_component(&mut engine.registry)?;
+    }
+    let mut host = ScriptHost::new(&dir, engine.registry.clone())?;
+    if let Err(e) = host.watch() {
+        println!("scripts : pas de rechargement à chaud ({e})");
+    }
+    engine.world.insert_non_send(host);
+    se_script::add_session_hooks(&mut engine.world);
+    engine.add_fixed_systems(run_scripts);
+    Ok(())
+}
+
 /// Exécute une ligne de console sur les ressources.
 pub fn console_line(engine: &mut Engine, manager: &mut ResourceManager, line: &str) -> String {
     if line.trim().is_empty() {
