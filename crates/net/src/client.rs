@@ -2020,10 +2020,16 @@ impl NetClient {
                         {
                             tilt.apply(&mut shown);
                         }
-                        entity_mut.insert(shown);
+                        // Immobile : rien d'écrit, sinon tout le décor compte comme déplacé et le
+                        // rendu recalcule chaque modèle à chaque image.
+                        if entity_mut.get::<Transform3d>() != Some(&shown) {
+                            entity_mut.insert(shown);
+                        }
                     }
                     None => {
-                        entity_mut.insert(pose.transform);
+                        if entity_mut.get::<Transform>() != Some(&pose.transform) {
+                            entity_mut.insert(pose.transform);
+                        }
                     }
                 }
             }

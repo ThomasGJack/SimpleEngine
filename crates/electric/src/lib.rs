@@ -80,6 +80,10 @@ struct Cache {
     problems: BTreeSet<String>,
     surround: surround::Surround,
     moved: Vec<usize>,
+    /// Cordons qui peuvent casser, par objet où ils sont branchés.
+    cords: HashMap<Entity, Vec<usize>>,
+    /// Cordons à mesurer au prochain pas.
+    tense: BTreeSet<usize>,
     unsaved: HashSet<usize>,
     /// Compteur de pas : seulement un rythme, jamais une donnée du jeu.
     tick: u64,
@@ -130,6 +134,11 @@ type AnyElectric = Or<(
     With<Power>,
 )>;
 type Touched = Or<(Changed<Electric>, Changed<Cable>)>;
+/// Ce qui porte un bout de câble et vient de bouger.
+type Displaced = (
+    Changed<Transform3d>,
+    Or<(With<Electric>, With<RealMaterial>)>,
+);
 
 /// Système exclusif : un pas de tous les circuits. Un monde sans électricité ne coûte rien.
 pub fn electric_step(
@@ -138,6 +147,7 @@ pub fn electric_step(
     touched: &mut QueryState<Entity, Touched>,
     devices: &mut QueryState<(), With<Electric>>,
     cables: &mut QueryState<(), With<Cable>>,
+    displaced: &mut QueryState<Entity, Displaced>,
 ) {
     if any.query(world).is_empty() {
         if world
@@ -169,6 +179,14 @@ pub fn electric_step(
     }
     if cache.tick.is_multiple_of(LOOK) {
         surround::look(world, &mut cache);
+    }
+    if !cache.cords.is_empty() {
+        for entity in displaced.iter(world) {
+            if let Some(cords) = cache.cords.get(&entity) {
+                cache.tense.extend(cords);
+            }
+        }
+        tighten(world, &mut cache);
     }
     cache.moved.clear();
     let mut moved = std::mem::take(&mut cache.moved);
@@ -207,6 +225,23 @@ pub fn electric_step(
 
 /// Reprend les réglages modifiés sans refaire les circuits. `false` : leur forme a changé.
 fn follow(world: &World, cache: &mut Cache, changed: &[Entity]) -> bool {
+    // D'abord les câbles remis à neuf : ils repartent froids et sans usure, même si la suite
+    // refait tous les circuits.
+    for entity in changed {
+        if let Some(cable) = world.get::<Cable>(*entity)
+            && let Some(&index) = cache.wires.get(entity)
+        {
+            let wire = &mut cache.circuit.wires[index];
+            let old = &wire.cable;
+            if cable.broken < old.broken
+                || (cable.insulated && !old.insulated)
+                || (!cable.cut && old.cut)
+            {
+                wire.state = ElectricState::default();
+                cache.unsaved.insert(cache.circuit.island_of(index));
+            }
+        }
+    }
     for &entity in changed {
         if let Some(electric) = world.get::<Electric>(entity) {
             let Some(&index) = cache.units.get(&entity) else {
@@ -247,6 +282,7 @@ fn follow(world: &World, cache: &mut Cache, changed: &[Entity]) -> bool {
                 let same_shape = Cable {
                     insulated: wire.cable.insulated,
                     cut: wire.cable.cut,
+                    broken: wire.cable.broken,
                     ..cable.clone()
                 } == wire.cable;
                 if !same_shape {
@@ -256,7 +292,8 @@ fn follow(world: &World, cache: &mut Cache, changed: &[Entity]) -> bool {
                     wire.state.trip = 0.0;
                 }
                 wire.cable = cable.clone();
-                cache.circuit.wake_wire(index);
+                cache.circuit.refit(index);
+                cache.tense.insert(index);
             }
         }
     }
@@ -399,9 +436,44 @@ fn rebuild(world: &mut World, cache: &mut Cache) {
     cache.wires = (cache.circuit.wires.iter().enumerate())
         .map(|(i, w)| (w.entity, i))
         .collect();
+    cache.cords.clear();
+    cache.tense.clear();
+    for (i, wire) in cache.circuit.wires.iter().enumerate() {
+        if wire.cable.strands > 0 && wire.cable.length.is_some() {
+            cache.tense.insert(i);
+            for unit in wire.units {
+                let entity = cache.circuit.units[unit].entity;
+                cache.cords.entry(entity).or_default().push(i);
+            }
+        }
+    }
     // Un câble refusé n'est pas relié : le garder connu évite de tout refaire à chaque pas.
     cache.unsaved.clear();
     cache.surround = surround::Surround::default();
+}
+
+/// Tend les cordons dont un bout a bougé ; un brin au plus casse par pas dans chacun.
+fn tighten(world: &World, cache: &mut Cache) {
+    for w in std::mem::take(&mut cache.tense) {
+        let wire = &cache.circuit.wires[w];
+        let ends = (wire.units).map(|u| world.get::<Transform3d>(cache.circuit.units[u].entity));
+        let [Some(from), Some(to)] = ends.map(|t| t.map(Transform3d::position)) else {
+            continue;
+        };
+        let mut at = from;
+        let mut distance = 0.0;
+        for next in (wire.cable.path.iter())
+            .map(|p| Vec3::from_array(*p).as_dvec3())
+            .chain([to])
+        {
+            distance += at.distance(next);
+            at = next;
+        }
+        if cache.circuit.pull(w, distance) {
+            cache.tense.insert(w);
+        }
+        cache.unsaved.insert(cache.circuit.island_of(w));
+    }
 }
 
 /// Longueur (m) du chemin d'un câble.
@@ -463,6 +535,7 @@ fn publish(world: &mut World, cache: &mut Cache) {
             {
                 place.insulated = wire.cable.insulated;
                 place.cut = wire.cable.cut;
+                place.broken = wire.cable.broken;
             }
             let known = wire.power;
             if power == known && world.get::<Power>(wire.entity).is_some() {

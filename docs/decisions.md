@@ -1010,13 +1010,15 @@ Limites connues : un objet de plusieurs dizaines de mètres est calculé grossi�
 | Fusible, disjoncteur | Courbe thermique : ne coupe pas à 1,13 fois son calibre, coupe à 1,45 fois | Un câble trop fin fond avant que sa protection trop grosse ne saute : c'est son contact qui la fait sauter |
 | Corps humain | Résistance selon la tension (CEI 60479), dose I²t de Dalziel ; blessure en proportion de la dose mortelle | Le différentiel de 30 mA sauve, comme en vrai |
 | Nageur | La tension baisse comme l'inverse de la distance à l'appareil | Mortel tout près, inoffensif à trois mètres |
+| Cordon souple | Les brins cassent selon l'allongement (distance entre les bouts ÷ longueur) : 20 % pour un brin de cuivre recuit (EN 13602), le premier à 10 % parce qu'une torsade n'est pas tendue également ; un par pas au plus. L'usure suit Coffin-Manson à l'exposant ½. Réglage à demander (`flexible`) | Lisible et calculé en direct ; les scènes qui donnent une longueur courte pour fixer une résistance ne changent pas |
+| Endroit abîmé | 30 cm à la sortie du premier bout, avec les brins restants seulement ; il porte la chaleur du câble, le reste chauffe en proportion | Sur une zone bien plus courte, le cuivre voisin évacuerait la chaleur et rien ne fondrait |
 | Aimants | Champ d'un cylindre sur son axe et force B²A/2µ₀, saturation du fer à 1,8 T ; dipôles entre deux aimants | Suffisant à un jeu, sans calcul de champ dans tout l'espace |
 | Orages (phase 159) | Au serveur, chaque éclair au sol du ciel vivant frappe pour de vrai, sans réglage à activer ; deux au plus par tick, et rien n'est rattrapé après un saut dans le temps | Un orage courant ne touche un lieu donné que très rarement ; un ciel accéléré 60 fois ne doit pas ravager la carte |
 | Averses et feu | La pluie qui mouille un objet est celle de son lieu, lue dans `se_sky` | L'orage qui allume un arbre peut aussi l'éteindre |
 | Réseau | Le serveur envoie `Power`, arrondi à quatre chiffres ; les clients ne calculent aucun circuit | Même coupure pour tous |
 | Objet branché mais mal placé | Le câble est ignoré, avec une phrase dans `problems` | Rien ne s'arrête pour une erreur de branchement |
 
-Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une clôture sous tension est au même potentiel partout ; un moteur n'a qu'une vitesse par tension.
+Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une clôture sous tension est au même potentiel partout ; un moteur n'a qu'une vitesse par tension ; un cordon tendu ne retient pas l'appareil qui le tire et sa fiche ne sort pas de la prise ; tout cordon souple casse comme du cuivre recuit, quel que soit son métal.
 
 ## Vent réel (phase 158) — 2026-12-22
 

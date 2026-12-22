@@ -91,6 +91,22 @@ fn course(cable: &Cable, from: Vec3, to: Vec3, origin: DVec3) -> Vec<Vec3> {
         .collect()
 }
 
+/// Ajoute un point à `at` mètres du départ. Rend aussi le nombre de morceaux qui le précèdent.
+fn split(points: &[Vec3], at: f32) -> (Vec<Vec3>, usize) {
+    let mut points = points.to_vec();
+    let mut left = at;
+    for i in 1..points.len() {
+        let step = points[i - 1].distance(points[i]);
+        if step > left {
+            points.insert(i, points[i - 1].lerp(points[i], left / step));
+            return (points, i);
+        }
+        left -= step;
+    }
+    let pieces = points.len() - 1;
+    (points, pieces)
+}
+
 fn wire_look(cable: &Cable, power: Option<&Power>) -> MaterialOverride {
     let celsius = power.map_or(20.0, |p| p.celsius);
     let (color, metallic, roughness) = if cable.insulated {
@@ -178,7 +194,15 @@ pub(crate) fn wires_and_bolts(
             let sheath = if cable.insulated { 1.6e-3 } else { 0.0 };
             let width = (copper + sheath) * f32::from(cable.wires.max(1)).sqrt();
             let look = wire_look(cable, power.as_ref());
-            let cut = points.len() / 2;
+            // Des brins ont cassé : seul cet endroit rougit, et c'est là qu'il se coupe.
+            let worn = (cable.broken > 0).then(|| split(&points, Cable::WORN));
+            let cold = MaterialOverride { heat: None, ..look };
+            let (points, hot) = worn.unwrap_or((points, usize::MAX));
+            let cut = if hot == usize::MAX {
+                points.len() / 2
+            } else {
+                hot
+            };
             for (i, p) in points.windows(2).enumerate() {
                 // Coupé : il manque un bout au milieu.
                 let end = if cable.cut && i + 1 == cut.max(1) {
@@ -187,7 +211,7 @@ pub(crate) fn wires_and_bolts(
                     p[1]
                 };
                 instances.push(ModelInstance {
-                    material: Some(look),
+                    material: Some(if i < hot { look } else { cold }),
                     ..ModelInstance::new(cube, stick(p[0], end, width))
                 });
             }

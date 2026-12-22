@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SimpleEngine · The game engine for everyone</title>
+<meta name="description" content="SimpleEngine is a free, open source 2D and 3D game engine that lets anyone create their own video game. A built-in AI takes care of the technical side, and the engine is optimized for ambitious projects, up to massive multiplayer.">
+<meta name="theme-color" content="#18191c">
+<link rel="canonical" href="https://se.simplegames.fr/en/">
+<link rel="alternate" hreflang="fr" href="https://se.simplegames.fr/">
+<link rel="alternate" hreflang="en" href="https://se.simplegames.fr/en/">
+<link rel="alternate" hreflang="x-default" href="https://se.simplegames.fr/">
+<meta property="og:locale" content="en_GB">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SimpleEngine · The game engine for everyone">
+<meta property="og:description" content="The 2D and 3D game engine that lets anyone create their own video game, even an ambitious one. Free, open source, royalty-free.">
+<meta property="og:url" content="https://se.simplegames.fr/en/">
+<meta property="og:image" content="https://se.simplegames.fr/media/photos/partage-1200x630-en.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SimpleEngine, create the game you imagine">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/ChakraPetch-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<script src="/langue.js"></script>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="saut" href="#contenu">Skip to content</a>
+
+<header class="barre" id="haut">
+  <div class="barre__int">
+    <a class="barre__logo" href="#accueil" aria-label="SimpleEngine, home">
+      <img src="/img/branding/logo_horizontal.svg" alt="SimpleEngine" width="168" height="40">
+    </a>
+    <button class="barre__menu" aria-expanded="false" aria-controls="nav" type="button">
+      <span class="vh">Menu</span><span aria-hidden="true">☰</span>
+    </button>
+    <nav id="nav" class="nav" aria-label="Main navigation">
+      <a href="#pourquoi">The engine</a>
+      <a href="#en-action" data-nav-clips hidden>In action</a>
+      <a href="#technologies">Technologies</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#telecharger">Download</a>
+      <a href="#wiki">Wiki</a>
+      <a href="#communaute">Community</a>
+      <a href="/en/aider">Contribute</a>
+      <a class="nav__github" href="https://github.com/ThomasGJack/SimpleEngine" rel="noopener">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub <span class="nav__etoiles" data-etoiles hidden></span>
+      </a>
+    </nav>
+    <div class="langues" role="group" aria-label="Language">
+      <a href="/" hreflang="fr" lang="fr" data-langue="fr" title="Français">FR</a>
+      <a href="/en/" hreflang="en" lang="en" data-langue="en" aria-current="true" title="English">EN</a>
+    </div>
+  </div>
+</header>
+
+<main id="contenu">
+
+<section class="hero" id="accueil">
+  <div class="hero__fond" aria-hidden="true"><span class="hero__aurore hero__aurore--a"></span><span class="hero__aurore hero__aurore--b"></span><span class="hero__grille"></span></div>
+  <div class="hero__int">
+    <p class="etiquette"><span class="point"></span> Free · Open source · In active development</p>
+    <h1 class="hero__titre">Create the game you <span class="accent hero__mot">imagine</span>.</h1>
+    <p class="hero__texte">
+      SimpleEngine is a free, open source <strong>2D and 3D</strong> game engine, designed so that
+      <strong>anyone can create a video game</strong>, with no prior experience. A built-in AI takes care of
+      the technical side, and the engine is optimized for ambitious projects, up to <strong>massive multiplayer</strong>.
+    </p>
+    <div class="hero__actions">
+      <a class="bouton bouton--plein" href="#telecharger" data-bouton-dl>Download SimpleEngine</a>
+      <a class="bouton" href="https://github.com/ThomasGJack/SimpleEngine" rel="noopener">See the code on GitHub</a>
+    </div>
+    <p class="hero__version" data-version-hero>Windows and Linux · GPL v3 with a games exception</p>
+    <ul class="chiffres" aria-label="Key figures">
+      <li><strong data-compteur="600" data-suffixe="+">600+</strong><span>MCP tools</span></li>
+      <li><strong data-compteur="1000">1000</strong><span>players per server</span></li>
+      <li><strong data-phases-faites>71</strong><span>phases delivered</span></li>
+      <li><strong>0%</strong><span>royalties</span></li>
+    </ul>
+  </div>
+  <figure class="hero__video">
+    <div class="hero__cadre">
+    <video muted playsinline loop controls preload="none" data-video-hero poster="/media/clips/montage.jpg" width="1280" height="720" aria-label="Montage of scenes made with SimpleEngine">
+      <source src="/media/clips/montage.mp4" type="video/mp4">
+    </video>
+    </div>
+  </figure>
+</section>
+
+<section class="section" id="pourquoi">
+  <div class="section__tete">
+    <p class="surtitre">The engine</p>
+    <h2>Ambitious games, without months of technical work</h2>
+    <p class="chapo">Networking, rendering, optimization: the systems that usually take weeks of development are already built in and optimized. You focus on your game.</p>
+  </div>
+  <div class="grille grille--3">
+    <article class="carte">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></div>
+      <h3>Accessible to everyone</h3>
+      <p>Describe your game and the AI builds it with you: scenes, scripts, interface, sound and server, with more than 600 MCP tools. Every action is visible, explained and can be undone.</p>
+    </article>
+    <article class="carte">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
+      <h3>Optimized for massive multiplayer</h3>
+      <p>Authoritative server at 20 Hz, areas of interest, compressed deltas, client-side prediction and interpolation. 1,000 players per server in under 4 ms per tick, multi-server sharding and PostgreSQL persistence.</p>
+    </article>
+    <article class="carte">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></div>
+      <h3>Hot updates</h3>
+      <p>Luau scripts reload without disconnecting players, assets are streamed in the background, and the engine itself updates with automatic reconnection.</p>
+    </article>
+    <article class="carte">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m3 16 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg></div>
+      <h3>High-quality 2D and 3D</h3>
+      <p>Pixel art, 2.5D or realistic 3D: HDR rendering on wgpu, PBR materials, dynamic global illumination, virtualized geometry, sky, weather and water, as well as toon, painted or retro styles.</p>
+    </article>
+    <article class="carte">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 7l3.4 3.4M7 17l3.4-3.4M13.6 10.6 17 7M13.6 13.4 17 17"/></svg></div>
+      <h3>Built-in AI for NPCs</h3>
+      <p>Networks of a few thousand parameters, trainable and deterministic, running on the server CPU with no external service.</p>
+    </article>
+    <article class="carte">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6.5A2.5 2.5 0 0 0 4 5.5v13A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></div>
+      <h3>Every platform</h3>
+      <p>Windows, Linux, macOS, Steam Deck and web browsers, with Steam features built in. Mobile support is on the way.</p>
+    </article>
+  </div>
+</section>
+
+<section class="section section--sombre" id="en-action" data-section-clips hidden>
+  <div class="section__tete">
+    <p class="surtitre">In action</p>
+    <h2>The engine in motion</h2>
+    <p class="chapo">Footage captured in SimpleEngine, with no editing or retouching.</p>
+  </div>
+  <div class="clips" data-clips></div>
+</section>
+
+<section class="section" id="demos" data-section-demos hidden>
+  <div class="section__tete">
+    <p class="surtitre">Tech demos</p>
+    <h2>Try it in your browser</h2>
+    <p class="chapo">Engine scenes that run right in your browser, with nothing to install. The 3D demos need WebGPU (recent Chrome or Edge, Safari 26). The brick breaker works almost everywhere, phones included.</p>
+  </div>
+  <div class="demos" data-demos></div>
+</section>
+
+<section class="section section--sombre" id="galerie">
+  <div class="section__tete">
+    <p class="surtitre">Gallery</p>
+    <h2>Engine screenshots</h2>
+    <p class="chapo">Images captured directly in SimpleEngine, with no retouching.</p>
+  </div>
+  <div class="galerie" data-galerie>
+    <figure class="galerie__grand"><button type="button" class="galerie__img"><img src="/media/photos/decor-depart-1280.webp" srcset="/media/photos/decor-depart-640.webp 640w, /media/photos/decor-depart-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 66vw" alt="Mountain road, starting line and snowy peaks" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Vast scenery</b> · roads, forests, snowy peaks and sky in a single world</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-parking-1280.webp" srcset="/media/photos/decor-parking-640.webp 640w, /media/photos/decor-parking-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Parking lot, gas station and mountains seen from above" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Open world</b> · everything stays visible from afar, from the parking lot to the peaks</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-station-1280.webp" srcset="/media/photos/decor-station-640.webp 640w, /media/photos/decor-station-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Mountain gas station, close up" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Detailed scenery</b> · signs, shop windows and carefully crafted materials</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-montagne-1280.webp" srcset="/media/photos/decor-montagne-640.webp 640w, /media/photos/decor-montagne-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Flowering meadow in front of a mountain station" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Grass and flowers</b> · a dense meadow that ripples in the wind</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/port-hors-bord-1280.webp" srcset="/media/photos/port-hors-bord-640.webp 640w, /media/photos/port-hors-bord-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Motorboat and its wake at sunset" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Boats</b> · buoyancy and wake computed from the real shape of the hull</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/port-voilier-1280.webp" srcset="/media/photos/port-voilier-640.webp 640w, /media/photos/port-voilier-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Harbor with a pier, a sailboat and a submarine" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Water and reflections</b> · a harbor, a sailboat and a submarine reflected in the water</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/eau-crue-1280.webp" srcset="/media/photos/eau-crue-640.webp 640w, /media/photos/eau-crue-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Town square flooded by rising water" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Rising water</b> · a flood takes over the square and the houses</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/voitures-deformees-1280.webp" srcset="/media/photos/voitures-deformees-640.webp 640w, /media/photos/voitures-deformees-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Three dented cars after a crash" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Deformable car bodies, coming soon</b> · each impact bends the metal right where it hits</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/rendu-foret-1280.webp" srcset="/media/photos/rendu-foret-640.webp 640w, /media/photos/rendu-foret-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="A forest of one million trees" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Massive geometry</b> · one million trees, 72 frames per second on an integrated graphics chip</figcaption></figure>
+    <figure class="galerie__grand"><button type="button" class="galerie__img"><img src="/media/photos/editeur-scene-1280.webp" srcset="/media/photos/editeur-scene-640.webp 640w, /media/photos/editeur-scene-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 66vw" alt="New editor: 3D scene, objects and settings" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>New editor, coming soon</b> · the scene, the objects and their settings on a single screen, in Simple or Full mode</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/editeur-commandes-1280.webp" srcset="/media/photos/editeur-commandes-640.webp 640w, /media/photos/editeur-commandes-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Command palette of the new editor" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Everything from the keyboard, coming soon</b> · a single search for commands, objects and files</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/editeur-reflexion-ia-1280.webp" srcset="/media/photos/editeur-reflexion-ia-640.webp 640w, /media/photos/editeur-reflexion-ia-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="AI Reasoning panel in the editor" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>The AI explains</b> · every generated script is explained step by step</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/import-gltf-1280.webp" srcset="/media/photos/import-gltf-640.webp 640w, /media/photos/import-gltf-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Imported animated character and car" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Imported models</b> · textures and animated characters arrive just as they are in Blender</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-epingle-1280.webp" srcset="/media/photos/decor-epingle-640.webp 640w, /media/photos/decor-epingle-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Mountain bend under a cloudy sky" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Sky and clouds</b> · real volumetric clouds, lit by the sun</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/decor-tunnel-1280.webp" srcset="/media/photos/decor-tunnel-640.webp 640w, /media/photos/decor-tunnel-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Lit road tunnel" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Artificial lights</b> · a tunnel lit by its neon lights, with daylight at the end</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/perso-createur-1280.webp" srcset="/media/photos/perso-createur-640.webp 640w, /media/photos/perso-createur-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Character creator" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Character creator</b> · clothing made of simulated fabric</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/reseau-shards-1280.webp" srcset="/media/photos/reseau-shards-640.webp 640w, /media/photos/reseau-shards-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Map of the multiplayer servers" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>Massive multiplayer</b> · 3,000 players spread across three servers</figcaption></figure>
+    <figure><button type="button" class="galerie__img"><img src="/media/photos/2d-donjon-1280.webp" srcset="/media/photos/2d-donjon-640.webp 640w, /media/photos/2d-donjon-1280.webp 1280w" sizes="(max-width: 620px) 100vw, 33vw" alt="Lit 2D dungeon" loading="lazy" decoding="async" width="1280" height="720"></button><figcaption><b>2D</b> · lights and shadows on a tile map</figcaption></figure>
+  </div>
+  <dialog class="visionneuse" data-visionneuse aria-label="Enlarged image">
+    <form method="dialog"><button class="visionneuse__fermer" aria-label="Close">✕</button></form>
+    <img alt="">
+    <p></p>
+  </dialog>
+</section>
+
+<section class="section" id="technologies">
+  <div class="section__tete">
+    <p class="surtitre">Technologies</p>
+    <h2>Architecture</h2>
+    <p class="chapo">A Rust workspace of more than 45 crates, proven open source libraries and systems built for the engine.</p>
+  </div>
+
+  <div class="archi">
+    <div class="archi__col">
+      <div class="archi__boite">AI agent <small>MCP</small></div>
+      <div class="archi__boite">Editor <small>egui</small></div>
+      <div class="archi__boite">Scripts <small>Luau</small></div>
+    </div>
+    <div class="archi__fleche" aria-hidden="true">→</div>
+    <div class="archi__col">
+      <div class="archi__boite archi__boite--accent">Command system<small>undo · redo · AI log</small></div>
+    </div>
+    <div class="archi__fleche" aria-hidden="true">→</div>
+    <div class="archi__col">
+      <div class="archi__boite">ECS <small>bevy_ecs</small></div>
+    </div>
+    <div class="archi__fleche" aria-hidden="true">→</div>
+    <div class="archi__col">
+      <div class="archi__boite">wgpu rendering <small>2D · 3D · HDR</small></div>
+      <div class="archi__boite">renet2 networking <small>AOI · deltas · shards</small></div>
+      <div class="archi__boite">Authoritative server <small>20 Hz · PostgreSQL</small></div>
+    </div>
+  </div>
+  <ol class="regles">
+    <li><b>State lives in the ECS</b>, never in scripts: a script reloads without losing any data.</li>
+    <li><b>Every change goes through the command system</b>: the editor, the AI and scripts share the same actions, undo and history.</li>
+    <li><b>The server is authoritative</b>: the client displays, predicts its own movement and interpolates everyone else's.</li>
+  </ol>
+
+  <div class="tableau-bord">
+    <table class="techno">
+      <caption>Components</caption>
+      <tbody>
+        <tr><th scope="row">Language</th><td><b>Rust</b> 1.100 (pinned version), Cargo workspace</td></tr>
+        <tr><th scope="row">Rendering</th><td>wgpu (Vulkan, DirectX 12, WebGPU), naga (WGSL), glam, gltf</td></tr>
+        <tr><th scope="row">ECS</th><td>bevy_ecs</td></tr>
+        <tr><th scope="row">Scripts</th><td><b>Luau</b> via mlua, sandbox, hot reload</td></tr>
+        <tr><th scope="row">AI</th><td><b>MCP</b> via rmcp (Streamable HTTP and stdio), tokio, axum</td></tr>
+        <tr><th scope="row">Networking</th><td>renet2 (UDP), WebTransport and WebSocket for the browser, zstd</td></tr>
+        <tr><th scope="row">Persistence</th><td>PostgreSQL via sqlx</td></tr>
+        <tr><th scope="row">Physics</th><td>rapier2d, rapier3d (enhanced determinism)</td></tr>
+        <tr><th scope="row">Audio</th><td>kira (music, effects and UI buses), spatial audio</td></tr>
+        <tr><th scope="row">Editor</th><td>egui, egui_dock, dockable panels</td></tr>
+        <tr><th scope="row">In-game UI</th><td>in-house system, taffy (layout), ab_glyph</td></tr>
+        <tr><th scope="row">Distribution</th><td>.sepak archives, steamworks, Docker</td></tr>
+        <tr><th scope="row">External 3D</th><td>Blender (bpy) as a model generator</td></tr>
+      </tbody>
+    </table>
+    <div class="perfs" id="performances">
+      <h3>Measured performance</h3>
+      <p class="petit">Every development phase is validated by a numeric criterion, measured by an automated test.</p>
+      <ul>
+        <li><strong>3.97 ms</strong><span>per tick with 1,000 players, 4 kB/s per client</span></li>
+        <li><strong>72 FPS</strong><span>one million trees, integrated Radeon 780M</span></li>
+        <li><strong>~200 FPS</strong><span>1,000 animated characters, integrated Radeon 780M, 1280 × 720</span></li>
+        <li><strong>0</strong><span>duplicates across 146,000 trades between 1,000 players</span></li>
+        <li><strong>4.3 ms</strong><span>per tick: 5,000 pedestrians, 2,000 physics objects (19.2 ms before)</span></li>
+        <li><strong>×4.9</strong><span>faster when loading a city of 254,000 entities</span></li>
+        <li><strong>13 s</strong><span>to put a server online</span></li>
+        <li><strong>12 / 12</strong><span>types of cheating detected in tests</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 class="sous-titre">In-house technologies</h3>
+  <p class="chapo chapo--gauche">Systems built specifically for SimpleEngine. Their status follows the roadmap.</p>
+  <div class="maison" data-maison>
+    <article data-phase="70"><h4>Lueur</h4><p>Dynamic global illumination, with nothing precomputed.</p></article>
+    <article data-phase="71"><h4>Myriade</h4><p>Thousands of lights that cast shadows.</p></article>
+    <article data-phase="104"><h4>Rayons</h4><p>Hardware ray tracing: shadows, reflections, path tracing.</p></article>
+    <article data-phase="72"><h4>Maille</h4><p>Virtualized geometry: hundreds of millions of triangles.</p></article>
+    <article data-phase="73"><h4>Maille Sylve</h4><p>Dense forests, foliage and wind.</p></article>
+    <article data-phase="74"><h4>Alliage</h4><p>Layered materials: varnish, rust, dust.</p></article>
+    <article data-phase="75"><h4>Vitrail</h4><p>Exact transparency, with no sorting.</p></article>
+    <article data-phase="76"><h4>Trait</h4><p>Stylized rendering: ink, watercolor, hatching, toon.</p></article>
+    <article data-phase="77"><h4>Figure</h4><p>Realistic character creator.</p></article>
+    <article data-phase="78"><h4>Miroir</h4><p>Facial capture with a webcam.</p></article>
+    <article data-phase="79"><h4>Allure</h4><p>Motion matching: natural movement.</p></article>
+    <article data-phase="80"><h4>Pantin</h4><p>Animate directly in the editor.</p></article>
+    <article data-phase="81"><h4>Cohue</h4><p>Crowds of characters that are all unique.</p></article>
+    <article data-phase="82"><h4>Semis</h4><p>Procedural generation: islands, dungeons, mazes.</p></article>
+    <article data-phase="83"><h4>Relief</h4><p>Mesh terrain, cliffs and overhangs.</p></article>
+    <article data-phase="84"><h4>Immersion</h4><p>OpenXR virtual reality, tested on a simulated headset.</p></article>
+    <article data-phase="85"><h4>Sillage</h4><p>Recording and replaying paths.</p></article>
+    <article data-phase="91"><h4>Tamis</h4><p>Optimizing busy scenes: LOD, HLOD, per-view sorting.</p></article>
+    <article data-phase="98"><h4>Élan</h4><p>CPU optimization: parallel tick, loading, native Luau.</p></article>
+    <article data-phase="66"><h4>Instinct</h4><p>Small trainable local AIs for NPCs.</p></article>
+    <article data-phase="38"><h4>Toile</h4><p>Play in the browser, alongside PC players.</p></article>
+    <article data-phase="86"><h4>Greffe</h4><p>Mods: kit, sandboxed Luau API, multiplayer, portal.</p></article>
+  </div>
+</section>
+
+<section class="section section--sombre" id="mesures" data-section-perfs hidden>
+  <div class="section__tete">
+    <p class="surtitre">Performance</p>
+    <h2>Measured, not promised</h2>
+    <p class="chapo">Every figure comes from an automated test on a real machine. When an earlier measurement exists, you see the gain.</p>
+  </div>
+  <div class="mesures__filtres" role="group" aria-label="Choose the machine" data-perfs-filtres></div>
+  <div class="mesures" data-perfs></div>
+  <p class="petit mesures__pied" data-perfs-pied></p>
+</section>
+
+<section class="section section--sombre" id="roadmap">
+  <div class="section__tete">
+    <p class="surtitre">Roadmap</p>
+    <h2>Where the engine is heading</h2>
+    <p class="chapo">Every engine system becomes more stable, faster and more realistic, step by step. A phase is only marked as delivered once it has been tested and measured. Everything comes from <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" rel="noopener">ROADMAP.md</a> (in French), updated automatically.</p>
+  </div>
+  <div class="progres" data-progres>
+    <div class="progres__texte"><strong data-progres-chiffre>…</strong> <span data-progres-libelle>phases completed</span></div>
+    <div class="progres__barre" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Roadmap progress"><span></span></div>
+    <p class="petit" data-progres-maj></p>
+  </div>
+  <div class="fdr" data-blocs>
+    <p class="chargement">Loading the roadmap…</p>
+  </div>
+  <dialog class="fiche" data-fiche aria-labelledby="fiche-titre">
+    <div class="fiche__tete">
+      <img data-fiche-img alt="" width="640" height="360">
+      <div>
+        <h3 id="fiche-titre" data-fiche-titre></h3>
+        <p class="petit" data-fiche-compte></p>
+      </div>
+      <form method="dialog"><button class="fiche__fermer" aria-label="Close">✕</button></form>
+    </div>
+    <div class="fiche__filtres" role="group" aria-label="Filter phases">
+      <button type="button" data-filtre="tout">All</button>
+      <button type="button" data-filtre="avenir">Coming</button>
+      <button type="button" data-filtre="fait">Delivered</button>
+    </div>
+    <ul class="fiche__liste" data-fiche-liste></ul>
+  </dialog>
+</section>
+
+<section class="section" id="telecharger">
+  <div class="section__tete">
+    <p class="surtitre">Download</p>
+    <h2>Install SimpleEngine</h2>
+    <p class="chapo"><b>SimpleEngine Setup</b> installs the engine without administrator rights, then lets you update, repair or uninstall it.</p>
+  </div>
+  <div class="dl" data-dl>
+    <div class="dl__principal">
+      <div class="dl__entete">
+        <h3 data-dl-titre>Latest version</h3>
+        <span class="badge" data-dl-badge hidden></span>
+      </div>
+      <p class="petit" data-dl-date></p>
+      <div class="dl__boutons" data-dl-boutons>
+        <a class="bouton bouton--plein" href="https://github.com/ThomasGJack/SimpleEngine/releases/latest" rel="noopener">See the latest version on GitHub</a>
+      </div>
+      <details class="dl__autres" data-dl-autres hidden>
+        <summary>All files in this version</summary>
+        <ul></ul>
+      </details>
+      <div class="note">
+        <b>Windows SmartScreen warning.</b> The installer is not digitally signed yet. If the warning appears, choose <i>More info</i>, then <i>Run anyway</i>. You can check the file's integrity with <code>SHA256SUMS.txt</code> and the command <code>Get-FileHash .\SimpleEngine-Setup-*.exe</code>.
+      </div>
+    </div>
+    <div class="dl__cote">
+      <img src="/img/installeur.jpg" alt="SimpleEngine Setup, installation and version manager" loading="lazy">
+      <h4>Previous versions</h4>
+      <ul class="dl__historique" data-dl-historique><li class="petit">…</li></ul>
+      <h4>Build from source</h4>
+<pre><code>git clone https://github.com/ThomasGJack/SimpleEngine.git
+cd SimpleEngine
+cargo run -p editor</code></pre>
+      <p class="petit">Requirements: Rust 1.100 (installed automatically by rustup) and a GPU that supports Vulkan or DirectX 12. See the <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine" rel="noopener">wiki</a> (in French).</p>
+    </div>
+  </div>
+</section>
+
+<section class="section section--sombre" id="wiki">
+  <div class="section__tete">
+    <p class="surtitre">Wiki</p>
+    <h2>Documentation</h2>
+    <p class="chapo">Guides and tutorials on the <a href="https://github.com/ThomasGJack/SimpleEngine/wiki" rel="noopener">GitHub wiki</a>, written in French for now.</p>
+  </div>
+  <div class="wiki">
+    <div class="wiki__groupe">
+      <h3>Getting started</h3>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine" rel="noopener">Installing SimpleEngine</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premiers-pas" rel="noopener">First steps</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Premier-jeu-avec-l-IA" rel="noopener">Your first game with the AI</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Creer-son-jeu-de-zero" rel="noopener">Create your game from scratch</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Tutoriel-jeu-de-plateforme-2D" rel="noopener">Tutorial: 2D platformer</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Tutoriel-aventure-3D" rel="noopener">Tutorial: 3D adventure</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Tutoriel-arene-multijoueur" rel="noopener">Tutorial: multiplayer arena</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Tutoriel-jeu-de-voiture" rel="noopener">Tutorial: car game</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Voitures-realistes" rel="noopener">Realistic cars</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Ca-ne-marche-pas" rel="noopener">It doesn't work</a>
+    </div>
+    <div class="wiki__groupe">
+      <h3>Understand</h3>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Concepts-du-moteur" rel="noopener">Engine concepts</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Architecture" rel="noopener">Architecture</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Technologies" rel="noopener">Technologies</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Formats-de-fichiers" rel="noopener">File formats</a>
+    </div>
+    <div class="wiki__groupe">
+      <h3>Create</h3>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Editeur" rel="noopener">The editor</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Scripts-Luau" rel="noopener">Luau scripts</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/IA-et-MCP" rel="noopener">AI and MCP</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Rendu-2D-et-3D" rel="noopener">2D and 3D rendering</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Realite-virtuelle" rel="noopener">Virtual reality</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Ressources-et-mises-a-jour-a-chaud" rel="noopener">Assets and hot updates</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Creer-sa-premiere-mini-IA" rel="noopener">Create an NPC AI</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Mods" rel="noopener">Mods</a>
+    </div>
+    <div class="wiki__groupe">
+      <h3>Online and publishing</h3>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Multijoueur" rel="noopener">Multiplayer</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Deployer-un-serveur" rel="noopener">Deploy a server</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Publier-et-vendre-son-jeu" rel="noopener">Publish and sell a game</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Suivre-son-jeu" rel="noopener">Monitor your game</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/FAQ" rel="noopener">FAQ</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Contribuer" rel="noopener">Contributing</a>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="communaute">
+  <div class="section__tete">
+    <p class="surtitre">Community</p>
+    <h2>Join the community</h2>
+  </div>
+  <div class="grille grille--3">
+    <a class="carte carte--lien carte--discord" href="https://discord.gg/WWAdCtxHwz" rel="noopener">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M20.32 4.37A19.8 19.8 0 0 0 15.4 2.85a.07.07 0 0 0-.08.04c-.21.38-.45.87-.61 1.25a18.3 18.3 0 0 0-5.49 0 12.6 12.6 0 0 0-.62-1.25.08.08 0 0 0-.08-.04 19.7 19.7 0 0 0-4.88 1.52.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.23-1.99a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.89.08.08 0 0 1-.01-.13l.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.07 0a.07.07 0 0 1 .08.01l.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.64-1.87.89a.08.08 0 0 0-.04.11c.36.7.77 1.36 1.22 1.99a.08.08 0 0 0 .08.03 19.8 19.8 0 0 0 6-3.03.08.08 0 0 0 .03-.06c.5-5.18-.84-9.67-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.09-2.16-2.42s.96-2.42 2.16-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.15-1.09-2.15-2.42s.95-2.42 2.15-2.42c1.21 0 2.18 1.1 2.16 2.42 0 1.33-.95 2.42-2.16 2.42Z"/></svg></div>
+      <h3>Discord SimpleGames</h3>
+      <p>Announcements, help, feedback and project sharing with the team and other users. The community speaks mostly French.</p>
+      <span class="carte__cta">Join the Discord →</span>
+    </a>
+    <a class="carte carte--lien carte--youtube" href="https://youtube.com/@JackLania" rel="noopener">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg></div>
+      <h3>YouTube Jack Lania</h3>
+      <p>Engine showcases, development logs and SimpleGames games on video.</p>
+      <span class="carte__cta">See the channel →</span>
+    </a>
+    <a class="carte carte--lien" href="https://github.com/ThomasGJack/SimpleEngine" rel="noopener">
+      <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 16 16" width="28" height="28"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></div>
+      <h3>GitHub</h3>
+      <p>Source code, bug tracking and contributions. Issues and pull requests are open to everyone.</p>
+      <span class="carte__cta"><span data-depot-chiffres>Contribute</span> →</span>
+    </a>
+  </div>
+</section>
+
+<section class="section section--sombre" id="licence">
+  <div class="section__tete">
+    <p class="surtitre">License</p>
+    <h2>A free engine, games that belong to you</h2>
+    <p class="chapo">A license inspired by Blender's model: <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/LICENSE" rel="noopener">GNU GPL v3</a> with the <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/EXCEPTION-JEUX.md" rel="noopener">"Free games" exception</a>.</p>
+  </div>
+  <ul class="licence">
+    <li><span class="licence__marque" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span>Your games can be sold on every platform, Steam and consoles included, <b>with no royalties</b>.</span></li>
+    <li><span class="licence__marque" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span>The code and content of your games remain your property and do not have to be published.</span></li>
+    <li><span class="licence__marque" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span><span>The engine can be freely studied, modified and redistributed.</span></li>
+    <li><span class="licence__marque licence__marque--info" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></span><span>A modified version of the engine that is distributed must publish <b>the changes made to the engine</b>. The game itself can stay closed.</span></li>
+    <li><span class="licence__marque licence__marque--info" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></span><span>Games mention "Made with SimpleEngine" in their credits, with a link to the engine's code.</span></li>
+  </ul>
+  <p class="petit centre">This summary has no legal value. Only the LICENSE and EXCEPTION-JEUX.md files are binding.</p>
+</section>
+
+</main>
+
+<footer class="pied">
+  <div class="pied__int">
+    <div>
+      <img src="/img/branding/logo_horizontal.svg" alt="SimpleEngine" width="150" height="36">
+      <p class="petit">A <a href="https://simplegames.fr" rel="noopener">SimpleGames</a> project. SimpleEngine name and logo: <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/TRADEMARK.md" rel="noopener">trademark policy</a>.</p>
+    </div>
+    <nav class="pied__liens" aria-label="Footer links">
+      <a href="https://github.com/ThomasGJack/SimpleEngine" rel="noopener">GitHub</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/releases" rel="noopener">Releases</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/wiki" rel="noopener">Wiki</a>
+      <a href="https://github.com/ThomasGJack/SimpleEngine/blob/main/CHANGELOG.md" rel="noopener">Changelog</a>
+      <a href="https://discord.gg/WWAdCtxHwz" rel="noopener">Discord</a>
+      <a href="/en/aider">Contribute to the project</a>
+      <a href="https://youtube.com/@JackLania" rel="noopener">YouTube</a>
+      <a href="https://status.simplegames.fr" rel="noopener">Service status</a>
+      <a href="https://simplegames.fr/mentions-legales" rel="noopener">Legal notice</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

@@ -484,8 +484,11 @@ fn race_before(world: &mut World) {
     let phase = state.phase;
     let paused = state.paused;
     let autopilot = state.autopilot;
+    let clock = state.clock;
     world.entity_mut(entity).insert(state);
     let moving = !paused && matches!(phase, Phase::Racing | Phase::Finished);
+    // Au vert, tout le monde est encore à l'arrêt : on ne juge personne avant.
+    let settled = phase == Phase::Finished || phase == Phase::Racing && clock > START_GRACE;
 
     let track = &ground.track;
     let player = list.iter().find(|v| !v.car.traffic && v.car.slot == 0);
@@ -536,6 +539,7 @@ fn race_before(world: &mut World) {
                     ahead: track.advance(at.s, *s),
                     lateral: *lateral,
                     speed: *speed,
+                    parked: settled && speed.abs() < 1.0,
                 })
                 .filter(|t| t.ahead.abs() < 90.0)
                 .collect();
@@ -569,6 +573,9 @@ fn race_before(world: &mut World) {
         world.entity_mut(view.entity).insert((controls, progress));
     }
 }
+
+/// Délai après le départ avant de tenir une voiture arrêtée pour garée (s).
+const START_GRACE: f32 = 3.0;
 
 /// Immobilise une voiture à sa place.
 fn hold(e: &mut bevy_ecs::world::EntityWorldMut<'_>) {

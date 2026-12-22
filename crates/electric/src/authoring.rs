@@ -85,7 +85,20 @@ pub struct CableRequest {
     pub insulated: Option<bool>,
     /// Coupé.
     pub cut: Option<bool>,
+    /// Cordon souple, qui casse s'il est trop tendu ; `false` : un câble fixe.
+    pub flexible: Option<bool>,
+    /// Brins de chaque fil d'un cordon souple ; absent : 20 par mm².
+    pub strands: Option<u16>,
+    /// Brins déjà cassés.
+    pub broken: Option<u16>,
+    /// Remplace le câble par un neuf : brins, gaine et coupure.
+    pub repair: bool,
 }
+
+/// Brins par mm² d'un cordon souple : brins de 0,25 mm (CEI 60228, classe 5).
+const STRANDS: f32 = 20.0;
+/// Mou d'un cordon souple posé sans longueur.
+const SLACK: f64 = 1.1;
 
 /// Aimant permanent à poser sur un objet, ou à créer.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -524,6 +537,23 @@ fn said(device: &Device) -> String {
     }
 }
 
+/// Distance (m) que doit couvrir un câble, d'un bout à l'autre par ses points de passage.
+fn reach(world: &mut World, cable: &Cable) -> f64 {
+    let mut ids = [cable.from.id, cable.to.id].map(|id| {
+        entity_by_id(world, EntityId(id))
+            .ok()
+            .and_then(|e| world.get::<Transform3d>(e))
+            .map_or(DVec3::ZERO, |t| t.position())
+    });
+    let mut total = 0.0;
+    for p in &cable.path {
+        let next = DVec3::from_array(p.map(f64::from));
+        total += ids[0].distance(next);
+        ids[0] = next;
+    }
+    total + ids[0].distance(ids[1])
+}
+
 /// Prépare un câble.
 ///
 /// # Errors
@@ -609,8 +639,34 @@ pub fn cable_command(world: &mut World, request: &CableRequest) -> Result<Plan, 
         }
         cable.path.clone_from(path);
     }
+    if request.repair {
+        cable.insulated = true;
+        cable.cut = false;
+        cable.broken = 0;
+    }
     cable.insulated = request.insulated.unwrap_or(cable.insulated);
     cable.cut = request.cut.unwrap_or(cable.cut);
+    let usual = (cable.section * STRANDS).round().clamp(1.0, 5000.0) as u16;
+    match (request.flexible, request.strands) {
+        (Some(false), _) => {
+            cable.strands = 0;
+            cable.broken = 0;
+        }
+        (_, Some(strands)) => cable.strands = strands.min(5000),
+        (Some(true), None) if cable.strands == 0 => cable.strands = usual,
+        _ => {}
+    }
+    if cable.strands == 0 && request.broken.is_some_and(|b| b > 0) {
+        return Err("« broken » demande un cordon souple : ajoutez « flexible » : true".to_owned());
+    }
+    cable.broken = request.broken.unwrap_or(cable.broken).min(cable.strands);
+    if cable.strands > 0 && cable.broken == cable.strands {
+        cable.cut = true;
+    }
+    let distance = reach(world, &cable);
+    if cable.strands > 0 && cable.length.is_none() {
+        cable.length = Some((distance * SLACK).max(0.05) as f32);
+    }
     // Un câble se range entre ses deux bouts : seuls les joueurs proches le reçoivent.
     let moved = request.id.is_none() || request.from.is_some() || request.to.is_some();
     let middle = moved.then(|| {
@@ -622,17 +678,34 @@ pub fn cable_command(world: &mut World, request: &CableRequest) -> Result<Plan, 
         });
         ((ends[0] + ends[1]) * 0.5).to_array()
     });
+    let mut parts = vec![("Cable", json_of(&cable)?)];
+    let state = request
+        .id
+        .filter(|_| request.repair)
+        .and_then(|id| entity_by_id(world, id).ok())
+        .and_then(|e| world.get::<ElectricState>(e));
+    if state.is_some() {
+        parts.push(("ElectricState", json_of(&ElectricState::default())?));
+    }
     let (id, commands) = place(
         world,
         request.id,
         request.name.as_deref(),
         "Câble",
         middle,
-        vec![("Cable", json_of(&cable)?)],
+        parts,
         Vec::new(),
     )?;
+    let tight = cable
+        .length
+        .filter(|_| cable.breakable())
+        .map(|l| laws::stretch(distance, f64::from(l)))
+        .filter(|s| *s > 0.0)
+        .map_or_else(String::new, |s| {
+            format!(", trop court : tendu de {:.0} %", (s * 100.0).max(1.0))
+        });
     let summary = format!(
-        "câble {id} : {} mm² de {} entre {} et {}{}",
+        "câble {id} : {} mm² de {} entre {} et {}{}{tight}",
         cable.section,
         cable.material,
         cable.from.id,
@@ -757,6 +830,7 @@ fn measures(power: Option<&Power>) -> Value {
 /// qui y est relié. Au-delà de `most` lignes, seuls les totaux et les défauts restent.
 pub fn describe_circuit(world: &mut World, only: Option<EntityId>, most: usize) -> Value {
     let mut query = world.query::<(Option<&EntityId>, &Cable, Option<&Power>, Option<&Name>)>();
+    let mut cords: Vec<(u64, Cable)> = Vec::new();
     let mut cables: Vec<(u64, Value)> = query
         .iter(world)
         .filter(|(id, c, ..)| {
@@ -770,9 +844,35 @@ pub fn describe_circuit(world: &mut World, only: Option<EntityId>, most: usize) 
             row["to"] = json!(cable.to);
             row["section"] = json!(cable.section);
             row["insulated"] = json!(cable.insulated);
+            if cable.strands > 0 {
+                row["strands"] = json!(cable.strands);
+                row["broken"] = json!(cable.broken);
+                row["length"] = json!(cable.length);
+                cords.push((id, cable.clone()));
+            }
             (id, row)
         })
         .collect();
+    let tensions: std::collections::HashMap<u64, (f64, f64)> = cords
+        .into_iter()
+        .map(|(id, c)| {
+            let length = c.length.map_or(f64::MAX, f64::from);
+            let pull = laws::stretch(reach(world, &c), length);
+            let left = c.section * c.whole() * f32::from(c.wires);
+            let force = if c.cut {
+                0.0
+            } else {
+                laws::pull_force(f64::from(left), pull)
+            };
+            (id, (pull, force))
+        })
+        .collect();
+    for (id, row) in &mut cables {
+        if let Some((pull, force)) = tensions.get(id) {
+            row["stretch_percent"] = json!((pull * 1000.0).round() / 10.0);
+            row["tension_newtons"] = json!(force.round());
+        }
+    }
     cables.sort_by_key(|c| c.0);
     let linked: std::collections::BTreeSet<u64> = cables
         .iter()

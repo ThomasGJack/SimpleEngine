@@ -222,6 +222,49 @@ impl Guard {
     }
 }
 
+/// Allongement auquel casse un brin de cuivre recuit : 20 % (EN 13602, fil fin recuit).
+const ELONGATION: f64 = 0.2;
+/// Les brins, torsadés, ne sont pas tous aussi tendus : le premier casse à cette part de
+/// [`ELONGATION`], le dernier à la valeur entière.
+const FIRST: f64 = 0.5;
+/// Loi de Coffin-Manson, exposant ½ : un cycle use comme `(2Δε/ε_f)²`, avec `ε_f` = 1,2 pour le
+/// cuivre (striction de 70 %). Rapporté à [`ELONGATION`].
+const WEAR: f64 = 4.0 * (ELONGATION / 1.2) * (ELONGATION / 1.2);
+/// Cuivre recuit : module d'Young, limite élastique et résistance à la traction (Pa).
+const YOUNG: f64 = 117e9;
+const YIELD: f64 = 70e6;
+const TENSILE: f64 = 220e6;
+
+/// Allongement d'un cordon de `length` mètres tendu sur `distance` mètres (0 : il pend).
+#[must_use]
+pub fn stretch(distance: f64, length: f64) -> f64 {
+    let e = distance / length.max(1e-3) - 1.0;
+    if e.is_finite() { e.max(0.0) } else { 0.0 }
+}
+
+/// Fatigue ajoutée par une traction d'amplitude `range`, puis relâchée.
+#[must_use]
+pub fn wear(range: f64) -> f64 {
+    // Sous la limite élastique, le cuivre revient comme avant.
+    let plastic = (range - 2.0 * YIELD / YOUNG).max(0.0);
+    WEAR * plastic * plastic
+}
+
+/// Brins cassés, sur `strands`, sous un allongement `pull` après une `fatigue`.
+#[must_use]
+pub fn broken_strands(strands: u16, pull: f64, fatigue: f64) -> u16 {
+    let reached = (pull * pull + fatigue).sqrt() / ELONGATION;
+    let part = ((reached - FIRST) / (1.0 - FIRST)).clamp(0.0, 1.0);
+    (f64::from(strands) * part + 1e-9) as u16
+}
+
+/// Force (N) qui tire sur les bouts d'un cordon dont il reste `section` mm² de cuivre.
+#[must_use]
+pub fn pull_force(section: f64, pull: f64) -> f64 {
+    let hard = YIELD + (TENSILE - YIELD) * (pull / ELONGATION).clamp(0.0, 1.0).sqrt();
+    (YOUNG * pull.max(0.0)).min(hard) * section * 1e-6
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +300,28 @@ mod tests {
         // Le calcul du délai et celui de l'échauffement disent la même chose.
         let delay = fuse.delay(0.3, 30.0);
         assert!((fuse.warm(0.3, 30.0, delay) - TRIP).abs() < 1e-9);
+    }
+
+    #[test]
+    fn strands_break_one_by_one_and_repeated_pulls_wear_them_out() {
+        assert_eq!(broken_strands(50, stretch(0.9, 1.0), 0.0), 0, "il pend");
+        assert_eq!(broken_strands(50, 0.09, 0.0), 0, "tendu, mais entier");
+        assert_eq!(broken_strands(50, 0.15, 0.0), 25);
+        assert_eq!(broken_strands(50, 0.2, 0.0), 50);
+        let mut last = 0;
+        for i in 0..=1000 {
+            let n = broken_strands(50, f64::from(i) * 2e-4, 0.0);
+            assert!(n == last || n == last + 1, "{last} puis {n}");
+            last = n;
+        }
+        // Des tractions qui, seules, ne cassent rien.
+        let pulls = (1..500)
+            .find(|n| broken_strands(50, 0.08, f64::from(*n) * wear(0.08)) > 0)
+            .unwrap();
+        println!("8 % : premier brin cassé après {pulls} tractions");
+        assert!((3..50).contains(&pulls), "{pulls}");
+        assert_eq!(wear(0.001), 0.0, "élastique : aucune usure");
+        // 2,5 mm² de cuivre recuit cassent vers 550 N.
+        assert!((pull_force(2.5, 0.2) - 550.0).abs() < 1.0);
     }
 }
