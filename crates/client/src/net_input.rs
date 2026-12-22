@@ -22,7 +22,8 @@ use crate::net_game::NetSession;
 use crate::touch_view::TouchInput;
 
 /// Boutons envoyés au serveur (phase 30) : F monte ou descend, Espace saute ou freine à main,
-/// Maj galope ou met les gaz, Ctrl va au pas ou réduit les gaz, Q et E sont le palonnier. C sort
+/// Maj galope ou met les gaz, Ctrl va au pas ou réduit les gaz, Q et E sont le palonnier. Sur une
+/// voiture ou une moto, Q et E sont les clignotants et C les phares ; sur un aéronef, C sort
 /// les volets, le train ou le parachute, X coupe ou relance le moteur (phase 169).
 const BUTTONS: [(&[KeyCode], u8); 8] = [
     (&[KeyCode::KeyF], BUTTON_USE),
@@ -66,7 +67,7 @@ const KEYS: [KeyCode; 25] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 34] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 37] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -85,6 +86,9 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 34] = [
     (KeyCode::KeyE, "Lacet >", [0.86, 0.84]),
     (KeyCode::KeyC, "Volets", [0.68, 0.12]),
     (KeyCode::KeyX, "Moteur", [0.77, 0.12]),
+    (KeyCode::KeyC, "Phares", [0.59, 0.12]),
+    (KeyCode::KeyQ, "Clignotant <", [0.68, 0.12]),
+    (KeyCode::KeyE, "Clignotant >", [0.77, 0.12]),
     (KeyCode::KeyQ, "Vue <", [0.68, 0.12]),
     (KeyCode::KeyE, "Vue >", [0.77, 0.12]),
     (KeyCode::Digit1, "1", [0.55, 0.32]),
@@ -121,11 +125,23 @@ pub fn move_input(pressed: &HashSet<KeyCode>) -> MoveInput {
     MoveInput::new(x, y).with_buttons(buttons)
 }
 
+/// Véhicule que ce joueur conduit.
+fn driven(session: &NetSession) -> Option<&Vehicle> {
+    let id = session.vehicles.vehicle()?;
+    let entity = session.net.mirror_entity(id)?;
+    session.engine.world.get::<Vehicle>(entity)
+}
+
 /// Entrée d'un joueur : ses touches là où il est. Aux commandes d'un vaisseau, O et G parlent à
 /// l'ordinateur de bord comme en solo ; Maj et Ctrl n'y font rien.
 #[must_use]
 pub fn player_input(session: &NetSession, pressed: &HashSet<KeyCode>) -> MoveInput {
     let mut input = move_input(pressed);
+    let own_view = session.city.decor().is_some();
+    if own_view && driven(session).is_some_and(|v| se_vehicle::lights::has_lights(&v.params)) {
+        // En ville, Q et E tournent la vue : pas de clignotant à chaque regard.
+        input.buttons &= !(BUTTON_YAW_LEFT | BUTTON_YAW_RIGHT);
+    }
     if session.piloted_ship().is_some() {
         input.buttons &= !(BUTTON_SPRINT | BUTTON_SLOW);
         for (code, bit) in [(KeyCode::KeyO, BUTTON_SPRINT), (KeyCode::KeyG, BUTTON_SLOW)] {
@@ -159,23 +175,28 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
         useful.extend(ship.map(|text| (KeyF, text)));
         return useful;
     }
+    let driven = driven(session).map(|v| {
+        // Sans moteur, avancer et reculer hissent déjà les voiles.
+        let sails = v
+            .params
+            .built()
+            .is_some_and(|b| matches!(&b.core, Core::Machine(m) if m.power > 0.0 && m.has_sails()));
+        (v.params.kind(), sails)
+    });
     let world = &mut session.engine.world;
-    let driven = session
-        .vehicles
-        .vehicle()
-        .and_then(|id| session.net.mirror_entity(id))
-        .and_then(|e| world.get::<Vehicle>(e))
-        .map(|v| {
-            // Sans moteur, avancer et reculer hissent déjà les voiles.
-            let sails = v.params.built().is_some_and(
-                |b| matches!(&b.core, Core::Machine(m) if m.power > 0.0 && m.has_sails()),
-            );
-            (v.params.kind(), sails)
-        });
     if let Some((kind, sails)) = driven {
         let mut useful = vec![(KeyF, "Descendre")];
         useful.extend_from_slice(match kind {
-            VehicleKind::Car | VehicleKind::Moto | VehicleKind::Train => &[(Space, "Frein")][..],
+            VehicleKind::Car | VehicleKind::Moto if session.city.decor().is_some() => {
+                &[(Space, "Frein"), (KeyC, "Phares")][..]
+            }
+            VehicleKind::Car | VehicleKind::Moto => &[
+                (Space, "Frein"),
+                (KeyC, "Phares"),
+                (KeyQ, "Clignotant <"),
+                (KeyE, "Clignotant >"),
+            ],
+            VehicleKind::Train => &[(Space, "Frein")],
             VehicleKind::Boat if sails => &[(ShiftLeft, "Voiles +"), (ControlLeft, "Voiles -")],
             VehicleKind::Boat => &[],
             VehicleKind::Plane => &[

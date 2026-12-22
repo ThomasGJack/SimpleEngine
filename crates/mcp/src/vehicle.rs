@@ -19,7 +19,8 @@ use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
     Built, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
     Ground, PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
-    VehicleControls, VehicleKind, VehicleParams, VehicleState, VehicleType, WorldGround,
+    VehicleControls, VehicleKind, VehicleLights, VehicleParams, VehicleState, VehicleType,
+    WorldGround,
 };
 use serde_json::{Map, Value, json};
 
@@ -70,13 +71,20 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_set_params",
-            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, suspension (spring_front et spring_rear en Hz, 1,2 souple à 2,2 ferme ; damper_bump, damper_rebound ; antiroll_front, antiroll_rear ; suspension_travel en m ; vehicle_bench donne la plongée et le roulis dans body_deg), brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Voiture simple : body_lean (souplesse de la caisse à l'écran, 0 = ne penche pas, 1 = berline, 2 = très souple). Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, plein). Annulable.",
+            description: "Modifie les paramètres physiques d'un véhicule `id` : `params` = champs à changer (ex. {\"max_speed\": 60, \"grip\": 9}) ; un champ inconnu renvoie la liste des champs de sa sorte (vehicle_status les montre). Valeurs vérifiées (positives, bornées). `preset` change la voiture : un modèle réaliste (voir vehicle_spawn) ou « arcade » pour revenir à la conduite simple. Champs utiles d'une voiture réaliste : arcade (0 réaliste à 1 facile), tyre_grip, tyre_softness, tyre_pressure, tyre_winter, suspension (spring_front et spring_rear en Hz, 1,2 souple à 2,2 ferme ; damper_bump, damper_rebound ; antiroll_front, antiroll_rear ; suspension_travel en m ; vehicle_bench donne la plongée et le roulis dans body_deg), brake_force, brake_bias, abs, traction_control, stability_control, power_kw, torque_nm, front_drive, downforce_rear, damage_rate. Voiture simple : body_lean (souplesse de la caisse à l'écran, 0 = ne penche pas, 1 = berline, 2 = très souple). Véhicule fait de pièces : {\"parts\": {\"moteur\": {\"power_kw\": 200}}, \"assist\": 0.5} (vehicle_part pour une seule pièce). `repair: true` remet le véhicule à neuf (toutes les pièces, pneus, freins, tôle, plein). `lights` allume les feux d'une voiture ou d'une moto : `beam` = auto (à la nuit), off, low (croisement) ou high (pleins phares) ; `turn` = none, left, right ou hazard (détresse). Les feux de frein et de recul suivent la conduite. En jeu : C phares, Q et E clignotants (course : L, Q et E, à la manette croix du haut et sticks enfoncés). Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
                     "params": { "type": "object" },
                     "preset": { "type": "string" },
-                    "repair": { "type": "boolean" }
+                    "repair": { "type": "boolean" },
+                    "lights": {
+                        "type": "object",
+                        "properties": {
+                            "beam": { "type": "string", "enum": ["auto", "off", "low", "high"] },
+                            "turn": { "type": "string", "enum": ["none", "left", "right", "hazard"] }
+                        }
+                    }
                 }),
                 &["id"],
             ),
@@ -160,7 +168,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_status",
-            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), bateau ou sous-marin (`naval` : tirant d'eau, stabilité, gîte limite, profondeur et profondeur de rupture, eau et trou de chaque compartiment, ballasts, air comprimé), et la liste des paramètres modifiables. 100 véhicules au plus.",
+            description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, feux (`lights` : phares, clignotants, frein, recul), aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), bateau ou sous-marin (`naval` : tirant d'eau, stabilité, gîte limite, profondeur et profondeur de rupture, eau et trou de chaque compartiment, ballasts, air comprimé), et la liste des paramètres modifiables. 100 véhicules au plus.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
         },
@@ -373,6 +381,33 @@ fn land_status(b: &Built, state: &VehicleState, value: &mut Value) {
     }
 }
 
+/// Feux demandés par l'IA : les champs absents ne changent pas.
+fn asked_lights(
+    params: &VehicleParams,
+    old: VehicleLights,
+    asked: &Value,
+) -> Result<VehicleLights, String> {
+    if !se_vehicle::lights::has_lights(params) {
+        return Err(format!(
+            "`lights` ne vaut que pour une voiture ou une moto ; ce véhicule est de sorte « {} »",
+            params.kind().name()
+        ));
+    }
+    let asked = asked
+        .as_object()
+        .ok_or("argument « lights » invalide : objet attendu, ex. {\"beam\": \"high\"}")?;
+    let mut value = to_value(&old)?;
+    for (key, v) in asked {
+        if key != "beam" && key != "turn" {
+            return Err(format!(
+                "feu « {key} » inconnu ; champs de `lights` : beam, turn"
+            ));
+        }
+        value[key.as_str()] = v.clone();
+    }
+    serde_json::from_value(value).map_err(|e| format!("argument « lights » invalide : {e}"))
+}
+
 fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
     let (entity, vehicle, state, seats) = vehicle_of(world, id).map_err(|e| e.to_string())?;
     let controls = world.get::<VehicleControls>(entity).copied();
@@ -397,6 +432,10 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
         "controls": controls.map(|c| json!({"throttle": c.throttle, "steer": c.steer, "buttons": c.buttons})),
         "param_fields": vehicle.params.fields(),
     });
+    if se_vehicle::lights::has_lights(&vehicle.params) {
+        let lights = world.get::<VehicleLights>(entity).copied();
+        value["lights"] = to_value(&lights.unwrap_or_default())?;
+    }
     match &vehicle.params {
         VehicleParams::Plane(_) => {
             value["throttle"] = json!(round2(state.throttle));
@@ -604,10 +643,11 @@ impl ToolContext<'_> {
         let patch = args.get("params");
         let preset = args.get("preset").and_then(Value::as_str);
         let repair = args.get("repair").and_then(Value::as_bool) == Some(true);
-        if patch.is_none() && preset.is_none() && !repair {
-            return Err("rien à changer : donner « params » (objet, ex. {\"max_speed\": 60}), « preset » ou « repair »".into());
+        let lights = args.get("lights");
+        if patch.is_none() && preset.is_none() && !repair && lights.is_none() {
+            return Err("rien à changer : donner « params » (objet, ex. {\"max_speed\": 60}), « preset », « repair » ou « lights » (ex. {\"beam\": \"high\"})".into());
         }
-        let (_, mut vehicle, mut state, _) =
+        let (entity, mut vehicle, mut state, _) =
             vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
         if let Some(name) = preset {
             if vehicle.kind() != VehicleKind::Car {
@@ -653,6 +693,18 @@ impl ToolContext<'_> {
                 id,
                 name: "VehicleState".into(),
                 value: to_value(&state)?,
+            });
+        }
+        if let Some(asked) = lights {
+            let old = self.engine.world.get::<VehicleLights>(entity).copied();
+            commands.push(Command::SetComponent {
+                id,
+                name: "VehicleLights".into(),
+                value: to_value(&asked_lights(
+                    &vehicle.params,
+                    old.unwrap_or_default(),
+                    asked,
+                )?)?,
             });
         }
         let out = self.execute(

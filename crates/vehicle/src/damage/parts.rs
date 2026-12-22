@@ -395,7 +395,7 @@ enum What {
 }
 
 /// Côtés dits par la fin d'un nom : (avant, arrière, gauche, droite).
-fn sides(rest: &str) -> (bool, bool, bool, bool) {
+pub(super) fn sides(rest: &str) -> (bool, bool, bool, bool) {
     let mut found = (false, false, false, false);
     for word in rest.split('_') {
         let (front, rear, left, right) = match word {
@@ -689,12 +689,12 @@ impl Layout {
     }
 }
 
-fn vec3(v: &Value) -> Option<Vec3> {
+pub(super) fn vec3(v: &Value) -> Option<Vec3> {
     let n = |i: usize| v.get(i)?.as_f64().map(|f| f as f32);
     Some(Vec3::new(n(0)?, n(1)?, n(2)?))
 }
 
-fn matrix(node: &Value) -> Mat4 {
+pub(super) fn matrix(node: &Value) -> Mat4 {
     if let Some(m) = node["matrix"].as_array().filter(|m| m.len() == 16) {
         let mut cells = [0.0f32; 16];
         for (c, v) in cells.iter_mut().zip(m) {

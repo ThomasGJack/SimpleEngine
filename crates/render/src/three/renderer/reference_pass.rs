@@ -70,6 +70,10 @@ impl Renderer3d {
                     placed.mesh, placed.model
                 ));
             };
+            let mut surface = mesh.surface;
+            if let Some(m) = instance.material.as_ref().filter(|m| m.keep_model_color) {
+                surface.emissive = surface.emissive.map(|e| e * m.glow.max(0.0));
+            }
             let middle = (model.bounds.0 + model.bounds.1) * 0.5;
             list.push(SceneInstance {
                 center: placed.transform.transform_point3(middle),
@@ -78,7 +82,7 @@ impl Renderer3d {
                     vertices: &mesh.vertices,
                     indices: &mesh.indices,
                     texture: mesh.surface.texture.and_then(|t| model.textures.get(t)),
-                    surface: mesh.surface,
+                    surface,
                 },
                 transform: placed.transform,
                 tint: instance.tint,

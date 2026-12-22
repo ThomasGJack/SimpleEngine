@@ -1,9 +1,10 @@
 //! Voitures à l'écran : roues qui tournent, braquent et suivent la route, caisse qui plonge,
-//! se cabre et prend du roulis.
+//! se cabre et prend du roulis ; volant, compteurs et feux.
 //!
 //! Le modèle (fichier de Blender ou véhicule de l'atelier) est découpé une seule fois, d'après
 //! les noms de ses objets. De loin, une voiture reste un seul modèle.
 
+mod lamps;
 mod pieces;
 mod wheels;
 
@@ -18,12 +19,16 @@ use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_ecs::Model3d;
 use se_render::{
-    GpuContext, MaterialOverride, ModelData, ModelId, ModelInstance, Renderer3d, ShadingModel,
+    GpuContext, LightProfileId, LodBuild, LodLevel, MaterialOverride, ModelData, ModelId,
+    ModelInstance, Renderer3d, ShadingModel, build_lods,
 };
-use se_vehicle::{Vehicle, VehicleParams};
+use se_vehicle::damage::Detail;
+use se_vehicle::damage::details::axles;
+use se_vehicle::{Vehicle, VehicleLights, VehicleParams, VehicleState};
 
 use crate::model_cache::ModelCache;
 use crate::view3d::Scene3d;
+use lamps::{Halo, Shine, Torches, beam_profile, halos, is_dark, lit, shine_of, turned};
 use pieces::{CarModel, Slot, Wheel};
 use wheels::Motion;
 pub(crate) use wheels::Rolling;
@@ -35,6 +40,8 @@ const ROLL_DISTANCE: f32 = 70.0;
 const MAX_ROLLING: usize = 24;
 /// Vitres dessinées en vrai verre jusqu'à cette distance (m).
 const GLASS_DISTANCE: f32 = 30.0;
+/// Au-delà (m), les feux d'une voiture ne sont plus dessinés un par un.
+const LAMP_DISTANCE: f32 = 400.0;
 /// D'où et quand on regarde.
 pub(crate) struct Look {
     eyes: Vec<Vec3>,
@@ -54,6 +61,12 @@ impl Look {
         Self { eyes, wait }
     }
 
+    /// Œil le plus proche de `at`.
+    fn nearest(&self, at: Vec3) -> Option<Vec3> {
+        let order = |a: &&Vec3, b: &&Vec3| a.distance(at).total_cmp(&b.distance(at));
+        self.eyes.iter().min_by(order).copied()
+    }
+
     fn distance(&self, at: Vec3) -> f32 {
         // Sans caméra, l'image cadre tout : tout est proche.
         (self.eyes.iter().map(|e| e.distance(at)))
@@ -69,7 +82,8 @@ pub(crate) struct Seen<'a> {
     pub(crate) kept: &'a mut ModelCache,
 }
 
-type Shapes = Vec<(Slot, ModelData)>;
+/// Formes d'une voiture et leurs niveaux de détail.
+type Shapes = Vec<(Slot, ModelData, Vec<LodLevel>)>;
 
 /// Modèle découpé d'un fichier.
 enum Kind {
@@ -93,6 +107,10 @@ struct CarView {
 pub struct CarViews {
     kinds: HashMap<String, Kind>,
     cars: HashMap<Entity, CarView>,
+    /// Répartitions de lumière du croisement et du plein phare, chargées à la première nuit.
+    beams: Option<[Option<LightProfileId>; 2]>,
+    /// Boule des feux lointains.
+    ball: Option<ModelId>,
 }
 
 /// Voiture de l'image.
@@ -128,8 +146,14 @@ fn ready<T>(job: &Receiver<T>, wait: bool) -> Result<Option<T>, ()> {
 
 fn open(file: &Path) -> Option<(Arc<CarModel>, Shapes)> {
     let data = crate::view3d::load_model_data(file).ok()?;
-    let car = Arc::new(CarModel::new(data)?);
-    let whole = car.whole();
+    let axles = std::fs::read(file).map(|b| axles(&b)).unwrap_or_default();
+    let car = Arc::new(CarModel::new(data, axles)?);
+    let whole = (car.whole().into_iter())
+        .map(|(slot, data)| {
+            let lods = build_lods(&data, LodBuild::default());
+            (slot, data, lods)
+        })
+        .collect();
     Some((car, whole))
 }
 
@@ -188,8 +212,28 @@ impl CarViews {
             .filter(|r| r.distance < ROLL_DISTANCE)
             .take(MAX_ROLLING)
             .count();
+        let dark = is_dark(world, scene);
+        if dark && self.beams.is_none() {
+            let load = |high| gpu.1.add_light_profile(gpu.0, beam_profile(high));
+            self.beams = Some([false, true].map(load));
+        }
+        let mut torches = Torches {
+            profiles: self.beams.unwrap_or_default(),
+            ..Torches::default()
+        };
         for (i, row) in rows.iter().enumerate() {
-            self.show(scene, world, &mut gpu, &seen, &look, row, i < near);
+            let shine = world
+                .get::<Vehicle>(row.entity)
+                .and_then(|v| shine_of(world, row.entity, v, dark, scene.instant));
+            let at = self.show(scene, world, &mut gpu, (&seen, &look), row, i < near, shine);
+            if let (Some((car, at)), Some(shine)) = (at, shine) {
+                let who = (row.entity, row.distance);
+                torches.add(scene, who, at, &car.sockets, shine);
+                if let Some(eye) = look.nearest(at.w_axis.truncate()) {
+                    let halos = halos(&at, &car.sockets, shine, eye);
+                    self.show_halos(scene, row, &mut gpu, halos);
+                }
+            }
         }
     }
 
@@ -218,12 +262,10 @@ impl CarViews {
                 Ok(Some(Some((car, shapes)))) => {
                     let mut whole = Vec::new();
                     let mut paint = None;
-                    for (slot, data) in shapes {
-                        let sent = match paint {
-                            None => three.load_dynamic_model(gpu, &data, None),
-                            Some(like) => three.load_dynamic_model_like(gpu, &data, None, like),
+                    for (slot, data, lods) in shapes {
+                        let Ok(id) = three.load_part_model(gpu, &data, lods, paint) else {
+                            break;
                         };
-                        let Ok(id) = sent else { break };
                         paint.get_or_insert(id);
                         whole.push((slot, id));
                     }
@@ -238,22 +280,23 @@ impl CarViews {
         }
     }
 
+    /// Dessine la voiture ; rend son modèle découpé et la place de sa caisse.
     #[allow(clippy::too_many_arguments)]
     fn show(
         &mut self,
         scene: &mut Scene3d,
         world: &World,
         gpu: &mut (&GpuContext, &mut Renderer3d),
-        seen: &Seen<'_>,
-        look: &Look,
+        (seen, look): (&Seen<'_>, &Look),
         row: &Row,
         near: bool,
-    ) {
+        shine: Option<Shine>,
+    ) -> Option<(Arc<CarModel>, Mat4)> {
         let (Some(vehicle), Some(model)) = (
             world.get::<Vehicle>(row.entity),
             world.get::<Model3d>(row.entity),
         ) else {
-            return;
+            return None;
         };
         let whole_id = seen.by_path.get(&model.model).copied();
         // L'image précédente a pu laisser une autre forme à cette place.
@@ -262,14 +305,18 @@ impl CarViews {
         }
         if !near {
             self.cars.remove(&row.entity);
-            return;
+            if row.distance > LAMP_DISTANCE {
+                return None;
+            }
+            let car = self.kind(&model.model, seen, gpu, look.wait)?;
+            let at = scene.instances.get(row.place)?.transform;
+            if let Some(shine) = shine.filter(|_| car.lamps) {
+                self.show_far(scene, &model.model, row, shine);
+            }
+            return Some((car, at));
         }
-        let Some(car) = self.kind(&model.model, seen, gpu, look.wait) else {
-            return;
-        };
-        let Some(base) = scene.instances.get(row.place).copied() else {
-            return;
-        };
+        let car = self.kind(&model.model, seen, gpu, look.wait)?;
+        let base = scene.instances.get(row.place).copied()?;
         let mut view = match self.cars.remove(&row.entity) {
             Some(view) if view.path == model.model => view,
             _ => CarView {
@@ -305,6 +352,10 @@ impl CarViews {
         let body_at = car_at
             * Mat4::from_translation(Vec3::Y * settle(&vehicle.params, &car.wheels))
             * view.motion.lean();
+        let state = world.get::<VehicleState>(row.entity);
+        let running = world
+            .get::<VehicleLights>(row.entity)
+            .is_some_and(|l| l.running);
         let mut body = None;
         let mut wheels = Vec::new();
         for (slot, id) in models {
@@ -324,6 +375,18 @@ impl CarViews {
                         });
                     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };
                     add(*id, body_at, tint, glass.or(base.material));
+                }
+                Slot::Turning(detail) => {
+                    let turn = car.axles.get(&detail).map_or(Mat4::IDENTITY, |axle| {
+                        let params = &vehicle.params;
+                        turned(detail, axle, &view.motion, params, state, running)
+                    });
+                    add(*id, body_at * turn, base.tint, base.material);
+                }
+                Slot::Glowing(detail) => {
+                    // La peinture posée sur la voiture ne couvre pas ses feux.
+                    let material = shine.map(|s| s.material(detail));
+                    add(*id, body_at, [1.0; 4], material);
                 }
                 Slot::Wheel(i) | Slot::Hub(i) => {
                     let Some(wheel) = car.wheels[i] else {
@@ -357,5 +420,66 @@ impl CarViews {
             slot.transform = body_at;
         }
         self.cars.insert(row.entity, view);
+        Some((car, body_at))
+    }
+
+    /// Feux qui éblouissent de loin : une boule par feu, d'une taille constante à l'image.
+    fn show_halos(
+        &mut self,
+        scene: &mut Scene3d,
+        row: &Row,
+        (gpu, three): &mut (&GpuContext, &mut Renderer3d),
+        halos: Vec<Halo>,
+    ) {
+        if halos.is_empty() {
+            return;
+        }
+        if self.ball.is_none() {
+            let ball = ModelData::builtin("@sphere");
+            self.ball = ball.and_then(|b| three.load_part_model(gpu, &b, Vec::new(), None).ok());
+        }
+        let (Some(model), Some(base)) = (self.ball, scene.instances.get(row.place).copied()) else {
+            return;
+        };
+        for halo in halos {
+            // La boule du moteur fait un mètre de large.
+            let size = Mat4::from_scale(Vec3::splat(2.0 * halo.radius));
+            scene.instances.push(ModelInstance {
+                model,
+                transform: Mat4::from_translation(halo.at) * size,
+                tint: [1.0; 4],
+                material: Some(halo.material),
+                ..base
+            });
+            scene.entities.push(row.entity);
+        }
+    }
+
+    /// Voiture lointaine : un seul modèle, feux éteints, et ses feux par-dessus.
+    fn show_far(&self, scene: &mut Scene3d, path: &str, row: &Row, shine: Shine) {
+        let (Some(Kind::Ready { whole, .. }), Some(base)) =
+            (self.kinds.get(path), scene.instances.get_mut(row.place))
+        else {
+            return;
+        };
+        if base.material.is_none() {
+            base.material = Some(lit(0.0));
+        }
+        let base = *base;
+        // Un peu plus grands que la voiture : ils passent devant la même surface éteinte.
+        let out = base.transform * Mat4::from_scale(Vec3::splat(1.008));
+        for (slot, id) in whole {
+            let Slot::Glowing(detail @ Detail::Lamp(_)) = *slot else {
+                continue;
+            };
+            scene.instances.push(ModelInstance {
+                model: *id,
+                transform: out,
+                tint: [1.0; 4],
+                material: Some(shine.material(detail)),
+                ..base
+            });
+            scene.entities.push(row.entity);
+        }
     }
 }

@@ -178,6 +178,11 @@ fn play(sentence: &str, count: usize) {
         );
         let mut cars = client.engine.world.query::<&se_vehicle::Vehicle>();
         assert_eq!(cars.iter(&client.engine.world).count(), count);
+        // Chacun voit les feux de toutes les voitures conduites ; un bateau n'en a pas.
+        let mut lights = client.engine.world.query::<&se_vehicle::VehicleLights>();
+        let lit = lights.iter(&client.engine.world).filter(|l| l.running);
+        let on_road = !sentence.contains("bateaux");
+        assert_eq!(lit.count(), if on_road { count } else { 0 }, "{sentence}");
     }
 
     // Un joueur part : l'IA reprend sa voiture et son nom.

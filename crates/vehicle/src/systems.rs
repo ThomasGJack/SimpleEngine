@@ -20,6 +20,7 @@ use crate::ground::GroundResource;
 use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
+use crate::lights;
 use crate::params::VehicleParams;
 use crate::physics::step;
 use crate::road::road_weather;
@@ -125,6 +126,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let ground = WorldGround::around(world, Some(entity), state.exact());
     let next = step(&vehicle.params, &state, input, &ground, dt);
     settle(world, entity, next);
+    lights::update(world, entity, &vehicle.params, input, true);
 }
 
 /// Pas d'un véhicule sans conducteur réseau, calculé sans rien écrire dans le monde.
@@ -134,6 +136,8 @@ struct Job {
     state: VehicleState,
     ai: Option<VehicleAi>,
     input: MoveInput,
+    /// Conduit par un joueur, un bot ou des commandes tenues.
+    running: bool,
     substeps: u32,
     dt: f32,
 }
@@ -230,6 +234,9 @@ pub fn vehicle_step_system(world: &mut World) {
             continue;
         };
         let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
+        let running = online
+            || world.get::<VehicleAi>(entity).is_some()
+            || world.get::<VehicleControls>(entity).is_some();
         jobs.push(Job {
             entity,
             vehicle,
@@ -239,6 +246,7 @@ pub fn vehicle_step_system(world: &mut World) {
                 .get::<VehicleControls>(entity)
                 .filter(|_| !online)
                 .map_or_else(MoveInput::default, |c| c.input()),
+            running,
             substeps,
             dt: dt * ticks as f32 / substeps as f32,
         });
@@ -249,6 +257,13 @@ pub fn vehicle_step_system(world: &mut World) {
     se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
     for job in jobs {
         settle(world, job.entity, job.state);
+        lights::update(
+            world,
+            job.entity,
+            &job.vehicle.params,
+            job.input,
+            job.running,
+        );
         if let Some(ai) = job.ai {
             world.entity_mut(job.entity).insert(ai);
         }
@@ -381,7 +396,8 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack"];
+pub const REPLICATED_COMPONENTS: &[&str] =
+    &["Vehicle", "VehicleRigging", "VehicleLights", "RailTrack"];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///

@@ -2074,3 +2074,18 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Grosse américaine | Ressorts à 1,25 et 1,35 Hz, barres plus fines : 3,6° de roulis à fond | Elle penchait autant qu'une berline |
 | Réglage simple | `suspension` souple, normale ou ferme : raideur × 0,62, 1 ou 1,7 | Un mot suffit ; chaque ressort reste réglable un par un |
 | Distance | Roues animées jusqu'à 70 m, 24 voitures au plus | Au-delà, le mouvement ne se voit plus et la voiture reste un seul modèle |
+
+## Volant, compteurs et feux — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Qui décide | Le serveur tient `VehicleLights` (phares, clignotants, contact, frein, recul) ; l'affichage regarde le soleil pour les phares automatiques | Tous voient les mêmes feux, et rien n'est envoyé tant que rien ne change |
+| Touches | Boutons du palonnier et des volets, inutilisés sur une voiture : A et E, C ; en course L, A et E | Protocole inchangé ; C change déjà la vue en course |
+| Ordre des phares | Automatiques, pleins phares, éteints, croisement | Chaque appui se voit, de jour comme de nuit |
+| Voiture garée | Contact coupé : phares automatiques et tableau de bord éteints | Un parking ne s'allume pas à la nuit |
+| Feux du modèle | Le fichier donne la couleur allumée ; `MaterialOverride::glow` la multiplie (0 éteint) | Ni texture ni matériau en plus, et la peinture posée sur la voiture ne couvre pas ses feux |
+| Forme du faisceau | Répartition calculée, coupée au-dessus de l'horizon en croisement, 24 000 et 50 000 candelas au plus fort | Un simple cône brûlait la route devant les roues et n'éclairait rien au loin |
+| Nombre de lampes | Deux faisceaux pour les 3 voitures les plus proches, un seul pour les 9 suivantes ; ombres pour la plus proche | Le coût reste borné avec cent voitures |
+| De loin | Une petite boule lumineuse par feu, de taille constante à l'image, jusqu'à 400 m | Un phare lointain ferait moins d'un pixel, alors qu'un vrai éblouit |
+| Compte-tours des autres | Régime déduit de la vitesse et de la boîte de leur voiture | Rien de plus sur le réseau |
+| Niveaux de détail | Calculés pour chaque pièce découpée, hors du fil d'affichage | Les pièces séparées n'en avaient pas : une voiture proche restait à pleine finesse jusqu'à 70 m |

@@ -69,6 +69,17 @@ pub fn total_ratio(p: &RealCarParams, gear: i8) -> f32 {
     gears(p)[index] * p.final_drive
 }
 
+/// Régime probable (tr/min) à `speed` (m/s), sans connaître le rapport engagé : celui d'une
+/// conduite normale. Pour le compte-tours d'une voiture dont on ne reçoit que la place.
+#[must_use]
+pub fn likely_rpm(p: &RealCarParams, speed: f32) -> f32 {
+    let rpm = |gear: i8| speed.abs() / p.wheel_radius.max(0.05) * total_ratio(p, gear).abs() * RPM;
+    let up = p.idle_rpm + (p.redline_rpm - p.idle_rpm) * 0.62;
+    let last = gear_count(p);
+    let gear = (1..last).find(|g| rpm(*g) < up).unwrap_or(last);
+    rpm(gear).clamp(p.idle_rpm, p.redline_rpm)
+}
+
 /// Boîte automatique : choisit le rapport d'après la vitesse de la voiture (pas des roues :
 /// un patinage ne fait pas passer la vitesse) et la pédale.
 pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, dt: f32) {
@@ -103,6 +114,17 @@ pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, d
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_likely_engine_speed_stays_on_the_dial() {
+        let p = RealCarParams::default();
+        assert_eq!(likely_rpm(&p, 0.0), p.idle_rpm);
+        for kmh in 1..=250 {
+            let rpm = likely_rpm(&p, kmh as f32 / 3.6);
+            assert!((p.idle_rpm..=p.redline_rpm).contains(&rpm), "{kmh} : {rpm}");
+        }
+        assert!(likely_rpm(&p, 5.0) > p.idle_rpm * 1.2);
+    }
 
     #[test]
     fn the_torque_curve_goes_through_its_two_peaks() {

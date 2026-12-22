@@ -19,6 +19,7 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`damage`] : pièces nommées d'un modèle ; [`sway`] : plongée et roulis de la caisse.
+//! - [`lights`] : phares, clignotants, feux de frein et de recul.
 //! - [`collide`] / [`impact`] : chocs entre véhicules et contre le décor.
 //! - [`models`] : modèles `.glb` simples générés sans dépendance.
 
@@ -34,6 +35,7 @@ pub mod ground;
 pub mod impact;
 pub mod instruments;
 pub mod land;
+pub mod lights;
 pub mod machine;
 pub mod models;
 pub mod naval;
@@ -67,6 +69,7 @@ pub use ground::{Ground, GroundResource, Lake, SimpleGround, water_depth};
 pub use instruments::Instruments;
 pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
+pub use lights::{Beam, Turn, VehicleLights};
 pub use machine::Built;
 pub use net::{
     ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,

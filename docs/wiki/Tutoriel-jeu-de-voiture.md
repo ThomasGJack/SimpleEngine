@@ -22,6 +22,8 @@ Clique sur **Play**, puis sur **Jouer** dans le menu du jeu.
 | Espace | B | Frein à main |
 | R | Y | Se replacer sur la route |
 | C | RB | Changer de vue |
+| L | Croix, haut | Phares : pleins phares, éteints, croisement, automatiques |
+| A et E | Sticks enfoncés | Clignotants gauche et droit ; les deux ensemble : détresse |
 | Échap | Start | Pause |
 
 À moto, une chute ne finit pas la course : accélère pour te relever. En bateau, garde les gaz pour tourner ; un bateau retourné est remis à flot au bout de deux secondes.

@@ -358,3 +358,29 @@ fn glass_tints_the_sun_instead_of_casting_a_full_shadow() {
         check("reference", &r.image, 0.04);
     }
 }
+
+/// Un feu de voiture : la lumière du modèle, éteinte, telle quelle ou à moitié.
+#[test]
+fn a_model_glows_as_much_as_asked() {
+    let mut renderer = OffscreenRenderer::new(SIZE, SIZE).unwrap();
+    let mut lamp = ModelData::plane(4.0, [0.2, 0.2, 0.2, 1.0]);
+    lamp.materials[0].emissive = [0.8, 0.4, 0.2];
+    let lamp = renderer.load_model(&lamp).unwrap();
+    let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 0.01), Vec3::ZERO);
+    for glow in [0.0, 0.5, 1.0] {
+        let mut instance = ModelInstance::new(lamp, Mat4::IDENTITY);
+        instance.material = Some(MaterialOverride {
+            keep_model_color: true,
+            glow,
+            ..MaterialOverride::default()
+        });
+        let instances = [instance];
+        let f = frame(&instances, &[], camera, Quality::Low);
+        let image = renderer.render_3d(&f).unwrap();
+        let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+        for (seen, own) in image.rgba()[at..at + 3].iter().zip([0.8, 0.4, 0.2]) {
+            let (seen, wanted) = (linear(*seen), own * glow);
+            assert!((seen - wanted).abs() < 0.02, "{glow} : {seen} pour {wanted}");
+        }
+    }
+}

@@ -34,7 +34,7 @@ use crate::state::{
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
-pub const ACTIONS: [&str; 7] = [
+pub const ACTIONS: [&str; 10] = [
     "race_left",
     "race_right",
     "race_throttle",
@@ -42,7 +42,25 @@ pub const ACTIONS: [&str; 7] = [
     "race_handbrake",
     "race_respawn",
     "race_camera",
+    "race_lights",
+    "race_indicator_left",
+    "race_indicator_right",
 ];
+
+/// Boutons de conduite tenus, d'après les actions `held` du joueur.
+#[must_use]
+pub fn buttons(held: impl Fn(&str) -> bool) -> u8 {
+    use se_vehicle::controls as c;
+    [
+        ("race_handbrake", c::BUTTON_HANDBRAKE),
+        ("race_lights", c::BUTTON_LIGHTS),
+        ("race_indicator_left", c::BUTTON_INDICATOR_LEFT),
+        ("race_indicator_right", c::BUTTON_INDICATOR_RIGHT),
+    ]
+    .into_iter()
+    .filter(|(name, _)| held(name))
+    .fold(0, |all, (_, bit)| all | bit)
+}
 
 /// Un joueur en réseau demande à être replacé.
 #[derive(bevy_ecs::component::Component, Debug, Clone, Copy)]
@@ -349,11 +367,7 @@ fn player_controls(world: &World) -> Option<VehicleControls> {
     Some(VehicleControls {
         steer: held("race_right") - held("race_left"),
         throttle: held("race_throttle") - held("race_brake"),
-        buttons: if held("race_handbrake") > 0 {
-            se_vehicle::controls::BUTTON_HANDBRAKE
-        } else {
-            0
-        },
+        buttons: buttons(|name| actions.pressed(name)),
     })
 }
 

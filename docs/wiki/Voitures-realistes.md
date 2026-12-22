@@ -65,6 +65,28 @@ Les roues tournent, braquent et suivent les bosses si chacune est un objet à pa
 
 Les noms français marchent aussi (`roue_avg`, `roue_avd`, `roue_arg`, `roue_ard`). La caisse, seule, plonge au freinage et penche en virage. Une matière de vitre transparente est dessinée en vrai verre de près.
 
+## Volant, compteurs et feux
+
+Ces objets s'animent tout seuls s'ils portent ces noms. Le nom avant le point est la pièce qui les porte :
+
+| Nom | Effet |
+|---|---|
+| `interior.steering_wheel` | Le volant tourne avec les roues |
+| `interior.needle_speed_280` | Aiguille de vitesse ; 280 km/h au bout du cadran |
+| `interior.needle_rpm_8000` | Compte-tours ; 8 000 tr/min au bout du cadran |
+| `interior.needle_fuel`, `interior.needle_temp` | Essence et température |
+| `interior.dial` | Écran ou cadran éclairé, contact mis |
+| `headlight_l.low`, `.high`, `.drl` | Croisement, plein phare, feu de jour (`headlight_r` à droite) |
+| `taillight_l.tail`, `.brake`, `.reverse` | Position, frein, recul ; troisième feu de frein : `trunk.brake` |
+| `headlight_l.indicator`, `taillight_l.indicator` | Clignotants ; aussi `mirror_l.indicator` |
+
+- **Volant et aiguilles** : origine sur l'axe, Z local tourné vers le conducteur, rotation gardée (ne pas l'appliquer). Dessiner les aiguilles à zéro : elles tournent de 240° jusqu'au maximum, de 90° pour l'essence et la température.
+- **Feux** : seulement la surface qui brille, avec une matière à **émission** de la couleur du feu allumé. Le moteur l'éteint et l'allume.
+
+Les noms français marchent aussi : `habitacle.volant`, `habitacle.aiguille_vitesse_280`, `habitacle.aiguille_regime_8000`, `habitacle.cadran`, `phare_g.croisement`, `phare_g.route`, `phare_g.jour`, `feu_arriere_g.position`, `.frein`, `.recul`, `.clignotant`.
+
+La nuit, les phares éclairent la route et les feux arrière rougissent le sol, même sur un modèle sans ces noms. Les phares sont automatiques ; une voiture garée reste éteinte. En ligne : **C** pour les phares, **A** et **E** (Q et E en clavier anglais) pour les clignotants, qui s'arrêtent après le virage. « Mets les feux de détresse de la voiture » : `vehicle_set_params` avec `lights`. En Luau, c'est le composant `VehicleLights`.
+
 ## Sol, météo et chocs
 
 - L'adhérence change avec le sol : asphalte, terre, herbe, sable, neige, glace. La pluie et la neige de la scène comptent aussi.

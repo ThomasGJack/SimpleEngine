@@ -1678,11 +1678,7 @@ impl NetApp {
             return keys;
         };
         let held = |name: &str| i8::from(actions.pressed(name));
-        let buttons = if held("race_handbrake") > 0 {
-            se_vehicle::controls::BUTTON_HANDBRAKE
-        } else {
-            0
-        };
+        let buttons = se_race::systems::buttons(|name| actions.pressed(name));
         let input = MoveInput::new(
             held("race_right") - held("race_left"),
             held("race_throttle") - held("race_brake"),

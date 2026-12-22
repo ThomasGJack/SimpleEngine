@@ -1438,6 +1438,11 @@ fn shade(in: VertexOut, front: bool) -> FragmentOut {
         shading = u32(o.emissive.w + 0.5);
         sss = o.sss;
         toon = o.info.z > 0.5;
+        if LAYERS_AND_STYLE && styled {
+            // Feux d'une voiture : la lumière du modèle, plus ou moins forte.
+            let own = override_extra(in.material_index, 10u);
+            s.emissive *= select(1.0, own.w, own.z > 0.5);
+        }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
             coat = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
