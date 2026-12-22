@@ -1770,6 +1770,9 @@ impl NetClient {
             let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
             let mut shown = previous.lerp(&current, alpha.clamp(0.0, 1.0));
             shown.shift(self.correction);
+            if let Some(rest) = self.entities.get(&net_id).and_then(|e| e.rest) {
+                shown.transform.scale = rest.transform.scale;
+            }
             return Some(shown);
         }
         let mut pose = self.remote_pose(net_id)?;

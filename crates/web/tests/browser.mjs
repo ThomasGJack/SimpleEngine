@@ -20,7 +20,7 @@
 //   cargo run -p se_build --bin sebuild -- --web --out target/toile
 //   node crates/web/tests/browser.mjs [target/toile]
 //
-// Variables : SE_SERVER_BIN, SE_CLIENT_BIN (défaut target/debug/…), SE_SHOT_DIR (captures),
+// Variables : SE_PATIENCE (attentes allongées, machine sans carte graphique), SE_SERVER_BIN, SE_CLIENT_BIN (défaut target/debug/…), SE_SHOT_DIR (captures),
 // SE_ASSETS (dossier d'assets servi en /assets, défaut assets), SE_PLAYWRIGHT_CHROMIUM
 // (chemin de Chromium s'il n'est pas celui de Playwright).
 //
@@ -78,7 +78,12 @@ function run(bin, args, name, env = process.env) {
   return child;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Sans carte graphique, Chromium prépare la 3D sur le processeur : la première image peut
+// demander une minute. SE_PATIENCE=5 allonge toutes les attentes sans changer ce qui est vérifié.
+const patience = Number(process.env.SE_PATIENCE ?? 1);
+
 async function waitFor(what, fn, ms = 20000) {
+  ms *= patience;
   const start = Date.now();
   for (;;) {
     const v = await fn();
@@ -160,6 +165,50 @@ end
   const built = spawnSync(buildBin, [join(root, "jeu.seproj"), "--web", "--out", out], { encoding: "utf8" });
   if (built.status !== 0) throw new Error(`sebuild : ${built.stdout}${built.stderr}`);
   return { page: out, assets: join(out, "assets"), resources: join(root, "resources") };
+}
+
+// Hélicoptère de deux boîtes (cabine, rotor), un pilote à bord : le rotor doit tourner.
+function bladesGame() {
+  const root = join(dir, "pales");
+  mkdirSync(join(root, "scenes"), { recursive: true });
+  const box = ([x, y, z]) => {
+    const faces = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1], [2, -1]];
+    const half = [x, y, z], points = [], normals = [];
+    for (const [axis, side] of faces) {
+      const u = (axis + 1) % 3, v = (axis + 2) % 3;
+      const corner = (a, b) => { const p = [0, 0, 0]; p[axis] = side * half[axis]; p[u] = a * half[u]; p[v] = b * half[v]; return p; };
+      const quad = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, -1), corner(1, 1), corner(-1, 1)];
+      if (side < 0) quad.reverse();
+      const n = [0, 0, 0]; n[axis] = side;
+      for (const p of quad) { points.push(...p); normals.push(...n); }
+    }
+    return { half, points, normals };
+  };
+  const shapes = [box([0.8, 0.8, 1.6]), box([3, 0.05, 0.2])];
+  const bin = Buffer.from(new Float32Array(shapes.flatMap((s) => [...s.points, ...s.normals])).buffer);
+  const header = {
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1] }],
+    nodes: [{ name: "cabine", mesh: 0 }, { name: "rotor", mesh: 1, translation: [0, 1.2, 0] }],
+    meshes: [0, 1].map((i) => ({ primitives: [{ attributes: { POSITION: 2 * i, NORMAL: 2 * i + 1 } }] })),
+    accessors: shapes.flatMap((s, i) => [
+      { bufferView: 2 * i, componentType: 5126, count: 36, type: "VEC3", min: s.half.map((h) => -h), max: s.half },
+      { bufferView: 2 * i + 1, componentType: 5126, count: 36, type: "VEC3" }]),
+    bufferViews: [0, 1, 2, 3].map((i) => ({ buffer: 0, byteOffset: i * 432, byteLength: 432 })),
+    buffers: [{ byteLength: bin.length }],
+  };
+  let json = JSON.stringify(header);
+  json = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4));
+  const word = (...n) => Buffer.from(new Uint32Array(n).buffer);
+  writeFileSync(join(root, "helico.glb"), Buffer.concat([Buffer.from("glTF"), word(2, 28 + json.length + bin.length),
+    word(json.length), Buffer.from("JSON"), json, word(bin.length), Buffer.from("BIN\0"), bin]));
+  writeFileSync(join(root, "scenes/pales.sescene"), JSON.stringify({ version: 2, entities: [
+    { id: 1, components: { Name: "soleil", DirectionalLight: { direction: [-0.4, -1, -0.5], intensity: 3 }, Transform3d: {} } },
+    { id: 2, components: { Name: "sol", Model3d: { model: "@plan", tint: [0.3, 0.45, 0.2, 1] }, Transform3d: { scale: [80, 1, 80] } } },
+    { id: 3, components: { Name: "helico", Model3d: { model: "helico.glb" }, Transform3d: { translation: [2, 1.2, -4] },
+                           Vehicle: { params: { plane: {} } }, Seats: { occupants: [4, null] } } },
+    { id: 4, components: { Name: "pilote", Transform3d: { translation: [2, 1, -4] }, Seated: { vehicle: 3, seat: 0 } } },
+  ] }));
+  return root;
 }
 
 /** Joue avec les écrans du jeu, comme une personne : clics, Échap, flèches, chat. */
@@ -244,10 +293,10 @@ async function connectToken(adminPort, transport) {
   return token;
 }
 
-async function scenario({ label, udp, transports, check, extra = "", secure = false, args = [], play }) {
+async function scenario({ label, udp, transports, check, extra = "", secure = false, args = [], play, walk = true }) {
   const config = serverConfig(label, udp, extra);
   const env = { ...process.env };
-  const serverArgs = ["--config", config, "--headless", "--seconds", "90", ...args];
+  const serverArgs = ["--config", config, "--headless", "--seconds", `${90 * patience}`, ...args];
   const adminPort = udp + 9;
   if (secure) {
     env.SE_NET_KEY = randomBytes(32).toString("hex");
@@ -268,7 +317,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
     server.log.match(/index\.html\?(\S+)/)?.[1]);
   const params = new URLSearchParams(query);
   const pcArgs = ["--connect", `127.0.0.1:${udp}`, "--name", "PC", "--bot", "carre",
-                  "--headless", "--seconds", "80"];
+                  "--headless", "--seconds", `${80 * patience}`];
   if (secure) {
     await waitFor("console d'admin", () => fetch(`http://127.0.0.1:${adminPort}/`).then(() => true, () => false));
     pcArgs.push("--connect-token", (await connectToken(adminPort, "udp")).token);
@@ -320,19 +369,19 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
       const ownBefore = first.entities.find((e) => e.own).position;
       // Flèche droite tenue jusqu'à ce que les deux joueurs aient bougé (au plus 8 s : le
       // rendu 3D logiciel de Chromium sans GPU tourne à quelques images par seconde).
-      await page.keyboard.down("ArrowRight");
+      if (walk) await page.keyboard.down("ArrowRight");
       let after, moved = 0, advanced = 0;
       const start = Date.now();
-      while (Date.now() - start < 8000) {
+      while (Date.now() - start < 8000 * patience) {
         await sleep(300);
         after = await status(page);
         moved = Math.hypot(pos(after)[0] - before[0], pos(after)[1] - before[1]);
         advanced = after.entities.find((e) => e.own).position[0] - ownBefore[0];
-        if (moved >= 0.5 && advanced >= 1 && Date.now() - start >= 1500) break;
+        if (moved >= 0.5 && (advanced >= 1 || !walk) && Date.now() - start >= 1500) break;
       }
       await page.keyboard.up("ArrowRight");
       if (moved < 0.5) throw new Error(`${transport} : le joueur PC ne bouge pas dans le navigateur ` + JSON.stringify({...after, entities: undefined}));
-      if (advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas ` + JSON.stringify({...after, entities: undefined}));
+      if (walk && advanced < 1) throw new Error(`${transport} : le joueur navigateur n'avance pas ` + JSON.stringify({...after, entities: undefined}));
       // Rendu : les vrais sprites / modèles, une fois les fichiers téléchargés.
       const drawn = await waitFor(`${label}/${transport} : rendu des assets du jeu`, async () => {
         const s = await status(page);
@@ -372,7 +421,7 @@ token_sha256 = "${createHash("sha256").update(LOGIN_TOKEN).digest("hex")}"
   pc.kill();
 }
 
-const only = process.env.SE_ONLY; // « 2d », « 3d », « 3d-webgl », « secure » ou « ecrans » : un seul scénario
+const only = process.env.SE_ONLY; // « 2d », « 3d », « 3d-webgl », « pales », « secure » ou « ecrans » : un seul scénario
 try {
   if (!only || only === "2d") await scenario({
     label: "2d",
@@ -395,6 +444,24 @@ idle_clip = "repos"
     check: (r) => r.mode === "3d" && r.models >= 3 && r.animated >= 2 && r.markers === 0 &&
       r.errors.length === 0,
   });
+  if (!only || only === "pales") {
+    const kept = assetsDir;
+    assetsDir = bladesGame();
+    await scenario({
+      label: "pales",
+      udp: 5690,
+      extra: `scene = "${join(assetsDir, "scenes/pales.sescene").replaceAll("\\", "/")}"
+spawn = [0.0, 4.0]
+player_model = "@cube"
+`,
+      transports: ["wt"],
+      // Il reste devant l'hélicoptère, pour la capture.
+      walk: false,
+      // Cabine, rotor et disque flou à part, le rotor en mouvement.
+      check: (r) => r.mode === "3d" && r.blades === 1 && r.models >= 5 && r.errors.length === 0,
+    });
+    assetsDir = kept;
+  }
   // Jeu 3D sur un navigateur sans WebGPU : vue simplifiée et raison publiée, pas d'écran vide.
   if (!only || only === "3d-webgl") await scenario({
     label: "3d-webgl",

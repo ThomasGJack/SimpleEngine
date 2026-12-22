@@ -5,8 +5,8 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
+use se_core::blades::{BladeSpin, Blades};
 use se_render::ModelInstance;
-use se_vehicle::damage::Blades;
 use se_vehicle::occupants::OpenDoors;
 use se_vehicle::real::engine::likely_rpm;
 use se_vehicle::state::{FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_GROUNDED};
@@ -75,31 +75,9 @@ pub(super) struct Motion {
     pub(super) rpm: f32,
     /// Ouverture des portières (rad).
     pub(super) doors: [f32; 4],
-    /// Régime des hélices et des rotors (0 à 1) ; `None` avant la première image.
-    regime: Option<f32>,
-    /// Tour de chaque hélice (rad).
-    pub(super) blades: Vec<f64>,
+    /// Hélices et rotors.
+    pub(super) blades: BladeSpin,
     sway: Sway,
-}
-
-/// Vitesse du bout des pales (m/s) au régime nominal.
-const TIP_SPEED: f32 = 200.0;
-
-/// Tour le plus vif dessiné (rad/s). Au-delà, deux images de suite montreraient des pales
-/// arrêtées ou qui reculent : un disque flou prend le relais.
-const SHARP_TURN: f32 = 40.0;
-
-/// Temps de mise en route et d'arrêt des pales (s).
-const SPOOL: f32 = 1.2;
-
-/// Vrai tour (rad/s) d'une hélice de rayon `radius` au régime `regime`.
-fn turn_speed(radius: f32, regime: f32) -> f32 {
-    TIP_SPEED / radius.max(0.2) * regime
-}
-
-/// Part de flou (0 à 1) d'une hélice de rayon `radius` au régime `regime`.
-fn blur(radius: f32, regime: f32) -> f32 {
-    ((turn_speed(radius, regime.abs()) / SHARP_TURN - 0.4) / 1.6).clamp(0.0, 1.0)
 }
 
 /// Régime demandé, d'après l'état s'il est connu ici, sinon d'après ce qui se voit : un pilote à
@@ -116,11 +94,7 @@ fn wanted_regime(
         _ => return 0.0,
     };
     let Some(s) = state else {
-        return match (flies, speed > 1.0) {
-            (true, moving) if moving || piloted => 0.8,
-            (false, true) => (speed / 8.0).min(1.0),
-            _ => 0.0,
-        };
+        return BladeSpin::seen_regime(flies, piloted, speed);
     };
     if s.flags & FLAG_CRASHED != 0 {
         return 0.0;
@@ -148,25 +122,6 @@ impl Motion {
     /// Inclinaison de la caisse sur ses ressorts, en plus de celle du véhicule.
     pub(super) fn lean(&self) -> Mat4 {
         self.sway.matrix()
-    }
-
-    /// Part de flou (0 à 1) d'une hélice.
-    pub(super) fn blur(&self, blades: &Blades) -> f32 {
-        blur(blades.radius, self.regime.unwrap_or(0.0))
-    }
-
-    fn turn_blades(&mut self, blades: &[Blades], wanted: f32, dt: f32) {
-        let old = self.regime.unwrap_or(wanted);
-        let dt = dt.clamp(-0.2, 0.2);
-        let regime = old + (wanted - old) * (1.0 - (-dt.abs() / SPOOL).exp());
-        self.regime = Some(regime);
-        self.blades.resize(blades.len(), 0.0);
-        for (turn, b) in self.blades.iter_mut().zip(blades) {
-            let speed = turn_speed(b.radius, regime).clamp(-SHARP_TURN, SHARP_TURN);
-            // Deux hélices côte à côte tournent en sens contraires.
-            let side = if b.center.x > 0.1 { -1.0 } else { 1.0 };
-            *turn += f64::from(speed * dt * side);
-        }
     }
 
     pub(super) fn advance(
@@ -209,7 +164,7 @@ impl Motion {
                 0.0
             };
             let wanted = wanted_regime(params, state.as_ref(), piloted, speed);
-            self.turn_blades(blades, wanted, dt);
+            self.blades.advance(blades, wanted, dt);
         }
         // Une voiture réaliste simulée ici penche déjà : c'est sa physique.
         let leans = state.is_some() && matches!(params, VehicleParams::RealCar(_));
@@ -331,31 +286,5 @@ mod tests {
             ..full
         };
         assert_eq!(wanted_regime(&helicopter, Some(&crashed), true, 0.0), 0.0);
-    }
-
-    #[test]
-    fn blades_spool_up_and_never_look_still() {
-        let blades = [Blades {
-            name: "helice".to_owned(),
-            center: Vec3::ZERO,
-            axis: Vec3::Z,
-            radius: 1.0,
-        }];
-        let mut motion = Motion::default();
-        motion.turn_blades(&blades, 0.0, 0.0);
-        let mut last = 0.0;
-        for i in 0..300 {
-            motion.turn_blades(&blades, 1.0, 1.0 / 60.0);
-            let step = motion.blades[0] - last;
-            last = motion.blades[0];
-            // Moins d'un quart de tour par image : l'œil suit le sens.
-            assert!(
-                step > 0.0 && step < std::f64::consts::FRAC_PI_2,
-                "{i} : {step}"
-            );
-        }
-        assert!(motion.blur(&blades[0]) > 0.9);
-        motion.turn_blades(&blades, 0.0, 0.0);
-        assert_eq!(motion.blades[0], last);
     }
 }

@@ -16,6 +16,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{McpLog, McpRequest, ToolContent, ToolReply};
 
+/// Entités par page de `query_entities`, par défaut et au plus.
+const QUERY_ROWS: usize = 200;
+const QUERY_ROWS_MAX: usize = 1000;
+
 /// État d'exécution piloté par `run` / `pause` / `step`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RunState {
@@ -495,9 +499,25 @@ impl ToolContext<'_> {
             .get("name_contains")
             .and_then(Value::as_str)
             .map(str::to_lowercase);
+        let after = match args.get("after") {
+            None | Some(Value::Null) => 0,
+            Some(v) => v
+                .as_u64()
+                .ok_or_else(|| format!("`after` = {v} : attendu, un ID d'entité (entier)"))?,
+        };
+        let limit = match args.get("limit") {
+            None | Some(Value::Null) => QUERY_ROWS,
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| (1..=QUERY_ROWS_MAX).contains(n))
+                .ok_or_else(|| {
+                    format!("`limit` = {v} : attendu, un entier de 1 à {QUERY_ROWS_MAX}")
+                })?,
+        };
         let world = &mut self.engine.world;
         let mut rows = Vec::new();
-        let mut total = 0;
+        let (mut total, mut left, mut last) = (0, 0, 0);
         for id in existing_ids(world) {
             let Ok(entity) = entity_by_id(world, id) else {
                 continue;
@@ -519,7 +539,13 @@ impl ToolContext<'_> {
                 continue;
             }
             total += 1;
-            if rows.len() < 200 {
+            if id.0 <= after {
+                continue;
+            }
+            if rows.len() == limit {
+                left += 1;
+            } else {
+                last = id.0;
                 rows.push(json!({
                     "id": id.0,
                     "name": name,
@@ -528,10 +554,15 @@ impl ToolContext<'_> {
             }
         }
         let summary = format!("{total} entité(s)");
-        Ok((
-            vec![json_text(&json!({ "total": total, "entities": rows }))],
-            summary,
-        ))
+        let mut out = json!({ "total": total, "entities": rows });
+        if left > 0 {
+            out["next"] = json!({
+                "after": last,
+                "left": left,
+                "hint": format!("encore {left} entité(s) : rappeler query_entities avec les mêmes filtres et `after: {last}`"),
+            });
+        }
+        Ok((vec![json_text(&out)], summary))
     }
 
     fn load_scene(&mut self, client: &str, args: &Map<String, Value>) -> Out {

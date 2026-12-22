@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 use crate::{Args, Functions, find};
 
 pub use se_net::protocol::SCRIPT_MESSAGE_KIND;
+/// Sorte des messages « erreur d'un script client » : le serveur les montre au créateur.
+pub const SCRIPT_ERROR_KIND: &str = "script_error";
 /// Messages acceptés d'un même joueur par tick ; les suivants sont ignorés.
 pub const MAX_MESSAGES_PER_TICK: usize = 32;
 
