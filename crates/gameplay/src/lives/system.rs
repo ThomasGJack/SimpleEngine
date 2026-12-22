@@ -291,7 +291,7 @@ pub fn lives_system(world: &mut World) {
     crimes_and_sightings(world);
     let clock = clock(world);
     let (now, hour) = (game_hours(&clock), clock.hour());
-    end_alerts(world, now);
+    end_alerts(world, tick, now);
 
     let mut q = world.query::<(Entity, &mut Town)>();
     let Some((town_entity, town)) = q
@@ -1090,7 +1090,10 @@ fn apply(world: &mut World, f: impl FnOnce(&mut Tx<'_>) -> GameResult<()>) {
     }
 }
 
-fn end_alerts(world: &mut World, now: f64) {
+fn end_alerts(world: &mut World, tick: u64, now: f64) {
+    if tick.is_multiple_of(20) {
+        burnt_away(world);
+    }
     let mut q = world.query::<&Town>();
     let over: Vec<u64> = q
         .iter(world)
@@ -1100,6 +1103,39 @@ fn end_alerts(world: &mut World, now: f64) {
         .collect();
     for id in over {
         apply(world, |tx| clear_alert(tx, id));
+    }
+}
+
+/// Un objet en feu qui n'existe plus (consumé, cassé, retiré par le jeu) ne dira jamais qu'il
+/// s'est éteint : il sort de l'alerte, qui finit avec le dernier.
+fn burnt_away(world: &mut World) {
+    let mut q = world.query::<&Town>();
+    let fires: Vec<(u64, Vec<EntityId>)> = q
+        .iter(world)
+        .flat_map(|t| &t.alerts)
+        .filter(|a| a.caught > 0)
+        .map(|a| (a.id, a.burning.clone()))
+        .collect();
+    for (id, burning) in fires {
+        let left: Vec<EntityId> = burning
+            .iter()
+            .copied()
+            .filter(|b| crate::find_entity(world, *b).is_some())
+            .collect();
+        if left.len() == burning.len() && !left.is_empty() {
+            continue;
+        }
+        apply(world, |tx| {
+            if left.is_empty() {
+                return clear_alert(tx, id);
+            }
+            let town_id = tx.singleton::<Town>();
+            let mut town = tx.get::<Town>(town_id)?.unwrap_or_default();
+            if let Some(alert) = town.alerts.iter_mut().find(|a| a.id == id) {
+                alert.burning = left;
+            }
+            tx.set(town_id, town)
+        });
     }
 }
 
@@ -1210,7 +1246,8 @@ fn hurt(world: &mut World, target: EntityId, by: EntityId) {
     };
     let citizen =
         |e: Entity| world.get::<Resident>(e).is_some() || world.get::<Player>(e).is_some();
-    if !citizen(t) || !citizen(b) || target == by {
+    let dead = world.get::<Resident>(t).is_some_and(|r| r.dead);
+    if dead || !citizen(t) || !citizen(b) || target == by {
         return;
     }
     let killed = world.get_resource::<KnownComponents>().is_some_and(|k| {

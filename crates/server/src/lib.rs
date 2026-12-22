@@ -213,6 +213,7 @@ impl GameServer {
         });
         se_wind::install_wind(&mut engine);
         se_heat::install_heat(&mut engine);
+        se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
         // Phase 119 : la casse et les corps mous entourent le pas de physique.
         se_destruction::install_physics_with_destruction(
@@ -310,8 +311,13 @@ impl GameServer {
         ] {
             replication.add(name, &engine.registry)?;
         }
-        // Phase 154 : chaleur visible et jets d'eau ; le calcul reste au serveur.
-        for name in ["Heat", "Spray"] {
+        // Phases 123, 154 et 156 : feux, explosions, chaleur visible et jets d'eau ; le calcul
+        // reste au serveur.
+        for name in ["Heat", "SmokeFire", "Spray"] {
+            replication.add(name, &engine.registry)?;
+        }
+        // Phase 155 : mesures de chaque appareil ; les circuits ne se calculent qu'ici.
+        for name in se_electric::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
         se_vehicle::add_replication(&mut replication, &engine.registry)?;

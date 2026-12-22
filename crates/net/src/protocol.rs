@@ -65,7 +65,8 @@ pub struct AccountProof {
 /// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
 /// distance, glace) ;
 /// 24 = phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques, bras ;
-/// composants `VehicleRigging` et `RailTrack` répliqués) ;
+/// composants `VehicleRigging` et `RailTrack` répliqués) et phase 161 (étendues
+/// d'eau calculées par le serveur, gouttes et terrain creusé) ;
 /// 25 = phase 168 (eau, trous et air comprimé d'une coque dans l'état du véhicule conduit).
 pub const PROTOCOL_VERSION: u32 = 25;
 

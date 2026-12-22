@@ -104,3 +104,32 @@ fn source_root() -> Option<PathBuf> {
 pub fn engine_assets() -> PathBuf {
     engine_root().unwrap_or_default().join("assets")
 }
+
+/// Copie dans un projet un fichier ou un dossier fourni avec le moteur (personnages, modèles de
+/// foule…) s'il n'y est pas déjà ; les fichiers présents ne sont jamais remplacés. `rel` :
+/// chemin relatif aux assets. Rend le nombre de fichiers copiés, 0 si le moteur est introuvable.
+///
+/// # Errors
+/// Lecture ou écriture impossible.
+pub fn bring_engine_asset(project_assets: &Path, rel: &str) -> std::io::Result<usize> {
+    copy_missing(&engine_assets().join(rel), &project_assets.join(rel))
+}
+
+fn copy_missing(from: &Path, to: &Path) -> std::io::Result<usize> {
+    if from.is_dir() {
+        let mut copied = 0;
+        for entry in std::fs::read_dir(from)? {
+            let name = entry?.file_name();
+            copied += copy_missing(&from.join(&name), &to.join(&name))?;
+        }
+        return Ok(copied);
+    }
+    if !from.is_file() || to.exists() {
+        return Ok(0);
+    }
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::copy(from, to)?;
+    Ok(1)
+}

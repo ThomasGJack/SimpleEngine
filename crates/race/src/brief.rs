@@ -560,7 +560,7 @@ impl Brief {
         let time_of_day = if w.any(&["nuit", "night", "nocturne"]) {
             22.0
         } else if w.any(&["coucher", "crepuscule", "sunset", "soir"]) {
-            17.1
+            17.5
         } else if w.any(&["aube", "lever", "matin", "sunrise"]) {
             7.2
         } else {

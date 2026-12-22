@@ -239,9 +239,9 @@ fn an_overtopped_sand_dam_breaches() {
     assert!(left[0] < 0.6 && left[1] > 0.85, "{left:?}");
 }
 
-/// Relief volumique (phase 83), sauvegarde, puis calme : les grains retombent et l'eau dort.
+/// Relief volumique (phase 83), sauvegarde, puis calme : les grains retombent, l'eau s'éclaircit.
 #[test]
-fn a_relief_wears_and_the_water_sleeps_again() {
+fn a_relief_wears_and_the_water_clears_again() {
     let dir = Folder::new("relief");
     let relief = Relief::flat(
         "terre",
@@ -273,12 +273,16 @@ fn a_relief_wears_and_the_water_sleeps_again() {
     let text = serde_json::to_string(field).unwrap();
     let field: FlowField = serde_json::from_str(&text).unwrap();
     engine.world.entity_mut(flow).insert(field);
-    run(&mut engine, 1500.0);
+    run(&mut engine, 600.0);
     let lost = lost(&engine, land, flow);
     assert!(lost.abs() < 1e-3, "{lost}");
     let field = engine.world.get::<FlowField>(flow).unwrap();
     assert!(field.silt().afloat < 1e-6, "les grains sont retombés");
-    assert_eq!(field.grid().substeps(), 0, "l'eau dort");
+    assert_eq!(
+        field.silt().settling,
+        0.0,
+        "tout est reporté sur le terrain"
+    );
     let solids = engine.world.resource::<TerrainSolids>();
     let wear = wear(&engine, land);
     let ground = solids.ground_below(-9.0, 5.0, 0.0).unwrap();

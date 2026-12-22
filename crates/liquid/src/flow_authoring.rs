@@ -8,12 +8,14 @@ use se_command::{Command, EntityId, entity_by_id};
 use se_ecs::{
     FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
 };
+use se_terrain::{TERRAIN_WEAR, TerrainWear};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::authoring::{
     Plan, allocate, create, finite, json_of, library, liquid_id, move_and_rename, positive, set,
 };
+use crate::flow::soil_name;
 use crate::{Basins, FlowField, LiquidDrops};
 
 /// Nom de la plaque d'une vanne, enfant de son entité.
@@ -109,7 +111,11 @@ pub struct FlowRequest {
     pub rain: Option<f32>,
     /// Absorption et évaporation (mm/h).
     pub absorption: Option<f32>,
-    /// Revenir à l'eau de départ.
+    /// Vitesse à laquelle le courant use le terrain (0 : jamais, 1 : comme dans la réalité).
+    pub erosion: Option<f32>,
+    /// Sol creusé ; vide : celui de la couche peinte.
+    pub soil: Option<String>,
+    /// Revenir à l'eau et au terrain de départ.
     pub reset: bool,
 }
 
@@ -311,6 +317,20 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
     if let Some(v) = request.absorption {
         flow.absorption = positive_or_zero("absorption", v)?;
     }
+    if let Some(v) = request.erosion {
+        flow.erosion = positive_or_zero("erosion", v)?;
+        if v > 1e4 {
+            return Err(format!(
+                "« erosion » vaut {v} : de 0 (jamais) à 10000 ; 1 comme dans la réalité, 60 pour voir une heure en une minute"
+            ));
+        }
+    }
+    if let Some(soil) = &request.soil {
+        flow.soil = match soil.trim() {
+            "" | "auto" => None,
+            soil => Some(soil_name(soil)?.to_owned()),
+        };
+    }
     // Les limites de taille et de case, avec leur message.
     FlowField::new(&flow, Vec3::ZERO)?;
     let value = json_of(&flow)?;
@@ -323,6 +343,13 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
                 id,
                 name: "FlowField".to_owned(),
             });
+        }
+        if request.reset {
+            let mut worn = world.query_filtered::<&EntityId, bevy_ecs::query::With<TerrainWear>>();
+            commands.extend(worn.iter(world).map(|id| Command::RemoveComponent {
+                id: *id,
+                name: TERRAIN_WEAR.to_owned(),
+            }));
         }
         let name = request.name.as_deref();
         move_and_rename(world, id, request.position, name, &mut commands)?;
@@ -784,6 +811,14 @@ pub fn describe_flows(world: &mut World, only: Option<EntityId>, points: &[[f32;
                 "exchanged_with_sea_cubic_meters": ledger.exchanged,
                 "lost_cubic_meters": grid.drift(),
             });
+            let mut value = value;
+            if flow.erosion > 0.0 {
+                let silt = field.silt();
+                value["erosion"] = json!({
+                    "in_water_cubic_meters": silt.afloat,
+                    "left_by_edges_cubic_meters": silt.gone,
+                });
+            }
             (id.copied(), value)
         })
         .collect();
@@ -803,5 +838,20 @@ pub fn describe_flows(world: &mut World, only: Option<EntityId>, points: &[[f32;
             })
         })
         .collect();
-    json!({ "flows": flows.into_iter().map(|f| f.1).collect::<Vec<_>>(), "points": points })
+    let mut worn = world.query::<(Option<&EntityId>, &TerrainWear)>();
+    let grounds: Vec<Value> = worn
+        .iter(world)
+        .map(|(id, wear)| {
+            let (deepest, highest) = wear.extremes();
+            json!({
+                "id": id,
+                "dug_cubic_meters": wear.dug(),
+                "deposited_cubic_meters": wear.balance() + wear.dug(),
+                "deepest_meters": -deepest,
+                "highest_meters": highest,
+            })
+        })
+        .collect();
+    let flows: Vec<Value> = flows.into_iter().map(|f| f.1).collect();
+    json!({ "flows": flows, "worn_grounds": grounds, "points": points })
 }

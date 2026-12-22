@@ -1,6 +1,6 @@
 //! Modèles intégrés au moteur, utilisables sans fichier : `@sapin`, `@arbre`, `@cube`, `@plan`,
-//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, les meubles de [`super::furniture`], les plantes et les animaux de
-//! [`super::wildlife`].
+//! `@sphere`, `@bouteille` (de gaz), `@cylindre`, les meubles de [`super::furniture`], les
+//! plantes et les animaux de [`super::wildlife`].
 //! Pratiques pour l'IA (forêt de test en une ligne) et pour les tests.
 
 use std::f32::consts::TAU;
@@ -34,6 +34,9 @@ pub const BUILTIN_MODELS: [&str; 49] = {
     names
 };
 
+/// Cube rose vif dessiné à la place d'un modèle introuvable.
+pub const MISSING_MODEL: &str = "@introuvable";
+
 impl ModelData {
     /// Modèle intégré nommé `name` (voir [`BUILTIN_MODELS`]) ; `None` si le nom est inconnu.
     #[must_use]
@@ -45,6 +48,8 @@ impl ModelData {
             "@cube" => Some(Self::cube(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@plan" => Some(Self::plane(1.0, [0.8, 0.8, 0.8, 1.0])),
             "@sphere" => Some(Self::sphere(1.0, [0.8, 0.8, 0.8, 1.0])),
+            // Remplace un modèle introuvable ; absent de la liste, car personne ne le choisit.
+            MISSING_MODEL => Some(Self::cube(1.0, [1.0, 0.0, 0.8, 1.0])),
             "@bouteille" => Some(Self::turned(name, &gas_bottle())),
             "@cylindre" => Some(Self::cylinder(0.5, 1.0, 32, [0.8, 0.8, 0.8, 1.0])),
             _ => furniture::furniture(name).or_else(|| wildlife(name)),

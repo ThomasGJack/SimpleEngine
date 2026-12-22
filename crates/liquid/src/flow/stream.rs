@@ -15,11 +15,14 @@ use glam::{Vec2, Vec3};
 use se_core::FixedStep;
 use se_ecs::{LiquidSource, LiquidTank, Transform3d, Water};
 use se_net::{NetClient, NetServer};
+use se_terrain::{TerrainComponent, TerrainWear, WearKey};
 use serde::{Deserialize, Serialize};
 
 use super::field::FlowView;
 use super::sheet::{FlowSheet, PATCH_SIDE, Patch, PatchKey, is_moving, read_patch, select};
-use super::wire::{FRAME_KIND, News, Rounded, decode, encode, tolerance};
+use super::wire::{
+    FRAME_KIND, News, Rounded, decode, decode_wear, encode, encode_wear, round_wear, tolerance,
+};
 use crate::Basins;
 use crate::drops::{LiquidDrops, Thrown, seen_jet};
 
@@ -62,6 +65,12 @@ enum Kind {
         cell: f32,
         liquid: String,
     },
+    /// Terrain usé par l'eau.
+    Ground {
+        path: String,
+        spacing: f32,
+        origin: Vec2,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -76,6 +85,16 @@ struct Announced {
     json: Vec<u8>,
     version: u32,
     view: Option<FlowView>,
+}
+
+/// Dernière usure publiée d'un carreau de terrain.
+struct Worn {
+    version: u32,
+    revision: u64,
+    rounded: Vec<i32>,
+    middle: Vec2,
+    /// Somme des changements d'une version à l'autre (cm).
+    change: i32,
 }
 
 /// Dernier état publié d'un carré.
@@ -98,6 +117,8 @@ struct Viewer {
     bodies: HashMap<u16, u32>,
     /// Version connue et somme des écarts à ce moment.
     patches: BTreeMap<Address, (u32, f32)>,
+    /// Usure du terrain : version connue, tick où elle est partie, changements alors.
+    ground: HashMap<(u16, WearKey), (u32, u32, i32)>,
 }
 
 /// Envoi de l'eau (ressource du serveur).
@@ -109,6 +130,7 @@ pub struct FlowStream {
     next: u16,
     bodies: BTreeMap<u16, Announced>,
     patches: BTreeMap<Address, Published>,
+    ground: BTreeMap<(u16, WearKey), Worn>,
     viewers: BTreeMap<u32, Viewer>,
     bytes: BTreeMap<u32, u64>,
     versions: u32,
@@ -122,6 +144,7 @@ impl Default for FlowStream {
             next: 1,
             bodies: BTreeMap::new(),
             patches: BTreeMap::new(),
+            ground: BTreeMap::new(),
             viewers: BTreeMap::new(),
             bytes: BTreeMap::new(),
             versions: 0,
@@ -138,6 +161,7 @@ struct Wish {
 enum Told {
     Body(u16),
     Patch(Address),
+    Ground(u16, WearKey),
 }
 
 impl FlowStream {
@@ -196,6 +220,17 @@ impl FlowStream {
                 ((entity, name), thrown.at, kind, None)
             }));
         }
+        let mut worn = world.query::<(Entity, &TerrainComponent, &TerrainWear)>();
+        for (entity, terrain, wear) in worn.iter(world) {
+            let (spacing, origin) = (wear.spacing(), wear.origin());
+            let path = terrain.path.clone();
+            let kind = Kind::Ground {
+                path,
+                spacing,
+                origin,
+            };
+            found.push(((entity, 3), Vec3::ZERO, kind, None));
+        }
         found.sort_by_key(|(e, ..)| *e);
         found.dedup_by_key(|(e, ..)| *e);
         let mut seen = Vec::with_capacity(found.len());
@@ -231,6 +266,44 @@ impl FlowStream {
         self.numbers.retain(|_, id| seen.contains(id));
         let bodies = &self.bodies;
         self.patches.retain(|(b, _), _| bodies.contains_key(b));
+        self.ground.retain(|(b, _), _| bodies.contains_key(b));
+        for (entity, _, wear) in worn.iter(world) {
+            if let Some(id) = self.numbers.get(&(entity, 3)) {
+                self.survey_wear(*id, wear);
+            }
+        }
+    }
+
+    /// Relève les carreaux de terrain qui ont changé d'au moins un centimètre.
+    fn survey_wear(&mut self, id: u16, wear: &TerrainWear) {
+        for (key, tile) in wear.tiles() {
+            let known = self.ground.get(&(id, key));
+            if known.is_some_and(|k| k.revision == tile.revision) {
+                continue;
+            }
+            let rounded = round_wear(&tile.rise);
+            let gap = known.map_or(0, |k| {
+                let apart = k.rounded.iter().zip(&rounded).map(|(a, b)| a.abs_diff(*b));
+                apart.max().unwrap_or(0) as i32
+            });
+            let change = known.map_or(0, |k| k.change).saturating_add(gap);
+            let version = match known {
+                Some(k) if gap == 0 => k.version,
+                _ => {
+                    self.versions += 1;
+                    self.versions
+                }
+            };
+            let (low, high) = wear.bounds(key);
+            let new = Worn {
+                version,
+                revision: tile.revision,
+                rounded,
+                middle: (low + high) / 2.0,
+                change,
+            };
+            self.ground.insert((id, key), new);
+        }
     }
 
     /// Relit les carrés demandés qui ont pu changer.
@@ -292,7 +365,7 @@ impl FlowStream {
     }
 
     /// Ce que `viewer` voit de faux, du plus urgent au moins urgent.
-    fn wishes(&self, viewer: &Viewer, eye: Vec3, shown: &[Address]) -> Vec<Wish> {
+    fn wishes(&self, viewer: &Viewer, (eye, tick): (Vec3, u32), shown: &[Address]) -> Vec<Wish> {
         let mut out = Vec::new();
         for (id, body) in &self.bodies {
             let known = viewer.bodies.get(id);
@@ -332,6 +405,22 @@ impl FlowStream {
                 news: Told::Patch(*address),
             });
         }
+        for ((id, key), worn) in &self.ground {
+            let away = worn.middle.distance(Vec2::new(eye.x, eye.z)).max(5.0);
+            let news = Told::Ground(*id, *key);
+            let error = match viewer.ground.get(&(*id, *key)) {
+                Some((version, ..)) if *version == worn.version => continue,
+                // Le sol change lentement : deux fois par seconde de près, moins au loin.
+                Some((_, sent, _)) if tick.wrapping_sub(*sent) < 10 + away as u32 / 2 => continue,
+                Some((.., change)) => (worn.change - change) as f32 / 100.0,
+                None => 5.0,
+            };
+            // Un trou dans le sol compte plus qu'une ride sur l'eau.
+            out.push(Wish {
+                priority: 4.0 * error / away,
+                news,
+            });
+        }
         out.sort_by(|a, b| b.priority.total_cmp(&a.priority));
         out
     }
@@ -353,7 +442,9 @@ fn distance(body: &Announced, key: PatchKey, eye: Vec3) -> f32 {
 
 /// Serveur, juste après `NetServer::send` : envoie à chaque joueur l'eau qui a changé.
 pub fn send(net: &mut NetServer, world: &mut World) {
-    let wet = crate::has_liquid(world);
+    // Un terrain usé se montre encore une fois l'eau partie.
+    let mut worn = world.query_filtered::<(), bevy_ecs::query::With<TerrainWear>>();
+    let wet = crate::has_liquid(world) || worn.iter(world).next().is_some();
     if !wet && !world.contains_resource::<FlowStream>() {
         return;
     }
@@ -416,7 +507,7 @@ pub fn send(net: &mut NetServer, world: &mut World) {
         stream
             .viewers
             .get(id)
-            .map(|v| stream.wishes(v, *eye, shown))
+            .map(|v| stream.wishes(v, (*eye, tick), shown))
             .unwrap_or_default()
     });
     let mut written: HashMap<(Address, Option<u32>), Arc<News>> = HashMap::new();
@@ -425,7 +516,7 @@ pub fn send(net: &mut NetServer, world: &mut World) {
         let Some(mut viewer) = stream.viewers.remove(&id) else {
             continue;
         };
-        let bytes = stream.serve(net, &mut viewer, id, &shown, wishes, &mut written);
+        let bytes = stream.serve(net, &mut viewer, (id, tick), &shown, wishes, &mut written);
         sent |= bytes > 0;
         *stream.bytes.entry(id).or_default() += bytes as u64;
         // Zéro veut dire « jamais servi ».
@@ -475,7 +566,7 @@ impl FlowStream {
         &self,
         net: &mut NetServer,
         viewer: &mut Viewer,
-        id: u32,
+        (id, tick): (u32, u32),
         shown: &[Address],
         wishes: Vec<Wish>,
         written: &mut HashMap<(Address, Option<u32>), Arc<News>>,
@@ -495,6 +586,7 @@ impl FlowStream {
         for body in gone {
             viewer.bodies.remove(&body);
             viewer.patches.retain(|(b, _), _| *b != body);
+            viewer.ground.retain(|(b, _), _| *b != body);
             out.add(&News::Gone(body));
         }
         for wish in wishes {
@@ -507,7 +599,17 @@ impl FlowStream {
                     if let Some(b) = self.bodies.get(&body) {
                         viewer.bodies.insert(body, b.version);
                         viewer.patches.retain(|(b, _), _| *b != body);
+                        viewer.ground.retain(|(b, _), _| *b != body);
                         out.add(&News::Body(b.json.clone()));
+                    }
+                }
+                Told::Ground(body, key) => {
+                    if let Some(worn) = self.ground.get(&(body, key)) {
+                        viewer
+                            .ground
+                            .insert((body, key), (worn.version, tick, worn.change));
+                        let data = encode_wear(&worn.rounded);
+                        out.add(&News::Ground { body, key, data });
                     }
                 }
                 Told::Patch(address) => {
@@ -581,6 +683,8 @@ struct Moving {
 struct Received {
     entity: Option<Entity>,
     body: Body,
+    /// Usure du terrain, si c'en est un.
+    wear: Option<TerrainWear>,
     patches: BTreeMap<PatchKey, Moving>,
     dirty: bool,
 }
@@ -637,11 +741,18 @@ impl FlowReceiver {
                     let old = self.bodies.remove(&id).and_then(|r| r.entity);
                     let entity = place(world, old, &body);
                     let patches = BTreeMap::new();
+                    let wear = match &body.kind {
+                        Kind::Ground {
+                            spacing, origin, ..
+                        } => Some(TerrainWear::new(*spacing, *origin)),
+                        _ => None,
+                    };
                     self.bodies.insert(
                         id,
                         Received {
                             entity,
                             body,
+                            wear,
                             patches,
                             dirty: true,
                         },
@@ -666,6 +777,19 @@ impl FlowReceiver {
                         e.remove::<LiquidSource>();
                     }
                     self.falling.push(entity);
+                } else if let Some(Received {
+                    body:
+                        Body {
+                            kind: Kind::Ground { path, .. },
+                            ..
+                        },
+                    ..
+                }) = &gone
+                {
+                    // L'usure est effacée : le terrain redevient celui de l'auteur.
+                    for entity in terrains(world, path) {
+                        world.entity_mut(entity).remove::<TerrainWear>();
+                    }
                 } else if let Some(entity) = gone.and_then(|r| r.entity) {
                     world.despawn(entity);
                 }
@@ -674,6 +798,20 @@ impl FlowReceiver {
                 if let Some(received) = self.bodies.get_mut(&body) {
                     received.patches.remove(&key);
                     received.dirty = true;
+                }
+            }
+            News::Ground { body, key, data } => {
+                let known = self.bodies.get_mut(&body);
+                if let Some((received, wear)) =
+                    known.and_then(|r| Some((&mut r.dirty, r.wear.as_mut()?)))
+                {
+                    match decode_wear(&data) {
+                        Some(rise) => {
+                            wear.set_tile(key, rise);
+                            *received = true;
+                        }
+                        None => eprintln!("réseau : carreau de terrain illisible ignoré"),
+                    }
                 }
             }
             News::Patch {
@@ -688,6 +826,15 @@ impl FlowReceiver {
             }
         }
     }
+}
+
+/// Entités du terrain `path`.
+fn terrains(world: &mut World, path: &str) -> Vec<Entity> {
+    let mut query = world.query::<(Entity, &TerrainComponent)>();
+    (query.iter(world))
+        .filter(|(_, t)| t.path == path)
+        .map(|(e, _)| e)
+        .collect()
 }
 
 /// Entité du monde miroir pour cette eau. `None` si la scène locale a déjà la même.
@@ -708,6 +855,9 @@ fn place(world: &mut World, old: Option<Entity>, body: &Body) -> Option<Entity> 
             });
         }
     }
+    if matches!(body.kind, Kind::Ground { .. }) {
+        return None;
+    }
     let entity = old.unwrap_or_else(|| world.spawn_empty().id());
     let Ok(mut e) = world.get_entity_mut(entity) else {
         return place(world, None, body);
@@ -717,6 +867,8 @@ fn place(world: &mut World, old: Option<Entity>, body: &Body) -> Option<Entity> 
         Kind::Water(water) => e.insert(water.clone()),
         Kind::Tank(tank) => e.insert(tank.clone()),
         Kind::Flow { .. } => e.insert(FlowSheet::default()),
+        // Le terrain est déjà dans la scène.
+        Kind::Ground { .. } => &mut e,
         Kind::Jet(source) => e.insert(source.clone()),
         Kind::Spill { liquid, thrown } => e.insert(LiquidDrops::replay(liquid, thrown)),
     };
@@ -789,6 +941,17 @@ impl Received {
     }
 
     fn show(&mut self, world: &mut World) {
+        if let (Some(wear), Kind::Ground { path, .. }) = (&self.wear, &self.body.kind) {
+            if self.dirty {
+                let lands = terrains(world, path);
+                // Le terrain peut arriver après son usure.
+                self.dirty = lands.is_empty();
+                for entity in lands {
+                    world.entity_mut(entity).insert(wear.clone());
+                }
+            }
+            return;
+        }
         let (Some(entity), Kind::Flow { size, cell, liquid }) = (self.entity, &self.body.kind)
         else {
             return;

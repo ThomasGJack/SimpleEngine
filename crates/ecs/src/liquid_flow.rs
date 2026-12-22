@@ -83,7 +83,8 @@ pub struct LiquidFlow {
     /// Rugosité du sol (Manning, s/m^⅓) : 0,015 béton, 0,03 terre, 0,05 herbe haute.
     #[serde(default = "LiquidFlow::default_roughness")]
     pub roughness: f32,
-    /// Contrainte sous laquelle rien ne coule (Pa) : 0 eau, 50 boue liquide, 1000 lave épaisse.
+    /// Contrainte sous laquelle rien ne coule (Pa) : 0, celle du liquide choisi (aucune pour l'eau,
+    /// 38 pour la boue de la bibliothèque) ; 80 lave qui refroidit, 1000 boue épaisse.
     #[serde(default)]
     pub yield_stress: f32,
     /// Pluie ajoutée à celle de la météo (mm/h ; une averse forte : 20).

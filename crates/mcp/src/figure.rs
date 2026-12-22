@@ -154,6 +154,7 @@ impl ToolContext<'_> {
     }
 
     fn figure_catalog(&self) -> Result<Catalog, String> {
+        crate::dispatch::bring(self.assets_root, "characters")?;
         Catalog::load(self.assets_root).map_err(invalid)
     }
 

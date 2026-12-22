@@ -91,6 +91,7 @@ use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::net_graph::NetGraph;
 use crate::net_input::{NetTouch, move_input};
+use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
 use crate::render_thread::{DisplayClock, run_beside};
@@ -1108,6 +1109,7 @@ impl NetSession {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
             KeyCode::KeyH => self.city.toggle_help(),
+            KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
             KeyCode::Digit1 => self.city.buy(&mut self.net, 0),
             KeyCode::Digit2 => self.city.buy(&mut self.net, 1),
             KeyCode::Digit3 => self.city.buy(&mut self.net, 2),
@@ -1388,6 +1390,8 @@ struct NetApp {
     ui_failed: Option<()>,
     /// Phase 132 : doigts et commandes à l'écran.
     touch: NetTouch,
+    /// Manette, hors des jeux de voiture.
+    pad: NetPad,
     touch_overlay: TouchOverlay,
     /// Dossier des choix du joueur (touches, réglages tactiles).
     user_dir: Option<PathBuf>,
@@ -1488,7 +1492,6 @@ impl NetApp {
         }
         match code {
             KeyCode::F8 => self.net_graph.toggle(),
-            KeyCode::KeyM => self.toggle_map(),
             _ => self.session.key_pressed(code),
         }
     }
@@ -1696,21 +1699,6 @@ impl NetApp {
         session.follow_player(&events);
     }
 
-    /// Ouvre ou ferme la carte de la ville.
-    fn toggle_map(&mut self) {
-        use crate::city_view::{HUD_SCREEN, MAP_SCREEN};
-        let world = &mut self.session.engine.world;
-        if let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() {
-            if flow.current() == Some(MAP_SCREEN) {
-                flow.back();
-            } else if flow.current() == Some(HUD_SCREEN)
-                && let Err(e) = flow.open(MAP_SCREEN)
-            {
-                eprintln!("carte : {e}");
-            }
-        }
-    }
-
     /// La carte de la ville est ouverte : Échap la ferme au lieu de quitter.
     fn map_open(&self) -> bool {
         self.session
@@ -1722,11 +1710,12 @@ impl NetApp {
 
     /// Bouton gauche tenu : tire vers le viseur, si le joueur a une arme (`Weapon`).
     fn shoot(&mut self, size: (u32, u32)) {
-        if !self.trigger || self.session.vehicles.vehicle().is_some() {
+        if self.session.vehicles.vehicle().is_some() {
             return;
         }
         let size = Vec2::new(size.0 as f32, size.1 as f32);
-        if let Some(cursor) = self.cursor {
+        let mouse = self.cursor.filter(|_| self.trigger);
+        if let Some(cursor) = mouse.or_else(|| self.pad.fires_at(size)) {
             self.session.shoot_at(cursor, size, &self.camera);
         }
     }
@@ -1864,6 +1853,7 @@ impl NetApp {
     fn release_all(&mut self) {
         self.pressed.clear();
         self.touch.input.release_all();
+        self.pad.release_all();
         self.trigger = false;
         if let Some(io) = &mut self.race_io {
             io.release_all(&mut self.session.engine.world);
@@ -1988,6 +1978,9 @@ impl NetApp {
     fn logic(&mut self, size: (u32, u32), dt: Duration) -> bool {
         let racing = self.session.race.active();
         let screen = !racing && self.screen_open();
+        let pad_plays = !racing && !screen && !self.session.chat.typing();
+        self.pad
+            .play(&mut self.session, pad_plays, dt.as_secs_f32());
         let keys = if self.session.chat.typing() || screen {
             MoveInput::default()
         } else {
@@ -1997,7 +1990,8 @@ impl NetApp {
             }
             self.touch
                 .play(&mut self.session, &mut self.pressed, dt.as_secs_f32());
-            move_input(&self.pressed)
+            let held: HashSet<KeyCode> = self.pressed.union(self.pad.held()).copied().collect();
+            move_input(&held)
         };
         let keys = if racing && !self.session.chat.typing() {
             self.race_input(keys, dt)
@@ -2485,6 +2479,8 @@ pub fn run_session(
         .project
         .as_ref()
         .map(|p| se_platform::paths::user_data_dir(&p.executable_name()));
+    let mut pad = NetPad::new()?;
+    pad.open();
     let (mut touch, problems) = NetTouch::load(&assets);
     for problem in problems {
         println!("commandes tactiles : {problem}");
@@ -2520,6 +2516,7 @@ pub fn run_session(
         reader: None,
         ui_failed: None,
         touch,
+        pad,
         touch_overlay: TouchOverlay::new(assets),
         user_dir,
         race_held: (false, false),

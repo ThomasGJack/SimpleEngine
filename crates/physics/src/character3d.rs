@@ -136,6 +136,12 @@ impl Space for Space3d<'_> {
 }
 
 impl Physics3d {
+    /// Eau à la verticale de `p`, telle que les personnages la sentent ; `None` au sec.
+    #[must_use]
+    pub fn water_at(&self, p: Vec3) -> Option<CharacterWater> {
+        self.waters.as_ref().and_then(|water| water(p))
+    }
+
     /// Eau où les personnages marchent, nagent et dérivent. Donnée par `se_liquid`.
     pub fn set_waters(&mut self, waters: Option<WaterMap>) {
         self.waters = waters;

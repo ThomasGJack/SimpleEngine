@@ -411,6 +411,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_surface"]),
     },
     EditorAction {
+        label: "Eau qui coule",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Source d'eau",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_source"]),
+    },
+    EditorAction {
+        label: "Vanne",
+        place: "Hiérarchie",
+        mcp: tools(&["liquid_gate"]),
+    },
+    EditorAction {
         label: "Air d'une pièce, Réservoir d'air comprimé, Ballon d'hélium",
         place: "Hiérarchie",
         mcp: tools(&["gas_volume"]),
@@ -454,7 +469,12 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     EditorAction {
         label: "(nom d'un liquide réel), litres à verser et Robinet ouvert",
         place: "Inspecteur (Liquide réel)",
-        mcp: tools(&["matter_list", "liquid_tank", "liquid_surface"]),
+        mcp: tools(&[
+            "matter_list",
+            "liquid_tank",
+            "liquid_surface",
+            "liquid_flow",
+        ]),
     },
     EditorAction {
         label: "Air, Hélium, Oxygène, Méthane, Propane, pression, température et chauffage",
@@ -517,6 +537,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["set_wind", "wind_source", "wind_state"]),
     },
     EditorAction {
+        label: "Érosion",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Remettre comme au départ",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_flow"]),
+    },
+    EditorAction {
+        label: "Débit et En marche",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_source"]),
+    },
+    EditorAction {
+        label: "Vanne ouverte",
+        place: "Inspecteur (Liquide réel)",
+        mcp: tools(&["liquid_gate"]),
+    },
+    EditorAction {
         label: "Passer au ciel vivant",
         place: "Inspecteur (Ciel et météo)",
         mcp: tools(&["set_sky"]),
@@ -560,6 +600,36 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Arrêter",
         place: "Inspecteur (Chaleur et feu)",
         mcp: tools(&["heat_object"]),
+    },
+    EditorAction {
+        label: "Aimant",
+        place: "Hiérarchie",
+        mcp: tools(&["electric_magnet"]),
+    },
+    EditorAction {
+        label: "Foudre",
+        place: "Hiérarchie",
+        mcp: tools(&["electric_strike"]),
+    },
+    EditorAction {
+        label: "Remplacer ou réarmer",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_device"]),
+    },
+    EditorAction {
+        label: "Relier à…",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Brancher ici",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
+        label: "Abandonner le câble",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
     },
     EditorAction {
         label: "Remettre à 20 °C",

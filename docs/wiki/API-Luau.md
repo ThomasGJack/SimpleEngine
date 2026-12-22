@@ -16,10 +16,12 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
+- [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (14)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
+- [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -187,6 +189,18 @@ L'objet prend feu (true) ou s'éteint (false) ; position : centre des flammes. U
 function on_fire(self: EntityId, burning: boolean, position: Vec3)
     if burning then
         log.warn("au feu !", position)
+    end
+end
+```
+
+### on_power
+
+Un appareil électrique se met en marche (true) ou s'arrête (false) ; fault : la panne en clair (fusible fondu, court-circuit, grillé…), sinon nil.
+
+```lua
+function on_power(self: EntityId, on: boolean, fault: string?)
+    if fault then
+        log.warn("panne :", fault)
     end
 end
 ```
@@ -865,9 +879,9 @@ log.info("lac", lac)
 
 ### liquid.state
 
-`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}}`
+`liquid.state(args: {id: EntityId?}): {tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}`
 
-Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.
+Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.
 
 ```lua
 for _, corps in liquid.state({}).bodies do
@@ -888,7 +902,7 @@ log.info("reflet de face", eau.reflectance_by_angle["0"])
 
 ### liquid.flow
 
-`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, reset: boolean?}): EntityId`
+`liquid.flow(args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}): EntityId`
 
 Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
 
@@ -931,7 +945,7 @@ liquid.pour({ position = { 0, 0, 0 }, liters = 10 })
 
 ### liquid.at
 
-`liquid.at(position: {number}): {wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
+`liquid.at(position: {number}): {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}`
 
 Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.
 
@@ -1099,6 +1113,65 @@ Couleur d'un objet chauffé à cette température (loi de Planck).
 ```lua
 local rouge = heat.glow(800).color
 log.info(rouge[1], rouge[2], rouge[3])
+```
+
+## electric
+
+Électricité : brancher, couper, réparer, mesurer.
+
+### electric.device
+
+`electric.device(args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}): EntityId`
+
+Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
+
+```lua
+local bouton = electric.device({ kind = "switch", position = { 0, 1, 0 } })
+electric.device({ id = bouton, closed = true })
+```
+
+### electric.cable
+
+`electric.cable(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}): EntityId`
+
+Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
+
+```lua
+local secteur = electric.device({ kind = "generator" })
+local lampe = electric.device({ kind = "lamp", position = { 3, 2, 0 } })
+electric.cable({ from = secteur, to = lampe, section = 1.5 })
+```
+
+### electric.magnet
+
+`electric.magnet(args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}): EntityId`
+
+Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
+
+```lua
+electric.magnet({ position = { 0, 2, 0 }, tesla = 1.3 })
+```
+
+### electric.strike
+
+`electric.strike(args: {position: {number}, kiloamps: number?}): EntityId`
+
+Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.
+
+```lua
+electric.strike({ position = { 10, 0, 5 } })
+```
+
+### electric.state
+
+`electric.state(args: {id: EntityId?}): {devices: {any}, cables: {any}, faults: {any}, shocked: {any}, problems: {string}, total: any, listed: boolean, active_circuits: number, last_strike: any}`
+
+Tensions, courants, puissances, températures et pannes de tous les circuits, ou d'un seul appareil.
+
+```lua
+for _, panne in electric.state({}).faults do
+    log.warn(panne.id, panne.why)
+end
 ```
 
 ## vehicle
@@ -1380,9 +1453,9 @@ log.info("drapeau", drapeau)
 
 ### wind.at
 
-`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, height: number, storm_outflow: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
+`wind.at(position: {number}): {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}}`
 
-Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, storm_outflow est la part soufflée par un orage, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
+Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
 
 ```lua
 function on_start(self: EntityId)
@@ -1469,6 +1542,50 @@ Angle de vue en degrés (3D) ou hauteur visible en mètres (2D) : plus petit = p
 ```lua
 camera.place({ 0, 5, 10 }, { 0, 0, 0 })
 camera.zoom(35)
+```
+
+## scene
+
+Niveau suivant, recommencer, retour au menu.
+
+### scene.load
+
+`scene.load(path: string, keep: {EntityId}?)`
+
+Passe à une autre scène au tick suivant. keep = entités à emporter (le score, le héros…) ; les autres disparaissent.
+
+```lua
+if #scene.list() > 0 then scene.load(scene.list()[1], { self }) end
+```
+
+### scene.restart
+
+`scene.restart()`
+
+Recommence la scène en cours depuis le début, au tick suivant.
+
+```lua
+if scene.current() then scene.restart() end
+```
+
+### scene.current
+
+`scene.current(): string?`
+
+Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
+
+```lua
+log.info("scène", scene.current())
+```
+
+### scene.list
+
+`scene.list(): {string}`
+
+Scènes du jeu, triées par nom.
+
+```lua
+log.info(table.concat(scene.list(), ", "))
 ```
 
 ## ui

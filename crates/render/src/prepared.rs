@@ -14,14 +14,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::{ImageData, RenderError};
 
 /// Taille minimale (octets du PNG) pour passer par le cache.
 pub const PREPARED_MIN_BYTES: usize = 16 * 1024;
 
-/// En-tête des fichiers du cache (format interne, version 1).
-const MAGIC: &[u8; 8] = b"SEPREP01";
+/// En-tête des fichiers du cache (format interne, version 2 : taille, empreinte, pixels). Une
+/// entrée d'une autre version est ignorée, puis remplacée.
+const MAGIC: &[u8; 8] = b"SEPREP02";
+const HEADER: usize = 24;
 
 /// Niveau zstd des pixels : le plus rapide à relire.
 const ZSTD_LEVEL: i32 = 1;
@@ -61,17 +64,25 @@ fn entry_path(dir: &Path, key: u64) -> PathBuf {
     dir.join(format!("{key:016x}.seprep"))
 }
 
+/// Empreinte d'une entrée : ses dimensions et ses pixels compressés.
+fn seal(size: &[u8], packed: &[u8]) -> [u8; 8] {
+    (content_key(size).rotate_left(1) ^ content_key(packed)).to_le_bytes()
+}
+
 /// Relit une image préparée, ou `None` (absente, abîmée, illisible).
 fn read_entry(path: &Path) -> Option<ImageData> {
     let bytes = std::fs::read(path).ok()?;
-    let header = bytes.get(..16)?;
-    if &header[..8] != MAGIC {
+    let (header, packed) = bytes.split_at_checked(HEADER)?;
+    // Un octet abîmé changerait les pixels sans un mot, ou réclamerait toute la mémoire.
+    if &header[..8] != MAGIC || header[16..24] != seal(&header[8..16], packed) {
         return None;
     }
     let width = u32::from_le_bytes(header[8..12].try_into().ok()?);
     let height = u32::from_le_bytes(header[12..16].try_into().ok()?);
-    let expected = width as usize * height as usize * 4;
-    let rgba = zstd::bulk::decompress(bytes.get(16..)?, expected).ok()?;
+    let expected = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
+    let rgba = zstd::bulk::decompress(packed, expected).ok()?;
     ImageData::from_rgba(width, height, rgba).ok()
 }
 
@@ -80,16 +91,25 @@ fn write_entry(dir: &Path, path: &Path, image: &ImageData) {
     let Ok(packed) = zstd::bulk::compress(image.rgba(), ZSTD_LEVEL) else {
         return;
     };
-    let mut out = Vec::with_capacity(16 + packed.len());
+    let mut out = Vec::with_capacity(HEADER + packed.len());
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&image.width().to_le_bytes());
     out.extend_from_slice(&image.height().to_le_bytes());
+    let seal = seal(&out[8..16], &packed);
+    out.extend_from_slice(&seal);
     out.extend_from_slice(&packed);
     if std::fs::create_dir_all(dir).is_err() {
         return;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    if std::fs::write(&tmp, &out).is_ok() && std::fs::rename(&tmp, path).is_err() {
+    // Deux fils peuvent préparer la même image en même temps : chacun son brouillon.
+    static DRAFT: AtomicU64 = AtomicU64::new(0);
+    let draft = DRAFT.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("tmp{}-{draft}", std::process::id()));
+    // Disque plein ou fichier occupé : le brouillon ne reste pas.
+    if std::fs::write(&tmp, &out)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .is_err()
+    {
         let _ = std::fs::remove_file(&tmp);
     }
 }
@@ -183,7 +203,14 @@ mod tests {
         assert_eq!(cached, reference);
         assert_eq!(prepared_cache_stats(&dir).entries, 1);
         // Fichier abîmé : ignoré.
-        std::fs::write(&path, b"SEPREP01abc").unwrap();
+        let good = std::fs::read(&path).unwrap();
+        for at in (0..HEADER + 64).chain([good.len() / 2, good.len() - 1]) {
+            let mut bad = good.clone();
+            bad[at] ^= 0x40;
+            std::fs::write(&path, &bad).unwrap();
+            assert!(read_entry(&path).is_none(), "octet {at}");
+        }
+        std::fs::write(&path, b"SEPREP02abc").unwrap();
         assert!(read_entry(&path).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }

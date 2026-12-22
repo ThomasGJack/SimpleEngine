@@ -108,6 +108,33 @@ fn a_thin_dam_holds_then_floods_when_it_is_gone() {
     assert!((volume(&engine, lake) - kept).abs() < 1e-6);
 }
 
+/// De part et d'autre d'un mur mince, chaque côté garde sa hauteur jusqu'au mur.
+#[test]
+fn levels_do_not_mix_across_a_thin_wall() {
+    let mut engine = engine();
+    block(&mut engine, [0.0, -0.5, 0.0], [30.0, 0.5, 10.0]);
+    block(&mut engine, [0.0, 2.0, 0.0], [0.05, 2.0, 11.0]);
+    let pool = |level, x: [f32; 2]| FlowPool {
+        level,
+        min: [x[0], -10.0],
+        max: [x[1], 10.0],
+    };
+    let lake = flow(
+        &mut engine,
+        LiquidFlow {
+            pools: vec![pool(3.0, [-20.0, 0.0]), pool(1.0, [0.0, 20.0])],
+            ..walled([40.0, 20.0], 1.0)
+        },
+    );
+    run(&mut engine, 2.0);
+    let field = engine.world.get::<FlowField>(lake).unwrap();
+    for (x, level) in [(-0.2, 3.0), (-0.9, 3.0), (0.2, 1.0), (0.9, 1.0)] {
+        let here = field.sample(Vec3::new(x, 0.5, 0.3)).unwrap();
+        assert!((here.surface - level).abs() < 1e-3, "{x} : {here:?}");
+        assert!(here.slope.length() < 1e-3, "{x} : {here:?}");
+    }
+}
+
 /// L'eau contourne une maison et passe sous un pont.
 #[test]
 fn water_goes_around_houses_and_under_bridges() {
@@ -571,4 +598,46 @@ fn a_boat_pushes_a_bow_wave() {
     assert!(under < 2.9 && under > 2.0, "{under}");
     let field = engine.world.get::<FlowField>(id).unwrap();
     assert_eq!(field.grid().drift(), 0.0);
+}
+
+/// Une caisse qui tombe de haut soulève une gerbe ; posée doucement, non. L'eau revient toute.
+#[test]
+fn a_falling_crate_throws_a_crown_of_water() {
+    for (from, splashes) in [(4.0_f32, true), (0.35, false)] {
+        let mut engine = engine();
+        let mut pond = walled([10.0, 10.0], 0.25);
+        pond.pools = vec![FlowPool {
+            level: 1.0,
+            min: [-5.0; 2],
+            max: [5.0; 2],
+        }];
+        let pond = flow(&mut engine, pond);
+        run(&mut engine, 1.0);
+        let before = volume(&engine, pond);
+        engine.world.spawn((
+            at(0.0, 1.0 + from, 0.0),
+            RigidBody3d::new(BodyKind::Dynamic),
+            Collider3d {
+                density: 500.0,
+                ..Collider3d::new(ColliderShape3d::Sphere { radius: 0.3 })
+            },
+        ));
+        let (mut most, mut highest) = (0, 0.0_f32);
+        for _ in 0..40 {
+            engine.tick();
+            if let Some(d) = engine.world.get::<se_liquid::LiquidDrops>(pond) {
+                most = most.max(d.drops.len());
+                highest = d.drops.iter().fold(highest, |h, d| h.max(d.at.y - 1.0));
+            }
+        }
+        println!("lâchée de {from} m : {most} gouttes, jusqu'à {highest:.2} m");
+        assert_eq!(most > 50, splashes);
+        if splashes {
+            assert!((0.5..5.0).contains(&highest), "{highest}");
+        }
+        run(&mut engine, 10.0);
+        let after = volume(&engine, pond);
+        println!("eau : {before:.6} puis {after:.6} m³");
+        assert!((after - before).abs() < 1e-4 * before);
+    }
 }

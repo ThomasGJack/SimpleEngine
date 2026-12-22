@@ -71,17 +71,16 @@ fn pour(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<
 
 fn at(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let point: [f32; 3] = request(args)?;
-    let mut found = describe_flows(world, None, &[point])["points"][0].take();
-    if let Some(found) = found.as_object_mut() {
-        found.remove("position");
-    }
-    Ok(found)
+    let found = describe_flows(world, None, &[point]);
+    Ok(found["points"][0].clone())
 }
 
 fn state(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let id = args.get("id").and_then(Value::as_u64).map(EntityId);
     let mut state = describe_state(world, id);
-    state["flows"] = describe_flows(world, id, &[])["flows"].clone();
+    let flows = describe_flows(world, id, &[]);
+    state["flows"] = flows["flows"].clone();
+    state["worn_grounds"] = flows["worn_grounds"].clone();
     state["drops"] = describe_drops(world, id);
     Ok(state)
 }
@@ -127,8 +126,8 @@ const STATE: ApiSpec = api(
     "liquid",
     "state",
     &[("args", "{id: EntityId?}")],
-    "{tanks: {any}, flows: {any}, bodies: {any}, drops: {any}, problems: {string}}",
-    "Niveaux et débits des cuves, volume des étendues qui coulent, part immergée des objets, gouttes en vol, au dernier tick.",
+    "{tanks: {any}, flows: {any}, worn_grounds: {any}, drops: {any}, bodies: {any}, problems: {string}}",
+    "Niveaux et débits des cuves, volume des étendues qui coulent, terrain creusé et déposé, gouttes en l'air, part immergée des objets, au dernier tick.",
     "for _, corps in liquid.state({}).bodies do\n    log.info(corps.id, corps.submerged_percent)\nend",
 );
 
@@ -149,7 +148,7 @@ const FLOW: ApiSpec = api(
     "flow",
     &[(
         "args",
-        "{id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, reset: boolean?}",
+        "{id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}",
     )],
     "EntityId",
     "Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.",
@@ -196,7 +195,7 @@ const AT: ApiSpec = api(
     "liquid",
     "at",
     &[("position", "{number}")],
-    "{wet: boolean, surface: number?, depth: number?, velocity: {number}?}",
+    "{position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?}",
     "Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, profondeur, courant.",
     "if liquid.at({ 0, 1, 0 }).wet then\n    log.info(\"la tête est sous l'eau\")\nend",
 );

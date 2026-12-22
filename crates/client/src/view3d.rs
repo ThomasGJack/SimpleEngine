@@ -25,10 +25,13 @@ use se_render2d::{Facing, billboard_matrix};
 pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
+    missing: crate::view::Missing,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
     pub crowd: crate::crowd_view::CrowdView,
     /// Objets brisés et corps mous (phase 119).
     pub rubble: crate::rubble_view::RubbleViews,
+    /// Morceaux de terrain usés par l'eau (phase 161).
+    pub(crate) ground: crate::ground_view::GroundViews,
     /// Catalogue des pièces de personnage (phase 32), lu à la première demande.
     catalog: Option<se_character::Catalog>,
     /// Champs `ScatterField` envoyés au moteur 3D : entité → (description, champ).
@@ -158,6 +161,7 @@ pub fn sync_maille(
     gpu: &GpuContext,
     three: &mut Renderer3d,
 ) -> Result<usize> {
+    sync_ground(world, models, gpu, three)?;
     let mut groups: std::collections::BTreeMap<String, (Maille, Vec<glam::Mat4>)> =
         std::collections::BTreeMap::new();
     let mut entities: Vec<(Entity, Maille, glam::Mat4)> = world
@@ -435,6 +439,27 @@ pub fn sync_fields(
     Ok(models.fields.len())
 }
 
+/// Refait les morceaux de terrain que l'eau a usés (phase 161).
+fn sync_ground(
+    world: &mut World,
+    models: &mut SceneModels,
+    gpu: &GpuContext,
+    three: &mut Renderer3d,
+) -> Result<()> {
+    let mut ground = std::mem::take(&mut models.ground);
+    let known = &models.by_path;
+    let changed = ground.sync(world, (gpu, three), &models.asset_root, |path| {
+        known.get(path).copied()
+    });
+    models.ground = ground;
+    let changed = changed?;
+    if !changed.is_empty() {
+        models.by_path.extend(changed);
+        models.kept = crate::model_cache::ModelCache::default();
+    }
+    Ok(())
+}
+
 /// Affiche les plantations vivantes (phase 162) ; `dt` : voir
 /// [`crate::plants_view::PlantsView::sync`].
 ///
@@ -458,9 +483,11 @@ impl SceneModels {
             crowd: crate::crowd_view::CrowdView::new(asset_root.clone()),
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: crate::rubble_view::RubbleViews::default(),
+            ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
             by_path: HashMap::new(),
+            missing: crate::view::Missing::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -606,6 +633,25 @@ impl SceneModels {
             .context("catalogue des personnages indisponible")
     }
 
+    /// Catalogue des personnages ; absent, l'erreur est dite une fois et le reste de la scène
+    /// s'affiche.
+    fn catalog_or_missing(&mut self) -> Option<se_character::Catalog> {
+        const FILE: &str = "characters/catalog.json";
+        match self.catalog().cloned() {
+            Ok(catalog) => {
+                self.missing.found(FILE);
+                Some(catalog)
+            }
+            Err(e) => {
+                if !self.missing.contains(FILE) {
+                    let path = self.asset_root.join(FILE);
+                    self.missing.fail(FILE, &path, e.to_string());
+                }
+                None
+            }
+        }
+    }
+
     /// Nombre de modèles chargés.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -641,10 +687,23 @@ impl SceneModels {
         self.by_path.is_empty()
     }
 
+    fn any_repaired(&self) -> bool {
+        self.missing.names().any(|path| self.repaired(path))
+    }
+
+    /// `true` si le fichier d'un modèle remplacé vient d'apparaître ou de changer.
+    fn repaired(&self, path: &str) -> bool {
+        self.missing.contains(path)
+            && !self
+                .missing
+                .still(path, &se_core::asset_path(&self.asset_root, path))
+    }
+
     /// Modèle `path`, chargé avec `load` à la première demande.
     ///
     /// # Errors
-    /// Erreur de `load`, avec le chemin complet essayé.
+    /// Un fichier absent ou illisible est remplacé par [`se_render::MISSING_MODEL`] ; erreur
+    /// seulement si ce remplaçant ne se charge pas non plus.
     pub fn get_or_load<E>(
         &mut self,
         path: &str,
@@ -653,7 +712,9 @@ impl SceneModels {
     where
         E: std::error::Error + Send + Sync + 'static,
     {
-        if let Some(id) = self.by_path.get(path) {
+        if let Some(id) = self.by_path.get(path)
+            && (self.missing.is_empty() || !self.repaired(path))
+        {
             return Ok(*id);
         }
         let full = if path.starts_with('@') {
@@ -661,12 +722,24 @@ impl SceneModels {
         } else {
             se_core::asset_path(&self.asset_root, path)
         };
-        let id = load(&full).with_context(|| {
-            format!(
-                "modèle « {path} » introuvable ou invalide (dossier d'assets : « {} »)",
-                self.asset_root.display()
-            )
-        })?;
+        let id = match load(&full) {
+            Ok(id) => {
+                self.missing.found(path);
+                id
+            }
+            Err(e) => {
+                let message = se_core::missing_asset_message(
+                    &self.asset_root,
+                    "modèle",
+                    path,
+                    &e.to_string(),
+                );
+                let drawn =
+                    load(Path::new(se_render::MISSING_MODEL)).with_context(|| message.clone())?;
+                self.missing.fail(path, &full, message);
+                drawn
+            }
+        };
         self.by_path.insert(path.to_owned(), id);
         Ok(id)
     }
@@ -1383,6 +1456,9 @@ where
     // Lignes en colonnes ; seul l'ordre (16 octets par ligne) est trié. Matériaux et
     // animations, rares dans une grande scène, sont rangés à part.
     // Phase 146 : une liste qui n'a pas changé resert.
+    if models.any_repaired() {
+        models.kept.forget();
+    }
     let lent = models.kept.lend(world, alpha, models.hidden);
     let collected = lent.is_none();
     if !collected {
@@ -1554,6 +1630,27 @@ where
         });
         scene.entities.push(Entity::PLACEHOLDER);
     }
+    // Phase 155 : une lampe éclaire selon sa tension.
+    for (entity, part) in crate::electric_view::lamps(world) {
+        if let Some(place) = models.kept.place(entity, &scene.entities)
+            && let Some(instance) = scene.instances.get_mut(place)
+            && let Some(look) = world.get::<se_ecs::Material3d>(entity)
+        {
+            let mut look = crate::effects3d::material_override(look);
+            look.emissive = (Vec3::from(look.emissive) * part).to_array();
+            instance.material = Some(look);
+        }
+    }
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
+    }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
@@ -1569,7 +1666,9 @@ where
         if let Some(character) = entity_ref.get::<se_character::Character>()
             && models.hidden != Some(entity)
         {
-            let catalog = models.catalog()?.clone();
+            let Some(catalog) = models.catalog_or_missing() else {
+                continue;
+            };
             let mut load_part = |path: &str| models.get_or_load(path, load);
             let mut slot = crate::character_view::push_character(
                 &mut scene.instances,
@@ -1698,7 +1797,12 @@ where
             });
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
-            let lamp = crate::lamp_view::lamp(light, &transform);
+            let mut lamp = crate::lamp_view::lamp(light, &transform);
+            // Phase 155 : une lampe branchée éclaire selon sa tension.
+            if let Some(part) = crate::electric_view::lamp_light(entity_ref.get(), entity_ref.get())
+            {
+                lamp.color *= part;
+            }
             if !light.ies.is_empty() && !lamp.shape.is_area() {
                 scene
                     .profile_requests
@@ -1741,7 +1845,8 @@ where
     let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
     let mut flows = crate::flow_view::pictures(world, eye, alpha);
     flows.extend(crate::drops_view::pictures(world, alpha));
-    (scene.water, scene.tanks) = crate::liquid_view::surfaces(world, waters, tanks, alpha, flows);
+    (scene.water, scene.tanks) =
+        crate::liquid_view::surfaces(world, waters, tanks, alpha, flows, &mut scene.point_lights);
     // L'environnement décide du soleil (heure, saison, nuages).
     if let Some(sky) = &scene.sky {
         scene.light = sky.light();
@@ -1752,6 +1857,7 @@ where
     scene
         .moving
         .merge(&std::mem::replace(&mut models.moved_before, moving));
+    models.missing.publish(world);
     Ok(scene)
 }
 

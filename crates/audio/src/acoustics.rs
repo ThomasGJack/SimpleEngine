@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::AudioError;
 use crate::bands::{BAND_HZ, BANDS, Bands, SPEED_IN_AIR, SPEED_IN_WATER, air_loss, broadband};
-use crate::geometry::{Block, Tree};
+use crate::geometry::{Block, Tree, is_usable};
 use crate::propagation::{Detour, find_detour, reflections};
 use crate::room::RoomSound;
 use crate::surface::Surface;
@@ -234,7 +234,7 @@ pub struct WaterVolume {
 }
 
 impl WaterVolume {
-    fn contains(&self, p: Vec3) -> bool {
+    pub(crate) fn contains(&self, p: Vec3) -> bool {
         p.y < self.center.y
             && (p.x - self.center.x).abs() <= self.half.x
             && (p.z - self.center.z).abs() <= self.half.y
@@ -308,6 +308,24 @@ pub struct Source {
     pub max_distance: f32,
     /// Vitesse de la source (m/s) : le son entendu est parti d'où elle était, pas d'où elle est.
     pub velocity: Vec3,
+}
+
+impl Source {
+    /// La même, aux réglages lisibles : muette si l'un d'eux n'est pas un nombre.
+    fn sane(&self) -> Self {
+        let number = |v: f32| if v.is_nan() { 0.0 } else { v.clamp(0.0, 1e6) };
+        Self {
+            position: self.position,
+            volume: number(self.volume),
+            min_distance: number(self.min_distance),
+            max_distance: number(self.max_distance),
+            velocity: if is_usable(self.velocity) {
+                self.velocity
+            } else {
+                Vec3::ZERO
+            },
+        }
+    }
 }
 
 /// D'où vient un trajet du son.
@@ -650,6 +668,14 @@ impl Acoustics {
         options: &HearOptions,
         detour: impl FnOnce(&Crossing) -> Option<Detour>,
     ) -> Hearing {
+        if !is_usable(source.position) || !is_usable(listener.position) {
+            return Hearing {
+                gain: 0.0,
+                transmission: 0.0,
+                ..Hearing::default()
+            };
+        }
+        let source = &source.sane();
         let distance = source.position.distance(listener.position);
         let volume = source.volume.clamp(0.0, 1.0);
         let medium = self.medium(source, listener.position);

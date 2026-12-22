@@ -9,7 +9,7 @@
 //! ce qui borne la perte à une seconde en cas de coupure de courant.
 
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -31,6 +31,8 @@ struct Line<T> {
 pub(crate) struct Journal {
     path: PathBuf,
     file: File,
+    /// Verrou tenu tant que ce serveur vit ; le système le rend, même après un arrêt brutal.
+    _lock: File,
     seq: u64,
     /// Dernier enregistrement de chaque joueur que la base n'a pas confirmé.
     live: BTreeMap<String, (u64, PlayerRecord)>,
@@ -55,6 +57,7 @@ impl Journal {
             std::fs::create_dir_all(dir)
                 .map_err(|e| Self::error(path, "dossier impossible à créer", &e))?;
         }
+        let lock = Self::lock(path)?;
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
@@ -63,7 +66,12 @@ impl Journal {
         let mut live = BTreeMap::new();
         let mut seq = 0;
         let mut damaged = 0;
-        for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+        // Ce qui suit la dernière fin de ligne est une écriture interrompue.
+        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+        for line in bytes[..whole]
+            .split(|b| *b == b'\n')
+            .filter(|l| !l.is_empty())
+        {
             match serde_json::from_slice::<Line<PlayerRecord>>(line) {
                 Ok(line) => {
                     seq = seq.max(line.seq);
@@ -73,14 +81,21 @@ impl Journal {
             }
         }
         if damaged > 0 {
+            // Le fichier va être réécrit sans ces lignes : elles restent lisibles à côté.
+            let copy = path.with_extension("abime");
+            std::fs::copy(path, &copy)
+                .map_err(|e| Self::error(path, "copie des lignes illisibles impossible", &e))?;
             eprintln!(
-                "journal des joueurs « {} » : {damaged} ligne(s) incomplète(s) ignorée(s)",
-                path.display()
+                "journal des joueurs « {} » : {damaged} ligne(s) illisible(s) ignorée(s), \
+                 fichier d'origine gardé dans « {} »",
+                path.display(),
+                copy.display()
             );
         }
         let mut journal = Self {
             path: path.to_owned(),
             file: Self::append_handle(path)?,
+            _lock: lock,
             seq,
             live,
             bytes: 0,
@@ -90,6 +105,22 @@ impl Journal {
         // Repart d'un fichier propre : une ligne coupée ne doit pas se coller à la suivante.
         journal.rewrite()?;
         Ok(journal)
+    }
+
+    /// Réserve le journal à ce serveur : deux serveurs lancés dans le même dossier
+    /// effaceraient chacun les joueurs de l'autre.
+    fn lock(path: &Path) -> Result<File, PersistError> {
+        let file = Self::append_handle(&path.with_extension("lock"))?;
+        match file.try_lock() {
+            Err(TryLockError::WouldBlock) => Err(PersistError::Journal {
+                path: path.display().to_string(),
+                reason: "un autre serveur s'en sert déjà ; arrête-le, ou donne à chaque serveur \
+                         son propre dossier avec --save-dir"
+                    .to_owned(),
+            }),
+            // Certains disques réseau ne savent pas verrouiller : on continue sans.
+            Ok(()) | Err(TryLockError::Error(_)) => Ok(file),
+        }
     }
 
     fn append_handle(path: &Path) -> Result<File, PersistError> {
@@ -257,6 +288,32 @@ mod tests {
         journal.append(&[record("c", 1)]).unwrap();
         drop(journal);
         assert_eq!(Journal::open(&path).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn one_server_at_a_time_uses_a_journal() {
+        let path = temp("lock");
+        let mut first = Journal::open(&path).unwrap();
+        first.append(&[record("a", 1)]).unwrap();
+        let refused = Journal::open(&path).unwrap_err().to_string();
+        assert!(refused.contains("--save-dir"), "{refused}");
+        first.append(&[record("b", 1)]).unwrap();
+        drop(first);
+        assert_eq!(Journal::open(&path).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn unreadable_lines_are_kept_beside_the_journal() {
+        let path = temp("damaged");
+        let mut journal = Journal::open(&path).unwrap();
+        journal.append(&[record("a", 1), record("b", 2)]).unwrap();
+        drop(journal);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let broken = text.replacen("\"token\"", "\"jeton\"", 1);
+        std::fs::write(&path, &broken).unwrap();
+        assert_eq!(Journal::open(&path).unwrap().len(), 1);
+        let copy = std::fs::read_to_string(path.with_extension("abime")).unwrap();
+        assert_eq!(copy, broken);
     }
 
     #[test]

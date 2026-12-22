@@ -205,7 +205,10 @@ impl TerrainSolids {
         }
         let mut movers: Option<Vec<Vec3>> = None;
         for (entity, loaded) in &mut self.loaded {
-            if poll && let Some(wear) = world.get::<TerrainWear>(*entity) {
+            if poll {
+                // Usure retirée : le sol redevient celui de l'auteur.
+                let none = TerrainWear::default();
+                let wear = world.get::<TerrainWear>(*entity).unwrap_or(&none);
                 rework(*entity, loaded, wear, physics, &mut self.errors);
             }
             let Some(Source::Relief(relief)) = &loaded.source else {
@@ -352,8 +355,8 @@ fn rework(
     physics: &mut Physics3d,
     errors: &mut Vec<String>,
 ) {
-    let same =
-        loaded.wear.revision() == wear.revision() && loaded.wear.is_empty() == wear.is_empty();
+    let same = (loaded.wear.is_empty() && wear.is_empty())
+        || (loaded.wear.revision() == wear.revision() && !wear.is_empty());
     let Some(source) = loaded.source.clone().filter(|_| !same) else {
         return;
     };

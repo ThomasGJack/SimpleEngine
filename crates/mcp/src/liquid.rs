@@ -88,7 +88,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_state",
-            description: "Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse. Pour chaque étendue qui coule (`flows`) : volume, surface mouillée, profondeur et vitesse les plus fortes, entrées, sorties et pertes (toujours nulles). `points` : profondeur et courant à ces endroits. `id` : une seule cuve, étendue ou objet. Avancez le jeu avec `step` avant de mesurer.",
+            description: "Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse. Pour chaque étendue qui coule (`flows`) : volume, surface mouillée, profondeur et vitesse les plus fortes, entrées, sorties et pertes (toujours nulles). `worn_grounds` : volume creusé et déposé de chaque terrain que l'eau use. `points` : profondeur et courant à ces endroits. `id` : une seule cuve, étendue ou objet. Avancez le jeu avec `step` avant de mesurer.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -113,7 +113,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_flow",
-            description: "Crée une étendue où un liquide coule vraiment (sans `id`), ou la modifie (`id`) : il suit le terrain, contourne les maisons, passe sous les ponts, remplit les creux, déborde et inonde. Barrages et murs sont les objets solides de la scène : enlevez-en un, l'eau passe. `position` : centre ; `size` : X et Z en mètres (défaut 100 × 100) ; `cell` : finesse du calcul en mètres (défaut selon la taille : 0,25 pour 100 m, 2 pour 1 km). `pools` : liquide présent au départ, sous l'altitude `level`, entre les coins `min` et `max` (X, Z du monde). `edges` : `open` (l'eau s'en va, défaut), `wall`, `{\"level\": 0}` (mer à niveau fixe) ou `{\"swell\": {\"level\": 0, \"height\": 1, \"period\": 8}}` (mer avec sa houle : les vagues entrent par ce bord, montent sur la plage et se brisent ; la mer est remplie d'elle-même), le même partout ou un par côté (−X, +X, −Z, +Z). `ground` : smooth, concrete, earth (défaut), stones, grass. `liquid` : « eau », « miel », « pétrole »… ; `yield_stress` : 50 Pa pour une boue, 1000 pour une lave. `rain` et `absorption` en mm/h (la pluie de la météo tombe déjà). `reset` : revenir à l'eau de départ. Les objets flottent, les personnages nagent et sont emportés. Mesurez avec `liquid_state`.",
+            description: "Crée une étendue où un liquide coule vraiment (sans `id`), ou la modifie (`id`) : il suit le terrain, contourne les maisons, passe sous les ponts, remplit les creux, déborde et inonde. Barrages et murs sont les objets solides de la scène : enlevez-en un, l'eau passe. `position` : centre ; `size` : X et Z en mètres (défaut 100 × 100) ; `cell` : finesse du calcul en mètres (défaut selon la taille : 0,25 pour 100 m, 2 pour 1 km). `pools` : liquide présent au départ, sous l'altitude `level`, entre les coins `min` et `max` (X, Z du monde). `edges` : `open` (l'eau s'en va, défaut), `wall`, `{\"level\": 0}` (mer à niveau fixe) ou `{\"swell\": {\"level\": 0, \"height\": 1, \"period\": 8}}` (mer avec sa houle : les vagues entrent par ce bord, montent sur la plage et se brisent ; la mer est remplie d'elle-même), le même partout ou un par côté (−X, +X, −Z, +Z). `ground` : smooth, concrete, earth (défaut), stones, grass. `liquid` : « eau », « boue », « lave », « pétrole », « miel »… ; `yield_stress` (Pa) : contrainte sous laquelle rien ne coule, celle du liquide par défaut (38 pour la boue) ; 80 pour une lave qui refroidit, 1000 pour une boue épaisse. `rain` et `absorption` en mm/h (la pluie de la météo tombe déjà). `erosion` : le courant creuse le terrain (`terrain_create`) et dépose ce qu'il a pris ; 0 jamais (défaut), 1 comme dans la réalité, 60 pour une heure en une minute ; les berges s'éboulent, une digue de sable débordée se rompt, la carte d'origine n'est pas modifiée. `soil` : dirt, sand, gravel, clay, grass, rock ou auto (défaut : la couche peinte du terrain). `reset` : revenir à l'eau et au terrain de départ. Les objets flottent, les personnages nagent et sont emportés. Mesurez avec `liquid_state`.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -131,6 +131,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "yield_stress": { "type": "number", "minimum": 0 },
                     "rain": { "type": "number", "minimum": 0 },
                     "absorption": { "type": "number", "minimum": 0 },
+                    "erosion": { "type": "number", "minimum": 0, "maximum": 10000 },
+                    "soil": { "type": "string", "enum": ["auto", "dirt", "sand", "gravel", "clay", "grass", "rock"] },
                     "reset": { "type": "boolean" }
                 }),
                 &[],
@@ -247,6 +249,7 @@ impl ToolContext<'_> {
                 };
                 let flows = describe_flows(&mut self.engine.world, id, &points);
                 state["flows"] = flows["flows"].clone();
+                state["worn_grounds"] = flows["worn_grounds"].clone();
                 state["drops"] = describe_drops(&mut self.engine.world, id);
                 state["points"] = flows["points"].clone();
                 let count = |key: &str| state[key].as_array().map_or(0, Vec::len);

@@ -12,7 +12,7 @@ use se_ecs::{
     EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
     LocalTransform, Parent, Transform3d,
 };
-use se_physics::{CollisionLayer, Physics3d, Scenery3d};
+use se_physics::{CollisionLayer, Physics3d, RigidBody3d, Scenery3d};
 use se_terrain::TerrainSolids;
 
 use super::bed::{Bounds, read_bed, region_of};
@@ -20,10 +20,15 @@ use super::erode;
 use super::grid::{Edge, FlowGrid, Flowing, Swell, UNITS};
 use super::silt::{Silt, SiltVolumes};
 use super::wake;
+use crate::drops::{LiquidDrops, MAX_DROPS};
 use crate::flow_authoring::{plate_height, plates_of};
 use crate::tank::pour_into;
 use crate::{Cache, Candidate, LiquidReport, Sheet, Solid, Stream};
 
+/// Viscosité (Pa·s) à partir de laquelle un liquide avale un corps sans gerbe.
+const SPLASHES: f64 = 0.05;
+/// Plus grosse gerbe, en gouttes (m³).
+const BIGGEST_SPLASH: f32 = 0.008;
 /// Ticks entre deux examens d'un décor qui change.
 const SETTLE: u32 = 4;
 /// Pluie d'une météo de précipitations 1 (mm/h) : une forte averse.
@@ -117,6 +122,53 @@ impl FlowView {
         (x >= 0.0 && z >= 0.0 && x < w as f32 && z < h as f32).then_some((x as u32, z as u32))
     }
 
+    /// `true` si un muret ou une vanne sépare l'eau de deux cases voisines, coins compris.
+    fn is_apart(&self, a: (u32, u32), b: (u32, u32)) -> bool {
+        let along_x = |z: u32| a.0 != b.0 && self.grid.is_walled(a.0.min(b.0), z, 0);
+        let along_z = |x: u32| a.1 != b.1 && self.grid.is_walled(x, a.1.min(b.1), 1);
+        // D'un coin à l'autre, l'eau peut passer d'un côté ou de l'autre.
+        (along_x(a.1) || along_z(b.0)) && (along_z(a.0) || along_x(b.1))
+    }
+
+    /// `true` si l'eau va de `a` à `b` sans passer au sec. La recherche s'arrête au bout de
+    /// quelques milliers de cases : plus loin, deux points n'ont plus rien à se dire.
+    pub(crate) fn joined(&self, a: Vec3, b: Vec3) -> bool {
+        const MOST: usize = 4096;
+        let (Some(from), Some(to)) = (self.cell_at(a), self.cell_at(b)) else {
+            return false;
+        };
+        let wet = |(x, z): (u32, u32)| self.grid.depth(x, z) > 0.0;
+        if !wet(from) || !wet(to) {
+            return false;
+        }
+        let [w, h] = self.grid.size();
+        // Au plus court d'abord : dans une même flaque, la recherche va presque tout droit.
+        let far = |(x, z): (u32, u32)| x.abs_diff(to.0) + z.abs_diff(to.1);
+        let mut open = std::collections::BinaryHeap::from([(std::cmp::Reverse(far(from)), from)]);
+        let mut seen = std::collections::HashSet::from([from]);
+        while let Some((_, (x, z))) = open.pop() {
+            if (x, z) == to {
+                return true;
+            }
+            if seen.len() > MOST {
+                return false;
+            }
+            let around = [
+                (x.wrapping_sub(1), z),
+                (x + 1, z),
+                (x, z.wrapping_sub(1)),
+                (x, z + 1),
+            ];
+            for next in around {
+                let open_way = next.0 < w && next.1 < h && wet(next);
+                if open_way && !self.is_apart((x, z), next) && seen.insert(next) {
+                    open.push((std::cmp::Reverse(far(next)), next));
+                }
+            }
+        }
+        false
+    }
+
     /// Surface et courant en un point, interpolés entre les cases mouillées. `None` au sec.
     #[must_use]
     pub fn sample(&self, p: Vec3) -> Option<FlowSample> {
@@ -134,7 +186,7 @@ impl FlowView {
         for (dx, dz) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
             let x = (x0 + dx).clamp(0.0, (w - 1) as f32) as u32;
             let z = (z0 + dz).clamp(0.0, (h - 1) as f32) as u32;
-            if self.grid.depth(x, z) <= 0.0 {
+            if self.grid.depth(x, z) <= 0.0 || self.is_apart(here, (x, z)) {
                 continue;
             }
             let weight =
@@ -147,7 +199,12 @@ impl FlowView {
             return None;
         }
         let level = |x: Option<u32>, z: Option<u32>| match (x, z) {
-            (Some(x), Some(z)) if x < w && z < h && self.grid.depth(x, z) > 0.0 => {
+            (Some(x), Some(z))
+                if x < w
+                    && z < h
+                    && self.grid.depth(x, z) > 0.0
+                    && !self.is_apart(here, (x, z)) =>
+            {
                 Some(self.grid.surface(x, z))
             }
             _ => None,
@@ -528,6 +585,38 @@ fn changed(old: &[[u32; 6]], new: &[[u32; 6]]) -> Vec<Bounds> {
 
 type Source<'a> = (Entity, Option<EntityId>, &'a LiquidSource, Vec3);
 
+/// Un corps qui tombe dans l'eau en soulève une gerbe, prise à l'étendue.
+fn splash(
+    world: &mut World,
+    field: &mut FlowField,
+    (entity, flow): (Entity, &LiquidFlow),
+    entry: &wake::Entry,
+) {
+    let speed = world
+        .get::<RigidBody3d>(entry.entity)
+        .map_or(Vec3::ZERO, |b| b.velocity);
+    let [quiet, full] = crate::drops::SPLASH;
+    let force = ((-speed.y - quiet) / (full - quiet)).clamp(0.0, 1.0);
+    let disc = std::f32::consts::PI * entry.radius * entry.radius;
+    let raised = (0.15 * entry.volume.min(disc * 0.3) * force).min(BIGGEST_SPLASH);
+    if raised < 1e-5 {
+        return;
+    }
+    let mut drops = world
+        .entity_mut(entity)
+        .take::<LiquidDrops>()
+        .filter(|d| d.liquid == flow.liquid || !d.drops.is_empty())
+        .unwrap_or_else(|| LiquidDrops::new(&flow.liquid));
+    if drops.liquid == flow.liquid && drops.drops.len() < MAX_DROPS / 2 {
+        let reach = entry.radius + field.grid().cell();
+        let taken = -field.pour(entry.at, reach, -f64::from(raised));
+        if taken > 0.0 {
+            drops.splash(entry.at, taken, speed, entry.radius);
+        }
+    }
+    world.entity_mut(entity).insert(drops);
+}
+
 /// Un pas de toutes les étendues.
 pub(crate) fn step_flows(
     world: &mut World,
@@ -631,11 +720,23 @@ pub(crate) fn step_flows(
             density: fluid.density as f32,
             viscosity: fluid.viscosity.value as f32,
             roughness: flow.roughness.max(0.0),
-            yield_stress: flow.yield_stress.max(0.0),
+            yield_stress: if flow.yield_stress > 0.0 {
+                flow.yield_stress
+            } else {
+                fluid.yield_stress as f32
+            },
             gravity,
         };
-        if let Some(wanted) = wake::survey(&field.view, &solids, &mut field.afloat, dt) {
+        let mut entries = Vec::new();
+        if let Some(wanted) =
+            wake::survey(&field.view, &solids, &mut field.afloat, &mut entries, dt)
+        {
             wake::displace(field.grid_mut(), &wanted);
+        }
+        if fluid.viscosity.value < SPLASHES {
+            for entry in entries {
+                splash(world, &mut field, (*entity, flow), &entry);
+            }
         }
         field.step(flow, flowing, weather + f64::from(flow.rain), dt);
         if flow.erosion > 0.0 {
