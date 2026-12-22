@@ -112,6 +112,7 @@ impl Renderer3d {
                 msaa,
                 bloom_levels: settings.bloom.levels,
                 half_res: settings.half_res_effects,
+                motion: settings.anti_aliasing == AntiAliasing::Taa || settings.motion_blur.enabled,
             },
         );
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
@@ -728,6 +729,22 @@ impl Renderer3d {
             // Fond transparent (`clear_color` d'alpha < 1, sans ciel) : l'alpha est gardé.
             keep_alpha: frame.clear_color[3] < 1.0 && frame.sky.is_none(),
         };
+        // Phase 124 : vitesse des objets, pour la TAA et le flou de mouvement.
+        self.velocity_pass(
+            gpu,
+            encoder,
+            frame,
+            (view, proj, jitter_ndc),
+            (
+                LodMetric::Perspective {
+                    eye: frame.camera.position,
+                    focal,
+                    tolerance: settings.culling.lod_error_px,
+                },
+                frame.continuous && (taa || settings.motion_blur.enabled),
+            ),
+        );
+        self.timer.mark(encoder, "vitesse des objets");
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.
         let styled_out = match (&self.style_target, styled) {

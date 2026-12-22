@@ -395,6 +395,7 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("material", "rendu"),
     ("model", "rendu"),
     ("light", "rendu"),
+    ("color_look", "rendu"),
     ("render", "rendu"),
     ("lueur", "rendu"),
     ("myriade", "rendu"),
