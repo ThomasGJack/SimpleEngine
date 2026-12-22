@@ -21,9 +21,11 @@ struct Params {
     size: vec4<u32>,
     // Rebonds, lampes, objets lumineux, 1 si la scène a des surfaces transparentes.
     scene: vec4<u32>,
-    // x : neige ; z : 1 si chaque échantillon vise un point au hasard du pixel
+    // x : neige ; y : 1 si les tirages sont répartis entre images et pixels voisins ; z : 1 si chaque échantillon vise un point au hasard du pixel
     // (« ultra »).
     misc: vec4<f32>,
+    // Cache de lumière : x : 1 s'il sert ; y : taille d'une case par mètre de distance.
+    cache: vec4<f32>,
     brdf_table: array<vec4<u32>, 264>,
 };
 
@@ -69,6 +71,11 @@ struct Instance {
 @group(0) @binding(10) var specular_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(11) var direct_out: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(12) var guide_out: texture_storage_2d<rgba32uint, write>;
+// Pixels à éclairer (`cs_plan`) ; un seul texel de côté : tous, à chaque image.
+@group(0) @binding(14) var plan_tex: texture_2d<f32>;
+// Cache de lumière, `CACHE_WORDS` mots par case : clé, dépôts de l'image (rgb, nombre), moyenne
+// (rgb, nombre), âge.
+@group(0) @binding(15) var<storage, read_write> cache: array<atomic<u32>>;
 
 const PI: f32 = 3.14159265;
 const FAR: f32 = 100000.0;
@@ -115,6 +122,74 @@ fn hash_u(v: u32) -> u32 {
     let s = v * 747796405u + 2891336453u;
     let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
     return (w >> 22u) ^ w;
+}
+
+// Phase 151 — tirages répartis : au lieu de nombres sans lien, les images successives d'un pixel
+// et les pixels voisins se partagent les cas possibles. Suite de Sobol en deux dimensions,
+// mélangée par arbre (Owen 1995 ; Burley 2020, « Practical Hash-based Owen Scrambling »), pixels
+// rangés en ordre Z (Ahmed et Wonka 2020). Chaque nombre reste uniforme : la moyenne ne change
+// pas, le grain baisse.
+var<private> spread: bool;
+var<private> spread_index: u32;
+var<private> spread_seed: u32;
+// Rebond en cours ; au-delà de `SPREAD_BOUNCES`, tirages ordinaires.
+var<private> spread_bounce: u32;
+
+const SPREAD_BOUNCES: u32 = 3u;
+// Paires de nombres d'un rebond.
+const DRAW_SUN: u32 = 0u;
+const DRAW_LAMP: u32 = 1u;
+const DRAW_LAMP_POINT: u32 = 2u;
+const DRAW_EMITTER: u32 = 3u;
+const DRAW_EMITTER_POINT: u32 = 4u;
+const DRAW_LOBE: u32 = 5u;
+const DRAW_DIRECTION: u32 = 6u;
+const DRAWS: u32 = 7u;
+
+// Mélange d'arbre d'un nombre dont les bits sont renversés.
+fn tree_shuffle(v: u32, key: u32) -> u32 {
+    var x = v ^ (v * 0x3d20adeau);
+    x += key;
+    x *= (key >> 16u) | 1u;
+    x ^= x * 0x05526c56u;
+    x ^= x * 0x53a22864u;
+    return x;
+}
+
+// Un bit sur deux.
+fn part_bits(v: u32) -> u32 {
+    var x = v & 0xffu;
+    x = (x | (x << 4u)) & 0x0f0fu;
+    x = (x | (x << 2u)) & 0x3333u;
+    return (x | (x << 1u)) & 0x5555u;
+}
+
+// Prépare les tirages du pixel `p` à l'image `image`, éclairé toutes les `turn` images : le rang
+// compte ses tirages à lui, sinon il ne verrait qu'une partie de la suite.
+fn start_spread(p: vec2<u32>, image: u32, turn: u32) {
+    let n = image / max(turn, 1u);
+    spread = params.misc.y > 0.5;
+    spread_index = ((part_bits(p.x) | (part_bits(p.y) << 1u)) << 11u) | (n & 2047u);
+    spread_seed = hash_u((p.x >> 8u) + 64u * (p.y >> 8u) + 4096u * (n >> 11u) + 0x10000000u * turn);
+    spread_bounce = 0u;
+}
+
+// Deux nombres dans [0, 1[ pour le choix `draw` ; `k` : candidat (0 à 7).
+fn spread2(draw: u32, k: u32) -> vec2<f32> {
+    if !spread || spread_bounce >= SPREAD_BOUNCES {
+        return vec2<f32>(rand(), rand());
+    }
+    let key = hash_u(spread_seed + (spread_bounce * DRAWS + draw) * 0x9e3779b9u);
+    let x = tree_shuffle(reverseBits((spread_index << 3u) | k), key);
+    // Deuxième dimension de Sobol : matrice de Pascal modulo 2.
+    var y = x ^ ((x & 0x0000ffffu) << 16u);
+    y ^= (y & 0x00ff00ffu) << 8u;
+    y ^= (y & 0x0f0f0f0fu) << 4u;
+    y ^= (y & 0x33333333u) << 2u;
+    y ^= (y & 0x55555555u) << 1u;
+    let a = reverseBits(tree_shuffle(reverseBits(x), hash_u(key + 1u)));
+    let b = reverseBits(tree_shuffle(reverseBits(y), hash_u(key + 2u)));
+    return vec2<f32>(vec2<u32>(a, b) >> vec2<u32>(8u)) / 16777216.0;
 }
 
 fn luminance(c: vec3<f32>) -> f32 {
@@ -393,15 +468,15 @@ fn basis(n: vec3<f32>) -> mat3x3<f32> {
     );
 }
 
-fn cosine_direction(n: vec3<f32>) -> vec3<f32> {
-    let r2 = rand();
-    let phi = 2.0 * PI * rand();
+fn cosine_direction(n: vec3<f32>, u: vec2<f32>) -> vec3<f32> {
+    let r2 = u.x;
+    let phi = 2.0 * PI * u.y;
     let r = sqrt(r2);
     return normalize(basis(n) * vec3<f32>(r * cos(phi), r * sin(phi), sqrt(max(1.0 - r2, 0.0))));
 }
 
 // Normale de microfacette visible depuis `v` (Heitz 2018).
-fn visible_normal(n: vec3<f32>, v: vec3<f32>, alpha: f32) -> vec3<f32> {
+fn visible_normal(n: vec3<f32>, v: vec3<f32>, alpha: f32, u: vec2<f32>) -> vec3<f32> {
     let m = basis(n);
     let ve = vec3<f32>(dot(v, m[0]), dot(v, m[1]), dot(v, m[2]));
     let vh = normalize(vec3<f32>(alpha * ve.x, alpha * ve.y, ve.z));
@@ -411,8 +486,8 @@ fn visible_normal(n: vec3<f32>, v: vec3<f32>, alpha: f32) -> vec3<f32> {
         t1 = vec3<f32>(-vh.y, vh.x, 0.0) / sqrt(len2);
     }
     let t2 = cross(vh, t1);
-    let r = sqrt(rand());
-    let phi = 2.0 * PI * rand();
+    let r = sqrt(u.x);
+    let phi = 2.0 * PI * u.y;
     let p1 = r * cos(phi);
     let s = 0.5 * (1.0 + vh.z);
     let p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * r * sin(phi);
@@ -478,6 +553,9 @@ var<private> splitting: bool;
 // Vrai si les surfaces à alpha devant elle sont dessinées par une autre passe.
 var<private> skip_alpha: bool;
 
+// Vrai pour s'arrêter à la première surface, sans calculer sa lumière.
+var<private> surface_only: bool;
+
 // Part diffuse de la lumière venue de `l`.
 fn diffuse_share(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<f32> {
     let parts = brdf_eval(m, n, v, l);
@@ -502,9 +580,10 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     if params.sun_color.w > 0.5 {
         // Direction dans le disque du soleil.
         let axis = -params.sun_dir.xyz;
-        let cos_t = 1.0 - rand() * (1.0 - params.sun_dir.w);
+        let u = spread2(DRAW_SUN, 0u);
+        let cos_t = 1.0 - u.x * (1.0 - params.sun_dir.w);
         let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
-        let phi = 2.0 * PI * rand();
+        let phi = 2.0 * PI * u.y;
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
@@ -522,6 +601,10 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         var chosen = vec3<f32>(0.0);
         var chosen_w = 0.0;
         var chosen_to = vec3<f32>(0.0);
+        // Un seul nombre décide de tout le réservoir : ce qu'il en reste après chaque choix est
+        // encore uniforme.
+        var pick = spread2(DRAW_LAMP, 0u).x;
+        let on_lamp = spread2(DRAW_LAMP_POINT, 0u);
         for (var i = 0u; i < tries; i++) {
             var k = i;
             if count > tries {
@@ -533,7 +616,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             if shape > 0u {
                 let lamp = lamp_shape(shape);
                 if lamp.kind >= LAMP_PANEL {
-                    to = lamp_surface_point(lamp, lights[k * 2u].xyz, -to, vec2<f32>(rand(), rand())) - s.position;
+                    to = lamp_surface_point(lamp, lights[k * 2u].xyz, -to, on_lamp) - s.position;
                 }
                 beam = lamp_beam(lamp, -normalize(to));
             }
@@ -544,11 +627,16 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
                 continue;
             }
             total += w;
-            if rand() * total < w {
+            let part = w / total;
+            if pick < part {
+                pick /= part;
                 chosen = f;
                 chosen_w = w;
                 chosen_to = to;
+            } else {
+                pick = (pick - part) / (1.0 - part);
             }
+            pick = min(pick, 0.99999994);
         }
         if chosen_w > 0.0 {
             let to = s.position + chosen_to - origin;
@@ -577,10 +665,11 @@ struct EmitterSample {
 };
 
 // Un point tiré sur les objets lumineux.
-fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, count: u32) -> EmitterSample {
+fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, count: u32, k: u32) -> EmitterSample {
     var out: EmitterSample;
     let first = params.scene.y * 2u;
-    let r = rand();
+    let choice = spread2(DRAW_EMITTER, k);
+    let r = choice.x;
     var lo = 0u;
     var hi = count - 1u;
     while lo < hi {
@@ -593,9 +682,10 @@ fn emitter_candidate(s: Point, origin: vec3<f32>, v: vec3<f32>, m: BrdfView, cou
     }
     let index = bitcast<u32>(lights[first + lo].x);
     let triangles = instances[index].mesh.z;
-    let triangle = min(u32(rand() * f32(triangles)), triangles - 1u);
-    let q = sqrt(rand());
-    let u = rand();
+    let triangle = min(u32(choice.y * f32(triangles)), triangles - 1u);
+    let point = spread2(DRAW_EMITTER_POINT, k);
+    let q = sqrt(point.x);
+    let u = point.y;
     let bary = vec2<f32>(q * (1.0 - u), q * u);
     // Position d'abord (le côté éclairant dépend de la direction).
     var e = surface_point(index, triangle, bary, vec3<f32>(0.0, 0.0, 1.0));
@@ -637,7 +727,7 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     var kept: EmitterSample;
     var total = 0.0;
     for (var i = 0u; i < EMITTER_CANDIDATES; i++) {
-        let c = emitter_candidate(s, origin, v, m, count);
+        let c = emitter_candidate(s, origin, v, m, count, i);
         if c.weight <= 0.0 {
             continue;
         }
@@ -653,6 +743,94 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     split_light(m, s, v, kept.dir, light);
     return light;
 }
+
+// --- Cache de lumière ---------------------------------------------------------------------
+
+const CACHE_CELLS: u32 = 524288u;
+const CACHE_WORDS: u32 = 10u;
+const CACHE_SCALE: f32 = 4096.0;
+// Cases essayées quand la première est prise.
+const CACHE_PROBES: u32 = 8u;
+const CACHE_NONE: u32 = 0xffffffffu;
+// Tirages à partir desquels une case est fiable.
+const CACHE_ENOUGH: f32 = 24.0;
+// Part des chemins qui continuent quand même, pour tenir la case à jour.
+const CACHE_REFRESH: f32 = 0.125;
+// Rugosité à partir de laquelle la lumière qui repart ne dépend presque plus du regard.
+const CACHE_ROUGHNESS: f32 = 0.5;
+
+fn cache_size(p: vec3<f32>) -> f32 {
+    return exp2(ceil(log2(max(distance(p, params.camera.xyz), 0.5) * params.cache.y)));
+}
+
+// Case de `p` sur une surface de normale `n` (place dans la table, clé jamais nulle).
+fn cache_place(p: vec3<f32>, n: vec3<f32>, size: f32) -> vec2<u32> {
+    let cell = vec3<u32>(vec3<i32>(floor(p / size)));
+    let a = abs(n);
+    var side = select(4u, 5u, n.z < 0.0);
+    if a.x >= a.y && a.x >= a.z {
+        side = select(0u, 1u, n.x < 0.0);
+    } else if a.y >= a.z {
+        side = select(2u, 3u, n.y < 0.0);
+    }
+    let level = u32(i32(round(log2(size))) + 64) * 8u + side;
+    let h = hash_u(cell.x + hash_u(cell.y + hash_u(cell.z + hash_u(level))));
+    let key = hash_u(cell.z + 31u * hash_u(cell.x + 17u * hash_u(cell.y + 7u * level)));
+    return vec2<u32>(h & (CACHE_CELLS - 1u), max(key, 1u));
+}
+
+// Premier mot de la case, `CACHE_NONE` si elle n'existe pas (et que `create` est faux ou que la
+// table est pleine à cet endroit).
+fn cache_find(place: vec2<u32>, create: bool) -> u32 {
+    for (var i = 0u; i < CACHE_PROBES; i++) {
+        let at = ((place.x + i) & (CACHE_CELLS - 1u)) * CACHE_WORDS;
+        if atomicLoad(&cache[at]) == place.y {
+            return at;
+        }
+    }
+    if !create {
+        return CACHE_NONE;
+    }
+    for (var i = 0u; i < CACHE_PROBES; i++) {
+        let at = ((place.x + i) & (CACHE_CELLS - 1u)) * CACHE_WORDS;
+        let taken = atomicCompareExchangeWeak(&cache[at], 0u, place.y);
+        if taken.exchanged || taken.old_value == place.y {
+            return at;
+        }
+    }
+    return CACHE_NONE;
+}
+
+// Moyenne d'une case (rgb) et nombre de tirages (w).
+fn cache_read(at: u32) -> vec4<f32> {
+    return vec4<f32>(
+        bitcast<f32>(atomicLoad(&cache[at + 5u])),
+        bitcast<f32>(atomicLoad(&cache[at + 6u])),
+        bitcast<f32>(atomicLoad(&cache[at + 7u])),
+        bitcast<f32>(atomicLoad(&cache[at + 8u])),
+    );
+}
+
+fn cache_add(at: u32, light: vec3<f32>) {
+    // Arrondi au hasard : une lumière très faible garde sa moyenne.
+    let v = vec3<u32>(bounded(light) * CACHE_SCALE + vec3<f32>(rand(), rand(), rand()));
+    atomicAdd(&cache[at + 1u], v.x);
+    atomicAdd(&cache[at + 2u], v.y);
+    atomicAdd(&cache[at + 3u], v.z);
+    atomicAdd(&cache[at + 4u], 1u);
+}
+
+// Vrai dans `cs_light` quand le cache sert.
+var<private> cached: bool;
+
+// Points du chemin dont la lumière est à déposer dans le cache.
+struct Deposit {
+    at: u32,
+    // Lumière du chemin en arrivant, et ce qu'un watt reparti d'ici apporte à la caméra.
+    before: vec3<f32>,
+    through: vec3<f32>,
+};
+const DEPOSITS: u32 = 4u;
 
 // --- Chemin -------------------------------------------------------------------------------
 
@@ -675,6 +853,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var share = vec3<f32>(0.0);
     var leaving = false;
     first = First();
+    var deposits: array<Deposit, DEPOSITS>;
+    var deposit_count = 0u;
     loop {
         let hit = trace_ray(origin, dir, FAR, MASK_ALL);
         if leaving {
@@ -726,6 +906,14 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // Verre : tout ce qui est vu à travers ou dedans passe pour un reflet non teinté.
             first.specular_albedo = vec3<f32>(f32(first.glass));
             leaving = first.glass && s.roughness < 0.1;
+            if surface_only {
+                let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+                if !first.glass {
+                    first.diffuse_albedo = m.diffuse_albedo;
+                    first.specular_albedo = m.specular_albedo;
+                }
+                break;
+            }
         }
         if s.shading == 5u {
             break;
@@ -735,7 +923,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
             let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
             let alpha = s.roughness * s.roughness;
-            let h = visible_normal(s.normal, v, alpha);
+            let h = visible_normal(s.normal, v, alpha, vec2<f32>(rand(), rand()));
             let eta = select(1.0 / s.ior, s.ior, s.front);
             let f = fresnel_dielectric(clamp(dot(v, h), 0.0, 1.0), eta);
             // Soleil et lampes dans le reflet de la face avant (jamais touchés par un rayon).
@@ -780,6 +968,32 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             break;
         }
         let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
+        if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
+            let size = cache_size(s.position);
+            let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
+            let gain = through * albedo;
+            // Un point trop proche du précédent verrait le grain des cases.
+            if distance(s.position, from_point) > size * 1.5 {
+                // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
+                let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
+                let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
+                let at = cache_find(cache_place(near, s.geometric, size), false);
+                if at != CACHE_NONE {
+                    let known = cache_read(at);
+                    if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
+                        radiance += gain * known.rgb;
+                        break;
+                    }
+                }
+            }
+            if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
+                let at = cache_find(cache_place(s.position, s.geometric, size), true);
+                if at != CACHE_NONE {
+                    deposits[deposit_count] = Deposit(at, radiance, gain);
+                    deposit_count += 1u;
+                }
+            }
+        }
         var ideal = m;
         if m.roughness < floor_roughness {
             ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
@@ -795,11 +1009,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
 
         // Direction suivante, tirée selon le matériau.
         var l: vec3<f32>;
-        let reflected = rand() < specular_choice(m);
+        let reflected = spread2(DRAW_LOBE, 0u).x < specular_choice(m);
+        let aim = spread2(DRAW_DIRECTION, 0u);
         if reflected {
-            l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness));
+            l = reflect(dir, visible_normal(s.normal, v, m.roughness * m.roughness, aim));
         } else {
-            l = cosine_direction(s.normal);
+            l = cosine_direction(s.normal, aim);
             floor_roughness = CAUSTIC_ROUGHNESS;
         }
         if m.roughness >= CAUSTIC_ROUGHNESS {
@@ -832,6 +1047,10 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         dir = l;
         last_pdf = pdf;
         bounce += 1u;
+        spread_bounce = bounce;
+    }
+    for (var i = 0u; i < deposit_count; i++) {
+        cache_add(deposits[i].at, (radiance - deposits[i].before) / deposits[i].through);
     }
     if first.seen {
         let rest = radiance - before;
@@ -901,12 +1120,34 @@ fn packed_color(c: vec3<f32>) -> u32 {
 
 // Phase 121, « ultra » : même calcul que l'image de référence, séparé en lumière diffuse,
 // reflet et lumière de la surface elle-même, avec de quoi débruiter les deux premières.
-@compute @workgroup_size(8, 8)
+//
+// Chaque exécution s'occupe de deux pixels voisins, à éclairer d'abord : quand `cs_plan` n'en
+// garde qu'un sur deux, aucune ne reste sans travail.
+@compute @workgroup_size(4, 8)
 fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
+    let pair = array<vec2<u32>, 2>(vec2<u32>(id.x * 2u, id.y), vec2<u32>(id.x * 2u + 1u, id.y));
+    let turns = vec2<u32>(turn_of(pair[0]), turn_of(pair[1]));
+    let swap = u32(turns.x == 0u && turns.y != 0u);
+    light_pixel(pair[swap], turns[swap]);
+    light_pixel(pair[1u - swap], turns[1u - swap]);
+}
+
+// Tous les combien d'images le pixel est éclairé ; 0 : pas à celle-ci.
+fn turn_of(p: vec2<u32>) -> u32 {
+    if textureDimensions(plan_tex).x == 1u {
+        return 1u;
+    }
+    return u32(textureLoad(plan_tex, vec2<i32>(p), 0).x);
+}
+
+fn light_pixel(id: vec2<u32>, turn: u32) {
     if id.x >= params.size.x || id.y >= params.size.y {
         return;
     }
     skip_alpha = true;
+    let lit = turn > 0u;
+    surface_only = !lit;
+    cached = params.cache.x > 0.5;
     let count = max(params.size.w, 1u);
     var center: First;
     var diffuse = vec3<f32>(0.0);
@@ -921,12 +1162,13 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     var same = 0.0;
     for (var i = 0u; i < count; i++) {
         seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
+        start_spread(id, params.size.z + i, turn);
         // Le premier échantillon vise le centre du pixel, comme la scène tramée.
         var at = vec2<f32>(0.5);
         if i > 0u && params.misc.z > 0.5 {
             at = vec2<f32>(rand(), rand());
         }
-        let uv = (vec2<f32>(id.xy) + at) / vec2<f32>(params.size.xy);
+        let uv = (vec2<f32>(id) + at) / vec2<f32>(params.size.xy);
         let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
         let dir = normalize(far.xyz / far.w - params.camera.xyz);
         let all_light = path(params.camera.xyz, dir);
@@ -958,7 +1200,7 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
             direct += own + bounded(max(all_light - own, vec3<f32>(0.0)));
         }
     }
-    let p = vec2<i32>(id.xy);
+    let p = vec2<i32>(id);
     if !center.seen {
         textureStore(guide_out, p, vec4<u32>(0u));
         textureStore(diffuse_out, p, vec4<f32>(0.0));
@@ -970,7 +1212,7 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
     let approximate = !center.glass && (instances[center.instance].mesh.w & 4u) != 0u;
     let mean_distance = select(0.0, reflected / max(reflected_t, 1e-6), reflected > 0.0);
-    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, moments.x / same));
+    textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
     textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
     // centre (moins de 1).

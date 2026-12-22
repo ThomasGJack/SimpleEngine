@@ -10,6 +10,7 @@
 //! personnalisés, peau, tissu et cheveux rendus avec le matériau standard ; lumière d'une
 //! source ponctuelle à travers un verre en ligne droite (pas de caustique).
 
+pub(crate) mod cache;
 mod sky;
 
 use std::collections::HashMap;
@@ -26,6 +27,7 @@ use super::material::OverrideGpu;
 use super::post::{AntiAliasing, PostSettings};
 use super::raytrace::SceneTlas;
 use crate::GpuContext;
+use cache::LightCache;
 pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
 
 /// Mots d'un sommet ([`super::Vertex3d`]).
@@ -158,6 +160,10 @@ pub(crate) struct TraceRequest {
     pub bounces: u32,
     /// Luminance maximale d'un échantillon (0 = aucune limite, exact).
     pub clamp: f32,
+    /// Phase 151 : tirages répartis entre images et pixels voisins (`cs_light` seulement).
+    pub stratified: bool,
+    /// Phase 151 : lit et remplit le cache de lumière (`cs_light` seulement).
+    pub cached: bool,
 }
 
 /// Contenu de la scène de référence.
@@ -175,6 +181,9 @@ pub struct ReferenceStats {
     /// tissu, cheveux, aplats).
     pub simplified: u32,
 }
+
+/// Taille d'une case du cache de lumière par mètre de distance à la caméra.
+const CACHE_CELL: f32 = 0.02;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -201,6 +210,7 @@ struct ParamsRaw {
     size: [u32; 4],
     scene: [u32; 4],
     misc: [f32; 4],
+    cache: [f32; 4],
     brdf_table: [[u32; 4]; 264],
 }
 
@@ -236,6 +246,7 @@ pub(crate) struct ReferenceTracer {
     params: wgpu::Buffer,
     pool: Option<Pool>,
     scene: Option<Scene>,
+    pub cache: LightCache,
     pub stats: ReferenceStats,
 }
 
@@ -360,6 +371,7 @@ impl ReferenceTracer {
             layout_entry(4, read),
             layout_entry(5, read),
             layout_entry(6, read),
+            layout_entry(15, write),
         ];
         let storage = |binding, format| {
             layout_entry(
@@ -391,6 +403,7 @@ impl ReferenceTracer {
                 storage(10, wgpu::TextureFormat::Rgba16Float),
                 storage(11, wgpu::TextureFormat::Rgba32Float),
                 storage(12, wgpu::TextureFormat::Rgba32Uint),
+                layout_entry(14, texture_type()),
             ],
         );
         let texel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -434,6 +447,7 @@ impl ReferenceTracer {
             }),
             pool: None,
             scene: None,
+            cache: LightCache::new(device),
             stats: ReferenceStats::default(),
         }
     }
@@ -528,6 +542,7 @@ impl ReferenceTracer {
                 u32::from(instances.iter().any(|i| i.transparent)),
             ],
             misc: [light.snow, 0.0, 0.0, shapes_row as f32],
+            cache: [0.0; 4],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -585,13 +600,16 @@ impl ReferenceTracer {
         tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
-        outputs: [&wgpu::TextureView; 4],
+        plan: &wgpu::TextureView,
+        [diffuse, specular, direct, guide]: [&wgpu::TextureView; 4],
     ) {
-        let mut binding = 8;
-        let outputs = outputs.map(|view| {
-            binding += 1;
-            bind_view(binding, view)
-        });
+        let outputs = [
+            bind_view(9, diffuse),
+            bind_view(10, specular),
+            bind_view(11, direct),
+            bind_view(12, guide),
+            bind_view(14, plan),
+        ];
         let pass = (&self.light_layout, &self.light);
         self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
     }
@@ -620,7 +638,9 @@ impl ReferenceTracer {
             request.samples,
         ];
         params.scene[0] = request.bounces;
+        params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
+        params.cache = [f32::from(u8::from(request.cached)), CACHE_CELL, 0.0, 0.0];
         gpu.queue
             .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let inputs = [
@@ -638,6 +658,7 @@ impl ReferenceTracer {
             bind(4, &pool.texels),
             bind(5, &scene.lights),
             bind(6, &scene.sky),
+            bind(15, &self.cache.cells),
         ];
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.reference_group"),
@@ -866,13 +887,14 @@ mod tests {
         validate(&trace_source());
         validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
+        validate(include_str!("cache.wgsl"));
         validate(include_str!("../raytrace/light.wgsl"));
     }
 
     #[test]
     fn uniforms_have_wgsl_sizes() {
         assert_eq!(std::mem::size_of::<InstanceRaw>(), 12 * 16 + 7 * 16);
-        assert_eq!(std::mem::size_of::<ParamsRaw>(), 64 + 7 * 16 + 264 * 16);
+        assert_eq!(std::mem::size_of::<ParamsRaw>(), 64 + 8 * 16 + 264 * 16);
     }
 
     #[test]

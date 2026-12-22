@@ -92,6 +92,24 @@ impl Renderer3d {
         if rt_light {
             settings.msaa = 1;
         }
+        // Phase 151 : l'image précédente dit si les rayons connaissent toute la scène.
+        let covered = rt_light
+            && settings.ray_tracing.path_skip_covered
+            && frame.continuous
+            && self.path_covers
+            && self.only_known_surfaces(frame);
+        if covered {
+            settings.lueur.enabled = false;
+            settings.gi.enabled = false;
+            settings.reflections.enabled = false;
+            settings.shadows.enabled = false;
+            settings.contact_shadows.enabled = false;
+            settings.ssao.enabled = false;
+            settings.ssr.enabled = false;
+            settings.ray_tracing.shadows = false;
+            settings.ray_tracing.reflections = false;
+            settings.ray_tracing.ao = false;
+        }
         settings.msaa = self.post.msaa_for(settings.msaa);
         let msaa = settings.msaa;
         let out_size = (target_size.0.max(1), target_size.1.max(1));
@@ -309,7 +327,7 @@ impl Renderer3d {
         }
         // Phase 104 : ray tracing complet (réglage `ray_tracing`, préréglages haut / ultra).
         let rts = settings.ray_tracing;
-        let rt_shadows = (frame.ray_traced_shadows || rts.wants_shadows())
+        let rt_shadows = ((frame.ray_traced_shadows && !covered) || rts.wants_shadows())
             && (sun_shadows || !plan.point_passes.is_empty());
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_light = rt_light && !empty;
@@ -675,6 +693,12 @@ impl Renderer3d {
             self.reference_error = Some(e);
         }
         let rt_light = rt_light && tlas_built && self.reference_error.is_none();
+        self.path_covers = rt_light
+            && self
+                .rt
+                .as_ref()
+                .and_then(|rt| rt.reference.as_ref())
+                .is_some_and(|r| r.stats.skipped == 0 && r.stats.simplified == 0);
         if rt_light {
             // Le verre est dessiné par les rayons, réfraction comprise.
             gpu.queue.write_buffer(

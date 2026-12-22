@@ -469,6 +469,7 @@ impl Renderer3d {
             rt_stats: RayTracingStats::default(),
             reference_hold: false,
             reference_error: None,
+            path_covers: false,
             early_submitted: false,
             massive: MassiveRenderer::new(gpu, wind.buffer()),
             maille,
