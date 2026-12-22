@@ -680,7 +680,7 @@ impl Ctx<'_> {
     // ----- coûts -----
 
     /// Commande de mise à jour du compte du joueur : `delta` négatif = dépense.
-    fn ledger_change(&self, delta: &[(&str, i64)]) -> Result<Option<Command>, BuildError> {
+    fn ledger_change(&mut self, delta: &[(&str, i64)]) -> Result<Option<Command>, BuildError> {
         let Actor::Player(who) = self.actor else {
             return Ok(None);
         };
@@ -691,17 +691,15 @@ impl Ctx<'_> {
         if spending && !self.rules.costs {
             return Ok(None);
         }
-        let Some(uid) = self.idx.ledger else {
-            return if spending {
-                Err(BuildError::Cost(
-                    "aucun registre de matériaux (Ledger) dans ce monde".to_owned(),
-                ))
-            } else {
-                Ok(None)
-            };
+        // Créé avec la première dépense ou le premier gain, dans la même annulation.
+        let known = self.idx.ledger;
+        let mut ledger = match known {
+            Some(uid) => {
+                let (_, ledger) = self.object::<Ledger>(uid, ObjectKind::Ledger, "registre")?;
+                ledger.clone()
+            }
+            None => Ledger::default(),
         };
-        let (_, ledger) = self.object::<Ledger>(uid, ObjectKind::Ledger, "registre")?;
-        let mut ledger = ledger.clone();
         let account = ledger.accounts.entry(who.clone()).or_default();
         let mut missing = Vec::new();
         for (item, d) in delta {
@@ -720,7 +718,10 @@ impl Ctx<'_> {
             )));
         }
         account.retain(|_, v| *v > 0);
-        Ok(Some(self.set(uid, "Ledger", val(&ledger))?))
+        Ok(Some(match known {
+            Some(uid) => self.set(uid, "Ledger", val(&ledger))?,
+            None => Self::create(self.idx.allocate_uid(), vec![("Ledger", val(&ledger))]),
+        }))
     }
 
     fn costs_of(kind: PieceKind, factor: i64) -> Vec<(&'static str, i64)> {

@@ -78,7 +78,7 @@ pub fn apply_liquid(body: &RigidBody3d, immersion: &Immersion<'_>, dt: f32) -> (
         );
         let push = -gravity * (rho * slice.cut.volume);
         buoyancy += push;
-        torque += (slice.cut.center - solid.center).cross(push);
+        torque += slice.cut.center.cross(push);
         displaced += rho * slice.cut.volume;
         let share = slice.cut.volume / solid.volume;
         drag += share * linear_drag(rho, mu, speed, area, diameter, solid.round);

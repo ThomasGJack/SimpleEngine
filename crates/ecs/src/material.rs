@@ -1048,6 +1048,17 @@ pub struct GpuRecoveries {
     pub last_seconds: f32,
     /// Raison de la dernière perte.
     pub last_reason: String,
+    /// Étapes de la dernière reprise, dans l'ordre : laquelle a pris du temps.
+    pub last_steps: Vec<GpuRecoveryStep>,
+}
+
+/// Étape d'une reprise du rendu ([`GpuRecoveries::last_steps`]).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct GpuRecoveryStep {
+    /// Nom lisible.
+    pub name: &'static str,
+    /// Durée, en secondes.
+    pub seconds: f32,
 }
 
 #[cfg(test)]

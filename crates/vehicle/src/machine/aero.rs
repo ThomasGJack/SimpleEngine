@@ -6,7 +6,7 @@
 use glam::Vec3;
 
 use super::sim::{Drive, Flow, Loads, Motion, SUBSTEP};
-use super::{Balloon, Canopy, Element, Machine, Rotor, WATER_DENSITY, disc_thrust};
+use super::{Balloon, Canopy, Element, Machine, Rotor, disc_thrust};
 use crate::flight::foil::FoilSetting;
 use crate::flight::{Air, RotorAir, RotorState, WingAir, foil};
 use crate::physics::GRAVITY;
@@ -508,6 +508,3 @@ pub(super) fn envelope(
 pub(super) fn gentle(mass: f32, speed: f32) -> f32 {
     0.4 * mass * speed / SUBSTEP
 }
-
-/// Densité au-delà de laquelle le fluide est de l'eau.
-pub(super) const LIQUID: f32 = 0.1 * WATER_DENSITY;

@@ -42,7 +42,7 @@ pub fn strikes(sky: &LivingSky, updrafts: &Updrafts, from: f64, to: f64) -> Vec<
         let first = ((from - system.born) / slot).floor() as i64;
         let last = ((to - system.born) / slot).floor() as i64;
         // Sans borne, un long saut dans le temps en ferait des milliers.
-        for i in first.max(last - 2000)..=last {
+        for i in first.max(last.saturating_sub(2000))..=last {
             let of = |k: u64| {
                 hash([
                     u64::from(sky.seed) << 32 | u64::from(system.id),

@@ -212,11 +212,14 @@ fn street_points(far: f32) -> Vec<Vec3> {
 }
 
 /// Écarts entre les clients et le serveur (moyen, plus grand), et entre les clients. `past` :
-/// ce que le serveur a calculé dans la dernière seconde et demie ; le retard du réseau n'est
-/// pas une erreur.
+/// ce que le serveur a calculé dans les trois dernières secondes. Le retard du réseau n'est pas
+/// une erreur : une seconde et demie près des joueurs, le double à plus de 100 m, où les carrés
+/// d'eau sont envoyés moins souvent.
 fn compare(past: &[Vec<f32>], screens: &[Screen], points: &[Vec3]) -> (f32, f32, f32) {
     let (mut sum, mut most, mut apart) = (0.0, 0.0_f32, 0.0_f32);
     for (i, p) in points.iter().enumerate() {
+        let late = if p.length() < 100.0 { 15 } else { past.len() };
+        let past = &past[past.len() - late..];
         let low = past.iter().map(|t| t[i]).fold(f32::MAX, f32::min);
         let high = past.iter().map(|t| t[i]).fold(f32::MIN, f32::max);
         let gap = |d: f32| (low - d).max(d - high).max(0.0);
@@ -230,9 +233,9 @@ fn compare(past: &[Vec<f32>], screens: &[Screen], points: &[Vec3]) -> (f32, f32,
     (sum / (points.len() * screens.len()) as f32, most, apart)
 }
 
-/// Vit une seconde et demie en notant ce que calcule le serveur.
+/// Vit trois secondes en notant ce que calcule le serveur.
 fn follow(table: &mut Table, screens: &mut [Screen], points: &[Vec3]) -> Vec<Vec<f32>> {
-    (0..15)
+    (0..30)
         .map(|_| {
             live(table, screens, 0.1);
             points
@@ -282,9 +285,11 @@ fn a_broken_dam_floods_a_town_the_same_way_for_everyone() {
         apart * 100.0
     );
     assert!(most < LIMIT, "{most} octets/s");
-    // Une vague de six mètres, vue de six endroits : quelques centimètres et moins d'un quart
-    // de seconde d'écart.
-    assert!(mean < 0.05 && apart < 0.3, "{mean} {apart}");
+    // Une vague de six mètres : quelques centimètres d'écart, même à son front, au loin.
+    assert!(
+        mean < 0.02 && far < 0.2 && apart < 0.1,
+        "{mean} {far} {apart}"
+    );
 
     // La suite, sans attendre : dix minutes de crue.
     let start = Instant::now();

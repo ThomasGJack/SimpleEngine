@@ -7,6 +7,7 @@ use se_race::brief::Brief;
 use se_race::project::{SCENE_FILE, build_project};
 use se_race::{Phase, RaceGame, RaceProgress, RaceState, race_report, start_race};
 use se_script::ScriptActions;
+use se_vehicle::VehicleState;
 
 fn engine(sentence: &str, edit: impl FnOnce(&mut Brief)) -> Engine {
     let mut brief = Brief::from_text(sentence);
@@ -127,6 +128,42 @@ fn a_player_drives_with_the_actions() {
     assert!(p.travelled > 15.0 && p.human, "{p:?}");
 }
 
+/// Pendant la pause rien ne bouge ; à la reprise la voiture repart à la vitesse qu'elle avait.
+#[test]
+fn a_pause_keeps_the_speed_of_the_cars() {
+    let mut e = engine("course de 4 voitures", |_| {});
+    autopilot(&mut e);
+    start_race(&mut e.world).unwrap();
+    e.run_ticks(160);
+    let cars = |e: &mut Engine| -> Vec<(f32, f32)> {
+        e.world
+            .query::<(&RaceProgress, &VehicleState)>()
+            .iter(&e.world)
+            .map(|(p, s)| (p.travelled, s.speed))
+            .collect()
+    };
+    let pause = |e: &mut Engine, on: bool| {
+        for mut s in e.world.query::<&mut RaceState>().iter_mut(&mut e.world) {
+            s.paused = on;
+        }
+    };
+    let before = cars(&mut e);
+    assert!(before.iter().any(|c| c.1 > 10.0), "{before:?}");
+    pause(&mut e, true);
+    e.run_ticks(40);
+    for (held, was) in cars(&mut e).iter().zip(&before) {
+        assert!(
+            (held.0 - was.0).abs() < 1.5 && held.1 == 0.0,
+            "{held:?} {was:?}"
+        );
+    }
+    pause(&mut e, false);
+    e.run_ticks(2);
+    for (now, was) in cars(&mut e).iter().zip(&before) {
+        assert!((now.1 - was.1).abs() < 2.0, "{now:?} au lieu de {was:?}");
+    }
+}
+
 #[test]
 fn every_mode_starts_and_ends_as_it_should() {
     for (sentence, ends) in [
@@ -217,4 +254,112 @@ fn a_ground_prepared_elsewhere_is_the_one_used() {
     games.iter_mut(&mut engine.world).next().unwrap().banking = 2.0;
     let next = race_world(&mut engine.world).unwrap();
     assert!(!std::sync::Arc::ptr_eq(&next, &expected), "sol périmé");
+}
+
+#[test]
+fn bikes_and_boats_race_to_the_end() {
+    for sentence in [
+        "une course de 6 motos en montagne",
+        "une course de 5 jet-skis à la plage",
+        "une course de bateaux autour d'une île",
+        "une moto contre 3 voitures",
+    ] {
+        let mut e = engine(sentence, |b| b.game.laps = 1);
+        autopilot(&mut e);
+        start_race(&mut e.world).unwrap();
+        let end = run_to_end(&mut e, 240);
+        let report = race_report(&mut e.world).unwrap();
+        assert_eq!(end.phase, Phase::Finished, "{sentence} : {report:#}");
+        for p in e.world.query::<&RaceProgress>().iter(&e.world) {
+            assert!(p.travelled > 700.0, "{sentence} : {p:?}");
+            assert!(p.respawns <= 3, "{sentence} : {p:?}");
+        }
+    }
+}
+
+#[test]
+fn a_boat_on_its_back_is_set_upright() {
+    use se_vehicle::VehicleState;
+    let mut e = engine("une course de 2 bateaux sur un lac", |_| {});
+    start_race(&mut e.world).unwrap();
+    e.run_ticks(80);
+    let roll = |e: &mut Engine, set: Option<f32>| {
+        let mut q = e.world.query::<(&se_race::RaceCar, &mut VehicleState)>();
+        let (_, mut s) = q.iter_mut(&mut e.world).find(|(c, _)| c.slot == 0).unwrap();
+        if let Some(angle) = set {
+            s.roll = angle;
+        }
+        s.roll
+    };
+    roll(&mut e, Some(3.1));
+    e.run_ticks(10);
+    let message = |e: &mut Engine| {
+        let mut q = e.world.query::<&se_race::RaceHud>();
+        q.iter(&e.world).next().unwrap().message.clone()
+    };
+    assert_eq!(message(&mut e), "Retourné : remise à flot…");
+    e.run_ticks(50);
+    assert!(roll(&mut e, None).abs() < 0.3);
+    assert_eq!(message(&mut e), "");
+}
+
+/// Phase 113 : la même course à 100 km du centre du monde. Les huit voitures suivent la même
+/// route, au centimètre près, et l'IA de chacune la finit.
+#[test]
+fn the_race_is_the_same_a_hundred_kilometres_away() {
+    let far = glam::DVec3::new(98_304.0, 0.0, -98_304.0);
+    let run = |shift: glam::DVec3| {
+        let mut e = engine(
+            "fais-moi un jeu de course avec 8 voitures sur une île",
+            |b| b.game.laps = 1,
+        );
+        let mut places = e.world.query::<&mut se_ecs::Transform3d>();
+        for mut t in places.iter_mut(&mut e.world) {
+            let moved = t.position() + shift;
+            t.set_position(moved);
+        }
+        start_race(&mut e.world).unwrap();
+        autopilot(&mut e);
+        let mut track = Vec::new();
+        for _ in 0..30 {
+            e.run_ticks(20);
+            let mut cars: Vec<_> = e
+                .world
+                .query::<(&se_race::RaceCar, &se_vehicle::VehicleState, &RaceProgress)>()
+                .iter(&e.world)
+                .map(|(c, s, p)| (c.slot, s.exact() - shift, p.travelled))
+                .collect();
+            cars.sort_by_key(|c| c.0);
+            track.push(cars);
+        }
+        assert_eq!(run_to_end(&mut e, 400).phase, Phase::Finished);
+        let mut finish: Vec<(u32, f32)> = e
+            .world
+            .query::<(&se_race::RaceCar, &RaceProgress)>()
+            .iter(&e.world)
+            .map(|(c, p)| (c.slot, p.finish))
+            .collect();
+        finish.sort_by_key(|c| c.0);
+        (track, finish)
+    };
+    let ((near, end), (away, far_end)) = (run(glam::DVec3::ZERO), run(far));
+    let gaps: Vec<f64> = near
+        .iter()
+        .zip(&away)
+        .map(|(a, b)| {
+            let gap =
+                |(a, b): (&(u32, glam::DVec3, f32), &(u32, glam::DVec3, f32))| a.1.distance(b.1);
+            a.iter().zip(b).map(gap).fold(0.0, f64::max)
+        })
+        .collect();
+    println!("écart par seconde (m) : {gaps:.4?}");
+    println!("arrivées (s) : {end:?} / {far_end:?}");
+    assert!(near[29].iter().all(|c| c.2 > 200.0), "{:?}", near[29]);
+    // L'IA tourne à la touche, tout ou rien : passé dix secondes, un arrondi de 0,1 mm décale
+    // une touche d'un tick, au centre du monde comme ailleurs.
+    assert!(gaps[..10].iter().all(|g| *g < 0.001), "{gaps:.4?}");
+    assert!(gaps.iter().all(|g| *g < 2.0), "{gaps:.4?}");
+    for (a, b) in end.iter().zip(&far_end) {
+        assert!((a.1 - b.1).abs() < 1.0, "{end:?} / {far_end:?}");
+    }
 }

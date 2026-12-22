@@ -669,7 +669,13 @@ impl Renderer3d {
                 .get_or_insert_with(|| {
                     LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
                 })
-                .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
+                .prepare(
+                    gpu,
+                    (msaa, size),
+                    frame.camera.position,
+                    (frame.water, frame.tanks),
+                    has_glass,
+                );
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(
@@ -859,7 +865,8 @@ impl Renderer3d {
             {
                 self.clouds
                     .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
-                self.nature.draw_post(gpu, encoder, targets, depth);
+                self.nature
+                    .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }

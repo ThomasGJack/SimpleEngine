@@ -3,7 +3,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::Vec3;
+use glam::DVec3;
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
 use se_ecs::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Magnet, Name, Plug, Pole, Power,
@@ -41,7 +41,7 @@ pub struct DeviceRequest {
     /// Nom.
     pub name: Option<String>,
     /// Position (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Genre, parmi [`KINDS`].
     pub kind: Option<String>,
     /// Sorte de lampe : `led` ou `filament`.
@@ -96,7 +96,7 @@ pub struct MagnetRequest {
     /// Nom.
     pub name: Option<String>,
     /// Position (m).
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Aimantation (T).
     pub tesla: Option<f32>,
     /// Diamètre et épaisseur (m).
@@ -108,7 +108,7 @@ pub struct MagnetRequest {
 #[serde(deny_unknown_fields, default)]
 pub struct StrikeRequest {
     /// Où descend l'éclair (m) ; il frappe ce qui dépasse le plus autour.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<[f64; 3]>,
     /// Courant (kA).
     pub kiloamps: Option<f32>,
 }
@@ -161,7 +161,7 @@ fn place(
     id: Option<EntityId>,
     name: Option<&str>,
     default_name: &str,
-    position: Option<[f32; 3]>,
+    position: Option<[f64; 3]>,
     components: Vec<(&str, Value)>,
     looks: Vec<(&str, Value)>,
 ) -> Result<(EntityId, Vec<Command>), String> {
@@ -206,7 +206,7 @@ fn place(
             .get::<Transform3d>(entity)
             .copied()
             .unwrap_or_default();
-        t.set_position(Vec3::from(position).as_dvec3());
+        t.set_position(position.into());
         commands.push(set(id, "Transform3d", json_of(&t)?));
     }
     if let Some(name) = name {
@@ -618,7 +618,7 @@ pub fn cable_command(world: &mut World, request: &CableRequest) -> Result<Plan, 
             entity_by_id(world, EntityId(id))
                 .ok()
                 .and_then(|e| world.get::<Transform3d>(e))
-                .map_or(Vec3::ZERO, |t| t.translation)
+                .map_or(DVec3::ZERO, |t| t.position())
         });
         ((ends[0] + ends[1]) * 0.5).to_array()
     });
