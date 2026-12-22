@@ -30,6 +30,8 @@ const SOFT: f64 = 0.1e9;
 pub struct Brittle {
     /// Matériau.
     pub material: String,
+    /// Famille du matériau : elle dit comment il se découpe.
+    pub family: String,
     /// Résistance à la flexion (Pa).
     pub bending: f64,
     /// Résistance au cisaillement (Pa).
@@ -47,7 +49,7 @@ pub struct Brittle {
 }
 
 /// Valeur du matériau, sinon médiane de sa famille (signalée).
-fn value(
+pub(crate) fn value(
     library: &Library,
     material: &Material,
     property: Property,
@@ -150,6 +152,7 @@ impl Brittle {
         let density = library.physics(material, false).density.value;
         Ok(Self {
             material: material.id.clone(),
+            family: material.family.clone(),
             bending,
             shear,
             young,
@@ -158,6 +161,21 @@ impl Brittle {
             density,
             assumptions: notes,
         })
+    }
+}
+
+impl Brittle {
+    /// Même matière armée d'acier (`rebar` : part de la section) : les barres reprennent la
+    /// flexion et le cisaillement, et il faut les étirer pour ouvrir une fissure.
+    #[must_use]
+    pub fn reinforced(mut self, rebar: f32) -> Self {
+        let steel = f64::from(rebar.max(0.0)) * crate::structure::law::REBAR_YIELD;
+        // M = ½·As·fy·0,8·h, rapporté au module b·h²/6 de la section pleine.
+        self.bending = self.bending.max(2.4 * steel);
+        self.shear = self.shear.max(0.25 * steel);
+        // Une barre s'étire d'environ 1 cm sur sa longueur décollée avant de rompre.
+        self.crack_energy += steel * 0.01;
+        self
     }
 }
 

@@ -172,7 +172,7 @@ impl Viewer<'_> {
         }
     }
 
-    fn run_destruction(&mut self, plan: Result<Plan, String>) {
+    pub(super) fn run_destruction(&mut self, plan: Result<Plan, String>) {
         match plan {
             Ok(plan) => {
                 self.state.execute(plan.command);
