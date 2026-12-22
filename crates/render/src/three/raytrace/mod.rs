@@ -15,9 +15,11 @@
 
 mod hybrid;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::Mat4;
+
+use super::keyed::KeyMap;
 
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{GBuffer, HybridOutput, HybridRequest, HybridTracer, PathRequest, RtFrame};
@@ -62,8 +64,7 @@ pub(crate) struct RayTracer {
     pub placed: Vec<TraceInstance>,
     /// Nombre d'instances des deux TLAS.
     pub instance_count: u32,
-    models: HashMap<u32, ModelMotion>,
-    frame: u64,
+    sides: Sides,
     /// Maillages ajoutés ou remplacés depuis le début : un carré HLOD refait garde son
     /// identifiant et sa position, mais plus sa géométrie.
     meshes_added: u64,
@@ -85,59 +86,109 @@ pub(crate) struct SceneTlas<'a> {
     pub moving: &'a wgpu::Tlas,
 }
 
-/// Images sans mouvement avant qu'un modèle rejoigne le décor.
+/// Images sans mouvement avant qu'un objet rejoigne le décor.
 const SETTLE_FRAMES: u64 = 600;
 
-/// Suivi d'un modèle d'une image à l'autre.
-#[derive(Debug, Clone, Copy, Default)]
-struct ModelMotion {
-    hash: u64,
-    count: u32,
-    /// Dernière image où il était dans la scène.
-    seen: u64,
-    /// Fin de la période où il est compté comme mobile.
-    until: u64,
+/// Objets nouveaux acceptés parmi les mobiles avant de refaire le décor : une fusion lointaine
+/// ou une cellule chargée y entre d'un coup, un ou deux objets posés ne le font pas refaire.
+const FEW_NEW: usize = 64;
+
+/// Répartition des objets entre le décor et les mobiles, suivie d'une image à l'autre objet par
+/// objet : déplacer un cube ne fait pas sortir du décor les milliers d'autres cubes.
+#[derive(Debug, Default)]
+struct Sides {
+    /// Objets du décor (empreinte → modèle).
+    still: KeyMap<u32>,
+    /// Empreinte du décor, dans l'ordre.
+    still_hash: Option<u64>,
+    /// Objets mobiles (empreinte → modèle, image depuis laquelle ils n'ont pas bougé).
+    moving: KeyMap<(u32, u64)>,
+    frame: u64,
 }
 
-/// Répartit les instances entre décor et objets mobiles, par modèle : un modèle bouge si ses
-/// instances changent alors que leur nombre reste le même (une apparition ou un changement de
-/// niveau de détail n'est pas un mouvement). Renvoie les empreintes (décor, mobiles), qui
-/// tiennent compte de l'ordre dans chaque groupe, et pour chaque instance si elle est mobile.
-fn split_moving(
-    models: &mut HashMap<u32, ModelMotion>,
-    frame: u64,
-    instances: &[TraceInstance],
-) -> ([u64; 2], Vec<bool>) {
-    let mut now: HashMap<u32, (u64, u32)> = HashMap::new();
-    let each: Vec<u64> = instances.iter().map(instance_hash).collect();
-    for (i, h) in instances.iter().zip(&each) {
-        let entry = now.entry(i.model).or_default();
-        entry.0 = entry.0.wrapping_add(*h);
-        entry.1 += 1;
-    }
-    let mut moving = HashMap::with_capacity(now.len());
-    for (model, (hash, count)) in now {
-        let known = models.entry(model).or_insert(ModelMotion {
-            hash,
-            count,
-            seen: frame,
-            until: 0,
-        });
-        if known.hash != hash && known.count == count {
-            known.until = frame + SETTLE_FRAMES;
+/// Empreinte d'une suite d'objets, ordre compris.
+fn chain(key: u64, h: u64) -> u64 {
+    (key.rotate_left(5) ^ h).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+}
+
+impl Sides {
+    /// Range chaque objet de l'image : `true` s'il est mobile. Renvoie aussi les empreintes
+    /// (décor, mobiles), qui tiennent compte de l'ordre dans chaque groupe.
+    ///
+    /// Le décor n'est refait que si un de ses objets manque, si beaucoup d'objets arrivent
+    /// ensemble, ou si des mobiles sont posés depuis [`SETTLE_FRAMES`].
+    fn split(&mut self, instances: &[TraceInstance]) -> ([u64; 2], Vec<bool>) {
+        self.frame += 1;
+        let frame = self.frame;
+        let each: Vec<u64> = instances.iter().map(instance_hash).collect();
+        let hashes_of = |sides: &[bool]| {
+            let mut hashes = [0u64; 2];
+            for (h, side) in each.iter().zip(sides) {
+                let key = &mut hashes[usize::from(*side)];
+                *key = chain(*key, *h);
+            }
+            hashes
+        };
+        // Cas courant : rien n'a bougé, ou tous les objets sont encore du décor.
+        if self.moving.is_empty() {
+            let all = each.iter().fold(0, |key, h| chain(key, *h));
+            if self.still_hash == Some(all) {
+                return ([all, 0], vec![false; instances.len()]);
+            }
         }
-        (known.hash, known.count, known.seen) = (hash, count, frame);
-        let is_moving = known.until > frame;
-        moving.insert(model, is_moving);
+        let sides: Vec<bool> = each.iter().map(|h| !self.still.contains_key(h)).collect();
+        let hashes = hashes_of(&sides);
+        let mut moving = KeyMap::default();
+        let mut new = Vec::new();
+        for ((i, h), _) in instances.iter().zip(&each).zip(&sides).filter(|(_, s)| **s) {
+            match self.moving.get(h) {
+                Some(known) => {
+                    moving.insert(*h, *known);
+                }
+                None => new.push((*h, i.model)),
+            }
+        }
+        let settled = |since: u64, frames: u64| since + frames <= frame;
+        if self.still_hash == Some(hashes[0])
+            && new.len() <= FEW_NEW
+            && !moving
+                .values()
+                .any(|(_, since)| settled(*since, SETTLE_FRAMES))
+        {
+            moving.extend(new.into_iter().map(|(h, model)| (h, (model, frame))));
+            self.moving = moving;
+            return (hashes, sides);
+        }
+        // Décor à refaire. Un objet nouveau a bougé si un autre du même modèle a disparu ;
+        // sinon il vient d'apparaître et rejoint le décor. Les mobiles posés le rejoignent aussi.
+        let now: KeyMap<()> = each.iter().map(|h| (*h, ())).collect();
+        let gone: HashSet<u32> = self
+            .still
+            .iter()
+            .map(|(h, model)| (h, *model))
+            .chain(self.moving.iter().map(|(h, (model, _))| (h, *model)))
+            .filter(|(h, _)| !now.contains_key(h))
+            .map(|(_, model)| model)
+            .collect();
+        moving.retain(|_, (_, since)| !settled(*since, SETTLE_FRAMES / 2));
+        moving.extend(
+            new.into_iter()
+                .filter(|(_, model)| gone.contains(model))
+                .map(|(h, model)| (h, (model, frame))),
+        );
+        let sides: Vec<bool> = each.iter().map(|h| moving.contains_key(h)).collect();
+        let hashes = hashes_of(&sides);
+        self.still = instances
+            .iter()
+            .zip(&each)
+            .zip(&sides)
+            .filter(|(_, s)| !**s)
+            .map(|((i, h), _)| (*h, i.model))
+            .collect();
+        self.still_hash = Some(hashes[0]);
+        self.moving = moving;
+        (hashes, sides)
     }
-    models.retain(|_, m| m.seen + SETTLE_FRAMES > frame);
-    let sides: Vec<bool> = instances.iter().map(|i| moving[&i.model]).collect();
-    let mut hashes = [0u64; 2];
-    for (h, side) in each.iter().zip(&sides) {
-        let key = &mut hashes[usize::from(*side)];
-        *key = (key.rotate_left(5) ^ h).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    }
-    (hashes, sides)
 }
 
 /// Empreinte rapide d'une instance (tous ses bits comptent).
@@ -179,8 +230,7 @@ impl RayTracer {
             colors: Vec::new(),
             placed: Vec::new(),
             instance_count: 0,
-            models: HashMap::new(),
-            frame: 0,
+            sides: Sides::default(),
             meshes_added: 0,
         }
     }
@@ -253,8 +303,7 @@ impl RayTracer {
         // Phase 91 : mêmes instances et toutes les BLAS prêtes : la TLAS reste valable.
         // Phase 65 : le décor et les objets mobiles ont chacun la leur ; une voiture qui roule
         // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
-        self.frame += 1;
-        let (hashes, sides) = split_moving(&mut self.models, self.frame, instances);
+        let (hashes, sides) = self.sides.split(instances);
         // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
         self.placed.clear();
         for side in [false, true] {
@@ -432,31 +481,39 @@ mod tests {
     }
 
     #[test]
-    fn only_models_that_move_leave_the_still_structure() {
-        let mut models = HashMap::new();
-        let (first, sides) = split_moving(&mut models, 1, &[at(0, 0.0), at(0, 5.0), at(1, 0.0)]);
+    fn only_objects_that_move_leave_the_still_structure() {
+        let mut parts = Sides::default();
+        let (_, sides) = parts.split(&[at(0, 0.0), at(0, 5.0), at(1, 0.0)]);
         assert_eq!(sides, [false; 3]);
-        // La voiture (modèle 1) avance, sa place dans la liste ne compte pas pour le décor.
-        let (second, sides) = split_moving(&mut models, 2, &[at(0, 0.0), at(1, 0.1), at(0, 5.0)]);
-        assert_eq!(sides, [false, true, false]);
-        assert_ne!(first[0], second[0]);
-        // Elle continue, puis s'arrête : le décor ne change plus.
+        // Un seul cube (modèle 0) avance : l'autre reste dans le décor, où qu'il soit rangé.
+        let (first, sides) = parts.split(&[at(0, 0.1), at(1, 0.0), at(0, 5.0)]);
+        assert_eq!(sides, [true, false, false]);
         for frame in 3..20 {
             let x = 0.1 * (frame.min(10) as f32);
-            let (hashes, _) = split_moving(&mut models, frame, &[at(0, 0.0), at(0, 5.0), at(1, x)]);
-            assert_eq!(hashes[0], second[0]);
+            let (hashes, sides) = parts.split(&[at(0, x), at(1, 0.0), at(0, 5.0)]);
+            assert_eq!(hashes[0], first[0]);
+            assert_eq!(sides, [true, false, false]);
         }
-        // Arrêtée longtemps, elle rejoint le décor.
-        let parked = [at(0, 0.0), at(0, 5.0), at(1, 1.0)];
-        let (_, sides) = split_moving(&mut models, 11 + SETTLE_FRAMES, &parked);
-        assert_eq!(sides, [false; 3]);
+        // Arrêté longtemps, il rejoint le décor.
+        let parked = [at(0, 1.0), at(1, 0.0), at(0, 5.0)];
+        for _ in 0..SETTLE_FRAMES {
+            parts.split(&parked);
+        }
+        assert_eq!(parts.split(&parked).1, [false; 3]);
     }
 
     #[test]
-    fn a_new_instance_is_not_a_movement() {
-        let mut models = HashMap::new();
-        split_moving(&mut models, 1, &[at(0, 0.0)]);
-        let (_, sides) = split_moving(&mut models, 2, &[at(0, 0.0), at(0, 9.0)]);
-        assert_eq!(sides, [false; 2]);
+    fn a_few_new_objects_do_not_rebuild_the_still_structure() {
+        let mut parts = Sides::default();
+        let (first, _) = parts.split(&[at(0, 0.0)]);
+        let (hashes, sides) = parts.split(&[at(0, 0.0), at(0, 9.0)]);
+        assert_eq!((hashes[0], sides), (first[0], vec![false, true]));
+        // Beaucoup à la fois : autant refaire le décor avec eux (l'arrivé d'avant attend).
+        let many: Vec<_> = (0..200).map(|i| at(0, i as f32)).collect();
+        let sides = parts.split(&many).1;
+        assert_eq!(sides.iter().filter(|mobile| **mobile).count(), 1);
+        // Un objet du décor retiré : le décor change.
+        let (after, _) = parts.split(&many[1..]);
+        assert_ne!(after[0], parts.split(&many).0[0]);
     }
 }

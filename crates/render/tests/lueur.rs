@@ -285,6 +285,50 @@ fn opening_the_shutter_changes_light_in_under_a_second() {
     assert_eq!(stats.rebuilds, rebuilds + 1, "{stats:?}");
 }
 
+/// Un objet déplacé ne fait refaire que la partie du champ qu'il quitte et celle où il arrive :
+/// l'image est au bit près celle d'un champ assemblé en entier.
+#[test]
+fn moving_one_object_updates_only_its_part_of_the_field() {
+    let post = settings(true, LueurMode::Software);
+    let placed = |cube, x: f32| {
+        let mut instances = room(cube, false);
+        instances.push(ModelInstance::new(
+            cube,
+            Mat4::from_translation(Vec3::new(x, 0.5, 0.3)) * Mat4::from_rotation_y(x),
+        ));
+        instances
+    };
+    let (mut moved, cube) = setup();
+    let mut voxels = Vec::new();
+    for i in 0..8u8 {
+        let instances = placed(cube, -1.0 + 0.25 * f32::from(i));
+        moved
+            .draw_3d(&frame(&instances, 9.0, post.clone(), true))
+            .unwrap();
+        voxels.push(moved.renderer_3d().unwrap().lueur_stats().splat_voxels);
+    }
+    println!("voxels assemblés par image : {voxels:?}");
+    assert!(voxels[1..].iter().all(|v| v * 3 < voxels[0]), "{voxels:?}");
+
+    let last = placed(cube, 0.75);
+    let capture = frame(&last, 9.0, post, false);
+    let rebuilds = moved.renderer_3d().unwrap().lueur_stats().rebuilds;
+    let a = moved.render_3d(&capture).unwrap();
+    assert_eq!(
+        moved.renderer_3d().unwrap().lueur_stats().rebuilds,
+        rebuilds,
+        "la capture doit lire le champ mis à jour par parties"
+    );
+    let (mut fresh, _) = setup();
+    let b = fresh.render_3d(&capture).unwrap();
+    let differing = a.rgba().iter().zip(b.rgba()).filter(|(x, y)| x != y);
+    assert_eq!(
+        differing.count(),
+        0,
+        "champ mis à jour par parties différent"
+    );
+}
+
 #[test]
 #[ignore = "diagnostic"]
 fn debug_path_trace_room() {

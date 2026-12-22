@@ -33,6 +33,7 @@ mod cull;
 mod effects;
 mod furniture;
 mod hlod;
+mod keyed;
 mod light;
 mod lighting;
 mod lights_gpu;
