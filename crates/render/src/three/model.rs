@@ -10,6 +10,8 @@ use glam::{Mat3, Mat4, Vec3};
 use se_anim::clip_store::GlbFile;
 
 use super::animation::{Skeleton, read_skeleton};
+use super::gltf_material::{read_material, take_common_place};
+use super::maps::{DetailVertex, ExtraAttributes, MaterialMaps};
 use crate::{ImageData, RenderError};
 
 /// Sommet d'un maillage 3D, tel qu'envoyé au GPU.
@@ -52,6 +54,8 @@ pub struct MaterialData {
     pub roughness: f32,
     /// Émission RGB linéaire (s'ajoute à l'éclairage).
     pub emissive: [f32; 3],
+    /// Relief, occlusion, rugosité, métal, émission, vernis, verre et découpe.
+    pub maps: MaterialMaps,
 }
 
 impl Default for MaterialData {
@@ -63,6 +67,7 @@ impl Default for MaterialData {
             metallic: 0.0,
             roughness: 0.5,
             emissive: [0.0; 3],
+            maps: MaterialMaps::default(),
         }
     }
 }
@@ -83,6 +88,9 @@ pub struct MeshData {
     /// Blend shapes (morph targets glTF) : décalages par sommet, appliqués sur le GPU avec un
     /// poids par instance (phase 32).
     pub morph_targets: Vec<MorphTarget>,
+    /// Tangente, couleur et second jeu de coordonnées de chaque sommet ; vide si la matière
+    /// n'a ni carte ni couleur de sommet.
+    pub detail: Vec<DetailVertex>,
 }
 
 /// Blend shape (« shape key » de Blender, « morph target » de glTF) d'un maillage.
@@ -109,6 +117,8 @@ pub struct ModelData {
     pub images: Vec<ImageData>,
     /// Squelette et animations (vide pour un modèle statique).
     pub skeleton: Skeleton,
+    /// Ce que le fichier contient et que le moteur ne montre pas, une phrase par point.
+    pub notes: Vec<String>,
 }
 
 impl ModelData {
@@ -165,10 +175,11 @@ impl ModelData {
             let data = match image.source() {
                 gltf::image::Source::View { view, mime_type } => {
                     // KTX2 : textures compressées par le build (phase 134).
-                    if !matches!(mime_type, "image/png" | KTX2_MIME) {
+                    if !matches!(mime_type, "image/png" | "image/jpeg" | KTX2_MIME) {
                         return Err(fail(format!(
-                            "texture n° {index} au format « {mime_type} » ; seul le PNG est \
-                             accepté (dans Blender : export glTF > Textures > Format « PNG »)"
+                            "texture n° {index} au format « {mime_type} » ; formats acceptés : \
+                             PNG et JPEG (dans Blender : export glTF > Material > Images \
+                             « Automatic »)"
                         )));
                     }
                     let buffer = buffers
@@ -194,25 +205,13 @@ impl ModelData {
             });
         }
 
-        let mut materials: Vec<MaterialData> = gltf
-            .materials()
-            .enumerate()
-            .map(|(index, material)| {
-                let pbr = material.pbr_metallic_roughness();
-                MaterialData {
-                    name: material
-                        .name()
-                        .map_or_else(|| format!("matériau {index}"), str::to_owned),
-                    base_color: pbr.base_color_factor(),
-                    base_color_texture: pbr
-                        .base_color_texture()
-                        .map(|info| info.texture().source().index()),
-                    metallic: pbr.metallic_factor(),
-                    roughness: pbr.roughness_factor(),
-                    emissive: material.emissive_factor(),
-                }
-            })
-            .collect();
+        let mut notes = Vec::new();
+        let mut materials = Vec::new();
+        for (index, material) in gltf.materials().enumerate() {
+            materials.push(read_material(&material, index, &mut images, &mut notes)?);
+        }
+        // Image, dans l'ordre du fichier, posée de la même façon partout : le maillage la suit.
+        let common: Vec<_> = materials.iter_mut().map(take_common_place).collect();
         let default_material = materials.len();
         materials.push(MaterialData::default());
 
@@ -254,6 +253,15 @@ impl ModelData {
                         reader.read_normals().map(Iterator::collect);
                     let uvs: Option<Vec<[f32; 2]>> =
                         reader.read_tex_coords(0).map(|tc| tc.into_f32().collect());
+                    let uv1: Option<Vec<[f32; 2]>> =
+                        reader.read_tex_coords(1).map(|tc| tc.into_f32().collect());
+                    let colors: Option<Vec<[f32; 4]>> = reader
+                        .read_colors(0)
+                        .map(|c| c.into_rgba_f32().collect())
+                        // Tout blanc : rien à montrer.
+                        .filter(|c: &Vec<[f32; 4]>| c.iter().flatten().any(|v| *v < 0.999));
+                    let material = primitive.material().index().unwrap_or(default_material);
+                    let place = common.get(material).copied().flatten();
                     let indices: Vec<u32> = match reader.read_indices() {
                         Some(indices) => indices.into_u32().collect(),
                         None => (0..positions.len() as u32).collect(),
@@ -275,16 +283,22 @@ impl ModelData {
                                     .as_ref()
                                     .and_then(|n| n.get(i).copied())
                                     .unwrap_or([0.0, 1.0, 0.0]),
-                                uv: uvs
-                                    .as_ref()
-                                    .and_then(|u| u.get(i).copied())
-                                    .unwrap_or([0.0, 0.0]),
+                                uv: {
+                                    let own = match (place, &uv1) {
+                                        (Some(p), Some(uv1)) if p.set == 1 => Some(uv1),
+                                        _ => uvs.as_ref(),
+                                    };
+                                    let uv =
+                                        own.and_then(|u| u.get(i).copied()).unwrap_or([0.0, 0.0]);
+                                    place.map_or(uv, |p| p.apply(uv))
+                                },
                             })
                             .collect(),
                         indices,
-                        material: primitive.material().index().unwrap_or(default_material),
+                        material,
                         skin: Vec::new(),
                         morph_targets: Vec::new(),
+                        detail: Vec::new(),
                     };
                     if normals.is_none() {
                         part.compute_flat_normals();
@@ -313,35 +327,46 @@ impl ModelData {
                     let skin_offset = node
                         .skin()
                         .and_then(|skin| skin_offsets.get(skin.index()).copied());
-                    match (skin_offset, reader.read_joints(0), reader.read_weights(0)) {
-                        (Some(offset), Some(joints), Some(weights)) => {
-                            // Maillage animé : glTF ignore la transformation de son nœud,
-                            // les os placent les sommets.
-                            part.skin = joints
-                                .into_u16()
-                                .zip(weights.into_f32())
-                                .map(|(j, w)| {
-                                    let sum: f32 = w.iter().sum();
-                                    let w = if sum > 0.0 {
-                                        w.map(|x| x / sum)
-                                    } else {
-                                        [1.0, 0.0, 0.0, 0.0]
-                                    };
-                                    SkinVertex {
-                                        joints: j.map(|i| u32::from(i) + offset),
-                                        weights: w,
-                                    }
-                                })
-                                .collect();
-                            if part.skin.len() != part.vertices.len() {
-                                return Err(fail(format!(
-                                    "« {name} » : {} influences d'os pour {} sommets",
-                                    part.skin.len(),
-                                    part.vertices.len()
-                                )));
-                            }
+                    if let (Some(offset), Some(joints), Some(weights)) =
+                        (skin_offset, reader.read_joints(0), reader.read_weights(0))
+                    {
+                        // Maillage animé : glTF ignore la transformation de son nœud,
+                        // les os placent les sommets.
+                        part.skin = joints
+                            .into_u16()
+                            .zip(weights.into_f32())
+                            .map(|(j, w)| {
+                                let sum: f32 = w.iter().sum();
+                                let w = if sum > 0.0 {
+                                    w.map(|x| x / sum)
+                                } else {
+                                    [1.0, 0.0, 0.0, 0.0]
+                                };
+                                SkinVertex {
+                                    joints: j.map(|i| u32::from(i) + offset),
+                                    weights: w,
+                                }
+                            })
+                            .collect();
+                        if part.skin.len() != part.vertices.len() {
+                            return Err(fail(format!(
+                                "« {name} » : {} influences d'os pour {} sommets",
+                                part.skin.len(),
+                                part.vertices.len()
+                            )));
                         }
-                        _ => part.transform(world),
+                    }
+                    let maps = materials.get(material).map(|m| m.maps).unwrap_or_default();
+                    if maps.is_active() || colors.is_some() {
+                        let extra = ExtraAttributes {
+                            tangents: reader.read_tangents().map(Iterator::collect),
+                            colors,
+                            uv1,
+                        };
+                        part.build_detail(&maps, extra);
+                    }
+                    if part.skin.is_empty() {
+                        part.transform(world);
                     }
                     meshes.push(part);
                 }
@@ -361,6 +386,7 @@ impl ModelData {
             materials,
             images,
             skeleton,
+            notes,
         })
     }
 
@@ -459,6 +485,7 @@ impl ModelData {
                 material: 0,
                 skin: Vec::new(),
                 morph_targets: Vec::new(),
+                detail: Vec::new(),
             }],
             materials: vec![MaterialData {
                 name: name.to_owned(),
@@ -467,6 +494,7 @@ impl ModelData {
             }],
             images: Vec::new(),
             skeleton: Skeleton::default(),
+            notes: Vec::new(),
         }
     }
 
@@ -561,6 +589,7 @@ impl MeshData {
                 *d = (normal_matrix * Vec3::from(*d)).to_array();
             }
         }
+        self.transform_detail(matrix);
         let flips = matrix.determinant() < 0.0;
         for v in &mut self.vertices {
             v.position = matrix.transform_point3(Vec3::from(v.position)).to_array();

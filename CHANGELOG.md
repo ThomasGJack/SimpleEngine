@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Les modèles Blender gardent toutes leurs textures.** Relief, rugosité, métal, occlusion, émission, couleurs de sommets, vernis, verre et découpe d'un `.glb` s'affichent, sur les objets, les véhicules et les personnages animés, dans l'éditeur, le jeu et les reflets. Avant, seule l'image de couleur était lue. Rien à régler : réexporter le modèle suffit. Les textures JPEG sont acceptées.
+- **Savoir ce qu'un modèle perd.** Ce que le moteur n'affiche pas (velouté, irisation…) est dit une fois dans la console, et `inspect_model` liste les cartes de chaque matière avec ses avertissements.
+- **Toutes les textures d'un modèle sont compressées à l'export** (relief en BC5, ASTC ou EAC), au lieu de la seule couleur.
 - **Projet vide.** Un modèle de plus, pour partir de sa propre idée : une caméra 2D et les touches habituelles.
 - **Choisir ce qui passe devant en 2D.** `Sprite.layer` : le plus grand nombre est devant, 0 par défaut. Le même ordre vaut dans l'éditeur, le jeu, le navigateur et les captures.
 - **Trouver un objet par son nom en Luau.** `world.find("heros")` et `world.find_all("piece")` (« piece », « piece 2 »…) remplacent la boucle que chaque script recopiait ; les modèles et les exemples s'en servent.
@@ -106,6 +109,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- Un `.glb` qui avait déjà des cartes de relief, de rugosité ou d'émission change d'aspect : elles étaient ignorées. Dans les reflets, un objet texturé prend la couleur moyenne de son image, et plus seulement celle de sa matière.
 - **Objets très légers dans l'air.** Un ballon, une balle de ping-pong ou une feuille atteignent leur vraie vitesse de chute ou de montée : le frottement de l'air tient compte du poids et de la portance dans le même pas de calcul.
 - **Pression des pneus à chaud** : c'est la pression absolue qui suit la température (2,3 bars à froid donnent 3,1 bars à 93 °C, au lieu de 2,9).
 - Format `.sevehicle` version 2 (`[params.built]`). Les fichiers en version 1 s'ouvrent toujours, et `vehicle_convert` les traduit en pièces.

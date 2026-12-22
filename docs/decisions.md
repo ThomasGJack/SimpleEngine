@@ -1932,3 +1932,16 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Parent supprimé par un autre éditeur | L'enfant reste, sans son lien | Mieux vaut un objet détaché qu'un objet perdu |
 | Protocole de collaboration | Version 3 | Nouvelle commande `restore_placement` |
 | Index des ID | Tenu à jour à chaque ID posé ou retiré, au lieu d'être refait quand un ID manque ; `EntityId` ne se modifie plus sur place | Vérifier qu'un ID est libre parcourait toute la scène, pour chaque objet recréé |
+
+## Cartes des modèles glTF — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Données en plus | Un second tampon de 16 octets par sommet (tangente, couleur, second jeu d'UV), seulement pour les maillages qui en ont besoin | Un modèle sans carte garde sa mémoire, son shader et son image |
+| Tangentes | Celles du fichier, sinon calculées à la façon de MikkTSpace ; un sommet partagé par deux moitiés en miroir est dédoublé | Blender ne les écrit pas par défaut ; sans dédoublement, une couture apparaît au milieu d'un visage |
+| Occlusion | Réunie à la carte de rugosité à la lecture quand les deux images sont posées pareil ; sinon ignorée, et dit | Une image de moins à lire par pixel, et la limite de 16 textures des navigateurs |
+| Vernis et transmission | Valeurs uniques ; leurs images sont ignorées, et c'est dit | Rare dans un export Blender, une image de plus par pixel pour tous |
+| Verre d'un modèle | Rendu par notre verre (phase 121). Son ombre laisse passer tout le soleil, sans teinte, hors du préréglage « ultra » | Une vitre qui fait une ombre noire est pire ; l'ombre teintée demande les rayons |
+| Reflets, Lueur, foules, décor lointain | Moyenne des cartes, ou lecture par point pour Lueur ; le rendu de référence lit toutes les cartes | Assez juste à ces tailles, sans texture dans les rayons |
+| Émission seule ou métal sans carte dans les reflets hybrides | Valeur de la matière, plus la valeur maximale | Un objet au facteur 1 sans carte y paraissait tout en métal ou allumé |
+| Bibliothèque `image` | Décodage JPEG activé (décodeur `zune-jpeg`, en Rust) ; il lit aussi les fichiers `.glb` d'autres logiciels | Blender écrit ses photos en JPEG |

@@ -33,6 +33,7 @@ mod crowd_gpu;
 mod cull;
 mod effects;
 mod furniture;
+mod gltf_material;
 mod hlod;
 mod ies;
 mod keyed;
@@ -44,6 +45,7 @@ mod lighting;
 mod lights_gpu;
 mod lueur;
 mod maille;
+mod maps;
 mod massive;
 mod material;
 mod model;
@@ -104,6 +106,7 @@ pub use maille::{
     MailleModelId, MailleNode, MailleRenderer, MailleSettings, MailleStats, MailleView,
     TreeSettings, projected_error, rock_mesh, tree_mesh,
 };
+pub use maps::{AlphaMode, AverageMaterial, DetailVertex, MaterialMaps, TextureMap, UvPlace};
 pub use massive::{
     FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
     MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,

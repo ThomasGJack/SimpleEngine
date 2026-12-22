@@ -42,6 +42,24 @@ pub(super) type PbrSets = Vec<(PbrVariant, PbrSet)>;
 pub(super) struct PbrVariant {
     pub(super) samples: u32,
     pub(super) layers_and_style: bool,
+    /// Matières à cartes et couleurs de sommets des modèles glTF.
+    pub(super) detail: bool,
+}
+
+/// Tampons de sommets d'un pipeline : os et cartes seulement s'il les lit.
+pub(super) fn vertex_buffers(
+    skinned: bool,
+    detail: bool,
+) -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let [vertex, instance, skin, extra] = vertex_layouts();
+    let mut buffers = vec![vertex, instance];
+    if skinned || detail {
+        buffers.push(skin.filter(|_| skinned));
+    }
+    if detail {
+        buffers.push(extra);
+    }
+    buffers
 }
 
 /// Pipelines PBR d'une variante dans une liste.
@@ -70,8 +88,8 @@ pub(super) fn make_pipeline(
     fragment: Option<wgpu::FragmentState<'_>>,
     (bias, depth_write, cull_mode): (wgpu::DepthBiasState, bool, Option<wgpu::Face>),
 ) -> wgpu::RenderPipeline {
-    let layouts = vertex_layouts();
-    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
+    let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -120,8 +138,8 @@ pub(super) fn make_oit_pipeline(
     skinned: bool,
     fragment: Option<wgpu::FragmentState<'_>>,
 ) -> wgpu::RenderPipeline {
-    let layouts = vertex_layouts();
-    let buffers = if skinned { &layouts[..] } else { &layouts[..2] };
+    let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
+    let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {
@@ -204,24 +222,40 @@ pub(super) fn pbr_set(
     PbrVariant {
         samples,
         layers_and_style,
+        detail,
     }: PbrVariant,
 ) -> PbrSet {
-    let constants = [("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style)))];
+    let constants = [
+        ("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style))),
+        ("DETAIL", f64::from(u8::from(detail))),
+    ];
     let opaque_targets = scene_targets(Some(wgpu::BlendState::ALPHA_BLENDING), SceneWrite::Surface);
     // Phase 75 (Vitrail) : les transparents vont dans les cibles de la transparence sans
     // tri (un seul échantillon, profondeur opaque relue par le shader).
     let glass_targets = crate::three::vitrail::oit_targets();
     let make = |label: &str, vs: &str, skinned: bool, transparent: bool| {
+        let vs = match vs {
+            _ if !detail => vs,
+            "vs_main" => "vs_detail",
+            "vs_skinned" => "vs_detail_skinned",
+            "vs_morph" => "vs_detail_morph",
+            _ => "vs_detail_morph_skinned",
+        };
         let layout = if transparent {
             glass_layout
-        } else if vs.starts_with("vs_morph") {
+        } else if vs.contains("morph") {
             morph_layout
         } else {
             layout
         };
         let fragment = Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some(if transparent { "fs_oit" } else { "fs_main" }),
+            entry_point: Some(match (transparent, detail) {
+                (true, false) => "fs_oit",
+                (true, true) => "fs_oit_detail",
+                (false, false) => "fs_main",
+                (false, true) => "fs_detail",
+            }),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &constants,
                 ..Default::default()

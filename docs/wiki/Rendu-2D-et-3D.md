@@ -13,6 +13,7 @@ Le rendu de SimpleEngine repose sur **wgpu** (Vulkan et DirectX 12 sous Windows,
 ## 3D
 
 - Modèles **`.glb`** (export direct de Blender), matériaux **PBR**, squelettes animés.
+- **Toutes les cartes d'un modèle Blender** : couleur, relief (normal map), rugosité et métal, occlusion, émission, couleurs de sommets, vernis (*Coat*), verre (*Transmission*), découpe par l'alpha, répétition de l'image (nœud *Mapping*). Dans Blender, brancher ces images sur le nœud *Principled BSDF* puis exporter en *glTF Binary* suffit. Ce qui n'est pas rendu (velouté, irisation, images du vernis…) est signalé dans la console, et l'IA le voit avec `inspect_model`.
 - Pipeline **HDR** : bloom, tonemapping, étalonnage des couleurs (LUT), préréglages.
 - **Ombres** en cascades, éclairage global par sondes, reflets, cycle jour/nuit.
 - **Géométrie massive** instanciée et niveaux de détail : forêts, foules, villes.

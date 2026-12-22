@@ -578,17 +578,24 @@ impl CrowdRenderer {
                 layer_count += 1;
             }
             let material_offset = materials.len() as u32;
-            materials.extend(model.materials.iter().map(|m| {
+            materials.extend(model.materials.iter().enumerate().map(|(index, m)| {
+                // De loin, chaque carte compte pour sa moyenne.
+                let average = model.average_material(index);
                 CrowdMaterialRaw {
                     base_color: m.base_color,
                     emissive: [
-                        m.emissive[0],
-                        m.emissive[1],
-                        m.emissive[2],
+                        average.emissive[0],
+                        average.emissive[1],
+                        average.emissive[2],
                         m.base_color_texture
                             .map_or(-1.0, |i| (layer_offset + i as u32) as f32),
                     ],
-                    params: [m.metallic, m.roughness, look_slot_of(&m.name) as f32, 0.0],
+                    params: [
+                        average.metallic,
+                        average.roughness,
+                        look_slot_of(&m.name) as f32,
+                        0.0,
+                    ],
                 }
             }));
             let (vertices, indices) = flatten_lod(model, material_offset)?;
