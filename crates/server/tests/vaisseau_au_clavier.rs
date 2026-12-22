@@ -230,6 +230,7 @@ fn a_player_flies_and_the_passenger_sees_the_same_flight() {
         x: if i == 0 { 127 } else { 0 },
         y: 0,
         buttons: 0,
+        ..MoveInput::default()
     });
     let ship = party.vessel();
     let keys = party.game.engine.world.get::<HelmKeys>(ship).unwrap();

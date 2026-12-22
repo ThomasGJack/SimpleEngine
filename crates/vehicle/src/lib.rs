@@ -18,6 +18,8 @@
 //! - [`machine`] : leur physique, une force par pièce, et leur banc d'essai.
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
+//! - [`lights`] : phares, clignotants, feux de frein et de recul.
+//! - [`righting`] : remettre sur ses roues une voiture retournée.
 //! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
 //! - [`sway`] : plongée et roulis de la caisse.
 //! - [`sound`] : bruit des moteurs et des pneus, à chaque image.
@@ -40,6 +42,7 @@ pub mod hull;
 pub mod impact;
 pub mod instruments;
 pub mod land;
+pub mod lights;
 pub mod machine;
 pub mod models;
 pub mod naval;
@@ -49,6 +52,7 @@ pub mod paint;
 pub mod params;
 pub mod physics;
 pub mod real;
+pub mod righting;
 pub mod road;
 pub mod seats;
 pub mod solid;
@@ -81,6 +85,7 @@ pub use hull::{Placed, VehicleHull};
 pub use instruments::Instruments;
 pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
+pub use lights::{Beam, Turn, VehicleLights};
 pub use machine::Built;
 pub use net::{
     ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,

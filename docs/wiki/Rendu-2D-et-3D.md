@@ -172,7 +172,7 @@ L'agrandissement `temporal` est le plus fidèle, `fsr` le plus simple. `target_f
 | En véhicule | `chase`, `hood`, `interior`, `top` | `drive_views`, `drive_distance`, `drive_height`, `drive_smooth`, `drive_fov` |
 | Effets | vitesse, chocs, accident | `speed_fov`, `shake`, `motion_blur`, `crash_seconds`, `crash_slow`, `crash_speed` |
 
-- **Commandes en ligne** : souris ou stick droit pour regarder, C, V ou RB pour changer de vue.
+- **Commandes en ligne** : souris ou stick droit pour regarder, V ou RB pour changer de vue (C aussi, à pied).
 - **Commandes en solo** : nomme les actions `camera_view`, `camera_look_left`, `camera_look_right`, `camera_look_up` et `camera_look_down` dans `input.toml`.
 - **Menu d'options sans script** : un écran dont les réglages s'appellent `options.camera.shake`, `fov`, `motion_blur`, `crash`, `sensitivity` et `invert_y` règle la caméra du joueur.
 - **Vue intérieure** : par défaut, sa propre voiture n'y est pas dessinée, car les vitres d'un modèle sont opaques. Si le tien a un habitacle et un pare-brise ouvert, mets `cabin` à `true`.

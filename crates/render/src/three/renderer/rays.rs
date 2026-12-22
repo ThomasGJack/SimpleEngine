@@ -188,7 +188,12 @@ impl Renderer3d {
                             (m.metallic, m.roughness)
                         });
                     let lamp = over.is_some_and(|m| m.lamp);
-                    let mut emission = over.and_then(|m| m.emitted(t)).unwrap_or(surface.emissive);
+                    let glow = over
+                        .filter(|m| m.keep_model_color)
+                        .map_or(1.0, |m| m.glow.max(0.0));
+                    let mut emission = over
+                        .and_then(|m| m.emitted(t))
+                        .unwrap_or_else(|| surface.emissive.map(|e| e * glow));
                     if lamp {
                         // Signe lu par `hybrid.wgsl` : surface d'une lampe.
                         emission = emission.map(|e| -e.max(1e-6));

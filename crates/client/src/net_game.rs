@@ -96,7 +96,7 @@ use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
-use crate::net_input::{NetTouch, player_input, situation};
+use crate::net_input::{NetTouch, player_input};
 use crate::net_pad::NetPad;
 use crate::player_data::{self, PlayerScreens};
 use crate::race_net::RaceView;
@@ -347,6 +347,8 @@ pub fn phone_options(game: &crate::game::GameSource) -> Result<NetOptions> {
 
 /// Temps entre deux relevés d'images par seconde dans la console.
 const FPS_EVERY: Duration = Duration::from_secs(5);
+/// Une image plus longue (chargement) ne compte pas davantage dans la durée habituelle.
+const LONGEST_PERIOD: Duration = Duration::from_millis(50);
 
 /// Nom d'un joueur qui n'en a pas choisi.
 fn visitor_name() -> String {
@@ -1274,11 +1276,10 @@ impl NetSession {
             KeyCode::KeyE if self.vehicles.vehicle().is_none() => {
                 self.actions.interact(&mut self.net, &mut self.engine.world);
             }
-            // C sort les volets d'un aéronef ; V change toujours de vue.
+            // V change toujours de vue ; à bord d'un véhicule, C est déjà une commande (phares,
+            // volets).
             KeyCode::KeyV => self.view.next_view(),
-            KeyCode::KeyC if !situation(self).iter().any(|(c, _)| *c == code) => {
-                self.view.next_view();
-            }
+            KeyCode::KeyC if self.vehicles.vehicle().is_none() => self.view.next_view(),
             KeyCode::KeyH => self.city.toggle_help(),
             KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
@@ -1555,10 +1556,14 @@ fn run_headless(options: NetOptions) -> Result<()> {
     let mut session = NetSession::new(options)?;
     let mut last = Instant::now();
     let mut report = Instant::now();
+    let mut logic_times = Vec::new();
     loop {
         std::thread::sleep(Duration::from_millis(8));
         let now = Instant::now();
         session.frame(now - last, MoveInput::default());
+        if session.options.seconds.is_some() {
+            logic_times.push(now.elapsed().as_secs_f32());
+        }
         last = now;
         if report.elapsed() >= Duration::from_secs(2) {
             println!("{}", session.status());
@@ -1572,6 +1577,9 @@ fn run_headless(options: NetOptions) -> Result<()> {
         {
             break;
         }
+    }
+    if let Some(report) = logic_report(&logic_times) {
+        println!("{report}");
     }
     if let Some(path) = &screenshot {
         session.screenshot(path)?;
@@ -1631,6 +1639,8 @@ struct NetApp {
     clock: DisplayClock,
     /// Durée du tour précédent, s'il était long.
     heavy: Duration,
+    /// Durée habituelle entre deux images montrées (moyenne glissante).
+    image_period: Duration,
     epoch: Instant,
     last_drawn: Instant,
     drawn_at: f64,
@@ -1640,6 +1650,8 @@ struct NetApp {
     pacing: crate::pacing::Pacing,
     /// Durées des images (s) quand la partie est bornée par `--seconds` : bilan en sortie.
     frame_times: Vec<f32>,
+    /// Durée de la logique de chaque tour, pour le même bilan.
+    logic_times: Vec<f32>,
     last_image: Option<Instant>,
     error: Option<anyhow::Error>,
     /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
@@ -1670,6 +1682,36 @@ fn frame_report(times: &[f32]) -> Option<String> {
         1.0 / mean.max(1e-6),
         slow * 1000.0
     ))
+}
+
+/// Temps processeur de la logique (réseau, prédiction, scripts), préparation de l'image non
+/// comprise : comparé à la durée des images, il dit si le jeu attend le processeur ou la carte
+/// graphique.
+fn logic_report(times: &[f32]) -> Option<String> {
+    let mut times = times[times.len() / 2..].to_vec();
+    if times.is_empty() {
+        return None;
+    }
+    let mean = times.iter().sum::<f32>() / times.len() as f32;
+    times.sort_by(f32::total_cmp);
+    let slow = times[(times.len() * 99 / 100).min(times.len() - 1)];
+    Some(format!(
+        "logique : {} tours, {:.1} ms en moyenne, 1 % les plus longs à {:.1} ms",
+        times.len(),
+        mean * 1000.0,
+        slow * 1000.0
+    ))
+}
+
+/// Durée d'un tour dont la logique est longue, zéro sinon. Elle est longue quand elle prend plus
+/// de la moitié du temps d'une image (`image`) : avec une carte graphique lente, dessiner à côté
+/// d'une logique courte n'ajouterait aucune image, seulement du retard.
+fn heavy_turn(spent: Duration, turn: Duration, image: Duration) -> Duration {
+    if spent < image / 2 {
+        Duration::ZERO
+    } else {
+        spent.max(turn)
+    }
 }
 
 /// Position montrée à l'instant `at` (secondes depuis `epoch`). La logique qui a commencé à `t`
@@ -2210,10 +2252,15 @@ impl NetApp {
         let epoch = self.epoch;
         let (mut last, mut drawn_at) = (self.last_drawn, self.drawn_at);
         let mut lit2d = self.lit2d.take();
-        let (quit, images) = run_beside(
+        // La logique seule : l'attente de la dernière image dessinée à côté n'en fait pas partie,
+        // sinon une carte graphique lente ferait passer la logique pour longue, sans fin.
+        let ((quit, spent), images) = run_beside(
             last + gap,
             gap,
-            || self.logic(size, dt),
+            || {
+                let started = Instant::now();
+                (self.logic(size, dt), started.elapsed())
+            },
             |at| {
                 let position = display_position(epoch, at, lag).max(drawn_at);
                 let dt = at.duration_since(last).as_secs_f32();
@@ -2237,22 +2284,21 @@ impl NetApp {
             self.models.image_shown(*at);
         }
         self.pacing.shown_during_tick(&images, last, lag * 2);
-        self.note_logic(now.elapsed(), dt, gap);
+        self.note_logic(spent, dt, gap);
         quit
     }
 
     /// Règle le retard d'affichage : aucun tant que la logique laisse le temps de dessiner.
     /// `turn` : durée du tour précédent, préparation de l'image comprise (zéro : inconnue).
     fn note_logic(&mut self, spent: Duration, turn: Duration, gap: Duration) {
+        if self.session.options.seconds.is_some() {
+            self.logic_times.push(spent.as_secs_f32());
+        }
         if !self.pacing.render_thread() {
             self.clock = DisplayClock::default();
             return;
         }
-        let heavy = if spent < gap / 2 {
-            Duration::ZERO
-        } else {
-            spent.max(turn)
-        };
+        let heavy = heavy_turn(spent, turn, gap.max(self.image_period));
         // Un tour long isolé (chargement) ne compte pas : il en faut deux de suite.
         let steady = heavy.min(std::mem::replace(&mut self.heavy, heavy));
         self.clock.ticked(steady, Duration::from_millis(250));
@@ -2261,7 +2307,10 @@ impl NetApp {
     /// Durée depuis l'image précédente, pour le bilan de `--seconds` et les statistiques.
     fn count_image(&mut self, at: Instant) {
         let last = self.last_image.replace(at).unwrap_or(at);
-        let seconds = at.saturating_duration_since(last).as_secs_f32();
+        let period = at.saturating_duration_since(last);
+        let seconds = period.as_secs_f32();
+        self.image_period = (self.image_period * 7 + period.min(LONGEST_PERIOD)) / 8;
+        self.fps.1 += 1;
         player_data::image_shown(&mut self.session.engine.world, seconds);
         if self.session.options.seconds.is_some() {
             self.frame_times.push(seconds);
@@ -2610,8 +2659,8 @@ impl NetApp {
             }
             self.last_title = Instant::now();
         }
-        let (since, images) = &mut self.fps;
-        *images += 1;
+        // Les images comptées sont celles montrées, y compris pendant la logique (`count_image`).
+        let (since, images) = &self.fps;
         let window = since.elapsed();
         if window >= FPS_EVERY {
             println!(
@@ -2913,6 +2962,7 @@ pub fn run_session(
         shown: None,
         clock: DisplayClock::default(),
         heavy: Duration::ZERO,
+        image_period: Duration::ZERO,
         epoch: now,
         last_drawn: now,
         drawn_at: 0.0,
@@ -2920,6 +2970,7 @@ pub fn run_session(
         last_title: now,
         pacing: crate::pacing::Pacing::new(crate::pacing::PacingOptions::default()),
         frame_times: Vec::new(),
+        logic_times: Vec::new(),
         last_image: None,
         error: None,
         warmup: Warmup::default(),
@@ -2957,6 +3008,9 @@ pub fn run_session(
         && let Some(report) = frame_report(&app.frame_times)
     {
         println!("{report}");
+        if let Some(report) = logic_report(&app.logic_times) {
+            println!("{report}");
+        }
         println!("{}", app.pacing.report());
     }
     if let Some(path) = &screenshot {
@@ -2989,6 +3043,19 @@ pub fn public_mods_url(url: &str, server: SocketAddr) -> String {
 #[cfg(test)]
 mod launch_tests {
     use super::{LAUNCH_FILE, NetOptions, launch_args};
+
+    /// Carte graphique lente (13 ms par image) et logique de 3 ms sur un écran à 165 Hz : pas de
+    /// retard d'affichage. Le même temps de logique avec des images de 5 ms en demande un.
+    #[test]
+    fn a_slow_graphics_card_is_not_a_long_logic() {
+        use super::heavy_turn;
+        use std::time::Duration;
+
+        let ms = Duration::from_millis;
+        assert_eq!(heavy_turn(ms(3), ms(26), ms(13)), Duration::ZERO);
+        assert_eq!(heavy_turn(ms(3), ms(6), ms(5)), ms(6));
+        assert_eq!(heavy_turn(ms(45), ms(48), ms(17)), ms(48));
+    }
 
     /// Tours de 45 ms, image toutes les 16,7 ms : ce qu'on montre est toujours entre les deux
     /// derniers états prêts, et avance à la vitesse du temps réel.
