@@ -22,6 +22,8 @@ pub(crate) const SHADOW_SLOTS: u32 = (MAX_CASCADES + MAX_SHADOWED_POINT_LIGHTS *
 /// Phase 93 : emplacement de la vue de la pré-passe des occulteurs (caméra principale),
 /// après ceux des ombres.
 pub(crate) const OCCLUDER_SLOT: u32 = SHADOW_SLOTS;
+/// Emplacement de la vue de dessus qui abrite de la pluie, après celui des occulteurs.
+pub(crate) const COVER_SLOT: u32 = SHADOW_SLOTS + 1;
 /// Format de la texture des harmoniques sphériques (mélangeable : hystérésis).
 pub(crate) const SH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 

@@ -126,7 +126,7 @@ fn road_digest_value(game: &RaceGame, nodes: &[Node]) -> u64 {
         })
         .collect();
     let mut text = json!([
-        7, // à augmenter quand les modèles changent
+        8, // à augmenter quand les modèles changent
         game.closed,
         game.on_water(),
         game.banking,

@@ -27,7 +27,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 
 | Vague | Phases |
 |---|---|
-| En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 (106 seulement sur demande du mainteneur) |
+| En cours — finir l'existant | 65, 74, 75, 76, 105, 107, 108, 109 |
 | 1 — socle | 110, 111, 114, 115, 120, 135, 149, 150, 152 |
 | 2 — création | 116, 125, 128, 131, 133, 136, 137, 145, 146, 148, 157, 171 |
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
@@ -72,10 +72,10 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Validé si :** sur un vrai GPU, deux captures de suite de la même scène sont identiques (seuil du test `scene3d` ramené de 300 à 0 pixel) ; la même image est rendue avec et sans occlusion (le test `tamis_ombres` la réactive) ; `set_render_effect` ne décrit que son propre effet ; la ville de 200 000 objets reste au-dessus de 30 FPS en qualité haute pendant la fusion du début, et une capture de la rue ne montre plus aucun des défauts listés.
 - **État :** mesuré le 2026-12-22 sur le PC fixe (RTX 5070 Ti, 1080p, qualité haute). Fusion de la ville de 200 000 objets en 1,3 s : médiane 16 ms, pire image de 21 à 29 ms sur 6 passages, donc toujours au-dessus de 30 FPS (pire image de 100 ms et 9 s de fusion au départ).
 
-### [ ] Phase 106 — Voûte (ciel moins cher)
+### [x] Phase 106 — Voûte (ciel moins cher)
 - **Livrables :** atmosphère par tables précalculées (transmittance, diffusion multiple, vue du ciel), nuages en résolution réduite avec reprojection temporelle, ciel rendu en demi-résolution ; réglages dans les préréglages de qualité.
 - **Validé si :** le ciel avec nuages coûte au moins deux fois moins qu'avant (environ 7 ms sur Radeon 780M avant la phase), sans traînée visible quand la caméra tourne ou que l'heure change.
-- **État :** idée gardée par le mainteneur, à ne lancer que sur sa demande.
+- **État :** mesuré le 2026-12-22 sur la Radeon 780M, en 1080p : ciel 4,2 à 6,9 fois moins cher en qualité moyenne et haute, 2,7 fois au moins en ultra (`docs/lumiere.md`, « Coût du ciel »). Aucune traînée quand la caméra tourne, que le soir tombe ou qu'un éclair passe (`crates/render/tests/voute.rs`). La lumière de l'air tient dans une seule table au lieu de trois. Reste à relever : la durée en jeu sur cette carte.
 
 ### [x] Phase 107 — Socle : fin de l'audit de fiabilité
 - **Livrables :** la CI de `main` n'est plus annulée par la fusion suivante (`cancel-in-progress` réservé aux PR) ; argent et quantités calculés sans dépassement d'entier (`checked_add`, `overflow-checks` pour le serveur distribué) ; tests unitaires des règles d'inventaire, d'artisanat et d'économie de `se_gameplay`, et de l'éditeur ; fuzzing des décodeurs réseau et des chargeurs `.sescene` et `.semod` ; symboles de debug allégés en développement (la compilation des tests remplit 60 Go) ; jeton MCP comparé en temps constant ; édition à plusieurs : le test `three_editors_converge_on_the_same_scene` (`se_collab`) échoue parfois, un éditeur perd une entité après des annulations simultanées, cause à trouver et à corriger ; dépendances signalées par `cargo audit` (abandonnées ou non sûres) remplacées ou justifiées ; essai à la main sous Windows de la confirmation de fermeture, de la restauration de l'autosave et de l'arrêt du serveur.
@@ -260,7 +260,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** plusieurs types de nuages (cumulus, stratus, cirrus, cumulonimbus) à leur altitude réelle, qui naissent, grossissent, se déforment et se dissipent, poussés par le vent de leur altitude (phase 158) ; météo locale qui se déplace sur la carte (averse visible au loin, front orageux) au lieu d'une météo unique partout ; ombres des nuages au sol, lumière diffusée dans le nuage, halo autour du soleil, arc-en-ciel ; éclairs qui illuminent le nuage et tonnerre retardé selon la distance ; pluie qui mouille les surfaces puis sèche ; état des nuages décidé au serveur ; coût du ciel traité par la phase 106 si le mainteneur la lance.
 - **Validé si :** un cumulus se forme et se dissipe en accéléré sans saut visible ; un orage traverse la carte et arrose une ville avant l'autre, au même moment pour tous les clients ; le tonnerre arrive 3 s après un éclair situé à 1 km, à 0,2 s près ; l'éclairage d'un nuage reste sous 10 % d'écart avec l'image de référence (phase 149, étendue aux volumes) ; 60 FPS en « moyen » sur le PC fixe.
 - **État :** livrée pour le lot 7, pas encore validée en entier. Rejoué par MCP seul (`crates/client/tests/ciel_mcp.rs`) : cumulus sans saut, orage qui arrose une ville puis l'autre, sol mouillé puis sec ; même ciel pour un joueur arrivé en retard (`crates/server/tests/environment.rs`) ; tonnerre à 1 km (`crates/audio/tests/thunder.rs`).
-- **Reste :** l'éclairage des nuages est à 10,1 % d'écart en moyenne, 11,7 % au pire, pour un but de 10 % (`docs/lumiere.md`, « Nuages » : autres formules et calcul en volume essayés sans succès) ; nouvelle mesure de fluidité sur le PC fixe (médiane de 11 ms en « moyen », 1080p, mais 80 saccades en 30 s, dont la cause trouvée est corrigée : cartes des nuages calculées à côté de l'image) ; ombre des nuages dans les rayons et Lueur (phase 121).
+- **Reste :** l'éclairage des nuages est à 10,1 % d'écart en moyenne, 11,7 % au pire, pour un but de 10 % (`docs/lumiere.md`, « Nuages » : autres formules et calcul en volume essayés sans succès) ; nouvelle mesure de fluidité sur le PC fixe (médiane de 11 ms en « moyen », 1080p, mais 80 saccades en 30 s, dont la cause trouvée est corrigée : cartes des nuages calculées à côté de l'image) ; ombre des nuages dans les rayons et Lueur (phase 121) ; terrain, herbe et modèles Maille mouillés aussi sous un toit (les objets, eux, y restent secs).
 
 ### [x] Phase 162 — Saisons et cycle de vie
 - **Vague :** 3 (après les phases 73 et 159)

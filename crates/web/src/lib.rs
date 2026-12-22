@@ -10,13 +10,18 @@
 //! MCP `build_game` avec `platform: "web"`) produit `index.html`, `se_web.js`,
 //! `se_web_bg.wasm` et, avec un projet, une copie de ses `assets/`.
 
+pub mod bench;
+pub mod retry;
 pub mod session;
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
 #[cfg(target_arch = "wasm32")]
 mod canvas;
+#[cfg(target_arch = "wasm32")]
+mod sound;
 
 pub use session::{
-    DrawAnimation, DrawEntity, SessionState, SessionStatus, ViewEntity, WebScene, WebSession,
+    DrawAnimation, DrawEntity, Look, Note, SessionState, SessionStatus, SoundSource, ViewEntity,
+    WebScene, WebSession,
 };
