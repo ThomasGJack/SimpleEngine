@@ -15,9 +15,9 @@ pub struct MeshPart {
     pub roughness: f32,
     /// Métal PBR.
     pub metallic: f32,
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    indices: Vec<u32>,
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) indices: Vec<u32>,
 }
 
 impl MeshPart {

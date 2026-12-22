@@ -34,6 +34,7 @@ mod electric_view;
 pub mod flag_view;
 mod flow_view;
 pub mod frame_blend;
+mod frame_gap;
 pub mod game;
 pub mod game_io;
 pub mod game_ui;
