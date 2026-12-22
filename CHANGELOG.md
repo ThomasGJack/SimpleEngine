@@ -110,6 +110,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Éclairs et longs câbles en ligne.** Un éclair se voit à des kilomètres chez tous les joueurs, et un câble reste visible sur tout son tracé.
 - **Objet ramassé en ligne.** Il pouvait retourner un instant à l'endroit où on l'avait pris avant de revenir dans les bras.
 - **Client en ligne plus léger.** À chaque image, il comparait tous les composants de tous les objets reçus et relisait leur position depuis leur texte. Il ne le fait plus que pour les objets qui changent.
 - **Pieds et corps au sol en ligne.** Chez les joueurs d'un serveur, un corps qui tombe ou un pied qui se pose cherchait un sol plat à hauteur du personnage : il trouve maintenant le vrai plancher, l'escalier ou le terrain. Les réglages `FootIk` et les cibles de l'aide à la visée (`AimTarget`) arrivent aussi aux joueurs.

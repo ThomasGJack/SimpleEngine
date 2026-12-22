@@ -368,6 +368,11 @@ opt-level = 2
 [profile.dev.package.se_wind]
 opt-level = 2
 
+# Phase 169 : l'air est calculé pale par pale ; 100 appareils ralentissaient un serveur de
+# développement sous ses 20 ticks par seconde.
+[profile.dev.package.se_vehicle]
+opt-level = 2
+
 # Phase 129 : filtres des oreilles et rayons du son, calculés en continu pendant les tests.
 [profile.dev.package.se_audio]
 opt-level = 2

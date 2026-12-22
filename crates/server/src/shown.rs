@@ -99,6 +99,8 @@ type Resized = (
             Changed<se_ecs::RenderStyle>,
             Changed<se_ecs::MapMarker>,
             Changed<se_ecs::WorldPanel>,
+            Changed<se_ecs::Bolt>,
+            Changed<se_ecs::Cable>,
         )>,
     )>,
 );
@@ -116,6 +118,9 @@ pub fn update_reach(mut commands: Commands, changed: Query<EntityRef, Resized>) 
         }
     }
 }
+
+/// Distance (m) à laquelle on voit un éclair tomber.
+const BOLT_REACH: f32 = 10_000.0;
 
 /// Distance (m) entre le centre de l'entité et le point le plus éloigné qu'elle montre, touche,
 /// éclaire ou fait entendre. Infinie pour ce qui règle toute la scène.
@@ -182,6 +187,18 @@ fn reach_of(entity: &EntityRef) -> f32 {
     }
     if let Some(p) = entity.get::<se_ecs::WorldPanel>() {
         add(p.range);
+    }
+    if entity.contains::<se_ecs::Bolt>() {
+        add(BOLT_REACH);
+    }
+    if let Some(c) = entity.get::<se_ecs::Cable>() {
+        let from = entity
+            .get::<Transform3d>()
+            .map_or(glam::Vec3::ZERO, |t| t.translation);
+        for point in &c.path {
+            add(from.distance(glam::Vec3::from_array(*point)));
+        }
+        add(c.length.unwrap_or(0.0));
     }
     if let Some(w) = entity.get::<se_ecs::WindSource>() {
         add(w.radius.max(w.height));

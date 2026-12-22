@@ -400,10 +400,17 @@ const SERVER_ONLY: &[&str] = &[
     "Door",
     "DungeonInstance",
     "EconomyLedger",
+    "ElectricState",
     "Environment",
     "Estate",
     "Furniture",
+    "GasBlast",
+    "GasLink",
+    "GasPiston",
+    "GasVolume",
     "GroundEdit",
+    "HeatSource",
+    "HeatState",
     "Inventory",
     "Job",
     "JointLine",
@@ -465,6 +472,7 @@ const SERVER_ONLY: &[&str] = &[
     "ResourceNode",
     "RigidBody",
     "RigidBody3d",
+    "RoomAir",
     "RubbleShards",
     "Script",
     "ScriptState",
@@ -541,4 +549,33 @@ fn feet_and_falling_bodies_find_the_real_floor_online() {
     };
     let found = online.until(10, |o| floor(o).is_some_and(|y| (y - 2.25).abs() < 0.01));
     assert!(found, "{:?}", floor(&mut online));
+}
+
+/// Un éclair ne dure que 0,4 s et tombe souvent à des kilomètres : chacun le voit pendant qu'il
+/// brille.
+#[test]
+fn a_distant_lightning_bolt_is_seen_while_it_lasts() {
+    let mut online = Online::start("eclair", &[]);
+    assert!(online.until(10, |o| o.seen("Name").is_some()
+        || o.player.net.player().is_some()));
+    let place = Vec3::new(2500.0, 0.0, -1800.0);
+    online.game.engine.world.spawn((
+        se_ecs::Bolt::default(),
+        Transform3d::from_xyz(place.x, place.y, place.z),
+    ));
+    let bolts = |o: &mut Online| {
+        let world = &mut o.player.engine.world;
+        let mut bolts = world.query::<(&se_ecs::Bolt, &Transform3d)>();
+        bolts.iter(world).next().map(|(b, t)| (*b, *t))
+    };
+    let mut seen = None;
+    online.until(2, |o| {
+        seen = bolts(o);
+        seen.is_some()
+    });
+    let (bolt, t) = seen.expect("éclair jamais vu");
+    let to = Vec3::from_array(bolt.to.expect("point frappé inconnu"));
+    assert!(to.distance(place) < 200.0, "frappé en {to}");
+    assert!(t.translation.distance(to) > 300.0, "part de {t:?}");
+    assert!(online.until(3, |o| bolts(o).is_none()), "éclair resté");
 }

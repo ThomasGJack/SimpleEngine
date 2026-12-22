@@ -1422,6 +1422,9 @@ Qualité mesurée sur une image du dépôt (1280×640) : BC7 53,6 dB, ASTC 61,1 
 | Composants d'affichage et de son | Liste explicite `SHOWN` (`crates/server/src/shown.rs`), envoyée par défaut | Un débutant pose une lampe et s'attend à la voir en ligne ; la règle « rien ne part par accident » est gardée |
 | Caméra, heure et météo 3D | Hors de la liste | Chaque client suit son joueur ; `Environment` a déjà son message |
 | Grands objets | Rayon déduit de la taille, de la portée de la lampe ou du son ; réglages de scène, soleil et terrain connus partout ; `NetReach` pour choisir | Une zone d'intérêt en cellules ne connaît que le centre d'un objet |
+| Éclair et câble | Portée d'un éclair : 10 km ; d'un câble : son tracé | Un éclair de 0,4 s se voit à des kilomètres ; un câble part d'un bout et mène loin |
+| Recopie dans le monde du client | Composants comparés quand il en arrive, puis une image sur 16 | Tout comparer à chaque image prenait le tiers du temps d'un client entouré de 100 avions ; un script du client qui change un composant est repris en un quart de seconde |
+| Objet dans les bras | Le client attend 12 ticks le composant `Held` après l'accord du serveur | L'accord part aussitôt, le composant à la comparaison suivante (4 ticks) |
 | Hors de portée des instantanés (250 m) | Pose exacte de l'apparition, puis de chaque arrêt | Une position sur 16 bits n'y tient pas |
 | Rotation complète et taille | Trame à part, seulement pendant le changement, un quart du débit au plus ; véhicules exclus | Un joueur debout n'a besoin que du lacet : les instantanés restent aussi petits |
 | Entité de grande portée en mouvement au-delà de 250 m | Pose exacte environ une fois par seconde par le canal fiable | Les instantanés n'écrivent qu'à ± 256 m ; assez précis pour une carte, et presque gratuit |
