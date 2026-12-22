@@ -1085,6 +1085,10 @@ mod shader_tests {
             ),
             ("decal", include_str!("decal.wgsl").to_owned()),
             ("style", include_str!("style.wgsl").to_owned()),
+            (
+                "vitrail",
+                include_str!("../vitrail/composite.wgsl").to_owned(),
+            ),
             ("pbr", crate::three::renderer::pbr_source(None, false)),
             (
                 "pbr_lava",

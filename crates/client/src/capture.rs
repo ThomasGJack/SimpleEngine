@@ -46,6 +46,12 @@ impl Capturer {
         }
     }
 
+    /// Phase 84 : modèles sans entité à dessiner sur la prochaine capture (mains des joueurs
+    /// VR).
+    pub fn set_overlay(&mut self, overlay: Vec<view3d::OverlayModel>) {
+        self.models.overlay = overlay;
+    }
+
     /// Temps GPU (ms) de la dernière capture, si l'adaptateur sait horodater (phase 63).
     #[must_use]
     pub fn gpu_frame_ms(&self) -> Option<f64> {
