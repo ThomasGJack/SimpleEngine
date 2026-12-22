@@ -131,6 +131,7 @@ impl LivingView {
                 wrapped(sky.drift[0], DRIFT_PERIOD).as_vec2(),
                 DVec2::from(sky.drift[2]).as_vec2(),
             ],
+            raining: cover.rain > 0.01 || sky.systems.iter().any(|s| s.rain > 0.0),
             near,
             far,
             flashes: flashes(&now),
@@ -146,7 +147,19 @@ fn flashes(now: &SkyNow<'_>) -> Vec<CloudFlash> {
         .map(|s| CloudFlash {
             position: Vec3::new(s.position.x as f32, s.height, s.position.y as f32),
             power: s.power * s.flash((clock - s.at) as f32),
+            foot: s.ground.then(|| s.position.as_vec2()),
+            seed: s.seed as f32 / 16_777_216.0,
         })
         .filter(|f| f.power > 0.01)
         .collect()
+}
+
+/// Lumière (0 à 1) que les éclairs en cours envoient autour de `eye`.
+#[must_use]
+pub fn glow_at(flashes: &[CloudFlash], eye: Vec3) -> f32 {
+    flashes
+        .iter()
+        .map(|f| f.power / (1.0 + (f.position.distance(eye) / 2000.0).powi(2)))
+        .sum::<f32>()
+        .min(1.5)
 }

@@ -77,7 +77,7 @@ fn shade_lit(albedo: vec3<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let n_dot_l = dot(n, l);
     let foliage = select(0.0, 0.35, albedo.g > albedo.r && albedo.g > albedo.b);
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
-    let sun = shadow_factor(world, max(n_dot_l, 0.0));
+    let sun = shadow_factor(world, max(n_dot_l, 0.0)) * cloud_shadow(world);
     let direct = albedo / PI * params.light_color.rgb * wrap * sun;
     return direct + indirect(n, world) * albedo;
 }

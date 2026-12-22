@@ -63,6 +63,7 @@ pub use animation::{
 pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, far_update_period};
 pub use builtin::BUILTIN_MODELS;
 pub use camera::Camera3d;
+pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
@@ -105,7 +106,6 @@ pub use myriade::{
     MAX_LIGHTS_PER_CLUSTER, MAX_MYRIADE_LIGHTS, MAX_SHADOW_RAYS, MyriadeStats, build_clusters,
     cluster_index, depth_slice,
 };
-pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
 pub use nature::{
     FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS, NatureRenderer, Sky, TankLayer,
     TankSurface, WaterSurface, sky_radiance_cpu, sun_transmittance,

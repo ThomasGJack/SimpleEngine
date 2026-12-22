@@ -561,22 +561,23 @@ impl Renderer3d {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
                 .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
-            if let Some(clouds) = frame.clouds.filter(|_| sky.living) {
-                let (layout, group) = self.nature.shared();
-                let renderer = self
-                    .clouds
-                    .get_or_insert_with(|| CloudRenderer::new(gpu, layout));
-                renderer.ensure_samples(&gpu.device, msaa);
+        }
+        match (&frame.sky, frame.clouds) {
+            (Some(sky), Some(clouds)) if sky.living => {
+                if self.clouds.wake(gpu, self.nature.shared().0, msaa) {
+                    self.rebuild_groups(&gpu.device);
+                }
                 // Une capture isolée n'a pas d'images voisines pour lisser le grain.
                 let steps = cloud_steps(settings.quality) * if frame.continuous { 1 } else { 3 };
-                renderer.prepare(
+                self.clouds.prepare(
                     gpu,
                     encoder,
-                    group,
+                    self.nature.shared().1,
                     (sky, clouds),
                     (steps, frame.continuous),
                 );
             }
+            _ => self.clouds.rest(gpu),
         }
         let has_glass = culled.main.iter().any(|g| g.transparent);
         let has_liquid = !frame.water.is_empty() || !frame.tanks.is_empty();
@@ -590,7 +591,9 @@ impl Renderer3d {
                 );
             }
             self.liquid
-                .get_or_insert_with(|| LiquidRenderer::new(gpu, self.nature.shared().0))
+                .get_or_insert_with(|| {
+                    LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
+                })
                 .prepare(gpu, msaa, size, (frame.water, frame.tanks), has_glass);
         }
         self.effects.set_far_update(settings.budget.far_update_m);
@@ -710,6 +713,8 @@ impl Renderer3d {
                 self.post.copy_depth(&gpu.device, encoder);
             }
             if let Some((depth, hdr)) = self.post.scene_views() {
+                self.clouds
+                    .draw_over(gpu, encoder, self.nature.shared().1, (hdr, depth));
                 self.nature.draw_post(gpu, encoder, hdr, depth);
             }
             self.timer.mark(encoder, "brouillard et pluie");

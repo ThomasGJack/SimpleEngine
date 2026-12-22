@@ -86,10 +86,12 @@ fn reflectance(layer: vec4<f32>, cosine: f32) -> vec3<f32> {
     return vec3<f32>(fresnel(1.0, layer.y, cosine));
 }
 
-// Lumière diffusée par une surface blanche horizontale, comme pour les objets de la scène.
-fn illumination() -> vec3<f32> {
+// Lumière diffusée par une surface blanche horizontale en `at`, comme pour les objets de la
+// scène.
+fn illumination(at: vec3<f32>) -> vec3<f32> {
     let sun = max(nature.sun.y, 0.0);
     return nature.sun_color.rgb * nature.sun_color.w * sun * (1.0 - fresnel(1.0, 1.333, sun)) / PI
+        * cloud_shadow(at)
         + nature.ambient.rgb;
 }
 
@@ -104,6 +106,11 @@ struct Hit {
 fn environment(dir: vec3<f32>) -> vec3<f32> {
     if nature.ambient.w < 0.5 {
         return nature.fog_color.rgb;
+    }
+    if cloud_data.toward.w > 0.5 {
+        // Les vaguelettes brouillent le reflet : moins de pas suffisent.
+        let ro = vec3<f32>(nature.camera.x, 0.0, nature.camera.z);
+        return max(living_sky(ro, dir, 0.5, true, 40.0), vec3<f32>(0.0));
     }
     return max(sky_radiance(dir), vec3<f32>(0.0));
 }
@@ -311,7 +318,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     }
     let to_camera = nature.camera.xyz - in.world;
     let v = normalize(to_camera);
-    let light = illumination();
+    let light = illumination(in.world);
     var out: LiquidOut;
     out.normal = vec4<f32>(n, 1.0);
     var color: vec3<f32>;
@@ -341,7 +348,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     let f = reflectance(layer, dot(n, v));
     var r = reflect(-v, n);
     r.y = abs(r.y);
-    color = seen(in.world, r) * f + glitter(layer, n, v, calm);
+    color = seen(in.world, r) * f + glitter(layer, n, v, calm) * cloud_shadow(in.world);
     if layer.z < 0.5 {
         let down = refract(-v, n, 1.0 / layer.y);
         let bottom = liquid.size.y / max(-down.y, 0.05);
@@ -413,7 +420,7 @@ fn fs_inside(in: ScreenOut) -> @location(0) vec4<f32> {
         color = vec3<f32>(0.0);
         path = 1e4;
     }
-    color = color * transmission(layer, path) + glow(layer, path) * illumination();
+    color = color * transmission(layer, path) + glow(layer, path) * illumination(eye);
     return vec4<f32>(tonemap(color), 1.0);
 }
 
@@ -484,7 +491,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
     let hi = lo + liquid.size.xyz;
     let count = u32(liquid.count.x);
     let surface = select(lo.y, liquid.layers[max(count, 1u) - 1u].x, count > 0u);
-    let light = illumination();
+    let light = illumination(in.world);
     let glass = liquid.flow.w > 0.5;
 
     let entry = max(ray_box(eye, dir, lo, hi).x, 0.0);

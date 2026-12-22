@@ -54,9 +54,9 @@ use crate::three::simplify::{LodBuild, build_lods};
 use crate::three::volume::VolumeSystem;
 
 use crate::error::format_ids;
+use crate::three::clouds::{CloudRenderer, CloudScene, data_source};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
-use crate::three::clouds::{CloudRenderer, CloudScene};
 use crate::three::nature::{
     FoliageParams, GrassPatch, LiquidRenderer, LiquidTargets, NatureRenderer, Sky, TankSurface,
     WaterSurface,
@@ -90,6 +90,7 @@ use crate::three::{
 };
 use crate::{GpuContext, ImageData, RenderError};
 
+pub(crate) use bindings::CLOUD_BINDINGS;
 use bindings::*;
 pub use frame::*;
 use lights::*;
@@ -235,8 +236,8 @@ pub struct Renderer3d {
     /// Phase 73 : doubles des modèles Maille (champ de Lueur, géométrie du ray tracing).
     maille_proxies: BTreeMap<u32, MailleRays>,
     nature: NatureRenderer,
-    /// Phase 159 : nuages du ciel vivant, créés au premier qui en a.
-    clouds: Option<CloudRenderer>,
+    /// Phase 159 : nuages du ciel vivant et leur ombre.
+    clouds: CloudRenderer,
     /// Phase 153 : créé à la première image qui contient un liquide.
     liquid: Option<LiquidRenderer>,
     /// Phase 70 : éclairage global dynamique.

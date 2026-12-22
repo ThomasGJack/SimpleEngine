@@ -38,6 +38,9 @@ pub(super) fn vertex_layouts() -> [Option<wgpu::VertexBufferLayout<'static>>; 3]
     ]
 }
 
+/// Phase 159 : état des nuages, leur ombre et son échantillonneur dans le groupe de la scène.
+pub(crate) const CLOUD_BINDINGS: [u32; 3] = [24, 25, 26];
+
 /// Entrée de texture de profondeur.
 pub(super) fn depth(
     binding: u32,
@@ -79,6 +82,17 @@ pub(super) fn scene_entries() -> Vec<wgpu::BindGroupLayoutEntry> {
     entries.extend(lueur::pbr_layout_entries());
     // Phase 71 : Myriade.
     entries.extend(myriade::layout_entries());
+    // Phase 159 : ombre des nuages.
+    let [data, shadow, edge] = CLOUD_BINDINGS;
+    entries.extend([
+        uniform_entry(data, wgpu::ShaderStages::FRAGMENT),
+        texture_entry(
+            shadow,
+            wgpu::TextureSampleType::Float { filterable: true },
+            wgpu::TextureViewDimension::D2,
+        ),
+        sampler_entry(edge, wgpu::SamplerBindingType::Filtering),
+    ]);
     entries
 }
 
@@ -210,6 +224,8 @@ pub(super) struct GroupInputs<'a> {
     pub(super) lueur: LueurBindings<'a>,
     /// Phase 71 : Myriade (liaisons 20 à 22).
     pub(super) myriade: &'a MyriadeGpu,
+    /// Phase 159 : ombre des nuages (liaisons 24 à 26).
+    pub(super) clouds: (&'a wgpu::Buffer, &'a wgpu::TextureView, &'a wgpu::Sampler),
 }
 
 /// Liaisons du groupe 0 de la passe PBR (`env` : cubemap de la sonde de réflexion).
@@ -307,6 +323,21 @@ pub(super) fn scene_group_entries<'a>(
         },
     ];
     entries.extend(i.myriade.bind_entries());
+    let [data, shadow, edge] = CLOUD_BINDINGS;
+    entries.extend([
+        wgpu::BindGroupEntry {
+            binding: data,
+            resource: i.clouds.0.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: shadow,
+            resource: texture(i.clouds.1),
+        },
+        wgpu::BindGroupEntry {
+            binding: edge,
+            resource: wgpu::BindingResource::Sampler(i.clouds.2),
+        },
+    ]);
     entries
 }
 

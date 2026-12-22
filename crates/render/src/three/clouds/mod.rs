@@ -60,6 +60,10 @@ pub struct CloudFlash {
     pub position: Vec3,
     /// Force (0 à 1 environ).
     pub power: f32,
+    /// Pied de l'éclair (X, Z) s'il touche le sol.
+    pub foot: Option<Vec2>,
+    /// Graine de sa forme (0 à 1).
+    pub seed: f32,
 }
 
 /// Nuages d'une image.
@@ -83,6 +87,8 @@ pub struct CloudScene {
     pub near: CloudMap,
     /// Carte large.
     pub far: CloudMap,
+    /// `true` s'il pleut quelque part sur les cartes.
+    pub raining: bool,
     /// Éclairs en cours : les [`MAX_FLASHES`] premiers comptent.
     pub flashes: Vec<CloudFlash>,
 }
@@ -100,6 +106,7 @@ struct CloudUniform {
     sky: [f32; 4],
     ground: [f32; 4],
     flashes: [[f32; 4]; MAX_FLASHES],
+    bolts: [[f32; 4]; MAX_FLASHES],
 }
 
 /// Nombre à demi-précision (0 à 65504), ce qu'une texture filtrable sait garder.
@@ -167,41 +174,82 @@ impl MapTexture {
     }
 
     fn view(&self) -> wgpu::TextureView {
-        self.texture.create_view(&wgpu::TextureViewDescriptor::default())
+        self.texture
+            .create_view(&wgpu::TextureViewDescriptor::default())
     }
 }
 
-/// Dessine les nuages du ciel vivant.
-pub(crate) struct CloudRenderer {
+/// Ce qui ne sert qu'à un ciel vivant, créé au premier qui se montre.
+struct Engine {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    over: wgpu::RenderPipeline,
+    depth_layout: wgpu::BindGroupLayout,
     shadow: wgpu::ComputePipeline,
-    shadow_group: wgpu::BindGroup,
-    shadow_view: wgpu::TextureView,
-    layout: wgpu::BindGroupLayout,
-    group: wgpu::BindGroup,
-    uniform: wgpu::Buffer,
+    shadow_out: wgpu::BindGroup,
+    write_layout: wgpu::BindGroupLayout,
+    write_group: wgpu::BindGroup,
+}
+
+/// Textures du groupe des nuages : vides (1 × 1) tant qu'aucun ciel vivant ne se montre.
+struct Views {
     near: MapTexture,
     far: MapTexture,
     noise: wgpu::TextureView,
-    wrap: wgpu::Sampler,
-    border: wgpu::Sampler,
+    shadow: wgpu::TextureView,
     phases: wgpu::Buffer,
+}
+
+/// Dessine les nuages du ciel vivant et prête leur ombre au reste de la scène.
+pub(crate) struct CloudRenderer {
+    layout: wgpu::BindGroupLayout,
+    group: wgpu::BindGroup,
+    uniform: wgpu::Buffer,
+    samplers: [wgpu::Sampler; 2],
+    views: Views,
+    engine: Option<Engine>,
+    active: bool,
     frame: u32,
 }
 
-fn living_source(more: &str) -> String {
+/// Liaisons de l'état des nuages, de leur ombre et de son échantillonneur dans le groupe des
+/// nuages.
+const OWN_BINDINGS: [u32; 3] = [0, 7, 5];
+
+/// WGSL : état des nuages et fonction `cloud_shadow`, au groupe et aux liaisons donnés.
+pub(crate) fn data_source(group: u32, [data, shadow, edge]: [u32; 3]) -> String {
+    include_str!("data.wgsl")
+        .replace("@group(CLOUDS)", &format!("@group({group})"))
+        .replace("B_DATA", &data.to_string())
+        .replace("B_SHADOW", &shadow.to_string())
+        .replace("B_EDGE", &edge.to_string())
+}
+
+/// WGSL : `cloud_shadow` avec le groupe des nuages en `group`.
+pub(crate) fn shade_source(group: u32) -> String {
+    data_source(group, OWN_BINDINGS)
+}
+
+/// WGSL : ombre et vue des nuages (`living_sky`), avec le groupe des nuages en `group`.
+/// À placer derrière `nature/common.wgsl`.
+pub(crate) fn living_source(group: u32) -> String {
+    let living = include_str!("living.wgsl").replace("@group(CLOUDS)", &format!("@group({group})"));
+    format!("{}\n{living}", shade_source(group))
+}
+
+fn sky_source(more: &str) -> String {
     [
         include_str!("../nature/common.wgsl"),
-        include_str!("living.wgsl"),
+        &living_source(1),
         more,
     ]
     .join("\n")
 }
 
-fn layouts(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    let visibility = wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE;
+/// Disposition du groupe des nuages ; `shaded` : avec la carte d'ombre (sauf pour qui l'écrit).
+fn group_layout(device: &wgpu::Device, shaded: bool) -> wgpu::BindGroupLayout {
+    let visibility = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
     let texture = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
         binding,
         visibility,
@@ -228,17 +276,21 @@ fn layouts(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         },
         count: None,
     };
+    let mut entries = vec![
+        buffer(0, wgpu::BufferBindingType::Uniform),
+        texture(1, wgpu::TextureViewDimension::D2),
+        texture(2, wgpu::TextureViewDimension::D2),
+        texture(3, wgpu::TextureViewDimension::D3),
+        sampler(4),
+        sampler(5),
+        buffer(6, wgpu::BufferBindingType::Storage { read_only: true }),
+    ];
+    if shaded {
+        entries.push(texture(7, wgpu::TextureViewDimension::D2));
+    }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("se_render.clouds_layout"),
-        entries: &[
-            buffer(0, wgpu::BufferBindingType::Uniform),
-            texture(1, wgpu::TextureViewDimension::D2),
-            texture(2, wgpu::TextureViewDimension::D2),
-            texture(3, wgpu::TextureViewDimension::D3),
-            sampler(4),
-            sampler(5),
-            buffer(6, wgpu::BufferBindingType::Storage { read_only: true }),
-        ],
+        entries: &entries,
     })
 }
 
@@ -350,11 +402,8 @@ fn compute(
 }
 
 impl CloudRenderer {
-    /// `nature` : disposition du groupe commun du ciel.
-    pub(crate) fn new(gpu: &GpuContext, nature: &wgpu::BindGroupLayout) -> Self {
+    pub(crate) fn new(gpu: &GpuContext) -> Self {
         let device = &gpu.device;
-        let noise = bake_noise(gpu);
-        let layout = layouts(device);
         let sampler = |mode| {
             device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("se_render.clouds"),
@@ -366,30 +415,109 @@ impl CloudRenderer {
                 ..wgpu::SamplerDescriptor::default()
             })
         };
-        let (wrap, border) = (
+        let samplers = [
             sampler(wgpu::AddressMode::Repeat),
             sampler(wgpu::AddressMode::ClampToEdge),
-        );
+        ];
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.clouds_uniform"),
             size: std::mem::size_of::<CloudUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let phases = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let empty = |dimension, view| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("se_render.no_clouds"),
+                    size: wgpu::Extent3d::default(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(view),
+                    ..wgpu::TextureViewDescriptor::default()
+                })
+        };
+        let views = Views {
+            near: MapTexture::new(device, 1),
+            far: MapTexture::new(device, 1),
+            noise: empty(wgpu::TextureDimension::D3, wgpu::TextureViewDimension::D3),
+            shadow: empty(wgpu::TextureDimension::D2, wgpu::TextureViewDimension::D2),
+            phases: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("se_render.cloud_phases"),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            }),
+        };
+        let layout = group_layout(device, true);
+        let group = bind(device, &layout, &uniform, &samplers, (&views, true));
+        Self {
+            layout,
+            group,
+            uniform,
+            samplers,
+            views,
+            engine: None,
+            active: false,
+            frame: 0,
+        }
+    }
+
+    /// Disposition et groupe des nuages (`cloud_shadow`, `living_sky`).
+    pub(crate) fn shared(&self) -> (&wgpu::BindGroupLayout, &wgpu::BindGroup) {
+        (&self.layout, &self.group)
+    }
+
+    /// État des nuages, carte d'ombre et échantillonneur, pour le groupe de la scène.
+    pub(crate) fn shade(&self) -> (&wgpu::Buffer, &wgpu::TextureView, &wgpu::Sampler) {
+        (&self.uniform, &self.views.shadow, &self.samplers[1])
+    }
+
+    /// `true` si l'image montre un ciel vivant.
+    pub(crate) fn active(&self) -> bool {
+        self.active
+    }
+
+    /// Crée au besoin ce que demande un ciel vivant. Renvoie `true` si la carte d'ombre est
+    /// nouvelle. `nature` : disposition du groupe commun du ciel.
+    pub(crate) fn wake(
+        &mut self,
+        gpu: &GpuContext,
+        nature: &wgpu::BindGroupLayout,
+        samples: u32,
+    ) -> bool {
+        let new = self.engine.is_none();
+        if new {
+            self.engine = Some(self.start(gpu, nature));
+        }
+        if let Some(engine) = &mut self.engine
+            && !engine.pipelines.iter().any(|(n, _)| *n == samples)
+        {
+            let pipeline = NatureTargets::sky_pipeline(
+                &gpu.device,
+                ("se_render.living_sky", &engine.pipeline_layout),
+                (&engine.shader, "vs_living", "fs_living"),
+                samples,
+            );
+            engine.pipelines.push((samples, pipeline));
+        }
+        new
+    }
+
+    fn start(&mut self, gpu: &GpuContext, nature: &wgpu::BindGroupLayout) -> Engine {
+        let device = &gpu.device;
+        self.views.noise = bake_noise(gpu);
+        self.views.phases = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("se_render.cloud_phases"),
             contents: bytemuck::cast_slice(&optics::phase_table()),
             usage: wgpu::BufferUsages::STORAGE,
         });
-        let (near, far) = (MapTexture::new(device, 1), MapTexture::new(device, 1));
-        let group = Self::bind(
-            device,
-            &layout,
-            (&uniform, &phases),
-            [&near.view(), &far.view(), &noise],
-            [&wrap, &border],
-        );
-        let (shadow_view, shadow_layout, shadow_group) = storage(
+        let (shadow_view, shadow_layout, shadow_out) = storage(
             device,
             "se_render.cloud_shadow",
             wgpu::Extent3d {
@@ -399,89 +527,65 @@ impl CloudRenderer {
             },
             wgpu::TextureFormat::Rgba16Float,
         );
+        self.views.shadow = shadow_view;
+        let write_layout = group_layout(device, false);
         let module = |label, more: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(living_source(more).into()),
+                source: wgpu::ShaderSource::Wgsl(sky_source(more).into()),
             })
         };
         let shadow = compute(
             device,
             &module("se_render.cloud_shadow", include_str!("shadow.wgsl")),
             "cs_shadow",
-            &[Some(nature), Some(&layout), Some(&shadow_layout)],
+            &[Some(nature), Some(&write_layout), Some(&shadow_layout)],
         );
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.living_sky"),
-            bind_group_layouts: &[Some(nature), Some(&layout)],
+            bind_group_layouts: &[Some(nature), Some(&self.layout)],
             immediate_size: 0,
         });
-        Self {
-            shader: module("se_render.living_sky", ""),
+        let (over, depth_layout) = NatureTargets::over_pipeline(
+            device,
+            &module("se_render.clouds_over", include_str!("over.wgsl")),
+            [nature, &self.layout],
+        );
+        self.group = self.bind(device, &self.layout, true);
+        Engine {
+            over,
+            depth_layout,
+            shader: module("se_render.living_sky", include_str!("draw.wgsl")),
             pipeline_layout,
             pipelines: Vec::new(),
             shadow,
-            shadow_group,
-            shadow_view,
-            layout,
-            group,
-            uniform,
-            near,
-            far,
-            noise,
-            wrap,
-            border,
-            phases,
-            frame: 0,
+            shadow_out,
+            write_group: self.bind(device, &write_layout, false),
+            write_layout,
         }
     }
 
     fn bind(
+        &self,
         device: &wgpu::Device,
         layout: &wgpu::BindGroupLayout,
-        (uniform, phases): (&wgpu::Buffer, &wgpu::Buffer),
-        views: [&wgpu::TextureView; 3],
-        samplers: [&wgpu::Sampler; 2],
+        shaded: bool,
     ) -> wgpu::BindGroup {
-        let texture = |k: usize| wgpu::BindGroupEntry {
-            binding: 1 + k as u32,
-            resource: wgpu::BindingResource::TextureView(views[k]),
-        };
-        let sampler = |k: usize| wgpu::BindGroupEntry {
-            binding: 4 + k as u32,
-            resource: wgpu::BindingResource::Sampler(samplers[k]),
-        };
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.clouds_group"),
+        bind(
+            device,
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                texture(0),
-                texture(1),
-                texture(2),
-                sampler(0),
-                sampler(1),
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: phases.as_entire_binding(),
-                },
-            ],
-        })
+            &self.uniform,
+            &self.samplers,
+            (&self.views, shaded),
+        )
     }
 
-    /// Prépare le pipeline pour une passe à `samples` échantillons.
-    pub(crate) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {
-        if !self.pipelines.iter().any(|(n, _)| *n == samples) {
-            let pipeline = NatureTargets::sky_pipeline(
-                device,
-                ("se_render.living_sky", &self.pipeline_layout),
-                (&self.shader, "vs_living", "fs_living"),
-                samples,
-            );
-            self.pipelines.push((samples, pipeline));
+    /// Image sans ciel vivant : pas d'ombre de nuage.
+    pub(crate) fn rest(&mut self, gpu: &GpuContext) {
+        if std::mem::take(&mut self.active) {
+            let none: CloudUniform = bytemuck::Zeroable::zeroed();
+            gpu.queue
+                .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&none));
         }
     }
 
@@ -495,30 +599,64 @@ impl CloudRenderer {
         (sky, scene): (&Sky, &CloudScene),
         (steps, moving): (u32, bool),
     ) {
+        self.active = true;
         self.frame = if moving { self.frame % 64 + 1 } else { 0 };
         let uniform = uniform_of(sky, scene, steps, self.frame);
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-        let near = self.near.update(gpu, &scene.near);
-        if self.far.update(gpu, &scene.far) || near {
-            self.group = Self::bind(
-                &gpu.device,
-                &self.layout,
-                (&self.uniform, &self.phases),
-                [&self.near.view(), &self.far.view(), &self.noise],
-                [&self.wrap, &self.border],
-            );
+        let near = self.views.near.update(gpu, &scene.near);
+        let grown = self.views.far.update(gpu, &scene.far) || near;
+        if grown {
+            self.group = self.bind(&gpu.device, &self.layout, true);
+            let write = self
+                .engine
+                .as_ref()
+                .map(|e| self.bind(&gpu.device, &e.write_layout, false));
+            if let (Some(engine), Some(write)) = (&mut self.engine, write) {
+                engine.write_group = write;
+            }
         }
+        let Some(engine) = &self.engine else {
+            return;
+        };
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.cloud_shadow"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.shadow);
+        pass.set_pipeline(&engine.shadow);
         pass.set_bind_group(0, nature, &[]);
-        pass.set_bind_group(1, &self.group, &[]);
-        pass.set_bind_group(2, &self.shadow_group, &[]);
+        pass.set_bind_group(1, &engine.write_group, &[]);
+        pass.set_bind_group(2, &engine.shadow_out, &[]);
         let n = SHADOW_SIDE / 8;
         pass.dispatch_workgroups(n, n, 1);
+    }
+
+    /// Nuages et rideaux de pluie devant le décor, par-dessus l'image `target` ; `depth` :
+    /// profondeur de la scène.
+    pub(crate) fn draw_over(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        nature: &wgpu::BindGroup,
+        (target, depth): (&wgpu::TextureView, &wgpu::TextureView),
+    ) {
+        let Some(engine) = self.engine.as_ref().filter(|_| self.active) else {
+            return;
+        };
+        let depth = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.clouds_depth"),
+            layout: &engine.depth_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth),
+            }],
+        });
+        let mut pass = NatureTargets::over_pass(encoder, target);
+        pass.set_pipeline(&engine.over);
+        pass.set_bind_group(0, nature, &[]);
+        pass.set_bind_group(1, &self.group, &[]);
+        pass.set_bind_group(2, &depth, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// Dessine le ciel et ses nuages dans la passe de la scène.
@@ -528,18 +666,43 @@ impl CloudRenderer {
         nature: &wgpu::BindGroup,
         samples: u32,
     ) {
-        if let Some((_, pipeline)) = self.pipelines.iter().find(|(n, _)| *n == samples) {
+        let pipelines = self.engine.iter().flat_map(|e| &e.pipelines);
+        if let Some((_, pipeline)) = pipelines.into_iter().find(|(n, _)| *n == samples) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, nature, &[]);
             pass.set_bind_group(1, &self.group, &[]);
             pass.draw(0..3, 0..1);
         }
     }
+}
 
-    /// Carte d'ombre : part du soleil qui passe.
-    pub(crate) fn shadow_view(&self) -> &wgpu::TextureView {
-        &self.shadow_view
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    [wrap, edge]: &[wgpu::Sampler; 2],
+    (views, shaded): (&Views, bool),
+) -> wgpu::BindGroup {
+    let (near, far) = (views.near.view(), views.far.view());
+    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+    let texture = wgpu::BindingResource::TextureView;
+    let mut entries = vec![
+        entry(0, uniform.as_entire_binding()),
+        entry(1, texture(&near)),
+        entry(2, texture(&far)),
+        entry(3, texture(&views.noise)),
+        entry(4, wgpu::BindingResource::Sampler(wrap)),
+        entry(5, wgpu::BindingResource::Sampler(edge)),
+        entry(6, views.phases.as_entire_binding()),
+    ];
+    if shaded {
+        entries.push(entry(7, texture(&views.shadow)));
     }
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("se_render.clouds_group"),
+        layout,
+        entries: &entries,
+    })
 }
 
 fn uniform_of(sky: &Sky, scene: &CloudScene, steps: u32, frame: u32) -> CloudUniform {
@@ -554,12 +717,16 @@ fn uniform_of(sky: &Sky, scene: &CloudScene, steps: u32, frame: u32) -> CloudUni
         light.color * light.intensity
     };
     let ambient = sky.diffuse_light();
-    let ground = (ambient + light.color * light.intensity * toward.y / std::f32::consts::PI)
-        * GROUND_ALBEDO;
+    let ground =
+        (ambient + light.color * light.intensity * toward.y / std::f32::consts::PI) * GROUND_ALBEDO;
     let map = |m: &CloudMap, w: f32| [m.center.x, m.center.y, m.half.max(1.0), w];
     let mut flashes = [[0.0; 4]; MAX_FLASHES];
-    for (out, flash) in flashes.iter_mut().zip(&scene.flashes) {
+    let mut bolts = [[0.0; 4]; MAX_FLASHES];
+    for ((out, bolt), flash) in flashes.iter_mut().zip(&mut bolts).zip(&scene.flashes) {
         *out = flash.position.extend(flash.power).to_array();
+        if let Some(foot) = flash.foot {
+            *bolt = [foot.x, foot.y, flash.seed, 1.0];
+        }
     }
     let (low, high) = (scene.drift[0], scene.drift[1]);
     CloudUniform {
@@ -579,10 +746,13 @@ fn uniform_of(sky: &Sky, scene: &CloudScene, steps: u32, frame: u32) -> CloudUni
         ],
         drift: [low.x, low.y, high.x, high.y],
         sun: sun.extend(steps as f32).to_array(),
-        toward: toward.extend(0.0).to_array(),
+        toward: toward.extend(1.0).to_array(),
         sky: ambient.extend(frame as f32).to_array(),
-        ground: ground.extend(0.0).to_array(),
+        ground: ground
+            .extend(if scene.raining { 1.0 } else { 0.0 })
+            .to_array(),
         flashes,
+        bolts,
     }
 }
 
