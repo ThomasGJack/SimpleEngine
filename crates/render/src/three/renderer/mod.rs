@@ -93,6 +93,7 @@ use crate::three::shadow_cache::{
     CachePolicy, ShadowCache, ShadowDecision, ShadowKind, ShadowRequest, Signature,
 };
 use crate::three::upscale::{UpscaleMode, Upscaler, Upscaling};
+use crate::three::vault::{SkyGroups, Vault, VaultInput};
 use crate::three::wind_map::{WindBuffer, WindMap};
 use crate::three::{
     Camera3d, CrowdAgent, CrowdModelId, DirectionalLight, ModelData, Skeleton, SkinVertex, Vertex3d,
@@ -267,6 +268,8 @@ pub struct Renderer3d {
     nature: NatureRenderer,
     /// Phase 159 : nuages du ciel vivant et leur ombre.
     clouds: CloudRenderer,
+    /// Phase 106 : ciel et nuages repris d'une image à l'autre.
+    vault: Vault,
     /// Vent local (phase 158).
     wind: WindBuffer,
     /// Phase 153 : créé à la première image qui contient un liquide.
@@ -429,6 +432,7 @@ impl Renderer3d {
         } else {
             self.view_histories.truncate(count);
         }
+        self.vault.keep_views(count.max(2));
         if before != count || current != index {
             // Pyramide de profondeur, cartes d'ombre : elles suivaient l'autre caméra.
             self.maille.invalidate_hzb();

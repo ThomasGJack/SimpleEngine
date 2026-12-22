@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Phase 106 — ciel moins cher (Voûte).** Le ciel et ses nuages coûtent 4 à 7 fois moins à la carte graphique, avec la même image et moins de grain. La lumière de l'air est rangée dans une table, et les nuages sont repris d'une image à l'autre au lieu d'être tout recalculés. Rien à régler : chaque préréglage de qualité a ses valeurs, modifiables par l'IA (`set_render_effect`, effet `sky`).
 - **Courses de motos et de bateaux.** « Une course de 6 motos en montagne », « 5 jet-skis à la plage », « une moto contre 3 voitures » : le jeu complet se crée en une phrase, avec adversaires et jusqu'en ligne. Motos routières, sportives, moto-cross et scooters ; hors-bord, vedettes et jet-skis, chacun avec son pilote. Un bateau court sur l'eau, entre des bouées, des berges et des tribunes ; `race_cars` change toute la grille de véhicule et refait le circuit s'il le faut. Une moto tombée se relève en accélérant, un bateau retourné est remis à flot en deux secondes, et l'écran le dit.
 - **Phase 168 — bateaux et sous-marins.** Un bateau flotte sur la vraie forme de sa coque : il s'enfonce selon son poids, roule dans les vagues, revient droit, et chavire si on le charge trop haut. Voiliers poussés par le vent, avec leur quille et leur gîte. Une coque percée se remplit compartiment par compartiment, penche, puis coule ; une pompe peut la sauver. Un sous-marin tient sa profondeur avec ses ballasts et ses barres, vide l'eau à l'air comprimé, et sa coque cède à la profondeur calculée. Derrière un bateau s'ouvre un vrai sillage, à 19,5° de chaque côté, qui fait bouger ceux qu'il croise. Sonar actif et passif. Outils MCP `vehicle_leak` et `vehicle_sonar`, fonctions Luau `vehicle.naval`, `vehicle.leak`, `vehicle.sonar`, section **Flottaison** de l'atelier.
 - **Abordages en bateau.** Une petite coque heurtée de côté glisse et se redresse, au lieu de se retourner au moindre choc un peu vif.
@@ -110,6 +111,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Phase 135 — événements et minuteries des scripts.** Un script réagit au lieu de tout surveiller à chaque tick : `on_enter` / `on_exit` (nouveau composant `Zone`), `on_contact` / `on_contact_end` (2D et 3D), `on_click`, `on_player_join` / `on_player_leave`, et `on_start(self)` pour les scripts d'entité. Attente avec `timer.after` et `timer.every`, messages entre scripts avec `message.on`, `send` et `broadcast`, `entity.patch` pour ne changer que quelques champs. Abonnements et minuteries sont dans l'ECS (composant `ScriptState`) : ils continuent après un rechargement et se sauvegardent avec la scène. Une porte automatique tient en 9 lignes (`assets/scripts/porte_auto.luau`). Outils MCP `script_events` (qui attend quoi) et `send_script_event` (provoquer un événement pour essayer).
 
 ### Modifié
+- **Incendie entre de grands murs :** la chaleur reçue par chaque face se calcule sur tous les cœurs, avec le même résultat (environ 20 % de temps en moins sur 4 cœurs).
 
 - **Jeu web plus léger :** 12,1 Mo au lieu de 18,9 (4 Mo compressés au lieu de 5,5), avec un profil de compilation à part (`--profile web`).
 - **Objets très légers dans l'air.** Un ballon, une balle de ping-pong ou une feuille atteignent leur vraie vitesse de chute ou de montée : le frottement de l'air tient compte du poids et de la portance dans le même pas de calcul.
@@ -147,6 +149,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Les orages arrivent dans le navigateur.** Un joueur sur une page web voyait un ciel dégagé sous un orage local : il a maintenant les mêmes nuages, la même averse et le même vent que les joueurs sur PC.
+- **Boule, lanterne ou enseigne qui porte sa lumière.** En qualité moyenne et au-dessus, un objet lumineux faisait de l'ombre à la lumière posée sur lui et la pièce restait noire. Il éclaire maintenant autour de lui dans toutes les qualités.
 - **La pluie et la neige ne tombent plus dans les maisons.** Sous un toit, un pont ou un porche, plus de gouttes, de flaques ni de neige au sol ; dehors, rien ne change.
 - **L'IA qui regarde ou mesure ne change plus la scène.** Enregistrer le son, vérifier les flashs ou mesurer les performances faisait tomber les objets de la scène ouverte, sans annulation possible : elle revient maintenant juste après la mesure. Lire la liste des constructions, l'heure du jeu, les appels d'urgence ou l'hôtel des ventes, ou recevoir un refus, n'ajoute plus d'objet caché.
 

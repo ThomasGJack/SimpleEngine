@@ -10,6 +10,7 @@
 //! MCP `build_game` avec `platform: "web"`) produit `index.html`, `se_web.js`,
 //! `se_web_bg.wasm` et, avec un projet, une copie de ses `assets/`.
 
+pub mod bench;
 pub mod retry;
 pub mod session;
 

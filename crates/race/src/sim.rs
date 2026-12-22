@@ -135,7 +135,8 @@ fn built_craft(params: &VehicleParams, b: &Built) -> Option<Craft> {
     }
     (b.family == VehicleKind::Boat).then_some(Craft {
         body: CarParams {
-            brake: 2.5,
+            // L'eau seule freine une coque.
+            brake: 2.0,
             max_lateral_accel: 5.0,
             ..body
         },
@@ -433,6 +434,27 @@ mod tests {
                     };
                     assert_eq!(b.land.bike.is_some(), style.family() == Family::Bike);
                     assert!(r.off_road_s < 6.0, "{style:?} {handling:?} : {r:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn boats_keep_to_the_circuit_with_every_handling() {
+        for seed in 1..7 {
+            let g = lake(seed, Landscape::Island, true);
+            for handling in Handling::ALL {
+                let spec = CarSpec {
+                    style: CarStyle::Speedboat,
+                    handling: *handling,
+                    ..CarSpec::default()
+                };
+                for skill in [0.5, 0.75, 1.0] {
+                    let r = test_drive(&g, &spec.params(), skill, 1);
+                    assert!(
+                        r.finished && r.off_road_s < 6.0,
+                        "circuit {seed}, {handling:?}, {skill} : {r:?}"
+                    );
                 }
             }
         }
