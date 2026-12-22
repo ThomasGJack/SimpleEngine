@@ -6,6 +6,7 @@ use glam::{Quat, Vec3};
 use se_ecs::Transform3d;
 use serde::{Deserialize, Serialize};
 
+use crate::land::trailer::{MAX_TRAILERS, TowState};
 use crate::real::CarState;
 use crate::real::state::CAR_STATE_BYTES;
 
@@ -17,6 +18,10 @@ pub const FLAG_IN_WATER: u8 = 2;
 pub const FLAG_CRASHED: u8 = 4;
 /// Cheval : épuisé, pas de galop avant d'avoir récupéré.
 pub const FLAG_EXHAUSTED: u8 = 8;
+
+fn straight(tows: &[TowState; MAX_TRAILERS]) -> bool {
+    *tows == [TowState::default(); MAX_TRAILERS]
+}
 
 fn is_new(car: &CarState) -> bool {
     *car == CarState::default()
@@ -175,6 +180,9 @@ pub struct VehicleState {
     /// Pièces d'un véhicule assemblé.
     #[serde(skip_serializing_if = "MachineState::is_new")]
     pub machine: MachineState,
+    /// Remorques, de la première à la dernière.
+    #[serde(skip_serializing_if = "straight")]
+    pub tows: [TowState; MAX_TRAILERS],
 }
 
 impl Default for VehicleState {
@@ -196,6 +204,7 @@ impl Default for VehicleState {
             last_buttons: 0,
             car: CarState::default(),
             machine: MachineState::default(),
+            tows: [TowState::default(); MAX_TRAILERS],
         }
     }
 }
@@ -330,6 +339,7 @@ impl VehicleState {
             last_buttons: tail[2],
             car,
             machine,
+            tows: Default::default(),
         })
     }
 }
