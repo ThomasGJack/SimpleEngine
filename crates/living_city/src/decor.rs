@@ -123,7 +123,7 @@ impl Decor {
         let solid = world.spawn(Name("Ville solide".to_owned())).id();
         entities.push(solid);
         ground.make_solid(world, solid)?;
-        world.insert_resource(GroundResource(Arc::new(SharedGround(ground.clone()))));
+        world.insert_resource(GroundResource::new(SharedGround(ground.clone())).owned_by(solid));
         Ok(Self {
             plan,
             ground,

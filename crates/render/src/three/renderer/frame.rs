@@ -72,7 +72,7 @@ pub struct Frame3d<'a> {
     /// Point de vue.
     pub camera: Camera3d,
     /// Phase 113 : point du monde d'où sont mesurées toutes les positions de l'image, en
-    /// multiples de [`crate::ORIGIN_STEP`] sur X et Z (Y : 0). Il suit la caméra loin du centre du
+    /// multiples de [`crate::ORIGIN_STEP`] sur X et Z (et sur Y au-dessus de 8 km). Il suit la caméra loin du centre du
     /// monde, où un nombre à 32 bits n'est plus assez fin. Voir [`crate::render_origin`].
     pub origin: DVec3,
     /// Soleil + ambiante.
@@ -146,7 +146,7 @@ pub struct Frame3d<'a> {
 impl<'a> Frame3d<'a> {
     /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
     /// celle du milieu des yeux en stéréo, sinon la caméra.
-    pub(super) fn shared_camera(&self) -> &Camera3d {
+    pub(in crate::three) fn shared_camera(&self) -> &Camera3d {
         self.stereo.as_ref().map_or(&self.camera, |s| &s.center)
     }
 

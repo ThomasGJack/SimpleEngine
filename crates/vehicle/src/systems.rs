@@ -8,7 +8,7 @@ use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
-use se_physics::{Physics3d, Physics3dConfig, install_physics3d};
+use se_physics::{Physics3d, Physics3dConfig, Reaction, install_physics3d};
 
 use crate::bots::{ai_input, look_after};
 use crate::collide::vehicle_collisions;
@@ -16,15 +16,19 @@ use crate::components::{
     DriverLink, ScriptedMotion, Seated, Seats, Vehicle, VehicleAi, VehicleControls,
     register_vehicle_components,
 };
+use crate::damage::step::{Crashes, damage_system};
+use crate::damage::{Crash, CrashLog};
 use crate::ground::GroundResource;
+use crate::hull::VehicleHull;
 use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
+use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
-use crate::physics::step;
+use crate::physics::step_hull;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{WorldGround, ensure_vehicle_bodies, recoil};
+use crate::solid::{Recoil, WorldGround, ensure_vehicle_bodies, hull_of, recoil};
 use crate::state::VehicleState;
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -68,13 +72,18 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         .get::<VehicleState>(entity)
         .copied()
         .unwrap_or_default();
-    let impulse = world
+    let felt = world
         .get_resource_mut::<Physics3d>()
-        .map_or(Vec3::ZERO, |mut p| p.take_reaction(entity));
-    if impulse != Vec3::ZERO {
-        state.velocity += recoil(state.velocity, impulse, vehicle.params.mass());
+        .map(|mut p| p.take_reaction(entity))
+        .unwrap_or_default();
+    if !felt.is_empty() {
+        let felt_by = recoil(state.velocity, &felt, vehicle.params.mass());
+        state.velocity += felt_by.change;
         let limit = state.ground_speed();
         state.speed = state.speed.clamp(-limit, limit);
+        if let Some(crash) = crash_of(&state, &felt, &felt_by) {
+            note(world, entity, vec![crash]);
+        }
     }
     if matches!(
         vehicle.params,
@@ -92,6 +101,26 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
         }
     }
     Some((vehicle, state))
+}
+
+/// Part de l'énergie d'un choc contre un objet poussé que prend la tôle ; l'objet dissipe le reste.
+const SHEET_SHARE: f32 = 0.5;
+/// Demi-largeur (m) de carrosserie touchée par un objet poussé.
+const DEBRIS_REACH: f32 = 0.4;
+
+/// Ce que la tôle sent d'un mur qui cède ou d'un objet poussé.
+fn crash_of(state: &VehicleState, felt: &Reaction, felt_by: &Recoil) -> Option<Crash> {
+    let back = state.rotation().inverse();
+    let at = back * (felt.point()? - state.exact()).as_vec3();
+    let push = (back * felt_by.change).try_normalize()?;
+    (felt_by.energy > 0.0).then(|| Crash {
+        at,
+        push,
+        energy: felt_by.energy * SHEET_SHARE,
+        jolt: felt_by.change.length(),
+        reach: (-DEBRIS_REACH, DEBRIS_REACH),
+        band: None,
+    })
 }
 
 /// Écrit l'état d'un véhicule après son pas : `VehicleState` et `Transform3d`.
@@ -112,8 +141,22 @@ fn settle(world: &mut World, entity: Entity, state: VehicleState) {
         dig::note(world, arm, was, now);
     }
     let mut e = world.entity_mut(entity);
-    let base = e.get::<Transform3d>().copied().unwrap_or_default();
-    e.insert((state, state.transform(&base)));
+    let base = e.get::<Transform3d>().copied();
+    let pose = state.transform(&base.unwrap_or_default());
+    if base.is_some_and(|base| looks_same(&base, &pose)) {
+        e.insert(state);
+    } else {
+        e.insert((state, pose));
+    }
+}
+
+/// La même place, tournée pareil à l'œil : à l'arrêt, les ressorts d'une voiture tremblent encore d'un milliardième
+/// de degré, et chaque écriture renverrait sa pose exacte à tous les joueurs. L'écart se mesure à
+/// la pose écrite : il ne s'accumule pas.
+fn looks_same(old: &Transform3d, new: &Transform3d) -> bool {
+    old.position() == new.position()
+        && (old.rotation - new.rotation).abs().max_element() < 1e-3
+        && old.scale == new.scale
 }
 
 /// Avance un véhicule d'un pas : écrit `VehicleState` et `Transform3d`.
@@ -121,39 +164,58 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let Some((vehicle, state)) = ready(world, entity) else {
         return;
     };
-    let ground = WorldGround::around(world, Some(entity), state.exact());
-    let next = step(&vehicle.params, &state, input, &ground, dt);
+    let log = CrashLog::default();
+    let ground = WorldGround::around(world, Some(entity), state.exact()).noting(&log);
+    let hull = hull_of(world, entity, &vehicle.params);
+    let next = step_hull(&vehicle.params, &hull, &state, input, &ground, dt);
     settle(world, entity, next);
+    note(world, entity, log.into_inner());
+}
+
+/// Garde les chocs d'un pas pour la casse, à la fin du tick.
+fn note(world: &mut World, entity: Entity, crashes: Vec<Crash>) {
+    if !crashes.is_empty() {
+        world
+            .get_resource_or_insert_with(Crashes::default)
+            .0
+            .extend(crashes.into_iter().map(|c| (entity, c)));
+    }
 }
 
 /// Pas d'un véhicule sans conducteur réseau, calculé sans rien écrire dans le monde.
 struct Job {
     entity: Entity,
     vehicle: Vehicle,
+    hull: VehicleHull,
     state: VehicleState,
     ai: Option<VehicleAi>,
     input: MoveInput,
     substeps: u32,
     dt: f32,
+    crashes: Vec<Crash>,
 }
 
 impl Job {
     fn run(&mut self, world: &World) {
         if let Some(ai) = &mut self.ai {
-            let ground = WorldGround::new(world, Some(self.entity));
+            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
             look_after(ai, &self.vehicle.params, &mut self.state, &ground);
             self.input = ai_input(ai, &self.vehicle.params, &self.state, &ground);
         }
+        let log = CrashLog::default();
         for _ in 0..self.substeps {
-            let ground = WorldGround::around(world, Some(self.entity), self.state.exact());
-            self.state = step(
+            let ground =
+                WorldGround::around(world, Some(self.entity), self.state.exact()).noting(&log);
+            self.state = step_hull(
                 &self.vehicle.params,
+                &self.hull,
                 &self.state,
                 self.input,
                 &ground,
                 self.dt,
             );
         }
+        self.crashes = log.into_inner();
     }
 }
 
@@ -231,6 +293,7 @@ pub fn vehicle_step_system(world: &mut World) {
         let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
         jobs.push(Job {
             entity,
+            hull: hull_of(world, entity, &vehicle.params),
             vehicle,
             state,
             ai: world.get::<VehicleAi>(entity).filter(|_| !online).copied(),
@@ -240,6 +303,7 @@ pub fn vehicle_step_system(world: &mut World) {
                 .map_or_else(MoveInput::default, |c| c.input()),
             substeps,
             dt: dt * ticks as f32 / substeps as f32,
+            crashes: Vec::new(),
         });
     }
     // Un véhicule ne lit que le décor fixe et le vent, jamais ses voisins : l'ordre et le
@@ -248,13 +312,21 @@ pub fn vehicle_step_system(world: &mut World) {
     se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
     for job in jobs {
         settle(world, job.entity, job.state);
+        note(world, job.entity, job.crashes);
         if let Some(ai) = job.ai {
             world.entity_mut(job.entity).insert(ai);
         }
     }
     dig::settle(world);
     vehicle_collisions(world, dt);
+    damage_system(world);
+    eject_occupants(world, dt);
     place_passengers(world);
+    seat_bodies(world, dt, false, |world, entity, _| {
+        world
+            .get::<VehicleState>(entity)
+            .map_or((0.0, 0.0), |s| (s.steer, s.velocity.length()))
+    });
     refresh(world);
     crate::wash::update_washes(world, |_| 0.0);
 }
@@ -357,7 +429,9 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         .copied()
         .unwrap_or_default();
     install_physics3d(engine, physics)?;
+    engine.world.init_resource::<se_physics::BulletImpacts>();
     engine.add_fixed_systems(vehicle_step_system);
+    engine.add_fixed_systems(crate::wake::wake_system);
     Ok(())
 }
 
@@ -379,7 +453,15 @@ pub fn install_server(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// Composants de véhicule répliqués vers les clients (le conducteur relit les paramètres).
-pub const REPLICATED_COMPONENTS: &[&str] = &["Vehicle", "VehicleRigging", "RailTrack"];
+pub const REPLICATED_COMPONENTS: &[&str] = &[
+    "Vehicle",
+    "VehicleHull",
+    "VehicleRigging",
+    "RailTrack",
+    "VehicleDamage",
+    "VehicleDebris",
+    "Seated",
+];
 
 /// Ajoute les composants de véhicule à la réplication.
 ///

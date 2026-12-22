@@ -302,6 +302,7 @@ fn le_client_navigateur_predit_la_meme_marche() {
                 se_web::WebSession::new(format!("Web {i}"), false),
                 transport.unwrap(),
                 Pilot::new(77 + i),
+                false,
             )
         })
         .collect();
@@ -312,11 +313,17 @@ fn le_client_navigateur_predit_la_meme_marche() {
         let now = Instant::now();
         let dt = now - last;
         last = now;
-        for (session, transport, pilot) in &mut players {
+        for (session, transport, pilot, checked) in &mut players {
             transport.update(dt, &mut session.client).unwrap();
-            // Le plan de la ville arrive juste après l'accueil.
-            let walking = now - begin > Duration::from_secs(2) && session.is_ready();
-            let input = if walking {
+            // Dès la carte prête, sans attendre : les premiers pas comptent aussi.
+            let input = if session.is_ready() {
+                if !*checked {
+                    let own = session.view().into_iter().find(|e| e.own).unwrap();
+                    let [x, y] = own.position;
+                    let floor = session.ground(Vec3::new(x, 2.0, -y));
+                    assert!(floor.is_some(), "carte annoncée prête sans sol ni murs");
+                    *checked = true;
+                }
                 pilot.decide(now)
             } else {
                 MoveInput::default()

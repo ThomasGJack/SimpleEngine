@@ -1,7 +1,10 @@
 //! Plan d'un véhicule : ses pièces, et ce qu'on en calcule (masse, centre de gravité,
 //! inertie, physique).
 
+use std::sync::Arc;
+
 use glam::{Mat3, Vec3};
+use se_ecs::{GasShape, GasShell, GasVolume};
 use se_matter::{Library, Property};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,9 +13,10 @@ use super::land::{Towed, read_trailers};
 use super::part::{Part, PartKind};
 use crate::flight::{Air, Balloon as HotAir, Parachute, Rotor as Blades};
 use crate::land::tracks::Track;
+use crate::machine::hull::{HullForm, MAX_CELLS};
 use crate::machine::{
     BLADE_TIP_SPEED, Balloon, Built, Canopy, Core, Element, Fitted, Hull, Machine, Propeller,
-    Rotor, Thruster, Wheel, Wing, disc_thrust,
+    Rotor, Sail, Thruster, WATER_DENSITY, Wheel, Wing, disc_thrust,
 };
 use crate::params::VehicleKind;
 use crate::physics::GRAVITY;
@@ -222,9 +226,9 @@ impl Design {
             Err(_) => serde_json::json!({ "name": name }),
         };
         for (key, value) in fields {
-            const FIELDS: [&str; 9] = [
+            const FIELDS: [&str; 10] = [
                 "name", "kind", "position", "rotation", "size", "mirror", "mass", "material",
-                "solid",
+                "solid", "sections",
             ];
             if FIELDS.contains(&key.as_str()) {
                 json[key] = value.clone();
@@ -244,7 +248,7 @@ impl Design {
             }
         }
         let part: Part = serde_json::from_value(json)
-            .map_err(|e| format!("pièce « {name} » : {e} (champs : name, kind, position, rotation, size, mirror, mass, material, solid, et les réglages de la sorte)"))?;
+            .map_err(|e| format!("pièce « {name} » : {e} (champs : name, kind, position, rotation, size, mirror, mass, material, solid, sections, et les réglages de la sorte)"))?;
         part.check()?;
         match known {
             Ok(i) => self.parts[i] = part,
@@ -512,6 +516,7 @@ fn is_car(family: VehicleKind, pieces: &[Piece]) -> bool {
         PartKind::Rotor,
         PartKind::Hull,
         PartKind::Ballast,
+        PartKind::Sail,
         PartKind::Thruster,
         PartKind::Track,
         PartKind::Turret,
@@ -824,6 +829,7 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
     };
     let mut elements = Vec::new();
     let mut spin = 1.0;
+    let mut cells = 0;
     for (index, p) in pieces.iter().enumerate() {
         let s = p.part.dims();
         let q = p.quat();
@@ -859,8 +865,13 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     control: p.part.get("control"),
                     flap: p.part.get("flap"),
                     stall: p.part.get("stall").to_radians(),
-                    // Quatre bandes où le roulis et les volets comptent, deux ailleurs.
-                    strips: if s.x > 2.0 { 4 } else { 2 },
+                    // Quatre bandes où le roulis et les volets comptent, deux ailleurs, une seule
+                    // pour un safran ou une barre de plongée.
+                    strips: match design.family {
+                        VehicleKind::Boat | VehicleKind::Submarine => 1,
+                        _ if s.x > 2.0 => 4,
+                        _ => 2,
+                    },
                 })
             }
             PartKind::Propeller => Element::Propeller(Propeller {
@@ -896,15 +907,29 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     spin: if lifts { spin } else { 0.0 },
                 })
             }
-            PartKind::Hull => Element::Hull(Hull {
-                size: s,
-                fullness: p.part.get("fullness"),
-                drag: p.part.get("drag"),
-                drag_side: p.part.get("drag_side"),
-            }),
+            PartKind::Hull => {
+                let tube = design.family == VehicleKind::Submarine;
+                let wanted = p.part.get("compartments").round() as usize;
+                // Chaque coque garde au moins un compartiment.
+                let room = MAX_CELLS.saturating_sub(cells).max(1);
+                let form = p.part.hull(tube, wanted.clamp(1, room), q);
+                let first = cells;
+                cells += form.cells.len();
+                Element::Hull(Hull {
+                    drag: p.part.get("drag"),
+                    drag_side: p.part.get("drag_side"),
+                    first,
+                    foam: p.part.get("foam"),
+                    open: p.part.get("deck") < 0.5,
+                    pump: p.part.get("pump") / 60_000.0,
+                    crush: if tube { Some(crush(p, &form)?) } else { None },
+                    form: Arc::new(form),
+                })
+            }
             PartKind::Ballast => Element::Ballast {
                 volume: s.x * s.y * s.z,
                 fill_time: p.part.get("fill_time"),
+                air: p.part.get("air"),
             },
             PartKind::Thruster => {
                 let axis = q * Vec3::NEG_Z;
@@ -985,6 +1010,13 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
                     area: Vec3::new(s.y * s.z, s.x * s.z, s.x * s.y) * drag,
                 })
             }
+            PartKind::Sail => Element::Sail(Sail {
+                area: s.z * s.y,
+                // Le bas de la toile longe la coque, qui lui sert de miroir.
+                aspect: 1.6 * s.y / s.z,
+                camber: p.part.get("camber"),
+                stall: p.part.get("stall").to_radians(),
+            }),
             _ => continue,
         };
         elements.push((at, index as u8, element));
@@ -1033,7 +1065,7 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
         .map(|p| Piece { part: p.part, ..*p })
         .collect();
     let (low, high) = bounds(if solid.is_empty() { pieces } else { &solid });
-    Ok(Machine {
+    let mut machine = Machine {
         mass: m.mass,
         fuel: m.fuel,
         cg,
@@ -1053,7 +1085,10 @@ fn rigid(design: &Design, pieces: &[Piece], m: &MassReport) -> Result<Machine, S
             .collect(),
         endurance,
         elements,
-    })
+        hydro: None,
+    };
+    machine.hydro = machine.hydrostatics();
+    Ok(machine)
 }
 
 fn machine(
@@ -1130,6 +1165,38 @@ fn machine(
     }
     warnings.extend(machine.advice(design.family));
     Ok(machine)
+}
+
+/// Profondeur de rupture (m) d'une coque de sous-marin, d'après sa tôle et ses couples.
+fn crush(p: &Piece, form: &HullForm) -> Result<f32, String> {
+    let (matter, _) = p.part.kind.default_matter();
+    let name = p.part.material.as_deref().unwrap_or(matter);
+    let material = library()?
+        .material(name)
+        .map_err(|e| format!("pièce « {} » : {e}", p.part.name))?;
+    let value = |property: Property, none: f64| material.value(property).unwrap_or(none) as f32;
+    let thickness = match p.part.get("thickness") {
+        t if t > 0.0 => t,
+        _ => p.mass / (value(Property::Density, 2700.0) * form.area),
+    };
+    let s = p.part.dims();
+    // Entre deux couples, la tôle est un tube court.
+    let tube = GasVolume {
+        shell: Some(GasShell {
+            material: name.to_owned(),
+            thickness,
+            temperature: None,
+        }),
+        ..GasVolume::new(GasShape::Cylinder, [s.x, p.part.get("frames"), s.y])
+    };
+    let pressure = se_gas::collapse_pressure(&tube, library()?)
+        .map_err(|e| format!("pièce « {} » : {e}", p.part.name))?
+        .unwrap_or(f64::MAX);
+    // Comprimée, la tôle se plisse dès sa limite élastique, bien avant de se déchirer.
+    let yields = f64::from(value(Property::YieldStrength, 200.0) * 2.0e6 * thickness)
+        / f64::from(s.x.max(s.y));
+    let pressure = pressure.min(yields);
+    Ok((pressure / f64::from(WATER_DENSITY * GRAVITY)) as f32)
 }
 
 /// L'air le plus chaud que la toile supporte ne porte pas le ballon.

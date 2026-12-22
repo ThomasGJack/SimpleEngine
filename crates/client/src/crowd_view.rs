@@ -6,7 +6,7 @@
 //! `x_lod2.glb` s'ils existent (générés par `tools/blender/foule.py`) ; sinon les niveaux
 //! manquants sont simplifiés au chargement.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
@@ -17,15 +17,14 @@ use se_ecs::{
     Animator, CROWD_SETTINGS_FILE, CrowdLook, CrowdOutfit, CrowdPriority, CrowdSettings,
     CrowdStats, Model3d,
 };
-use se_render::{
-    CrowdAgent, CrowdConfig, CrowdModelId, GpuContext, ModelData, ModelInstance, Renderer3d,
-};
+use se_render::{CrowdAgent, CrowdConfig, CrowdModelId, GpuContext, ModelData, Renderer3d};
 
 /// Ce que le cache sait d'un modèle (avec ses pièces).
 #[derive(Debug, Clone)]
 enum CrowdEntry {
-    /// Chargé dans le chemin foule.
-    Crowd(CrowdModelId),
+    /// Chargé dans le chemin foule. `rich` : le modèle a des cartes ou de grandes images, que
+    /// la foule ne montre pas.
+    Crowd { id: CrowdModelId, rich: bool },
     /// Pas de squelette ou erreur : chemin classique (message gardé pour `crowd_stats`).
     Classic(String),
 }
@@ -38,6 +37,10 @@ pub struct CrowdView {
     settings_stamp: Option<SystemTime>,
     last_check: Option<Instant>,
     entries: HashMap<String, CrowdEntry>,
+    /// Personnages dessinés avec toutes leurs cartes à l'image précédente.
+    full: HashSet<Entity>,
+    /// Personnages confiés à la foule à l'image précédente.
+    sent: usize,
 }
 
 /// Convertit les réglages du fichier en réglages du moteur de rendu.
@@ -75,6 +78,28 @@ pub fn lod_paths(root: &Path, model: &str) -> Vec<String> {
     paths
 }
 
+/// Distance (m) à laquelle un champ de 50° montrerait `point` à la même taille, comme les
+/// autres distances de `crowd.toml`.
+fn apparent_distance(camera: &se_render::Camera3d, point: glam::Vec3) -> f32 {
+    let zoom = (camera.fov_y * 0.5).tan() / 25.0_f32.to_radians().tan();
+    camera.position.distance(point) * zoom
+}
+
+/// Taille et carrure d'un personnage.
+fn look_scale(look: &CrowdLook) -> glam::Mat4 {
+    glam::Mat4::from_scale(glam::Vec3::new(look.build, look.height, look.build))
+}
+
+/// `true` si la foule montrerait `model` moins bien que le rendu ordinaire : relief, rugosité,
+/// verre… ou images plus grandes que les siennes.
+fn loses_detail(model: &ModelData) -> bool {
+    model.meshes.iter().any(|m| !m.detail.is_empty())
+        || model
+            .images
+            .iter()
+            .any(|i| i.width().max(i.height()) > se_render::CROWD_TEXTURE_SIZE)
+}
+
 impl CrowdView {
     /// Lit `crowd.toml` dans `asset_root` (réglages par défaut s'il n'existe pas).
     #[must_use]
@@ -86,6 +111,8 @@ impl CrowdView {
             settings_stamp: None,
             last_check: None,
             entries: HashMap::new(),
+            full: HashSet::new(),
+            sent: 0,
         };
         view.reload_settings();
         view
@@ -159,6 +186,12 @@ impl CrowdView {
         model: &str,
         parts: &[String],
     ) -> CrowdEntry {
+        // Le nom seul suffit sans équipement : rien à fabriquer pour chaque passant.
+        if parts.is_empty()
+            && let Some(entry) = self.entries.get(model)
+        {
+            return entry.clone();
+        }
         let key = Self::entry_key(model, parts);
         if let Some(entry) = self.entries.get(&key) {
             return entry.clone();
@@ -182,9 +215,10 @@ impl CrowdView {
                 let lod = load(path).map_err(|e| e.to_string())?;
                 lods.push(lod.merge_parts(&pieces).map_err(|e| e.to_string())?);
             }
+            let rich = parts.is_empty() && lods.first().is_some_and(loses_detail);
             three
                 .load_crowd_model(gpu, &key, &lods)
-                .map(CrowdEntry::Crowd)
+                .map(|id| CrowdEntry::Crowd { id, rich })
                 .map_err(|e| e.to_string())
         })();
         let entry = result.unwrap_or_else(CrowdEntry::Classic);
@@ -203,7 +237,9 @@ impl CrowdView {
         three: &mut Renderer3d,
     ) -> Vec<CrowdAgent> {
         self.poll_settings();
+        self.sent = 0;
         if !self.settings.enabled {
+            self.full.clear();
             if let Some(crowd) = three.crowd_mut() {
                 crowd.set_config(to_config(&self.settings));
             }
@@ -212,30 +248,30 @@ impl CrowdView {
         if scene.animations.is_empty() {
             // Rien ne peut rejoindre la foule : inutile de recopier toute la scène (phase 146).
             scene.crowd_bounds = None;
+            self.full.clear();
             if let Some(crowd) = three.crowd_mut() {
                 crowd.set_config(to_config(&self.settings));
             }
             return Vec::new();
         }
-        let animated: HashMap<usize, (String, f32, bool)> = scene
-            .animations
-            .iter()
-            .map(|(i, clip, time, looping)| (*i, (clip.clone(), *time, *looping)))
-            .collect();
-        let mut agents = Vec::new();
-        let mut kept_instances: Vec<ModelInstance> = Vec::with_capacity(scene.instances.len());
-        let mut kept_entities: Vec<Entity> = Vec::with_capacity(scene.entities.len());
+        // Les modèles animés suivent la liste du décor : lui n'est ni relu ni recopié.
+        let mut animations = std::mem::take(&mut scene.animations);
+        animations.sort_by_key(|a| a.0);
+        let first = animations.first().map_or(0, |a| a.0);
+        let places: Vec<usize> = animations.iter().map(|a| a.0).collect();
+        let mut animations = animations.into_iter().peekable();
+        self.full = self.choose_full(scene, world, &places, (gpu, &mut *three));
+        let mut agents = Vec::with_capacity(animations.len());
         let mut kept_animations = Vec::new();
         // Nouvel indice de chaque instance gardée (les pièces de personnage, phase 32).
-        let mut remap: Vec<Option<usize>> = vec![None; scene.instances.len()];
-        for (index, (instance, entity)) in scene
-            .instances
-            .iter()
-            .zip(scene.entities.iter())
-            .enumerate()
-        {
-            let crowd_agent = animated.get(&index).and_then(|(clip, time, looping)| {
-                if instance.joints.is_some() {
+        let mut remap: Vec<Option<usize>> = Vec::new();
+        let mut next = first;
+        let count = scene.instances.len().min(scene.entities.len());
+        for index in first..count {
+            let (instance, entity) = (&scene.instances[index], &scene.entities[index]);
+            let animation = animations.next_if(|a| a.0 == index);
+            let crowd_agent = animation.as_ref().and_then(|(_, clip, time, looping)| {
+                if instance.joints.is_some() || self.full.contains(entity) {
                     return None;
                 }
                 let entity_ref = world.get_entity(*entity).ok()?;
@@ -243,9 +279,8 @@ impl CrowdView {
                 let model = entity_ref.get::<Model3d>()?;
                 let parts = entity_ref
                     .get::<CrowdOutfit>()
-                    .map(|o| o.parts.clone())
-                    .unwrap_or_default();
-                let CrowdEntry::Crowd(id) = self.load_entry(gpu, three, &model.model, &parts)
+                    .map_or(&[][..], |o| &o.parts);
+                let CrowdEntry::Crowd { id, .. } = self.load_entry(gpu, three, &model.model, parts)
                 else {
                     return None;
                 };
@@ -255,10 +290,8 @@ impl CrowdView {
                     .map_or_else(|| entity.to_bits(), |id| id.0);
                 // Phase 81 (Cohue) : apparence propre (couleurs par pièce, taille, carrure).
                 let look = entity_ref.get::<CrowdLook>();
-                let transform = look.map_or(instance.transform, |l| {
-                    instance.transform
-                        * glam::Mat4::from_scale(glam::Vec3::new(l.build, l.height, l.build))
-                });
+                let transform =
+                    look.map_or(instance.transform, |l| instance.transform * look_scale(l));
                 let colors = look.map_or([0; 4], |l| {
                     l.slots().map(|c| c.map_or(0, se_render::pack_look_color))
                 });
@@ -274,20 +307,26 @@ impl CrowdView {
                     priority: entity_ref.contains::<CrowdPriority>(),
                 })
             });
-            match crowd_agent {
-                Some(agent) => agents.push(agent),
-                None => {
-                    if let Some((clip, time, looping)) = animated.get(&index) {
-                        kept_animations.push((kept_instances.len(), clip.clone(), *time, *looping));
-                    }
-                    if let Some(slot) = remap.get_mut(index) {
-                        *slot = Some(kept_instances.len());
-                    }
-                    kept_instances.push(*instance);
-                    kept_entities.push(*entity);
-                }
+            if let Some(agent) = crowd_agent {
+                agents.push(agent);
+                remap.push(None);
+                continue;
             }
+            if let Some((_, clip, time, looping)) = animation {
+                kept_animations.push((next, clip, time, looping));
+            }
+            remap.push(Some(next));
+            if self.full.contains(entity)
+                && let Some(look) = world.get::<CrowdLook>(*entity)
+            {
+                scene.instances[index].transform *= look_scale(look);
+            }
+            scene.instances.swap(next, index);
+            scene.entities.swap(next, index);
+            next += 1;
         }
+        scene.instances.truncate(next);
+        scene.entities.truncate(next);
         scene.crowd_bounds = agents.iter().fold(None, |acc, a| {
             let p = a.transform.w_axis.truncate();
             let (lo, hi) = (
@@ -299,17 +338,84 @@ impl CrowdView {
             }))
         });
         for character in &mut scene.characters {
-            if let Some(first) = remap.get(character.first).copied().flatten() {
-                character.first = first;
+            let place = character.first.checked_sub(first);
+            if let Some(place) = place.and_then(|i| remap.get(i).copied().flatten()) {
+                character.first = place;
             }
         }
-        scene.instances = kept_instances;
-        scene.entities = kept_entities;
         scene.animations = kept_animations;
         if let Some(crowd) = three.crowd_mut() {
             crowd.set_config(to_config(&self.settings));
         }
+        self.sent = agents.len();
         agents
+    }
+
+    /// `true` si l'image précédente montrait des personnages animés.
+    #[must_use]
+    pub fn shown(&self) -> bool {
+        self.sent > 0 || !self.full.is_empty()
+    }
+
+    /// Personnages proches à dessiner comme des objets, avec toutes les cartes de leur modèle.
+    /// Restent dans la foule ceux qu'elle seule sait habiller (pièces, couleurs propres).
+    fn choose_full(
+        &mut self,
+        scene: &crate::view3d::Scene3d,
+        world: &World,
+        animated: &[usize],
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+    ) -> HashSet<Entity> {
+        let cameras: Vec<se_render::Camera3d> = if scene.views.is_empty() {
+            scene.camera.iter().copied().collect()
+        } else {
+            scene.views.iter().map(|v| v.1).collect()
+        };
+        let mut near = Vec::new();
+        for &index in animated {
+            let (Some(instance), Some(&entity)) =
+                (scene.instances.get(index), scene.entities.get(index))
+            else {
+                continue;
+            };
+            // Sans caméra, le cadrage automatique montre la scène de près.
+            let distance = cameras
+                .iter()
+                .map(|c| apparent_distance(c, instance.transform.w_axis.truncate()))
+                .reduce(f32::min)
+                .unwrap_or(0.0);
+            let limit = if self.full.contains(&entity) {
+                self.settings.full_distance * (1.0 + self.settings.hysteresis)
+            } else {
+                self.settings.full_distance
+            };
+            if distance >= limit || instance.joints.is_some() {
+                continue;
+            }
+            let Ok(entity_ref) = world.get_entity(entity) else {
+                continue;
+            };
+            let dressed = entity_ref
+                .get::<CrowdOutfit>()
+                .is_some_and(|o| !o.parts.is_empty())
+                || entity_ref
+                    .get::<CrowdLook>()
+                    .is_some_and(|l| l.slots().iter().any(Option::is_some));
+            let (Some(model), true, false) = (
+                entity_ref.get::<Model3d>(),
+                entity_ref.contains::<Animator>(),
+                dressed,
+            ) else {
+                continue;
+            };
+            let entry = self.load_entry(gpu, three, &model.model, &[]);
+            if matches!(entry, CrowdEntry::Crowd { rich: true, .. }) {
+                near.push((distance, entity));
+            }
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        near.truncate(self.settings.full_budget as usize);
+        near.into_iter().map(|(_, entity)| entity).collect()
     }
 
     /// Statistiques à ranger dans le monde (outil MCP `crowd_stats`).
@@ -317,9 +423,10 @@ impl CrowdView {
     pub fn stats(&self, three: &Renderer3d, gpu_ms: Option<f32>) -> CrowdStats {
         let mut stats = CrowdStats {
             gpu_ms,
+            full: self.full.len() as u32,
             ..CrowdStats::default()
         };
-        if let Some(crowd) = three.crowd() {
+        if let Some(crowd) = three.crowd().filter(|_| self.sent > 0) {
             let s = crowd.stats();
             stats.total = s.total;
             stats.culled = s.culled;
@@ -332,7 +439,7 @@ impl CrowdView {
             stats.cpu_ms = s.cpu_ms;
         }
         for (key, entry) in &self.entries {
-            if let CrowdEntry::Crowd(id) = entry {
+            if let CrowdEntry::Crowd { id, .. } = entry {
                 stats.models.insert(key.clone(), id.0);
             }
         }
@@ -346,7 +453,7 @@ impl CrowdView {
             .values()
             .filter_map(|e| match e {
                 CrowdEntry::Classic(reason) => Some(reason.clone()),
-                CrowdEntry::Crowd(_) => None,
+                CrowdEntry::Crowd { .. } => None,
             })
             .collect()
     }

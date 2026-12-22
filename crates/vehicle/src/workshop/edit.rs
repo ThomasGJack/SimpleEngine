@@ -604,6 +604,7 @@ pub fn create_command(
     let model = model_path(&design);
     let vehicle = Vehicle {
         type_name: String::new(),
+        cabin: Default::default(),
         params: VehicleParams::Built(Arc::new(design.assemble()?)),
         seats: 0,
     };
@@ -663,6 +664,10 @@ pub fn refit_command(
         }
         redraw = model_path(&old.design) != model;
     }
+    // Un modèle fait par l'auteur du jeu reste le sien.
+    redraw &= world.get::<Model3d>(entity).is_none_or(|shown| {
+        shown.model.starts_with(MODEL_PREFIX) || shown.model.starts_with("models/vehicles/")
+    });
     state.machine.health = health;
     vehicle.params = VehicleParams::Built(built);
     let set = |name: &str, value: Value| Command::SetComponent {
@@ -700,25 +705,6 @@ pub fn part_command(
     let built = Arc::new(design.assemble()?);
     let label = format!("pièce « {part} » du véhicule {id}");
     Ok((refit_command(world, id, built.clone(), label)?, built))
-}
-
-/// Répare la pièce `part`, ou tout le véhicule. Renvoie aussi les pièces réparées.
-///
-/// # Errors
-/// Véhicule ou pièce inconnus.
-pub fn repair_command(
-    world: &mut World,
-    id: EntityId,
-    part: Option<&str>,
-) -> Result<(Command, Vec<String>), String> {
-    let (built, mut state) = built_of(world, id)?;
-    let repaired = built.repair(&mut state, part)?;
-    let command = Command::SetComponent {
-        id,
-        name: "VehicleState".into(),
-        value: to_value(&state)?,
-    };
-    Ok((command, repaired))
 }
 
 /// Traduit l'ancien véhicule `id` en pièces, sur place.

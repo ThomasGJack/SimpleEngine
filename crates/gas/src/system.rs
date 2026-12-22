@@ -22,8 +22,8 @@ use se_ecs::{
 use se_heat::Emitter;
 use se_matter::{Gas, GasMix, Library};
 use se_physics::{
-    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, Physics3d,
-    Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
+    BodyKind, Collider3d, ExternalForce3d, JointKind, JointMotor, Joints3d, KinematicMass,
+    Physics3d, Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d,
 };
 use se_wind::Airfoil;
 use serde::Serialize;
@@ -844,7 +844,7 @@ fn blow(
             && is_dynamic(world, from.entity)
         {
             let force = -axis * flow.jet.thrust as f32;
-            let arm = link.t.translation - from.t.translation;
+            let arm = (link.t.position() - from.t.position()).as_vec3();
             add_force(world, from.entity, force, arm.cross(force), true);
         }
         if target.liquid {
@@ -1150,7 +1150,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
         .iter(world)
         .filter(|(_, _, _, c, t)| !c.sensor && t.translation.is_finite())
         .map(|(id, e, b, c, t)| {
-            let center = t.translation + t.quat() * (c.offset * t.scale);
+            let center = t.position() + (t.quat() * (c.offset * t.scale)).as_dvec3();
             let foil = Airfoil::new(&c.shape, t.scale);
             (
                 *id,
@@ -1171,7 +1171,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
         let before = if wave.front == 0.0 { -1.0 } else { wave.front };
         wave.front += FRONT_SPEED as f32 * dt;
         for (id, entity, dynamic, (foil, turn), center) in &bodies {
-            let away = *center - wave.center;
+            let away = (*center - wave.center.as_dvec3()).as_vec3();
             // Dans le volume éclaté, la distance n'est jamais nulle.
             let distance = away.length();
             if distance <= before || distance > wave.front || *id == wave.id {
@@ -1211,7 +1211,7 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                     *entity,
                     None,
                     Blow {
-                        point: *center,
+                        point: center.as_vec3(),
                         direction: away.normalize_or(Vec3::Y),
                         pressure: hit.pressure as f32,
                         reflected: hit.reflected() as f32,
@@ -1219,7 +1219,9 @@ fn push_waves(world: &mut World, cache: &mut Cache, dt: f32, report: &mut GasRep
                     },
                 );
             }
-            if !*dynamic && !world.entity(*entity).contains::<Breakable>() {
+            // Un véhicule est cinématique, mais sa tôle et ses vitres sentent le souffle.
+            let target = world.entity(*entity);
+            if !*dynamic && !target.contains::<Breakable>() && !target.contains::<KinematicMass>() {
                 continue;
             }
             if let Some(blast) = report.blasts.get_mut(wave.report) {

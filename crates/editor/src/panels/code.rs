@@ -19,15 +19,11 @@ use super::{Tab, Viewer};
 use crate::state::Severity;
 use crate::theme::{self, color};
 
-/// Couleurs de la coloration Luau (Forge Doux).
+/// Couleurs de la coloration Luau, selon le thème.
 mod syntax {
-    use egui::Color32;
-    pub const KEYWORD: Color32 = super::color::ACCENT;
-    pub const STRING: Color32 = super::color::OK;
-    pub const NUMBER: Color32 = super::color::WARN;
-    pub const COMMENT: Color32 = Color32::from_rgb(0x7a, 0x7d, 0x86);
-    pub const API: Color32 = Color32::from_rgb(0x8e, 0xc5, 0xff);
-    pub const TEXT: Color32 = super::color::TEXT;
+    pub use super::color::{
+        accent as keyword, info as api, muted as comment, ok as string, text, warn as number,
+    };
 }
 
 /// État du panneau Code.
@@ -109,7 +105,7 @@ pub fn highlight(text: &str, font: &FontId, error_line: Option<u32>) -> LayoutJo
     let push = |job: &mut LayoutJob, s: &str, c: Color32, line: u32| {
         let mut fmt = TextFormat::simple(font.clone(), c);
         if error_line == Some(line) {
-            fmt.underline = Stroke::new(1.5, color::ERROR);
+            fmt.underline = Stroke::new(1.5, color::error());
         }
         job.append(s, 0.0, fmt);
     };
@@ -124,7 +120,7 @@ pub fn highlight(text: &str, font: &FontId, error_line: Option<u32>) -> LayoutJo
             } else {
                 rest.find('\n').unwrap_or(rest.len())
             };
-            (end, syntax::COMMENT)
+            (end, syntax::comment())
         } else if c == '"' || c == '\'' || c == '`' {
             let mut end = 1;
             let mut esc = false;
@@ -138,17 +134,17 @@ pub fn highlight(text: &str, font: &FontId, error_line: Option<u32>) -> LayoutJo
                     break;
                 }
             }
-            (end, syntax::STRING)
+            (end, syntax::string())
         } else if rest.starts_with("[[") {
             (
                 rest.find("]]").map_or(rest.len(), |e| e + 2),
-                syntax::STRING,
+                syntax::string(),
             )
         } else if c.is_ascii_digit() {
             let end = rest
                 .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '.' || ch == '_'))
                 .unwrap_or(rest.len());
-            (end, syntax::NUMBER)
+            (end, syntax::number())
         } else if c.is_alphabetic() || c == '_' {
             let end = rest
                 .find(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
@@ -156,15 +152,15 @@ pub fn highlight(text: &str, font: &FontId, error_line: Option<u32>) -> LayoutJo
             let word = &rest[..end];
             let prev_dot = i > 0 && bytes[i - 1] == b'.';
             let col = if KEYWORDS.contains(&word) {
-                syntax::KEYWORD
+                syntax::keyword()
             } else if !prev_dot && se_script::API_MODULES.iter().any(|(m, _)| *m == word) {
-                syntax::API
+                syntax::api()
             } else {
-                syntax::TEXT
+                syntax::text()
             };
             (end, col)
         } else {
-            (c.len_utf8(), syntax::TEXT)
+            (c.len_utf8(), syntax::text())
         };
         // Découpe par ligne pour le soulignement de la ligne en erreur.
         let piece = &text[i..i + len];
@@ -332,7 +328,7 @@ impl Viewer<'_> {
         };
         let mut action = None;
         egui::Frame::NONE
-            .fill(color::SELECTION)
+            .fill(color::selection())
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
@@ -344,10 +340,10 @@ impl Viewer<'_> {
                     };
                     ui.label(
                         RichText::new(format!("⏸ {}:{} ({why})", pause.file, pause.line))
-                            .color(color::WARN),
+                            .color(color::warn()),
                     );
                     if let Some(id) = pause.entity {
-                        ui.label(RichText::new(format!("entité #{id}")).color(color::MUTED));
+                        ui.label(RichText::new(format!("entité #{id}")).color(color::muted()));
                     }
                     if ui.button("Continuer").clicked() {
                         action = Some(false);
@@ -376,7 +372,7 @@ impl Viewer<'_> {
                     .collect();
                 ui.label(
                     RichText::new(format!("pile : {}", stack.join(" ← ")))
-                        .color(color::MUTED)
+                        .color(color::muted())
                         .small(),
                 );
             });
@@ -505,7 +501,7 @@ impl Viewer<'_> {
         if self.ui_state.code.open.is_none() {
             ui.add_space(20.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("Aucun script ouvert. Choisissez un .luau ci-dessus.\nL'IA écrit et vérifie le code par MCP (write_script, check_script, complete_script, run_script_tests).").color(color::MUTED));
+                ui.label(RichText::new("Aucun script ouvert. Choisissez un .luau ci-dessus.\nL'IA écrit et vérifie le code par MCP (write_script, check_script, complete_script, run_script_tests).").color(color::muted()));
             });
             return;
         }
@@ -587,13 +583,13 @@ impl Viewer<'_> {
                                     && self.ui_state.code.open.as_deref() == Some(p.file.as_str())
                             });
                             let text = if here {
-                                RichText::new(format!("▶ {line:>3}")).color(color::WARN)
+                                RichText::new(format!("▶ {line:>3}")).color(color::warn())
                             } else if marked {
-                                RichText::new(format!("● {line:>3}")).color(color::ACCENT)
+                                RichText::new(format!("● {line:>3}")).color(color::accent())
                             } else if error_line == Some(line) {
-                                RichText::new(format!("  {line:>3}")).color(color::ERROR)
+                                RichText::new(format!("  {line:>3}")).color(color::error())
                             } else {
-                                RichText::new(format!("  {line:>3}")).color(color::MUTED)
+                                RichText::new(format!("  {line:>3}")).color(color::muted())
                             };
                             let r = ui.add(
                                 egui::Label::new(text.font(font.clone()))
@@ -703,7 +699,7 @@ impl Viewer<'_> {
         // Bas : erreur de syntaxe et résultats des tests.
         if let Some(err) = &self.ui_state.code.error {
             ui.colored_label(
-                color::ERROR,
+                color::error(),
                 format!(
                     "Ligne {} : {}",
                     err.line.map_or("?".to_owned(), |l| l.to_string()),
@@ -711,14 +707,14 @@ impl Viewer<'_> {
                 ),
             );
         } else {
-            ui.colored_label(color::OK, "Syntaxe correcte");
+            ui.colored_label(color::ok(), "Syntaxe correcte");
         }
         if let Some(report) = &self.ui_state.code.tests {
             ui.label(
                 RichText::new(report.summary()).color(if report.failed == 0 {
-                    color::OK
+                    color::ok()
                 } else {
-                    color::WARN
+                    color::warn()
                 }),
             );
             egui::ScrollArea::vertical()
@@ -727,9 +723,9 @@ impl Viewer<'_> {
                 .show(ui, |ui| {
                     for case in &report.cases {
                         let (mark, c) = if case.passed {
-                            ("[ok]", color::OK)
+                            ("[ok]", color::ok())
                         } else {
-                            ("[échec]", color::ERROR)
+                            ("[échec]", color::error())
                         };
                         let detail = case.message.as_deref().map_or(String::new(), |m| {
                             format!(
@@ -791,13 +787,13 @@ impl Viewer<'_> {
                 self.git_refresh();
             }
             if let Some(Ok(st)) = &self.ui_state.git.status {
-                theme::pill(ui, &format!("branche {}", st.branch), color::ACCENT);
+                theme::pill(ui, &format!("branche {}", st.branch), color::accent());
             }
         });
         let mut select = None;
         match &self.ui_state.git.status {
             Some(Err(e)) => {
-                ui.colored_label(color::WARN, e);
+                ui.colored_label(color::warn(), e);
                 return;
             }
             Some(Ok(st)) => {
@@ -807,19 +803,19 @@ impl Viewer<'_> {
                     .max_height(120.0)
                     .show(ui, |ui| {
                         if st.files.is_empty() {
-                            ui.label(RichText::new("Rien à valider").color(color::MUTED));
+                            ui.label(RichText::new("Rien à valider").color(color::muted()));
                         }
                         for f in &st.files {
                             let sel =
                                 self.ui_state.git.selected.as_deref() == Some(f.path.as_str());
                             let c = match f.state {
                                 se_vcs::FileState::Untracked | se_vcs::FileState::Added => {
-                                    color::OK
+                                    color::ok()
                                 }
                                 se_vcs::FileState::Deleted | se_vcs::FileState::Conflict => {
-                                    color::ERROR
+                                    color::error()
                                 }
-                                _ => color::WARN,
+                                _ => color::warn(),
                             };
                             let text = RichText::new(format!("{:<10} {}", f.state.label(), f.path))
                                 .font(FontId::monospace(12.0))
@@ -857,13 +853,13 @@ impl Viewer<'_> {
             .show(ui, |ui| {
                 for line in self.ui_state.git.diff.lines().take(2_000) {
                     let c = if line.starts_with('+') && !line.starts_with("+++") {
-                        color::OK
+                        color::ok()
                     } else if line.starts_with('-') && !line.starts_with("---") {
-                        color::ERROR
+                        color::error()
                     } else if line.starts_with("@@") || line.starts_with("diff") {
-                        color::ACCENT
+                        color::accent()
                     } else {
-                        color::MUTED
+                        color::muted()
                     };
                     ui.label(RichText::new(line).font(FontId::monospace(12.0)).color(c));
                 }
@@ -873,7 +869,7 @@ impl Viewer<'_> {
             ui.label(
                 RichText::new(format!("{}  {}", c.hash, c.subject))
                     .font(FontId::monospace(12.0))
-                    .color(color::TEXT),
+                    .color(color::text()),
             );
         }
     }

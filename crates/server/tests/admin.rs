@@ -101,6 +101,7 @@ fn ai_bans_cheating_bot_and_rollback_restores_inventory() {
                 config: Some(admin_toml),
                 data_dir: Some(dir.join("admin")),
                 web_port: Some(0),
+                web_bind: None,
                 no_web: false,
             },
             ..ServerSetup::default()

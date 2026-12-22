@@ -6,8 +6,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, CrowdAgent, Frame3d, ImageData, ModelData, ModelId, ModelInstance,
-    Mover, OffscreenRenderer, PostSettings, UpscaleMode, Upscaling,
+    AntiAliasing, Camera3d, CrowdAgent, DirectionalLight, Frame3d, ImageData, ModelData, ModelId,
+    ModelInstance, Mover, OffscreenRenderer, PostSettings, UpscaleMode, Upscaling,
 };
 
 const SIZE: (u32, u32) = (640, 360);
@@ -352,4 +352,105 @@ fn running_characters_stay_sharp() {
             "foule {crowd} : {good:?} contre {bad:?}"
         );
     }
+}
+
+/// Pièces du mobile éclairé : un panneau et ses ailettes, qui lui font de l'ombre.
+const FIN_PARTS: usize = 9;
+
+fn finned(cube: ModelId, x: f32) -> Vec<ModelInstance> {
+    let mut out = vec![block(
+        cube,
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(60.0, 0.1, 30.0),
+        [0.25, 0.25, 0.27, 1.0],
+    )];
+    out.push(block(
+        cube,
+        Vec3::new(x, 1.2, 0.0),
+        Vec3::new(5.0, 2.2, 0.4),
+        [0.8, 0.8, 0.8, 1.0],
+    ));
+    for i in 0..FIN_PARTS - 1 {
+        out.push(block(
+            cube,
+            Vec3::new(x - 2.1 + i as f32 * 0.6, 1.2, 0.35),
+            Vec3::new(0.05, 2.0, 0.3),
+            [0.8, 0.8, 0.8, 1.0],
+        ));
+    }
+    out
+}
+
+/// Phase 151 : en « ultra », la lumière gardée d'une image à l'autre suit l'objet qui bouge. Les
+/// ombres que ses ailettes lui font ne bavent pas.
+#[test]
+fn ultra_light_follows_a_moving_object() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut post = settings(AntiAliasing::Smaa);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    let mut run = |speed: f32, follow: bool| {
+        let frames = 16;
+        let mut image = None;
+        for i in 0..frames {
+            let scene = finned(cube, (i - frames + 1) as f32 * speed);
+            let movers: Vec<Mover> = (0..FIN_PARTS)
+                .map(|part| Mover {
+                    instance: 1 + part as u32,
+                    key: part as u64,
+                })
+                .collect();
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    light: DirectionalLight {
+                        direction: Vec3::new(-0.7, -0.4, -0.7),
+                        ..DirectionalLight::default()
+                    },
+                    movers: if follow { &movers } else { &[] },
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        image.unwrap()
+    };
+    let still = run(0.0, true);
+    let followed = run(0.04, true);
+    let ignored = run(0.04, false);
+    if !r.renderer_3d().unwrap().ray_tracing_stats().supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    save("ultra_arret", &still);
+    save("ultra_suivi", &followed);
+    save("ultra_sans", &ignored);
+    // Panneau, vu de face au milieu de l'image.
+    let area: Vec<(u32, u32)> = (SIZE.1 * 3 / 10..SIZE.1 * 6 / 10)
+        .flat_map(|y| (SIZE.0 * 3 / 10..SIZE.0 * 7 / 10).map(move |x| (x, y)))
+        .collect();
+    let mean = |image: &ImageData, area: &[(u32, u32)]| {
+        area.iter()
+            .map(|&(x, y)| diff(image, &still, x, y) as f32)
+            .sum::<f32>()
+            / area.len() as f32
+    };
+    let (good, bad) = (mean(&followed, &area), mean(&ignored, &area));
+    println!("ultra : écart {good:.2} en suivant l'objet, {bad:.2} sans");
+    // Sol immobile derrière l'objet : son ombre y passe sans traîner (6,0 quand la moyenne gardée
+    // n'écoutait pas les tirages de l'image).
+    let ground: Vec<(u32, u32)> = (190..234)
+        .flat_map(|y| (64..198).map(move |x| (x, y)))
+        .collect();
+    let late = mean(&followed, &ground);
+    println!("ultra : ombre au sol, écart {late:.2}");
+    assert!(late < 5.6, "l'ombre traîne : {late:.2}");
+    assert!(
+        good * 2.5 < bad,
+        "ombres qui bavent : {good:.2} contre {bad:.2}"
+    );
 }

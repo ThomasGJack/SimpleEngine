@@ -289,7 +289,7 @@ impl Social {
                         self.chat.system(
                             Some(who),
                             &format!(
-                                "radio réglée sur {:.1} MHz (parler à la radio : touche radio)",
+                                "radio réglée sur {:.1} MHz (parler à la radio : touche B)",
                                 f64::from(khz) / 1000.0
                             ),
                         );

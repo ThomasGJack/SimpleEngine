@@ -167,15 +167,23 @@ impl NetCamera {
     }
 }
 
-/// Caméra d'une scène sans réglage : fixe, au-dessus et derrière.
+/// Portée de la caméra d'une scène sans réglage (m) : les montagnes restent visibles.
+const FAR: f32 = 4000.0;
+
+/// Caméra d'une scène sans réglage : à `offset` du joueur, tournée vers `look_at` (depuis lui),
+/// et qui montre à partir de `near` mètres.
 #[must_use]
-pub fn fixed(player: DVec3, offset: Vec3) -> (Transform3d, Camera3d) {
+pub fn fixed(player: DVec3, offset: Vec3, look_at: Vec3, near: f32) -> (Transform3d, Camera3d) {
     (
         Transform3d {
-            rotation: se_ecs::look_rotation(Vec3::Y - offset),
+            rotation: se_ecs::look_rotation(look_at - offset),
             ..Transform3d::at(player + offset.as_dvec3())
         },
-        Camera3d::default(),
+        Camera3d {
+            near,
+            far: FAR,
+            ..Camera3d::default()
+        },
     )
 }
 

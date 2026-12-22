@@ -241,7 +241,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "inspect_model",
-            description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux, os et animations (noms et durées, à utiliser dans le composant Animator).",
+            description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux (`material_details` : cartes affichées parmi couleur, relief, rugosité et métal, occlusion, émission ; vernis, transmission, découpe), couleurs de sommets, os et animations (noms et durées, à utiliser dans le composant Animator). `warnings` dit ce que le fichier contient et que le moteur n'affiche pas : à lire après chaque export depuis Blender.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Read,
         },
@@ -388,6 +388,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::destruction::defs());
     defs.extend(crate::structure::defs());
     defs.extend(crate::wind::defs());
+    defs.extend(crate::space::defs());
     // Phase 42 : lumières et réglage fin des matériaux.
     defs.extend(crate::lights::defs());
     defs.extend(crate::quality::defs());

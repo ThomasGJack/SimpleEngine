@@ -63,12 +63,16 @@ pub struct AccountProof {
 /// 22 = phase 158 (élan donné par le vent dans l'état de marche) ;
 /// 23 = phase 159 (`environment.sky` : ciel vivant du serveur, mêmes nuages, averses et éclairs
 /// pour tous) et phase 162 (date dans `environment`, plantations et étendues d'eau connues à toute
-/// distance, glace) et phase 113 (reste exact de la position du joueur, loin du centre du monde) ;
-/// 24 = lot 8 : trame de rotation complète et de taille des objets ([`crate::tilt`]), phase 160
-/// (découpe selon la matière et armatures des objets brisés), phase 161 (étendues d'eau calculées
-/// par le serveur, gouttes et terrain creusé) et phase 167 (état du véhicule conduit jusqu'à
-/// 512 octets : trains, remorques, bras ; composants `VehicleRigging` et `RailTrack` répliqués),
-/// regard du joueur dans ses entrées de marche.
+/// distance, glace) ;
+/// 24 = lot 8 : phase 113 (reste exact de la position du joueur, loin du centre du monde), trame de
+/// rotation complète et de taille des objets ([`crate::tilt`]), phase 160 (découpe selon la matière
+/// et armatures des objets brisés), phase 161 (étendues d'eau calculées par le serveur, gouttes et
+/// terrain creusé), phase 167 (état du véhicule conduit jusqu'à 512 octets : trains, remorques,
+/// bras ; composants `VehicleRigging` et `RailTrack` répliqués), phase 168 (eau, trous et air
+/// comprimé d'une coque), phase 170 (vaisseaux spatiaux, `SpaceTrack`), course à pied (élan et
+/// endurance dans l'état de marche, message `character`) et voitures déformables (composants
+/// `VehicleDamage`, `VehicleDebris` et `VehicleHull`, voitures sans roue), regard du
+/// joueur dans ses entrées de marche.
 pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
@@ -193,6 +197,9 @@ pub enum ClientMessage {
         payload: serde_json::Value,
     },
 }
+
+/// Sorte des messages de module qui portent les messages des scripts (`net.*`).
+pub const SCRIPT_MESSAGE_KIND: &str = "script";
 
 /// Taille maximale du contenu d'un message [`ClientMessage::Extension`] (octets JSON).
 pub const MAX_EXTENSION_BYTES: usize = 4096;
@@ -399,6 +406,9 @@ pub enum ServerMessage {
     },
     /// Réglages de fluidité changés en cours de partie (phase 140).
     Smoothing(crate::interpolation::SmoothingSettings),
+    /// Réglages du personnage changés en cours de partie (lot 8), au format de
+    /// `Welcome::character`.
+    Character(serde_json::Value),
     /// Handshake refusé ; le serveur coupe la connexion juste après.
     Reject {
         /// Raison structurée.

@@ -3,6 +3,7 @@
 //! tout le monde voit la même météo à la même heure.
 
 use bevy_ecs::component::Component;
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Météo.
@@ -513,6 +514,23 @@ pub struct Water {
     /// l'absorption et la diffusion du liquide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 3]>,
+}
+
+/// Sillage d'un bateau (phase 168) : écrit à chaque tick par la simulation, jamais enregistré.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
+pub struct Wake {
+    /// Centre de la flottaison (m, monde).
+    pub position: Vec3,
+    /// Vitesse (m/s, monde).
+    pub velocity: Vec3,
+    /// Vitesse de virage (rad/s, positive vers la gauche).
+    pub turn: f32,
+    /// Longueur, tirant d'eau et largeur (m).
+    pub size: Vec3,
+    /// Volume d'eau déplacé (m³).
+    pub volume: f32,
+    /// Longueur du sillage déjà formé (m).
+    pub reach: f32,
 }
 
 impl Water {

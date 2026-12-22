@@ -67,6 +67,50 @@ function suivi() {
 }
 
 /* Feuille de route */
+/* Feuille de route : trois temps, domaines, horizon (données de ROADMAP.md via se_sync.py) */
+const DOMAINES = [
+  { id: "lumiere", nom: "Lumière et rendu", texte: "Éclairage, matériaux, ciel, ray tracing et styles graphiques.", img: "/media/photos/port-voilier-640.webp", lettres: ["E", "F", "G", "R", "RT", "AC", "AN"] },
+  { id: "physique", nom: "Physique", texte: "Objets, contacts, destruction, fluides, chaleur et électricité.", img: "/media/clips/mur-materiaux.jpg", lettres: ["AB"] },
+  { id: "vehicules", nom: "Véhicules", texte: "Voitures, motos, bateaux, avions et vaisseaux réalistes.", img: "/media/clips/course-pluie.jpg", lettres: ["AM"] },
+  { id: "monde", nom: "Mondes et terrains", texte: "Monde ouvert, terrain, génération procédurale et ressources.", img: "/media/photos/decor-parking-640.webp", lettres: ["H", "T", "AG"] },
+  { id: "personnages", nom: "Personnages", texte: "Créateur, animation, foules et corps crédibles.", img: "/img/perso_foule.jpg", lettres: ["I", "S", "AD"] },
+  { id: "multijoueur", nom: "Multijoueur", texte: "Serveur autoritaire, milliers de joueurs, connexions difficiles.", img: "/img/reseau_shards.jpg", lettres: ["B", "J", "K", "AJ"] },
+  { id: "ia", nom: "IA", texte: "L'IA qui construit le jeu, et les PNJ qui vivent dedans.", img: "/img/ia_pietons.jpg", lettres: ["L", "Q", "AI"] },
+  { id: "editeur", nom: "Éditeur et création", texte: "Créer un jeu en le décrivant, outils, mods et premiers pas.", img: "/media/photos/editeur-reflexion-ia-640.webp", lettres: ["D", "N", "Z", "P", "AL", "M", "C", "V", "AH"] },
+  { id: "son", nom: "Son et interface", texte: "Mixage, son en relief, menus, texte et accessibilité.", img: "/img/ui_maquette_hud.jpg", lettres: ["AE", "AK", "AF"] },
+  { id: "plateformes", nom: "Plateformes", texte: "Windows, Linux, macOS, navigateur, VR, puis mobile.", img: "/img/toile_3d_webgpu.jpg", lettres: ["O", "U"] },
+  { id: "coeur", nom: "Cœur et performances", texte: "Stabilité, tick multicœur, très grands mondes, vitesse.", img: "/media/photos/rendu-foret-640.webp", lettres: ["A", "W", "X", "Y", "AA"] },
+];
+
+const numero = (p) => String(parseInt(p.numero, 10));
+const nomEtape = (nom) => {
+  const m = /^(\d+)\s*[—–-]\s*(.+)$/.exec(nom);
+  if (m) return `étape ${m[1]} : ${m[2]}`;
+  return nom.replace(/^en cours\s*[—–-]\s*/i, "").replace(/^./, (c) => c.toLowerCase());
+};
+
+function domaines(r) {
+  const parLettre = new Map();
+  DOMAINES.forEach((d) => d.lettres.forEach((l) => parLettre.set(l, d)));
+  const liste = DOMAINES.map((d) => ({ ...d, phases: [] }));
+  const parId = new Map(liste.map((d) => [d.id, d]));
+  for (const b of r.blocs) {
+    if (b.horizon) continue;
+    const d = parId.get((parLettre.get(b.lettre) || DOMAINES[DOMAINES.length - 1]).id);
+    for (const p of b.phases) d.phases.push({ ...p, bloc: b.titre, domaine: d });
+  }
+  return liste.filter((d) => d.phases.length);
+}
+
+function carteTemps(p, etat) {
+  return el("article", { class: `temps__carte temps__carte--${etat}` },
+    el("div", { class: "temps__img" }, el("img", { src: p.domaine.img, alt: "", loading: "lazy", width: "640", height: "360" })),
+    el("div", { class: "temps__corps" },
+      el("p", { class: "temps__domaine", text: p.domaine.nom }),
+      el("h4", { text: p.titre }),
+      el("span", { class: "temps__num", text: `Phase ${p.numero}` })));
+}
+
 function roadmap(r) {
   const zone = $("[data-blocs]");
   if (!r || !r.blocs) { zone.innerHTML = ""; zone.append(el("p", { class: "chargement" }, "Feuille de route momentanément indisponible. ", el("a", { href: "https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md" }, "Consulter ROADMAP.md sur GitHub"), ".")); return; }
@@ -79,48 +123,125 @@ function roadmap(r) {
   if (r.lu_le) $("[data-progres-maj]").textContent = `Lu sur GitHub le ${new Date(r.lu_le).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}.`;
   $$("[data-phases-faites]").forEach((n) => { n.textContent = String(r.faites); });
 
+  const doms = domaines(r);
+  const toutes = new Map();
+  doms.forEach((d) => d.phases.forEach((p) => toutes.set(numero(p), p)));
   zone.innerHTML = "";
-  const groupes = {};
-  const groupe = (cle, titre, texte) => {
-    if (!groupes[cle]) {
-      const liste = el("div", { class: "blocs" });
-      zone.append(el("div", { class: "blocs-groupe" }, el("h3", { class: "blocs-groupe__titre", text: titre }), el("p", { class: "petit", text: texte }), liste));
-      groupes[cle] = liste;
-    }
-    return groupes[cle];
+
+  // 1. Trois temps : déjà là, en ce moment, ensuite
+  const vagues = (r.vagues || []).filter((v) => !/feuille de route/i.test(v.nom))
+    .map((v) => ({ ...v, phases: v.phases.map((n) => toutes.get(String(parseInt(n, 10)))).filter(Boolean) }))
+    .filter((v) => v.phases.length);
+  const ouvertes = vagues.filter((v) => v.phases.some((p) => !p.fait));
+  const maintenant = ouvertes[0], ensuite = ouvertes[1];
+  const recentes = [...toutes.values()].filter((p) => p.fait).sort((a, b) => cle(b) - cle(a));
+  const dejaLa = [];
+  const vus = new Set();
+  for (const p of recentes) { if (vus.has(p.domaine.id)) continue; vus.add(p.domaine.id); dejaLa.push(p); if (dejaLa.length === 6) break; }
+  const colonne = (titre, sous, phases, etat, reste) => {
+    const grille = el("div", { class: "temps__grille" });
+    phases.forEach((p) => grille.append(carteTemps(p, etat)));
+    return el("div", { class: `temps temps--${etat}` },
+      el("div", { class: "temps__tete" }, el("span", { class: "temps__pastille" }), el("h3", { text: titre }), el("p", { class: "petit", text: sous })),
+      grille, reste > 0 ? el("p", { class: "temps__reste petit", text: `et ${reste} autre${reste > 1 ? "s" : ""} phase${reste > 1 ? "s" : ""} dans cette étape.` }) : null);
   };
-  const phases = new Map();
-  for (const b of r.blocs) {
-    const faites = b.phases.filter((p) => p.fait).length;
-    const etat = faites === b.phases.length ? "fini" : faites > 0 ? "encours" : "avenir";
-    const ul = el("ul");
-    for (const p of b.phases) {
-      phases.set(String(parseInt(p.numero, 10)), p);
-      ul.append(el("li", { class: p.fait ? "fait" : "" },
-        el("span", { class: "coche", "aria-label": p.fait ? "terminée" : "à faire", text: p.fait ? "✓" : "○" }),
-        el("div", {}, el("b", { text: `Phase ${p.numero} · ${p.titre}` }), p.resume ? el("small", { text: p.resume }) : null)));
+  const tempsZone = el("div", { class: "trois-temps" });
+  if (dejaLa.length) tempsZone.append(colonne("Déjà là", "Les dernières avancées livrées, testées et mesurées.", dejaLa, "fait", 0));
+  if (maintenant) {
+    const a = maintenant.phases.filter((p) => !p.fait);
+    tempsZone.append(colonne("En ce moment", `En chantier : ${nomEtape(maintenant.nom)}. ${maintenant.phases.length - a.length} sur ${maintenant.phases.length} déjà livrées.`, a.slice(0, 6), "encours", a.length - 6));
+  }
+  if (ensuite) {
+    const a = ensuite.phases.filter((p) => !p.fait);
+    tempsZone.append(colonne("Ensuite", `Puis ${nomEtape(ensuite.nom)}.`, a.slice(0, 6), "ensuite", a.length - 6));
+  }
+  if (tempsZone.children.length) zone.append(tempsZone);
+
+  // 2. Domaines : progression, détail au clic, recherche
+  const fiche = $("[data-fiche]");
+  const ouvrir = (d, focus) => {
+    if (!fiche || typeof fiche.showModal !== "function") return;
+    $("[data-fiche-titre]", fiche).textContent = d.nom;
+    const faites = d.phases.filter((p) => p.fait).length;
+    $("[data-fiche-compte]", fiche).textContent = `${faites} phases livrées sur ${d.phases.length}`;
+    $("[data-fiche-img]", fiche).src = d.img;
+    const liste = $("[data-fiche-liste]", fiche);
+    const remplir = (filtre) => {
+      liste.innerHTML = "";
+      const ordre = [...d.phases].sort((a, b) => (a.fait - b.fait) || (cle(a) - cle(b)));
+      for (const p of ordre) {
+        if (filtre === "fait" && !p.fait) continue;
+        if (filtre === "avenir" && p.fait) continue;
+        const li = el("li", { class: p.fait ? "fait" : "", id: `phase-${numero(p)}` },
+          el("span", { class: "fiche__etat", text: p.fait ? "Livré" : "À venir" }),
+          el("div", {}, el("b", { text: p.titre }), p.resume ? el("small", { text: p.resume.replace(/^./, (c) => c.toUpperCase()) }) : null, el("span", { class: "fiche__num", text: `Phase ${p.numero} · ${p.bloc}` })));
+        liste.append(li);
+      }
+    };
+    $$("[data-filtre]", fiche).forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.filtre === "tout"));
+      b.onclick = () => { $$("[data-filtre]", fiche).forEach((x) => x.setAttribute("aria-pressed", String(x === b))); remplir(b.dataset.filtre); };
+    });
+    remplir("tout");
+    fiche.showModal();
+    if (focus) { const n = document.getElementById(`phase-${focus}`); if (n) { n.classList.add("cible"); n.scrollIntoView({ block: "center" }); } }
+  };
+  if (fiche && !fiche.dataset.pret) { fiche.dataset.pret = "1"; fiche.addEventListener("click", (e) => { if (e.target === fiche) fiche.close(); }); }
+
+  const grille = el("div", { class: "domaines" });
+  for (const d of doms) {
+    const faites = d.phases.filter((p) => p.fait).length, total = d.phases.length, k = Math.round((100 * faites) / total);
+    const prochaine = d.phases.filter((p) => !p.fait).sort((a, b) => cle(a) - cle(b))[0];
+    const jauge = el("span", { class: "domaine__jauge" }, el("span"));
+    jauge.firstChild.style.width = `${k}%`;
+    const bouton = el("button", { type: "button", class: `domaine${faites === total ? " domaine--fini" : ""}` },
+      el("span", { class: "domaine__img" }, el("img", { src: d.img, alt: "", loading: "lazy", width: "640", height: "360" })),
+      el("span", { class: "domaine__corps" },
+        el("span", { class: "domaine__nom", text: d.nom }),
+        el("span", { class: "domaine__texte", text: d.texte }),
+        jauge,
+        el("span", { class: "domaine__compte" }, el("b", { text: `${faites} / ${total}` }), prochaine ? ` · ensuite : ${prochaine.titre}` : " · tout est livré")));
+    bouton.addEventListener("click", () => ouvrir(d));
+    grille.append(bouton);
+  }
+  const recherche = el("input", { type: "search", class: "fdr__recherche", placeholder: "Chercher une phase : pluie, VR, bateau, 140…", "aria-label": "Chercher une phase" });
+  const resultats = el("ul", { class: "fdr__resultats", "aria-live": "polite" });
+  recherche.addEventListener("input", () => {
+    const q = recherche.value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    resultats.innerHTML = "";
+    if (q.length < 2) return;
+    const trouve = [...toutes.values()].filter((p) => `${p.numero} ${p.titre} ${p.resume} ${p.domaine.nom}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(q)).slice(0, 12);
+    if (!trouve.length) { resultats.append(el("li", { class: "petit", text: "Aucune phase ne correspond." })); return; }
+    for (const p of trouve) {
+      const b = el("button", { type: "button" }, el("span", { class: `fiche__etat${p.fait ? "" : " fiche__etat--avenir"}`, text: p.fait ? "Livré" : "À venir" }), el("b", { text: p.titre }), el("small", { text: ` ${p.domaine.nom} · phase ${p.numero}` }));
+      b.addEventListener("click", () => ouvrir(p.domaine, numero(p)));
+      resultats.append(el("li", {}, b));
     }
-    const mini = el("span", { class: "bloc__mini" }, el("span"));
-    mini.firstChild.style.width = `${Math.round((100 * faites) / Math.max(1, b.phases.length))}%`;
-    const d = el("details", { class: `bloc bloc--${etat}` },
-      el("summary", {},
-        el("span", { class: "bloc__lettre", text: b.lettre }),
-        el("span", {}, el("span", { class: "bloc__titre", text: b.titre }), mini),
-        el("span", { class: "bloc__compte", text: `${faites} / ${b.phases.length}` })),
-      ul);
-    if (etat === "encours") d.open = true;
-    if (etat === "fini") groupe("fini", "Systèmes terminés", "Phases livrées depuis le début du projet.").append(d);
-    else groupe("avenir", "Feuille de route par système", "Chaque système du moteur gagne en stabilité, en performance, en fonctionnalités et en réalisme.").append(d);
+  });
+  zone.append(el("div", { class: "fdr__domaines" },
+    el("div", { class: "fdr__barre" }, el("div", {}, el("h3", { text: "Par domaine" }), el("p", { class: "petit", text: "Touchez un domaine pour voir chaque étape, livrée ou à venir." })), recherche),
+    resultats, grille));
+
+  // 3. Horizon : feuille de route suivante, pas commencée
+  const horizon = r.blocs.filter((b) => b.horizon && b.phases.length);
+  if (horizon.length) {
+    const ul = el("ul", { class: "horizon__liste" });
+    horizon.forEach((b) => b.phases.forEach((p) => ul.append(el("li", {}, el("b", { text: p.titre }), p.resume ? el("small", { text: p.resume.replace(/^./, (c) => c.toUpperCase()) }) : null))));
+    zone.append(el("div", { class: "horizon" },
+      el("p", { class: "surtitre", text: "À l'horizon" }),
+      el("h3", { text: horizon.map((b) => b.titre).join(" · ") }),
+      el("p", { class: "petit", text: "Prochaine feuille de route, pas encore commencée." }), ul));
   }
 
-  // État des technologies maison (une phase non cochée dont le bloc a commencé = en cours)
+  // État des technologies maison
   $$("[data-maison] article[data-phase]").forEach((a) => {
-    const p = phases.get(a.dataset.phase);
+    const p = toutes.get(a.dataset.phase);
     if (!p) return;
     a.dataset.etat = p.fait ? "fait" : "encours";
     a.dataset.etatLibelle = p.fait ? "livrée" : "en chantier";
   });
 }
+const cle = (p) => parseInt(p.numero, 10) + (/bis/.test(p.numero) ? 0.5 : 0);
 
 /* Téléchargements */
 function choisirPrincipal(fichiers) {
@@ -193,13 +314,130 @@ function depot(d) {
   if (c) c.textContent = `★ ${x.etoiles} étoiles · ${x.forks} forks`;
 }
 
+
+/* ===== Refonte : mouvement (désactivé si le visiteur réduit les animations) ===== */
+const calme = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function apparitions() {
+  if (calme || !("IntersectionObserver" in window)) return;
+  document.documentElement.classList.add("anim");
+  const cibles = ".section__tete, .grille > *, .galerie figure, .maison article, .archi, .regles, .tableau-bord > *, .progres, .dl > *, .wiki__groupe, .licence li, .clip, .demo, .temps__carte, .domaine, .horizon";
+  const obs = new IntersectionObserver((entrees) => {
+    for (const e of entrees) if (e.isIntersecting) { e.target.classList.add("visible"); obs.unobserve(e.target); }
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+  const suivre = (racine = document) => $$(cibles, racine).forEach((n) => {
+    if (n.classList.contains("revele")) return;
+    const freres = n.parentElement ? [...n.parentElement.children] : [];
+    n.style.setProperty("--delai", `${Math.min(freres.indexOf(n), 8) * 0.06}s`);
+    n.classList.add("revele");
+    obs.observe(n);
+  });
+  suivre();
+  return suivre;
+}
+
+function compteurs() {
+  const n = $$("[data-compteur]");
+  if (calme || !n.length || !("IntersectionObserver" in window)) return;
+  const obs = new IntersectionObserver((entrees) => {
+    for (const e of entrees) {
+      if (!e.isIntersecting) continue;
+      obs.unobserve(e.target);
+      const el = e.target, fin = Number(el.dataset.compteur), suffixe = el.dataset.suffixe || "", t0 = performance.now();
+      const pas = (t) => {
+        const k = Math.min(1, (t - t0) / 1400), v = Math.round(fin * (1 - Math.pow(1 - k, 3)));
+        el.textContent = `${v.toLocaleString("fr-FR").replace(/\u202f/g, "")}${k === 1 ? suffixe : ""}`;
+        if (k < 1) requestAnimationFrame(pas);
+      };
+      requestAnimationFrame(pas);
+    }
+  }, { threshold: 0.6 });
+  n.forEach((x) => obs.observe(x));
+}
+
+function halos() {
+  if (calme || !window.matchMedia("(hover: hover)").matches) return;
+  document.addEventListener("pointermove", (e) => {
+    const c = e.target.closest && e.target.closest(".carte, .maison article, .wiki__groupe");
+    if (!c) return;
+    const r = c.getBoundingClientRect();
+    c.style.setProperty("--mx", `${e.clientX - r.left}px`);
+    c.style.setProperty("--my", `${e.clientY - r.top}px`);
+  }, { passive: true });
+}
+
+function barre() {
+  const b = $(".barre");
+  if (!b) return;
+  const maj = () => b.classList.toggle("defile", window.scrollY > 12);
+  maj();
+  window.addEventListener("scroll", maj, { passive: true });
+}
+
+function videoHero() {
+  const v = $("[data-video-hero]");
+  if (!v) return;
+  if (calme) { v.removeAttribute("autoplay"); v.pause(); return; }
+  if (!("IntersectionObserver" in window)) return;
+  new IntersectionObserver(([e]) => { if (e.isIntersecting) v.play().catch(() => {}); else v.pause(); }, { threshold: 0.25 }).observe(v);
+}
+
+/* Clips et démos (public/medias.json) : rien n'est affiché tant que la liste est vide */
+function medias(m, suivre) {
+  if (!m) return;
+  const clips = (m.clips || []).filter((c) => c && c.fichier);
+  if (clips.length && $("[data-clips]")) {
+    const zone = $("[data-clips]");
+    const obs = "IntersectionObserver" in window ? new IntersectionObserver((entrees) => {
+      for (const e of entrees) {
+        const v = e.target;
+        if (e.isIntersecting) {
+          if (!v.src) { v.src = v.dataset.src; v.load(); }
+          if (!calme) v.play().catch(() => {});
+        } else if (v.src) v.pause();
+      }
+    }, { rootMargin: "200px 0px", threshold: 0.2 }) : null;
+    for (const c of clips) {
+      const v = el("video", { muted: "", loop: "", playsinline: "", preload: "none", "aria-label": c.titre || "Clip du moteur" });
+      v.muted = true;
+      if (c.affiche) v.poster = c.affiche;
+      const controles = calme || !obs;
+      if (controles) { v.controls = true; v.preload = c.affiche ? "none" : "metadata"; v.src = c.fichier; } else { v.dataset.src = c.fichier; obs.observe(v); }
+      zone.append(el("figure", { class: `clip${c.vertical ? " clip--vertical" : ""}${controles ? " clip--controles" : ""}` }, v,
+        el("figcaption", {}, c.titre ? el("b", { text: c.titre }) : null, c.legende || null)));
+    }
+    $("[data-section-clips]").hidden = false;
+    $$("[data-nav-clips]").forEach((a) => { a.hidden = false; });
+  }
+  const demos = (m.demos || []).filter((d) => d && d.url);
+  if (demos.length && $("[data-demos]")) {
+    const zone = $("[data-demos]");
+    for (const d of demos) {
+      zone.append(el("a", { class: "demo", href: d.url, rel: "noopener" },
+        d.image ? el("img", { src: d.image, alt: "", loading: "lazy", width: "640", height: "360" }) : null,
+        el("div", { class: "demo__corps" }, el("h3", { text: d.titre || "Démo" }), d.texte ? el("p", { text: d.texte }) : null,
+          el("span", { class: "demo__jouer", text: "Lancer dans le navigateur →" }))));
+    }
+    $("[data-section-demos]").hidden = false;
+  }
+  if (suivre) suivre();
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   menu();
   galerie();
   suivi();
+  barre();
+  halos();
+  const suivre = apparitions();
   if (!$("[data-blocs]")) { depot(await lire("depot.json")); return; } // page secondaire (Aider)
-  const [r, rel, d] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json")]);
+  compteurs();
+  videoHero();
+  const lireMedias = async () => { try { const r = await fetch("/medias.json", { cache: "no-cache" }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const [r, rel, d, m] = await Promise.all([lire("roadmap.json"), lire("releases.json"), lire("depot.json"), lireMedias()]);
   roadmap(r);
   telechargements(rel);
   depot(d);
+  medias(m, suivre);
+  if (suivre) suivre();
 });

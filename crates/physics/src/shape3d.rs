@@ -392,6 +392,40 @@ impl ColliderShape3d {
     ///
     /// # Errors
     /// Points qui ne forment pas un volume, triangles inutilisables.
+    /// Surface de la forme en triangles, étirée de `scale` : sommets et indices.
+    ///
+    /// # Errors
+    /// Forme sans volume.
+    pub fn triangles(&self, scale: Vec3) -> Result<(Vec<Vec3>, Vec<[u32; 3]>), String> {
+        fn add(shape: &rp::SharedShape, at: &rp::Pose, out: &mut (Vec<Vec3>, Vec<[u32; 3]>)) {
+            /// Facettes d'un tour.
+            const ROUND: u32 = 20;
+            use rp::TypedShape as T;
+            let (points, faces) = match shape.as_typed_shape() {
+                T::Cuboid(s) => s.to_trimesh(),
+                T::Ball(s) => s.to_trimesh(ROUND, ROUND / 2),
+                T::Capsule(s) => s.to_trimesh(ROUND, ROUND / 4),
+                T::Cylinder(s) => s.to_trimesh(ROUND),
+                T::ConvexPolyhedron(s) => s.to_trimesh(),
+                T::TriMesh(s) => (s.vertices().to_vec(), s.indices().to_vec()),
+                T::Compound(s) => {
+                    for (place, part) in s.shapes() {
+                        add(part, &(*at * *place), out);
+                    }
+                    return;
+                }
+                _ => return,
+            };
+            let first = out.0.len() as u32;
+            out.0
+                .extend(points.into_iter().map(|p| from_v(at.transform_point(p))));
+            out.1.extend(faces.iter().map(|f| f.map(|i| i + first)));
+        }
+        let mut out = (Vec::new(), Vec::new());
+        add(&self.build(scale)?, &rp::Pose::IDENTITY, &mut out);
+        Ok(out)
+    }
+
     pub(crate) fn build(&self, scale: Vec3) -> Result<rp::SharedShape, String> {
         let scaled = |points: &[Vec3]| points.iter().map(|p| v(*p * scale)).collect::<Vec<_>>();
         let round = scale.x.max(scale.z);

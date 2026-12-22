@@ -611,6 +611,9 @@ pub struct Culling {
     /// Phase 93 : occlusion Hi-Z sur le GPU (objets cachés derrière les gros objets non
     /// dessinés par la caméra), si le GPU sait faire le calcul et le dessin indirect.
     pub occlusion: bool,
+    /// Profondeur des objets opaques dessinée d'abord : la lumière et les rayons d'ombre ne sont
+    /// calculés que pour les pixels qu'on voit. Même image.
+    pub depth_first: bool,
 }
 
 impl Default for Culling {
@@ -623,6 +626,7 @@ impl Default for Culling {
             shadow_lod_scale: 2.0,
             hlod_distance: 250.0,
             occlusion: true,
+            depth_first: true,
         }
     }
 }
@@ -683,6 +687,30 @@ impl Default for FrameBudget {
             target_ms: 16.7,
             min_render_scale: 0.5,
             far_update_m: 40.0,
+        }
+    }
+}
+
+/// Phase 106 — Voûte : ciel et nuages moins chers. L'air vient d'une table, et les nuages d'une
+/// image plus petite dont une part seulement est refaite à chaque fois ; le reste est repris de
+/// l'image précédente. Une image isolée (capture) garde toujours le calcul complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct SkyVault {
+    /// Actif (sinon tout le ciel est calculé à chaque pixel et à chaque image, pour comparer).
+    pub enabled: bool,
+    /// Finesse des nuages : 1 = un point par pixel de l'écran, 2 = un pour quatre (1 à 4).
+    pub resolution: u32,
+    /// Images pour refaire tous les nuages : 1, 4 ou 16.
+    pub refresh: u32,
+}
+
+impl Default for SkyVault {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            resolution: 1,
+            refresh: 16,
         }
     }
 }
@@ -913,6 +941,8 @@ pub struct PostSettings {
     pub budget: FrameBudget,
     /// Travail du GPU réparti dans le temps (phase 97).
     pub cadence: Cadence,
+    /// Ciel et nuages repris d'une image à l'autre (phase 106).
+    pub sky: SkyVault,
     /// Milliers de lumières ombrées Myriade (phase 71).
     pub myriade: Myriade,
     /// Phase 96 : SSAO et reflets en espace écran calculés en demi-résolution (quatre fois
@@ -935,7 +965,7 @@ impl Default for PostSettings {
 }
 
 /// Noms des effets réglables un par un (clés JSON de [`PostSettings`]).
-pub const EFFECT_NAMES: [&str; 19] = [
+pub const EFFECT_NAMES: [&str; 20] = [
     "exposure",
     "bloom",
     "color_grading",
@@ -955,6 +985,7 @@ pub const EFFECT_NAMES: [&str; 19] = [
     "transparency",
     "ray_tracing",
     "myriade",
+    "sky",
 ];
 
 impl PostSettings {
@@ -993,11 +1024,18 @@ impl PostSettings {
             budget: FrameBudget::default(),
             color_matrix: no_filter(),
             cadence: Cadence::default(),
+            sky: SkyVault::default(),
             myriade: Myriade::default(),
             half_res_effects: true,
         };
         match quality {
             Quality::Low => Self {
+                // La carte la plus modeste : une couche quatre fois plus petite.
+                sky: SkyVault {
+                    resolution: 2,
+                    refresh: 4,
+                    ..base.sky
+                },
                 transparency: Transparency {
                     mode: TransparencyMode::Weighted,
                     ..base.transparency
@@ -1128,6 +1166,10 @@ impl PostSettings {
                 ..base
             },
             Quality::Ultra => Self {
+                sky: SkyVault {
+                    refresh: 4,
+                    ..base.sky
+                },
                 half_res_effects: false,
                 streaming: Streaming {
                     budget_mb: 6144,
@@ -1318,6 +1360,12 @@ impl PostSettings {
             .next_power_of_two();
         s.shadows.far_cascade_interval = s.shadows.far_cascade_interval.clamp(1, 8);
         s.shadows.point_faces_per_frame = s.shadows.point_faces_per_frame.min(24);
+        s.sky.resolution = s.sky.resolution.clamp(1, 4);
+        s.sky.refresh = match s.sky.refresh {
+            0 | 1 => 1,
+            2..=4 => 4,
+            _ => 16,
+        };
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);

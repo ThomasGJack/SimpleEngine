@@ -165,6 +165,8 @@ pub struct EditorState {
     pub focus_request: Option<Option<EntityId>>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
+    /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
+    pub said: u64,
     script_log_seq: u64,
     /// Dossier des assets du projet.
     pub assets_root: PathBuf,
@@ -215,8 +217,18 @@ pub struct EditorState {
     pub project_generation: u64,
     /// Liste des projets récents.
     pub recent_file: PathBuf,
+    /// Dossier proposé pour les nouveaux projets, les copies d'exemples et le tutoriel.
+    pub projects_dir: PathBuf,
     /// Tutoriel interactif en cours (phase 109).
     pub tutorial: Option<crate::tutorial::Tutorial>,
+    /// Parcours guidé en cours.
+    pub guide: Option<crate::guides::paths::GuideRun>,
+    /// Dossier de liaison des IA ([`se_mcp::link`]) : celui de `mcp.toml` par défaut, le
+    /// dossier de données de l'utilisateur dans l'éditeur lancé.
+    pub link_dir: PathBuf,
+    /// Où chercher les logiciels d'IA. Vide par défaut, pour que ni les tests ni les parcours
+    /// rejoués par une IA ne touchent leurs vrais réglages ; `main.rs` met l'ordinateur.
+    pub machine: crate::guides::software::Machine,
     /// Partie à plusieurs lancée par l'éditeur (phase 108).
     pub(crate) local_match: Option<crate::multiplayer::LocalMatch>,
 }
@@ -303,6 +315,7 @@ impl EditorState {
         se_liquid::install_liquids(&mut engine);
         se_gas::install_gas(&mut engine);
         se_wind::install_wind(&mut engine);
+        se_space::install_space(&mut engine)?;
         se_heat::install_heat(&mut engine);
         se_electric::install_electricity(&mut engine);
         se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -321,8 +334,12 @@ impl EditorState {
             .world
             .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
         se_combat::install_melee(&mut engine)?;
+        se_script::share_registry(&mut engine.world, &engine.registry);
         let mcp_config_path = mcp_config_path.into();
         let mcp_config = McpConfig::load_or_create(&mcp_config_path)?;
+        let link_dir = mcp_config_path
+            .parent()
+            .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
         // Phase 42 : les outils de l'éditeur sont visibles par `find_tools`.
         engine
@@ -343,6 +360,7 @@ impl EditorState {
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
             console: VecDeque::new(),
+            said: 0,
             script_log_seq: 0,
             capturer: Capturer::new(assets_root.clone(), TextureFilter::Nearest),
             build_seen: 0,
@@ -366,7 +384,11 @@ impl EditorState {
             project: None,
             project_generation: 0,
             recent_file: se_starter::RecentProjects::default_file(),
+            projects_dir: se_starter::default_projects_dir(),
             tutorial: None,
+            guide: None,
+            machine: crate::guides::software::Machine::sandbox(&link_dir.join("ordinateur")),
+            link_dir,
             local_match: None,
         };
         state.flush_game_messages();
@@ -391,6 +413,7 @@ impl EditorState {
             self.console.pop_front();
         }
         self.console.push_back(ConsoleLine { severity, text });
+        self.said += 1;
     }
 
     /// Mode actuel.
@@ -1006,7 +1029,7 @@ impl EditorState {
         for message in lost {
             self.say(
                 Severity::Error,
-                format!("{message} ; elle ne reviendra pas après Stop"),
+                format!("{message} ; elle ne reviendra pas après « Arrêter »"),
             );
         }
         let was_saved = !self.has_unsaved_changes();
@@ -1169,6 +1192,7 @@ impl EditorState {
         self.multiplayer_frame();
         self.autosave_tick();
         self.update_tutorial();
+        self.update_guide();
     }
 
     /// Bouton « Déployer » (phase 40) : même chemin que l'outil MCP `deploy_server`.
@@ -1274,11 +1298,17 @@ impl EditorState {
     /// Démarre le serveur MCP avec la configuration actuelle.
     pub fn start_mcp(&mut self) {
         self.stop_mcp();
-        match McpServer::start_http_with_tools(
+        match McpServer::start_http_linked(
             self.mcp_config.clone(),
             crate::mcp_tools::editor_tool_defs(),
+            Some(self.link_dir.clone()),
         ) {
             Ok(server) => {
+                if let Some(addr) = server.addr()
+                    && let Err(e) = se_mcp::link::announce(&self.link_dir, addr.port())
+                {
+                    self.say(Severity::Warn, format!("branchement des IA : {e}"));
+                }
                 if let Some(url) = server.url() {
                     self.say(Severity::Info, format!("serveur MCP actif : {url}"));
                 }
@@ -1296,6 +1326,7 @@ impl EditorState {
     pub fn stop_mcp(&mut self) {
         if let Some(mut server) = self.mcp.take() {
             server.stop();
+            se_mcp::link::withdraw(&self.link_dir);
             self.say(Severity::Info, "serveur MCP arrêté");
         }
     }
@@ -1341,7 +1372,7 @@ impl EditorState {
 
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
     /// scène enregistrée ou non.
-    fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
+    pub(crate) fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {
         let tool = request.tool.clone();
         let target = request
             .args

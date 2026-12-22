@@ -24,12 +24,6 @@
             "size": 30
           },
           {
-            "type": "text",
-            "text": "Forge FR #1 · 812 joueurs",
-            "size": 13,
-            "color": "text_muted"
-          },
-          {
             "type": "panel",
             "gap": 10,
             "padding": [

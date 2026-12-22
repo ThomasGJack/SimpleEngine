@@ -14,7 +14,7 @@ use se_color::{ColorFilter, ColorFilterMode, ColorMatrix};
 use serde::{Deserialize, Serialize};
 
 use crate::tree::TEXT_SCALE_RANGE;
-use crate::{Color, PanelStyle, TextStyle, Ui, UiError, WidgetId, hex};
+use crate::{Color, FlowEvent, PanelStyle, TextStyle, Ui, UiError, UiFlow, UiValue, WidgetId, hex};
 
 /// Version du format des réglages d'accessibilité.
 pub const ACCESSIBILITY_VERSION: u32 = 1;
@@ -49,6 +49,89 @@ pub struct AccessibilitySettings {
     pub subtitle_background: bool,
     /// Mouvement réduit : pas de secousses d'écran, clignotements ni animations décoratives.
     pub reduced_motion: bool,
+}
+
+/// Début des identifiants de l'écran d'options livré avec le moteur.
+const OPTIONS: &str = "options.accessibility.";
+
+const FILTERS: [(&str, ColorFilter); 5] = [
+    ("Aucun", ColorFilter::None),
+    ("Protanopie", ColorFilter::Protanopia),
+    ("Deutéranopie", ColorFilter::Deuteranopia),
+    ("Tritanopie", ColorFilter::Tritanopia),
+    ("Noir et blanc", ColorFilter::Grayscale),
+];
+
+impl AccessibilitySettings {
+    /// Donne ces réglages aux écrans : apparence, et valeurs de l'écran `options.accessibility`.
+    ///
+    /// # Errors
+    /// Écran impossible à reconstruire (l'ancienne version reste).
+    pub fn show_in(&self, flow: &mut UiFlow) -> Result<(), UiError> {
+        if flow.accessibility() == self {
+            return Ok(());
+        }
+        let filter = FILTERS
+            .iter()
+            .find(|(_, f)| *f == self.color_filter)
+            .map_or("Aucun", |(name, _)| name);
+        for (key, value) in [
+            (
+                "text",
+                UiValue::Number(f64::from(self.text_scale * 100.0).round()),
+            ),
+            ("contrast", UiValue::Bool(self.high_contrast)),
+            ("motion", UiValue::Bool(self.reduced_motion)),
+            ("subtitles", UiValue::Bool(self.subtitles)),
+            ("captions", UiValue::Bool(self.sound_captions)),
+            ("subtitle_bg", UiValue::Bool(self.subtitle_background)),
+            ("colorblind", UiValue::Text(filter.to_owned())),
+        ] {
+            flow.remember(&format!("{OPTIONS}{key}"), value);
+        }
+        flow.set_accessibility(self)
+    }
+
+    /// Applique les choix faits par le joueur dans l'écran `options.accessibility`. `true` si un
+    /// réglage a changé.
+    pub fn choose(&mut self, events: &[FlowEvent]) -> bool {
+        let before = self.clone();
+        for event in events {
+            match event {
+                FlowEvent::Changed { key, value } => {
+                    if let Some(name) = key.strip_prefix(OPTIONS) {
+                        self.change(name, value);
+                    }
+                }
+                FlowEvent::Action { action, screen, .. }
+                    if action == "defaults" && format!("{screen}.") == OPTIONS =>
+                {
+                    *self = Self::default();
+                }
+                _ => {}
+            }
+        }
+        *self != before
+    }
+
+    fn change(&mut self, key: &str, value: &UiValue) {
+        match (key, value) {
+            ("text", UiValue::Number(v)) => {
+                self.text_scale = (*v as f32 / 100.0).clamp(0.75, 2.0);
+            }
+            ("contrast", UiValue::Bool(v)) => self.high_contrast = *v,
+            ("motion", UiValue::Bool(v)) => self.reduced_motion = *v,
+            ("subtitles", UiValue::Bool(v)) => self.subtitles = *v,
+            ("captions", UiValue::Bool(v)) => self.sound_captions = *v,
+            ("subtitle_bg", UiValue::Bool(v)) => self.subtitle_background = *v,
+            ("colorblind", UiValue::Text(name)) => {
+                if let Some((_, filter)) = FILTERS.iter().find(|(n, _)| n == name) {
+                    self.color_filter = *filter;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Default for AccessibilitySettings {

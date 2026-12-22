@@ -36,23 +36,42 @@ cross_down = ["Pad:DPadDown"]
 cross_left = ["Pad:DPadLeft"]
 cross_right = ["Pad:DPadRight"]
 select = ["Pad:Select"]
+talk = ["Pad:LeftThumb"]
 "#;
 
 /// Bouton de la manette → geste possible (texte de [`situation`]). Un bouton sans geste utile
 /// ne fait rien.
 const BUTTONS: [(&str, &[&str]); 13] = [
-    ("south", &["Sauter", "Frein"]),
-    ("east", &["Accroupi"]),
+    ("south", &["Sauter", "Frein", "Avancer"]),
+    ("east", &["Accroupi", "Reculer"]),
     ("west", &["Agir"]),
-    ("north", &["Monter", "Descendre"]),
-    ("r2", &["Galop", "Gaz +", "Monter +"]),
-    ("l2", &["Pas", "Gaz -", "Descendre -"]),
+    (
+        "north",
+        &[
+            "Monter",
+            "Descendre",
+            "Embarquer",
+            "Débarquer",
+            "Piloter",
+            "Quitter",
+        ],
+    ),
+    (
+        "r2",
+        &[
+            "Courir", "Galop", "Gaz +", "Monter +", "Voiles +", "Avancer",
+        ],
+    ),
+    (
+        "l2",
+        &["Pas", "Gaz -", "Descendre -", "Voiles -", "Reculer"],
+    ),
     ("l1", &["Lacet <", "Vue <"]),
     ("r1", &["Lacet >", "Vue >"]),
-    ("cross_up", &["Volets", "2"]),
+    ("cross_up", &["Volets", "2", "Larguer"]),
     ("cross_down", &["Moteur", "Aide"]),
-    ("cross_left", &["1"]),
-    ("cross_right", &["3"]),
+    ("cross_left", &["1", "Orbite"]),
+    ("cross_right", &["3", "Se poser"]),
     ("select", &["Carte"]),
 ];
 
@@ -104,6 +123,14 @@ impl NetPad {
     #[must_use]
     pub fn held(&self) -> &HashSet<KeyCode> {
         &self.held
+    }
+
+    /// Le joueur tient le stick gauche enfoncé pour parler.
+    #[must_use]
+    pub fn talks(&self) -> bool {
+        self.players
+            .player(1)
+            .is_some_and(|pad| pad.pressed("talk"))
     }
 
     /// Relâche tout.

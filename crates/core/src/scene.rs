@@ -110,13 +110,19 @@ impl SceneLoads {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SceneOrder(pub u64);
 
+/// Entité que le moteur recalcule à partir des autres (intérieur d'un vaisseau, phase 170) :
+/// jamais enregistrée dans une scène.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Derived;
+
 /// Entités de la scène dans l'ordre de sauvegarde : celles chargées d'abord (ordre du
 /// fichier), puis celles créées ensuite (ordre de création).
 ///
 /// Une entité fait partie de la scène si elle porte au moins un composant enregistré.
 #[must_use]
 pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
-    let mut query = world.query::<(Entity, Option<&SceneOrder>)>();
+    let mut query =
+        world.query_filtered::<(Entity, Option<&SceneOrder>), bevy_ecs::query::Without<Derived>>();
     let mut entities: Vec<(u64, u32, Entity)> = query
         .iter(world)
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))
@@ -137,6 +143,18 @@ pub fn scene_entities_with<C: Component>(world: &mut World) -> Vec<Entity> {
         .collect();
     entities.sort_unstable();
     entities.into_iter().map(|(_, _, entity)| entity).collect()
+}
+
+/// Sprites dans l'ordre où ils se dessinent : par plan ([`se_ecs::Sprite::layer`]), puis dans
+/// l'ordre de la scène.
+#[must_use]
+pub fn sprites_in_order(world: &mut World) -> Vec<Entity> {
+    let mut sprites = scene_entities_with::<se_ecs::Sprite>(world);
+    let layer = |e: &Entity| world.get::<se_ecs::Sprite>(*e).map_or(0, |s| s.layer);
+    if sprites.iter().any(|e| layer(e) != 0) {
+        sprites.sort_by_key(layer);
+    }
+    sprites
 }
 
 /// Construit le contenu de scène correspondant au monde.
@@ -355,6 +373,9 @@ fn map_scene_ids(
         }
         parents.insert(*id, *parent);
     }
+    // Entités dont la chaîne de parents finit bien : chaque maillon n'est remonté qu'une fois.
+    let mut rooted = std::collections::HashSet::new();
+    let mut chain = Vec::new();
     for (index, (id, parent)) in links.iter().enumerate() {
         let Some(parent) = parent else { continue };
         if !ids.contains_key(parent) {
@@ -375,17 +396,20 @@ fn map_scene_ids(
         }
         // Remonte la chaîne : plus de maillons que d'entités numérotées = boucle.
         let mut current = id.is_some().then_some(*parent);
-        let mut steps = 0;
-        while let Some(p) = current {
-            if Some(p) == *id || steps > ids.len() {
+        chain.clear();
+        while let Some(p) = current
+            && !rooted.contains(&p)
+        {
+            if Some(p) == *id || chain.len() > ids.len() {
                 return Err(error(
                     index,
                     format!("les parents forment une boucle (parent {parent})"),
                 ));
             }
-            steps += 1;
+            chain.push(p);
             current = parents.get(&p).copied().flatten();
         }
+        rooted.extend(chain.drain(..));
     }
     Ok(ids)
 }
@@ -512,7 +536,7 @@ pub fn load_scene_keeping(
     keep: &HashSet<Entity>,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,
@@ -572,7 +596,7 @@ pub fn load_scene_with_ids(
     next: u64,
 ) -> Result<usize, CoreError> {
     let path = path.as_ref();
-    let text = std::fs::read_to_string(path).map_err(|source| CoreError::Io {
+    let text = crate::read_text(path, "un fichier .sescene").map_err(|source| CoreError::Io {
         action: "de lire",
         path: path.to_owned(),
         source,

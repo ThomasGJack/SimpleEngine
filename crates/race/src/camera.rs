@@ -50,7 +50,9 @@ pub fn menu_pose(place: DVec3, yaw: f32, clock: f32, ground: &RaceGround) -> (DV
 
 /// Jamais sous le sol, ni sous l'eau.
 fn above(ground: &RaceGround, eye: DVec3, clearance: f32) -> DVec3 {
-    let (x, z) = (eye.x as f32, eye.z as f32);
+    // Le sol se lit autour du milieu du circuit, exact même loin du centre du monde.
+    let here = eye - ground.origin();
+    let (x, z) = (here.x as f32, here.z as f32);
     let floor = ground
         .height(x, z)
         .max(ground.water_level(x, z).unwrap_or(f32::MIN));
@@ -70,7 +72,7 @@ pub fn drive_pose(
     ground: &RaceGround,
 ) -> CameraPose {
     let sight = |from: DVec3, dir: Vec3, max: f32| {
-        let land = ground.sight(from.as_vec3(), dir, max);
+        let land = ground.sight((from - ground.origin()).as_vec3(), dir, max);
         let solid = se_camera::sight::blocked(world, own, from, dir, land.unwrap_or(max));
         solid.or(land)
     };

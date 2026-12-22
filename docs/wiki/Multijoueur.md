@@ -1,16 +1,49 @@
 # Multijoueur
 
-SimpleEngine est conçu pour les jeux en ligne **massifs à rythme lent** : jusqu'à **1000 joueurs par serveur**, et davantage avec le sharding.
+À la fin de cette page, tu sauras comment fonctionne un jeu en ligne fait avec SimpleEngine, comment l'essayer sur ton ordinateur et quels réglages changer. Pour en construire un pas à pas, suis plutôt le [tutoriel de l'arène](Tutoriel-arene-multijoueur).
 
-## Le modèle
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/multijoueur-deux-fenetres.jpg" alt="Deux fenêtres côte à côte montrent la même partie" width="760"></p>
+<p align="center"><em>Deux joueurs dans la même partie, chacun dans sa fenêtre.</em></p>
 
-- **Serveur autoritaire** : le serveur (programme `server`, sans fenêtre) exécute toute la logique à **20 ticks par seconde** (10 pour les entités lointaines). Il décide seul des résultats.
-- **Client** : il affiche, **prédit** le déplacement du joueur local (pas de latence ressentie) et **interpole** les autres. Pas de rollback.
-- **Transport** : UDP via `renet2`.
+## Essayer tout de suite
 
-## Des personnages solides
+1. Sur l'écran d'accueil, choisis **Arène multijoueur**, puis **Créer le projet**.
+2. Clique sur **Jouer à plusieurs**. L'éditeur lance un serveur local et deux fenêtres de jeu.
+3. **Arrêter la partie** ferme tout.
 
-Les joueurs ne traversent ni les murs, ni le terrain, ni les véhicules. Le serveur décide, et le client applique la même règle pour répondre sans attendre. Tout marche sans réglage ; la section `[character]` du `.seserver` change la taille ou le saut :
+Ce serveur d'essai n'est joignable que depuis ton ordinateur.
+
+Pour passer un jeu solo en ligne, demande à l'IA de le faire avec `make_multiplayer` : l'outil écrit les réglages du serveur et signale ce qui reste à adapter.
+
+## Qui décide quoi
+
+Le **serveur** exécute les règles du jeu, 20 fois par seconde. Lui seul connaît les vraies positions, les scores et les inventaires. Le **client**, c'est-à-dire le jeu sur l'ordinateur de chaque joueur, envoie les touches et affiche le résultat.
+
+Un joueur qui modifie son jeu ne peut donc pas s'inventer de l'argent. En contrepartie, la réponse du serveur prend du temps. Pour que cette attente ne se sente pas :
+
+- ton propre personnage avance tout de suite ; le client **prédit** ce que le serveur va répondre ;
+- les autres joueurs sont affichés avec un léger retard, ce qui permet de les faire bouger sans à-coups ;
+- ouvrir une porte, ramasser un objet (**E**) ou tirer (clic gauche) se voit à l'image suivante. Si le serveur refuse, le geste est défait.
+
+L'IA pose une porte avec `nav_door_add` et un objet à ramasser avec `action_object_add`. `action_probe` mesure ce que ressent un joueur à la latence de ton choix.
+
+## Régler le serveur
+
+Les réglages sont dans un fichier `.seserver`. Ceux du modèle d'arène ressemblent à ceci :
+
+```toml
+version = 1
+name = "Mon arène"
+bind = "0.0.0.0"          # accepte les autres ordinateurs ; "127.0.0.1" : le tien seulement
+port = 5000               # port UDP
+slots = 16                # places
+tick_rate = 20.0
+scene = "scenes/arene.sescene"
+player_speed = 5.0        # mètres par seconde
+respawn_mode = "spawn"    # ou "last_position" : le joueur revient où il était
+```
+
+Les personnages sont solides sans réglage : murs, terrain et véhicules les arrêtent. La section `[character]` change leur taille et leur saut :
 
 ```toml
 [character]
@@ -20,32 +53,49 @@ max_slope = 50      # pente la plus raide (degrés)
 jump_height = 1.0   # hauteur d'un saut (m)
 ```
 
-Dans un jeu 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"` une vue de dessus.
+Pour que les joueurs courent en tenant **Maj** (bouton « Courir » au tactile), ajoute une vitesse de course. L'élan et l'endurance sont facultatifs :
 
-## Économiser la bande passante
+```toml
+sprint_speed = 2.5      # vitesse de course, en multiple de la marche (1 = on ne court pas)
+acceleration = 8.0      # élan (m/s²) ; 0 = vitesse atteinte tout de suite
+braking = 12.0          # freinage (m/s²) ; 0 = arrêt immédiat
+stamina = 6.0           # secondes de course avant l'essoufflement ; 0 = sans limite
+stamina_recovery = 8.0  # secondes pour récupérer
+```
 
-- **Zones d'intérêt** (AOI) par grille de ~50 m : chaque joueur ne reçoit que les cellules voisines.
-- **Deltas** : seuls les changements sont envoyés.
-- **Quantification** : positions sur 16 bits, priorité par distance.
-- Objectif : **moins de 20 Ko/s par joueur**. Mesuré : 4 Ko/s avec 1000 bots, 8 Ko/s dans une foule serrée.
+L'outil MCP `walk_settings` change ces valeurs en pleine partie, pour tous les joueurs à la fois.
 
-Les composants envoyés aux clients sont **marqués explicitement** (registre de réplication) : rien ne part sur le réseau par accident. Ce qui se voit ou s'entend dans une scène (lampes, feux, eau, tuiles, sons…) en fait partie, sans réglage.
+### Des animations qui suivent le joueur
 
-Un grand sol, un lac ou un son qui porte loin restent connus du joueur à proportion de leur taille. Pour un objet à garder visible de plus loin, posez `{"NetReach": 400}` : le rayon, en mètres.
+Donne un graphe d'animation aux joueurs (`AnimGraph`) : le serveur remplit les paramètres suivants dès que le graphe les déclare, sans script.
 
-## Des gestes sans attente
+| Paramètre | Valeur |
+|---|---|
+| `walk.speed` | vitesse au sol (m/s) |
+| `walk.rise` | vitesse verticale en l'air (m/s, négative en chute) |
+| `walk.grounded`, `walk.crouched`, `walk.winded` | au sol, accroupi, essoufflé (0 ou 1) |
+| `drive.seat` | 0 à pied, 1 au volant, 2 et plus passager |
+| `drive.steer` | volant, de -1 (gauche) à 1 (droite) |
 
-Ouvrir une porte, ramasser un objet (touche E) ou tirer (clic gauche) se voit **dès l'image suivante**, même à 150 ms de latence. Le serveur vérifie ensuite et confirme ; s'il refuse, tout revient en douceur. En 3D, un tir touche la tête, le torse, les bras ou les jambes, là où le tireur les voyait.
+En 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"` une vue de dessus.
 
-Rien à programmer : demandez à l'IA de poser une porte (`nav_door_add`) ou un objet (`action_object_add`). Sur un serveur en marche, `action_probe` mesure ce que ressent un joueur à la latence de votre choix.
+## Choisir ce que chacun reçoit
 
-## Fluide même sur une mauvaise connexion
+Le serveur n'envoie à un joueur que ce qui est près de lui, et seulement ce qui a changé. Le budget est de 8 000 octets par seconde et par joueur. Quand il est atteint, les joueurs proches passent avant le décor lointain. Pour le changer :
 
-En Wi-Fi ou en 4G, des paquets se perdent et d'autres arrivent en retard. Les autres joueurs continuent pourtant d'avancer sans à-coups : leur retard d'affichage s'allonge juste ce qu'il faut, et leur mouvement est prolongé un court instant quand le serveur se tait.
+```toml
+client_budget_bytes_per_sec = 8000
+```
 
-En jeu, **F8** affiche l'état de la connexion : aller-retour, pertes, débit et une barre par dixième de seconde (rouge : une mise à jour du serveur manque).
+`bandwidth_report` montre ce qui prend de la place.
 
-Tout marche sans réglage. La section `[smoothing]` du `.seserver`, ou l'outil MCP `net_smoothing` en cours de partie, change les limites :
+Un grand sol, un lac ou un son qui porte loin restent connus à proportion de leur taille. Pour garder un objet visible de plus loin, donne-lui le composant `NetReach`, dont la valeur est un rayon en mètres, par exemple `400`.
+
+## Mauvaise connexion
+
+En Wi-Fi ou en 4G, des paquets se perdent. Le retard d'affichage des autres joueurs s'allonge alors un peu, et leur mouvement est prolongé un court instant. En jeu, **F8** affiche l'aller-retour, les pertes et le débit.
+
+La section `[smoothing]` du `.seserver`, ou l'outil `net_smoothing` pendant la partie, change les limites :
 
 ```toml
 [smoothing]
@@ -54,13 +104,15 @@ max_delay_ms = 200   # retard maximal quand elle se dégrade
 extend_ms = 250      # durée du mouvement prolongé
 ```
 
-`net_probe` connecte deux joueurs témoins avec les pertes et la variation de votre choix, puis compte les sauts et les arrêts visibles.
+`net_probe` connecte deux joueurs témoins avec les pertes de ton choix, puis compte les sauts et les arrêts visibles.
 
-## Persistance
+## Garder les joueurs et le monde
 
-Les joueurs et le monde sont sauvegardés dans **PostgreSQL** par lots, et à chaque déconnexion. Un joueur coupé se **reconnecte par jeton** et retrouve sa position.
+Avec une base de données PostgreSQL, le serveur retient les joueurs et le monde d'une partie à l'autre. Donne son adresse dans la variable `SE_DATABASE_URL` ou avec l'option `--database`. Sans base, les joueurs ne sont retenus que tant que le serveur tourne.
 
-Chaque joueur garde aussi son inventaire, son argent, ses compétences et ses quêtes. Un changement est écrit sur le disque du serveur avant d'être montré : si le serveur plante ou si la base est coupée, rien n'est perdu. Pour garder autre chose, listez les composants dans le `.seserver`, ou demandez-le à l'IA (outil `player_save`) :
+Un joueur coupé se reconnecte seul et retrouve sa position.
+
+Il garde aussi son inventaire, son argent, ses compétences et ses quêtes. Chaque changement est écrit sur le disque du serveur avant d'être montré, ce qui le protège d'un plantage ou d'une coupure de la base. Pour garder autre chose, modifie les listes, ou demande-le à l'IA (`player_save`) :
 
 ```toml
 [player_save]
@@ -68,71 +120,85 @@ keep = ["Inventory", "Wallet", "Skills", "QuestLog"]   # à l'abri dès qu'ils c
 periodic = ["Job", "CriminalRecord", "Data"]           # une fois par seconde
 ```
 
-### Vérifier que votre serveur tient la durée
+## Comptes, file d'attente et discussion
 
-```
-server --endurance essai-24h
-```
+La section `[lobby]` règle l'entrée dans la partie :
 
-Un serveur témoin tourne pendant 24 h avec 1000 bots et 50 joueurs, pendant que le réseau, la base et le serveur sont coupés à tour de rôle. `essai-24h/rapport.html` dit si la mémoire est stable, si des objets ont été perdus et si le serveur a tenu sa cadence. Il faut une base PostgreSQL (`SE_DATABASE_URL`). Ajoutez `--endurance-seconds 600` pour un premier essai de dix minutes, ou demandez à l'IA : `endurance_start`, `endurance_status`, `endurance_stop`.
-
-## Au-delà de 1000 joueurs
-
-- **Sharding** : plusieurs serveurs se partagent la carte ; un joueur passe d'une zone à l'autre sans le voir.
-- **File d'attente** et liste de serveurs, comptes.
-- **Voix et chat de proximité**, canaux radio et téléphone. La voix est encodée en Opus : environ 2,7 Ko/s par personne qui parle.
-- **Sons du monde** : une caisse qui tombe au serveur s'entend chez tous les joueurs proches, au moment où ils la voient toucher le sol.
-
-## Sécurité et exploitation
-
-- **Anti-triche** : 13 types de triche détectés (test `crates/server/tests/anticheat.rs`).
-- **Administration web** (joueurs, bannissements, métriques), outils RGPD.
-- Voir [Déployer un serveur](Deployer-un-serveur).
-
-## Une ville habitée en un composant
-
-`assets/ville_rp.seserver` lance la démo publique : une ville procédurale avec piétons, circulation, voitures à conduire et commerces.
-
-```
-cargo run --release -p server -- --config assets/ville_rp.seserver
-cargo run --release -p client -- --connect 127.0.0.1:5000
+```toml
+[lobby]
+queue_size = 256               # joueurs en attente quand c'est plein ; 0 : refus direct
+password = "entre-amis"        # facultatif
+accounts = ["steam"]           # steam ou discord ; absent : pas de compte demandé
 ```
 
-Toute la ville tient dans un composant de la scène. Changer la graine donne une autre ville :
+Les outils `whitelist_add` et `whitelist_remove` gèrent une liste d'invités, et `list_queue` montre la file.
 
-```json
-{ "LivingCity": { "seed": 65, "size": [600, 600], "walkers": 1500, "cars": 400, "shops": 40 } }
+Le moteur fournit une discussion écrite et une voix de proximité, plus faible quand on s'éloigne. `set_voice_range` et `set_chat_filter` les règlent.
+
+Pour parler, le joueur tient **T** : ceux qui sont autour l'entendent, ou son correspondant pendant un appel. **B** parle à la radio et à son canal (`/radio 101.5`, `/vc nom`). À la manette, c'est le stick gauche enfoncé. Le micro reste fermé le reste du temps. L'écran « Audio » fourni propose aussi l'activation vocale, ou de tout couper. Parler ne marche pas encore sur téléphone, ni dans un navigateur.
+
+## Combien de joueurs ?
+
+L'objectif est de **1000 joueurs par serveur**. Il a été mesuré avec des **bots**, des joueurs simulés par le serveur, et pas encore avec 1000 vraies personnes. Le serveur dispose de 50 ms pour calculer un tick.
+
+| Essai avec 1000 bots | Temps par tick | Débit par joueur |
+|---|---|---|
+| Répartis sur la carte | 4 ms | 4 Ko/s |
+| Tous visibles les uns des autres, PC fixe | 29 ms | 8 Ko/s |
+| Même foule, machine à 4 cœurs | 62 ms, trop lent pour tenir 20 ticks par seconde | 8 Ko/s |
+
+Tes scripts s'ajoutent à ces temps. Mesure ton propre jeu :
+
+```bash
+cargo run --release -p server -- --config mon_jeu/assets/serveur.seserver --resources mon_jeu/assets/resources --bots 200 --mcp
 ```
 
-Pour distribuer un jeu qui rejoint votre serveur au lancement, placez à côté de l'exécutable un fichier `multijoueur.toml` :
+Puis demande à l'IA les `server_metrics`. Avec `spawn_bots`, elle en ajoute pendant la partie.
+
+Pour savoir si le serveur tient dans la durée, un essai provoque des coupures du réseau, de la base et du serveur, puis écrit `rapport.html`. Il demande une base PostgreSQL et dure 24 heures par défaut ; ici, dix minutes :
+
+```bash
+cargo run --release -p server -- --endurance essai --endurance-seconds 600
+```
+
+L'essai complet de 24 heures avec 1000 bots n'est pas encore validé.
+
+### Diviser une grande carte
+
+Un fichier `.secluster` découpe la carte en zones, chacune avec son serveur, lancées ensemble par `server --cluster carte.secluster`. Un joueur passe d'une zone à l'autre sans écran de chargement.
+
+<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/reseau_shards.jpg" alt="Une carte partagée en trois zones colorées, avec le trajet de joueurs qui passent de l'une à l'autre" width="560"></p>
+<p align="center"><em>Trois zones et le trajet de quelques bots qui changent de serveur.</em></p>
+
+Toutes les zones tournent aujourd'hui dans un seul programme, donc sur une seule machine. Les répartir sur plusieurs ordinateurs n'est pas encore possible.
+
+## Rejoindre un serveur
+
+Le bouton **Exporter → Jeu pour ordinateur** d'un projet en ligne crée `game`, pour les joueurs, et `serveur`, pour l'hébergement. L'adresse rejointe est dans `game/multijoueur.toml` :
 
 ```toml
 version = 1
 connect = "mon-jeu.fr:5000"
 ```
 
-## Tester avec des bots
+On peut aussi jouer depuis un navigateur : les réglages et les limites sont dans [Plateformes](Plateformes#navigateur).
 
-```bash
-server --headless --bots 200     # 200 joueurs simulés dès le démarrage
+## Commander les écrans d'un joueur
+
+Un script du serveur ouvre et remplit les écrans `.seui` d'un joueur, sur PC comme dans le navigateur. Les boutons qu'il presse reviennent au serveur :
+
+```lua
+function on_start()
+    net.on("ui.action", "bouton")
+end
+function bouton(data: any, player: number?)
+    if player and data.action == "acheter" then
+        ui.set("hud.pieces", 12, player)
+        ui.open("boutique", false, player)
+    end
+end
 ```
 
-L'outil MCP `spawn_bots(n)` ajoute n joueurs simulés ; `server_metrics` donne le temps par tick et la bande passante.
+Dans un écran, `@joueur.Name` affiche le nom du joueur qui regarde.
 
-## Jouer dans le navigateur (Toile)
-
-Un serveur peut accueillir des joueurs **navigateur** à côté des joueurs PC, dans la même partie. Il suffit d'ouvrir la section `[web]` du `.seserver` :
-
-```toml
-[web]
-websocket_port = 5001      # secours, marche partout
-webtransport_port = 5002   # plus rapide (UDP), certificat créé tout seul
-```
-
-Derrière un proxy qui sert le WebSocket en `wss://` (Caddy, nginx : obligatoire quand la page est en HTTPS), ajouter `websocket_tls_proxy = true` dans `[web]` et donner à la page l'adresse publique (`?ws=wss://mon-site/ws`). Sans cette ligne, la page reste bloquée sur « connexion… » puis s'arrête avec `ConnectionRequestTimedOut`.
-
-Au démarrage, le serveur affiche l'adresse à donner à la page (`index.html?wt=…&cert=…&ws=…`). La page elle-même se construit en un clic : bouton **Build web** de l'éditeur, `sebuild --web`, ou en demandant à l'IA (`build_game` avec `platform: "web"`). Le dossier `dist/web` se sert avec n'importe quel serveur HTTP.
-
-Le navigateur dessine le jeu avec le même moteur de rendu que le PC : sprites 2D, modèles 3D animés, soleil de la carte. Il télécharge les images et modèles depuis le dossier `assets/` placé à côté de la page (le build web le copie quand on lui donne le projet). La 3D demande WebGPU (Chrome, Edge, Firefox et Safari récents) ; avec WebGL2 seul, la 2D marche et la 3D est remplacée par des repères. Avec `secure = true`, chaque joueur, navigateur compris, entre avec son propre jeton. Le service de connexion du jeu (un administrateur au rôle `login` dans `admin.toml`) le demande au serveur avec l'outil `admin_connect_token`, puis ajoute le `page_query` reçu (`wt_token=…&cert=…`) à l'adresse de la page. Une page sans jeton est refusée.
-
-<p align="center"><img src="https://raw.githubusercontent.com/ThomasGJack/SimpleEngine/main/docs/images/toile_3d_webgpu.jpg" alt="Le village 3D dans Chromium (WebGPU)" width="640"></p>
+**Suite :** [Tutoriel : arène multijoueur](Tutoriel-arene-multijoueur) · [Déployer un serveur](Deployer-un-serveur) · [Administrer un serveur](Administrer-un-serveur)

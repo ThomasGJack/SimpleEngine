@@ -15,8 +15,12 @@ use se_vehicle::controls::{
 use se_vehicle::land::lay;
 use se_vehicle::land::trailer::MAX_TRAILERS;
 use se_vehicle::machine::bench::{Curve, Trial, trial};
+use se_vehicle::naval::{Stability, stability, status_with};
+use se_vehicle::workshop::edit::built_of;
 use se_vehicle::workshop::{Design, EXAMPLES, Part, PartKind, TRAILERS};
-use se_vehicle::{Built, VehicleControls, VehicleKind, VehicleParams, VehicleState};
+use se_vehicle::{
+    Built, Ground, VehicleControls, VehicleKind, VehicleParams, VehicleState, WorldGround,
+};
 use serde_json::{Value, json};
 
 use super::Viewer;
@@ -44,6 +48,10 @@ pub struct WorkshopPanel {
     pub driving: bool,
     /// Dernière erreur, en clair.
     pub message: String,
+    /// Dernière réponse du sonar.
+    pub echo: Option<Value>,
+    /// Stabilité du plan affiché.
+    plan: Option<(Design, Stability)>,
     save_name: String,
     new_kind: PartKind,
     /// Curseur du bras tenu par la souris : sa valeur avant d'être envoyée.
@@ -60,6 +68,8 @@ impl Default for WorkshopPanel {
             trial: None,
             driving: false,
             message: String::new(),
+            echo: None,
+            plan: None,
             save_name: String::new(),
             new_kind: PartKind::Load,
             held: None,
@@ -354,7 +364,7 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
     let width = ui.available_width().min(420.0);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 90.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, color::APP_BG);
+    painter.rect_filled(rect, 4.0, color::app_bg());
     let bounds = |axis: usize| {
         curve
             .points
@@ -372,14 +382,14 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
         )
     };
     let line: Vec<_> = curve.points.iter().map(place).collect();
-    painter.add(egui::Shape::line(line, Stroke::new(1.8, color::ACCENT)));
+    painter.add(egui::Shape::line(line, Stroke::new(1.8, color::accent())));
     if let Some(at) = response.hover_pos()
         && let Some(p) = curve.points.iter().min_by(|a, b| {
             let far = |p: &[f32; 2]| (place(p).x - at.x).abs();
             far(a).total_cmp(&far(b))
         })
     {
-        painter.circle_filled(place(p), 3.0, color::ACCENT);
+        painter.circle_filled(place(p), 3.0, color::accent());
         response.on_hover_text(format!(
             "{} : {:.2}\n{} : {:.2}",
             curve.x, p[0], curve.y, p[1]
@@ -391,7 +401,7 @@ fn curve_ui(ui: &mut Ui, curve: &Curve) {
             curve.x, curve.y
         ))
         .small()
-        .color(color::MUTED),
+        .color(color::muted()),
     );
 }
 
@@ -464,7 +474,7 @@ impl Viewer<'_> {
         if ui.button("Construire").clicked() || enter {
             panel.build(self.state, None, at);
         }
-        ui.label(RichText::new("ou partir d'un exemple :").color(color::MUTED));
+        ui.label(RichText::new("ou partir d'un exemple :").color(color::muted()));
         ui.horizontal_wrapped(|ui| {
             for example in EXAMPLES {
                 if ui
@@ -516,7 +526,7 @@ impl Viewer<'_> {
             }
         }
         if !panel.message.is_empty() {
-            ui.label(RichText::new(&panel.message).color(color::ERROR));
+            ui.label(RichText::new(&panel.message).color(color::error()));
         }
     }
 
@@ -548,7 +558,7 @@ impl Viewer<'_> {
             built.rest() + built.masses.center[1],
         ));
         for advice in &built.warnings {
-            ui.label(RichText::new(advice).color(color::WARN));
+            ui.label(RichText::new(advice).color(color::warn()));
         }
         ui.horizontal_wrapped(|ui| {
             let pressed = if panel.driving {
@@ -580,7 +590,7 @@ impl Viewer<'_> {
         if let Some(t) = &panel.trial {
             theme::section(ui, "Banc d'essai");
             for (line, check) in t.lines().iter().zip(&t.checks) {
-                let c = if check.ok { color::OK } else { color::WARN };
+                let c = if check.ok { color::ok() } else { color::warn() };
                 ui.label(RichText::new(line).color(c));
             }
             for curve in &t.curves {
@@ -588,6 +598,7 @@ impl Viewer<'_> {
             }
         }
 
+        naval_ui(ui, panel, state, id);
         if built.land.arm.is_some() {
             arm_ui(ui, panel, state, id, &built);
         }
@@ -645,7 +656,7 @@ impl Viewer<'_> {
                 part.name.clone()
             });
             if left < 50 {
-                text = text.color(color::ERROR);
+                text = text.color(color::error());
             }
             let row = ui.selectable_label(panel.part == i, text);
             if row.on_hover_text(part.kind.label()).clicked() {
@@ -691,6 +702,96 @@ impl Viewer<'_> {
             panel.set_part(state, &name, set);
         } else if !ui.ctx().egui_is_using_pointer() {
             panel.follow(state);
+        }
+    }
+}
+
+/// Flottaison, voies d'eau et sonar d'un bateau ou d'un sous-marin.
+fn naval_ui(ui: &mut Ui, panel: &mut WorkshopPanel, state: &mut EditorState, id: EntityId) {
+    let world = &mut state.engine.world;
+    let Ok((built, s)) = built_of(world, id) else {
+        return;
+    };
+    // La stabilité ne dépend que du plan : calculée une fois, pas à chaque image.
+    if panel.plan.as_ref().is_none_or(|(d, _)| *d != built.design) {
+        panel.plan = stability(&built).map(|p| (built.design.clone(), p));
+    }
+    let Some((_, plan)) = panel.plan else {
+        return;
+    };
+    let level = WorldGround::new(world, None).water_level(s.position.x, s.position.z);
+    let Some(n) = status_with(plan, &built, &s, level) else {
+        return;
+    };
+    theme::section(ui, "Flottaison");
+    let meters = |v: Option<f32>| v.map_or_else(|| "il coule".to_owned(), |v| format!("{v:.2} m"));
+    ui.label(format!(
+        "Tirant d'eau : {}. Bord au-dessus de l'eau : {}.",
+        meters(plan.draft_m),
+        meters(plan.freeboard_m)
+    ));
+    if let Some(angle) = plan.capsize_deg {
+        let text = if angle < 180.0 {
+            format!("Il se redresse jusqu'à {angle:.0}° de gîte.")
+        } else {
+            "Il se redresse toujours.".to_owned()
+        };
+        ui.label(text);
+    }
+    if let Some(limit) = plan.crush_depth_m {
+        ui.label(format!(
+            "Profondeur : {:.0} m. La coque cède à {limit:.0} m.",
+            n.depth_m.unwrap_or(0.0).max(0.0)
+        ));
+        ui.label(format!(
+            "Ballasts pleins à {:.0} %, air comprimé : {:.0} %.",
+            n.ballast_percent, n.air_percent
+        ));
+    }
+    for (i, c) in n.compartments.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let text = format!("Compartiment {} : {:.0} % d'eau", i + 1, c.water_percent);
+            let wet = c.water_percent > 1.0;
+            ui.label(RichText::new(text).color(if wet { color::warn() } else { color::muted() }));
+            let (label, hole) = if c.hole_cm2 > 0.0 {
+                ("Boucher", 0)
+            } else {
+                ("Percer", 50)
+            };
+            if ui.small_button(label).clicked() {
+                let args = json!({ "id": id.0, "compartment": i, "hole_cm2": hole });
+                panel.tool(state, "vehicle_leak", args);
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Vider l'eau").clicked() {
+            panel.tool(state, "vehicle_leak", json!({ "id": id.0, "repair": true }));
+        }
+        let sonar = panel
+            .design
+            .as_ref()
+            .is_some_and(|d| d.parts.iter().any(|p| p.kind == PartKind::Sonar));
+        if sonar && ui.button("Émettre au sonar").clicked() {
+            panel.echo = panel.tool(state, "vehicle_sonar", json!({ "id": id.0 }));
+        }
+    });
+    if let Some(echo) = &panel.echo {
+        let contacts = echo["contacts"].as_array().map_or(&[][..], Vec::as_slice);
+        ui.label(format!(
+            "Sonar : {} écho(s), {:.0} m d'eau dessous.",
+            contacts.len(),
+            echo["below_m"].as_f64().unwrap_or(0.0)
+        ));
+        for c in contacts {
+            let number = |k: &str| c[k].as_f64().unwrap_or(0.0);
+            ui.label(format!(
+                "{} : {:.0} m, à {:.0}°, {:.0} m de fond",
+                c["name"].as_str().unwrap_or("inconnu"),
+                number("range_m"),
+                number("bearing_deg"),
+                number("depth_m").max(0.0)
+            ));
         }
     }
 }

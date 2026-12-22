@@ -100,23 +100,26 @@ fn step(name: &str, action: Action) -> PlannedStep {
 
 /// Étapes d'un déploiement (sans rien exécuter).
 ///
-/// `workspace` : racine du dépôt (contexte du build Docker, `cargo build`) ; `env` : lit
-/// l'environnement (injectable pour les tests).
+/// `workspace` : racine du dépôt (contexte du build Docker, `cargo build`) ; `game` : dossier
+/// du jeu côté serveur ([`DeployTarget::find_game`]) ; `env` : lit l'environnement (injectable
+/// pour les tests).
 #[must_use]
 pub fn plan(
     target: &DeployTarget,
     workspace: &Path,
+    game: &Path,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<PlannedStep> {
     match target.kind {
-        TargetKind::Docker => docker_plan(target, workspace, env),
-        TargetKind::Ssh => ssh_plan(target, workspace),
+        TargetKind::Docker => docker_plan(target, workspace, game, env),
+        TargetKind::Ssh => ssh_plan(target, workspace, game),
     }
 }
 
 fn docker_plan(
     target: &DeployTarget,
     workspace: &Path,
+    game: &Path,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<PlannedStep> {
     let d = &target.docker;
@@ -160,8 +163,9 @@ fn docker_plan(
                 .extend(["--secret".into(), format!("id=ca,src={}", d.ca_file)]);
         }
         build.args.extend([
-            "--build-arg".into(),
-            format!("GAME_DIR={}", target.game_dir),
+            // Le jeu ouvert, où qu'il soit : il remplace l'étape « game » du Dockerfile.
+            "--build-context".into(),
+            format!("game={}", game.display()),
             "--build-arg".into(),
             format!("SE_PORT={port}"),
             "-t".into(),
@@ -202,6 +206,13 @@ fn docker_plan(
             &format!("{}:/data", d.volume),
         ],
     );
+    // Console d'administration : `127.0.0.1` de la machine seulement, jeton obligatoire.
+    let admin_port =
+        (d.admin_port != 0 && game.join("admin.toml").is_file()).then(|| d.admin_port.to_string());
+    if let Some(admin) = &admin_port {
+        run.args
+            .extend(["-p".into(), format!("127.0.0.1:{admin}:{admin}/tcp")]);
+    }
     for k in &d.pass_env {
         if env(k).is_some() {
             // `-e NOM` sans valeur : docker lit la valeur chez lui, le secret
@@ -211,6 +222,14 @@ fn docker_plan(
     }
     run.args.push(d.image.clone());
     run.args.extend(["--port".into(), port]);
+    if let Some(admin) = admin_port {
+        run.args.extend([
+            "--admin-bind".into(),
+            "0.0.0.0".into(),
+            "--admin-port".into(),
+            admin,
+        ]);
+    }
     run.args.extend(d.server_args.iter().cloned());
     steps.push(step("Démarrage du conteneur", Action::Run(with_host(run))));
     steps.push(step(
@@ -223,7 +242,12 @@ fn docker_plan(
     steps
 }
 
-fn ssh_plan(target: &DeployTarget, workspace: &Path) -> Vec<PlannedStep> {
+/// Mot protégé pour le shell de l'hôte distant.
+fn shell_quoted(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+fn ssh_plan(target: &DeployTarget, workspace: &Path, game: &Path) -> Vec<PlannedStep> {
     let s = &target.ssh;
     let mut ssh_base: Vec<String> = vec!["-p".into(), s.port.to_string()];
     let mut scp_base: Vec<String> = vec!["-P".into(), s.port.to_string(), "-r".into()];
@@ -251,22 +275,26 @@ fn ssh_plan(target: &DeployTarget, workspace: &Path) -> Vec<PlannedStep> {
             .join("scripts/deploy-linux.sh")
             .display()
             .to_string(),
-        workspace.join(&target.game_dir).display().to_string(),
+        game.display().to_string(),
         format!("{}:{REMOTE_TMP}/", s.host),
     ]);
-    let game_name = Path::new(&target.game_dir)
+    let game_name = game
         .file_name()
         .map_or_else(|| "assets".to_owned(), |n| n.to_string_lossy().into_owned());
+    let remote_game = shell_quoted(&format!("{REMOTE_TMP}/{game_name}"));
     let install = format!(
         "sudo bash {REMOTE_TMP}/deploy-linux.sh --binary {REMOTE_TMP}/server --game-dir \
-         {REMOTE_TMP}/{game_name} --prefix {} --port {}",
+         {remote_game} --prefix {} --port {}",
         s.prefix, s.game_port
     );
     vec![
         step("Compilation du serveur (release)", Action::Run(cargo)),
         step(
             "Préparation de l'hôte",
-            Action::Run(ssh(&format!("mkdir -p {REMOTE_TMP}"))),
+            // Sans l'ancienne copie du jeu, dont les fichiers retirés depuis resteraient.
+            Action::Run(ssh(&format!(
+                "mkdir -p {REMOTE_TMP} && rm -rf {remote_game}"
+            ))),
         ),
         step("Envoi des fichiers", Action::Run(scp)),
         step(
@@ -454,18 +482,24 @@ impl DeployJob {
         });
     }
 
-    /// Lance le déploiement dans un fil. `dry_run` : liste les étapes sans rien exécuter.
+    /// Lance le déploiement dans un fil. `project` : dossier du projet ouvert ; `dry_run` :
+    /// liste les étapes sans rien exécuter.
     ///
     /// # Errors
-    /// Un déploiement tourne déjà, ou le fil ne peut pas être créé.
+    /// Jeu sans partie en ligne, sources du moteur absentes, un déploiement tourne déjà, ou le fil ne peut pas être créé.
     pub fn start(
         &self,
         target: DeployTarget,
-        workspace: PathBuf,
+        workspace: &Path,
+        project: &Path,
         dry_run: bool,
     ) -> Result<(), String> {
         let env = |k: &str| std::env::var(k).ok();
-        let steps = plan(&target, &workspace, &env);
+        let game = target
+            .find_game(project, workspace)
+            .map_err(|e| e.to_string())?;
+        target.check_sources(workspace).map_err(|e| e.to_string())?;
+        let steps = plan(&target, workspace, &game, &env);
         let busy = self.with(|s| {
             if s.phase == DeployPhase::Running {
                 return Some(format!(
@@ -671,13 +705,71 @@ mod tests {
         None
     }
 
+    fn scratch(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("se_deploy_{name}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        root
+    }
+
+    /// La console d'administration n'est publiée que si le jeu a des administrateurs, et
+    /// seulement sur la machine du serveur.
+    #[test]
+    fn docker_publishes_the_admin_console_on_the_host_only() {
+        let root = scratch("admin");
+        let game = root.join("assets");
+        let mut t = DeployTarget::local_docker();
+        let command = |t: &DeployTarget| {
+            let steps = plan(t, &root, &game, &no_env);
+            let Action::Run(run) = &steps[4].action else {
+                panic!()
+            };
+            run.display()
+        };
+        assert!(!command(&t).contains("7900"), "{}", command(&t));
+        std::fs::write(game.join("admin.toml"), "version = 1").unwrap();
+        let line = command(&t);
+        assert!(line.contains("-p 127.0.0.1:7900:7900/tcp"), "{line}");
+        assert!(
+            line.contains("--admin-bind 0.0.0.0 --admin-port 7900"),
+            "{line}"
+        );
+        t.docker.admin_port = 0;
+        assert!(!command(&t).contains("--admin-bind"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Le jeu ouvert part en ligne, pas la démo du moteur.
+    #[test]
+    fn deploys_the_open_project() {
+        let (engine, project) = (scratch("moteur"), scratch("projet"));
+        for (root, name) in [(&engine, "server"), (&project, "serveur")] {
+            let file = root.join(format!("assets/{name}.seserver"));
+            std::fs::write(file, "version = 1").unwrap();
+        }
+        let t = DeployTarget::local_docker();
+        assert_eq!(
+            t.find_game(&project, &engine).unwrap(),
+            project.join("assets")
+        );
+        // Ancienne disposition : jeu copié dans les sources du moteur.
+        std::fs::remove_dir_all(project.join("assets")).unwrap();
+        assert_eq!(
+            t.find_game(&project, &engine).unwrap(),
+            engine.join("assets")
+        );
+        std::fs::remove_dir_all(&engine).unwrap();
+        assert!(t.find_game(&project, &engine).is_err());
+        let _ = std::fs::remove_dir_all(&project);
+    }
+
     #[test]
     fn docker_plan_steps() {
         let mut t = DeployTarget::local_docker();
         t.docker.port = 5055;
         t.docker.server_args = vec!["--backup-every".into(), "60".into()];
         let env = |k: &str| (k == "SE_S3_BUCKET" || k == "HTTPS_PROXY").then(|| "x".to_owned());
-        let steps = plan(&t, Path::new("/ws"), &env);
+        let steps = plan(&t, Path::new("/ws"), Path::new("/jeux/duel/assets"), &env);
         let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(
             names,
@@ -696,6 +788,10 @@ mod tests {
         let line = build.display();
         assert!(
             line.contains("--build-arg HTTPS_PROXY ") && line.ends_with("/ws"),
+            "{line}"
+        );
+        assert!(
+            line.contains("--build-context game=/jeux/duel/assets "),
             "{line}"
         );
         let Action::Run(stop) = &steps[2].action else {
@@ -723,7 +819,12 @@ mod tests {
         // Docker distant : DOCKER_HOST sur chaque commande, sonde vers l'hôte.
         t.docker.host = "ssh://deploy@vps.exemple.fr".into();
         t.docker.build = false;
-        let steps = plan(&t, Path::new("/ws"), &no_env);
+        let steps = plan(
+            &t,
+            Path::new("/ws"),
+            Path::new("/jeux/duel/assets"),
+            &no_env,
+        );
         assert_eq!(steps.len(), 5);
         let Action::Run(c) = &steps[0].action else {
             panic!()
@@ -742,7 +843,12 @@ mod tests {
             "vps.sedeploy",
         )
         .unwrap();
-        let steps = plan(&t, Path::new("/ws"), &no_env);
+        let steps = plan(
+            &t,
+            Path::new("/ws"),
+            Path::new("/jeux/duel/assets"),
+            &no_env,
+        );
         assert_eq!(steps.len(), 5);
         let Action::Run(install) = &steps[3].action else {
             panic!()
@@ -750,9 +856,22 @@ mod tests {
         let line = install.display();
         assert!(line.contains("-p 2222 deploy@vps.exemple.fr"), "{line}");
         assert!(line.contains("deploy-linux.sh --binary"), "{line}");
+        assert!(line.contains(&format!("{REMOTE_TMP}/assets")), "{line}");
+        let Action::Run(send) = &steps[2].action else {
+            panic!()
+        };
+        let line = send.display();
+        assert!(line.contains("/jeux/duel/assets "), "{line}");
 
+        let root = scratch("ssh");
         let job = DeployJob::default();
-        job.start(t, PathBuf::from("/ws"), true).unwrap();
+        let e = job.start(t.clone(), &root, &root, true).unwrap_err();
+        assert!(e.contains("make_multiplayer"), "{e}");
+        std::fs::write(root.join("assets/serveur.seserver"), "version = 1").unwrap();
+        let e = job.start(t.clone(), &root, &root, true).unwrap_err();
+        assert!(e.contains("Build"), "{e}");
+        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+        job.start(t, &root, &root, true).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while job.running() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));

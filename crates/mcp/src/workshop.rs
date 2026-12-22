@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use se_command::{Command, EntityId};
+use se_vehicle::damage::tools::repair_command;
 use se_vehicle::land::trailer::{Tower, critical_speed};
 use se_vehicle::machine::Core;
 use se_vehicle::machine::bench::trial;
@@ -21,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, to_value};
+use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, rounded, to_value};
 use crate::{Permission, ToolContent, ToolContext};
 
 /// Définitions des outils de l'atelier.
@@ -37,7 +38,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_design",
             description: leak(format!(
-                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch », « un camion avec remorque », « un train »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `trailers` attelle des remorques ({}) : [\"caravane\"] ou [{{\"example\": \"wagon\", \"count\": 10, \"parts\": {{\"chargement\": {{\"mass\": 20000}}}}}}]. Un train se pose sur la voie la plus proche ; sans voie à moins de 30 m, une voie en ovale est créée (vehicle_rails trace les autres). `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses, les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
+                "Crée un véhicule fait de pièces et l'écrit dans vehicles/<name>.sevehicle avec son modèle 3D : le plus simple est `text`, une phrase (« une berline de 1 500 kg à traction », « un hélicoptère de 2 tonnes », « un planeur de 18 m », « une montgolfière », « un bateau de 8 m et 300 ch », « un camion avec remorque », « un train »). Sinon `example` ({}), `id` pour enregistrer un véhicule réglé dans la scène, ou `parts` seul avec `family` pour partir de rien. `parts` change l'exemple pièce par pièce : {{\"moteur\": {{\"power_kw\": 200}}, \"coffre\": {{\"kind\": \"load\", \"position\": [0, 0.3, 1.6], \"size\": [1, 0.4, 0.6], \"mass\": 80}}, \"aileron\": null}} (vehicle_catalog liste pièces et réglages). Repère : x à droite, y en haut, −z vers l'avant, mètres et kilogrammes. Masse, centre de gravité et inertie viennent des pièces et de leurs matériaux. `trailers` attelle des remorques ({}) : [\"caravane\"] ou [{{\"example\": \"wagon\", \"count\": 10, \"parts\": {{\"chargement\": {{\"mass\": 20000}}}}}}]. Un train se pose sur la voie la plus proche ; sans voie à moins de 30 m, une voie en ovale est créée (vehicle_rails trace les autres). `assist` de 1 (facile, défaut) à 0 (commandes directes). `wear` : vitesse d'usure (1 réelle, 0 jamais). `instruments: false` cache le tableau de bord d'un aéronef (vitesse, altitude, horizon, alertes), affiché par défaut à son pilote. `position` le pose aussi dans la scène (mêmes options que vehicle_spawn : yaw, bot, area). Renvoie le bilan des masses (et la stabilité d'une coque), les conseils et le banc d'essai. Écraser un véhicule existant demande `confirm: true`. Annulable.",
                 examples.join(", "),
                 trailers.join(", ")
             )),
@@ -55,6 +56,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                     "instruments": { "type": "boolean" },
                     "color": { "type": "string", "description": "Carrosserie : rouge, bleu… ou #rrggbb" },
                     "seats": { "type": "integer", "minimum": 1, "maximum": 16 },
+                    "model": { "type": "string", "description": "Ton propre modèle .glb (relatif aux assets, avant vers −z, à la place exacte des pièces) au lieu de celui dessiné d'après les pièces" },
                     "position": vec3,
                     "yaw": { "type": "number" },
                     "bot": { "type": "boolean" },
@@ -94,7 +96,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_repair",
-            description: "Répare le véhicule `id` : toutes ses pièces et le plein, ou seulement `part`. Les pièces s'usent en servant et cassent dans les chocs ; vehicle_status donne leur état en %. Annulable.",
+            description: "Répare le véhicule `id` : toutes ses pièces, sa tôle et le plein, ou seulement `part` : une pièce de l'atelier (« moteur ») ou de carrosserie, en anglais ou en français (hood, door_fl, « portière avant gauche », « vitres », body pour la tôle). Une réparation complète enlève aussi ses pièces tombées de la route. vehicle_status donne l'usure en %, vehicle_damage l'état de la carrosserie. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -229,14 +231,18 @@ pub(crate) fn parts_health(b: &Built, state: &VehicleState) -> Value {
 
 fn masses(b: &Built) -> Value {
     let m = &b.masses;
-    json!({
+    let mut value = json!({
         "mass_kg": round2(m.mass),
         "fuel_kg": round2(m.fuel),
         "center_of_gravity": round3(m.center),
         "inertia_kg_m2": m.inertia.to_array().map(round2),
         "size_m": round3(b.size),
         "top_speed_kmh": round2(b.top_speed() * 3.6),
-    })
+    });
+    if let Some(s) = se_vehicle::naval::stability(b) {
+        value["stability"] = rounded(json!(s));
+    }
+    value
 }
 
 /// Remorques et wagons d'un véhicule, avec ce qui décide de leur stabilité.
@@ -254,6 +260,8 @@ fn trailers_of(b: &Built) -> Value {
             "mass_kg": round2(train.mass()),
             "length_m": round2(train.length()),
             "stop_from_80_kmh_m": round2(train.stopping_distance(80.0 / 3.6)),
+            "overturn_wind_kmh": (train.overturn_wind(0.0, 1.435) * 3.6).round(),
+            "overturn_wind_at_80_kmh": (train.overturn_wind(80.0 / 3.6, 1.435) * 3.6).round(),
         });
     }
     b.land
@@ -266,6 +274,7 @@ fn trailers_of(b: &Built) -> Value {
                 "mass_kg": round2(t.mass),
                 "weight_on_hitch_percent": round2(t.nose_weight() * 100.0),
                 "sway_speed_kmh": if i == 0 { sway } else { None },
+                "overturn_wind_kmh": (t.overturn_wind() * 3.6).round(),
             })
         })
         .collect()
@@ -338,6 +347,9 @@ impl ToolContext<'_> {
             "vehicle_part" => self.vehicle_part(client, args),
             "vehicle_repair" => self.vehicle_repair(client, args),
             "vehicle_convert" => self.vehicle_convert(client, args),
+            "vehicle_leak" => self.vehicle_leak(client, args),
+            "vehicle_sonar" => self.vehicle_sonar(args),
+            "vehicle_sound" => self.vehicle_sound(client, args),
             "vehicle_trailers" => self.vehicle_trailers(client, args),
             "vehicle_arm" => self.vehicle_arm(client, args),
             "vehicle_rails" => self.vehicle_rails(client, args),
@@ -403,17 +415,30 @@ impl ToolContext<'_> {
             wish.design()?
         };
         let built = Arc::new(design.assemble()?);
+        let own = args.get("model").and_then(Value::as_str);
+        if let Some(model) = own
+            && !safe_path(self.assets_root, model, "glb")?.is_file()
+        {
+            return Err(format!(
+                "modèle « {model} » introuvable dans les assets : l'y copier d'abord, ou retirer `model` pour dessiner le véhicule d'après ses pièces"
+            ));
+        }
         let ty = VehicleType {
+            cabin: Default::default(),
             version: VEHICLE_TYPE_VERSION,
             name: name.clone(),
-            model: Some(format!("models/vehicles/{name}.glb")),
+            model: Some(own.map_or_else(|| format!("models/vehicles/{name}.glb"), str::to_owned)),
             seats: match arg_between(args, "seats", 0.0, 1.0..=16.0)? as u8 {
                 0 => wish.seats(),
                 seats => seats,
             },
             params: VehicleParams::Built(built.clone()),
         };
-        let files = self.design_files(&ty, confirmed(args))?;
+        let mut files = self.design_files(&ty, confirmed(args))?;
+        if own.is_some() {
+            // Le modèle est à l'auteur : seul le fichier du véhicule s'écrit.
+            files.truncate(1);
+        }
         let bench = trial(&built, 0.0);
         let mut value = json!({
             "name": name,
@@ -673,15 +698,18 @@ impl ToolContext<'_> {
     fn vehicle_repair(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_entity(args, "id")?;
         let part = args.get("part").and_then(Value::as_str);
-        let (command, repaired) = edit::repair_command(&mut self.engine.world, id, part)?;
+        let (command, repaired) = repair_command(&mut self.engine.world, id, part)?;
         let out = self.execute(client, "vehicle_repair", command)?;
-        let (b, state) = edit::built_of(&mut self.engine.world, id)?;
-        let value = json!({
+        let (_, vehicle, state, _) =
+            vehicle_of(&mut self.engine.world, id).map_err(|e| e.to_string())?;
+        let mut value = json!({
             "id": id.0,
             "repaired": repaired,
-            "parts": parts_health(&b, &state),
             "summary": out["summary"],
         });
+        if let Some(b) = vehicle.params.built() {
+            value["parts"] = parts_health(b, &state);
+        }
         Ok((
             vec![json_text(&value)],
             format!("véhicule {id} : {} pièces réparées", repaired.len()),

@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::three::lamp::RayLamps;
-use crate::three::raytrace::{HitMaterial, LightRequest, MAX_LAMPS, PathLight};
+use crate::three::raytrace::{
+    GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
+};
 
 /// Images entre deux calculs du ciel vu dans les reflets, quand il change.
 const SKY_REFRESH: u32 = 16;
@@ -45,6 +47,10 @@ pub(super) struct RtState {
     pub(super) light: Option<PathLight>,
     /// Phase 104 : uniforme des ombres RT douces.
     pub(super) shadow_params: wgpu::Buffer,
+    /// Phase 121 : reflets des vitres.
+    pub(super) glass: GlassMirror,
+    /// Dessin de la vitre la plus proche (statique, avec squelette).
+    pub(super) glass_front: [wgpu::RenderPipeline; 2],
 }
 
 impl Renderer3d {
@@ -142,7 +148,7 @@ impl Renderer3d {
             // la BLAS) ne sont cherchés qu'une fois par suite.
             let mut current = None;
             let mut merged = false;
-            let mut meshes: Vec<(usize, [f32; 4], MeshSurface, u64)> = Vec::new();
+            let mut meshes: Vec<(usize, &GpuMesh, u64)> = Vec::new();
             for (k, instance) in part.iter().enumerate() {
                 let k = start + k;
                 if let (Some((lo, hi)), Some(s)) = (reach, spheres.get(k))
@@ -164,18 +170,19 @@ impl Renderer3d {
                         merged = model.merged;
                         meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
                             let version = tracer.mesh_version((instance.model.0, index))?;
-                            Some((index, m.base_color, m.surface, version))
+                            Some((index, m, version))
                         }));
                     }
                 }
                 if !instance.transform.is_finite() {
                     continue;
                 }
-                for &(mesh, base_color, surface, version) in &meshes {
+                for &(mesh, look, version) in &meshes {
                     let t = instance.tint;
+                    let surface = &look.surface;
                     let over = instance.material.as_ref();
                     let own = over.filter(|m| !m.keep_model_color);
-                    let base = own.map_or(base_color, |m| m.base_color);
+                    let base = own.map_or(look.base_color, |m| m.base_color);
                     let (metallic, roughness) = own
                         .map_or((surface.metallic, surface.roughness), |m| {
                             (m.metallic, m.roughness)
@@ -186,14 +193,20 @@ impl Renderer3d {
                         // Signe lu par `hybrid.wgsl` : surface d'une lampe.
                         emission = emission.map(|e| -e.max(1e-6));
                     }
-                    let through = over.and_then(|m| m.let_through(t));
+                    // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
+                    let through = own
+                        .or(look.glass.as_deref())
+                        .or(over)
+                        .and_then(|m| m.let_through(t));
                     list.push(
                         TraceInstance {
                             model: instance.model.0,
                             mesh,
                             transform: instance.transform,
                             material: HitMaterial {
-                                color: std::array::from_fn(|c| base[c] * t[c]),
+                                color: std::array::from_fn(|c| {
+                                    base[c] * look.texture_color[c] * t[c]
+                                }),
                                 metallic,
                                 emission,
                                 roughness,
@@ -289,11 +302,112 @@ impl Renderer3d {
             binding: RT_MATERIALS_BINDING,
             resource: materials.as_entire_binding(),
         });
+        entries.push(wgpu::BindGroupEntry {
+            binding: RT_GLASS_BINDING,
+            resource: wgpu::BindingResource::TextureView(rt.glass.seen()),
+        });
         Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.scene3d_rt_group"),
             layout: &rt.scene_layout,
             entries: &entries,
         }))
+    }
+
+    /// Phase 121 : reflets des vitres. Dessine la plus proche de chaque pixel, puis trace un rayon
+    /// par pixel de verre ; à appeler quand la scène opaque est finie, avant de dessiner le verre.
+    pub(super) fn trace_glass(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        groups: &[DrawGroup],
+        f: &RtFrame,
+        frame: &Frame3d<'_>,
+    ) {
+        self.draw_glass_front(encoder, groups);
+        let (Some(rt), Some(g)) = (self.rt.as_mut(), self.post.gbuffer()) else {
+            return;
+        };
+        if frame.sky.is_some() {
+            let every = if frame.continuous { SKY_REFRESH } else { 0 };
+            let sky = (self.nature.uniform(), self.nature.sky_key());
+            rt.sky.update(gpu, encoder, sky, every);
+        }
+        let Some((tlas, materials)) = rt.tracer.scene() else {
+            return;
+        };
+        let lamps = near_lamps(frame, f.camera, &self.light_profiles);
+        let scene = RayScene {
+            tlas,
+            materials,
+            sky: &rt.sky.buffer,
+            lamps: &lamps,
+            lueur: self.lueur.bindings(),
+        };
+        let rays = if frame.continuous { 1 } else { 8 };
+        rt.hybrid
+            .run_glass(gpu, encoder, &scene, &g, f, &rt.glass, rays);
+    }
+
+    /// Profondeur, normale et rugosité de la vitre la plus proche.
+    fn draw_glass_front(&self, encoder: &mut wgpu::CommandEncoder, groups: &[DrawGroup]) {
+        let Some(rt) = &self.rt else {
+            return;
+        };
+        let Some([depth, normal, _]) = rt.glass.views() else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("se_render.glass_front"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: normal,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
+        pass.set_vertex_buffer(1, self.instances.slice(..));
+        let mut compacted = false;
+        for (index, g) in groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| self.shows_through(g))
+        {
+            let Some(model) = self.models.get(g.model.0 as usize) else {
+                continue;
+            };
+            let sorted = self.group_source(&mut pass, (index, g), None, &mut compacted);
+            for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
+                if !g.transparent && !mesh.see_through {
+                    continue;
+                }
+                let Some(material) = model.materials.get(mesh.material) else {
+                    continue;
+                };
+                if let Some(skin) = &mesh.skin {
+                    pass.set_vertex_buffer(2, skin.slice(..));
+                }
+                pass.set_pipeline(&rt.glass_front[usize::from(mesh.skin.is_some())]);
+                pass.set_bind_group(1, material, &[]);
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
+            }
+        }
     }
 
     /// Phase 104 : passe hybride (reflets, AO) ou path tracing temps réel de l'image.
@@ -340,6 +454,7 @@ impl Renderer3d {
             reflections: rts.reflections,
             ao: rts.ao,
             half_resolution: rts.half_resolution,
+            smooth_only: false,
             denoise: rts.denoise,
             ao_radius: rts.ao_radius,
             ao_samples: rts.ao_samples,
@@ -352,17 +467,7 @@ impl Renderer3d {
             let sky = (self.nature.uniform(), self.nature.sky_key());
             rt.sky.update(gpu, encoder, sky, every);
         }
-        let mut near: Vec<_> = frame
-            .point_lights
-            .iter()
-            .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
-            .collect();
-        near.sort_by(|a, b| {
-            let d = |p: &PointLight| p.position.distance(f.camera) - p.range;
-            d(a).total_cmp(&d(b))
-        });
-        near.truncate(MAX_LAMPS);
-        let lamps = RayLamps::new(near.into_iter(), &self.light_profiles);
+        let lamps = near_lamps(frame, f.camera, &self.light_profiles);
         let scene = RayScene {
             tlas: scene.0,
             materials: scene.1,
@@ -536,4 +641,43 @@ impl Renderer3d {
     pub fn ray_traced_last_frame(&self) -> bool {
         self.rt_used
     }
+}
+
+/// Lampes vues par les rayons : les plus proches de la caméra.
+fn near_lamps(frame: &Frame3d<'_>, camera: Vec3, profiles: &[LightProfile]) -> RayLamps {
+    let mut near: Vec<_> = frame
+        .point_lights
+        .iter()
+        .filter(|p| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
+        .collect();
+    near.sort_by(|a, b| {
+        let d = |p: &PointLight| p.position.distance(camera) - p.range;
+        d(a).total_cmp(&d(b))
+    });
+    near.truncate(MAX_LAMPS);
+    RayLamps::new(near.into_iter(), profiles)
+}
+
+/// Pipelines qui dessinent la vitre la plus proche (statique, avec squelette).
+pub(super) fn glass_front_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> [wgpu::RenderPipeline; 2] {
+    [("vs_main", false), ("vs_skinned", true)].map(|(vs, skinned)| {
+        make_pipeline(
+            device,
+            "se_render.glass_front",
+            layout,
+            (shader, vs),
+            (skinned, 1),
+            Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_glass_front"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(GLASS_FORMAT.into())],
+            }),
+            (wgpu::DepthBiasState::default(), true, None),
+        )
+    })
 }

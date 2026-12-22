@@ -57,12 +57,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
 use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::frame_gap::FrameGap;
-#[cfg(feature = "mcp")]
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::mcp_runtime::McpRuntime;
@@ -392,8 +392,11 @@ impl Options {
                     );
                 }
                 "--project" => {
-                    options.project =
-                        Some(args.next().context("--project attend un fichier")?.into());
+                    options.project = Some(
+                        args.next()
+                            .context("--project attend un dossier ou un .seproj")?
+                            .into(),
+                    );
                 }
                 "--deck" => options.deck = true,
                 "--achievement" => {
@@ -726,9 +729,18 @@ fn build_engine(options: &Options) -> Result<Engine> {
         say!("données de gameplay : {e}");
     }
     if let Some(dir) = &options.resources {
-        // Ressources : les scripts vivent dans les ressources, l'hôte a leur dossier pour racine.
+        // Ressources : l'hôte a leur dossier pour racine.
+        se_core::register_asset_root(asset_root(options));
         let mut manager = ResourceManager::scan(dir.clone(), Side::Local)?;
         let mut host = ScriptHost::new(dir.clone(), engine.registry.clone())?;
+        // Les scripts du projet hors ressources tournent aussi, comme dans l'éditeur.
+        let loose = options
+            .scripts
+            .clone()
+            .unwrap_or_else(|| asset_root(options).join("scripts"));
+        if loose.is_dir() {
+            host.set_loose_folder(loose);
+        }
         host.watch()?;
         manager.install_filter(&mut host);
         for report in manager.start_all(&mut host) {
@@ -779,6 +791,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
     se_liquid::install_liquids(&mut engine);
     se_gas::install_gas(&mut engine);
     se_wind::install_wind(&mut engine);
+    se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);
     se_electric::install_electricity(&mut engine);
     se_destruction::register_destruction_components(&mut engine.registry)?;
@@ -801,7 +814,20 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_resource(se_anim::RootMotionRule(se_physics::stop_at_walls));
     se_combat::install_melee(&mut engine)?;
-    let count = engine.load_scene(&options.scene)?;
+    se_script::share_registry(&mut engine.world, &engine.registry);
+    // Un projet neuf se construit par MCP : sa scène de départ n'existe pas encore.
+    let to_build = (options.mcp || options.mcp_stdio.is_some())
+        && options.game.is_some()
+        && !options.scene.exists();
+    let count = if to_build {
+        say!(
+            "scène de départ « {} » absente : la partie commence vide, save_scene (`path`) l'écrit",
+            options.scene.display()
+        );
+        0
+    } else {
+        engine.load_scene(&options.scene)?
+    };
     if let Some(quality) = options.quality {
         force_quality(&mut engine.world, quality);
     }
@@ -943,10 +969,7 @@ fn start_mcp_server(
     with_capture: bool,
     asset_server: &mut Option<AssetServer>,
 ) -> Result<Option<McpRuntime>> {
-    let mut config = McpConfig::load_or_create(&options.mcp_config)?;
-    if let Some(port) = options.mcp_port {
-        config.port = port;
-    }
+    let config = McpConfig::load_or_create_on(&options.mcp_config, options.mcp_port)?;
     let server = match &options.mcp_stdio {
         Some(client) => McpServer::start_stdio(config.clone(), client),
         None => McpServer::start_http(config.clone()),
@@ -1213,6 +1236,7 @@ struct App {
     player: crate::player_data::PlayerScreens,
     /// Actions, audio et traductions des scripts (phase 7).
     game_io: crate::game_io::GameIo,
+    window_choice: crate::player_options::WindowChoice,
     /// UI en jeu (écrans `.seui`, phase 56).
     game_ui: Option<crate::game_ui::GameUi>,
     /// Lecteur d'écran du système (phase 165).
@@ -1339,6 +1363,7 @@ impl App {
         let pacing = options.pacing;
         Self {
             game_io,
+            window_choice: crate::player_options::WindowChoice::default(),
             game_ui,
             player,
             ime: crate::text_entry::ImeWindow::default(),
@@ -2224,6 +2249,21 @@ impl App {
             }
             self.game_io.after_ticks(&mut self.engine.world);
         }
+        // Même en pause : c'est là que le joueur règle ses options.
+        self.game_io.apply_volumes(&self.engine.world);
+        if let (Some(window), Some(renderer)) = (&self.window, &mut self.renderer) {
+            let mut filter = renderer.sprites().default_filter();
+            self.window_choice.apply(
+                &mut self.engine.world,
+                window,
+                &mut self.options.vsync,
+                &mut filter,
+            );
+            renderer.sprites_mut().set_default_filter(filter);
+            if let Some((r2d, _)) = &mut self.lit2d {
+                r2d.set_default_filter(filter);
+            }
+        }
         for message in self.game_io.messages.drain(..) {
             say!("{message}");
         }
@@ -2471,6 +2511,9 @@ impl ApplicationHandler for App {
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Focused(true) => {
+                crate::player_options::set_background(&mut self.engine.world, false);
+            }
             WindowEvent::Resized(size) => {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.resize(size.width, size.height);
@@ -2478,6 +2521,12 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
+                if event.logical_key == Key::Named(NamedKey::F9)
+                    && event.state == ElementState::Pressed
+                    && !event.repeat
+                {
+                    se_physics::CollisionView::toggle(&mut self.engine.world);
+                }
                 self.game_io.handle_key_event(&event);
                 if let Some(ui) = &mut self.game_ui {
                     ui.handle_key_event(&event);
@@ -2521,6 +2570,7 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(false) => {
+                crate::player_options::set_background(&mut self.engine.world, true);
                 crate::keys::release_all(&mut self.engine.world);
                 self.game_io.release_all(&mut self.engine.world);
                 if let Some(ui) = &mut self.game_ui {
@@ -2662,6 +2712,11 @@ fn run_with_window(
         // La fenêtre et la carte graphique sont rendues avant que la partie en ligne les prenne.
         drop(app);
         return crate::net_game::run_session(*session, &mut event_loop, closed, true);
+    }
+    if app.options.closed.as_ref().is_some_and(|closed| closed()) {
+        // Android attend la fin du jeu, et rendre la carte graphique attend les images en cours :
+        // plusieurs secondes sur un téléphone lent. Le système reprend tout avec le processus.
+        std::mem::forget(app);
     }
     Ok(())
 }
