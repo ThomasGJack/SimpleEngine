@@ -234,8 +234,10 @@ declare vehicle: {
     set_trailers: (vehicle: EntityId, trailers: any) -> number,
     -- Place tourelle et bras hydraulique (degrés par nom de pièce) et charge le bout du bras (kg). Renvoie le bout du bras et la charge que les vérins lèvent encore.
     set_arm: (vehicle: EntityId, angles: any, payload: number?) -> {tip: {number}, payload: number, lift_limit: number},
-    -- Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}.
-    rails: (args: {points: {{number}}, closed: boolean?, gauge: number?, name: string?}) -> EntityId,
+    -- Trace une voie ferrée : points {x, z} posés sur le terrain, ou {x, y, z}. Un bout posé près d'une autre voie s'y raccorde par un aiguillage ; siding_of trace seul un évitement.
+    rails: (args: {points: {{number}}?, closed: boolean?, gauge: number?, name: string?, siding_of: EntityId?, position: {number}?, length: number?, right: boolean?}) -> EntityId,
+    -- Manœuvre les aiguillages qui mènent à une voie : vers elle (true), tout droit (false), ou l'inverse de maintenant sans valeur. Renvoie leur nouvelle position.
+    switch_rails: (track: EntityId, open: boolean?) -> boolean,
     -- Répare une pièce, ou tout le véhicule et son plein, et renvoie les pièces réparées.
     repair: (vehicle: EntityId, part: string?) -> {string},
     -- Bateau ou sous-marin : tirant d'eau, stabilité, profondeur, eau embarquée et état de chaque compartiment.

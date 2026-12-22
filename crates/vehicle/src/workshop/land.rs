@@ -8,8 +8,10 @@ use super::design::{Design, Piece};
 use super::part::{Part, PartKind};
 use crate::land::arm::{Arm, Link, MAX_LINKS};
 use crate::land::bike::BikeParams;
+use crate::land::dig::{Digger, ToolShape};
 use crate::land::trailer::{MAX_TRAILERS, Tower, Trailer, critical_speed};
 use crate::land::train::{MAX_CARS, RailCar, Train};
+use crate::land::units::HEAP_MODEL;
 use crate::land::{Land, Unit, UnitKind};
 use crate::machine::{Core, Element, Machine};
 use crate::params::VehicleKind;
@@ -157,6 +159,33 @@ fn shell(pieces: &[Piece]) -> (Vec3, Vec3) {
     super::design::bounds(if solid.is_empty() { pieces } else { &solid })
 }
 
+/// Outil du dernier segment, d'après ses dimensions.
+fn digger(p: &Piece) -> Option<Digger> {
+    let size = p.part.dims();
+    let (shape, area) = match p.part.get("tool").round() as i32 {
+        1 => {
+            let back = (p.quat() * Vec3::NEG_Z).z > 0.0;
+            let shape = if back {
+                ToolShape::Back
+            } else {
+                ToolShape::Front
+            };
+            // Coque sous la ligne qui va de l'axe aux dents, ou fond plat et dossier.
+            let round = if back { 0.6 } else { 0.62 };
+            (shape, round * size.z * size.y)
+        }
+        // Tas au talus naturel devant la lame.
+        2 => (ToolShape::Blade, 0.8 * size.y * size.y),
+        _ => return None,
+    };
+    Some(Digger {
+        shape,
+        width: size.x,
+        height: size.y,
+        capacity: area * size.x,
+    })
+}
+
 /// Bras hydraulique du plan.
 fn arm(pieces: &[Piece]) -> Result<Option<Arm>, String> {
     let links: Vec<Link> = of(pieces, PartKind::Arm)
@@ -164,9 +193,14 @@ fn arm(pieces: &[Piece]) -> Result<Option<Arm>, String> {
             let get = |name: &str| p.part.get(name);
             let along = p.quat() * Vec3::Z * size_z(p);
             let radius = get("bore") * 0.0005;
+            let mut tip = p.at - along;
+            if get("tool").round() == 2.0 {
+                // Une lame travaille par son bord bas.
+                tip -= p.quat() * Vec3::Y * (p.part.dims().y * 0.5);
+            }
             Link {
                 pivot: p.at + along,
-                tip: p.at - along,
+                tip,
                 cg: p.at,
                 mass: p.mass,
                 range: [get("low").to_radians(), get("high").to_radians()],
@@ -195,6 +229,7 @@ fn arm(pieces: &[Piece]) -> Result<Option<Arm>, String> {
             .map(|p| (p.at, p.part.get("speed").to_radians())),
         cab: (mass, centre),
         links,
+        digger: of(pieces, PartKind::Arm).last().and_then(digger),
     }))
 }
 
@@ -425,7 +460,11 @@ pub(super) fn assemble(
         let (low, high) = shell(pieces);
         land.units.push(Unit {
             kind,
-            model: super::model_path(design),
+            model: if kind == UnitKind::Soil {
+                HEAP_MODEL.into()
+            } else {
+                super::model_path(design)
+            },
             low,
             high,
         });
@@ -448,6 +487,13 @@ pub(super) fn assemble(
                 UnitKind::Link(i),
                 &moving(kind, Some(i)),
                 &own(kind, Some(i)),
+            );
+        }
+        if arm.digger.is_some() {
+            add(
+                UnitKind::Soil,
+                &moving(PartKind::Seat, Some(usize::MAX)),
+                &[],
             );
         }
     }

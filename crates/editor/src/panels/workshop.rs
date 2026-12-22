@@ -495,6 +495,36 @@ impl Viewer<'_> {
             let points: Vec<_> = points.iter().map(|p| [p.x, p.y]).collect();
             panel.tool(self.state, "vehicle_rails", json!({ "points": points, "closed": true }));
         }
+        let world = &mut self.state.engine.world;
+        let tracks = world.query::<&se_vehicle::RailTrack>().iter(world).count();
+        let near = glam::Vec2::new(at.x, at.z);
+        if tracks > 0
+            && ui
+                .button("Poser une voie d'évitement")
+                .on_hover_text("Le long de la voie la plus proche de la caméra, avec un aiguillage à chaque bout.")
+                .clicked()
+        {
+            match se_vehicle::workshop::edit::nearest_track(&mut self.state.engine.world, near, false) {
+                Some(id) => {
+                    let args = json!({ "siding_of": id.0, "position": [at.x, at.z] });
+                    panel.tool(self.state, "vehicle_rails", args);
+                }
+                None => panel.message = "Aucune voie ferrée dans la scène.".into(),
+            }
+        }
+        if tracks > 1
+            && ui
+                .button("Changer l'aiguillage")
+                .on_hover_text("Celui de la voie déviée la plus proche. En conduite, braquer à gauche ou à droite choisit aussi la voie.")
+                .clicked()
+        {
+            match se_vehicle::workshop::edit::nearest_track(&mut self.state.engine.world, near, true) {
+                Some(id) => {
+                    panel.tool(self.state, "vehicle_switch", json!({ "id": id.0 }));
+                }
+                None => panel.message = "Aucun aiguillage : posez d'abord une voie d'évitement.".into(),
+            }
+        }
         if !panel.message.is_empty() {
             ui.label(RichText::new(&panel.message).color(color::ERROR));
         }

@@ -57,8 +57,7 @@ use crate::interest::{AutoReach, InterestLayer, NetAudible, NetReach, ViewPoint,
 use crate::interpolation::NetPose;
 use crate::layer::{DEFAULT_LAYER, Layer};
 use crate::movement::{
-    Everywhere, MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color,
-    walk_freely,
+    MoveInput, NetId, Player, Replicated, apply_input, plane_of, player_color, walk_freely,
 };
 use crate::priority::{NetImportance, default_importance, priority_gain_sq};
 use crate::protocol::{
@@ -2796,28 +2795,13 @@ impl NetServer {
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,
-            (
-                Option<&NetReach>,
-                Option<&AutoReach>,
-                bevy_ecs::query::Has<Everywhere>,
-            ),
+            (Option<&NetReach>, Option<&AutoReach>),
         )>();
         let mut any_3d = self.config.is_3d();
         let found: Vec<FoundEntity> = query
             .iter(world)
             .map(
-                |(
-                    e,
-                    _,
-                    id,
-                    t,
-                    t3,
-                    player,
-                    importance,
-                    layer,
-                    audible,
-                    (reach, auto, everywhere),
-                )| {
+                |(e, _, id, t, t3, player, importance, layer, audible, (reach, auto))| {
                     let pose = match t3 {
                         Some(t3) => {
                             any_3d = true;
@@ -2834,9 +2818,8 @@ impl NetServer {
                         importance.map(|i| i.0),
                         layer.map_or(DEFAULT_LAYER, |l| l.0),
                         audible.map(|a| a.0),
-                        everywhere
-                            .then_some(f32::INFINITY)
-                            .or(reach.map(|r| r.0))
+                        reach
+                            .map(|r| r.0)
                             .or(auto.map(|r| r.0))
                             .map_or(0, |r| reach_cells(r, self.grid.cell_size())),
                     )

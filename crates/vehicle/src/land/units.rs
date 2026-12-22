@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{EulerRot, Quat, Vec3};
+use glam::{DVec3, EulerRot, Quat, Vec3};
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
 
@@ -19,6 +19,9 @@ use crate::components::Vehicle;
 use crate::machine::Built;
 use crate::params::VehicleParams;
 use crate::state::VehicleState;
+
+/// Modèle du tas de terre porté par un godet.
+pub(crate) const HEAP_MODEL: &str = "@atelier/terre";
 
 /// Partie du véhicule qui bouge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +34,8 @@ pub enum UnitKind {
     Turret,
     /// Segment de bras.
     Link(usize),
+    /// Terre dans le godet ou devant la lame.
+    Soil,
 }
 
 /// Partie affichée à part.
@@ -73,15 +78,17 @@ impl Built {
         let cars = land.train.as_ref().map_or_else(Vec::new, |train| {
             let known = rails.iter().find(|r| r.id == s.rail.rail);
             // Vu de loin, un train se retrouve sur sa voie par sa locomotive.
-            let found = known.map(|r| (r, s.rail)).or_else(|| {
-                let mut state = train.place(rails, position, rotation)?;
-                state.tipped = s.rail.tipped;
-                Some((rails.iter().find(|r| r.id == state.rail)?, state))
-            });
-            found.map_or_else(
-                || train.in_line(position, rotation),
-                |(r, state)| train.poses(r, &state),
-            )
+            let state = if known.is_some() && s.rail.at.is_finite() {
+                Some(s.rail)
+            } else {
+                train.seen(rails, known, position, rotation, &s.rail)
+            };
+            let poses = state.map_or_else(Vec::new, |state| train.poses(rails, &state));
+            if poses.is_empty() {
+                train.in_line(position, rotation)
+            } else {
+                poses
+            }
         });
         let (cab, links) = land
             .arm
@@ -96,19 +103,28 @@ impl Built {
                 UnitKind::Car(i) => cars.get(i).copied().unwrap_or(rest),
                 UnitKind::Turret => moved(&cab),
                 UnitKind::Link(i) => links.get(i).map_or(rest, &moved),
+                UnitKind::Soil => {
+                    land.arm
+                        .as_ref()
+                        .and_then(|a| a.heap(&s.arm))
+                        .map_or(rest, |(at, turn)| {
+                            let (yaw, ..) = (rotation * turn).to_euler(EulerRot::YXZ);
+                            (position + rotation * at, Quat::from_rotation_y(yaw))
+                        })
+                }
             })
             .collect()
     }
 }
 
-fn transform((at, q): (Vec3, Quat)) -> Transform3d {
+fn transform(from: DVec3, (at, q): (Vec3, Quat)) -> Transform3d {
     let (yaw, pitch, roll) = q.to_euler(EulerRot::YXZ);
-    Transform3d {
-        translation: at,
+    let mut place = Transform3d {
         rotation: Vec3::new(pitch.to_degrees(), yaw.to_degrees(), roll.to_degrees()),
-        scale: Vec3::ONE,
         ..Transform3d::IDENTITY
-    }
+    };
+    place.set_position(from + at.as_dvec3());
+    place
 }
 
 /// Crée, pose et retire les parties mobiles de tous les véhicules. `shown` donne l'état
@@ -130,8 +146,23 @@ pub(super) fn sync_units(world: &mut World, shown: &HashMap<Entity, LandState>) 
                 .copied()
                 .or_else(|| s.map(|s| s.land))
                 .unwrap_or_default();
-            let poses = b.unit_poses(t.translation, t.quat(), &state, &rails.0);
-            Some((e, b.clone(), poses.into_iter().map(transform).collect()))
+            // Mesurées depuis le véhicule, donc exactes loin du centre du monde. Seul un train
+            // se place dans le repère du monde, celui de sa voie.
+            let (from, near) = if b.land.train.is_some() {
+                (DVec3::ZERO, t.translation)
+            } else {
+                (t.position(), Vec3::ZERO)
+            };
+            let poses = b.unit_poses(near, t.quat(), &state, &rails.0);
+            let mut places: Vec<Transform3d> =
+                poses.into_iter().map(|p| transform(from, p)).collect();
+            for (place, unit) in places.iter_mut().zip(&b.land.units) {
+                if unit.kind == UnitKind::Soil {
+                    let arm = b.land.arm.as_ref();
+                    place.scale = arm.map_or(Vec3::ONE, |a| a.heap_size(&state.arm));
+                }
+            }
+            Some((e, b.clone(), places))
         })
         .collect();
     let mut have: HashMap<(Entity, usize), Entity> = world
@@ -146,13 +177,14 @@ pub(super) fn sync_units(world: &mut World, shown: &HashMap<Entity, LandState>) 
     for (vehicle, built, poses) in wanted {
         for (index, (unit, pose)) in built.land.units.iter().zip(poses).enumerate() {
             let Some(entity) = have.remove(&(vehicle, index)) else {
-                world.spawn((
+                let mut e = world.spawn((
                     VehicleUnit { vehicle, index },
                     Model3d::new(unit.model.clone()),
                     pose,
-                    collider(unit),
-                    RigidBody3d::new(BodyKind::Kinematic),
                 ));
+                if unit.kind != UnitKind::Soil {
+                    e.insert((collider(unit), RigidBody3d::new(BodyKind::Kinematic)));
+                }
                 continue;
             };
             let mut e = world.entity_mut(entity);
@@ -160,7 +192,12 @@ pub(super) fn sync_units(world: &mut World, shown: &HashMap<Entity, LandState>) 
                 e.insert(pose);
             }
             if e.get::<Model3d>().is_none_or(|m| m.model != unit.model) {
-                e.insert((Model3d::new(unit.model.clone()), collider(unit)));
+                e.insert(Model3d::new(unit.model.clone()));
+                if unit.kind == UnitKind::Soil {
+                    e.remove::<(Collider3d, RigidBody3d)>();
+                } else {
+                    e.insert((collider(unit), RigidBody3d::new(BodyKind::Kinematic)));
+                }
             }
         }
     }

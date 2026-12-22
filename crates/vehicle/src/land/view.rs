@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use glam::{Quat, Vec3};
 use se_ecs::{Model3d, Transform3d};
 
-use super::rail::{Rail, RailTrack, Rails};
+use super::rail::{Rail, RailTrack, Rails, connect};
 use super::state::LandState;
 use super::units::sync_units;
 use crate::models::write_glb;
@@ -53,9 +53,13 @@ pub fn refresh_rails(world: &mut World) {
         return;
     }
     let tracks: Vec<RailTrack> = tracks.into_iter().cloned().collect();
-    let mut rails: Vec<Arc<Rail>> = tracks.iter().map(|t| Arc::new(Rail::new(t))).collect();
-    rails.sort_by_key(|r| r.id);
-    rails.dedup_by_key(|r| r.id);
+    let mut found: Vec<(Rail, [bool; 2])> =
+        tracks.iter().map(|t| (Rail::new(t), t.switched)).collect();
+    found.sort_by_key(|(r, _)| r.id);
+    found.dedup_by_key(|(r, _)| r.id);
+    let (mut rails, switched): (Vec<Rail>, Vec<[bool; 2]>) = found.into_iter().unzip();
+    connect(&mut rails, &switched);
+    let rails: Vec<Arc<Rail>> = rails.into_iter().map(Arc::new).collect();
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     for rail in &rails {
         if known.len() >= MAX_KNOWN {
