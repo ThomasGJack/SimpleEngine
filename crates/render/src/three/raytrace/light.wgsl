@@ -308,6 +308,20 @@ fn believed(past: vec4<f32>, count: f32, mean: f32, error: f32) -> f32 {
     return clamp(l, mean - slack, mean + slack) / max(l, 1e-6);
 }
 
+// Arrondi au hasard, juste en moyenne, vers une valeur que la texture à 16 bits sait ranger. Une
+// moyenne de centaines d'images change moins que le pas de ces nombres : l'arrondi du GPU,
+// toujours dans le même sens, l'assombrissait peu à peu ou la figeait.
+fn round_fairly(v: vec4<f32>, p: vec2<i32>, salt: u32) -> vec4<f32> {
+    let step = exp2(max(floor(log2(max(v, vec4<f32>(1e-9)))), vec4<f32>(-14.0)) - 10.0);
+    var h = vec4<u32>(vec2<u32>(p), params.pace.x, salt) * 1664525u + 1013904223u;
+    // Mélange pcg4d.
+    h += h.yzxy * h.wxyz;
+    h ^= h >> vec4<u32>(16u);
+    h += h.yzxy * h.wxyz;
+    let dice = vec4<f32>(h >> vec4<u32>(8u)) / 16777216.0;
+    return floor(v / step + dice) * step;
+}
+
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
@@ -390,8 +404,8 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    textureStore(diffuse_out, p, diffuse);
-    textureStore(specular_out, p, specular);
+    textureStore(diffuse_out, p, round_fairly(diffuse, p, 0u));
+    textureStore(specular_out, p, round_fairly(specular, p, 1u));
     textureStore(state_out, p, state);
 }
 
