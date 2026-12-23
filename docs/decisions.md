@@ -954,9 +954,11 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Où il tourne | Clients et solo, dès la qualité moyenne ; serveur, tests et qualité basse gardent les gouttes | Le serveur décide seulement où le liquide arrive ; l'image demande le détail. Un fil à part calcule le tick suivant : l'image a un tick de retard, jamais d'attente si le calcul tient dans le tick |
 | Finesse | Trois cellules dans le rayon du filet ; au-delà du budget de la qualité (6 000, 16 000 ou 40 000 cellules pour la scène), les cellules grossissent | Le coût reste borné quand la flaque grandit |
 | Viscosité et température | Loi d'Arrhenius autour de la mesure, énergie `viscosity_activation` dans la bibliothèque | Une seule valeur par liquide, vérifiable ; assez juste entre 0 et 60 °C |
-| Écoulement complet et temps réel | Un versement qui dépasse 70 % du tick six fois de suite passe à des cellules deux fois plus grosses ; un calcul en retard laisse la dernière image du liquide au lieu de retenir le jeu (il coule alors un peu moins vite), six ticks au plus | Mesuré sur Ryzen 7 9800X3D et RTX 5070 Ti : miel seul en qualité haute, 7 ms par image ; avec de l'eau, une image sur quatre attendait le calcul avant ce réglage |
+| Écoulement complet et temps réel | Un versement qui dépasse 70 % du tick six fois de suite passe à des cellules deux fois plus grosses ; un calcul en retard laisse la dernière image du liquide au lieu de retenir le jeu (il coule alors un peu moins vite), six ticks au plus | Mesuré sur Ryzen 7 9800X3D et RTX 5070 Ti : à 1280×720, qualité haute : miel 7 ms par image, eau 9 à 11 ms, miel et eau 11 à 12 ms (une image en retard sur 300) ; ultra et cinq liquides à la fois : 14 à 17 ms, à la limite |
+| Goutte qui retombe sur le liquide | Elle avance pas à pas jusqu'à lui et en prend la vitesse | Lue au point milieu, sa vitesse montait à 11 m/s sans qu'elle bouge, et le calcul se coupait en 12 pas par image au lieu de 2 : l'eau est 4,7 fois plus rapide à calculer, avec les mêmes écarts aux lois |
+| Liquide épais (miel, boue, lave) | Pression et tension de surface d'abord, viscosité ensuite, puis une seconde pression | Ajoutée après la viscosité, la tension agitait le bord d'une lave et en faisait sauter des éclats à 0,6 m/s ; coût : environ un quart de calcul en plus pour le miel |
 | Image d'un filet transparent | Un seul rayon suivi, dévié deux fois | Un second suivi dans `fs_water` faisait perdre la carte graphique (RTX 5070 Ti, pilote 621.40), même sans aucun filet à l'image |
-| Écarts mesurés de l'écoulement complet | Flaque visqueuse : 2 à 5 % de la loi de Huppert ; goutte qui vibre : 2 % ; film sur une pente : 5 à 20 % trop rapide ; front d'un barrage rompu : 1 à 13 % en avance sur Martin et Moyce ; boue sous son épaisseur limite : 0,1 mm/s au lieu de l'arrêt | Essais `bulk_laws.rs` |
+| Écarts mesurés de l'écoulement complet | Flaque visqueuse : 1 à 4 % de la loi de Huppert ; goutte qui vibre : 2 % ; film sur une pente : 2 % à la surface, 6 % au quart de sa hauteur, davantage contre le sol ; front d'un barrage rompu : 6 à 13 % en avance sur Martin et Moyce ; boue sous son épaisseur limite : 0,1 mm/s au lieu de l'arrêt | Essais `bulk_laws.rs` |
 | Limites de l'écoulement complet | Un film plus mince qu'une cellule n'est pas suivi ; la croûte de lave est étalée sur une cellule ; deux versements s'ignorent ; un corps mobile écarte le liquide mais n'en reçoit pas encore la poussée ; angle de contact unique (46°) faute de mesures par matière ; absent du navigateur | À reprendre |
 | Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
 
@@ -1717,6 +1719,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Tirages des sondes de Lueur | Une rotation par sonde, tirée d'une suite régulière, au lieu d'une rotation au hasard commune à toutes | Toutes voyaient la tache de soleil la même image, ou aucune : la pièce entière battait |
 | Rebonds de la référence | 32 au lieu de 8 | Dans une pièce claire, s'arrêter à huit retirait jusqu'à un cinquième de la lumière |
 | Lampe d'intensité 0 | Éteinte, même avec des `lumens` | C'est ce qu'attend un script qui éteint une lampe |
+| Copie de wgpu-core | `vendor/wgpu-core` remplace `wgpu-core` 30.0.2 de crates.io ; une seule modification, décrite dans son `LISEZ-MOI.md` | À chaque passe de rayons, wgpu relisait la liste de tous les objets de la scène, un par un, au lieu des maillages différents. Rien ne permet de l'éviter de l'extérieur. Écrit en Rust, licence MIT ou Apache 2.0, compatible avec la nôtre |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
 
@@ -2436,3 +2439,24 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Objets reçus à comparer | Le passage de contrôle (une image sur 16) ne relit que les composants écrits depuis le précédent, d'après les marques de changement de l'ECS | Un script qui change un objet reçu est toujours corrigé, et un décor immobile ne coûte rien |
 | Tissus simulés et budget de mémoire vidéo | Leur modèle est dynamique : toujours en mémoire vidéo, hors du streaming | La simulation écrit dans son tampon ; un modèle en attente n'en a pas |
 | Image déjà montrée | Le fil de rendu attend l'état suivant au lieu de la redessiner | La redessiner retarde la prochaine et gonfle le compteur |
+
+## Lampes d'un grand décor en plein jour — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Projecteurs et panneaux | Rangés seulement dans les grappes que leur faisceau peut toucher (`Beam`), au lieu de toute la boule de leur portée | Gain exact : l'image est la même au point près |
+| Lampe couverte par le soleil | Pas de coupure automatique | À 8 m sous un lampadaire de 6 500 lumens, sa lumière vaut encore environ un dixième du soleil du moteur, et davantage à l'ombre : la couper se verrait. La portée reste au créateur du jeu |
+
+## Ouverture d'un jeu 3D — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Modèles d'un jeu dans une fenêtre | Lus et préparés sur d'autres fils, un quart des cœurs pendant la partie ; l'objet apparaît quand son modèle est prêt | Figée plus de 3 s, la fenêtre perdait sa connexion et recevait tout le monde à nouveau. Une capture attend toujours tout |
+| Images lointaines des personnages de foule | Un seul moteur 3D les photographie toutes, sur un autre fil ; en attendant, le personnage passe par le rendu ordinaire | Deux moteurs complets étaient créés par modèle. Images identiques à l'octet (essai) |
+| Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Au téléphone et hors écran, tout est compilé d'abord | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
+| Changement de qualité avant la fin | L'ancien réglage d'ombres par rayons et de MSAA reste jusqu'à ce que les pipelines du nouveau sachent dessiner le décor | Sinon l'image s'arrêterait plusieurs secondes |
+| Shaders et modèles | La compilation commence dès que les réglages de la scène sont là (1 s d'attente au plus), sur la moitié des cœurs, pendant que les modèles se lisent | L'une attendait l'autre sans raison |
+| Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
+| Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
+| Fusion du décor lointain (HLOD) | Une fenêtre n'attend jamais une fusion ; un rendu hors écran l'attend au bout de 8 images | L'attente figeait l'image jusqu'à 1,6 s sur un petit processeur. Les objets séparés restent affichés en attendant |
+| Cache de shaders du moteur (`PipelineCache`) | Pas ajouté | Vulkan seulement et une fonction `unsafe`. Les pilotes ont le leur, qui peut être plein : à revoir si l'ouverture reste trop longue |

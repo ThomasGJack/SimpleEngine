@@ -61,6 +61,8 @@ pub struct SceneModels {
     /// Nombre d'entités `Model3d` vues au dernier préchargement (phase 101) : on ne
     /// réexamine la scène que s'il change.
     preload_seen: Option<usize>,
+    /// Modèles lus à côté du jeu ; `None` : lus au moment du dessin.
+    arrivals: Option<crate::arrivals::Arrivals>,
     /// Phase 84 : modèles dessinés en plus de la scène, sans entité (mains et casque des
     /// joueurs VR, repère de téléportation) ; jamais sauvegardés avec elle.
     pub overlay: Vec<OverlayModel>,
@@ -129,6 +131,13 @@ pub trait FieldHost {
     ) -> Result<FieldId, RenderError>;
     /// Retire un champ.
     fn remove_field(&mut self, id: FieldId);
+    /// GPU et champs massifs : pour préparer un modèle une fois et le semer dans plusieurs champs.
+    ///
+    /// # Errors
+    /// Le moteur 3D n'a pas pu démarrer.
+    fn gpu_and_massive(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::MassiveRenderer), RenderError>;
     /// Champs massifs (phase 162) ; `None` si le moteur 3D n'a pas pu démarrer.
     fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer>;
     /// Phase 73 : Maille fonctionne (les `ScatterField` à `maille: true` lui reviennent).
@@ -150,6 +159,13 @@ macro_rules! field_host {
                 if let Ok(three) = self.renderer_3d() {
                     three.massive_mut().remove_field(id);
                 }
+            }
+            fn gpu_and_massive(
+                &mut self,
+            ) -> Result<(&se_render::GpuContext, &mut se_render::MassiveRenderer), RenderError>
+            {
+                let (gpu, three) = self.gpu_and_renderer_3d()?;
+                Ok((gpu, three.massive_mut()))
             }
             fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
                 self.renderer_3d().ok().map(|three| three.massive_mut())
@@ -533,6 +549,7 @@ impl SceneModels {
             maille_warned: false,
             dynamic: None,
             preload_seen: None,
+            arrivals: None,
             overlay: Vec::new(),
             hidden: None,
             eye: None,
@@ -549,11 +566,138 @@ impl SceneModels {
     /// rechargé au prochain dessin. Ce qui est en mémoire centrale (découpage Maille,
     /// catalogue) est gardé.
     pub fn gpu_lost(&mut self) {
-        let old = std::mem::replace(self, Self::new(self.asset_root.clone()));
+        let new = if self.arrivals.is_some() {
+            Self::beside_game(self.asset_root.clone())
+        } else {
+            Self::new(self.asset_root.clone())
+        };
+        let old = std::mem::replace(self, new);
         self.catalog = old.catalog;
         self.maille_meshes = old.maille_meshes;
         self.overlay = old.overlay;
         self.hidden = old.hidden;
+    }
+
+    /// Cache d'un jeu dans une fenêtre : les modèles et les personnages de foule sont lus et
+    /// préparés sur d'autres fils. Un objet apparaît quand son modèle est prêt, sans figer
+    /// l'image. Une capture, elle, attend tout : [`Self::new`].
+    #[must_use]
+    pub fn beside_game(asset_root: impl Into<PathBuf>) -> Self {
+        let mut models = Self::new(asset_root);
+        models.arrivals = Some(crate::arrivals::Arrivals::default());
+        models.crowd.load_beside_game();
+        models
+    }
+
+    /// `true` si le modèle `path` est en route : son objet n'est pas encore montré.
+    fn arriving(&mut self, path: &str) -> bool {
+        if self.by_path.contains_key(path) || self.missing.contains(path) {
+            return false;
+        }
+        let root = &self.asset_root;
+        self.arrivals.as_mut().is_some_and(|arrivals| {
+            arrivals.expect(path, || {
+                if path.starts_with('@') {
+                    PathBuf::from(path)
+                } else {
+                    se_core::asset_path(root, path)
+                }
+            })
+        })
+    }
+
+    /// Commande les modèles de la scène qui manquent encore, sans toucher au moteur 3D. `hurry` :
+    /// presque tous les cœurs y travaillent.
+    pub(crate) fn look_ahead(&mut self, world: &mut World, hurry: bool) {
+        if self.arrivals.is_none() {
+            return;
+        }
+        for path in self.missing_models(world).unwrap_or_default() {
+            self.arriving(&path);
+        }
+        if let Some(arrivals) = &mut self.arrivals {
+            arrivals.work(hurry);
+        }
+    }
+
+    /// Envoie au GPU des modèles préparés à côté du jeu, pendant `time` environ ; `hurry` : voir
+    /// [`Self::look_ahead`].
+    fn receive(
+        &mut self,
+        world: &mut World,
+        renderer: &mut WindowRenderer,
+        time: std::time::Duration,
+        hurry: bool,
+    ) -> Result<()> {
+        self.look_ahead(world, hurry);
+        let Some(arrivals) = &mut self.arrivals else {
+            return Ok(());
+        };
+        let start = std::time::Instant::now();
+        let mut received = false;
+        while let Some(arrival) = arrivals.next() {
+            received = true;
+            if let Some((model, prep)) = arrival.model {
+                let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+                // En échec, le chargement ordinaire réessaiera et dira pourquoi.
+                if let Ok(id) = three.load_prepared_model(gpu, &model, prep) {
+                    self.dates.loaded(&arrival.name, &arrival.file);
+                    self.by_path.insert(arrival.name, id);
+                }
+            }
+            if start.elapsed() >= time {
+                break;
+            }
+        }
+        if received {
+            self.kept.forget();
+        }
+        Ok(())
+    }
+
+    /// Prépare ce que la scène montre, derrière l'écran d'attente. `true` quand tout est prêt.
+    ///
+    /// # Errors
+    /// Moteur 3D impossible à créer.
+    pub(crate) fn settle(
+        &mut self,
+        world: &mut World,
+        renderer: &mut WindowRenderer,
+    ) -> Result<bool> {
+        self.receive(world, renderer, std::time::Duration::from_millis(30), true)?;
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        self.crowd.expect(world, gpu, three);
+        self.crowd.receive(gpu, three);
+        self.plants.sync(world, renderer, Some(0.0))?;
+        let waiting = self.arrivals.as_ref().map_or(0, |a| a.waiting());
+        Ok(waiting == 0 && !self.crowd.loading() && !self.plants.loading())
+    }
+
+    /// Lance la compilation des shaders avec les réglages de la scène, pendant que ses modèles se
+    /// lisent. `false` : ces réglages ne sont pas encore arrivés ; `anyway` : ne les attend plus.
+    ///
+    /// # Errors
+    /// Moteur 3D impossible à créer.
+    pub(crate) fn begin_shaders(
+        &self,
+        world: &mut World,
+        renderer: &mut WindowRenderer,
+        anyway: bool,
+    ) -> Result<bool> {
+        let settings = world.query::<&RenderSettings>().iter(world).next().cloned();
+        if settings.is_none() && !anyway {
+            return Ok(false);
+        }
+        let quality = world
+            .query::<&se_ecs::AdvancedRendering>()
+            .iter(world)
+            .last()
+            .copied();
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        let chosen = (settings.as_ref(), quality.as_ref());
+        let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
+        three.begin_pipelines(gpu, &post);
+        Ok(true)
     }
 
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
@@ -1702,6 +1846,9 @@ where
                 None => match ids.get(model.model.as_str()) {
                     Some(id) => *id,
                     None => {
+                        if models.arriving(&model.model) {
+                            continue;
+                        }
                         let id = models.get_or_load(&model.model, load)?;
                         ids.insert(model.model.as_str(), id);
                         id
@@ -2032,7 +2179,10 @@ where
             }
             // Ampoule, boule, lanterne : la lumière part du dedans de l'objet lumineux, qui ne lui
             // fait pas d'ombre.
-            if let Some(place) = models.kept.place(entity, &scene.entities)
+            // Une lampe sans modèle n'a pas d'instance à elle : la chercher parcourrait toute la foule.
+            if (entity_ref.contains::<Model3d>()
+                || entity_ref.contains::<se_character::Character>())
+                && let Some(place) = models.kept.place(entity, &scene.entities)
                 && let Some(look) = scene
                     .instances
                     .get_mut(place)
@@ -2478,16 +2628,25 @@ impl WindowFrame {
         })
     }
 
-    /// Phase 147 : dessine la première vue hors écran, pour tout compiler d'avance.
+    /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre, ou tout
+    /// (`everything`). Renvoie le temps de compilation.
     pub(crate) fn warm_up(
         &self,
         gpu: &GpuContext,
         three: &mut Renderer3d,
         size: (u32, u32),
-    ) -> Result<(), se_render::RenderError> {
+        everything: bool,
+    ) -> Result<std::time::Duration, se_render::RenderError> {
         self.with_frames(|frames| match frames.first() {
-            Some(frame) => three.warm_up(gpu, size, frame),
-            None => Ok(()),
+            Some(frame) => {
+                let start = std::time::Instant::now();
+                if everything {
+                    three.prepare_pipelines(gpu, &frame.post);
+                }
+                let before = start.elapsed();
+                Ok(before + three.warm_up(gpu, size, frame)?)
+            }
+            None => Ok(std::time::Duration::ZERO),
         })
     }
 
@@ -2579,6 +2738,9 @@ pub fn render_window_kept(
     Ok((status, frame))
 }
 
+/// Temps donné par image à l'envoi des modèles préparés à côté du jeu.
+const ARRIVAL_TIME: std::time::Duration = std::time::Duration::from_millis(3);
+
 /// Phase 122 : lit le monde et prépare l'image de la fenêtre, sans la dessiner.
 ///
 /// # Errors
@@ -2594,7 +2756,11 @@ pub fn extract_window(
     models.follow_eye(world, alpha, None);
     sync_fields(world, models, renderer)?;
     sync_plants(world, models, renderer, Some(dt))?;
-    models.preload(world, |model| renderer.load_model(model));
+    if models.arrivals.is_some() {
+        models.receive(world, renderer, ARRIVAL_TIME, false)?;
+    } else {
+        models.preload(world, |model| renderer.load_model(model));
+    }
     {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         sync_maille(world, models, gpu, three)?;

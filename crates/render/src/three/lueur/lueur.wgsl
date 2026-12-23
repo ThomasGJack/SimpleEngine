@@ -69,8 +69,12 @@ fn cascade_period(c: i32) -> u32 {
 
 // Vrai si le voxel `v` de la cascade `c` est à reconstruire.
 fn voxel_dirty(c: u32, v: vec3<i32>) -> bool {
-    return (lueur.frame.w & (1u << c)) != 0u
-        && all(v >= lueur.region_min[c].xyz) && all(v < lueur.region_max[c].xyz);
+    if (lueur.frame.w & (1u << c)) == 0u {
+        return false;
+    }
+    let b = vec3<u32>(v) / 4u;
+    let bit = b.x + 16u * (b.z + 16u * b.y);
+    return (lueur.dirty_blocks[c * 16u + (bit >> 7u)][(bit >> 5u) & 3u] & (1u << (bit & 31u))) != 0u;
 }
 
 // --- 1. Assemblage de la scène ------------------------------------------------------------
@@ -209,6 +213,10 @@ fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let v = s.box_min.xyz + local_v;
     let c = s.box_min.w;
     if any(v < vec3<i32>(0)) || any(v >= vec3<i32>(FIELD_X, FIELD_Y, FIELD_Z)) {
+        return;
+    }
+    // La boîte d'un grand objet couvre aussi des places où rien n'a changé.
+    if !voxel_dirty(u32(c), v) {
         return;
     }
     let voxel = lueur.cascades[c].w;
@@ -369,15 +377,17 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let period = cascade_period(c);
-    if period == 0u {
-        return;
-    }
     let v = vec3<i32>(i32(id.x), i32(id.y) % FIELD_Y, i32(id.z));
     // Mise à jour partielle (drapeau 64) : un bloc de 4³ voxels sur quatre par image, en
     // damier (des groupes entiers sautent : pas de fils inactifs dans un groupe actif).
     // Le damier avance d'une case à chaque mise à jour de la cascade (phase 97).
+    // Un bloc touché par un objet qui bouge est toujours refait : sa matière vient de changer.
     let g = id / 4u;
-    if (lueur.frame.y & 64u) != 0u && ((g.x + 2u * g.y + 3u * g.z + lueur.frame.x / period) & 3u) != 0u {
+    let touched = voxel_dirty(u32(c), v);
+    if !touched && period == 0u {
+        return;
+    }
+    if !touched && (lueur.frame.y & 64u) != 0u && ((g.x + 2u * g.y + 3u * g.z + lueur.frame.x / period) & 3u) != 0u {
         return;
     }
     let voxel = lueur_voxel(c);

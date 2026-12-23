@@ -80,6 +80,8 @@ impl Renderer3d {
             self.budget.level()
         };
         apply_level(&mut settings, budget_level);
+        self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
+        self.keep_ready_source(frame, &mut settings);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
         // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
         // reste un seul lot, déterministe).
@@ -154,14 +156,15 @@ impl Renderer3d {
             },
         );
         // Tout ce qui précède est du chargement ; la suite ne doit plus rien compiler.
-        let first = self.prepared_msaa.is_none();
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
-            self.start_background();
+            self.start_background(false);
+            if !self.warming {
+                self.start_spare();
+            }
             self.plan_pipelines(gpu, &settings);
         }
         self.ensure_samples(&gpu.device, msaa);
-        self.loading_frame = first || !frame.continuous;
         // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
         let styled = frame.style.is_active();
         if styled
@@ -206,6 +209,11 @@ impl Renderer3d {
             }),
             None => par_map(frame.instances.len(), |k| &frame.instances[k]),
         };
+        let shown = self.shown_now(frame, &settings, &all);
+        let (all, without_layers) = match shown {
+            Some(shown) => (shown.instances, shown.without_layers),
+            None => (all, Vec::new()),
+        };
         cpu.mark("HLOD");
         self.rank_models();
         // Phase 105 : ces listes gardent leur mémoire d'une image à l'autre.
@@ -219,7 +227,9 @@ impl Renderer3d {
         par_fill(&mut prepared, all.len(), |index| {
             let i = all[index];
             let model = models.get(i.model.0 as usize);
-            let key = pack_key(draw_key(i), model.map_or(u32::MAX, |m| m.rank));
+            let mut key = draw_key(i);
+            key.1 &= !without_layers.get(index).is_some_and(|w| *w);
+            let key = pack_key(key, model.map_or(u32::MAX, |m| m.rank));
             match model {
                 Some(model) => {
                     let (sphere, aabb) = instance_bounds(i, model);
@@ -464,7 +474,6 @@ impl Renderer3d {
                 ),
                 points: important_lights(frame.point_lights, frame.shared_camera().position)
                     .into_iter()
-                    .take(MAX_POINT_LIGHTS)
                     .map(|(_, p)| LueurLamp {
                         position: p.position,
                         range: p.range,

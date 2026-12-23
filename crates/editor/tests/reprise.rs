@@ -149,15 +149,7 @@ fn a_saved_game_reloads_as_the_same_game() {
                 .map(|_| state)
                 .map_err(|e| e.to_string())
         };
-        let mut state = match load(&std::fs::read_to_string(&file).unwrap()) {
-            Ok(state) => state,
-            // Composant connu du seul serveur.
-            Err(e) if e.contains("composant « LivingCity » inconnu") => {
-                println!("{name} : réservée au serveur");
-                continue;
-            }
-            Err(e) => panic!("{e}"),
-        };
+        let mut state = load(&std::fs::read_to_string(&file).unwrap()).unwrap();
         state.engine.run_ticks(ticks);
         let faults = state.engine.take_new_faults();
         assert!(faults.is_empty(), "{name} : {faults:?}");

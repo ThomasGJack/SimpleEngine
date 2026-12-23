@@ -133,7 +133,31 @@ Coût sur RTX 5070 Ti, 1920 × 1080, « haut », image entière sans puis avec c
 | Salle des lampes | 0,150 | 0,086 | 0,075 |
 | Rue mouillée de nuit | 0,223 | 0,117 | |
 
-La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
+Mêmes scènes sur RTX 5070 Ti, 540 lignes, référence de 1 024 rayons par pixel (haute) ou 4 096 (ultra) et 32 rebonds (23 décembre 2026) :
+
+| Scène | Haute | Ultra, 8 rebonds | Ultra, 32 rebonds |
+|---|---|---|---|
+| Pièce noire | 0,001 | 0,000 | 0,000 |
+| Pièce fermée | 0,141 | 0,071 | 0,058 |
+| Pièce à la fenêtre | 0,107 | 0,186 | 0,092 |
+| Miroir | 0,048 | 0,029 | 0,029 |
+| Métal rugueux | 0,071 | 0,038 | 0,037 |
+| Verre | 0,138 | 0,031 | 0,031 |
+| Extérieur | 0,064 | 0,037 | 0,037 |
+| Salle des lampes | 0,111 | 0,121 | 0,111 |
+| Rue mouillée de nuit | 0,145 | 0,067 | 0,067 |
+
+Ultra perdait 13 % de la lumière de la pièce à la fenêtre : murs clairs, tout y est du rebond, et 8 rebonds ne suffisent pas. Il en suit maintenant 32, sans coût mesurable sur cette carte (11,6 ms de lumière en moyenne sur dix scènes dans les deux cas) : la roulette russe et le cache arrêtent presque tous les chemins avant.
+
+Deux pertes de lumière corrigées ensuite, pas encore mesurées sur RTX. Écarts en conteneur, 90 lignes, 512 rayons par pixel :
+
+| Scène | Avant | Maintenant | Cause |
+|---|---|---|---|
+| Rue mouillée de nuit | 0,111 | 0,093 | Un tirage était borné à 64 : une lampe reflétée sur la route perdait son halo (15 % de lumière en moins à cet endroit). Borne à 250, la limite du format |
+| Salle des lampes | 0,085 | 0,072 | Le débruitage à trous n'était pas symétrique : un point clair recevait de ses voisins sans leur donner, et 3 % de la lumière disparaissait |
+| Pièce fermée | 0,062 | 0,049 | Les deux |
+
+La salle des lampes, la pièce à la fenêtre et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui reste est surtout du grain large sur les murs, et le bord des lampes plus fines qu'un pixel.
 
 Pour refaire le tableau :
 

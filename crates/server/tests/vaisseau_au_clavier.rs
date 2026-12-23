@@ -29,6 +29,8 @@ struct Party {
     last: Instant,
     /// Par client : instant affiché (tick) et hauteur du vaisseau à l'écran.
     seen: Vec<Vec<(f64, f64)>>,
+    /// Plus long arrêt entre deux tours de boucle.
+    longest: Duration,
 }
 
 impl Party {
@@ -69,6 +71,7 @@ impl Party {
             ship: EntityId(0),
             last: Instant::now(),
             seen: vec![Vec::new(), Vec::new()],
+            longest: Duration::ZERO,
         };
         let begin = Instant::now();
         while (party.clients.iter()).any(|c| c.player_position_3d().is_none()) {
@@ -117,6 +120,7 @@ impl Party {
             self.game.poll();
             let dt = self.last.elapsed();
             self.last = Instant::now();
+            self.longest = self.longest.max(dt);
             for (i, client) in self.clients.iter_mut().enumerate() {
                 let keys = input(i, client);
                 client.frame(dt, keys);
@@ -180,7 +184,23 @@ impl Party {
 
 #[test]
 fn a_player_flies_and_the_passenger_sees_the_same_flight() {
+    // Une machine figée pile à un changement d'allure prolonge à l'écran d'un joueur l'ancienne
+    // vitesse (jusqu'à 300 m/s) : l'écart est alors normal. La scène est rejouée, et la dernière
+    // fois rien n'est excusé.
+    for _ in 0..2 {
+        match fly_together(Duration::from_millis(100)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant le vol : on recommence"),
+        }
+    }
+    assert_eq!(fly_together(Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène. Les écrans ne sont pas comparés, et l'arrêt est renvoyé, si la machine
+/// s'est figée plus de `frozen` entre deux tours de boucle ; les règles du vol le sont toujours.
+fn fly_together(frozen: Duration) -> Option<Duration> {
     let mut party = Party::new("vol");
+    party.longest = Duration::ZERO;
     // F au pied de la navette : à bord et aux commandes.
     party.tap(0, KeyCode::KeyF);
     assert_eq!(party.pilot().as_deref(), Some("pilote"));
@@ -252,6 +272,10 @@ fn a_player_flies_and_the_passenger_sees_the_same_flight() {
     let end = party.flight().state;
     assert!(end.destroyed.is_none(), "{end:?}");
 
+    if party.longest > frozen {
+        return Some(party.longest);
+    }
+
     // Même vol à l'écran des deux joueurs, au même instant affiché.
     let (mine, theirs) = (&party.seen[0], &party.seen[1]);
     let (mut worst, mut compared) = (0.0f64, 0);
@@ -279,6 +303,7 @@ fn a_player_flies_and_the_passenger_sees_the_same_flight() {
     assert_eq!(party.pilot(), None);
     party.tap(0, KeyCode::KeyF);
     assert!(party.place(0).y > -5.0, "{}", party.place(0));
+    None
 }
 
 #[test]
