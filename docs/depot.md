@@ -76,6 +76,8 @@ GitHub ajoute aussi ses propres archives « Source code (zip / tar.gz) ».
 
 6. Télécharge l'installeur du brouillon et essaie-le : installation, ouverture de l'éditeur, un projet de la version précédente. Si tout passe, publie le brouillon (**Edit**, puis **Publish release**).
 
+Essayer l'installeur Windows **avant** de poser le tag : lance à la main le workflow **Build Windows (distribution)** sur la branche, avec une préversion dans le champ « installeur » (`0.2.1-essai.1`). Il fabrique l'installeur, sans le runtime Android, et l'essaie sur une machine neuve (`scripts/essai-installeur.ps1`). Tout reste dans les artefacts de l'exécution pendant 7 jours : ni tag, ni release.
+
 Fabriquer l'installeur à la main, sans GitHub : `.\scripts\package-installer.ps1` (Windows) ou `./scripts/package-installer.sh` (Linux). Le résultat est dans `dist/`.
 
 ## Le wiki

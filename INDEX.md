@@ -137,8 +137,9 @@ Format : une section par crate, un tableau par module.
 | `scripts/paquet-ville-rp.ps1` | Phase 65 : archive Windows de la démo Ville RP (client `dist`, assets utiles, `multijoueur.toml`) et son empreinte |
 | `scripts/dev-postgres.sh` | PostgreSQL local jetable (`start`/`stop`/`url`) pour `se_persist` et le test de reconnexion |
 | `scripts/build-release.ps1` / `.sh` | Build de distribution Windows (cible MSVC, CRT statique) puis `check-dist.ps1` |
+| `scripts/essai-installeur.ps1` | Essaie l'installeur Windows sur une machine jetable : mise à jour, raccourcis, double-clic, éditeur resté ouvert, désinstallation |
 | `scripts/check-dist.ps1` | Vérifie les DLL importées par l'exe (aucun CRT dynamique ni Rust) et le lance en headless |
-| `.github/workflows/release-windows.yml` | Build de distribution Windows sur GitHub Actions (manuel, tags `v*`, PR touchant build/platform/client) ; artefact `SimpleDemo-windows` ; option manuelle `ville_rp` : seulement l'archive de la démo Ville RP, artefact `VilleRP-windows` |
+| `.github/workflows/release-windows.yml` | Build de distribution Windows sur GitHub Actions (manuel, tags `v*`, PR touchant build/platform/client) ; artefact `SimpleDemo-windows` ; option manuelle `ville_rp` : seulement l'archive de la démo Ville RP, artefact `VilleRP-windows` ; option manuelle `installeur` : un installeur d'essai et ses essais sur une machine neuve, artefacts `installeur-windows` et `essais-installeur`, rien n'est publié |
 | `demo.seproj` | Projet de démo (scène 1000 sprites, Steam App 480 = test Valve) |
 | `tools/blender/village.py` | Génère la scène de test 3D avec Blender (`blender --background --python …` ou module `bpy`) |
 | `tools/circuit/piste.py` | Phase 109 : piste de l'exemple « Circuit 3D » → `examples/circuit/assets/models/piste.glb` |
