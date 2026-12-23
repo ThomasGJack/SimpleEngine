@@ -227,8 +227,27 @@ impl Sides {
             (i.hash, mobile)
         };
         let settled = |m: &Mobile, frames: u64| m.since + frames <= frame;
+        // Un mobile qui avance change d'empreinte : l'ancienne disparaît, une nouvelle du même modèle
+        // arrive. Sans ce décompte, des centaines de voitures feraient retrier tout le décor à chaque
+        // image.
+        let mut gone: KeyMap<usize> = KeyMap::default();
+        for (hash, m) in &self.moving {
+            if !m.merged && !moving.contains_key(hash) {
+                *gone.entry(u64::from(m.model)).or_default() += 1;
+            }
+        }
+        let arrived = new
+            .iter()
+            .filter(|i| match gone.get_mut(&u64::from(i.model)) {
+                Some(left) if *left > 0 => {
+                    *left -= 1;
+                    false
+                }
+                _ => true,
+            })
+            .count();
         if self.still_hash == Some(hashes[0])
-            && new.len() <= FEW_NEW
+            && arrived <= FEW_NEW
             && !moving.values().any(|m| settled(m, SETTLE_FRAMES))
         {
             moving.extend(new.into_iter().map(mobile));
@@ -674,6 +693,26 @@ mod tests {
             parts.split(&parked);
         }
         assert_eq!(parts.split(&parked).1, [false; 3]);
+    }
+
+    #[test]
+    fn many_moving_objects_do_not_sort_the_scenery_again() {
+        let mut parts = Sides::default();
+        let scene = |step: usize| {
+            let mut scene = vec![at(0, 0.0), at(2, step.min(1) as f32)];
+            scene.extend((0..200).map(|i| at(1, i as f32 + 0.001 * step as f32)));
+            scene
+        };
+        parts.split(&scene(0));
+        let (first, sides) = parts.split(&scene(1));
+        assert!(!sides[0] && sides[1..].iter().all(|mobile| *mobile));
+        // Le modèle 2 s'est arrêté : il rejoint le décor quand celui-ci est retrié, ce que les 200
+        // objets en mouvement ne demandent pas.
+        for step in 2..SETTLE_FRAMES as usize {
+            let (hashes, sides) = parts.split(&scene(step));
+            assert_eq!(hashes[0], first[0]);
+            assert!(sides[1], "retrié à l'image {step}");
+        }
     }
 
     #[test]
