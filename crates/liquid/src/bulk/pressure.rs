@@ -153,8 +153,31 @@ impl Grid {
         (a / (a - b)).clamp(NEAREST, 1.0)
     }
 
+    /// Avant la viscosité d'un liquide épais : pression et tension de surface donnent leur élan, que
+    /// la viscosité lissera. Ajoutée après elle, la tension agiterait le bord d'une lave et en
+    /// ferait sauter des gouttes. Rend le nombre de tours du calcul.
+    pub fn press_first(&mut self, liquid: &Liquid, dt: f32) -> usize {
+        let rounds = self.press(liquid, dt, 0.0);
+        self.jump.fill(0.0);
+        self.balance.clone_from(&self.pressure);
+        rounds
+    }
+
     /// Rend les vitesses incompressibles. Rend le nombre de tours du calcul.
-    pub fn press(&mut self, liquid: &Liquid, dt: f32) -> usize {
+    pub fn press_last(&mut self, liquid: &Liquid, dt: f32, second: bool) -> usize {
+        if second {
+            self.pressure.fill(0.0);
+        }
+        let rounds = self.press(liquid, dt, CATCH_UP);
+        if second {
+            // Le pas suivant part de la première : c'est elle qui porte le poids du liquide.
+            std::mem::swap(&mut self.pressure, &mut self.balance);
+        }
+        rounds
+    }
+
+    /// `catch_up` : part d'un tassement rattrapée.
+    fn press(&mut self, liquid: &Liquid, dt: f32, catch_up: f32) -> usize {
         let mut place = vec![NONE; self.depth.len()];
         for (n, i) in (0..).zip(&self.liquid) {
             place[*i as usize] = n;
@@ -207,7 +230,7 @@ impl Grid {
             // Des particules trop serrées ou trop espacées reprennent peu à peu leur place.
             let crowd = (grid.full[i] - 1.0).clamp(-CROWDED, CROWDED);
             if inside || crowd > 0.0 {
-                goal += CATCH_UP * crowd / dt;
+                goal += catch_up * crowd / dt;
             }
             row.inverse = if row.diagonal > 0.0 {
                 1.0 / row.diagonal

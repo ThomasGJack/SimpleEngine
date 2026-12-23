@@ -51,7 +51,7 @@ impl Bulk {
         let soft = smooth(grid, wrap(self));
         // Les reflets et les images vues au travers grossissent le moindre grain : la pente se lit
         // sur un champ plus lisse que la place.
-        let even = smooth(grid, soft.clone());
+        let even = smooth(grid, smooth(grid, smooth(grid, soft.clone())));
         let slope =
             |c: usize| Vec3::from_array(AXES.map(|a| even[grid.up(a, c)] - even[grid.down(a, c)]));
         let ages = if self.liquid.cooling.is_some() {
@@ -323,7 +323,15 @@ fn smooth(grid: &Grid, mut soft: Vec<f32>) -> Vec<f32> {
     for a in AXES {
         let from = &soft;
         se_core::par_for_each_mut(&mut next, 2048, |i, out| {
-            *out = 0.5 * from[i] + 0.25 * (from[grid.down(a, i)] + from[grid.up(a, i)]);
+            // Le vide d'une paroi n'est pas de l'air : il rongerait un film posé dessus.
+            let near = |j: usize| {
+                if grid.wall_at_center(j) <= 0.0 {
+                    from[i]
+                } else {
+                    from[j]
+                }
+            };
+            *out = 0.5 * from[i] + 0.25 * (near(grid.down(a, i)) + near(grid.up(a, i)));
         });
         std::mem::swap(&mut soft, &mut next);
     }
