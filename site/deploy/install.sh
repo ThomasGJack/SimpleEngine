@@ -24,7 +24,6 @@ construire() {
   mkdir -p "$dest/img/branding" "$dest/fonts" "$dest/media"
   cp -r "$SITE"/public/* "$dest/"
   cp "$DEPOT"/docs/images/*.jpg "$dest/img/"
-  rm -f "$dest"/img/ville_rp*  # capture de la démo : jamais publiée
   cp "$DEPOT"/docs/videos/intro_simpleengine.mp4 "$dest/media/"
   # Clips vidéo du moteur (section « En action »), listés dans public/medias.json
   if [ -d "$SITE/media" ]; then cp -r "$SITE"/media/. "$dest/media/"; fi
