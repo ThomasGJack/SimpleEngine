@@ -435,6 +435,17 @@ impl VehicleClient {
         crate::WorldGround::around(world, own, at.exact())
     }
 
+    /// Arrête la prédiction jusqu'au prochain [`Self::update`], qui repart de l'état du serveur :
+    /// le véhicule est montré là où le serveur le dit. À appeler tant que le sol manque ici, sinon
+    /// il y tomberait.
+    pub fn pause(&mut self) {
+        self.vehicle = None;
+        self.predicted = None;
+        self.previous = None;
+        self.correction = Vec3::ZERO;
+        self.yaw_correction = 0.0;
+    }
+
     /// À appeler après chaque `NetClient::update` : relit l'état serveur s'il est nouveau
     /// (réconciliation) ou avance la prédiction des entrées envoyées depuis.
     pub fn update(&mut self, client: &NetClient, ground: &dyn Ground, dt: f32) {
@@ -442,11 +453,7 @@ impl VehicleClient {
         self.correction *= decay;
         self.yaw_correction *= decay;
         let Some(control) = client.control() else {
-            self.vehicle = None;
-            self.predicted = None;
-            self.previous = None;
-            self.correction = Vec3::ZERO;
-            self.yaw_correction = 0.0;
+            self.pause();
             return;
         };
         let net_id = control.state.net_id;

@@ -1089,8 +1089,12 @@ impl NetSession {
             eprintln!("jeu de voiture : {e:#}");
         }
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
-        let ground = self.vehicles.ground(&self.net, &self.engine.world);
-        self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        if self.race.building() {
+            self.vehicles.pause();
+        } else {
+            let ground = self.vehicles.ground(&self.net, &self.engine.world);
+            self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        }
         self.keep_time();
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);

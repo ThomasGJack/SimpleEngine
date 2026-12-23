@@ -11,6 +11,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Feuille de route 3 : phase 179, dix essais de physique de référence.** Chute, rebonds, autres gravités, frottement, roulement, tir dans l'air, impact, flottaison, décollage et décrochage : les données et les vidéos sont dans `docs/reference-physique/`. Rien n'est encore codé.
 
 ### Corrigé
+- **Jeu de course en ligne : la voiture attend sa route.** Pendant que la route se construisait chez un joueur, sa voiture tombait à travers le sol, puis remontait d'un coup.
 - **En ligne, plus de sauts sous un serveur débordé.** Quand le serveur prenait plus de trois secondes de retard, le jeu oubliait les commandes les plus anciennes et le joueur, ou sa voiture, revenait en arrière à chaque réponse. Il attend maintenant le serveur, puis repart d'où il est.
 - **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.
 - **Jeux en ligne : `input.toml` compte dans tous les jeux.** `input.pressed("tirer")` répond maintenant au clavier, à la souris et à la manette ; avant, un jeu en ligne n'avait que `input.key_down`, donc ni clic ni bouton de manette.
