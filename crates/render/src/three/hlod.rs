@@ -32,8 +32,6 @@ pub(crate) const MERGE_MAX_AGE: u32 = 8;
 /// restent hors de la structure des rayons (TLAS) jusqu'à leur fusion. Chaque carré fusionné
 /// la fait reconstruire en entier : avec 200 000 objets, wgpu y passait ~50 ms par image.
 pub(crate) const DEFER_RAYS_ABOVE: usize = 20_000;
-/// Au-delà de cette part des objets de la scène, les rayons lâchent ceux des carrés fusionnés.
-pub(crate) const HELD_SHARE: usize = 4;
 /// Largeur de la palette (texels) ; un carré fusionne au plus `PALETTE_WIDTH²` objets.
 const PALETTE_WIDTH: u32 = 256;
 /// Un modèle plus lourd que ce nombre de triangles (au niveau le plus simple) n'est jamais
@@ -195,9 +193,6 @@ pub(crate) struct HlodCell {
     pub built_distance: f32,
     /// Phase 113 : l'origine vient de changer. Les mêmes objets n'ont plus la même signature.
     pub moved: bool,
-    /// Ses objets sont un par un dans la structure des rayons, et y restent quand le carré est
-    /// dessiné fusionné : les en retirer la ferait refaire en entier.
-    pub in_rays: bool,
 }
 
 impl HlodCell {
@@ -266,17 +261,6 @@ pub(crate) struct HlodCache {
     pub pending: PendingGrid,
     /// Fusions en cours sur d'autres fils.
     pub merges: Vec<Merge>,
-    /// Carrés dessinés fusionnés dont les rayons gardent les objets ([`HlodCell::in_rays`]).
-    pub held: HeldCells,
-}
-
-/// Voir [`HlodCache::held`].
-#[derive(Debug, Default)]
-pub(crate) struct HeldCells {
-    /// Leurs objets : rangs dans la liste de la scène.
-    pub objects: Vec<u32>,
-    /// Leurs modèles fusionnés, à laisser hors de la structure des rayons.
-    pub models: Vec<ModelId>,
 }
 
 impl HlodCache {

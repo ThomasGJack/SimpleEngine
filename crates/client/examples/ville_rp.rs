@@ -31,7 +31,6 @@
 //! Fenêtre : `C` ou `Espace` change de caméra (survol, poursuite d'une voiture, rue,
 //! avion), Échap quitte. Les FPS et les compteurs sont dans le titre.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -720,8 +719,6 @@ struct Bench {
     total: Duration,
     worst: Duration,
     tick: Duration,
-    /// Par vue : images, puis temps cumulé (ms) de chaque étape du processeur.
-    stages: BTreeMap<&'static str, (u32, BTreeMap<String, f64>)>,
 }
 
 impl Bench {
@@ -730,43 +727,6 @@ impl Bench {
         self.cpu += cpu;
         self.total += total;
         self.worst = self.worst.max(total);
-    }
-
-    /// Range les étapes de l'image : le rendu donne les siennes, le reste de `cpu` est la
-    /// lecture du monde et l'attente de la fenêtre.
-    fn add_stages(&mut self, engine: &Engine, view: View, cpu: Duration) {
-        let Some(info) = engine.world.get_resource::<RenderInfo>() else {
-            return;
-        };
-        let (images, stages) = self.stages.entry(view.name()).or_default();
-        *images += 1;
-        let mut rest = cpu.as_secs_f64() * 1000.0;
-        for stage in info.profile["cpu_stages"].as_array().into_iter().flatten() {
-            let (Some(name), Some(ms)) = (stage["name"].as_str(), stage["ms"].as_f64()) else {
-                continue;
-            };
-            rest -= ms;
-            *stages.entry(name.to_owned()).or_default() += ms;
-        }
-        *stages.entry("hors du rendu".to_owned()).or_default() += rest;
-    }
-
-    /// Temps moyen (ms) de chaque étape, par vue.
-    fn stages_ms(&self) -> serde_json::Value {
-        let mean = |(images, stages): &(u32, BTreeMap<String, f64>)| {
-            let ms = |sum: &f64| sum / f64::from((*images).max(1));
-            json!(
-                stages
-                    .iter()
-                    .map(|(name, sum)| (name.clone(), ms(sum)))
-                    .collect::<BTreeMap<_, _>>()
-            )
-        };
-        self.stages
-            .iter()
-            .map(|(view, of_view)| ((*view).to_owned(), mean(of_view)))
-            .collect::<serde_json::Map<_, _>>()
-            .into()
     }
 
     fn ms(d: Duration, n: u32) -> f64 {
@@ -793,7 +753,6 @@ impl Bench {
             "trees": counts.trees,
             "frames": self.frames,
             "cpu_ms_avg": Self::ms(self.cpu, self.frames),
-            "cpu_stages_ms": self.stages_ms(),
             "frame_ms_avg": total_ms,
             "frame_ms_worst": self.worst.as_secs_f64() * 1000.0,
             "fps_avg": 1000.0 / total_ms.max(1e-6),
@@ -849,7 +808,6 @@ fn run_offscreen(
         if i >= WARMUP {
             bench.add(cpu, begin.elapsed());
             bench.tick += logic;
-            bench.add_stages(&engine, view, cpu);
         }
     }
     if let Some(png) = &o.png {
@@ -947,7 +905,6 @@ impl App {
             if self.frame_index > WARMUP {
                 self.bench.add(cpu, begin.elapsed());
                 self.bench.tick += logic;
-                self.bench.add_stages(&self.engine, self.view, cpu);
             }
             if self.bench.frames >= frames {
                 self.bench
