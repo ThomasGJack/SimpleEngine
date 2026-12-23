@@ -11,7 +11,7 @@ use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{Animator, Environment, Model3d, Name, Transform3d};
+use se_ecs::{Animator, CrowdLook, Environment, Model3d, Name, Transform3d};
 use se_gameplay::{Inventory, Shop, ShopEntry, Wallet};
 use se_nav::{
     CrowdSettings, EXTERNAL_OBSTACLE_BIT, Footprint, NavAgent, NavConfig, NavGroundSource, NavMesh,
@@ -59,6 +59,11 @@ const WALKER_TINTS: [[f32; 4]; 6] = [
     [1.0, 0.92, 0.65, 1.0],
     [0.75, 0.72, 0.80, 1.0],
 ];
+
+/// Dessous du toit et coussins de `car.glb`, depuis son origine (m).
+const CAR_ROOF: f32 = 0.68;
+/// Voir [`CAR_ROOF`].
+const CAR_CUSHION: f32 = -0.24;
 
 /// Entité créée par la ville : reconstruite à chaque démarrage, même après la restauration
 /// d'un instantané du monde.
@@ -604,7 +609,15 @@ fn spawn_parked(world: &mut World, plan: &LivingPlan, ground: &Arc<CityGround>) 
     let kind = VehicleKind::Car;
     let shared = SharedGround(ground.clone());
     for (k, spot) in plan.parked.iter().enumerate() {
-        let vehicle = Vehicle::new(kind);
+        let mut vehicle = Vehicle::new(kind);
+        // Le toit de ce modèle est bas : assis plus bas, le conducteur tient dessous.
+        vehicle.cabin.roof = Some(CAR_ROOF);
+        vehicle.cabin.cushions = (0..vehicle.seat_count())
+            .map(|seat| {
+                let at = se_vehicle::seat_offset(&vehicle.params, seat);
+                [at.x, CAR_CUSHION, at.z]
+            })
+            .collect();
         let home =
             se_vehicle::initial_state(&vehicle.params, &shared, spot.position, None, spot.yaw);
         let model = Model3d {
@@ -689,6 +702,16 @@ impl CityServer {
                     coins: self.plan.settings.coins,
                 });
             }
+            // Sa couleur va sur sa chemise, pas sur son visage.
+            if let Some(mut model) = e.get_mut::<Model3d>() {
+                let [r, g, b, _] = std::mem::replace(&mut model.tint, [1.0; 4]);
+                e.insert(CrowdLook {
+                    top: Some([r, g, b]),
+                    height: 1.0,
+                    build: 1.0,
+                    ..CrowdLook::generate(u64::from(*net_id))
+                });
+            }
             if !e.contains::<Inventory>() {
                 e.insert(Inventory::default());
             }
@@ -742,7 +765,7 @@ impl CityServer {
         let cost = done.get("cost").and_then(Value::as_i64).unwrap_or(0);
         let left = world.get::<Wallet>(buyer).map_or(0, |w| w.coins);
         Ok(format!(
-            "{} : {item} acheté pour {cost} pièces. Il te reste {left} pièces.",
+            "{} : achat de « {item} » pour {cost} pièces. Il te reste {left} pièces.",
             spot.name
         ))
     }
