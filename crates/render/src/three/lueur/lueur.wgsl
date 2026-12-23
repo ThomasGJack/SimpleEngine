@@ -69,8 +69,12 @@ fn cascade_period(c: i32) -> u32 {
 
 // Vrai si le voxel `v` de la cascade `c` est à reconstruire.
 fn voxel_dirty(c: u32, v: vec3<i32>) -> bool {
-    return (lueur.frame.w & (1u << c)) != 0u
-        && all(v >= lueur.region_min[c].xyz) && all(v < lueur.region_max[c].xyz);
+    if (lueur.frame.w & (1u << c)) == 0u {
+        return false;
+    }
+    let b = vec3<u32>(v) / 4u;
+    let bit = b.x + 16u * (b.z + 16u * b.y);
+    return (lueur.dirty_blocks[c * 16u + (bit >> 7u)][(bit >> 5u) & 3u] & (1u << (bit & 31u))) != 0u;
 }
 
 // --- 1. Assemblage de la scène ------------------------------------------------------------
@@ -209,6 +213,10 @@ fn splat(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let v = s.box_min.xyz + local_v;
     let c = s.box_min.w;
     if any(v < vec3<i32>(0)) || any(v >= vec3<i32>(FIELD_X, FIELD_Y, FIELD_Z)) {
+        return;
+    }
+    // La boîte d'un grand objet couvre aussi des places où rien n'a changé.
+    if !voxel_dirty(u32(c), v) {
         return;
     }
     let voxel = lueur.cascades[c].w;
@@ -375,9 +383,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     // Le damier avance d'une case à chaque mise à jour de la cascade (phase 97).
     // Un bloc touché par un objet qui bouge est toujours refait : sa matière vient de changer.
     let g = id / 4u;
-    let block = vec3<i32>(v / 4) * 4;
-    let touched = (lueur.frame.w & (1u << u32(c))) != 0u
-        && all(block + 4 > lueur.region_min[c].xyz) && all(block < lueur.region_max[c].xyz);
+    let touched = voxel_dirty(u32(c), v);
     if !touched && period == 0u {
         return;
     }
