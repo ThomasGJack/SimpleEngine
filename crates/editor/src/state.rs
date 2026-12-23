@@ -1200,6 +1200,7 @@ impl EditorState {
         if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
             keys.0.clear();
         }
+        world.insert_resource(se_core::MousePoint::default());
         se_script_api::stop_scenes(&mut self.engine.world);
         self.game_io.stop(&mut self.engine.world);
         for message in errors {

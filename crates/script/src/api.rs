@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
 use se_command::{Command, EntityId, Noise, Noises, SOUND_DB, entity_by_id, existing_ids, id_of};
-use se_core::{PressedKeys, Tick};
+use se_core::{MousePoint, PressedKeys, Tick};
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
@@ -474,6 +474,13 @@ pub(crate) fn with_api<R>(
                     .borrow()
                     .get_resource::<PressedKeys>()
                     .is_some_and(|k| k.0.contains(&key)))
+            })?,
+        )?;
+        input.set(
+            "mouse_position",
+            scope.create_function(|_, ()| {
+                let world = ctx.world.borrow();
+                Ok(world.get_resource::<MousePoint>().and_then(|m| m.0))
             })?,
         )?;
         for (name, kind) in [("pressed", 0_u8), ("just_pressed", 1), ("just_released", 2)] {

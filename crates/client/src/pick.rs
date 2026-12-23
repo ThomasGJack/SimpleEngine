@@ -110,6 +110,45 @@ pub fn pick(
     pick_2d(world, registry, camera.screen_to_world(cursor, size))
 }
 
+/// Point du monde 2D sous le pixel `cursor` : dans la vue du joueur qu'il survole si l'écran est
+/// partagé, sinon par `camera`. `None` dans une scène 3D.
+#[must_use]
+pub fn point_2d(
+    world: &mut World,
+    camera: &se_render::Camera2d,
+    cursor: Vec2,
+    size: Vec2,
+) -> Option<Vec2> {
+    if crate::view3d::has_3d(world) {
+        return None;
+    }
+    let size = size.max(Vec2::ONE);
+    let views = crate::split_view::views_2d(world, 1.0);
+    if views.is_empty() {
+        return Some(camera.screen_to_world(cursor, size));
+    }
+    views.iter().find_map(|(view, camera)| {
+        let r = view.rect;
+        let part = Vec2::new(r.width, r.height) * size;
+        let at = cursor - Vec2::new(r.x, r.y) * size;
+        let inside = at.cmpge(Vec2::ZERO).all() && at.cmplt(part).all();
+        inside.then(|| camera.screen_to_world(at, part))
+    })
+}
+
+/// Donne aux scripts le point visé (`input.mouse_position`), avant les ticks d'une image.
+pub fn aim(
+    world: &mut World,
+    camera: &se_render::Camera2d,
+    cursor: Option<Vec2>,
+    screen: Option<(u32, u32)>,
+) {
+    let point = cursor.zip(screen).and_then(|(cursor, (w, h))| {
+        point_2d(world, camera, cursor, Vec2::new(w as f32, h as f32))
+    });
+    world.insert_resource(se_core::MousePoint(point.map(|p| p.to_array())));
+}
+
 /// Signale aux scripts un clic sur `target` (`on_click`). `by` : le joueur local, s'il n'y
 /// en a qu'un dans le monde.
 pub fn send_click(world: &mut World, target: EntityId, button: &str) {
@@ -191,5 +230,31 @@ mod tests {
         // À 10 m, un champ de 90° couvre 20 m de haut : 3 m = 150 pixels.
         assert_eq!(at(1150.0, 500.0), Some(EntityId(3)));
         assert_eq!(at(1000.0, 100.0), None);
+    }
+
+    #[test]
+    fn the_mouse_points_into_the_view_it_is_over() {
+        let mut world = World::new();
+        let camera = se_render::Camera2d::new(Vec2::new(5.0, 0.0), 10.0);
+        let size = Vec2::new(1000.0, 500.0);
+        let at = |world: &mut World, x, y| point_2d(world, &camera, Vec2::new(x, y), size);
+        let alone = at(&mut world, 600.0, 200.0).unwrap();
+        assert!((alone - Vec2::new(7.0, 1.0)).length() < 1e-3, "{alone}");
+
+        // Deux joueurs côte à côte : le point est pris dans la moitié survolée.
+        for (player, x) in [(1, -100.0), (2, 100.0)] {
+            let mut view = se_ecs::PlayerView::new(player);
+            view.view_height = 10.0;
+            world.spawn((Transform::from_xy(x, 0.0), view));
+        }
+        let left = at(&mut world, 250.0, 250.0).unwrap();
+        let right = at(&mut world, 800.0, 250.0).unwrap();
+        assert!((left - Vec2::new(-100.0, 0.0)).length() < 1e-3, "{left}");
+        assert!((right - Vec2::new(101.0, 0.0)).length() < 1e-3, "{right}");
+
+        aim(&mut world, &camera, None, Some((1000, 500)));
+        assert_eq!(world.resource::<se_core::MousePoint>().0, None);
+        world.spawn((Transform3d::default(), se_ecs::Camera3d::default()));
+        assert_eq!(at(&mut world, 600.0, 200.0), None, "scène 3D");
     }
 }

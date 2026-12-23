@@ -768,6 +768,7 @@ fn run(options: Options) -> Result<()> {
             );
         }
     }
+    se_starter::check_window_libraries()?;
     let event_loop = EventLoop::new().context("boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();

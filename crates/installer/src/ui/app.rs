@@ -68,6 +68,7 @@ pub fn run(exe: PathBuf, root: Option<PathBuf>, ask_uninstall: bool) -> Result<(
         model.screen = Screen::Hub;
         model.confirm = Some(uninstall_confirm());
     }
+    se_starter::check_window_libraries().map_err(|e| SetupError::System(e.to_string()))?;
     let event_loop = EventLoop::<Msg>::with_user_event()
         .build()
         .map_err(|e| SetupError::System(format!("fenêtre impossible à créer : {e}")))?;

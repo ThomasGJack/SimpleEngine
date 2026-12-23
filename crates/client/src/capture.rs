@@ -218,10 +218,10 @@ impl Capturer {
         }
         if (is_3d && request.eye.is_none() && !traced) || advanced || !views.is_empty() {
             let mut sprites = match &mut self.names {
-                Some(names) if is_3d => names
+                Some(names) => names
                     .sprites(&mut **renderer, &screen, size)
                     .map_err(|e| format!("noms des joueurs : {e:#}"))?,
-                _ => Vec::new(),
+                None => Vec::new(),
             };
             sprites.extend(interface_sprites(
                 &self.asset_root,
@@ -352,6 +352,13 @@ impl Capturer {
                 Camera2d::new(center, height)
             }
         };
+        if let Some(names) = &mut self.names {
+            sprites.extend(
+                names
+                    .sprites(&mut **renderer, &camera, size)
+                    .map_err(|e| format!("noms des joueurs : {e:#}"))?,
+            );
+        }
         sprites.extend(interface_sprites(
             &self.asset_root,
             &mut self.hud,

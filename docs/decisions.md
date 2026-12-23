@@ -2518,4 +2518,7 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Sons demandés par un script de joueur | Joués par le moteur audio de la partie en ligne | Ils restaient en file sans que personne les lise |
 | Journal des scripts du serveur | Écrit dans la console : 20 lignes par seconde au plus, une même erreur une fois par minute | Une erreur à chaque tick était invisible, et ne doit pas devenir illisible |
 | `ui.set` | Vaut pour tous les écrans ouverts, et pour ceux qui ne le sont pas encore | Un score sous un menu perdait ses valeurs |
+| Souris dans un script 2D | Un point du monde, `nil` en 3D ; `MousePoint` entre dans les parties rejouables | Un pixel ne sert à rien sans la caméra. En 3D, `on_click` et la visée au centre suffisent |
+| Noms en 2D | Affichés d'office comme en 3D, au-dessus de l'image quelle que soit l'unité du jeu ; joueurs seulement, pas les robots | Le serveur ne connaît le nom que des joueurs ; `names = false` les retire |
+| `xkbcommon-dl` dans `se_starter` (Linux) | Cherche la bibliothèque de clavier avant `winit` | `winit` panique sans elle ; la dépendance est déjà dans l'arbre par lui |
 | Lignes du chat | Effacées après 15 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |

@@ -468,6 +468,8 @@ declare stats: {
 declare input: {
     -- Touche enfoncée, par son nom en minuscules ("w", "space"…) ; la rangée des chiffres : "digit1" à "digit0", même sur AZERTY.
     key_down: (key: string) -> boolean,
+    -- Point du monde 2D sous la souris ou le doigt, pour viser ; nil en 3D, sur un serveur, ou tant que la souris n'a pas bougé.
+    mouse_position: () -> Vec2?,
     -- Action de input.toml enfoncée (joueur 1 par défaut).
     pressed: (action: string, player: number?) -> boolean,
     -- Action enfoncée pendant ce tick.

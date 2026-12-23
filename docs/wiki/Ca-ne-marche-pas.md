@@ -63,6 +63,14 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
    - pour un jeu, le fichier `last_error.txt` ou le dossier `crashes` dans `%LOCALAPPDATA%\SimpleEngine\`, sous le nom du jeu.
 3. Joins ce fichier à une [demande d'aide](https://github.com/ThomasGJack/SimpleEngine/issues/new/choose).
 
+### Sous Linux, « il manque la bibliothèque système »
+
+Le message nomme la bibliothèque et donne la commande à taper dans un terminal. Sur Ubuntu, Debian ou Mint, pour `libxkbcommon-x11.so.0` :
+
+```
+sudo apt install libxkbcommon-x11-0
+```
+
 ### C'est lent
 
 - Ferme les autres jeux et le navigateur, et branche le portable sur secteur.

@@ -1525,6 +1525,12 @@ impl Viewer<'_> {
             self.ui_state.panning = false;
         }
 
+        // Le point visé, pour les scripts (`input.mouse_position`).
+        if playing && let Some(pos) = response.hover_pos() {
+            let point = self.viewport.screen_to_world(rect, pos).to_array();
+            let world = &mut self.state.engine.world;
+            world.insert_resource(se_core::MousePoint(Some(point)));
+        }
         // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
         if playing && let Some(pos) = response.interact_pointer_pos() {
             for (button, name) in [

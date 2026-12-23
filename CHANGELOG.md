@@ -14,6 +14,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.
 - **Jeux en ligne : `input.toml` compte dans tous les jeux.** `input.pressed("tirer")` répond maintenant au clavier, à la souris et à la manette ; avant, un jeu en ligne n'avait que `input.key_down`, donc ni clic ni bouton de manette.
 - **Les scripts du serveur parlent.** Leurs erreurs et `log.info` s'écrivent dans la console du serveur, et dans celle de l'éditeur avec « Jouer à plusieurs ». Avant, un script en erreur ne disait rien. Une erreur répétée n'est redite qu'une fois par minute.
+- **Viser à la souris dans un jeu 2D.** `input.mouse_position()` donne à un script le point du monde sous la souris ou le doigt, en solo, en ligne, sur un écran partagé et dans l'éditeur. L'IA vise avec `mouse` dans `press_action`.
+- **Jeux en ligne en 2D : le nom des autres joueurs s'affiche au-dessus d'eux**, comme en 3D, et leurs bulles de discussion se posent juste au-dessus. `names = false` dans `[multiplayer]` les retire.
+- **Sous Linux, une bibliothèque manquante a un nom.** L'éditeur, le jeu et l'installeur s'arrêtaient sur un plantage en anglais quand `libxkbcommon-x11` n'était pas installée ; ils donnent maintenant la commande à taper.
 - **`ui.set` atteint tous les écrans.** Un score caché sous un menu, ou un écran pas encore ouvert, garde la valeur envoyée ; avant, elle était perdue et la console se remplissait d'erreurs.
 - **L'archive Linux dézippée se lance.** `bin/editor` et les autres programmes gardent leur droit d'exécution, sans `chmod`.
 - Wiki : comment faire un menu « héberger ou rejoindre », et pourquoi `Data` n'arrive pas sur l'écran des joueurs en ligne, et retourner une image.

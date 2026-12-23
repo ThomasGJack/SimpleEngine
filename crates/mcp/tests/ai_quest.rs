@@ -209,8 +209,13 @@ fn ai_finishes_the_quest_and_reports_bugs() {
         }
         let blocked = target == "porte" && dist < 0.8;
         if held.is_empty() || blocked {
-            ai.call("press_action", json!({ "actions": ["interact"] }))
-                .unwrap();
+            ai.call(
+                "press_action",
+                json!({ "actions": ["interact"], "mouse": [1.5, -2.0] }),
+            )
+            .unwrap();
+            let aimed = ai.engine.world.resource::<se_core::MousePoint>().0;
+            assert_eq!(aimed, Some([1.5, -2.0]));
             steps.push(format!(
                 "Arrivé à {dist:.1} m de « {target} », appui sur interact"
             ));

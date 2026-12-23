@@ -2266,6 +2266,14 @@ impl App {
         if !self.paused {
             let _s = profiler.scope("logique");
             self.game_io.before_ticks(&mut self.engine.world, elapsed);
+            let screen = self.renderer.as_ref().map(WindowRenderer::size);
+            // Souris gardée par le jeu : on vise le centre de l'écran.
+            let cursor = if self.mouse_captured {
+                screen.map(|(w, h)| Vec2::new(w as f32, h as f32) * 0.5)
+            } else {
+                self.cursor
+            };
+            crate::pick::aim(&mut self.engine.world, &self.camera, cursor, screen);
             let time = se_access::game_time(&self.engine.world, elapsed);
             let started = Instant::now();
             if self.engine.advance(time) > 0 {
@@ -2781,6 +2789,7 @@ fn run_local() -> Result<()> {
         run_without_window(&mut options)
     } else {
         run_with_window(options, || {
+            se_starter::check_window_libraries()?;
             EventLoop::new().context("création de la boucle d'événements impossible")
         })
     }

@@ -360,3 +360,38 @@ fn online_scripts_play_on_the_session_audio() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Un script vise à la souris : le point du monde arrive tel quel, `nil` tant qu'il n'y en a pas.
+#[test]
+fn scripts_read_where_the_mouse_points() {
+    let dir = std::env::temp_dir().join(format!("se_visee_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("vise.luau"),
+        "--!strict\nfunction on_tick(self: number, dt: number)\n    \
+         local cible = input.mouse_position()\n    \
+         if cible then entity.patch(self, \"Data\", { x = cible[1], y = cible[2] }) end\nend\n",
+    )
+    .unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(&dir, engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    let entity = engine
+        .world
+        .spawn((Script::new("vise.luau"), Data::default()))
+        .id();
+    engine.tick();
+    assert!(engine.world.get::<Data>(entity).unwrap().0.is_empty());
+    let camera = se_render::Camera2d::new(glam::Vec2::new(2.0, 0.0), 10.0);
+    let cursor = Some(glam::Vec2::new(500.0, 125.0));
+    client::pick::aim(&mut engine.world, &camera, cursor, Some((1000, 500)));
+    engine.tick();
+    let data = &engine.world.get::<Data>(entity).unwrap().0;
+    assert_eq!(
+        (data["x"].as_f64(), data["y"].as_f64()),
+        (Some(2.0), Some(2.5))
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

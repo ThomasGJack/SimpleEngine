@@ -32,7 +32,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [net](#net) : Messages entre le serveur et les joueurs (9)
 - [save](#save) : Parties enregistrées (5)
 - [stats](#stats) : Niveaux suivis par le créateur du jeu (2)
-- [input](#input) : Actions du joueur (input.toml) (27)
+- [input](#input) : Actions du joueur (input.toml) (28)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
 - [anim](#anim) : Animation des personnages (12)
@@ -2376,6 +2376,17 @@ Touche enfoncée, par son nom en minuscules ("w", "space"…) ; la rangée des c
 
 ```lua
 if input.key_down("space") then log.info("saut") end
+```
+
+### input.mouse_position
+
+`input.mouse_position(): Vec2?`
+
+Point du monde 2D sous la souris ou le doigt, pour viser ; nil en 3D, sur un serveur, ou tant que la souris n'a pas bougé.
+
+```lua
+local cible = input.mouse_position()
+if cible then log.info("visée", cible[1], cible[2]) end
 ```
 
 ### input.pressed

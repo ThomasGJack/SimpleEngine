@@ -291,6 +291,7 @@ fn main() -> Result<()> {
     if let Some(path) = options.screenshot.clone() {
         return screenshot(&options, &state, &path);
     }
+    se_starter::check_window_libraries()?;
     let event_loop = EventLoop::new().context("création de la boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App {

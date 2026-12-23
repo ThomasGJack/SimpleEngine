@@ -1574,11 +1574,14 @@ impl NetSession {
             0.0,
         ));
         let mut names = NameTags::new(self.options.assets.clone());
+        let center = self.player_position().unwrap_or_default();
+        let camera = Camera2d::new(center, self.options.view_height);
         names.update(
             &mut self.engine.world,
             &self.net,
             &self.roster,
             self.options.size,
+            &camera,
             true,
         );
         capturer.set_names(names);
@@ -2478,6 +2481,8 @@ impl NetApp {
         let pad_plays = !racing && !screen && !self.session.chat.typing();
         self.pad
             .play(&mut self.session, pad_plays, dt.as_secs_f32());
+        let world = &mut self.session.engine.world;
+        crate::pick::aim(world, &self.camera, self.cursor, Some(size));
         // Pendant la saisie du chat, tout est relâché : rien à lire.
         if !self.session.chat.typing() {
             self.read_actions(dt);
@@ -2628,6 +2633,7 @@ impl NetApp {
                 &session.net,
                 &session.roster,
                 size,
+                &camera,
                 self.screens.names(),
             );
             let mut sprites = self.names.sprites(renderer, &camera, size)?;
@@ -2679,7 +2685,16 @@ impl NetApp {
         }
         renderer.sprites_mut().color_matrix =
             crate::accessibility::color_matrix(&self.session.engine.world);
-        let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        self.names.update(
+            &mut self.session.engine.world,
+            &self.session.net,
+            &self.session.roster,
+            size,
+            &self.camera,
+            self.screens.names(),
+        );
+        let mut sprites = self.names.sprites(renderer, &self.camera, size)?;
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         sprites.extend(touch);
         sprites.extend(self.net_graph.sprites(
             self.session.net.monitor(),
@@ -2704,7 +2719,13 @@ impl NetApp {
             size,
         )?);
         let net = &self.session.net;
-        let position_of = |id: u32| net.display_transform(id).map(|t| t.translation);
+        // La bulle se pose au-dessus du nom ; la sienne, au-dessus de soi.
+        let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let position_of = |id: u32| {
+            self.names
+                .bubble_at(id, &self.camera, aspect)
+                .or_else(|| net.display_transform(id).map(|t| t.translation))
+        };
         sprites.extend(
             self.session
                 .chat
@@ -3083,6 +3104,7 @@ impl ApplicationHandler for NetApp {
 }
 
 fn run_window(options: NetOptions) -> Result<()> {
+    se_starter::check_window_libraries()?;
     let session = NetSession::new(options)?;
     let mut event_loop =
         EventLoop::new().context("création de la boucle d'événements impossible")?;
