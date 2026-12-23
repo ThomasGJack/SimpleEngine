@@ -6,6 +6,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+- Site : le petit jeu « Boules de neige » à télécharger pour Windows et Linux, avec son projet pour l'éditeur 0.2.0, en français et en anglais.
+
 ## [0.2.0] - 2026-12-23
 
 Notes courtes, en français et en anglais : [`docs/versions/0.2.0.md`](docs/versions/0.2.0.md).
