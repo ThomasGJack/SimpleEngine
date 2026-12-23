@@ -726,6 +726,9 @@ impl GameServer {
             self.net.end_logic(&self.engine.world);
             self.mcp = Some(mcp);
         }
+        // Avant le tick, qui annonce l'avatar : un joueur a sa carte avant de pouvoir marcher.
+        let mut events = self.net.drain_events();
+        self.greet(&events);
         if now >= self.next_tick {
             self.tick();
             let step = self.engine.step();
@@ -735,30 +738,20 @@ impl GameServer {
                 self.next_tick = now + step;
             }
         }
-        let events = self.net.drain_events();
+        let during_tick = self.net.drain_events();
+        self.greet(&during_tick);
+        events.extend(during_tick);
         admin::on_events(self, &events);
         admin::maintain(self);
         admin::pump_web(self);
         self.building.queue_due(&mut self.engine);
-        for event in &events {
-            if let ServerEvent::PlayerJoined {
-                client_id, net_id, ..
-            } = event
-            {
-                self.actions.forget(*net_id);
-                self.net
-                    .send_environment(*client_id, &mut self.engine.world);
-            }
-        }
         for line in self.presence.on_events(&mut self.net, &events) {
             self.social.chat.system(None, &line);
         }
         if let Some(city) = &self.city {
-            city.on_events(&mut self.net, &mut self.engine.world, &events);
             city.pump(&mut self.net, &mut self.engine);
         }
         if let Some(race) = &mut self.race {
-            race.on_events(&mut self.net, &mut self.engine.world, &events);
             race.pump(&mut self.net, &mut self.engine);
         }
         if let Some(p) = self.persistence.as_mut() {
@@ -783,6 +776,27 @@ impl GameServer {
             self.engine.world.insert_non_send(manager);
         }
         events
+    }
+
+    /// Joueurs qui arrivent : le vent, le ciel, la ville ou le circuit, dont le client a besoin
+    /// pour prédire son premier pas.
+    fn greet(&mut self, events: &[ServerEvent]) {
+        for event in events {
+            if let ServerEvent::PlayerJoined {
+                client_id, net_id, ..
+            } = event
+            {
+                self.actions.forget(*net_id);
+                self.net
+                    .send_environment(*client_id, &mut self.engine.world);
+            }
+        }
+        if let Some(city) = &self.city {
+            city.on_events(&mut self.net, &mut self.engine.world, events);
+        }
+        if let Some(race) = &self.race {
+            race.on_events(&mut self.net, &mut self.engine.world, events);
+        }
     }
 
     /// Phase 35 : valide les tirs reçus (compensation de lag) et diffuse les résultats.

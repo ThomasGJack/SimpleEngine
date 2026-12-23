@@ -231,6 +231,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Arrivée dans une ville ou une course en ligne.** Sur un serveur chargé, un joueur recevait son personnage avant la ville ou le circuit et pouvait faire ses premiers pas sans sol ni murs. La carte part maintenant toujours avant.
+- **Première capture par MCP.** `screenshot`, `cine_preview`, `record_video`… ne sont plus déclarés trop longs après 30 s, le temps que la carte graphique prépare les shaders.
+- **Bouton « Remplacer le cordon »** de l'éditeur relié à l'outil MCP `electric_cable`.
 - **Liste des joueurs dans l'ordre.** Le dernier arrivé dans une partie en ligne voyait les autres dans le désordre : tout le monde a maintenant la même liste, du plus ancien au plus récent.
 - **Physique au repos.** Un ralentissement de l'ordinateur ne réveille plus des fils de calcul quand rien ne bouge.
 - **Après un gel, un joueur ne garde plus de retard.** Un chargement ou un ralentissement d'un tiers de seconde laissait des commandes en attente sur le serveur : chaque geste, au volant surtout, restait en retard jusqu'à la fin de la partie, et les voitures voisines s'affichaient deux à trois mètres trop loin. Le serveur repère ce retard et le résorbe en deux à trois secondes, sans à-coup.

@@ -161,7 +161,7 @@ declare liquid: {
     -- Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
     flow: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}) -> EntityId,
     -- Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
-    source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}) -> EntityId,
+    source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?, celsius: number?}) -> EntityId,
     -- Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
     gate: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}) -> EntityId,
     -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.

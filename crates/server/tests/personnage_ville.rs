@@ -271,6 +271,70 @@ fn deux_cents_joueurs_sans_mur_traverse_ni_correction_visible() {
     assert!(worst < INVISIBLE, "correction visible : {worst} m");
 }
 
+/// Joueur de la page web, relié au serveur `addr`.
+fn web_player(
+    i: u32,
+    addr: SocketAddr,
+    lag: LagSettings,
+) -> (se_web::WebSession, renet2_netcode::NetcodeClientTransport) {
+    let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let auth = renet2_netcode::ClientAuthentication::Unsecure {
+        socket_id: 0,
+        server_addr: addr,
+        client_id: 1000 + u64::from(i),
+        user_data: None,
+        protocol_id: se_net::NETCODE_PROTOCOL_ID,
+    };
+    let socket = se_net::lag::LaggySocket::new(udp, lag, Default::default()).unwrap();
+    let clock = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let transport = renet2_netcode::NetcodeClientTransport::new(clock, auth, socket);
+    (
+        se_web::WebSession::new(format!("Web {i}"), false),
+        transport.unwrap(),
+    )
+}
+
+/// Un serveur en retard fait son tick dès qu'il a lu les arrivées. Le joueur doit quand même
+/// recevoir la ville avant son avatar : il marcherait sinon sans sol ni murs.
+#[test]
+fn la_ville_arrive_avant_le_joueur_meme_si_le_serveur_est_en_retard() {
+    let mut game = start();
+    let addr = game.net.local_addr().unwrap();
+    let (mut session, mut transport) = web_player(0, addr, LagSettings::default());
+    let begin = Instant::now();
+    let mut last = begin;
+    while !session.is_ready() {
+        assert!(
+            begin.elapsed() < Duration::from_secs(30),
+            "carte jamais prête : {:?}",
+            session.state()
+        );
+        // Plus long qu'un tick : chaque relevé du réseau est suivi d'un tick.
+        std::thread::sleep(Duration::from_millis(60));
+        game.poll();
+        for _ in 0..5 {
+            let now = Instant::now();
+            let dt = now - last;
+            last = now;
+            transport.update(dt, &mut session.client).unwrap();
+            session.update(dt, MoveInput::default());
+            transport.send_packets(&mut session.client).unwrap();
+            if session.is_ready() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    let own = session.view().into_iter().find(|e| e.own).unwrap();
+    let [x, y] = own.position;
+    assert!(
+        session.ground(Vec3::new(x, 2.0, -y)).is_some(),
+        "carte annoncée prête sans sol ni murs"
+    );
+}
+
 /// Le client navigateur (même code que dans la page) marche, saute et se cogne dans la ville
 /// avec les murs qu'il calcule lui-même.
 #[test]
@@ -281,29 +345,10 @@ fn le_client_navigateur_predit_la_meme_marche() {
         latency: Duration::from_millis(150),
         ..LagSettings::default()
     };
-    let clock = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-    };
     let mut players: Vec<_> = (0..10u32)
         .map(|i| {
-            let udp = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-            let auth = renet2_netcode::ClientAuthentication::Unsecure {
-                socket_id: 0,
-                server_addr: addr,
-                client_id: 1000 + u64::from(i),
-                user_data: None,
-                protocol_id: se_net::NETCODE_PROTOCOL_ID,
-            };
-            let socket = se_net::lag::LaggySocket::new(udp, lag, Default::default()).unwrap();
-            let transport = renet2_netcode::NetcodeClientTransport::new(clock(), auth, socket);
-            (
-                se_web::WebSession::new(format!("Web {i}"), false),
-                transport.unwrap(),
-                Pilot::new(77 + i),
-                false,
-            )
+            let (session, transport) = web_player(i, addr, lag);
+            (session, transport, Pilot::new(77 + i), false)
         })
         .collect();
     let begin = Instant::now();
@@ -328,8 +373,25 @@ fn le_client_navigateur_predit_la_meme_marche() {
             } else {
                 MoveInput::default()
             };
+            let before = session.status().max_correction;
             session.update(dt, input);
             transport.send_packets(&mut session.client).unwrap();
+            // Où, quand et dans quel état : de quoi comprendre un écart rare.
+            let status = session.status();
+            if status.max_correction > before.max(INVISIBLE) {
+                println!(
+                    "écart de {} m après {:.2} s, image de {dt:?}, tick serveur {} : {status:?}, \
+                     entrée {input:?}, joueur {:?}",
+                    status.max_correction,
+                    begin.elapsed().as_secs_f32(),
+                    game.net.tick(),
+                    session
+                        .view()
+                        .into_iter()
+                        .find(|e| e.own)
+                        .map(|e| e.position)
+                );
+            }
         }
         std::thread::sleep(Duration::from_millis(4));
     }

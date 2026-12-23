@@ -282,10 +282,13 @@ fn point_light_follows_the_inverse_square_law() {
         fov_y: 0.035,
         ..Camera3d::look_at(Vec3::new(1.5, 2.0, 0.0), Vec3::ZERO)
     };
+    // L'image a 256 niveaux, et deux voisins s'écartent ici de 1,2 % : l'éclairement choisi donne
+    // une valeur au milieu d'un niveau, pas à la limite de deux, où un arrondi suffit à basculer.
+    let received = 1.507;
     let mut traced = Vec::new();
     let mut raster = Vec::new();
     for d in [0.5, 1.0, 2.0, 4.0, 8.0, 20.0] {
-        let points = [lamp(d, 1.5 * d * d)];
+        let points = [lamp(d, received * d * d)];
         let f = Frame3d {
             point_lights: &points,
             ..frame(&instances, camera, 0.0)
@@ -309,7 +312,7 @@ fn point_light_follows_the_inverse_square_law() {
             (raster[0].1 / value - 1.0).abs() < 0.01,
             "{raster:?} {traced:?}"
         );
-        assert!((value * PI / 1.5 - 1.0).abs() < 0.06, "{value}");
+        assert!((value * PI / received - 1.0).abs() < 0.06, "{value}");
     }
 }
 
