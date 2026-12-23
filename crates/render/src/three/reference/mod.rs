@@ -14,6 +14,7 @@ pub(crate) mod cache;
 mod sky;
 mod tree;
 
+use crate::three::pipelines::ComputePipeline;
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -51,7 +52,9 @@ impl Default for PathTraceSettings {
     fn default() -> Self {
         Self {
             samples: 256,
-            bounces: 8,
+            // Dans une pièce claire, chaque rebond garde les quatre cinquièmes de la lumière : après
+            // huit, il en manquait encore un cinquième.
+            bounces: 32,
         }
     }
 }
@@ -320,12 +323,12 @@ struct Scene {
 /// Path tracer de référence.
 pub(crate) struct ReferenceTracer {
     layout: wgpu::BindGroupLayout,
-    trace: wgpu::ComputePipeline,
+    trace: ComputePipeline,
     /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
     light_layout: wgpu::BindGroupLayout,
-    light: wgpu::ComputePipeline,
+    light: ComputePipeline,
     texel_layout: wgpu::BindGroupLayout,
-    texel_copy: wgpu::ComputePipeline,
+    texel_copy: ComputePipeline,
     params: wgpu::Buffer,
     pool: Option<Pool>,
     scene: Option<Scene>,
@@ -389,7 +392,7 @@ fn pipeline(
     layout: &wgpu::BindGroupLayout,
     source: String,
     entry: &str,
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -757,7 +760,7 @@ impl ReferenceTracer {
         tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
-        (layout, pipeline): (&wgpu::BindGroupLayout, &wgpu::ComputePipeline),
+        (layout, pipeline): (&wgpu::BindGroupLayout, &ComputePipeline),
         outputs: &[wgpu::BindGroupEntry<'_>],
     ) {
         let (Some(scene), Some(pool)) = (self.scene.as_ref(), self.pool.as_ref()) else {

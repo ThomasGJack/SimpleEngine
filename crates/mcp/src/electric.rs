@@ -70,7 +70,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "electric_cable",
-            description: "Relie deux appareils, ou un appareil et un objet en métal (clôture, rail). Un câble a deux fils par défaut (aller et retour) : un seul appel branche une lampe. `from` et `to` : identifiants ; `from_pole` / `to_pole` : borne (`+`, `-`, `out` ; par défaut la sortie d'un interrupteur, fusible, disjoncteur ou transformateur, sinon `+`) ; `wires` 1 : fil simple d'une borne à l'autre. `section` en mm² (1,5 pour l'éclairage, 2,5 pour des prises, 6 pour une plaque) : trop fine, la gaine fond, les fils se touchent et le feu peut prendre. `material` : cuivre par défaut, tout métal de `matter_list` ; `length` : sinon la distance ; `path` : points de passage ; `insulated: false` : fil nu, dangereux à toucher ; `cut` : coupe ou répare. Avec `id`, règle un câble posé. Annulable.",
+            description: "Relie deux appareils, ou un appareil et un objet en métal (clôture, rail). Un câble a deux fils par défaut (aller et retour) : un seul appel branche une lampe. `from` et `to` : identifiants ; `from_pole` / `to_pole` : borne (`+`, `-`, `out` ; par défaut la sortie d'un interrupteur, fusible, disjoncteur ou transformateur, sinon `+`) ; `wires` 1 : fil simple d'une borne à l'autre. `section` en mm² (1,5 pour l'éclairage, 2,5 pour des prises, 6 pour une plaque) : trop fine, la gaine fond, les fils se touchent et le feu peut prendre. `material` : cuivre par défaut, tout métal de `matter_list` ; `length` : sinon la distance ; `path` : points de passage ; `insulated: false` : fil nu, dangereux à toucher ; `cut` : coupe ou rebranche. `flexible: true` : cordon souple qui casse s'il est trop court ou si un appareil tire dessus ; ses brins (`strands`, 20 par mm² par défaut) lâchent un à un dès 10 % d'allongement, tous à 20 %, plus tôt après des tractions répétées ; là où il en manque (`broken`, à la sortie de `from`), il chauffe, puis peut fondre et mettre le feu. Sans `length`, il a 10 % de mou. `electric_state` donne brins cassés, allongement et force. `repair` : remplace par un câble neuf. Avec `id`, règle un câble posé. Annulable.",
             schema: object(
                 json!({
                     "id": id,
@@ -85,7 +85,11 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "length": positive,
                     "path": { "type": "array", "items": vec3, "maxItems": 256 },
                     "insulated": { "type": "boolean" },
-                    "cut": { "type": "boolean" }
+                    "cut": { "type": "boolean" },
+                    "flexible": { "type": "boolean" },
+                    "strands": { "type": "integer", "minimum": 0, "maximum": 5000 },
+                    "broken": { "type": "integer", "minimum": 0, "maximum": 5000 },
+                    "repair": { "type": "boolean" }
                 }),
                 &[],
             ),

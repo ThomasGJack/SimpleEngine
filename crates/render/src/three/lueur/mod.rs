@@ -21,6 +21,7 @@
 
 mod field;
 
+use crate::three::pipelines::ComputePipeline;
 use std::collections::BTreeMap;
 
 use glam::{DVec3, IVec2, IVec3, Mat4, Vec3};
@@ -489,8 +490,8 @@ struct Resources {
 
 /// Pipelines d'une variante (logicielle ou RT).
 struct Variant {
-    light: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    trace: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    light: (wgpu::BindGroupLayout, ComputePipeline),
+    trace: (wgpu::BindGroupLayout, ComputePipeline),
 }
 
 /// Liaisons de Lueur pour le shader PBR (vraies ressources ou remplaçants 1×1).
@@ -566,11 +567,11 @@ pub(crate) struct LueurRenderer {
     sampler: wgpu::Sampler,
     dummies: Dummies,
     res: Option<Resources>,
-    clear: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    splat: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    finalize: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    relocate: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    blend: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    clear: (wgpu::BindGroupLayout, ComputePipeline),
+    splat: (wgpu::BindGroupLayout, ComputePipeline),
+    finalize: (wgpu::BindGroupLayout, ComputePipeline),
+    relocate: (wgpu::BindGroupLayout, ComputePipeline),
+    blend: (wgpu::BindGroupLayout, ComputePipeline),
     software: Variant,
     hardware: Option<Variant>,
     layout: Option<LueurLayout>,
@@ -587,6 +588,9 @@ pub(crate) struct LueurRenderer {
     stats: LueurStats,
     /// Vue de diagnostic : `SE_LUEUR_DEBUG=1` irradiance indirecte seule, `2` cache monde.
     debug_view: u32,
+    /// Des rayons calculent les rebonds de chaque pixel : le shader des surfaces n'en met
+    /// qu'une approximation dans l'image (`lueur_ambient`).
+    pixel_bounce: bool,
     /// Temps restant (s) de convergence accélérée après un changement de la scène.
     fast_time: f32,
 }
@@ -892,7 +896,7 @@ fn pass(
     module: &wgpu::ShaderModule,
     entry: &str,
     slots: &[Slot],
-) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+) -> (wgpu::BindGroupLayout, ComputePipeline) {
     let label = format!("se_render.lueur_{entry}");
     let entries: Vec<_> = slots.iter().map(|s| s.entry()).collect();
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1078,6 +1082,11 @@ fn min_scale(m: &Mat4) -> f32 {
 }
 
 impl LueurRenderer {
+    /// Rebonds calculés par des rayons pour chaque pixel, à cette image et aux suivantes.
+    pub(crate) fn set_pixel_bounce(&mut self, on: bool) {
+        self.pixel_bounce = on;
+    }
+
     pub fn new(gpu: &GpuContext, ray_query: bool) -> Self {
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1173,6 +1182,7 @@ impl LueurRenderer {
             ground: None,
             frame: 0,
             fast_time: 0.0,
+            pixel_bounce: false,
             debug_view: match std::env::var("SE_LUEUR_DEBUG").as_deref() {
                 Ok("1") => 16,
                 Ok("2") => 32,
@@ -1643,6 +1653,9 @@ impl LueurRenderer {
         }
         if restart {
             flags |= 8;
+        }
+        if self.pixel_bounce {
+            flags |= 128;
         }
         flags |= self.debug_view;
         let base_params = LueurParams {

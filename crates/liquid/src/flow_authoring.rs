@@ -143,6 +143,8 @@ pub struct SourceRequest {
     pub from: Option<EntityId>,
     /// Liquide d'un jet.
     pub liquid: Option<String>,
+    /// Température d'un jet (°C).
+    pub celsius: Option<f32>,
 }
 
 /// Vanne, à créer (`id` absent) ou à modifier.
@@ -403,6 +405,12 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
     }
     if let Some(liquid) = &request.liquid {
         source.liquid = Some(liquid_id(&library(world)?, liquid)?);
+    }
+    if let Some(celsius) = request.celsius {
+        if !(-273.0..=3000.0).contains(&celsius) {
+            return Err(format!("« celsius » : {celsius} hors de −273 à 3 000 °C"));
+        }
+        source.celsius = Some(celsius);
     }
     let was_jet = source.jet.is_some();
     if let Some(jet) = request.jet {
@@ -724,7 +732,7 @@ fn throw(
         .and_then(|e| world.get::<LiquidDrops>(e).cloned());
     if existing
         .as_ref()
-        .is_some_and(|d| d.liquid != liquid && !d.drops.is_empty())
+        .is_some_and(|d| d.liquid != liquid && !d.is_empty())
     {
         return Ok(None);
     }
@@ -760,15 +768,18 @@ pub fn describe_drops(world: &mut World, only: Option<EntityId>) -> Value {
     let mut query = world.query::<(&EntityId, &LiquidDrops)>();
     let mut found: Vec<(EntityId, Value)> = query
         .iter(world)
-        .filter(|(id, d)| !d.drops.is_empty() && only.is_none_or(|o| o == **id))
+        .filter(|(id, d)| !d.is_empty() && only.is_none_or(|o| o == **id))
         .map(|(id, d)| {
-            let state = json!({
+            let mut state = json!({
                 "id": id.0,
                 "liquid": d.liquid,
                 "liters": d.volume() * 1000.0,
-                "count": d.drops.len(),
+                "count": d.count(),
                 "at_rest": d.is_asleep(),
             });
+            if let Some((seconds, cells)) = d.flowing_cost() {
+                state["full_flow"] = json!({ "cells": cells, "ms_per_tick": seconds * 1000.0 });
+            }
             (*id, state)
         })
         .collect();

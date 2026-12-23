@@ -18,8 +18,9 @@ use crate::bands::{BAND_HZ, BANDS, Bands, SPEED_IN_AIR, broadband, from_db};
 const EDGE_MARGIN: f32 = 0.02;
 /// Coins au plus sur un trajet.
 const MAX_CORNERS: usize = 6;
-/// Points explorés et boîtes regardées par point : borne le coût d'une recherche.
-const MAX_STEPS: usize = 40;
+/// Points explorés et boîtes regardées par point : borne le coût d'une recherche. Un étage de
+/// 25 pièces meublées, sans plafond, en demande jusqu'à 340.
+const MAX_STEPS: usize = 600;
 const MAX_BLOCKERS: usize = 10;
 
 /// Passage du son par une ou plusieurs arêtes.
@@ -136,6 +137,18 @@ pub(crate) fn find_detour(
     reach: f32,
     ignore: &[Option<Entity>; 2],
 ) -> Option<Detour> {
+    count_detour(acoustics, source, ear, reach, ignore, &mut 0)
+}
+
+/// Comme [`find_detour`], en ajoutant à `steps_taken` les points explorés (le coût).
+pub(crate) fn count_detour(
+    acoustics: &Acoustics,
+    source: Vec3,
+    ear: Vec3,
+    reach: f32,
+    ignore: &[Option<Entity>; 2],
+    steps_taken: &mut usize,
+) -> Option<Detour> {
     let mut steps = vec![Step {
         point: source,
         length: 0.0,
@@ -150,6 +163,7 @@ pub(crate) fn find_detour(
     let mut best: HashMap<u64, f32> = HashMap::new();
     let mut boxes: Vec<usize> = Vec::with_capacity(MAX_BLOCKERS);
     for _ in 0..MAX_STEPS {
+        *steps_taken += 1;
         let Open { step: at, .. } = heap.pop()?;
         let step = steps[at];
         if at != 0 && best.get(&step.key).is_some_and(|l| *l < step.length) {
@@ -394,6 +408,65 @@ mod tests {
         let mut closed = walls;
         closed.push(wall([9.0, 1.5, 2.0], [2.2, 3.0, 0.2]));
         assert!(find_detour(&scene(closed), s, e, 100.0, &[None; 2]).is_none());
+    }
+
+    /// Étage de `n` × `n` pièces de 6 m, une porte de 1,2 m dans chaque cloison, avec des meubles.
+    fn storey(n: u8, ceiling: bool) -> Vec<Obstacle> {
+        let size = f32::from(n) * 6.0;
+        let mid = size / 2.0;
+        let mut walls = vec![wall([mid, -0.1, mid], [size, 0.2, size])];
+        if ceiling {
+            walls.push(wall([mid, 3.1, mid], [size, 0.2, size]));
+        }
+        for line in 0..=n {
+            let at = f32::from(line) * 6.0;
+            for room in 0..n {
+                let from = f32::from(room) * 6.0;
+                if line == 0 || line == n {
+                    walls.push(wall([at, 1.5, from + 3.0], [0.2, 3.0, 6.0]));
+                    walls.push(wall([from + 3.0, 1.5, at], [6.0, 3.0, 0.2]));
+                    continue;
+                }
+                // Porte tantôt d'un côté, tantôt de l'autre.
+                let door = if (line + room) % 2 == 0 { 1.2 } else { 4.8 };
+                for (low, high) in [(0.0, door - 0.6), (door + 0.6, 6.0)] {
+                    let (center, length) = (from + (low + high) / 2.0, high - low);
+                    walls.push(wall([at, 1.5, center], [0.2, 3.0, length]));
+                    walls.push(wall([center, 1.5, at], [length, 3.0, 0.2]));
+                }
+            }
+        }
+        for x in 0..n {
+            for z in 0..n {
+                let at = [f32::from(x) * 6.0 + 4.5, 0.5, f32::from(z) * 6.0 + 2.0];
+                walls.push(wall(at, [1.0, 1.0, 1.0]));
+            }
+        }
+        walls
+    }
+
+    #[test]
+    fn no_room_of_a_big_building_is_silent() {
+        for ceiling in [true, false] {
+            let a = scene(storey(5, ceiling));
+            let room = |i: u8| {
+                Vec3::new(
+                    f32::from(i % 5) * 6.0 + 2.5,
+                    1.5,
+                    f32::from(i / 5) * 6.0 + 3.5,
+                )
+            };
+            for (i, j) in (0..25).flat_map(|i| (0..25).map(move |j| (i, j))) {
+                let (s, e) = (room(i), room(j));
+                // Avec un plafond, les pièces voisines ; sans, le son passe par-dessus tout.
+                let near = if ceiling { 6.5 } else { 30.0 };
+                if i == j || s.distance(e) > near || blocker(&a, s, e, &[None; 2]).is_none() {
+                    continue;
+                }
+                let way = find_detour(&a, s, e, 40.0, &[None; 2]);
+                assert!(way.is_some(), "plafond {ceiling}, de {s} à {e}");
+            }
+        }
     }
 
     #[test]

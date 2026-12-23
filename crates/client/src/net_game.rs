@@ -710,6 +710,8 @@ pub struct NetScripts {
     /// Hôte des scripts `client/` + `shared/`, exécutés sur le monde miroir.
     pub host: ScriptHost,
     accumulator: Duration,
+    /// Dernier message du journal déjà montré.
+    shown_log: u64,
 }
 
 impl NetScripts {
@@ -721,6 +723,7 @@ impl NetScripts {
             resources,
             host,
             accumulator: Duration::ZERO,
+            shown_log: 0,
         })
     }
 
@@ -769,6 +772,26 @@ impl NetScripts {
         }
         if ticks == 5 {
             self.accumulator = Duration::ZERO;
+        }
+        self.tell(net, world);
+    }
+
+    /// Messages des scripts dans la console du joueur ; les erreurs partent aussi au serveur, où
+    /// le créateur les lit (`get_logs`).
+    fn tell(&mut self, net: &mut NetClient, world: &mut bevy_ecs::world::World) {
+        for log in self.host.logs.since(self.shown_log) {
+            self.shown_log = log.seq;
+            println!("{log}");
+            if log.level != se_script::LogLevel::Error {
+                continue;
+            }
+            net.send_extension(
+                se_script_api::net::SCRIPT_ERROR_KIND,
+                serde_json::json!({ "file": log.file, "line": log.line, "message": log.message }),
+            );
+            let line = log.line.map_or(String::new(), |l| format!(":{l}"));
+            let error = format!("{}{line} : {}", log.file, log.message);
+            player_data::script_error(world, &error);
         }
     }
 }
@@ -819,7 +842,6 @@ pub struct NetSession {
     audio_warnings: std::collections::BTreeSet<String>,
     /// Phase 164 : accord du joueur, dans une fenêtre seulement.
     pub player: Option<PlayerScreens>,
-    script_errors: u64,
     /// Joueurs de la partie, même loin.
     pub roster: se_net::roster::Roster,
 }
@@ -890,6 +912,9 @@ impl NetSession {
         });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
+        engine
+            .world
+            .insert_resource(se_liquid::LiquidDetail::default());
         se_script_api::start_cinematics(&mut engine.world, &engine.registry, &options.assets);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;
@@ -940,7 +965,6 @@ impl NetSession {
             spatial: se_audio::SpatialAudio::new(),
             audio_warnings: std::collections::BTreeSet::new(),
             player: None,
-            script_errors: 0,
             roster: se_net::roster::Roster::default(),
             net,
             engine,
@@ -1001,7 +1025,7 @@ impl NetSession {
             .is_some_and(|m| m.menu)
     }
 
-    /// Suit les écrans de l'accord et les erreurs de script de cette image.
+    /// Suit les écrans de l'accord du joueur.
     pub fn follow_player(&mut self, events: &[se_ui::FlowEvent]) {
         let Some(player) = &mut self.player else {
             return;
@@ -1009,14 +1033,6 @@ impl NetSession {
         let world = &mut self.engine.world;
         for line in player.frame(world, &self.engine.registry, events) {
             println!("{line}");
-        }
-        for log in self.scripts.host.logs.since(self.script_errors) {
-            self.script_errors = log.seq;
-            if log.level == se_script::LogLevel::Error {
-                let line = log.line.map_or(String::new(), |l| format!(":{l}"));
-                let error = format!("{}{line} : {}", log.file, log.message);
-                player_data::script_error(world, &error);
-            }
         }
     }
 
@@ -1840,7 +1856,9 @@ impl NetApp {
         let world = &mut self.session.engine.world;
         self.screens.hold_players(world, held);
         if playing {
-            if !racing && self.session.city.decor().is_none() {
+            if racing {
+                self.screens.hide_hud(world);
+            } else if self.session.city.decor().is_none() {
                 self.screens.show_hud(world);
             }
             self.screens.first_help(world);
@@ -2381,6 +2399,9 @@ impl NetApp {
             },
             |at| {
                 let position = display_position(epoch, at, lag).max(drawn_at);
+                if !shown.moves(drawn_at, position) {
+                    return false;
+                }
                 let dt = at.duration_since(last).as_secs_f32();
                 let lit = lit2d.as_mut().map(|(r2d, _)| r2d);
                 let status = shown.draw(&mut renderer, lit, position, dt);

@@ -17,10 +17,11 @@ pub use settings::{
     Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 
+use crate::three::pipelines::RenderPipeline;
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
-use super::raytrace::smooth_source;
+use super::raytrace::{bounce_max_source, smooth_source};
 use super::renderer::{MotionHistory, VELOCITY_FORMAT};
 use crate::{GpuContext, ImageData, RenderError};
 
@@ -438,30 +439,30 @@ impl Targets {
 }
 
 struct Pipelines {
-    ssao: wgpu::RenderPipeline,
-    ssao_blur: wgpu::RenderPipeline,
-    lighting: wgpu::RenderPipeline,
-    taa: wgpu::RenderPipeline,
-    dof: wgpu::RenderPipeline,
-    motion: wgpu::RenderPipeline,
-    motion_tiles: wgpu::RenderPipeline,
-    exposure: wgpu::RenderPipeline,
-    bloom_prefilter: wgpu::RenderPipeline,
-    bloom_down: wgpu::RenderPipeline,
-    bloom_up: wgpu::RenderPipeline,
-    composite: wgpu::RenderPipeline,
-    fxaa: wgpu::RenderPipeline,
-    smaa_edges: wgpu::RenderPipeline,
-    smaa_weights: wgpu::RenderPipeline,
-    smaa_blend: wgpu::RenderPipeline,
-    final_pass: wgpu::RenderPipeline,
+    ssao: RenderPipeline,
+    ssao_blur: RenderPipeline,
+    lighting: RenderPipeline,
+    taa: RenderPipeline,
+    dof: RenderPipeline,
+    motion: RenderPipeline,
+    motion_tiles: RenderPipeline,
+    exposure: RenderPipeline,
+    bloom_prefilter: RenderPipeline,
+    bloom_down: RenderPipeline,
+    bloom_up: RenderPipeline,
+    composite: RenderPipeline,
+    fxaa: RenderPipeline,
+    smaa_edges: RenderPipeline,
+    smaa_weights: RenderPipeline,
+    smaa_blend: RenderPipeline,
+    final_pass: RenderPipeline,
     /// Phase 96 : reflets en espace écran seuls (demi-résolution).
-    ssr: wgpu::RenderPipeline,
+    ssr: RenderPipeline,
     /// Phase 96 : passe AA, ou composition sans AA, fusionnée avec la passe finale (écrit
     /// directement dans la cible quand il n'y a ni changement de taille ni netteté).
-    composite_out: wgpu::RenderPipeline,
-    fxaa_out: wgpu::RenderPipeline,
-    smaa_blend_out: wgpu::RenderPipeline,
+    composite_out: RenderPipeline,
+    fxaa_out: RenderPipeline,
+    smaa_blend_out: RenderPipeline,
 }
 
 /// Où se trouve l'image courante dans la chaîne.
@@ -511,7 +512,7 @@ pub(crate) struct PostProcessor {
     point: wgpu::Sampler,
     pipelines: Pipelines,
     depth_copy_layout: wgpu::BindGroupLayout,
-    depth_copy: wgpu::RenderPipeline,
+    depth_copy: RenderPipeline,
     dummy: wgpu::TextureView,
     _dummy_texture: wgpu::Texture,
     lut: Option<(wgpu::TextureView, u32)>,
@@ -567,7 +568,7 @@ impl PostProcessor {
             },
             tex_entry(3, false),
         ];
-        entries.extend((4..=11).map(|b| tex_entry(b, true)));
+        entries.extend((4..=13).map(|b| tex_entry(b, true)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.post_layout"),
             entries: &entries,
@@ -586,7 +587,9 @@ impl PostProcessor {
         let ssao = module("se_render.ssao", include_str!("ssao.wgsl"));
         let lighting = module(
             "se_render.lighting",
-            &include_str!("lighting.wgsl").replacen("//#smooth", &smooth_source(), 1),
+            &include_str!("lighting.wgsl")
+                .replacen("//#smooth", &smooth_source(), 1)
+                .replacen("//#bounce_max", &bounce_max_source(), 1),
         );
         let taa = module("se_render.taa", include_str!("taa.wgsl"));
         let dof = module("se_render.dof", include_str!("dof.wgsl"));
@@ -937,13 +940,27 @@ impl PostProcessor {
                         .and_then(|rt| rt.smooth.as_ref())
                         .unwrap_or(&self.dummy),
                 ),
+                tex(
+                    12,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.bounce.as_ref())
+                        .map_or(&self.dummy, |b| &b[0]),
+                ),
+                tex(
+                    13,
+                    self.rt
+                        .as_ref()
+                        .and_then(|rt| rt.bounce.as_ref())
+                        .map_or(&self.dummy, |b| &b[1]),
+                ),
             ],
         })
     }
 
     fn pass(
         encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::RenderPipeline,
+        pipeline: &RenderPipeline,
         target: &wgpu::TextureView,
         group: &wgpu::BindGroup,
         load: bool,
@@ -985,10 +1002,12 @@ impl PostProcessor {
         let rt_refl = self.rt.as_ref().is_some_and(|r| r.reflections.is_some());
         let rt_half = self.rt.as_ref().is_some_and(|r| r.half);
         let rt_smooth = self.rt.as_ref().is_some_and(|r| r.smooth.is_some());
+        let rt_bounce = self.rt.as_ref().is_some_and(|r| r.bounce.is_some());
         let rt_flags = (u32::from(rt_refl)
             | (u32::from(rt_ao) << 1)
             | (u32::from(rt_half) << 2)
-            | (u32::from(rt_smooth) << 3)) as f32;
+            | (u32::from(rt_smooth) << 3)
+            | (u32::from(rt_bounce) << 4)) as f32;
         let view_proj = f.proj * f.view;
         let prev = self.prev_view_proj.unwrap_or(view_proj);
         let m = |m: Mat4| m.to_cols_array_2d();
@@ -1154,6 +1173,7 @@ impl PostProcessor {
             normal: &t.normal,
             hdr: &t.hdr[0],
             specular: &t.specular,
+            indirect: &t.indirect,
             velocity: t
                 .velocity
                 .as_ref()

@@ -3,6 +3,7 @@
 use super::*;
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
+use crate::three::massive::LampInputs;
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -473,6 +474,8 @@ impl Renderer3d {
                     })
                     .collect(),
             };
+            self.lueur
+                .set_pixel_bounce(tlas_built && rt_hybrid && rts.bounce_light);
             let tlas = if lueur_hw && tlas_built {
                 self.rt.as_ref().and_then(|rt| rt.tracer.scene())
             } else {
@@ -729,7 +732,14 @@ impl Renderer3d {
             gpu,
             encoder,
             (&frame.camera, aspect, frame.origin),
-            &frame.light,
+            (
+                &frame.light,
+                &LampInputs {
+                    lights: &self.lights_buffer,
+                    point_shadows: &self.point_shadows.view,
+                    myriade: &self.myriade,
+                },
+            ),
             foliage,
             frame.continuous,
         );

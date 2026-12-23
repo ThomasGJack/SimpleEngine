@@ -207,7 +207,7 @@ pub fn road_model(ground: &RaceGround, game: &RaceGame) -> Model {
         Landscape::City => material("bas_cote", [150, 150, 148], 0.9, 0.0),
         _ => material("bas_cote", [128, 116, 98], 0.95, 0.0),
     };
-    let white = material("peinture_blanche", [232, 232, 228], 0.6, 0.0);
+    let white = material("peinture_blanche", [232, 232, 228], 0.9, 0.0);
     let red = material("peinture_rouge", [186, 28, 30], 0.6, 0.0);
     let yellow = material("peinture_jaune", [226, 176, 40], 0.6, 0.0);
 

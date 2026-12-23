@@ -288,10 +288,10 @@ struct SurfaceOut {
     @location(3) specular: vec4<f32>,
 };
 
-// `at` : point éclairé.
+// `at` : point éclairé, `frag` : son pixel.
 // `plant` : 0 pour un décor (teinte de saison par la couleur), 1 pour le bois d'une plante
 // vivante, 2 pour ses feuilles.
-fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> SurfaceOut {
+fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, frag: vec2<f32>, plant: u32) -> SurfaceOut {
     let albedo = nature_albedo(wet_surface(at, n, albedo_in, 0.9, 0.0, 1.0).base, n, plant > 0u);
     let l = normalize(-scene.light_dir.xyz);
     let n_dot_l = dot(n, l);
@@ -300,7 +300,8 @@ fn shade(albedo_in: vec3<f32>, n: vec3<f32>, at: vec3<f32>, plant: u32) -> Surfa
     let green = albedo.g > albedo.r && albedo.g > albedo.b;
     let foliage = select(0.0, 0.35, plant == 2u || (plant == 0u && green));
     let wrap = max(n_dot_l, 0.0) + foliage * max(-n_dot_l, 0.0);
-    let direct = albedo / PI * scene.light_color.rgb * wrap * cloud_shadow(at);
+    let sunlight = scene.light_color.rgb * wrap * cloud_shadow(at);
+    let direct = albedo / PI * (sunlight + lamps_received(frag, at, n, foliage));
     let ambient = scene.ambient.rgb * (0.75 + 0.25 * n.y) * albedo;
     // Couleur linéaire HDR : le tone mapping est fait par le post-traitement (phase 19).
     return SurfaceOut(vec4<f32>(direct + ambient, 1.0), vec4<f32>(n, 1.0), vec4<f32>(ambient, 0.0), vec4<f32>(0.0));
@@ -352,7 +353,7 @@ fn fs_mesh(in: MeshOut, @builtin(front_facing) front: bool) -> SurfaceOut {
         discard;
     }
     let kind = select(0u, select(1u, 2u, in.color.a < 0.9), looks[in.look].life.w > 0.5);
-    return shade(part.rgb, n, in.world, kind);
+    return shade(part.rgb, n, in.world, in.clip.xy, kind);
 }
 
 struct ImpostorOut {
@@ -433,5 +434,5 @@ fn fs_impostor(in: ImpostorOut) -> SurfaceOut {
         kind = 1u;
     }
     let n = normalize(in.right * t.x + vec3<f32>(0.0, 1.0, 0.0) * t.y + in.to_cam * t.z);
-    return shade(color, n, in.world, kind);
+    return shade(color, n, in.world, in.clip.xy, kind);
 }

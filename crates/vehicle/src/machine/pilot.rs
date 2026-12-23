@@ -54,6 +54,12 @@ pub(super) struct View {
 const AUTOROTATION_SPEED: f32 = 1.4;
 const FLARE_HEIGHT: f32 = 0.03;
 
+/// Marge de vitesse que l'aide garde sur le décrochage en virage.
+const TURN_MARGIN: f32 = 1.2;
+
+/// Incidence que l'aide ne dépasse pas en vol (rad) : une aile courante décroche vers 15°.
+const MOST_ATTACK: f32 = 0.2;
+
 fn button(input: MoveInput, plus: u8, minus: u8) -> f32 {
     f32::from(i8::from(input.pressed(plus)) - i8::from(input.pressed(minus)))
 }
@@ -84,11 +90,14 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             // Sans action sur le manche, l'aide garde l'altitude, puis l'inclinaison nulle.
             let level = (-view.velocity.y * 1.5 / speed).clamp(-0.25, 0.25);
             let slow = ahead < 1.15 * view.stall;
+            // Près du décrochage, l'aide retient le manche et le palonnier, qui ferait partir
+            // une aile.
+            let slack = ((ahead / view.stall.max(1.0) - 1.15) / 0.5).clamp(0.0, 1.0);
             let pitch_rate = if view.on_ground && ahead < 1.05 * view.stall {
                 hold(0.0, pitch, 0.3)
             } else if y > 0.0 && !slow {
                 if pitch < 0.2 {
-                    0.35
+                    level + (0.35 - level) * slack
                 } else {
                     hold(0.25, pitch, 0.3)
                 }
@@ -107,15 +116,32 @@ pub(super) fn orders(family: VehicleKind, m: &Machine, view: &View, input: MoveI
             } else {
                 level
             };
-            let lean = if view.on_ground { 0.0 } else { -x * 0.8 };
+            // En descente, l'air arrive par-dessous : lever le nez ferait décrocher l'aile même
+            // au-dessus de sa vitesse de décrochage.
+            let attack = (-view.local.y).atan2(ahead.max(1.0));
+            // L'aide n'incline pas plus que l'aile ne peut porter à cette vitesse : en virage,
+            // elle porte le poids divisé par le cosinus de l'inclinaison.
+            let upright = view.stall * bank.cos().max(0.25).sqrt();
+            let load = (ahead / (TURN_MARGIN * upright).max(1.0)).powi(2);
+            let most = (1.0 / load.max(1.0)).acos();
+            let lean = if view.on_ground {
+                0.0
+            } else {
+                -x * most.min(0.8)
+            };
             let roll_rate = hold(lean, bank, 1.2);
             let turn = if view.on_ground {
                 0.0
             } else {
-                // Virage coordonné : le nez reste dans l'axe de l'air reçu.
-                GRAVITY * bank.tan().clamp(-2.0, 2.0) / speed - 1.5 * view.local.x / speed
-            } + rudder * 0.4;
+                GRAVITY * bank.tan().clamp(-2.0, 2.0) / speed
+            } + rudder * 0.4 * if view.on_ground { 1.0 } else { slack };
             o.turn = rates(view.rotation, turn, pitch_rate, roll_rate);
+            if !view.on_ground {
+                // Virage coordonné : le nez reste dans l'axe de l'air reçu. La dérive seule le
+                // ramène ; en virage incliné, la profondeur lèverait le nez.
+                o.turn.y -= 1.5 * view.local.x / speed;
+                o.turn.x = o.turn.x.min((MOST_ATTACK - attack) * 2.5);
+            }
             o.steer = if x != 0.0 { -x } else { rudder };
             o.brake = if view.on_ground && y < 0.0 && view.throttle < 0.05 {
                 1.0

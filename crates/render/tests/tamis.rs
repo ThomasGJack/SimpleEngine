@@ -261,6 +261,9 @@ fn lods_and_hlod_keep_the_image_and_lighten_the_scene() {
     };
     let mut post = PostSettings::preset(Quality::Low);
     post.culling.hlod_distance = 0.0;
+    // Exposition fixe : l'automatique suit la moyenne de l'image et décale tout le ciel d'un
+    // niveau de gris pour quelques bords changés.
+    post.exposure.auto = false;
     let render = |r: &mut OffscreenRenderer, post: &PostSettings, frames: usize| {
         let mut image = None;
         for _ in 0..frames {

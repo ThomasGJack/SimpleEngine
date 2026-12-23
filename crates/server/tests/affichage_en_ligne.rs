@@ -119,6 +119,19 @@ fn players_see_who_is_there_and_who_leaves() {
     table.join("Bob");
     assert_eq!(table.read(0, "players"), json!(["Ana", "Bob"]));
     assert_eq!(table.read(1, "player_lines.1"), json!("2. Bob (toi)"));
+    // Le dernier arrivé voit les autres dans l'ordre où ils sont venus.
+    let names: Vec<String> = ["Chloé", "Dan", "Eva"].map(str::to_owned).to_vec();
+    for name in &names {
+        table.join(name);
+    }
+    let all = json!(["Ana", "Bob", "Chloé", "Dan", "Eva"]);
+    for player in 0..5 {
+        assert_eq!(table.read(player, "players"), all, "vu par {player}");
+    }
+    table.players.truncate(2);
+    table.until("départ des trois", |t| {
+        t.players.iter().all(|p| p.roster.players().len() == 2)
+    });
     assert_eq!(table.read(0, "player_count"), json!(2));
     assert_eq!(table.read(0, "driving"), json!(false));
     let said = |p: &NetSession, text: &str| p.chat.log().iter().any(|l| l.contains(text));

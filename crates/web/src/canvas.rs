@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use glam::{DVec3, Vec2, Vec3};
+use se_core::blades::{BladeSpin, Blades};
 use se_ecs::SpriteFilter;
 use se_render::{
     AnimationPose, Camera2d, Camera3d, DirectionalLight, Frame3d, GpuContext, ImageData, ModelData,
@@ -38,6 +39,9 @@ const FOLLOW_OFFSET: Vec3 = Vec3::new(0.0, 7.0, 11.0);
 const OWN_COLOR: [f32; 4] = [0.94, 0.54, 0.17, 1.0];
 /// Erreurs gardées pour `__toile.errors`.
 const MAX_ERRORS: usize = 16;
+
+/// Disque flou des hélices.
+const DISC: &str = "@cylindre";
 
 /// Erreurs signalées par le GPU (rappel sans accès au rendu), relevées à chaque image.
 static GPU_ERRORS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -63,11 +67,23 @@ type Loaded = (TextureId, (u32, u32));
 /// Fichiers reçus, à envoyer au GPU à la prochaine image.
 type Inbox = Rc<RefCell<Vec<(Kind, String, Result<Vec<u8>, String>)>>>;
 
+/// Pales d'un engin et de quoi mesurer sa vitesse.
+struct Engine {
+    spin: BladeSpin,
+    last: DVec3,
+    speed: f32,
+}
+
+/// Un déplacement plus grand entre deux images est une téléportation (m).
+const JUMP: f64 = 6.0;
+
 /// Images et modèles du jeu, téléchargés à la demande.
 struct Assets {
     base: String,
     images: HashMap<String, Slot<Loaded>>,
     models: HashMap<String, Slot<ModelId>>,
+    /// Hélices et rotors des modèles qui en ont.
+    blades: HashMap<String, (Vec<Blades>, Vec<ModelId>)>,
     inbox: Inbox,
 }
 
@@ -82,6 +98,7 @@ impl Assets {
             base,
             images: HashMap::new(),
             models: HashMap::new(),
+            blades: HashMap::new(),
             inbox: Rc::new(RefCell::new(Vec::new())),
         }
     }
@@ -204,6 +221,8 @@ pub struct RenderReport {
     pub models: usize,
     /// Modèles animés (clip trouvé).
     pub animated: usize,
+    /// Hélices et rotors en mouvement.
+    pub blades: usize,
     /// Lampes allumées.
     pub lights: usize,
     /// Feux et fumées simulés.
@@ -267,6 +286,8 @@ pub struct Renderer {
     living: se_look::LivingView,
     view_center: Option<Vec2>,
     focus3d: Option<DVec3>,
+    /// Pales de chaque engin affiché, par identifiant réseau.
+    engines: HashMap<u32, Engine>,
     /// Point du monde d'où l'image est mesurée ([`se_render::render_origin`]).
     origin: DVec3,
     /// Bilan de la dernière image.
@@ -461,6 +482,7 @@ impl Renderer {
             adapter: adapter_name,
             three: None,
             assets: Assets::new(assets),
+            engines: HashMap::new(),
             disc,
             fires: se_look::HeatFires::default(),
             living: se_look::LivingView::default(),
@@ -543,10 +565,19 @@ impl Renderer {
                     let Some(Ok(three)) = self.three.as_mut() else {
                         continue;
                     };
-                    match ModelData::from_glb_bytes(&bytes, &path)
-                        .and_then(|data| three.load_model(&self.gpu, &data))
-                    {
-                        Ok(id) => {
+                    let loaded = ModelData::from_glb_bytes(&bytes, &path).and_then(|mut data| {
+                        let mut turning = (Vec::new(), Vec::new());
+                        for (blades, part) in se_look::take_blades(&bytes, &mut data) {
+                            turning.1.push(three.load_model(&self.gpu, &part)?);
+                            turning.0.push(blades);
+                        }
+                        Ok((three.load_model(&self.gpu, &data)?, turning))
+                    });
+                    match loaded {
+                        Ok((id, turning)) => {
+                            if !turning.0.is_empty() {
+                                self.assets.blades.insert(path.clone(), turning);
+                            }
                             self.assets.models.insert(path, Slot::Ready(id));
                         }
                         Err(e) => {
@@ -930,6 +961,10 @@ impl Renderer {
         let (mut decals, mut grass, mut hearths) = (Vec::new(), Vec::new(), Vec::new());
         let mut style = se_render::StyleSettings::default();
         let mut map_camera = None;
+        let mut turning_seen = Vec::new();
+        let piloted: Vec<u32> = (scene.entities.iter())
+            .filter_map(|e| e.look.drives)
+            .collect();
         for e in &scene.entities {
             let look = &*e.look;
             if let Some(s) = &look.style {
@@ -1002,7 +1037,52 @@ impl Renderer {
                 });
                 report.animated += 1;
             }
+            if let Some((blades, parts)) = self.assets.blades.get(&model.model) {
+                let at = t.position();
+                let engine = self.engines.entry(e.net_id).or_insert_with(|| Engine {
+                    spin: BladeSpin::default(),
+                    last: at,
+                    speed: 0.0,
+                });
+                let moved = at.distance(engine.last);
+                engine.last = at;
+                if dt > 1e-4 && moved < JUMP {
+                    let now = moved as f32 / dt;
+                    engine.speed += (now - engine.speed) * (1.0 - (-8.0 * dt).exp());
+                }
+                let wanted = look.flies.map_or(0.0, |flies| {
+                    BladeSpin::seen_regime(flies, piloted.contains(&e.net_id), engine.speed)
+                });
+                engine.spin.advance(blades, wanted, dt);
+                let disc = self.assets.models.get(DISC).and_then(|slot| match slot {
+                    Slot::Ready(id) => Some(*id),
+                    _ => None,
+                });
+                for ((b, part), turn) in blades.iter().zip(parts).zip(&engine.spin.turns) {
+                    let blur = engine.spin.blur(b);
+                    let place = se_look::blade_pose(instance.transform, b, *turn);
+                    let mut turning = ModelInstance::new(*part, place);
+                    turning.tint = se_look::blade_tint(model.tint, blur);
+                    turning.material = instance.material;
+                    instances.push(turning);
+                    if let Some(disc) = disc.filter(|_| blur > 0.01) {
+                        let (place, haze) = se_look::blade_haze(instance.transform, b, blur);
+                        let mut flat = ModelInstance::new(disc, place);
+                        flat.material = Some(haze);
+                        instances.push(flat);
+                    }
+                }
+                turning_seen.push(e.net_id);
+                if wanted > 0.0 {
+                    report.blades += blades.len();
+                }
+            }
             instances.push(instance);
+        }
+        self.engines.retain(|id, _| turning_seen.contains(id));
+        if !self.engines.is_empty() {
+            // Prêt à l'image suivante.
+            self.assets.model(DISC, &self.gpu, three);
         }
         let mut crowd = Vec::new();
         extra(Extra3d {

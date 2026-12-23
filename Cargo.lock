@@ -6182,6 +6182,7 @@ dependencies = [
  "se_terrain",
  "serde",
  "serde_json",
+ "tracing",
  "zstd",
 ]
 

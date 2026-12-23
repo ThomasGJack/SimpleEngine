@@ -161,7 +161,7 @@ declare liquid: {
     -- Crée ou modifie une étendue où un liquide coule sur le sol, déborde et inonde.
     flow: (args: {id: EntityId?, name: string?, position: {number}?, size: {number}?, cell: number?, liquid: string?, pools: {{level: number, min: {number}, max: {number}}}?, edges: any?, ground: string?, yield_stress: number?, rain: number?, absorption: number?, erosion: number?, soil: string?, reset: boolean?}) -> EntityId,
     -- Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
-    source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}) -> EntityId,
+    source: (args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?, celsius: number?}) -> EntityId,
     -- Crée ou modifie une vanne ; « opening » va de 0 (fermée) à 1 (levée).
     gate: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, width: number?, height: number?, opening: number?}) -> EntityId,
     -- Verse un seau (ou en retire, si négatif) et renvoie l'étendue qui l'a reçu.
@@ -209,7 +209,7 @@ declare electric: {
     -- Crée, règle ou répare un appareil : battery, generator, lamp, motor, heater, resistor, appliance, switch, fuse, breaker, transformer, electromagnet ou socket.
     device: (args: {id: EntityId?, name: string?, position: {number}?, kind: string?, sealed: boolean?, repair: boolean?, volts: number?, watts: number?, watt_hours: number?, charge: number?, rechargeable: boolean?, ohms: number?, on: boolean?, earthed: boolean?, lamp: string?, rpm: number?, load: number?, blocked: boolean?, closed: boolean?, amps: number?, differential: number?, primary: number?, secondary: number?, turns: number?, pole: number?}) -> EntityId,
     -- Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
-    cable: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}) -> EntityId,
+    cable: (args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?, flexible: boolean?, strands: number?, broken: number?, repair: boolean?}) -> EntityId,
     -- Crée un aimant permanent ou aimante un objet : il tire le fer, l'acier et les autres aimants.
     magnet: (args: {id: EntityId?, name: string?, position: {number}?, tesla: number?, size: {number}?}) -> EntityId,
     -- Fait tomber la foudre autour d'un point, sur ce qui dépasse le plus ; renvoie l'éclair.

@@ -801,6 +801,11 @@ fn build_engine(options: &Options) -> Result<Engine> {
     // Après les scripts : la physique voit leurs déplacements dans le même tick.
     add_physics_systems(&mut engine, PhysicsConfig::default());
     se_liquid::install_liquids(&mut engine);
+    // Ici l'image compte : les liquides versés coulent en entier, aussi finement que la qualité
+    // le permet (`drops_view`).
+    engine
+        .world
+        .insert_resource(se_liquid::LiquidDetail::default());
     se_gas::install_gas(&mut engine);
     se_wind::install_wind(&mut engine);
     se_space::install_space(&mut engine)?;

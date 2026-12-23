@@ -109,7 +109,8 @@ struct Received {
 
 /// Texte d'un joueur sur une ligne, sans caractère de contrôle ni d'inversion du sens
 /// d'écriture : il finit dans la console du serveur et chez les autres joueurs.
-fn clean_line(text: &str, max: usize) -> String {
+#[must_use]
+pub fn clean_line(text: &str, max: usize) -> String {
     text.chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
         .filter(|c| {
@@ -141,6 +142,14 @@ const REJECT_GRACE: Duration = Duration::from_millis(500);
 /// Entrées en attente au-delà desquelles le serveur en applique deux par tick (rattrapage).
 /// Assez haut pour absorber la gigue (≈ 400 ms) sans accélérer le joueur pour les autres.
 const INPUT_BACKLOG: usize = 8;
+/// Retard durable (une coupure ou un gel est passé) : entrées restées en attente pendant toute
+/// cette durée, en ticks (1 s à 20 Hz). Rien ne sert de les garder, elles retardent chaque geste.
+const LAG_WINDOW: u32 = 20;
+/// Entrées gardées en attente pour absorber la gigue.
+const LAG_MARGIN: usize = 1;
+/// Un retard durable se résorbe d'une entrée tous les tant de ticks : un quart plus vite, à peine
+/// visible pour les autres.
+const LAG_PACE: u32 = 4;
 /// Ticks sans entrée avant de finir la chute d'un joueur dont la connexion s'est tue (0,5 s).
 const STARVED_TICKS: u32 = 10;
 /// Silence au-delà duquel la chute finie sans le joueur est définitive (1,5 s à 20 Hz).
@@ -529,6 +538,10 @@ struct Tracked {
     tilt: Option<(Vec3, Vec3)>,
     /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
     tilting: Option<u8>,
+    /// Taille (1 en Z pour un objet 2D) et dernière taille envoyée : les instantanés ne la
+    /// portent pas.
+    scale: Vec3,
+    sent_scale: Vec3,
     /// État quantifié absolu (comparaison pour le delta).
     key: StateKey,
     /// Cellule de la grille AOI.
@@ -732,7 +745,10 @@ fn reread(
     let resting = tracked.still_ticks >= MOVING_HOLD_TICKS
         && !tracked.turning
         && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
-    let exact = resting || first || far_away;
+    // Une taille changée part même si l'objet bouge, sauf si ses trames la portent déjà.
+    let resized = tracked.scale != tracked.sent_scale
+        && tracked.tilting.is_none_or(|t| t >= MOVING_HOLD_TICKS);
+    let exact = resting || first || far_away || resized;
     // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
     // pas changé coûtait plus cher que tout le reste de ce passage.
     if let Some((since, posed)) = tracked.read.filter(|_| !first)
@@ -756,6 +772,7 @@ fn reread(
         .any(|name| current.contains_key(*name))
         || has_pose(&tracked.components)
         || tracked.tilting.is_some()
+        || resized
         || tracked.reach > 0
         || wide
     {
@@ -855,12 +872,58 @@ struct UnaskedFall {
     reached: NetPose,
 }
 
+/// Repère les entrées qui attendent pour rien. Après un gel, elles arrivent en paquet, et comme le
+/// serveur en applique autant par tick qu'il en reçoit, leur retard durerait toute la partie.
+#[derive(Debug, Default)]
+struct StandingLag {
+    /// Ticks de suite avec trop d'entrées en attente, et plus courte attente vue pendant.
+    seen: u32,
+    least: usize,
+    /// Entrées en trop, à appliquer en plus.
+    extra: usize,
+}
+
+impl StandingLag {
+    /// Une entrée de plus à ce tick ? `waiting` : entrées en attente avant d'en appliquer une.
+    fn catch_up(&mut self, waiting: usize) -> bool {
+        let left = waiting.saturating_sub(1);
+        if left <= LAG_MARGIN {
+            *self = Self::default();
+            return false;
+        }
+        self.seen += 1;
+        if self.extra > 0 {
+            let now = self.seen.is_multiple_of(LAG_PACE);
+            if now {
+                self.extra -= 1;
+                if self.extra == 0 {
+                    *self = Self::default();
+                }
+            }
+            return now;
+        }
+        self.least = if self.seen == 1 {
+            left
+        } else {
+            self.least.min(left)
+        };
+        if self.seen >= LAG_WINDOW {
+            *self = Self {
+                extra: self.least - LAG_MARGIN,
+                ..Self::default()
+            };
+        }
+        false
+    }
+}
+
 #[derive(Debug)]
 struct Viewer {
     entity: Entity,
     name: String,
     kind: ViewerKind,
     inputs: BTreeMap<u32, MoveInput>,
+    lag: StandingLag,
     last_applied: u32,
     /// Ticks de suite sans entrée reçue.
     starved: u32,
@@ -902,6 +965,7 @@ impl Viewer {
             name,
             kind,
             inputs: BTreeMap::new(),
+            lag: StandingLag::default(),
             last_applied: 0,
             starved: 0,
             carried: Vec3::ZERO,
@@ -2751,7 +2815,9 @@ impl NetServer {
             let locked = world.get::<se_ecs::MoveLock>(viewer.entity).is_some();
             match &mut viewer.kind {
                 ViewerKind::Remote { .. } => {
-                    let count = if viewer.inputs.len() > INPUT_BACKLOG {
+                    let waiting = viewer.inputs.len();
+                    let late = viewer.lag.catch_up(waiting);
+                    let count = if late || waiting > INPUT_BACKLOG {
                         2
                     } else {
                         1
@@ -3052,6 +3118,9 @@ impl NetServer {
                 height,
                 fine,
             } = pose;
+            let scale = world
+                .get::<Transform3d>(entity)
+                .map_or(transform.scale.extend(1.0), |t| t.scale);
             let mut anchor = transform.translation;
             let mut layer = layer;
             if se_ecs::parent_of(world, entity).is_some() {
@@ -3106,6 +3175,7 @@ impl NetServer {
                     entry.importance =
                         forced.unwrap_or_else(|| default_importance(is_player, entry.idle_ticks));
                     entry.entity = entity;
+                    entry.scale = scale;
                     entry.turning = !quivers && entry.rotation != transform.rotation;
                     entry.position = transform.translation;
                     entry.rotation = transform.rotation;
@@ -3137,6 +3207,8 @@ impl NetServer {
                             still_ticks: MOVING_HOLD_TICKS,
                             tilt: None,
                             tilting: None,
+                            scale,
+                            sent_scale: scale,
                             turning: false,
                             settled: None,
                             posed: None,
@@ -3219,6 +3291,9 @@ impl NetServer {
                 } => {
                     tracked.posed = posed;
                     tracked.read = Some((read_at, exact));
+                    if exact {
+                        tracked.sent_scale = tracked.scale;
+                    }
                     let first = tracked.components.is_empty();
                     tracked.components = components;
                     if let Some(change) = change.filter(|c| !first && !c.all.is_empty()) {
@@ -3478,7 +3553,7 @@ fn has_pose(components: &SerializedComponents) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Session, clean_name, prune_sessions};
+    use super::{LAG_MARGIN, LAG_WINDOW, Session, StandingLag, clean_name, prune_sessions};
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
 
@@ -3512,5 +3587,32 @@ mod tests {
         assert_eq!(clean_name("\u{202e}\u{feff}"), "");
         assert_eq!(clean_name("Zoé 🦊 名"), "Zoé 🦊 名");
         assert_eq!(clean_name(&"é".repeat(100)).chars().count(), 32);
+    }
+
+    /// Un paquet d'entrées arrivé après un gel ne retarde pas le joueur toute la partie, et la
+    /// gigue ordinaire ne l'accélère jamais.
+    #[test]
+    fn a_standing_input_lag_is_worked_off() {
+        let run = |mut waiting: usize, jitter: bool, ticks: u32| {
+            let mut lag = StandingLag::default();
+            let mut extra = 0;
+            for tick in 0..ticks {
+                // Gigue : une entrée manque un tick sur trois, deux arrivent au suivant.
+                waiting += match (jitter, tick % 3) {
+                    (true, 0) => 0,
+                    (true, 1) => 2,
+                    _ => 1,
+                };
+                if lag.catch_up(waiting) {
+                    extra += 1;
+                    waiting -= 1;
+                }
+                waiting = waiting.saturating_sub(1);
+            }
+            (extra, waiting)
+        };
+        assert_eq!(run(6, false, LAG_WINDOW * 3), (5, LAG_MARGIN));
+        assert_eq!(run(1, false, 1000), (0, 1));
+        assert_eq!(run(1, true, 1000).0, 0);
     }
 }

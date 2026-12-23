@@ -8,7 +8,8 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{DVec3, IVec3, Vec2, Vec3};
-use se_liquid::{Droplet, LiquidDrops};
+use se_liquid::bulk::Skin;
+use se_liquid::{Droplet, LiquidDrops, ThreadPoint};
 use se_render::{FlowMesh, FlowVertex, fold_normal};
 
 use crate::flow_view::{FlowPicture, move_by};
@@ -20,6 +21,10 @@ const SKIN: f32 = 0.55;
 const JOINED: f32 = 0.5;
 /// Pas de la trame, en côtés.
 const MESH: f32 = 0.55;
+/// Étalement le plus large d'une goutte posée loin des autres, et celui d'une goutte seule : un
+/// film plus mince que les gouttes du calcul reste d'un seul tenant.
+const SPREAD: f32 = 3.4;
+const ALONE: f32 = 1.8;
 /// Au-delà de ce nombre de gouttes, la trame est moins fine.
 const MANY: usize = 2000;
 /// Côté d'un bloc de la trame.
@@ -33,6 +38,74 @@ struct Node {
     at: Vec3,
     velocity: Vec3,
     side: f32,
+    age: f32,
+    /// Normale du sol, allongée par l'étalement au-delà de 1.
+    film: Vec3,
+}
+
+/// Goutte telle qu'elle se dessine : aplatie sur ce qui la porte.
+struct Bead {
+    drop: Droplet,
+    film: Vec3,
+}
+
+/// Aplatit les gouttes posées là où elles sont trop écartées pour se toucher.
+fn flatten(drops: &[Droplet]) -> Vec<Bead> {
+    let widest = drops.iter().map(|d| d.volume).fold(1e-12, f32::max).cbrt();
+    let cell = SPREAD * widest;
+    let key = |p: Vec3| (p / cell).floor().as_ivec3();
+    let mut near: HashMap<IVec3, Vec<Vec3>> = HashMap::new();
+    for d in drops {
+        near.entry(key(d.at)).or_default().push(d.at);
+    }
+    se_core::par_map(drops, 64, |_, d| {
+        let mut bead = Bead {
+            drop: *d,
+            film: Vec3::ZERO,
+        };
+        if d.rests == Vec3::ZERO {
+            return bead;
+        }
+        let side = d.volume.cbrt();
+        // Les quatre plus proches disent l'écart entre gouttes.
+        let mut gaps = [f32::MAX; 4];
+        let home = key(d.at);
+        for c in 0..27 {
+            let cell = home + IVec3::new(c % 3 - 1, c / 3 % 3 - 1, c / 9 - 1);
+            for other in near.get(&cell).into_iter().flatten() {
+                let gap = other.distance(d.at);
+                if gap > 1e-6 && gap < gaps[3] {
+                    gaps[3] = gap;
+                    gaps.sort_unstable_by(f32::total_cmp);
+                }
+            }
+        }
+        let known: Vec<f32> = (gaps.into_iter())
+            .filter(|g| *g < 1.6 * SPREAD * side)
+            .collect();
+        let spread = if known.len() < 2 {
+            ALONE
+        } else {
+            (known.iter().sum::<f32>() / known.len() as f32 / side).clamp(1.0, SPREAD)
+        };
+        if spread > 1.05 {
+            bead.film = d.rests * (spread - 1.0);
+            // Le même volume sur plus de surface : le dessus s'abaisse, le bas entre dans le sol.
+            bead.drop.at -= d.rests * SKIN * side * (1.0 - 1.0 / (spread * spread));
+        }
+        bead
+    })
+}
+
+/// Écart à l'axe d'une goutte, ramené à ce qu'il serait si elle était ronde.
+fn rounded(away: Vec3, film: Vec3) -> Vec3 {
+    let wide = film.length();
+    if wide < 1e-3 {
+        return away;
+    }
+    let up = film / wide;
+    let along = up * away.dot(up);
+    along + (away - along) / (1.0 + wide)
 }
 
 #[derive(Default)]
@@ -48,21 +121,22 @@ fn split(node: IVec3) -> (IVec3, usize) {
 }
 
 impl Grid {
-    fn new(drops: &[Droplet], step: f32) -> Self {
+    fn new(beads: &[Bead], step: f32) -> Self {
         let mut grid = Self {
             step,
             blocks: HashMap::new(),
         };
-        for drop in drops {
+        for Bead { drop, film } in beads {
             let side = drop.volume.cbrt();
             let reach = (REACH * side).max(step);
-            let low = ((drop.at - reach) / step).ceil().as_ivec3();
-            let high = ((drop.at + reach) / step).floor().as_ivec3();
+            let far = reach * (1.0 + film.length());
+            let low = ((drop.at - far) / step).ceil().as_ivec3();
+            let high = ((drop.at + far) / step).floor().as_ivec3();
             for z in low.z..=high.z {
                 for y in low.y..=high.y {
                     for x in low.x..=high.x {
                         let node = IVec3::new(x, y, z);
-                        let away = (node.as_vec3() * step).distance_squared(drop.at);
+                        let away = rounded(node.as_vec3() * step - drop.at, *film).length_squared();
                         let w = 1.0 - away / (reach * reach);
                         if w <= 0.0 {
                             continue;
@@ -78,6 +152,8 @@ impl Grid {
                         n.at += drop.at * w;
                         n.velocity += drop.velocity * w;
                         n.side += side * w;
+                        n.age += drop.age * w;
+                        n.film += *film * w;
                     }
                 }
             }
@@ -97,7 +173,8 @@ impl Grid {
         }
         let side = node.side / node.weight;
         let center = node.at / node.weight;
-        let skin = (at.as_vec3() * self.step).distance(center) - SKIN * side;
+        let away = at.as_vec3() * self.step - center;
+        let skin = rounded(away, node.film / node.weight).length() - SKIN * side;
         skin.max((JOINED - node.weight) * side)
     }
 }
@@ -114,7 +191,7 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
     }
     let side = (drops.iter().map(|d| d.volume).sum::<f32>() / drops.len() as f32).cbrt();
     let coarse = (drops.len() as f32 / MANY as f32).cbrt().max(1.0);
-    let grid = Grid::new(drops, side * MESH * coarse);
+    let grid = Grid::new(&flatten(drops), side * MESH * coarse);
     // Hauteur de liquide à la verticale de chaque point : ce que la lumière traverse.
     let mut columns: HashMap<(i32, i32), f32> = HashMap::new();
     let wide = 2.0 * side;
@@ -168,6 +245,87 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
     out
 }
 
+/// Côtés d'un filet dessiné.
+const ROUND: u16 = 10;
+
+/// Filets en l'air : des tubes lisses, fermés aux deux bouts.
+///
+/// Entre deux ticks, l'image recule ce qui bouge. Un filet qui va du bec au tas garde sa forme
+/// pendant que le liquide y passe : seul un bout libre bouge.
+fn tubes(threads: &[Vec<ThreadPoint>], steady: bool) -> Vec<Arc<FlowMesh>> {
+    let mut out = Vec::new();
+    let mut mesh = FlowMesh::default();
+    for thread in threads {
+        let Some(last) = thread.last() else { continue };
+        let mut line = thread.clone();
+        // Le bas s'enfonce un peu dans ce qu'il touche.
+        let mut end = *last;
+        let gap = match thread.len() {
+            0 | 1 => 0.0,
+            n => last.at.distance(thread[n - 2].at),
+        };
+        // Le premier point d'un filet tenu par le bec a l'âge zéro.
+        let loose = [thread[0].age > 0.0, !steady].map(|free| if free { 1.0 } else { 0.0 });
+        end.at += last.velocity.normalize_or(Vec3::NEG_Y) * gap.max(last.radius * 2.0);
+        line.push(end);
+        if mesh.vertices.len() + (line.len() + 2) * usize::from(ROUND) > usize::from(u16::MAX) {
+            out.push(Arc::new(std::mem::take(&mut mesh)));
+        }
+        let mut side = Vec3::ZERO;
+        for i in 0..line.len() {
+            let p = line[i];
+            let (before, after) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+            let along = (after.at - before.at).normalize_or(Vec3::NEG_Y);
+            // Le même repère suit le filet, sans vriller.
+            side = side
+                .reject_from_normalized(along)
+                .try_normalize()
+                .unwrap_or_else(|| along.any_orthonormal_vector());
+            let other = along.cross(side);
+            let smooth = (before.radius + 2.0 * p.radius + after.radius) / 4.0;
+            let radius = if i + 1 == line.len() {
+                0.3 * smooth
+            } else {
+                smooth
+            };
+            let base = mesh.vertices.len() as u16;
+            let t = i as f32 / (line.len() - 1) as f32;
+            let moves = p.velocity * (loose[0] + (loose[1] - loose[0]) * t);
+            for k in 0..ROUND {
+                let (sin, cos) =
+                    (std::f32::consts::TAU * f32::from(k) / f32::from(ROUND)).sin_cos();
+                let out = side * cos + other * sin;
+                mesh.vertices.push(FlowVertex {
+                    position: (p.at + out * radius).to_array(),
+                    slope: fold_normal(out),
+                    flow: [moves.x, moves.z],
+                    depth: 1.6 * radius,
+                    rise: moves.y,
+                    // Négatif : un filet, que la lumière traverse comme une lentille.
+                    foam: -p.age.max(1e-3),
+                });
+                if i > 0 {
+                    let next = (k + 1) % ROUND;
+                    let (a, b) = (base - ROUND + k, base - ROUND + next);
+                    let (c, d) = (base + k, base + next);
+                    mesh.indices.extend([a, b, c, b, d, c]);
+                }
+            }
+            if i == 0 || i + 1 == line.len() {
+                for k in 1..ROUND - 1 {
+                    let (a, b, c) = (base, base + k, base + k + 1);
+                    mesh.indices
+                        .extend(if i == 0 { [a, c, b] } else { [a, b, c] });
+                }
+            }
+        }
+    }
+    if !mesh.vertices.is_empty() {
+        out.push(Arc::new(mesh));
+    }
+    out
+}
+
 /// Sommet d'une case que la peau traverse : la moyenne des passages sur ses arêtes.
 fn vertex(
     grid: &Grid,
@@ -177,7 +335,7 @@ fn vertex(
     columns: &HashMap<(i32, i32), f32>,
 ) -> FlowVertex {
     let mut value = [0.0; 8];
-    let (mut velocity, mut weight) = (Vec3::ZERO, 0.0);
+    let (mut velocity, mut age, mut weight) = (Vec3::ZERO, 0.0, 0.0);
     let mut slope = Vec3::ZERO;
     let mut nodes = [Node::default(); 8];
     for (i, value) in value.iter_mut().enumerate() {
@@ -186,6 +344,7 @@ fn vertex(
         nodes[i] = node;
         *value = grid.distance(cell + c, &node);
         velocity += node.velocity;
+        age += node.age;
         weight += node.weight;
         slope += (c * 2 - 1).as_vec3() * *value;
     }
@@ -230,7 +389,8 @@ fn vertex(
         flow: [velocity.x, velocity.z],
         depth: (near + (far - near) * t.y).max(0.7 * side),
         rise: velocity.y,
-        foam: 0.0,
+        // Une goutte ne mousse pas : ce champ porte son âge.
+        foam: age / weight.max(1e-6),
     }
 }
 
@@ -244,13 +404,16 @@ fn on_skin(at: Vec3, local: Vec3, nodes: &[Node; 8], step: f32) -> Vec3 {
         here.weight += node.weight * part;
         here.at += node.at * part;
         here.side += node.side * part;
+        here.film += node.film * part;
     }
     if here.weight <= 1e-6 {
         return at;
     }
     let (center, side) = (here.at / here.weight, here.side / here.weight);
     let away = at - center;
-    let miss = SKIN * side - away.length();
+    let round = rounded(away, here.film / here.weight).length();
+    // Sur un film, la correction suit la normale de l'ellipsoïde d'assez près.
+    let miss = (SKIN * side - round) * (away.length() / round.max(1e-6)).min(1.5);
     // Là où deux gouttes se rejoignent, c'est leur poids qui fait la peau.
     if here.weight < 1.2 * JOINED {
         return at;
@@ -258,8 +421,49 @@ fn on_skin(at: Vec3, local: Vec3, nodes: &[Node; 8], step: f32) -> Vec3 {
     at + away.normalize_or_zero() * miss.clamp(-step, step)
 }
 
+/// Peau d'un écoulement complet, et les gouttes qui s'en sont détachées.
+fn flowing(skin: &Skin) -> Vec<Arc<FlowMesh>> {
+    const NONE: u16 = u16::MAX;
+    let mut out = Vec::new();
+    let mut mesh = FlowMesh::default();
+    let mut places = vec![NONE; skin.points.len()];
+    let mut taken: Vec<u32> = Vec::new();
+    for triangle in skin.triangles.as_chunks::<3>().0 {
+        if mesh.vertices.len() + 3 >= usize::from(NONE) {
+            out.push(Arc::new(std::mem::take(&mut mesh)));
+            for n in taken.drain(..) {
+                places[n as usize] = NONE;
+            }
+        }
+        for n in triangle {
+            let (place, p) = (&mut places[*n as usize], &skin.points[*n as usize]);
+            if *place == NONE {
+                *place = mesh.vertices.len() as u16;
+                taken.push(*n);
+                mesh.vertices.push(FlowVertex {
+                    position: p.at.to_array(),
+                    slope: fold_normal(p.normal),
+                    flow: [p.velocity.x, p.velocity.z],
+                    depth: p.thick,
+                    rise: p.velocity.y,
+                    // Négatif : un filet, que la lumière traverse comme une lentille.
+                    foam: if p.thread { -p.age.max(1e-3) } else { p.age },
+                });
+            }
+            mesh.indices.push(*place);
+        }
+    }
+    if !mesh.indices.is_empty() {
+        out.push(Arc::new(mesh));
+    }
+    out.extend(self::skin(&skin.loose));
+    out
+}
+
 struct Kept {
     revision: u32,
+    /// Peau de l'écoulement complet dessinée, dans l'ordre du tick.
+    slice: usize,
     /// Origine de l'image pour laquelle les peaux sont faites (phase 113).
     origin: DVec3,
     meshes: Vec<Arc<FlowMesh>>,
@@ -274,7 +478,7 @@ struct Skins(HashMap<Entity, Kept>);
 /// Les positions partent de `origin`.
 pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<FlowPicture> {
     let mut query = world.query::<(Entity, &LiquidDrops)>();
-    let any = query.iter(world).any(|(_, d)| !d.drops.is_empty());
+    let any = query.iter(world).any(|(_, d)| !d.is_empty());
     let mut skins = world.remove_resource::<Skins>().unwrap_or_default();
     if !any {
         return Vec::new();
@@ -287,18 +491,36 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
     }
     let mut out = Vec::new();
     for (entity, blob) in query.iter(world) {
-        if blob.drops.is_empty() {
+        let asleep = blob.is_asleep();
+        let behind = if asleep {
+            0.0
+        } else {
+            blob.lag().unwrap_or((1.0 - alpha.clamp(0.0, 1.0)) * step)
+        };
+        let whole = blob.flowing_skin(behind);
+        let Some(middle) = (whole.and_then(|w| w.1.points.first().map(|p| p.at)))
+            .or_else(|| whole?.1.loose.first().map(|d| d.at))
+            .or_else(|| blob.drops.first().map(|d| d.at))
+        else {
             continue;
-        }
+        };
+        let slice = whole.map_or(0, |w| w.0);
         let kept = skins.0.entry(entity).or_insert_with(|| Kept {
             revision: blob.revision().wrapping_sub(1),
+            slice,
             origin,
             meshes: Vec::new(),
             seen: true,
         });
         kept.seen = true;
-        if kept.revision != blob.revision() {
-            kept.meshes = skin(&blob.drops);
+        if kept.revision != blob.revision() || kept.slice != slice {
+            let settled: Vec<Droplet> =
+                (blob.drops.iter().filter(|d| !d.flying)).copied().collect();
+            kept.meshes = skin(&settled);
+            kept.meshes.extend(tubes(&blob.threads(), blob.is_steady()));
+            if let Some((_, whole, _)) = whole {
+                kept.meshes.extend(flowing(whole));
+            }
             kept.origin = DVec3::ZERO;
         }
         let shift = (kept.origin - origin).as_vec3();
@@ -309,18 +531,16 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
         }
         kept.origin = origin;
         kept.revision = blob.revision();
-        let asleep = blob.is_asleep();
+        kept.slice = slice;
         out.push(FlowPicture {
             liquid: blob.liquid.clone(),
             drops: true,
             meshes: kept.meshes.clone(),
-            center: (blob.drops[0].at.as_dvec3() - origin).as_vec3(),
+            center: (middle.as_dvec3() - origin).as_vec3(),
             size: Vec2::ONE,
-            lag: if asleep {
-                0.0
-            } else {
-                blob.lag().unwrap_or((1.0 - alpha.clamp(0.0, 1.0)) * step)
-            },
+            // Les éclaboussures d'un écoulement complet reculent avec lui : l'écart reste sous une
+            // image.
+            lag: whole.map_or(behind, |w| w.2),
             here: None,
         });
     }
@@ -357,6 +577,7 @@ mod tests {
                 at: Vec3::new(i as f32, i as f32 * 0.0371, i as f32 * 0.0013),
                 velocity: Vec3::ZERO,
                 volume: 1e-6,
+                ..Droplet::default()
             })
             .collect();
         // Quelques facettes seulement : le solide est inscrit dans la goutte.
@@ -364,5 +585,21 @@ mod tests {
             let ratio = volume(&skin(std::slice::from_ref(drop))) / 1e-6;
             assert!((0.15..0.7).contains(&ratio), "{} : {ratio}", drop.at);
         }
+    }
+
+    /// Un filet est un tube fermé, tourné vers l'extérieur, de son vrai volume.
+    #[test]
+    fn a_thread_is_a_closed_tube() {
+        let points: Vec<ThreadPoint> = (0..50)
+            .map(|i| ThreadPoint {
+                at: Vec3::new(0.0, 1.0 - 0.01 * i as f32, 0.0),
+                velocity: Vec3::NEG_Y,
+                radius: 0.004,
+                age: 0.0,
+            })
+            .collect();
+        let real = std::f32::consts::PI * 0.004 * 0.004 * 0.49;
+        let ratio = volume(&tubes(&[points], true)) / real;
+        assert!((0.9..1.05).contains(&ratio), "{ratio}");
     }
 }

@@ -19,6 +19,7 @@ se_sky.workspace = true
 se_terrain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 zstd.workspace = true
 
 # Envoi de l'eau aux joueurs : le client navigateur n'a ni serveur ni client natif.

@@ -142,6 +142,10 @@ pub struct Look {
     pub style: Option<RenderStyle>,
     /// Caméra 3D de la carte (vue tant que le joueur n'est pas là).
     pub camera: Option<Camera3d>,
+    /// Engin à hélices ou à rotors : vrai s'il vole, faux si son hélice est dans l'eau.
+    pub flies: Option<bool>,
+    /// Engin qu'il conduit (identifiant réseau).
+    pub drives: Option<u32>,
     /// Départ de l'effet (feu, gerbe d'étincelles), en temps du serveur.
     pub start: Option<EffectStart>,
     animator: Option<Animator>,
@@ -149,6 +153,33 @@ pub struct Look {
     base3d: Option<Transform3d>,
     /// Parent (identifiant réseau) et placement local.
     parent: Option<(u32, LocalTransform)>,
+}
+
+/// Un engin à hélices ou à rotors vole-t-il ? `None` pour les autres véhicules.
+fn flies(components: &SerializedComponents) -> Option<bool> {
+    let params = components.get("Vehicle")?.get("params")?.as_object()?;
+    let (sort, plan) = params.iter().next()?;
+    // Un engin fait de pièces porte sa famille dans son plan.
+    let family = if sort == "built" {
+        plan.get("family")?.as_str()?
+    } else {
+        sort
+    };
+    match family {
+        "plane" | "helicopter" | "aerostat" => Some(true),
+        "boat" | "submarine" => Some(false),
+        _ => None,
+    }
+}
+
+/// Engin dont cette entité tient les commandes. Le serveur envoie la place de chaque occupant
+/// (`Seated`), pas la liste des places de l'engin.
+fn drives(components: &SerializedComponents) -> Option<u32> {
+    let seated = components.get("Seated")?;
+    (seated["seat"].as_u64() == Some(0))
+        .then(|| seated["vehicle"].as_u64())
+        .flatten()
+        .and_then(|id| u32::try_from(id).ok())
 }
 
 impl Look {
@@ -178,6 +209,8 @@ impl Look {
             style: get(components, "RenderStyle"),
             camera: get(components, "Camera3d"),
             start: lit.map(|lit| EffectStart::updated(before.start, lit, now)),
+            flies: flies(components),
+            drives: drives(components),
             animator: get(components, "Animator"),
             base2d: get(components, "Transform").unwrap_or_default(),
             base3d: get(components, "Transform3d"),
@@ -1489,4 +1522,31 @@ fn pose_of(components: &SerializedComponents) -> Option<NetPose> {
         .get("Transform")
         .and_then(|v| Transform::deserialize(v).ok())
         .map(NetPose::flat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_craft_with_a_pilot_turns_its_blades() {
+        let craft = |params: serde_json::Value| {
+            let mut c = SerializedComponents::new();
+            c.insert("Vehicle".to_owned(), json!({ "params": params }));
+            flies(&c)
+        };
+        let helicopter = json!({"built": {"family": "helicopter", "parts": []}});
+        assert_eq!(craft(helicopter), Some(true));
+        assert_eq!(craft(json!({"plane": {}})), Some(true));
+        assert_eq!(craft(json!({"boat": {}})), Some(false));
+        assert_eq!(craft(json!({"car": {}})), None);
+        let seat = |seat: u8| {
+            let mut c = SerializedComponents::new();
+            c.insert("Seated".to_owned(), json!({ "vehicle": 7, "seat": seat }));
+            drives(&c)
+        };
+        assert_eq!(seat(0), Some(7));
+        assert_eq!(seat(1), None);
+    }
 }

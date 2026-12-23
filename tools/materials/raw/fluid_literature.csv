@@ -131,3 +131,9 @@ kerosene;density;819;;;pnnl-15870;293.15
 mercury;density;13546;;;pnnl-15870;293.15
 glycerol;density;1261.3;;;pnnl-15870;293.15
 sulfuric_acid;density;1840;;;pnnl-15870;293.15
+water;viscosity_activation;16.3;;;coolprop;293.15
+honey;surface_tension;0.0801;;;honey-coil-2023;303.15
+honey;viscosity_activation;97;;;kamboj-2020;293.15
+sunflower_oil;viscosity_activation;26.7;;;macedo-2013;293.15
+lava_basalt;viscosity_activation;286;;;giordano-2008;1473.15
+lava_basalt;emissivity;0.95;;;flowgo;1473.15

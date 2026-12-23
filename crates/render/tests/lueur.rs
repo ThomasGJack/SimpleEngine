@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, LueurMode, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, PostSettings, Quality, Sky,
+    OffscreenRenderer, PathTraceSettings, PostSettings, Quality, Sky, Tonemap,
 };
 
 const W: u32 = 192;
@@ -283,6 +283,99 @@ fn opening_the_shutter_changes_light_in_under_a_second() {
     let stats = renderer.renderer_3d().unwrap().lueur_stats().clone();
     // Le champ de la scène n'est refait que quand la scène change (pas à chaque image).
     assert_eq!(stats.rebuilds, rebuilds + 1, "{stats:?}");
+}
+
+/// Lumière moyenne (linéaire) d'un morceau de l'image, en parts de sa largeur et de sa hauteur.
+fn patch(image: &ImageData, [x0, y0, x1, y1]: [f32; 4]) -> Vec3 {
+    let (w, h) = (image.width() as f32, image.height() as f32);
+    let linear = |v: u8| {
+        let c = f32::from(v) / 255.0;
+        if c <= 0.040_45 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let (mut sum, mut count) = (Vec3::ZERO, 0.0);
+    for y in (y0 * h) as usize..(y1 * h) as usize {
+        for x in (x0 * w) as usize..(x1 * w) as usize {
+            let i = (y * image.width() as usize + x) * 4;
+            let p = &image.rgba()[i..i + 3];
+            sum += Vec3::new(linear(p[0]), linear(p[1]), linear(p[2]));
+            count += 1.0;
+        }
+    }
+    sum / count
+}
+
+/// Phase 121 : dans la pièce éclairée par sa fenêtre, les rebonds sont calculés pour chaque pixel.
+/// Leur force et leur couleur sont celles de l'image de référence, sur les murs, le plafond et le
+/// sol, sans les taches que laissent les sondes ; et la pièce ne bat pas d'une image à l'autre.
+#[test]
+fn bounced_light_matches_the_reference_and_stays_steady() {
+    let mut renderer = OffscreenRenderer::new(192, 108).unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0, 1.0, 1.0, 1.0]))
+        .unwrap();
+    let instances = room(cube, false);
+    let mut post = settings(true, LueurMode::Auto);
+    post.tonemap = Tonemap::None;
+    post.bloom.enabled = false;
+    post.exposure.compensation = 2.0;
+    post.ray_tracing = PostSettings::preset(Quality::High).ray_tracing;
+    // Loin de la tache de soleil : rien que des rebonds.
+    let places = [
+        ("mur rouge, à gauche", [0.06, 0.35, 0.16, 0.6]),
+        ("mur rouge, au centre", [0.2, 0.35, 0.3, 0.55]),
+        ("mur clair, à gauche", [0.54, 0.35, 0.64, 0.5]),
+        ("mur clair, à droite", [0.76, 0.35, 0.86, 0.55]),
+        ("plafond", [0.35, 0.02, 0.6, 0.12]),
+        ("sol", [0.2, 0.75, 0.4, 0.9]),
+    ];
+    let mut f = frame(&instances, 9.0, post, false);
+    let truth = PathTraceSettings {
+        samples: 256,
+        ..PathTraceSettings::default()
+    };
+    let reference = renderer.render_reference(&f, truth).ok();
+    renderer.render_3d(&f).unwrap();
+    f.continuous = true;
+    let mut seen: Vec<Vec<Vec3>> = vec![Vec::new(); places.len()];
+    let mut image = None;
+    for i in 0..60 {
+        let shot = renderer.render_3d(&f).unwrap();
+        if i >= 30 {
+            for (values, (_, place)) in seen.iter_mut().zip(places) {
+                values.push(patch(&shot, place));
+            }
+        }
+        image = Some(shot);
+    }
+    save("rebonds", &image.unwrap());
+    let mut wrong = Vec::new();
+    for (values, (name, place)) in seen.iter().zip(places) {
+        let mean = values.iter().sum::<Vec3>() / values.len() as f32;
+        let swing = values
+            .iter()
+            .map(|v| (v.element_sum() / mean.element_sum() - 1.0).abs())
+            .fold(0.0, f32::max);
+        println!("{name} : {mean:.4}, varie de {:.1} %", swing * 100.0);
+        if swing > 0.04 {
+            wrong.push(format!("{name} varie de {:.0} %", swing * 100.0));
+        }
+        if let Some(reference) = &reference {
+            let truth = patch(&reference.image, place);
+            let ratio = mean / truth;
+            println!("    référence {truth:.4}, rapport {ratio:.2}");
+            if ratio.min_element() < 0.8 || ratio.max_element() > 1.2 {
+                wrong.push(format!("{name} : {ratio:.2} fois la référence"));
+            }
+        }
+    }
+    if let Some(reference) = &reference {
+        save("rebonds_reference", &reference.image);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

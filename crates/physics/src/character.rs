@@ -20,6 +20,8 @@ use crate::WindStance;
 const SKIN: f32 = 0.01;
 /// Petite poussée hors d'une surface touchée : le balayage suivant n'y reste pas collé.
 const NUDGE: f32 = 5e-4;
+/// Une surface dont la normale monte ou descend moins que cela est une paroi.
+const WALL_Y: f32 = 0.3;
 /// Glissades au plus par déplacement (un coin en demande deux ou trois).
 const MAX_SLIDES: usize = 5;
 /// Vitesse de chute maximale (m/s), celle d'un corps humain dans l'air.
@@ -631,6 +633,29 @@ impl<S: Space> Mover<'_, S> {
         Some((from - Vec3::Y * depth * touch.fraction, touch))
     }
 
+    /// Sol à `depth` au plus sous le personnage, même s'il est collé à une paroi. Le balayage
+    /// vers le bas rencontre alors parfois la paroi avant le sol : une capsule un peu plus fine,
+    /// qui ne la touche plus, dit ce qu'il y a dessous.
+    fn stand(&self, from: Vec3, depth: f32) -> Option<(Vec3, Touch)> {
+        let found = self.drop(from, depth)?;
+        if found.1.normal.y.abs() > WALL_Y || self.walkable(&found.1) {
+            return Some(found);
+        }
+        let (half, radius, _) = self.capsule;
+        let radius = (radius - 2.0 * SKIN).max(0.5 * radius);
+        let below = self
+            .space
+            .sweep(
+                (half, radius, SKIN + half + radius),
+                from,
+                Vec3::NEG_Y * depth,
+                SKIN,
+            )
+            .filter(|touch| self.walkable(touch))
+            .map(|touch| (from - Vec3::Y * depth * touch.fraction, touch));
+        Some(below.unwrap_or(found))
+    }
+
     /// Hauteur à gravir pour monter sur le rebord devant un nageur, s'il est à sa portée.
     fn ledge(&self, from: Vec3, toward: Vec3, surface: f32) -> Option<f32> {
         let dir = toward.normalize_or_zero();
@@ -842,7 +867,7 @@ pub(crate) fn step<S: Space>(
     if s.grounded {
         p = mover.walk(p, (wish + s.blown) * dt);
         s.grounded = false;
-        if let Some((landed, touch)) = mover.drop(p, config.step_height + SKIN)
+        if let Some((landed, touch)) = mover.stand(p, config.step_height + SKIN)
             && mover.walkable(&touch)
         {
             p = landed;
@@ -877,7 +902,7 @@ pub(crate) fn step<S: Space>(
             s.vertical_speed = 0.0;
         }
         if fall < 0.0 {
-            match mover.drop(p, 2.0 * SKIN) {
+            match mover.stand(p, 2.0 * SKIN) {
                 Some((landed, touch)) if mover.walkable(&touch) => {
                     p = landed;
                     support = Some(touch);

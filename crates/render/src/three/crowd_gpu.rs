@@ -3,6 +3,7 @@
 //! appels de dessin (un par modèle et par niveau).
 
 use crate::clock::Instant;
+use crate::three::pipelines::RenderPipeline;
 
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
@@ -95,7 +96,7 @@ pub struct CrowdRenderer {
     main_pipelines: Vec<(u32, MainPipeline, MainPipeline)>,
     shader: wgpu::ShaderModule,
     main_layout: wgpu::PipelineLayout,
-    shadow_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: RenderPipeline,
     model_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     instances: wgpu::Buffer,
@@ -147,7 +148,7 @@ fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEnt
 }
 
 /// Pipeline de la passe principale, créé quand une foule paraît ou à côté du jeu.
-type MainPipeline = Later<wgpu::RenderPipeline>;
+type MainPipeline = Later<RenderPipeline>;
 
 fn pipeline(
     device: &wgpu::Device,
@@ -156,7 +157,7 @@ fn pipeline(
     vertex: wgpu::VertexState<'_>,
     fragment: Option<wgpu::FragmentState<'_>>,
     bias: wgpu::DepthBiasState,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     crate::three::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {

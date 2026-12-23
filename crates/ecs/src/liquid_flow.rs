@@ -160,6 +160,10 @@ pub struct LiquidSource {
     /// Liquide d'un jet (eau par défaut).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub liquid: Option<String>,
+    /// Température d'un jet (°C) ; absente : celle où le liquide est connu. Un miel chaud coule
+    /// bien plus vite qu'un miel froid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub celsius: Option<f32>,
 }
 
 impl LiquidSource {
@@ -174,6 +178,7 @@ impl LiquidSource {
             jet: None,
             from: None,
             liquid: None,
+            celsius: None,
         }
     }
 

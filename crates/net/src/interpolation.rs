@@ -211,7 +211,10 @@ impl NetPose {
         if gap <= MARGIN * step && turn <= MARGIN * std::f32::consts::TAU / 256.0 {
             *rest
         } else {
-            self
+            // La taille d'un objet 2D ne voyage qu'avec sa pose exacte.
+            let mut moving = self;
+            moving.transform.scale = rest.transform.scale;
+            moving
         }
     }
 

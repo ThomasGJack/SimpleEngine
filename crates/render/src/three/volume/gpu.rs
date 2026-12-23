@@ -1,5 +1,6 @@
 //! Ressources GPU d'un volume et enregistrement de ses pas de simulation.
 
+use crate::three::pipelines::ComputePipeline;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -625,7 +626,7 @@ impl GpuVolume {
                 });
                 let sim = &pipelines.sim;
                 let mut run = |slot: u32,
-                               pipeline: &wgpu::ComputePipeline,
+                               pipeline: &ComputePipeline,
                                group: &wgpu::BindGroup,
                                size: [u32; 3]| {
                     pass.set_pipeline(pipeline);

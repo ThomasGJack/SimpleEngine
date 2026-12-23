@@ -264,9 +264,42 @@ pub struct Cable {
     /// Coupé.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// Brins de chaque fil d'un cordon souple. Avec une longueur (`length`), ils cassent un à un
+    /// quand le cordon est trop tendu ; 0 : un câble qui ne casse pas.
+    #[serde(default, skip_serializing_if = "none")]
+    pub strands: u16,
+    /// Brins déjà cassés dans chaque fil, à la sortie du premier bout (`from`).
+    #[serde(default, skip_serializing_if = "none")]
+    pub broken: u16,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "forme demandée par serde"
+)]
+fn none(n: &u16) -> bool {
+    *n == 0
 }
 
 impl Cable {
+    /// Longueur (m) abîmée quand des brins cassent : là où un cordon plie, à la sortie de sa fiche.
+    pub const WORN: f32 = 0.3;
+
+    /// Part des brins encore entiers (0 à 1).
+    #[must_use]
+    pub fn whole(&self) -> f32 {
+        if self.strands == 0 {
+            return 1.0;
+        }
+        f32::from(self.strands.saturating_sub(self.broken)) / f32::from(self.strands)
+    }
+
+    /// `true` : assez tendu, il casse.
+    #[must_use]
+    pub fn breakable(&self) -> bool {
+        self.strands > 0 && self.length.is_some() && !self.cut
+    }
+
     fn default_material() -> String {
         "copper".to_owned()
     }
@@ -290,6 +323,8 @@ impl Cable {
             path: Vec::new(),
             insulated: true,
             cut: false,
+            strands: 0,
+            broken: 0,
         }
     }
 }
@@ -387,6 +422,27 @@ pub struct ElectricState {
     pub speed: f64,
     /// Tension vue au dernier calcul (V).
     pub volts: f64,
+    /// Allongement d'un cordon (0,1 : 10 %) : le plus loin atteint dans le sens actuel.
+    #[serde(skip_serializing_if = "still")]
+    pub pull: f64,
+    /// Allongement au dernier changement de sens.
+    #[serde(skip_serializing_if = "still")]
+    pub turn: f64,
+    /// Fatigue laissée par les tractions passées.
+    #[serde(skip_serializing_if = "still")]
+    pub fatigue: f64,
+}
+
+// Clippy ne le signale qu'en 64 bits : un `f64` y tient dans un pointeur, pas dans le navigateur.
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "forme demandée par serde"
+    )
+)]
+fn still(x: &f64) -> bool {
+    *x == 0.0
 }
 
 impl Default for ElectricState {
@@ -398,6 +454,9 @@ impl Default for ElectricState {
             trip: 0.0,
             speed: 0.0,
             volts: 0.0,
+            pull: 0.0,
+            turn: 0.0,
+            fatigue: 0.0,
         }
     }
 }

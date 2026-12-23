@@ -7,6 +7,11 @@
 <meta name="description" content="SimpleEngine est un moteur de jeu 2D et 3D gratuit et open source qui permet à chacun de créer son jeu vidéo. Une IA intégrée prend en charge la technique, et le moteur est optimisé pour les projets ambitieux, jusqu'au multijoueur massif.">
 <meta name="theme-color" content="#18191c">
 <link rel="canonical" href="https://se.simplegames.fr/">
+<link rel="alternate" hreflang="fr" href="https://se.simplegames.fr/">
+<link rel="alternate" hreflang="en" href="https://se.simplegames.fr/en/">
+<link rel="alternate" hreflang="x-default" href="https://se.simplegames.fr/">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_GB">
 <meta property="og:type" content="website">
 <meta property="og:title" content="SimpleEngine · Le moteur de jeu pour tous">
 <meta property="og:description" content="Le moteur de jeu 2D et 3D qui permet à chacun de créer son jeu vidéo, même ambitieux. Gratuit, open source, sans redevance.">
@@ -21,6 +26,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/ChakraPetch-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<script src="/langue.js"></script>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
@@ -49,6 +55,10 @@
         GitHub <span class="nav__etoiles" data-etoiles hidden></span>
       </a>
     </nav>
+    <div class="langues" role="group" aria-label="Langue">
+      <a href="/" hreflang="fr" lang="fr" data-langue="fr" aria-current="true" title="Français">FR</a>
+      <a href="/en/" hreflang="en" lang="en" data-langue="en" title="English">EN</a>
+    </div>
   </div>
 </header>
 
@@ -70,7 +80,7 @@
     </div>
     <p class="hero__version" data-version-hero>Windows et Linux · GPL v3 avec exception pour les jeux</p>
     <ul class="chiffres" aria-label="Quelques chiffres">
-      <li><strong data-compteur="200" data-suffixe="+">200+</strong><span>outils MCP</span></li>
+      <li><strong data-compteur="700" data-suffixe="+">700+</strong><span>outils MCP</span></li>
       <li><strong data-compteur="1000">1000</strong><span>joueurs par serveur</span></li>
       <li><strong data-phases-faites>71</strong><span>phases livrées</span></li>
       <li><strong>0 %</strong><span>de redevance</span></li>
@@ -95,7 +105,7 @@
     <article class="carte">
       <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></div>
       <h3>Accessible à tous</h3>
-      <p>Décrivez votre jeu, l'IA le construit avec vous : scènes, scripts, interface, son et serveur, grâce à plus de 200 outils MCP. Chaque action est visible, expliquée et annulable.</p>
+      <p>Décrivez votre jeu, l'IA le construit avec vous : scènes, scripts, interface, son et serveur, grâce à plus de 700 outils MCP. Chaque action est visible, expliquée et annulable.</p>
     </article>
     <article class="carte">
       <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg></div>
@@ -235,7 +245,7 @@
       <ul>
         <li><strong>3,97 ms</strong><span>par tick avec 1000 joueurs, 4 Ko/s par client</span></li>
         <li><strong>72 FPS</strong><span>un million d'arbres, Radeon 780M intégrée</span></li>
-        <li><strong>~200 FPS</strong><span>1000 personnages animés sur iGPU</span></li>
+        <li><strong>~200 FPS</strong><span>1000 personnages animés, Radeon 780M intégrée, 1280 × 720</span></li>
         <li><strong>0</strong><span>duplication sur 146 000 échanges entre 1000 joueurs</span></li>
         <li><strong>4,3 ms</strong><span>par tick : 5000 piétons, 2000 objets physiques (19,2 ms avant)</span></li>
         <li><strong>×4,9</strong><span>plus rapide au chargement d'une ville de 254 000 entités</span></li>

@@ -115,6 +115,39 @@ fn weather() -> Sky {
     }
 }
 
+/// Intensité lumineuse d'un niveau de l'image (sRGB).
+fn linear(level: u8) -> f32 {
+    let c = f32::from(level) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// `image` ramenée à la clarté moyenne de `like`. Sous la pluie, le ciel est plus sombre, donc
+/// la pièce aussi, partout pareil : ce n'est pas de l'eau qui entre.
+fn as_bright_as(image: &ImageData, like: &ImageData) -> ImageData {
+    let light = |i: &ImageData| -> f32 {
+        let texels = i.rgba().as_chunks::<4>().0.iter();
+        texels.flat_map(|t| &t[..3]).map(|&c| linear(c)).sum()
+    };
+    let gain = light(like) / light(image);
+    let mut texels = image.rgba().to_vec();
+    for t in texels.as_chunks_mut::<4>().0 {
+        for c in &mut t[..3] {
+            let l = linear(*c) * gain;
+            let s = if l <= 0.003_130_8 {
+                l * 12.92
+            } else {
+                1.055 * l.powf(1.0 / 2.4) - 0.055
+            };
+            *c = (s * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    ImageData::from_rgba(W, H, texels).unwrap()
+}
+
 /// Points différents entre deux images, dans le rectangle `(x, y)` (parts de l'image).
 fn changed(a: &ImageData, b: &ImageData, x: (f32, f32), y: (f32, f32)) -> f32 {
     let (w, h) = (W as f32, H as f32);
@@ -158,6 +191,11 @@ fn a_roof_keeps_the_rain_and_the_snow_out() {
     let mut gap = |name: &str, view, before, after| {
         let a = s.shot(&format!("{name}-avant"), view, before, &[]);
         let b = s.shot(name, view, after, &[]);
+        let b = if name.starts_with("dedans") {
+            as_bright_as(&b, &a)
+        } else {
+            b
+        };
         let part = changed(&a, &b, (0.0, 1.0), (0.0, 1.0));
         println!("{name} : {part:.3}");
         part

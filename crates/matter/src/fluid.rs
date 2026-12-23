@@ -21,12 +21,30 @@ pub struct Fluid {
     pub density: f64,
     /// Viscosité dynamique (Pa.s).
     pub viscosity: Sourced,
+    /// Température où cette viscosité a été mesurée (K).
+    pub viscosity_kelvin: f64,
+    /// Énergie d'activation de la viscosité (J/mol) ; 0 si inconnue : elle ne change pas alors avec
+    /// la température.
+    pub viscosity_activation: f64,
+    /// Chaleur massique (J/(kg.K)) et émissivité, si elles sont connues.
+    pub specific_heat: Option<f64>,
+    pub emissivity: Option<f64>,
     /// Tension de surface (N/m), `None` si inconnue ou pour un gaz.
     pub surface_tension: Option<f64>,
     /// Contrainte sous laquelle il ne coule pas (Pa) : 0 pour un vrai liquide, 38 pour une boue.
     pub yield_stress: f64,
     /// Température où il coule (K) : celle de sa densité, 1 300 K et plus pour une lave.
     pub kelvin: f64,
+}
+
+impl Fluid {
+    /// Viscosité (Pa.s) à `kelvin` : loi d'Arrhenius à partir de la mesure.
+    #[must_use]
+    pub fn viscosity_at(&self, kelvin: f64) -> f64 {
+        const GAS: f64 = 8.314_462_6;
+        let change = 1.0 / kelvin.max(1.0) - 1.0 / self.viscosity_kelvin;
+        self.viscosity.value * (self.viscosity_activation / GAS * change).exp()
+    }
 }
 
 impl Library {
@@ -52,6 +70,12 @@ impl Library {
             id: material.id.clone(),
             density,
             viscosity: self.viscosity(material),
+            viscosity_kelvin: (material.get(Property::Viscosity)).map_or(293.15, |q| q.temperature),
+            viscosity_activation: material
+                .value(Property::ViscosityActivation)
+                .map_or(0.0, |kj| kj * 1000.0),
+            specific_heat: material.value(Property::SpecificHeat),
+            emissivity: material.value(Property::Emissivity),
             surface_tension: material.value(Property::SurfaceTension),
             yield_stress: material.value(Property::YieldStress).unwrap_or(0.0),
             kelvin: material
