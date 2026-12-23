@@ -18,6 +18,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Le premier objet d'une scène vide ne remplit plus la vue** : « tout voir » montre au moins 10 m de haut.
 - **Installeur : accents et éditeur ouvert.** Choisir un dossier avec des accents marche sous Windows. Réinstaller, retirer ou désinstaller une version dont l'éditeur est ouvert la laissait à moitié effacée ; l'installeur demande maintenant de le fermer, sans rien toucher.
 - **Installeur : les erreurs se lisent en entier**, dans une fenêtre, et un raccourci impossible à créer n'annule plus l'installation.
+- **SimpleEngine Setup : la mise à jour montre ce qu'elle fait.** Pendant le téléchargement, les deux cadres sous la barre restaient vides. Ils indiquent maintenant le fichier et les Mo reçus, et chaque composant avance vraiment de 0 à 100 % pendant l'installation.
+- **SimpleEngine Setup : raccourcis perdus.** S'il manque celui du bureau ou du menu Démarrer, un lien propose de les recréer ; « Réparer » les remet aussi. Un raccourci refusé n'empêche plus l'autre, et désinstaller une copie d'un autre dossier n'efface plus ceux de l'installation principale.
+- **SimpleEngine Setup se met à jour avec le moteur.** Il gardait la version de la première installation, défauts compris. L'installer pendant qu'il est ouvert n'échoue plus.
 - **Double-clic sur un `.seproj`** : sous Linux, il ouvre l'éditeur. Un projet d'une version plus récente affiche une explication ; sous Windows, rien ne se passait.
 - **Linux : le raccourci du bureau s'ouvre** sous Cinnamon et XFCE, et « Jouer à plusieurs » ne remplit plus les messages sur un ordinateur sans carte son.
 - Wiki : les pages pour débuter reprennent les noms affichés par l'éditeur.

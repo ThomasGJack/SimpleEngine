@@ -2533,5 +2533,8 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Script changé ailleurs pendant qu'on le modifie | Rien n'est écrasé, un message le dit | L'IA et l'utilisateur peuvent écrire le même fichier |
 | Version dont l'éditeur est ouvert | Renommée avant d'être remplacée ou retirée ; refus si le système l'interdit | Windows garde les programmes ouverts : l'effacement s'arrêtait au milieu |
 | Raccourci refusé par le système | Un avertissement, pas un échec | Le moteur est installé et se lance |
+| Raccourci absent | Le hub propose de le recréer, sans le faire d'office | Il a pu être retiré exprès |
+| Mise à jour du hub | Livré dans `bin/` de chaque version ; posé par la mise à jour, ou par l'éditeur à son lancement | Les hubs déjà installés ne savent pas se remplacer : seul l'éditeur neuf peut le faire |
+| Désinstaller une copie d'un autre dossier | Raccourcis et registre laissés à l'installation qui les possède | Ils sont uniques pour toute la session Windows |
 | Association `.seproj` sous Linux | Par `shared-mime-info` et `xdg-mime`, pour l'utilisateur seulement | Même geste que sous Windows, sans droit administrateur |
 | « Tout voir » en 2D | Au moins 10 m de haut, comme la vue d'un jeu sans caméra | Un premier carré de 1 m remplissait l'écran |

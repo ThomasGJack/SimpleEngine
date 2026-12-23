@@ -11,8 +11,16 @@ use crate::releases::{Asset, Release};
 use crate::state::{InstallState, InstalledVersion, SystemOptions};
 
 /// Écrans disponibles pour `--screenshot`.
-pub const SCREENS: [&str; 8] = [
-    "braise", "options", "atelier", "hub", "projets", "confirm", "message", "erreur",
+pub const SCREENS: [&str; 9] = [
+    "braise",
+    "options",
+    "atelier",
+    "mise-a-jour",
+    "hub",
+    "projets",
+    "confirm",
+    "message",
+    "erreur",
 ];
 
 const MB: u64 = 1024 * 1024;
@@ -89,7 +97,9 @@ pub fn model(name: &str) -> Option<Model> {
     };
     let mut m = match name {
         "braise" | "options" | "atelier" | "erreur" => Model::new(Some(manifest()), root(), None),
-        "hub" | "confirm" | "message" | "projets" => Model::new(None, root(), Some(state)),
+        "hub" | "confirm" | "message" | "projets" | "mise-a-jour" => {
+            Model::new(None, root(), Some(state))
+        }
         _ => return None,
     };
     match name {
@@ -104,7 +114,7 @@ pub fn model(name: &str) -> Option<Model> {
                 id: id.into(),
                 name: name.into(),
                 done,
-                total: 0,
+                total: 46 * MB,
                 state,
             };
             w.rows = vec![
@@ -133,6 +143,12 @@ pub fn model(name: &str) -> Option<Model> {
             m.work = w;
             m.time = 2.0;
         }
+        "mise-a-jour" => {
+            m.screen = Screen::Atelier;
+            m.work = Work::download("0.2.0", "SimpleEngine-0.2.0-windows-x64.zip".into());
+            m.work.downloaded(135 * MB, 281 * MB);
+            m.work.elapsed = 8.0;
+        }
         "projets" => {
             m.screen = Screen::Projects;
             m.projects.recent = [("Mon jeu", "Mon jeu"), ("L'île", "L'île"), ("Pong", "Pong")]
@@ -158,6 +174,7 @@ pub fn model(name: &str) -> Option<Model> {
                     false,
                 ),
             ]);
+            m.shortcuts_missing = name == "hub";
             if name == "confirm" {
                 m.confirm = Some(super::app::uninstall_confirm());
             }

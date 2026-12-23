@@ -72,16 +72,22 @@ function Lnk($path, $target, $arguments, $dir) {
   New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
   $s = $sh.CreateShortcut($path); $s.TargetPath = $target; $s.Arguments = $arguments
   $s.WorkingDirectory = $dir; $s.IconLocation = "$($env:SE_ICON),0"; $s.Save()
+  if (-not (Test-Path -LiteralPath $path)) { throw "$path : absent après sa création" }
 }
+# Un raccourci refusé (dossier protégé, antivirus) n'empêche ni l'autre, ni le registre.
+$bad = @()
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
-if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
-if (Test-Path $desk) { Remove-Item -Force $desk }
-if ($env:SE_MENU -eq '1') {
-  Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_EXE '' $env:SE_EXEDIR
-  Lnk (Join-Path $menu 'SimpleEngine Setup.lnk') $env:SE_SETUP '' $env:SE_ROOT
-}
-if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
+try {
+  if ($env:SE_MENU -eq '1') {
+    Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_EXE '' $env:SE_EXEDIR
+    Lnk (Join-Path $menu 'SimpleEngine Setup.lnk') $env:SE_SETUP '' $env:SE_ROOT
+  } elseif (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
+} catch { $bad += "menu Démarrer : $($_.Exception.Message)" }
+try {
+  if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
+  elseif (Test-Path $desk) { Remove-Item -Force $desk }
+} catch { $bad += "bureau : $($_.Exception.Message)" }
 $k = 'HKCU:\' + $env:SE_KEY
 New-Item -Force -Path $k | Out-Null
 $v = @{ DisplayName='SimpleEngine'; DisplayVersion=$env:SE_VERSION; Publisher='SimpleGames';
@@ -101,9 +107,21 @@ if ($env:SE_ASSOC -eq '1') {
 } elseif (Test-Path "$c\$($env:SE_PROGID)") {
   Remove-Item -Recurse -Force "$c\$($env:SE_PROGID)"
 }
+if ($bad.Count) { [Console]::Error.WriteLine($bad -join ' ; '); exit 1 }
+"#;
+
+/// Écrit « 1 » pour chaque raccourci présent : menu Démarrer, puis bureau.
+const PS_SHORTCUTS: &str = r#"
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine\SimpleEngine.lnk'
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
+"$([int](Test-Path $menu)) $([int](Test-Path $desk))"
 "#;
 
 const PS_UNINTEGRATE: &str = r#"
+# Raccourcis et registre sont uniques : s'ils appartiennent à une installation d'un autre dossier,
+# ils restent.
+$owner = (Get-ItemProperty -ErrorAction SilentlyContinue ('HKCU:\' + $env:SE_KEY)).InstallLocation
+if ($owner -and $owner.TrimEnd('\') -ne $env:SE_ROOT.TrimEnd('\')) { exit 0 }
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
 if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
@@ -316,14 +334,28 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
     Ok(())
 }
 
+/// Vrai s'il manque le raccourci du menu Démarrer ou celui du bureau.
+pub fn shortcuts_missing() -> Result<bool> {
+    if cfg!(windows) {
+        let found = powershell(PS_SHORTCUTS, &[], "recherche des raccourcis")?;
+        return Ok(found != "1 1");
+    }
+    let menu = applications_dir().is_none_or(|d| d.join("simpleengine.desktop").is_file());
+    // Sans dossier « Bureau », aucun raccourci n'y est possible.
+    let desk =
+        desktop_dir().is_none_or(|d| !d.is_dir() || d.join("simpleengine.desktop").is_file());
+    Ok(!(menu && desk))
+}
+
 /// Retire raccourcis, entrée de désinstallation et association de fichiers.
-pub fn unintegrate() -> Result<()> {
+pub fn unintegrate(root: &Path) -> Result<()> {
     if cfg!(windows) {
         powershell(
             PS_UNINTEGRATE,
             &[
                 ("SE_KEY", UNINSTALL_KEY.to_string()),
                 ("SE_PROGID", PROG_ID.to_string()),
+                ("SE_ROOT", root.display().to_string()),
             ],
             "suppression des raccourcis",
         )?;

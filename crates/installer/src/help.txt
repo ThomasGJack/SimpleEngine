@@ -10,5 +10,5 @@ SimpleEngine Setup — made by SimpleGames
   --pack DOSSIER --version V [--target T] [--out DIR]
                                            fabrique l'installeur et l'archive portable d'une version
   --screenshot ÉCRAN fichier.png [--scale 2]
-                                           capture d'un écran (braise, options, atelier, hub, projets, confirm, message, erreur)
+                                           capture d'un écran (braise, options, atelier, mise-a-jour, hub, projets, confirm, message, erreur)
   --dir D                                  dossier d'installation (défaut : %LOCALAPPDATA%\Programs\SimpleEngine)

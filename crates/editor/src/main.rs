@@ -119,6 +119,20 @@ impl Options {
     }
 }
 
+/// Mise à jour lancée par un hub trop ancien pour se remplacer lui-même : l'éditeur le fait.
+fn refresh_hub() {
+    let root = std::env::current_exe()
+        .ok()
+        .and_then(|exe| se_starter::installation_of(&exe));
+    if let Some(root) = root {
+        match se_starter::refresh_hub(&root) {
+            Ok(true) => println!("SimpleEngine Setup mis à jour"),
+            Ok(false) => {}
+            Err(e) => eprintln!("SimpleEngine Setup garde son ancienne version : {e}"),
+        }
+    }
+}
+
 /// Dossier d'assets d'un projet sans `.seproj`.
 fn assets_of(project: &Path) -> PathBuf {
     let assets = project.join("assets");
@@ -739,6 +753,7 @@ fn main() -> Result<()> {
         .map_err(|e| anyhow::anyhow!(e));
     }
     let options = Options::parse()?;
+    refresh_hub();
     // Lancement chronométré : c'est un essai automatique, personne ne fermerait la fenêtre.
     let automatic = options.seconds.is_some();
     let result = run(options);

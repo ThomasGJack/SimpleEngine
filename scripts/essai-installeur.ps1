@@ -101,13 +101,17 @@ Check "fichiers .seproj associés" (Test-Path $progid)
 $r = Setup $hub @("--verify")
 Check "fichiers intacts" ($r.Code -eq 0) $r.Text
 
-# 3. L'éditeur s'ouvre par le raccourci et reste ouvert.
+# 3. L'éditeur s'ouvre par le raccourci et reste ouvert. Il remplace un hub plus ancien que lui,
+# laissé par une mise à jour depuis la 0.2.0.
+Set-Content -LiteralPath $hub "ancien hub"
 Start-Process $desk
 $editor = WaitFor "editor" 30
 Start-Sleep 40
 $alive = $editor -and -not $editor.HasExited
 Check "l'éditeur s'ouvre par le raccourci du bureau" ([bool]$alive) $(if ($alive) { $editor.Refresh(); "fenêtre « $($editor.MainWindowTitle) »" } else { "absent ou fermé après 40 s" })
 Photo "editeur-raccourci"
+$bundled = Join-Path $dir "versions\$current\bin\simpleengine-setup.exe"
+Check "l'éditeur met à jour SimpleEngine Setup" ((Get-FileHash -LiteralPath $hub).Hash -eq (Get-FileHash -LiteralPath $bundled).Hash)
 
 # 4. Éditeur ouvert : rien ne doit être cassé.
 if ($alive) {
@@ -122,8 +126,15 @@ if ($alive) {
     Check "après ce refus, fichiers toujours intacts" ($r.Code -eq 0) $r.Text
     Close $editor
 }
+# Raccourcis perdus et hub ouvert : une réinstallation remet tout en place.
+Remove-Item -LiteralPath $desk, $menuLnk
+$window = Start-Process $hub -PassThru
+Start-Sleep 5
+Photo "hub-raccourcis-absents"
 $r = Setup $Setup @("--silent", "--dir", $q)
-Check "réinstaller une fois l'éditeur fermé" ($r.Code -eq 0) $r.Text
+Check "réinstaller, éditeur fermé et SimpleEngine Setup ouvert" ($r.Code -eq 0) $r.Text
+Check "les raccourcis perdus sont revenus" ((Test-Path $desk) -and (Test-Path $menuLnk))
+Close $window
 
 # 5. Double-clic sur un projet.
 $project = Join-Path $game "pong.seproj"
@@ -147,11 +158,17 @@ Photo "projet-trop-recent"
 Close $window
 foreach ($p in (Started "editor")) { Close $p }
 
-# 6. Désinstaller.
+# 6. Une seconde installation ailleurs : retirer la première garde les raccourcis de la seconde.
+$second = Join-Path $base "Seconde"
+$r = Setup $Setup @("--silent", "--dir", "`"$second`"")
+Check "installer dans un second dossier" ($r.Code -eq 0) $r.Text
 $r = Setup $hub @("--uninstall", "--silent")
 Check "désinstaller" ($r.Code -eq 0) $r.Text
 for ($i = 0; $i -lt 30 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
 Check "le dossier d'installation a disparu" (-not (Test-Path $dir)) $(if (Test-Path $dir) { (Get-ChildItem -Recurse $dir | Select-Object -First 5 -ExpandProperty FullName) -join ", " })
+Check "les raccourcis de l'autre installation restent" ((Target $desk).StartsWith($second)) (Target $desk)
+$r = Setup (Join-Path $second "SimpleEngine Setup.exe") @("--uninstall", "--silent")
+Check "désinstaller la seconde" ($r.Code -eq 0) $r.Text
 Check "raccourcis et registre nettoyés" (-not ((Test-Path $desk) -or (Test-Path $menu) -or (Test-Path $key) -or (Test-Path $progid)))
 Check "le projet est toujours là" (Test-Path $project)
 

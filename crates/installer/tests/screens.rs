@@ -86,3 +86,49 @@ fn title_bar_drag_zone() {
     assert!(!screens::is_drag_zone(&hits, (810.0, 20.0)));
     assert!(!screens::is_drag_zone(&hits, (300.0, 60.0)));
 }
+
+/// Pendant une mise à jour, les deux cadres de l'écran étaient vides jusqu'à la fin du
+/// téléchargement.
+#[test]
+fn the_download_screen_says_what_it_does() {
+    use installer::install::Progress;
+    use installer::ui::model::{RowState, Work};
+    const MB: u64 = 1024 * 1024;
+    let mut work = Work::download("0.2.1", "SimpleEngine-0.2.1-windows-x64.zip".into());
+    assert_eq!(work.rows.len(), 1);
+    assert_eq!(work.rows[0].state, RowState::Running);
+    assert_eq!(work.log.len(), 2);
+    work.downloaded(100 * MB, 200 * MB);
+    assert_eq!(
+        (work.rows[0].done, work.rows[0].total),
+        (100 * MB, 200 * MB)
+    );
+    assert!(work.log[1].contains("100,0 / 200 Mo"), "{:?}", work.log);
+
+    // Puis l'installation : chaque composant avance de 0 à 100 %, même en plusieurs fichiers.
+    let bytes = |component: &str, done_bytes| Progress::Bytes {
+        path: "x".into(),
+        component: component.into(),
+        done_bytes,
+        file_done: 1,
+        file_size: 1,
+    };
+    work.apply(
+        &Progress::Start {
+            total_bytes: 40,
+            components: vec!["editor".into(), "client".into()],
+            sizes: vec![30, 10],
+        },
+        &[],
+    );
+    assert_eq!(work.rows.len(), 2);
+    work.apply(&bytes("editor", 15), &[]);
+    assert_eq!((work.rows[0].done, work.rows[0].total), (15, 30));
+    work.apply(&bytes("client", 40), &[]);
+    assert_eq!((work.rows[1].done, work.rows[1].total), (10, 10));
+}
+
+#[test]
+fn the_hub_offers_missing_shortcuts() {
+    assert_eq!(click("hub", 750.0, 163.0), vec![Action::CreateShortcuts]);
+}

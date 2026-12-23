@@ -22,6 +22,8 @@ pub enum Progress {
     Start {
         total_bytes: u64,
         components: Vec<String>,
+        /// Octets de chaque composant, dans le même ordre.
+        sizes: Vec<u64>,
     },
     /// Un composant commence.
     Component { id: String },
@@ -97,6 +99,10 @@ pub fn install(
     progress(Progress::Start {
         total_bytes: total,
         components: components.clone(),
+        sizes: components
+            .iter()
+            .map(|c| manifest.size_of(std::slice::from_ref(c)))
+            .collect(),
     });
 
     let versions = req.root.join(VERSIONS_DIR);
@@ -357,12 +363,16 @@ pub fn remove_version(root: &Path, version: &str) -> Result<InstallState> {
 /// voir [`crate::system::schedule_self_delete`].
 pub fn remove_all_files(root: &Path) -> Result<()> {
     remove_all_versions(root)?;
-    for name in [
+    for p in [
         crate::state::STATE_FILE,
         crate::setup_exe_name(),
         crate::system::ICON_FILE,
-    ] {
-        let p = root.join(name);
+    ]
+    .map(|n| root.join(n))
+    .into_iter()
+    .chain([se_starter::replaced_program(
+        &root.join(crate::setup_exe_name()),
+    )]) {
         match std::fs::remove_file(&p) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
