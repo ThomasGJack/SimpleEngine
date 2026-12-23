@@ -136,6 +136,38 @@ Check "réinstaller, éditeur fermé et SimpleEngine Setup ouvert" ($r.Code -eq 
 Check "les raccourcis perdus sont revenus" ((Test-Path $desk) -and (Test-Path $menuLnk))
 Close $window
 
+# Téléchargement depuis le hub, comme une mise à jour : « Installer à côté » de la 0.1.0, deuxième
+# ligne de la liste. Les captures montrent l'écran d'avancement.
+Add-Type -Namespace Win -Name Mouse -MemberDefinition @"
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+public struct RECT { public int L, T, R, B; }
+"@
+[Win.Mouse]::SetProcessDPIAware() | Out-Null
+$window = Start-Process $hub -PassThru
+Start-Sleep 12
+$window.Refresh()
+$r = New-Object Win.Mouse+RECT
+[Win.Mouse]::GetWindowRect($window.MainWindowHandle, [ref]$r) | Out-Null
+$k = ($r.R - $r.L) / 880
+Photo "hub"
+[Win.Mouse]::SetCursorPos($r.L + 785 * $k, $r.T + 278 * $k) | Out-Null
+Start-Sleep 1
+[Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+[Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+for ($i = 1; $i -le 6; $i++) { Start-Sleep -Milliseconds 700; Photo "telechargement-$i" }
+$there = $false
+for ($i = 0; $i -lt 120 -and -not $there; $i++) {
+    Start-Sleep 1
+    $there = (Get-Content -Raw -Encoding utf8 (Join-Path $dir "install.json") | ConvertFrom-Json).versions.version -contains "0.1.0"
+}
+Check "télécharger une version depuis SimpleEngine Setup" $there
+Start-Sleep 5
+Photo "telechargement-fini"
+Close $window
+
 # 5. Double-clic sur un projet.
 $project = Join-Path $game "pong.seproj"
 Invoke-Item -LiteralPath $project
