@@ -1482,6 +1482,9 @@ impl App {
         );
         self.reader = Some(crate::reader::ScreenReader::attach(event_loop, &window));
         let mut renderer = WindowRenderer::new(window.clone())?;
+        // Montrée une fois la carte graphique ouverte (plus d'une seconde parfois) : jusque-là,
+        // elle resterait blanche et ne répondrait pas.
+        window.set_visible(true);
         renderer.set_vsync(self.options.vsync);
         renderer
             .sprites_mut()
