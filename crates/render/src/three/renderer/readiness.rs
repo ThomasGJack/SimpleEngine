@@ -172,8 +172,35 @@ impl Renderer3d {
             msaa: self.post.msaa_for(settings.msaa),
         };
         let mut jobs = Vec::new();
+        // Le tracé des reflets d'abord : c'est le plus long.
+        self.trace_jobs(settings, &mut jobs);
         self.plan_kinds(source, (None, false), PLAIN, &mut jobs);
         jobs
+    }
+
+    /// Ajoute à `jobs` les tracés des reflets, de l'occlusion et des vitres, si `settings` les
+    /// demande.
+    pub(super) fn trace_jobs(&self, settings: &PostSettings, jobs: &mut Vec<Job>) {
+        if settings.ray_tracing.wants_hybrid()
+            && let Some(rt) = &self.rt
+        {
+            rt.hybrid.plan(jobs);
+        }
+    }
+
+    /// Reflets et occlusion tracés, demandés en jeu avant d'être compilés : l'image s'en passe
+    /// en attendant, comme avec le ray tracing coupé.
+    fn without_unready_traces(&mut self, settings: &mut PostSettings) {
+        let ready = self.rt.as_ref().is_none_or(|rt| rt.hybrid.ready());
+        if ready || self.loading_frame || self.patient || !settings.ray_tracing.wants_hybrid() {
+            return;
+        }
+        let mut jobs = Vec::new();
+        self.trace_jobs(settings, &mut jobs);
+        self.spare.first(jobs);
+        settings.ray_tracing.reflections = false;
+        settings.ray_tracing.ao = false;
+        settings.ray_tracing.bounce_light = false;
     }
 
     /// Garde les ombres par rayons et le MSAA de l'image d'avant tant que les pipelines du
@@ -195,6 +222,7 @@ impl Renderer3d {
         }
         let drawn = self.source(frame, settings);
         self.drawn_source = Some((drawn, settings.ray_tracing, settings.msaa));
+        self.without_unready_traces(settings);
     }
 
     /// Objets de `all` à dessiner maintenant ; `None` : tous, tels quels. Ce qui manque aux

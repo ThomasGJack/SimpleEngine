@@ -727,6 +727,9 @@ impl Renderer3d {
             && rts.reflections
             && !rt_light
             && !rt_path
+            && (self.loading_frame
+                || self.patient
+                || self.rt.as_ref().is_some_and(|rt| rt.hybrid.glass_ready()))
             && culled.main.iter().any(|g| self.shows_through(g));
         if let Some(rt) = self.rt.as_mut() {
             rt.glass.prepare(gpu, mirrors.then_some(size));

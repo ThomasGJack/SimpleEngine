@@ -775,6 +775,10 @@ impl Renderer3d {
                 set.plan(&mut jobs);
             }
         }
+        // Coupés au départ, le joueur peut les demander dans les options.
+        if let Some(rt) = &self.rt {
+            rt.hybrid.plan(&mut jobs);
+        }
         self.spare.run(jobs, false);
     }
 
@@ -817,7 +821,9 @@ impl Renderer3d {
         let start = crate::clock::Instant::now();
         if frame.continuous {
             self.plan_pipelines(gpu, &frame.post);
-            let shown = self.material_jobs(gpu, frame);
+            let mut shown = Vec::new();
+            self.trace_jobs(&frame.post.sanitized(), &mut shown);
+            shown.extend(self.material_jobs(gpu, frame));
             self.background.first(shown);
             self.start_background(false);
             self.background.finish();
