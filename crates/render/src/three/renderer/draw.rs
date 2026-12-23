@@ -394,12 +394,23 @@ impl Renderer3d {
         {
             rt.tracer.forget_motion();
         }
+        // Objets que les rayons gardent bien qu'un carré fusionné les remplace à l'écran. L'ultra
+        // lit au point touché l'objet dessiné : rien d'autre n'entre dans sa structure.
+        let held = &self.hlod.held.objects;
+        let holds = reach.is_none() && !rt_path && !rt_light && !held.is_empty();
+        let traced: Vec<&ModelInstance> = if holds {
+            let held = held.iter().filter_map(|&i| frame.instances.get(i as usize));
+            order.iter().copied().chain(held).collect()
+        } else {
+            Vec::new()
+        };
+        let traced = if holds { &traced } else { &order };
         let tlas_built = (rays || lueur_hw)
             && self
                 .build_tlas(
                     gpu,
                     early.as_mut().unwrap_or(&mut *encoder),
-                    &order,
+                    traced,
                     &spheres,
                     reach,
                     // L'image vient de ces rayons : rien n'y manque.
