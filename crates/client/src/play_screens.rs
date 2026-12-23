@@ -4,7 +4,8 @@
 //! - `pause` : Échap (Start à la manette), en ligne hors d'une course ;
 //! - l'affichage de jeu (`hud`, ou le seul écran marqué `"hud": true`) : en ligne, hors d'une
 //!   course, dès que le joueur est dans la partie ;
-//! - `aide_touches` : une seule fois par joueur, au début de sa première partie.
+//! - `aide_touches` : une seule fois par joueur, au début de sa première partie ; un clic
+//!   n'importe où, Échap ou Entrée la ferme.
 //!
 //! L'option `options.game.names` (noms au-dessus des joueurs) et l'aide déjà vue sont gardées dans
 //! le dossier du joueur, fichier [`USER_FILE`].
@@ -307,7 +308,14 @@ mod tests {
         screens.first_help(&mut world);
         assert_eq!(stack(&world), [HELP_SCREEN]);
         assert!(help_open(&world));
-        world.get_non_send_mut::<UiFlow>().unwrap().close_top();
+        // Un clic à côté du bouton suffit ; l'image d'ouverture, elle, n'écoute pas encore.
+        let registry = se_ecs::ComponentRegistry::with_base_components();
+        let (mut ui, _) = crate::game_ui::GameUi::new(&root);
+        let corner = Some(glam::Vec2::new(5.0, 700.0));
+        ui.frame(&mut world, &registry, (1280, 720), corner, true);
+        assert!(help_open(&world));
+        ui.frame(&mut world, &registry, (1280, 720), corner, true);
+        assert!(!help_open(&world));
         screens.first_help(&mut world);
         assert!(stack(&world).is_empty());
         let mut again = PlayScreens::new(Some(&dir), true);

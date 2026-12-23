@@ -339,7 +339,7 @@ impl GameUi {
         (Some(ui), messages)
     }
 
-    fn new(assets: &Path) -> (Self, Vec<String>) {
+    pub(crate) fn new(assets: &Path) -> (Self, Vec<String>) {
         let mut messages = Vec::new();
         let input = match InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)")) {
             Ok(map) => InputState::new(map),
@@ -566,6 +566,15 @@ impl GameUi {
             back: pressed("ui_back"),
             pointer,
             click,
+        };
+        // L'aide des touches n'a rien à choisir : un clic n'importe où la ferme.
+        let input = if click && !fresh && flow.current() == Some(crate::play_screens::HELP_SCREEN) {
+            UiInput {
+                back: true,
+                ..UiInput::default()
+            }
+        } else {
+            input
         };
         let (input, asked) = self.obey_reader(world, &mut flow, input);
         // Clics de l'IA : les scripts viennent de les recevoir.

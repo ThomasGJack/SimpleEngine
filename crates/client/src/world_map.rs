@@ -41,6 +41,12 @@ const MAX_OBJECTS: usize = 60_000;
 const MIN_OBJECT: f32 = 0.4;
 /// Au-dessous de cette épaisseur (m), un objet est un sol ou une route.
 const FLAT: f32 = 0.3;
+/// À partir de cette taille (m), un modèle est dessiné avec sa vraie forme et ses couleurs : la
+/// boîte d'une route en virage couvrirait tout ce qui l'entoure.
+const SHAPED: f32 = 20.0;
+/// Un objet au moins autant de fois plus grand que tout le reste, et plus haut, est un décor
+/// lointain (ceinture de montagnes, dôme de ciel) : il cacherait la carte entière.
+const BACKDROP: f32 = 2.0;
 /// Un clic à moins de cette part de la portée du repère du joueur l'enlève.
 const WAYPOINT_HIT: f32 = 0.06;
 /// Action de `.seui` qui retire le repère du joueur.
@@ -289,6 +295,25 @@ impl MapCanvas {
         }
     }
 
+    /// Triangle plein, sans adoucir les bords : ceux d'un même modèle se touchent sans joint.
+    fn triangle(&mut self, points: [Vec2; 3], color: [u8; 3]) {
+        let [a, b, c] = points.map(|p| self.px(p));
+        let area = (b - a).perp_dot(c - a);
+        if !area.is_finite() || area.abs() < 1e-4 {
+            return;
+        }
+        let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+        for y in self.range(lo.y, hi.y) {
+            for x in self.range(lo.x, hi.x) {
+                let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                let side = |from: Vec2, to: Vec2| (to - from).perp_dot(p - from) * area.signum();
+                if side(a, b) >= 0.0 && side(b, c) >= 0.0 && side(c, a) >= 0.0 {
+                    self.blend(x, y, color, 1.0);
+                }
+            }
+        }
+    }
+
     /// Rectangle aligné sur les axes.
     pub fn rect(&mut self, min: Vec2, max: Vec2, color: [u8; 3]) {
         let corners = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
@@ -338,6 +363,8 @@ struct Shape {
     model: Option<String>,
     matrix: Mat4,
     tint: [f32; 4],
+    /// Une matière cache les couleurs du modèle.
+    covered: bool,
 }
 
 /// Tout ce qu'il faut pour dessiner le fond hors du fil principal.
@@ -375,14 +402,18 @@ fn scenery(world: &mut World, assets: &Path) -> (u64, Scenery) {
     let mut h = std::hash::DefaultHasher::new();
     // Morceaux cuits d'un terrain : le terrain lui-même est dessiné, avec son relief.
     let terrains: Vec<String> = world
-        .query_filtered::<&Name, With<se_terrain::TerrainComponent>>()
+        .query::<&se_terrain::TerrainComponent>()
         .iter(world)
-        .map(|n| format!("{} / ", n.0))
+        .map(|t| t.path.clone())
         .collect();
-    let mut models = world
-        .query_filtered::<(&Transform3d, &Model3d, Option<&RigidBody3d>, Option<&Name>), Fixed>();
-    for (t, m, body, name) in models.iter(world) {
-        if name.is_some_and(|n| terrains.iter().any(|t| n.0.starts_with(t))) {
+    let mut models = world.query_filtered::<(
+        &Transform3d,
+        &Model3d,
+        Option<&RigidBody3d>,
+        Option<&se_ecs::Material3d>,
+    ), Fixed>();
+    for (t, m, body, matter) in models.iter(world) {
+        if (terrains.iter()).any(|t| se_terrain::is_terrain_piece(&m.model, t)) {
             continue;
         }
         if body.is_some_and(|b| b.kind != BodyKind::Fixed) || m.tint[3] < 0.05 {
@@ -390,12 +421,20 @@ fn scenery(world: &mut World, assets: &Path) -> (u64, Scenery) {
         }
         let matrix = t.matrix();
         sealed_hash(&mut h, &matrix.to_cols_array());
-        sealed_hash(&mut h, &m.tint);
+        // Une matière remplace la couleur du modèle ; elle est donnée en linéaire.
+        let mut tint = m.tint;
+        if let Some(matter) = matter {
+            for (t, c) in tint.iter_mut().zip(matter.base_color).take(3) {
+                *t *= c.clamp(0.0, 1.0).powf(1.0 / 2.2);
+            }
+        }
+        sealed_hash(&mut h, &tint);
         m.model.hash(&mut h);
         out.shapes.push(Shape {
             model: Some(m.model.clone()),
             matrix,
-            tint: m.tint,
+            tint,
+            covered: matter.is_some(),
         });
     }
     let mut sprites = world.query_filtered::<
@@ -418,6 +457,7 @@ fn scenery(world: &mut World, assets: &Path) -> (u64, Scenery) {
             model: None,
             matrix,
             tint: s.color,
+            covered: false,
         });
     }
     for (t, map) in world.query::<(&Transform, &Tilemap)>().iter(world) {
@@ -448,10 +488,122 @@ struct Footprint {
     top: f32,
     thickness: f32,
     tint: [f32; 4],
+    matrix: Mat4,
+    color: Option<[u8; 3]>,
+    covered: bool,
+    /// Vraie forme d'un grand modèle.
+    outline: Option<Arc<Vec<Facet>>>,
 }
 
-fn footprint(shape: &Shape, bounds: (Vec3, Vec3)) -> Option<Footprint> {
-    let (lo, hi) = bounds;
+impl Footprint {
+    fn size(&self) -> f32 {
+        let c = &self.corners;
+        c[0].distance(c[2]).max(c[1].distance(c[3]))
+    }
+}
+
+/// Triangle d'un modèle et sa couleur (sRGB).
+struct Facet {
+    points: [Vec3; 3],
+    color: [u8; 3],
+}
+
+/// Ce que la carte retient d'un modèle.
+struct Plan {
+    bounds: (Vec3, Vec3),
+    /// Couleur moyenne ; `None` pour une forme de base, blanche tant qu'on ne la teinte pas.
+    color: Option<[u8; 3]>,
+    outline: Option<Arc<Vec<Facet>>>,
+}
+
+fn plan_of(model: &se_render::ModelData, basic: bool, scale: f32) -> Option<Plan> {
+    let bounds = model.bounds()?;
+    let size = bounds.1 - bounds.0;
+    let shaped = Vec2::new(size.x, size.z).length() * scale >= SHAPED;
+    let color = (!basic).then(|| {
+        // Pondérée par le nombre de sommets : le feuillage compte plus que le tronc.
+        let (mut sum, mut n) = (Vec3::ZERO, 0.0f32);
+        for mesh in &model.meshes {
+            let weight = mesh.vertices.len() as f32;
+            sum += Vec3::from(mean_color(model, mesh).map(f32::from)) * weight;
+            n += weight;
+        }
+        (sum / n.max(1.0)).to_array().map(|c| c as u8)
+    });
+    Some(Plan {
+        bounds,
+        color,
+        outline: (shaped && !basic).then(|| Arc::new(facets(model))),
+    })
+}
+
+/// Triangles vus du ciel, du plus bas au plus haut.
+fn facets(model: &se_render::ModelData) -> Vec<Facet> {
+    let mut out = Vec::new();
+    for mesh in &model.meshes {
+        let color = mean_color(model, mesh);
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let at = |i: u32| mesh.vertices.get(i as usize).map(|v| v.position.into());
+            if let (Some(a), Some(b), Some(c)) = (at(t[0]), at(t[1]), at(t[2])) {
+                let points: [Vec3; 3] = [a, b, c];
+                out.push(Facet { points, color });
+            }
+        }
+    }
+    let height = |f: &Facet| f.points.iter().map(|p| p.y).sum::<f32>();
+    out.sort_by(|a, b| height(a).total_cmp(&height(b)));
+    out
+}
+
+/// Couleur moyenne d'un maillage : matière, texture et couleurs de sommets.
+fn mean_color(model: &se_render::ModelData, mesh: &se_render::MeshData) -> [u8; 3] {
+    let mut color = Vec3::splat(0.8);
+    if let Some(m) = model.materials.get(mesh.material) {
+        color = Vec3::from_slice(&m.base_color[..3]);
+        if let Some(image) = m.base_color_texture.and_then(|i| model.images.get(i)) {
+            // Un millier de points suffit pour une moyenne.
+            let step = (image.rgba().len() / 4 / 1000).max(1);
+            let (mut sum, mut n) = (Vec3::ZERO, 0.0f32);
+            for p in image.rgba().as_chunks::<4>().0.iter().step_by(step) {
+                sum += Vec3::new(f32::from(p[0]), f32::from(p[1]), f32::from(p[2])) / 255.0;
+                n += 1.0;
+            }
+            color *= (sum / n.max(1.0)).powf(2.2);
+        }
+    }
+    if !mesh.detail.is_empty() {
+        let sum: Vec3 = (mesh.detail.iter())
+            .map(|d| Vec3::from_slice(&d.color()[..3]))
+            .sum();
+        color *= sum / mesh.detail.len() as f32;
+    }
+    let c = color.clamp(Vec3::ZERO, Vec3::ONE).powf(1.0 / 2.2) * 255.0;
+    [c.x as u8, c.y as u8, c.z as u8]
+}
+
+/// Retire les décors lointains, du plus grand au plus petit. `lo`, `hi` : étendue des terrains.
+fn drop_backdrops(prints: &mut Vec<Footprint>, (lo, hi): (Vec2, Vec2)) {
+    while let Some(i) =
+        (0..prints.len()).max_by(|a, b| prints[*a].size().total_cmp(&prints[*b].size()))
+    {
+        let (mut lo, mut hi, mut top) = (lo, hi, f32::MIN);
+        for (_, f) in prints.iter().enumerate().filter(|(k, _)| *k != i) {
+            for c in f.corners {
+                lo = lo.min(c);
+                hi = hi.max(c);
+            }
+            top = top.max(f.top);
+        }
+        let big = &prints[i];
+        if lo.x > hi.x || big.size() < lo.distance(hi) * BACKDROP || big.top <= top {
+            return;
+        }
+        prints.swap_remove(i);
+    }
+}
+
+fn footprint(shape: &Shape, plan: &Plan) -> Option<Footprint> {
+    let (lo, hi) = plan.bounds;
     let mut y = (f32::MAX, f32::MIN);
     for i in 0..8 {
         let pick = |bit: u32, a: f32, b: f32| if i >> bit & 1 == 0 { a } else { b };
@@ -479,6 +631,10 @@ fn footprint(shape: &Shape, bounds: (Vec3, Vec3)) -> Option<Footprint> {
         top: y.1,
         thickness: y.1 - y.0,
         tint: shape.tint,
+        matrix: shape.matrix,
+        color: plan.color.filter(|_| !shape.covered),
+        covered: shape.covered,
+        outline: plan.outline.clone(),
     })
 }
 
@@ -494,32 +650,46 @@ fn paint(tint: [f32; 4], base: [u8; 3]) -> [u8; 3] {
     })
 }
 
+/// Couleur d'un modèle, teintée.
+fn multiply(tint: [f32; 4], color: [u8; 3]) -> [u8; 3] {
+    std::array::from_fn(|i| (f32::from(color[i]) * tint[i].clamp(0.0, 1.0)).round() as u8)
+}
+
 fn draw_scenery(scenery: &Scenery) -> Option<MapGround> {
-    let mut sizes: HashMap<&str, Option<(Vec3, Vec3)>> = HashMap::new();
+    let cube = Plan {
+        bounds: (Vec3::splat(-0.5), Vec3::splat(0.5)),
+        color: None,
+        outline: None,
+    };
+    // Plus grande échelle de chaque modèle : décide s'il faut sa vraie forme.
+    let mut scales: HashMap<&str, f32> = HashMap::new();
+    for shape in &scenery.shapes {
+        if let Some(model) = &shape.model {
+            let (x, z) = (shape.matrix.x_axis.length(), shape.matrix.z_axis.length());
+            let best = scales.entry(model).or_default();
+            *best = best.max(x).max(z);
+        }
+    }
+    let plans: HashMap<&str, Plan> = scales
+        .into_iter()
+        .filter_map(|(model, scale)| {
+            let path = if model.starts_with('@') {
+                PathBuf::from(model)
+            } else {
+                se_core::asset_path(&scenery.assets, model)
+            };
+            let data = crate::view3d::load_model_data(&path).ok()?;
+            Some((model, plan_of(&data, model.starts_with('@'), scale)?))
+        })
+        .collect();
     let mut prints: Vec<Footprint> = scenery
         .shapes
         .iter()
-        .filter_map(|shape| {
-            let bounds = match &shape.model {
-                None => Some((Vec3::splat(-0.5), Vec3::splat(0.5))),
-                Some(model) => *sizes.entry(model).or_insert_with(|| {
-                    let path = if model.starts_with('@') {
-                        PathBuf::from(model)
-                    } else {
-                        se_core::asset_path(&scenery.assets, model)
-                    };
-                    crate::view3d::load_model_data(&path).ok()?.bounds()
-                }),
-            };
-            footprint(shape, bounds?)
+        .filter_map(|shape| match &shape.model {
+            None => footprint(shape, &cube),
+            Some(model) => footprint(shape, plans.get(model.as_str())?),
         })
         .collect();
-    let area = |f: &Footprint| f.corners[0].distance_squared(f.corners[2]);
-    if prints.len() > MAX_OBJECTS {
-        prints.sort_by(|a, b| area(b).total_cmp(&area(a)));
-        prints.truncate(MAX_OBJECTS);
-    }
-    prints.sort_by(|a, b| a.top.total_cmp(&b.top));
     let terrains: Vec<se_terrain::Terrain> = scenery
         .terrains
         .iter()
@@ -527,16 +697,25 @@ fn draw_scenery(scenery: &Scenery) -> Option<MapGround> {
         .collect();
     let mut lo = Vec2::MAX;
     let mut hi = Vec2::MIN;
+    for t in &terrains {
+        let (a, size) = (t.heights.origin(), t.heights.size());
+        for p in [Vec2::new(a.x, -a.y), Vec2::new(a.x + size.x, -a.y - size.y)] {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+    }
+    drop_backdrops(&mut prints, (lo, hi));
+    let area = |f: &Footprint| f.corners[0].distance_squared(f.corners[2]);
+    if prints.len() > MAX_OBJECTS {
+        prints.sort_by(|a, b| area(b).total_cmp(&area(a)));
+        prints.truncate(MAX_OBJECTS);
+    }
+    prints.sort_by(|a, b| a.top.total_cmp(&b.top));
     let mut cover = |p: Vec2| {
         lo = lo.min(p);
         hi = hi.max(p);
     };
     prints.iter().flat_map(|f| f.corners).for_each(&mut cover);
-    for t in &terrains {
-        let (a, size) = (t.heights.origin(), t.heights.size());
-        cover(Vec2::new(a.x, -a.y));
-        cover(Vec2::new(a.x + size.x, -a.y - size.y));
-    }
     let mut cells = Vec::new();
     for (at, map) in &scenery.tilemaps {
         let half = Vec2::from(map.cell_size) * 0.5;
@@ -558,25 +737,35 @@ fn draw_scenery(scenery: &Scenery) -> Option<MapGround> {
     for terrain in &terrains {
         draw_terrain(&mut canvas, terrain);
     }
-    for (matrix, size) in &scenery.water {
-        let half = *size * 0.5;
-        let at = |x: f32, z: f32| on_map(matrix.transform_point3(Vec3::new(x, 0.0, z)));
-        let corners = [
-            at(-half.x, -half.y),
-            at(half.x, -half.y),
-            at(half.x, half.y),
-            at(-half.x, half.y),
-        ];
-        canvas.polygon(&corners, WATER, 0.9);
-    }
     for (a, b) in cells {
         canvas.rect(a, b, BUILDING);
     }
+    // Chaque plan d'eau couvre ce qui est plus bas que lui.
+    let mut water: Vec<&(Mat4, Vec2)> = scenery.water.iter().collect();
+    water.sort_by(|a, b| b.0.w_axis.y.total_cmp(&a.0.w_axis.y));
     for f in &prints {
-        if f.thickness < FLAT {
-            canvas.polygon(&f.corners, paint(f.tint, GROUND), f.tint[3].min(1.0));
+        while let Some((matrix, size)) = water.pop_if(|w| w.0.w_axis.y <= f.top) {
+            draw_water(&mut canvas, matrix, *size);
+        }
+        if let Some(outline) = &f.outline {
+            for facet in outline.iter() {
+                let at = facet.points.map(|p| on_map(f.matrix.transform_point3(p)));
+                let color = if f.covered {
+                    paint(f.tint, BUILDING)
+                } else {
+                    multiply(f.tint, facet.color)
+                };
+                canvas.triangle(at, color);
+            }
+        } else if f.thickness < FLAT {
+            let color = f
+                .color
+                .map_or_else(|| paint(f.tint, GROUND), |c| multiply(f.tint, c));
+            canvas.polygon(&f.corners, color, f.tint[3].min(1.0));
         } else {
-            let color = paint(f.tint, BUILDING);
+            let color = f
+                .color
+                .map_or_else(|| paint(f.tint, BUILDING), |c| multiply(f.tint, c));
             canvas.polygon(&f.corners, color.map(|c| c / 2), 1.0);
             // Liseré sombre d'un pixel : deux objets voisins restent distincts.
             let c = f.corners.iter().sum::<Vec2>() / 4.0;
@@ -587,7 +776,22 @@ fn draw_scenery(scenery: &Scenery) -> Option<MapGround> {
             canvas.polygon(&inner, color, 1.0);
         }
     }
+    while let Some((matrix, size)) = water.pop() {
+        draw_water(&mut canvas, matrix, *size);
+    }
     canvas.finish()
+}
+
+fn draw_water(canvas: &mut MapCanvas, matrix: &Mat4, size: Vec2) {
+    let half = size * 0.5;
+    let at = |x: f32, z: f32| on_map(matrix.transform_point3(Vec3::new(x, 0.0, z)));
+    let corners = [
+        at(-half.x, -half.y),
+        at(half.x, -half.y),
+        at(half.x, half.y),
+        at(-half.x, half.y),
+    ];
+    canvas.polygon(&corners, WATER, 0.9);
 }
 
 /// Relief ombré du nord-ouest, couleurs des couches du terrain, eau.
@@ -1039,5 +1243,47 @@ mod tests {
         assert_eq!(scenery(&mut world, Path::new(".")).0, first);
         world.spawn(cube(40.0));
         assert_ne!(scenery(&mut world, Path::new(".")).0, first);
+    }
+
+    /// Des montagnes à l'horizon ou un dôme de ciel cachaient toute la carte ; un grand sol,
+    /// lui, en fait partie.
+    #[test]
+    fn a_far_backdrop_does_not_hide_the_map() {
+        let mut world = World::new();
+        let block = |x: f32, y: f32, size: Vec3| {
+            (
+                Model3d::new("@cube"),
+                Transform3d {
+                    scale: size,
+                    ..Transform3d::from_xyz(x, y, 0.0)
+                },
+            )
+        };
+        world.spawn(block(-20.0, 1.5, Vec3::new(4.0, 3.0, 4.0)));
+        world.spawn(block(20.0, 1.5, Vec3::new(4.0, 3.0, 4.0)));
+        let extent = |world: &mut World| {
+            let (_, s) = scenery(world, Path::new("."));
+            draw_scenery(&s).unwrap().max.x
+        };
+        let alone = extent(&mut world);
+        world.spawn(block(0.0, 300.0, Vec3::new(7000.0, 700.0, 7000.0)));
+        assert_eq!(extent(&mut world), alone);
+        world.spawn(block(0.0, -0.5, Vec3::new(400.0, 1.0, 400.0)));
+        assert!(extent(&mut world) > 199.0);
+    }
+
+    /// Les morceaux cuits d'un terrain sont reconnus à leur modèle, quel que soit leur nom.
+    #[test]
+    fn baked_terrain_pieces_are_not_buildings() {
+        let mut world = World::new();
+        world.spawn(se_terrain::TerrainComponent {
+            path: "terrains/col.seterrain".into(),
+            chunk_size: 200.0,
+            lod: 0,
+        });
+        let piece = "terrains/col_baked/chunk_0_0_lod0.glb";
+        world.spawn((Model3d::new(piece), Transform3d::default()));
+        world.spawn((Model3d::new("@cube"), Transform3d::default()));
+        assert_eq!(scenery(&mut world, Path::new(".")).1.shapes.len(), 1);
     }
 }
