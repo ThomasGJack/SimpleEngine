@@ -60,13 +60,7 @@ fn every_scene_plays_the_same_after_stop() {
             .unwrap();
         let mut state = EditorState::new(assets, dir.join("mcp.toml")).unwrap();
         state.open_scene(&file);
-        if errors(&state)
-            .iter()
-            .any(|e| e.contains("composant « LivingCity » inconnu"))
-        {
-            println!("{name} : réservée au serveur");
-            continue;
-        }
+        assert!(errors(&state).is_empty(), "{name} : {:?}", errors(&state));
         played += 1;
         let start = shot(&mut state);
         // Une longue partie d'abord : rien ne doit en rester.

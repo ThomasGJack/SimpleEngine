@@ -206,7 +206,8 @@ fn compile(project: &Path, work: &Path) -> Vec<String> {
             target: None,
             platform: Some(DistPlatform::Windows),
             runtime: Some(runtime.clone()),
-            workspace: PathBuf::from("."),
+            // Les ressources officielles viennent du moteur courant.
+            workspace: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
             optimize: true,
         };
         if let Err(e) = build(&options) {
