@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_ecart_lumiere -- [--scenes miroir,verre]
-//!     [--size 1920x1080] [--quality ultra] [--samples 1024] [--frames 60]
+//!     [--size 1920x1080] [--quality ultra] [--samples 1024] [--bounces 8] [--frames 60] [--settle 32]
 //!     [--set '{"ray_tracing":{"path_bounces":4}}'] [--png dossier] [--json fichier]
 //!     [--references dossier]
 //! ```
@@ -34,9 +34,10 @@ use se_render::{
 };
 use serde_json::{Value, json};
 
-const SCENES: [&str; 9] = [
+const SCENES: [&str; 10] = [
     "piece_noire",
     "piece_fermee",
+    "piece_fenetre",
     "miroir",
     "metal_rugueux",
     "verre",
@@ -66,7 +67,11 @@ struct Args {
     size: (u32, u32),
     quality: RenderQuality,
     samples: u32,
+    /// Rebonds de l'image de référence.
+    bounces: u32,
     frames: u32,
+    /// Images avant de juger une caméra immobile.
+    settle: u32,
     set: Option<Value>,
     png: Option<PathBuf>,
     json: Option<PathBuf>,
@@ -79,7 +84,9 @@ fn args() -> Result<Args> {
         size: (1920, 1080),
         quality: RenderQuality::Ultra,
         samples: 1024,
+        bounces: PathTraceSettings::default().bounces,
         frames: 60,
+        settle: PATH_FRAMES,
         set: None,
         png: None,
         json: None,
@@ -100,7 +107,9 @@ fn args() -> Result<Args> {
             }
             "--quality" => out.quality = serde_json::from_value(json!(v)).context("--quality")?,
             "--samples" => out.samples = v.parse()?,
+            "--bounces" => out.bounces = v.parse()?,
             "--frames" => out.frames = v.parse()?,
+            "--settle" => out.settle = v.parse()?,
             "--set" => {
                 out.set = Some(serde_json::from_str(&v).context("--set attend un objet JSON")?);
             }
@@ -108,7 +117,7 @@ fn args() -> Result<Args> {
             "--json" => out.json = Some(v.into()),
             "--references" => out.references = Some(v.into()),
             _ => bail!(
-                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --frames, --set, --png, --json, --references"
+                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --bounces, --frames, --settle, --set, --png, --json, --references"
             ),
         }
     }
@@ -179,7 +188,10 @@ fn reference(
 ) -> Result<(ImageData, f32), RenderError> {
     let file = args.references.as_ref().map(|dir| {
         let (w, h) = args.size;
-        dir.join(format!("{name}_{w}x{h}_{}.png", args.samples))
+        dir.join(format!(
+            "{name}_{w}x{h}_{}_{}.png",
+            args.samples, args.bounces
+        ))
     });
     if let Some(path) = &file
         && let Ok(text) = std::fs::read_to_string(path.with_extension("ev"))
@@ -189,7 +201,7 @@ fn reference(
     }
     let settings = PathTraceSettings {
         samples: args.samples,
-        ..PathTraceSettings::default()
+        bounces: args.bounces,
     };
     let out = r.render_reference(frame, settings)?;
     if let Some(path) = &file {
@@ -200,13 +212,17 @@ fn reference(
     Ok((out.image, out.exposure_ev))
 }
 
-/// Image vue par une caméra arrêtée depuis [`PATH_FRAMES`] images.
-fn stand(r: &mut OffscreenRenderer, frame: &Frame3d<'_>) -> Result<ImageData, RenderError> {
+/// Image vue par une caméra arrêtée depuis `wait` images.
+fn stand(
+    r: &mut OffscreenRenderer,
+    frame: &Frame3d<'_>,
+    wait: u32,
+) -> Result<ImageData, RenderError> {
     let mut f = frame.clone();
     f.continuous = false;
     r.draw_3d(&f)?;
     f.continuous = true;
-    for _ in 2..PATH_FRAMES {
+    for _ in 2..wait {
         r.draw_3d(&f)?;
         r.gpu().wait_idle()?;
     }
@@ -253,7 +269,7 @@ fn measure(
     step("référence");
     frame.post.exposure.auto = false;
     frame.post.exposure.compensation = exposure;
-    let still = stand(r, &frame)?;
+    let still = stand(r, &frame, args.settle)?;
     let first = walk(r, &frame, 0)?;
     let second = walk(r, &frame, 5)?;
     step("caméra immobile et deux trajets");

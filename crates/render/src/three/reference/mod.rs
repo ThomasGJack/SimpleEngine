@@ -52,7 +52,9 @@ impl Default for PathTraceSettings {
     fn default() -> Self {
         Self {
             samples: 256,
-            bounces: 8,
+            // Dans une pièce claire, chaque rebond garde les quatre cinquièmes de la lumière : après
+            // huit, il en manquait encore un cinquième.
+            bounces: 32,
         }
     }
 }

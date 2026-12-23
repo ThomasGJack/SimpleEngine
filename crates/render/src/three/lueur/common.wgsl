@@ -50,7 +50,8 @@ struct LueurParams {
     // x : épaississement des surfaces (voxels), y : seuil de contact (voxels),
     // z : marge des boîtes d'instances (voxels), w : nombre de pas maximal d'un rayon.
     misc: vec4<f32>,
-    // x : n° d'image, y : options (1 actif, 2 reflets, 4 RT matériel), z : lumières
+    // x : n° d'image, y : options (1 actif, 2 reflets, 4 RT matériel, 128 rebonds de l'image
+    // calculés pour chaque pixel), z : lumières
     // ponctuelles, w : cascades à reconstruire (bits).
     frame: vec4<u32>,
     // x : travaux d'assemblage, y : voxels à assembler, z : groupes en x, w : libre.
@@ -473,4 +474,74 @@ fn lueur_surface_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
         lueur_cache_face(c, v, fz, w * nw.z, &acc);
     }
     return vec4<f32>(acc.rgb / max(acc.a, 1e-4), acc.a);
+}
+
+// Éclairement approché et sans à-coup d'un pixel à l'autre : les huit sondes voisines, sans test de
+// visibilité (celles qui sont derrière la surface comptent à peine). Le shader des surfaces le met
+// dans l'image quand des rayons calculent ensuite les rebonds de chaque pixel : ils disent de
+// combien il s'en écarte (`bounced`). Des taches ou un coin noir se verraient dans leur rapport.
+// Fondu d'une cascade à la suivante ; hors de la dernière, ses sondes du bord répondent. Un saut se
+// lirait des deux côtés d'un mur posé juste dessus, un pixel sur deux.
+fn lueur_ambient(p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    let last = lueur_cascade_count() - 1;
+    let c = lueur_cascade_at(p, PROBE_STEP);
+    if c < 0 {
+        return lueur_ambient_in(last, p, n);
+    }
+    let near = lueur_ambient_in(c, p, n);
+    let v = (p - lueur.cascades[c].xyz) / lueur_spacing(c);
+    let dims = vec3<f32>(f32(PROBE_X), f32(PROBE_Y), f32(PROBE_Z));
+    let edge = min(min(v.x, dims.x - v.x), min(min(v.y, dims.y - v.y), min(v.z, dims.z - v.z)));
+    let fade = clamp(edge - 1.0, 0.0, 1.0);
+    if c == last || fade >= 1.0 {
+        return near;
+    }
+    let far = lueur_ambient_in(c + 1, p, n);
+    return mix(far, near, fade);
+}
+
+fn lueur_ambient_in(c: i32, p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    let spacing = lueur_spacing(c);
+    let counts = vec3<i32>(PROBE_X, PROBE_Y, PROBE_Z);
+    let g = (p - lueur.cascades[c].xyz) / spacing - vec3<f32>(0.5);
+    let base = clamp(vec3<i32>(floor(g)), vec3<i32>(0), counts - vec3<i32>(2));
+    let f = clamp(g - vec3<f32>(base), vec3<f32>(0.0), vec3<f32>(1.0));
+    var sum = vec4<f32>(0.0);
+    for (var k = 0; k < 8; k++) {
+        let o = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        let slot = lueur_probe_slot(c, base + o);
+        let state = lueur_probes[lueur_probe_index(c, slot)];
+        if state.offset.w < 0.5 {
+            continue;
+        }
+        let tri = mix(vec3<f32>(1.0) - f, f, vec3<f32>(o));
+        let to = lueur_probe_center(c, base + o) + state.offset.xyz - p;
+        let front = smoothstep(-0.1, 0.4, dot(to, n) / spacing) + 0.01;
+        let w = tri.x * tri.y * tri.z * front;
+        sum += vec4<f32>(textureSampleLevel(lueur_irr, lueur_sampler, lueur_atlas_uv(c, slot, n), 0.0).rgb, 1.0) * w;
+    }
+    // Aucune sonde utile autour : le ciel. Il compte un peu partout, pour que rien ne saute au passage
+    // d'une maille à l'autre, où quatre des huit sondes changent.
+    sum += vec4<f32>(lueur.sky.rgb * lueur.sky.w * 3.14159265 + 1e-3, 1.0) * 2e-3;
+    return vec4<f32>(sum.rgb / sum.a, 1.0);
+}
+
+// Irradiance de Lueur au point donné (a : confiance).
+// Surfaces de la scène : irradiance du cache monde (8 voxels), sans fuite à travers les murs. Objets
+// sans champ (personnages, loin des surfaces) : sondes du cache de radiance.
+fn lueur_known(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
+    let li = lueur_surface_irradiance(p, n);
+    if li.a >= 0.25 {
+        return li;
+    }
+    let probes = lueur_irradiance(p, n, normalize(n * 0.6 + v * 0.4), -1.0);
+    return vec4<f32>(mix(probes.rgb, li.rgb, li.a * 4.0), probes.a);
+}
+
+// Irradiance mise dans l'image par le shader des surfaces (a : confiance).
+fn lueur_received(p: vec3<f32>, n: vec3<f32>, v: vec3<f32>) -> vec4<f32> {
+    if (lueur.frame.y & 128u) != 0u {
+        return lueur_ambient(p, n);
+    }
+    return lueur_known(p, n, v);
 }

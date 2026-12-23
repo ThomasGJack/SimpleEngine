@@ -238,6 +238,20 @@ fn a_big_ground_and_the_sun_stay_when_the_player_walks_away() {
 /// chose que le serveur, avec le léger retard d'affichage habituel.
 #[test]
 fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
+    // Une machine figée saute des ticks et prive l'affichage de positions : l'écart est alors
+    // normal. La scène est rejouée, et la dernière fois rien n'est excusé.
+    for _ in 0..2 {
+        match tip_and_grow(Duration::from_millis(60)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant la bascule : on recommence"),
+        }
+    }
+    assert_eq!(tip_and_grow(Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène. Rien n'est vérifié, et l'arrêt est renvoyé, si la machine s'est figée
+/// plus de `frozen` entre deux images de la bascule.
+fn tip_and_grow(frozen: Duration) -> Option<Duration> {
     let mut online = Online::start(
         "bascule",
         &[
@@ -265,7 +279,10 @@ fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
     let mut truth: Vec<(f64, Transform3d)> = Vec::new();
     let (mut worst, mut seen) = (0.0f32, 0);
     let first = online.game.net.tick();
+    let (mut last, mut longest) = (Instant::now(), Duration::ZERO);
     online.until(3, |o| {
+        longest = longest.max(last.elapsed());
+        last = Instant::now();
         let tick = o.game.net.tick();
         if truth.last().is_none_or(|(t, _)| *t < f64::from(tick)) {
             if let Some(t) = pose(&mut o.game.engine, "caisse") {
@@ -304,6 +321,9 @@ fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
         }
         false
     });
+    if longest > frozen {
+        return Some(longest);
+    }
     println!("bascule : écart {worst:.2}° au pire sur {seen} images");
     assert!(
         seen > 100 && worst < 3.0,
@@ -321,6 +341,7 @@ fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
         right.quat().angle_between(shown.quat()) < 0.01,
         "{right:?} / {shown:?}"
     );
+    None
 }
 
 /// Un objectif de quête reste sur la carte de tous, même à 600 m et en mouvement.

@@ -27,7 +27,7 @@ pub(crate) use glass::{GLASS_FORMAT, GlassMirror};
 pub use hybrid::RayTracingStats;
 pub(crate) use hybrid::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
-    smooth_source,
+    bounce_max_source, smooth_source,
 };
 pub(crate) use light::{LightRequest, PathLight};
 

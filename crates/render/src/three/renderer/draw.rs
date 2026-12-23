@@ -474,6 +474,8 @@ impl Renderer3d {
                     })
                     .collect(),
             };
+            self.lueur
+                .set_pixel_bounce(tlas_built && rt_hybrid && rts.bounce_light);
             let tlas = if lueur_hw && tlas_built {
                 self.rt.as_ref().and_then(|rt| rt.tracer.scene())
             } else {

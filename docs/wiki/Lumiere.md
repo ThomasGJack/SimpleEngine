@@ -89,6 +89,8 @@ Lueur est active à partir de la qualité moyenne. En qualité basse, l'ombre re
 { "effect": "lueur", "settings": { "enabled": true, "intensity": 1.0 } }
 ```
 
+En qualité haute, avec une carte à ray tracing, chaque pixel suit lui-même la lumière jusqu'au premier rebond : les murs ont un dégradé lisse et les petits objets comptent.
+
 C'est l'argument de `set_render_effect`. `get_lueur` donne son état après une capture. Le calcul utilise le ray tracing de la carte quand il existe, et se débrouille sans.
 
 ## Ombres douces et reflets : Rayons

@@ -47,6 +47,20 @@ fn avatar(game: &mut GameServer, name: &str) -> Option<Entity> {
 
 #[test]
 fn the_driver_is_not_pulled_back_and_the_passenger_stays_seated() {
+    // Une machine qui se fige prive le serveur des commandes du conducteur : l'écart est alors
+    // normal. La scène est rejouée, et la dernière fois rien n'est excusé.
+    for _ in 0..2 {
+        match drive(Duration::from_millis(100)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant la route : on recommence"),
+        }
+    }
+    assert_eq!(drive(Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène. Rien n'est vérifié, et l'arrêt est renvoyé, si la machine s'est figée
+/// plus de `frozen` entre deux images de la route.
+fn drive(frozen: Duration) -> Option<Duration> {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let scratch = std::env::temp_dir().join(format!("se_conduite_{}", std::process::id()));
     let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
@@ -83,12 +97,16 @@ fn the_driver_is_not_pulled_back_and_the_passenger_stays_seated() {
     let mut counted = None;
     let (mut nearest, mut farthest) = (f64::MAX, 0.0f64);
     let mut top = 0.0f32;
+    let mut longest = Duration::ZERO;
     loop {
         game.poll();
         if last.elapsed() >= Duration::from_millis(14) {
             let dt = last.elapsed();
             last = Instant::now();
             let since = seated.map_or(0.0, |s| s.elapsed().as_secs_f32());
+            if seated.is_some() {
+                longest = longest.max(dt);
+            }
             // Bob garde une touche enfoncée : un passager ne marche pas.
             let forward = drive_input(1, 0, 0);
             let gas = if since > 1.0 {
@@ -127,6 +145,9 @@ fn the_driver_is_not_pulled_back_and_the_passenger_stays_seated() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let _ = std::fs::remove_dir_all(&scratch);
+    if longest > frozen {
+        return Some(longest);
+    }
     let stats = clients[0].vehicles.stats();
     let world = &game.engine.world;
     let pushed = 400.0 - AHEAD - world.get::<VehicleState>(parked).unwrap().position.z;
@@ -140,4 +161,5 @@ fn the_driver_is_not_pulled_back_and_the_passenger_stays_seated() {
     let own = clients[1].net.stats();
     assert_eq!(Some(own.corrections), counted, "{own:?}");
     assert_eq!(clients[0].net.stats().max_correction, 0.0);
+    None
 }
