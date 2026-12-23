@@ -693,6 +693,8 @@ pub struct Physics3d {
     applied: Option<Physics3dConfig>,
     /// Lecteurs des composants retirés (créés au premier pas).
     removed: Option<SystemState<RemovedReaders>>,
+    /// [`se_ecs::RemovalsForgotten`] à la dernière lecture des retraits.
+    removals_read: u64,
     /// Corps poussés par une force extérieure (créé au premier pas).
     forces: Option<QueryState<(Entity, &'static mut ExternalForce3d)>>,
     stats: Physics3dStats,
@@ -796,6 +798,7 @@ impl Default for Physics3d {
             since: Default::default(),
             applied: Default::default(),
             removed: Default::default(),
+            removals_read: Default::default(),
             forces: Default::default(),
             stats: Default::default(),
             entries: Default::default(),
@@ -1229,6 +1232,11 @@ impl Physics3d {
             self.pairs.clear();
             since = None;
         }
+        // Physique restée arrêtée (système désactivé) : des retraits ont pu lui échapper.
+        if se_ecs::RemovalsForgotten::missed_since(world, self.removals_read) {
+            since = None;
+        }
+        self.removals_read = se_ecs::RemovalsForgotten::count(world);
         self.collect_entries(world, since);
         // Composants retirés et entités détruites (la détection de changement ne les voit pas).
         let state = self.removed.get_or_insert_with(|| SystemState::new(world));
@@ -2525,6 +2533,35 @@ mod tests {
         let second = hits[1].unwrap();
         assert!((second.point.y).abs() < 1e-3, "{second:?}");
         assert!(hits[199].is_none());
+    }
+
+    /// Les retraits ne restent lisibles qu'un tick : une physique restée arrêtée relit tout.
+    #[test]
+    fn a_body_removed_while_physics_is_off_does_not_stay_behind() {
+        let mut engine = Engine::new(20.0).unwrap();
+        install_physics3d(&mut engine, Physics3dConfig::default()).unwrap();
+        let body = |x: f32| {
+            (
+                Transform3d::from_xyz(x, 5.0, 0.0),
+                RigidBody3d::new(BodyKind::Dynamic),
+                Collider3d::new(ColliderShape3d::Sphere { radius: 0.5 }),
+            )
+        };
+        let gone = engine.world.spawn(body(0.0)).id();
+        let kept = engine.world.spawn(body(3.0)).id();
+        engine.run_ticks(3);
+        engine.enable_system("physics3d_step", false).unwrap();
+        engine.run_ticks(1);
+        engine.world.despawn(gone);
+        engine.run_ticks(5);
+        // Un corps parti, un corps arrivé : leur nombre ne dit rien.
+        let new = engine.world.spawn(body(6.0)).id();
+        engine.enable_system("physics3d_step", true).unwrap();
+        engine.run_ticks(1);
+        let physics = engine.world.resource::<Physics3d>();
+        assert_eq!(physics.body_count(), 2);
+        assert!(physics.mass_of(gone).is_none());
+        assert!(physics.mass_of(kept).is_some() && physics.mass_of(new).is_some());
     }
 
     #[test]
