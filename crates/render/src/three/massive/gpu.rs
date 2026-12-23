@@ -515,6 +515,8 @@ impl MassiveRenderer {
         instances: Vec<ScatterInstance>,
         settings: FieldSettings,
     ) -> Result<FieldId, RenderError> {
+        // Dans le navigateur, wgpu reste sur un seul fil : ses types n'y sont pas `Send`.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
         let shape = Arc::new(self.field_model(gpu, model, settings.crown_shade)?);
         Ok(self.add_field_of(gpu, &shape, instances, settings))
     }
