@@ -187,7 +187,7 @@ impl Bulk {
             .parcels
             .iter()
             .filter(|p| {
-                let c = grid.index_of((p.at / cell).floor().as_ivec3());
+                let c = grid.index_of((self.gathered(p) / cell).floor().as_ivec3());
                 c < BLOCK || soft[c] > 0.35 * cell
             })
             .map(|p| self.droplet(p))
@@ -197,6 +197,12 @@ impl Bulk {
             triangles,
             loose,
         }
+    }
+
+    /// Où était la particule quand la grille a été relevée, avant son dernier trajet : c'est là que
+    /// la grille connaît ses voisines.
+    fn gathered(&self, p: &Parcel) -> Vec3 {
+        p.at - p.velocity * self.last
     }
 
     fn droplet(&self, p: &Parcel) -> Droplet {
@@ -214,7 +220,7 @@ impl Bulk {
     fn ages(&self) -> Vec<(f32, f32)> {
         let mut out = vec![(0.0, 0.0); self.grid.depth.len()];
         for p in &self.parcels {
-            let c = self.grid.index_of((p.at / self.cell).floor().as_ivec3());
+            let c = (self.grid).index_of((self.gathered(p) / self.cell).floor().as_ivec3());
             if c >= BLOCK {
                 out[c].0 += p.bared;
                 out[c].1 += 1.0;
@@ -246,7 +252,7 @@ fn wrap(bulk: &Bulk) -> Vec<f32> {
             let mut out = Box::new([[0.0; 4]; WIDE * WIDE * WIDE]);
             let start = (grid.corner(*n) - 2).as_vec3();
             for p in &bulk.parcels[from..to] {
-                let q = p.at / cell - start - 0.5;
+                let q = bulk.gathered(p) / cell - start - 0.5;
                 let low = (q - REACH).ceil().max(Vec3::ZERO).as_uvec3();
                 let high = (q + REACH)
                     .floor()
