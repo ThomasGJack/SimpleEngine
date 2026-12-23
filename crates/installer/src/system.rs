@@ -146,15 +146,22 @@ fn desktop_entry(name: &str, exec: &Path, workdir: &Path, comment: &str, icon: &
     )
 }
 
+/// Icône des raccourcis, posée à la racine de l'installation.
+pub const ICON_FILE: &str = if cfg!(windows) {
+    "simpleengine.ico"
+} else {
+    "simpleengine.png"
+};
+
 /// Écrit l'icône officielle dans le dossier d'installation (`.ico` sous Windows, `.png`
 /// ailleurs) pour les raccourcis, et renvoie son chemin.
 fn write_icon(root: &Path) -> Result<PathBuf> {
-    let (name, bytes) = if cfg!(windows) {
-        ("simpleengine.ico", crate::ICON_ICO)
+    let bytes = if cfg!(windows) {
+        crate::ICON_ICO
     } else {
-        ("simpleengine.png", crate::ICON_PNG)
+        crate::ICON_PNG
     };
-    let path = root.join(name);
+    let path = root.join(ICON_FILE);
     std::fs::write(&path, bytes).map_err(|e| SetupError::io(&path, e))?;
     Ok(path)
 }

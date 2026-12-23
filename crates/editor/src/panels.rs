@@ -2794,6 +2794,7 @@ fn commit_component(state: &mut EditorState, id: EntityId, component: &str, orig
     state.execute_all("régler", commands);
 }
 
+/// Fichiers d'un projet, sans ce qui est caché (`.simpleengine`) ni les fiches `.semeta`.
 pub(crate) fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -2802,6 +2803,9 @@ pub(crate) fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
             continue;
         };
         for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
@@ -2825,6 +2829,17 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn internal_files_are_not_listed() {
+        let root = std::env::temp_dir().join(format!("se_liste_{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".simpleengine")).unwrap();
+        for file in [".simpleengine/asset_hashes.json", "a.png", "a.png.semeta"] {
+            std::fs::write(root.join(file), "{}").unwrap();
+        }
+        assert_eq!(list_files(&root), [root.join("a.png")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// Tout composant proposé par « + Ajouter un composant » s'ajoute vraiment.
     #[test]

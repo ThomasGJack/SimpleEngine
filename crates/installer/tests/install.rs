@@ -157,6 +157,7 @@ fn pack_install_verify_repair_uninstall() {
     assert_eq!(std::fs::read(&hub).unwrap(), b"MZ-fake-installer-program");
     assert!(Payload::from_exe(&hub).is_err());
 
+    write(&root.join(installer::system::ICON_FILE), b"icone");
     install::remove_all_files(&root).unwrap();
     assert!(!root.exists());
     let _ = std::fs::remove_dir_all(&base);

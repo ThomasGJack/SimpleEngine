@@ -12,6 +12,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **La version Linux se lance sur les Linux courants.** Elle était compilée sur un système trop récent et refusait de démarrer sur Ubuntu 24.04 ou Debian 13 (« GLIBC_2.43 not found »), comme la 0.1.0. Elle demande maintenant Ubuntu 22.04, Debian 12 ou plus récent, et la publication le vérifie.
+- **Ouvrir un dossier sans `.seproj`** : la console dit quelles scènes il contient, au lieu de montrer seulement une vue vide. Les fichiers internes de `.simpleengine` n'apparaissent plus dans « Fichiers ».
+- Désinstaller avec le fichier téléchargé ne laisse plus l'icône dans le dossier.
 
 ## [0.2.0] - 2026-12-23
 
