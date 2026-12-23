@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::audio::vec3_arg;
 use crate::dispatch::{Out, arg_str, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Fréquence des enregistrements (Hz) et images par bloc du moteur muet.
 const RATE: usize = 48_000;
@@ -34,6 +34,7 @@ pub fn audio_space_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "audio_record",
@@ -49,6 +50,7 @@ pub fn audio_space_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "audio_blind_test",
@@ -61,6 +63,7 @@ pub fn audio_space_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "set_audio_listening",
@@ -70,6 +73,7 @@ pub fn audio_space_tool_defs() -> Vec<ToolDef> {
                 &["mode"],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
     ]
 }

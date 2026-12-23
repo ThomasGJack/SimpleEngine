@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &[
@@ -65,6 +65,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "gas_link",
@@ -88,6 +89,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "gas_piston",
@@ -109,12 +111,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "gas_ignite",
             description: "Allume une étincelle dans un volume de gaz (`id`). Le mélange ne brûle que s'il contient assez de combustible et d'air : sinon l'erreur dit ce qui manque. La flamme grandit, la pression monte, et une paroi trop faible éclate. Un feu (fire_create) posé dans le volume l'allume aussi. Annulable.",
             schema: object(json!({ "id": id }), &["id"]),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "gas_blast",
@@ -128,12 +132,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "gas_state",
             description: "Mesure les gaz au dernier tick : pression (manomètre et absolue), température, masse et part de chaque gaz, liquide condensé, portance, pression où la paroi cède, risque d'explosion ; débit et vitesse de chaque ouverture ; force des vérins ; dernières explosions avec les objets atteints. `id` : une seule entité. `point` : pression, température et densité à cet endroit (altitude, profondeur sous l'eau, pièce). Repères de surpression : 2 kPa vitres brisées, 35 kPa tympans, 100 kPa et plus mortel.",
             schema: object(json!({ "id": id, "point": vec3 }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

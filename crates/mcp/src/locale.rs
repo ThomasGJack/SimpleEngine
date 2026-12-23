@@ -18,7 +18,7 @@ use se_ui::{ACCESSIBILITY_FILE, AccessibilitySettings};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::FileChange;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
@@ -39,6 +39,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["dir"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "list_missing_translations",
@@ -53,6 +54,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["dir"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_translations",
@@ -69,18 +71,21 @@ pub fn defs() -> Vec<ToolDef> {
                 &["dir", "language", "strings"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_language",
             description: "Change la langue du jeu en cours (traductions vues par les scripts : i18n.t). Erreur avec la liste des langues chargées si le code est inconnu.",
             schema: object(json!({ "language": { "type": "string" } }), &["language"]),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "get_accessibility",
             description: "Lit les réglages d'accessibilité par défaut du projet (assets/accessibility.toml, ou `file`) : taille du texte, contraste élevé, filtre daltonisme (none, protanopia, deuteranopia, tritanopia, grayscale ; mode correction ou simulation), sous-titres, légendes des sons, mouvement réduit. Renvoie aussi les valeurs acceptées.",
             schema: object(json!({ "file": { "type": "string" } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_accessibility",
@@ -90,6 +95,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["values"],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
     ]
 }

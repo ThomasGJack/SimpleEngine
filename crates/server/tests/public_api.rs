@@ -190,6 +190,33 @@ fn current() -> PublicApi {
     api
 }
 
+/// Les annotations de chaque outil servi (moteur, éditeur, serveur) disent la vérité sur ce que
+/// son schéma laisse voir.
+#[test]
+fn every_tool_says_what_it_can_do() {
+    let mut tools = se_mcp::tool_defs();
+    tools.extend(editor::mcp_tools::editor_tool_defs());
+    tools.extend(server::mcp::server_tool_defs());
+    let mut wrong = Vec::new();
+    for tool in &tools {
+        let hints = tool.hints;
+        if hints.read_only && (hints.destructive || !hints.idempotent) {
+            wrong.push(format!("{} : une lecture ne détruit rien", tool.name));
+        }
+        // Un outil qui demande confirmation peut faire perdre quelque chose.
+        let asks = ["confirm", "discard"]
+            .iter()
+            .any(|p| tool.schema["properties"].get(p).is_some());
+        if asks && !hints.destructive {
+            wrong.push(format!(
+                "{} : demande confirmation, donc destructif",
+                tool.name
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn nothing_published_disappears_without_a_replacement() {
     let api = current();

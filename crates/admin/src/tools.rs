@@ -2,7 +2,7 @@
 //! (`crates/server/src/admin.rs`) ; la console web et le panneau en jeu appellent les mêmes
 //! outils, avec les mêmes messages d'erreur et le même journal.
 
-use se_mcp::{Permission, ToolDef};
+use se_mcp::{Permission, ToolDef, ToolHints};
 use serde_json::{Value, json};
 
 use crate::roles::AdminPermission;
@@ -31,6 +31,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "admin_kick",
@@ -40,6 +41,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["player"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY.online(),
         },
         ToolDef {
             name: "admin_ban",
@@ -53,12 +55,14 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["player"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE.online(),
         },
         ToolDef {
             name: "admin_unban",
             description: "Lève le ban d'un joueur (nom exact tel que listé par admin_sanctions).",
             schema: object(json!({ "player": { "type": "string" } }), &["player"]),
             permission: Permission::Run,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "admin_mute",
@@ -72,12 +76,14 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["player"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "admin_unmute",
             description: "Rend la parole à un joueur.",
             schema: object(json!({ "player": { "type": "string" } }), &["player"]),
             permission: Permission::Run,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "admin_rollback",
@@ -91,6 +97,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["player"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY.online(),
         },
         ToolDef {
             name: "admin_player_history",
@@ -100,6 +107,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["player"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "admin_connect_token",
@@ -113,6 +121,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "admin_announce",
@@ -122,18 +131,21 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["message"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
         },
         ToolDef {
             name: "admin_sanctions",
             description: "Bans et mutes en cours : joueur, raison, auteur, début, fin (ou définitif), temps restant.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "admin_alerts",
             description: "Alertes récentes (bans, serveur lent, triche détectée…) et si elles sont parties vers Discord.",
             schema: object(json!({ "limit": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         // Phase 41 : anti-triche, modération, RGPD.
         ToolDef {
@@ -148,12 +160,14 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "moderation_queue",
             description: "Messages du chat à examiner : refusés par le filtre (insultes, liens) ou douteux (moqueries, cris, arnaques possibles). Pour chacun : id, joueur, texte, raison. À trancher avec moderation_decide.",
             schema: object(json!({ "limit": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "moderation_decide",
@@ -168,12 +182,14 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["id", "action"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY.online(),
         },
         ToolDef {
             name: "list_reports",
             description: "Signalements envoyés par les joueurs (auteur, joueur signalé, raison, ses derniers messages pour le contexte). `pending: false` inclut ceux déjà traités.",
             schema: object(json!({ "pending": { "type": "boolean" } }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "resolve_report",
@@ -183,12 +199,14 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["id", "decision"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "gdpr_export_player",
             description: "RGPD, droit d'accès : toutes les données gardées sur un joueur (compte en base, position, sanctions, historique d'états, messages du chat, signalements faits et reçus, détections de l'anti-triche) en un JSON, aussi écrit dans <save-dir>/admin/exports/.",
             schema: object(json!({ "player": { "type": "string" } }), &["player"]),
             permission: Permission::Read,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "gdpr_delete_player",
@@ -198,6 +216,7 @@ pub fn admin_tool_defs() -> Vec<ToolDef> {
                 &["player", "confirm"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE.online(),
         },
     ]
 }

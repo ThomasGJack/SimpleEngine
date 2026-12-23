@@ -2524,3 +2524,13 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Noms en 2D | Affichés d'office comme en 3D, au-dessus de l'image quelle que soit l'unité du jeu ; joueurs seulement, pas les robots | Le serveur ne connaît le nom que des joueurs ; `names = false` les retire |
 | `xkbcommon-dl` dans `se_starter` (Linux) | Cherche la bibliothèque de clavier avant `winit` | `winit` panique sans elle ; la dépendance est déjà dans l'arbre par lui |
 | Lignes du chat | Effacées après 15 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |
+
+## Annotations des outils MCP — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elles sont écrites | Champ obligatoire `hints` à côté de chaque outil ; table `WRITES` pour les services de gameplay | Un outil sans annotations ne compile pas, ou fait échouer un test |
+| « Destructif » | Supprime ou écrase un contenu entier, même annulable, ou agit sans retour. Ajouter ou régler une valeur ne compte pas | Si tout était destructif, l'IA demanderait confirmation à chaque geste et l'annotation ne dirait plus rien |
+| Outil à plusieurs modes | Le mode le plus risqué compte ; `use_tool` porte donc le pire cas | Le logiciel d'IA décide avant de voir les arguments |
+| « Tourné vers l'extérieur » | Internet, Steam, serveur distant, joueurs connectés et textes qu'ils écrivent | Ce qui en revient n'est pas sûr, ce qui y part ne se reprend pas |
+| Permissions | Inchangées | Les annotations informent, les permissions bloquent |

@@ -19,7 +19,7 @@ use se_deploy::{
 use serde_json::{Map, Value, json};
 
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Déploiement lancé par l'IA ou l'éditeur (ressource du monde).
 #[derive(Resource, Clone, Default)]
@@ -48,6 +48,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file", "target"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "deploy_server",
@@ -60,6 +61,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY.online(),
         },
         ToolDef {
             name: "deploy_status",
@@ -69,6 +71,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "backup_now",
@@ -82,6 +85,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY.online(),
         },
         ToolDef {
             name: "list_backups",
@@ -94,6 +98,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ.online(),
         },
     ]
 }

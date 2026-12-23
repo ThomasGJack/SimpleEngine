@@ -54,6 +54,7 @@ mod gameplay;
 mod gas;
 mod generation;
 mod heat;
+mod hints;
 mod inputs;
 mod joints;
 mod journal;
@@ -124,6 +125,7 @@ pub use config::{
 pub use creator::{CreatorStudio, creator_api, creator_local, prepare_saves};
 pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
+pub use hints::ToolHints;
 pub use journal::{McpLog, McpLogEntry};
 pub use play::{MAX_PLAY_TICKS, MAX_VIDEO_FRAMES};
 pub use populate::{DEFAULT_KIT_PATH, install_populate};

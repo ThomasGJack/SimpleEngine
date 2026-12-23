@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text, screenshot_request};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &["fire_create", "fire_set", "fire_measure"];
@@ -40,6 +40,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "fire_set",
@@ -55,6 +56,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "fire_measure",
@@ -72,6 +74,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

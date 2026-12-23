@@ -10,7 +10,7 @@ use se_i18n::{LocaleFile, Translator};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::FileChange;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
@@ -31,6 +31,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["dir"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_translation",
@@ -47,12 +48,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["dir", "language", "key", "text"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "check_sound",
             description: "Décode un son (.ogg ou .wav, relatif aux assets) et renvoie sa durée, sa fréquence, sa crête et son niveau moyen (0 à 1) : permet de vérifier un son sans l'écouter (crête ~0 = silencieux, 1 = saturé).",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

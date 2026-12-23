@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Dossier des écrans, relatif aux assets.
 pub const UI_DIR: &str = "ui";
@@ -35,24 +35,28 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "État de l'UI en jeu : écrans disponibles, pile ouverte (dernier = affiché) et widgets de l'écran affiché (identifiant, type, libellé, valeur, options, bornes, action, focus, zone [x, y, l, h] en unités virtuelles 1280 × 720).",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "ui_get",
             description: "Valeur et description d'un widget de l'écran affiché (ou valeur mémorisée d'un écran fermé).",
             schema: object(json!({ "key": key_prop() }), &["key"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "ui_set",
             description: "Règle la valeur d'un widget comme le joueur : interrupteur true/false, curseur nombre (borné et arrondi au pas), choix libellé ou index, texte, emplacement {\"item\": \"pomme\", \"qty\": 3}. La valeur est mémorisée et le jeu reçoit l'événement.",
             schema: object(json!({ "key": key_prop(), "value": {} }), &["key", "value"]),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "ui_click",
             description: "Active un widget comme un clic / bouton A : exécute l'action d'un bouton (open:écran, back, play…) ou bascule un interrupteur / choix. Renvoie les événements et la pile.",
             schema: object(json!({ "key": key_prop() }), &["key"]),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ui_input",
@@ -62,6 +66,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["inputs"],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ui_type",
@@ -76,6 +81,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ui_open",
@@ -85,12 +91,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ui_get_screen",
             description: "Renvoie le document JSON d'un écran .seui (pour le modifier puis le réécrire avec ui_write_screen).",
             schema: object(json!({ "screen": { "type": "string" } }), &["screen"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "ui_write_screen",
@@ -100,12 +108,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["screen"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "ui_list_templates",
             description: "Modèles d'écrans prêts à l'emploi livrés avec le moteur (menu d'options complet, graphismes avec préréglages de qualité, audio, contrôles, accessibilité) : nom, contenu, écrans créés, widgets. À importer avec ui_import_template plutôt que de tout recréer.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "ui_import_template",
@@ -119,6 +129,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["template"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

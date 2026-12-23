@@ -16,7 +16,7 @@ use axum::routing::post;
 use base64::Engine as _;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -257,17 +257,7 @@ impl ServerHandler for EngineServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, McpError> {
-        let tools = self
-            .all_tools()
-            .into_iter()
-            .map(|def| {
-                let schema = match def.schema {
-                    Value::Object(map) => map,
-                    _ => serde_json::Map::new(),
-                };
-                Tool::new(def.name, def.description, Arc::new(schema))
-            })
-            .collect();
+        let tools = self.all_tools().into_iter().map(link::as_tool).collect();
         Ok(ListToolsResult::with_all_items(tools))
     }
 

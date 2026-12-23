@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Définitions des outils de ce module.
 #[must_use]
@@ -32,6 +32,7 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "asset_sync",
@@ -41,6 +42,7 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "asset_move",
@@ -55,6 +57,7 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "asset_import_settings",
@@ -70,6 +73,7 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "asset_reimport",
@@ -79,6 +83,7 @@ pub(crate) fn asset_link_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

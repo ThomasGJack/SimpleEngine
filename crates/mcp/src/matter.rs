@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &[
@@ -43,18 +43,21 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "matter_info",
             description: "Fiche complète d'un matériau (« acier », « chêne », « verre », « granite ») : chaque grandeur avec unité, température, marge, source et confirmation éventuelle par une seconde source ; frottement, rebond, absorption du son, couleur ; et la liste des propriétés inconnues, jamais inventées.",
             schema: object(json!({ "material": { "type": "string" } }), &["material"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "matter_element",
             description: "Fiche d'un des 118 éléments du tableau périodique, par symbole (Fe), nom (fer, iron) ou numéro atomique : masse atomique, densité, état, fusion, ébullition, conductivités… Une propriété jamais mesurée est listée dans `unknown`.",
             schema: object(json!({ "element": { "type": "string" } }), &["element"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "matter_contact",
@@ -69,6 +72,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["a", "b"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "matter_apply",
@@ -84,6 +88,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["material"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "matter_define",
@@ -102,6 +107,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "name", "source"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

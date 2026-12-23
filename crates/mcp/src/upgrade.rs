@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, confirmed, json_text};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Définitions des outils de ce module.
 #[must_use]
@@ -22,6 +22,7 @@ pub(crate) fn upgrade_tool_defs() -> Vec<ToolDef> {
             description: "Compatibilité du projet avec ce moteur : version du moteur inscrite dans le .seproj, fichiers d'un ancien format, fonctions Luau dépassées avec leur nouvelle écriture, corrections à faire à la main, sauvegardes disponibles, et liste des écritures remplacées. Lecture seule.",
             schema: object(json!({ "project": project }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "upgrade_project",
@@ -31,6 +32,7 @@ pub(crate) fn upgrade_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "rollback_project",
@@ -40,6 +42,7 @@ pub(crate) fn upgrade_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

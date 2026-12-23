@@ -21,7 +21,7 @@ use crate::dispatch::{Out, ToolContext, json_text};
 use crate::nav_levels::{arg_position, position_schema};
 use crate::populate::{arg_f32, arg_xz, missing_default_models, require_xz, vec2_schema};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Modèle des PNJ par défaut (kit par défaut).
 pub(crate) const NPC_MODEL: &str = "models/kit/pnj.glb";
@@ -51,6 +51,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "nav_path",
@@ -64,6 +65,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["from", "to"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "nav_add_obstacle",
@@ -81,6 +83,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["position"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "crowd_spawn",
@@ -103,12 +106,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["count"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "crowd_status",
             description: "État de la foule : PNJ par état (moving, waiting, arrived, unreachable, idle, climbing, jumping, queuing, riding, opening), par hauteur (`by_height`), ascenseurs (étage, phase, passagers transportés) et par mode, bloqués (sans avancer depuis plus de 30 ticks), arrivées cumulées, chemins calculés / invalidés, abandons, écart entre les deux PNJ les plus proches (`closest_m`) et paires qui se chevauchent (`overlaps`), files, groupes, abris, durée du dernier pas de foule (ms), flow fields en cache, statistiques du navmesh. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

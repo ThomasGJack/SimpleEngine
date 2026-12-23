@@ -200,7 +200,7 @@ fn check_part(part: usize) {
             let touched = moved(&shelf, &written);
             if !touched.is_empty() {
                 let grown = state.history.undo_len().saturating_sub(steps);
-                if tool.permission == se_mcp::Permission::Read {
+                if tool.hints.read_only {
                     file_problems.insert(format!("{} : lecture qui écrit {touched:?}", tool.name));
                 } else if done.is_err() {
                     file_problems.insert(format!("{} : refus qui écrit {touched:?}", tool.name));
@@ -233,7 +233,22 @@ fn check_part(part: usize) {
                 eprintln!("> {shown}");
             }
             changed.insert(tool.name);
-            if tool.permission == se_mcp::Permission::Read {
+            // Annoncé rejouable : le même appel, refait aussitôt, laisse la scène comme elle est.
+            if tool.hints.idempotent && done.is_ok() && state.history.undo_len() > steps {
+                let depth = state.history.undo_len();
+                if state.run_tool(tool.name, args.clone()).is_ok() {
+                    let mut found = Vec::new();
+                    gaps_beyond(&after, &shot(&mut state), 1e-4, "", &mut found);
+                    if !found.is_empty() {
+                        let found = found.join("\n    ").chars().take(500).collect::<String>();
+                        problems.push(format!("pas rejouable : {shown}\n    {found}"));
+                    }
+                }
+                for _ in depth..state.history.undo_len() {
+                    state.undo();
+                }
+            }
+            if tool.hints.read_only {
                 problems.push(format!("une lecture change la scène : {shown}"));
                 state = open(&dir);
                 break;

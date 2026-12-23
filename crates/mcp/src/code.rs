@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Définitions des outils de code et de Git.
 #[must_use]
@@ -25,12 +25,14 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
             description: "Texte d'un script Luau du projet (`path`), à lire avant de le modifier avec write_script. Sans `path` : liste de tous les scripts, ceux des ressources du serveur compris (« resources/arene/server/main.luau »).",
             schema: object(json!({ "path": path }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "check_script",
             description: "Vérifie la syntaxe d'un script Luau sans l'exécuter : `source` (texte) ou `path` (fichier du dossier des scripts, ou d'une ressource : « resources/arene/server/main.luau »). Renvoie {ok, line, message}.",
             schema: object(json!({ "path": path, "source": { "type": "string" } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "complete_script",
@@ -45,6 +47,7 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
                 &["line", "column"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "script_api",
@@ -58,6 +61,7 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "run_script_tests",
@@ -67,18 +71,21 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "git_status",
             description: "Statut Git du projet : branche, fichiers modifiés / ajoutés / supprimés / non suivis.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "git_diff",
             description: "Différences non validées du projet (texte unifié), pour un fichier (`path`, relatif au dépôt) ou tout. Les fichiers non suivis sont montrés en entier.",
             schema: object(json!({ "path": { "type": "string" } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "git_log",
@@ -88,6 +95,7 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "git_commit",
@@ -100,6 +108,7 @@ pub(crate) fn code_tool_defs() -> Vec<ToolDef> {
                 &["message"],
             ),
             permission: Scripts,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

@@ -12,7 +12,7 @@ use se_command::{CommandHistory, existing_ids};
 use se_core::Engine;
 use se_mcp::{
     AppTools, McpLog, McpRequest, Permission, RunState, ToolContent, ToolContext, ToolDef,
-    handle_request, tool_defs, tool_group,
+    ToolHints, handle_request, tool_defs, tool_group,
 };
 use serde_json::{Value, json};
 
@@ -108,6 +108,7 @@ fn find_tools_and_coverage() {
         description: "Outil de l'application, pour le test.",
         schema: json!({ "type": "object", "properties": {} }),
         permission: Permission::Run,
+        hints: ToolHints::CHANGE,
     }]));
     let groups = rig.call("find_tools", json!({})).unwrap();
     assert!(groups.contains("\"scène\""), "{groups}");

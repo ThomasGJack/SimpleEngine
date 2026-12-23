@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Modèle de la foule de test (généré par `tools/blender/foule.py`, avec `_lod1` et `_lod2`).
 pub const TEST_MODEL: &str = "models/personnage_lod0.glb";
@@ -91,6 +91,7 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Réglages du rendu de foule (assets/crowd.toml, valeurs par défaut s'il manque) : lod_distances [LOD1, LOD2] et impostor_distance (m, pour 1,8 m vu à 50°), hysteresis, fade_band, detailed_budget (personnages au LOD 0 hors amis), full_distance et full_budget (m et nombre de personnages proches dessinés avec le relief, la rugosité et les images complètes de leur modèle ; 0 = jamais), anim_rates (Hz par niveau, 0 = chaque image), max_distance, impostors, shadows, debug_colors (vert LOD 0, jaune LOD 1, orange LOD 2, rouge imposteur, bleu ami), enabled.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "crowd_settings_set",
@@ -100,12 +101,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["settings"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "crowd_stats",
             description: "Statistiques de la dernière image du rendu de foule : personnages soumis / hors champ, répartition par niveau [LOD0, LOD1, LOD2, imposteur], amis, rétrogradés faute de budget, appels de dessin, triangles, poses calculées sur le CPU (0 attendu : animation sur GPU), temps CPU de préparation. Rendre une image d'abord (screenshot ou jeu en cours).",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "crowd_spawn_test",
@@ -122,6 +125,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "crowd_set_friends",
@@ -135,6 +139,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["ids"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "crowd_spawn_unique",
@@ -150,6 +155,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "crowd_look_set",
@@ -160,12 +166,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "crowd_uniqueness",
             description: "Phase 81 : compte les personnages de foule (Model3d + Animator) et combien sont uniques (apparence CrowdLook + tenue + modèle) ; liste quelques doublons s'il y en a. Avec crowd_stats (rendu) : vérifier « 1000 personnages tous différents ».",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

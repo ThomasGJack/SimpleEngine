@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use glam::Vec2;
-use se_mcp::{Permission, ToolContent, ToolDef};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::{Layer, NetId};
 use se_shard::{Ghost, ShardNode};
 use serde_json::{Map, Value, json};
@@ -30,12 +30,14 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Liste les shards du cluster (zones de la carte .secluster et instances) : nom, type, rectangle (zones), adresse UDP, joueurs, bots, fantômes, tick moyen/max (ms), transferts reçus/envoyés, âge de l'information (s).",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "shard_metrics",
             description: "Mesures du shard qui répond : transferts reçus/envoyés (dont vrais joueurs), transferts reportés, fantômes créés/retirés/actuels, octets envoyés aux autres shards, marges (hystérésis, fantômes).",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "create_instance",
@@ -48,6 +50,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "close_instance",
@@ -57,6 +60,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "transfer_player",
@@ -70,6 +74,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id", "shard"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "set_layer",
@@ -82,6 +87,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id", "layer"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
     ]
 }

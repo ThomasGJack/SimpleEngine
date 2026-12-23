@@ -15,7 +15,7 @@ use crate::dispatch::{Out, ToolContext, json_text};
 use crate::mobile::current_layout;
 use crate::play::{MAX_PLAY_TICKS, opt_id, opt_u64, position};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Largeur sur hauteur d'un téléphone courant, couché.
 const PHONE_ASPECT: f32 = 20.0 / 9.0;
@@ -52,6 +52,7 @@ pub(crate) fn def() -> ToolDef {
             &[],
         ),
         permission: Permission::Run,
+        hints: ToolHints::CHANGE,
     }
 }
 

@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 type TrainEntry = (String, Persona, se_brain::talk::world::TalkWorld, TalkJob);
 
@@ -49,6 +49,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["ids", "model", "persona"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "talk_add_lore",
@@ -62,6 +63,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["model"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "talk_generate_dataset",
@@ -77,6 +79,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["model", "out"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "talk_train",
@@ -94,6 +97,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["model"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "talk_status",
@@ -103,6 +107,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "talk_save",
@@ -112,6 +117,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["model"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "talk_eval",
@@ -121,6 +127,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["model"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "talk_test",
@@ -134,6 +141,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["npc", "text"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
     ]
 }
