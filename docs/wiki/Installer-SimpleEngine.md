@@ -38,7 +38,7 @@ chmod +x SimpleEngine-Setup-0.2.0-linux-x64
 ./SimpleEngine-Setup-0.2.0-linux-x64
 ```
 
-Le moteur s'installe dans `~/.local/share/SimpleEngine`, avec une entrée dans le menu des applications.
+Le moteur s'installe dans `~/.local/share/SimpleEngine`, avec une entrée dans le menu des applications. Un double-clic sur le fichier `.seproj` d'un projet l'ouvre dans l'éditeur (à partir de la 0.2.1).
 
 ## Version portable
 

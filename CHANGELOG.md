@@ -11,6 +11,16 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Feuille de route 3 : phase 179, dix essais de physique de référence.** Chute, rebonds, autres gravités, frottement, roulement, tir dans l'air, impact, flottaison, décollage et décrochage : les données et les vidéos sont dans `docs/reference-physique/`. Rien n'est encore codé.
 
 ### Corrigé
+- **Jouer et Exporter prennent ce qui est à l'écran.** Un script modifié mais pas enregistré était ignoré sans un mot, et l'export partait avec l'ancienne scène. Les deux sont maintenant enregistrés d'abord, et « Enregistrer » garde aussi le script ouvert. Un script changé ailleurs entre-temps (par une IA) n'est jamais écrasé : un message le dit.
+- **L'onglet Code suit le fichier** quand une IA ou Ctrl+Z le change, tant qu'il n'y a rien à enregistrer.
+- **Tutoriel : plus d'impasse.** Cliquer à côté de l'objet, appuyer sur Échap ou le supprimer bloquait l'étape en cours. Le panneau propose de le choisir à nouveau, ou d'en créer un autre. Échap ferme d'abord le menu ouvert.
+- **Jeu de voiture : la route se voit dès l'ouverture.** L'éditeur montrait un bout d'île vide ; il s'ouvre maintenant derrière la ligne de départ. Le parcours guidé attend que la course commence pour passer à la suite, et montre le virage à déplacer. **Maj+F** cadre aussi un objet sans modèle.
+- **Le premier objet d'une scène vide ne remplit plus la vue** : « tout voir » montre au moins 10 m de haut.
+- **Installeur : accents et éditeur ouvert.** Choisir un dossier avec des accents marche sous Windows. Réinstaller, retirer ou désinstaller une version dont l'éditeur est ouvert la laissait à moitié effacée ; l'installeur demande maintenant de le fermer, sans rien toucher.
+- **Installeur : les erreurs se lisent en entier**, dans une fenêtre, et un raccourci impossible à créer n'annule plus l'installation.
+- **Double-clic sur un `.seproj`** : sous Linux, il ouvre l'éditeur. Un projet d'une version plus récente affiche une explication ; sous Windows, rien ne se passait.
+- **Linux : le raccourci du bureau s'ouvre** sous Cinnamon et XFCE, et « Jouer à plusieurs » ne remplit plus les messages sur un ordinateur sans carte son.
+- Wiki : les pages pour débuter reprennent les noms affichés par l'éditeur.
 - **Jeu de course en ligne : la voiture attend sa route.** Pendant que la route se construisait chez un joueur, sa voiture tombait à travers le sol, puis remontait d'un coup.
 - **En ligne, plus de sauts sous un serveur débordé.** Quand le serveur prenait plus de trois secondes de retard, le jeu oubliait les commandes les plus anciennes et le joueur, ou sa voiture, revenait en arrière à chaque réponse. Il attend maintenant le serveur, puis repart d'où il est.
 - **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.

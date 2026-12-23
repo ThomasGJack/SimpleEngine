@@ -8,7 +8,7 @@ Plusieurs joueurs se disputent des pièces ; le premier à 10 gagne la manche. T
 
 ## 1. Créer et jouer à deux
 
-1. Sur l'écran d'accueil, choisis **Arène multijoueur**, puis clique sur **Créer le projet**.
+1. Sur l'écran d'accueil, clique sur **Nouveau jeu**, choisis **Arène multijoueur**, puis clique sur **Créer le projet**.
 2. Clique sur **Jouer à plusieurs**. L'éditeur lance un serveur sur ton ordinateur et ouvre deux fenêtres, une par joueur.
 3. Clique dans une fenêtre et déplace ce joueur avec les flèches ou ZQSD. L'autre fenêtre montre le même mouvement.
 4. **Arrêter la partie** ferme tout.

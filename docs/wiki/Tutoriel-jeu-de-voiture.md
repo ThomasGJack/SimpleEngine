@@ -14,7 +14,7 @@ Une phrase suffit pour avoir un jeu de course complet : menu, circuit, adversair
 - « Une course de 6 motos en montagne. » « Une moto contre 3 voitures. »
 - « Une course de bateaux autour d'une île. » « 5 jet-skis à la plage. »
 
-**Sans l'IA** : sur l'écran d'accueil, choisis **Jeu de voiture**, puis clique sur **Créer le projet**. Tu obtiens huit voitures, une île et trois tours.
+**Sans l'IA** : sur l'écran d'accueil, clique sur **Nouveau jeu**, choisis **Jeu de voiture**, puis clique sur **Créer le projet**. Tu obtiens huit voitures, une île et trois tours.
 
 Clique sur **Jouer**, puis sur **Jouer** dans le menu du jeu.
 

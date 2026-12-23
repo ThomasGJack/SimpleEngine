@@ -2524,3 +2524,14 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Noms en 2D | Affichés d'office comme en 3D, au-dessus de l'image quelle que soit l'unité du jeu ; joueurs seulement, pas les robots | Le serveur ne connaît le nom que des joueurs ; `names = false` les retire |
 | `xkbcommon-dl` dans `se_starter` (Linux) | Cherche la bibliothèque de clavier avant `winit` | `winit` panique sans elle ; la dépendance est déjà dans l'arbre par lui |
 | Lignes du chat | Effacées après 15 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |
+
+## Parcours d'un débutant pour la 0.2.1 — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Jouer, Exporter et le script ouvert | Enregistrés d'office avant de lancer, sans question | Le moteur lit les fichiers : un débutant voyait son ancien script tourner sans explication |
+| Script changé ailleurs pendant qu'on le modifie | Rien n'est écrasé, un message le dit | L'IA et l'utilisateur peuvent écrire le même fichier |
+| Version dont l'éditeur est ouvert | Renommée avant d'être remplacée ou retirée ; refus si le système l'interdit | Windows garde les programmes ouverts : l'effacement s'arrêtait au milieu |
+| Raccourci refusé par le système | Un avertissement, pas un échec | Le moteur est installé et se lance |
+| Association `.seproj` sous Linux | Par `shared-mime-info` et `xdg-mime`, pour l'utilisateur seulement | Même geste que sous Windows, sans droit administrateur |
+| « Tout voir » en 2D | Au moins 10 m de haut, comme la vue d'un jeu sans caméra | Un premier carré de 1 m remplissait l'écran |
