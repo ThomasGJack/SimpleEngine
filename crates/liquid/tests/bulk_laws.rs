@@ -272,6 +272,42 @@ fn a_thread_of_honey_is_smooth() {
     assert!(most < 1.25 * least, "{least} à {most}");
 }
 
+/// La peau d'un filet qui tombe vite entoure ses particules, là où elles viennent d'arriver.
+#[test]
+fn the_skin_of_a_fast_thread_follows_it() {
+    let mud = Liquid {
+        yield_stress: 38.0,
+        ..liquid(1601.0, 2.1, 0.07)
+    };
+    let mut bulk = Bulk::new(mud, 0.0015);
+    bulk.nozzles
+        .push(nozzle(15e-6, 0.005, Vec3::new(0.0, 0.09, 0.0)));
+    bulk.advance(0.6, &floor);
+    let skin = bulk.skin();
+    let within = |at: Vec3| (0.02..0.08).contains(&at.y);
+    // Tranche par tranche, le rayon de la peau et celui des particules, en cellules.
+    for n in 0..30 {
+        let low = 0.02 + n as f32 * 0.002;
+        let near = |at: Vec3| within(at) && (low..low + 0.002).contains(&at.y);
+        let far = |at: Vec3| at.x.hypot(at.z) / 0.0015;
+        let core = (bulk.parcels.iter().filter(|p| near(p.at)))
+            .map(|p| far(p.at))
+            .fold(0.0, f32::max);
+        let around: Vec<f32> = (skin.points.iter().filter(|p| near(p.at)))
+            .map(|p| far(p.at))
+            .collect();
+        assert!(!around.is_empty(), "filet coupé à {low} m");
+        for r in around {
+            assert!(
+                (r - core).abs() < 1.0,
+                "peau à {r}, liquide à {core}, hauteur {low} m"
+            );
+        }
+    }
+    let alone = skin.loose.iter().filter(|d| within(d.at)).count();
+    assert_eq!(alone, 0, "gouttes isolées dans le filet");
+}
+
 /// De l'eau ne traverse pas une paroi de 2 mm, plus mince ou plus épaisse que les cellules.
 #[test]
 fn water_stays_in_a_thin_walled_tray() {
@@ -282,7 +318,7 @@ fn water_stays_in_a_thin_walled_tray() {
         // Une paroi plus mince qu'une cellule compte pour une cellule (`NearSolid::gap`).
         let pad = (0.5 * cell - 0.001).max(0.0);
         let slab = |a: f32, y: f32, z: f32| {
-            let q = Vec3::new(a.abs() - 0.001, (y - 0.007).abs() - 0.007, z.abs() - 0.04);
+            let q = Vec3::new(a.abs() - 0.001, (y - 0.02).abs() - 0.02, z.abs() - 0.04);
             q.max(Vec3::ZERO).length() + q.max_element().min(0.0) - pad
         };
         bulk.advance(0.4, &|p: Vec3| {
