@@ -843,7 +843,12 @@ mod tests {
             .spawn((
                 Transform3d::from_xyz(0.0, 0.0, 0.0),
                 NavAgent::default(),
-                Animator::default(),
+                Animator {
+                    clip: "marche".to_owned(),
+                    time: 0.0,
+                    speed: 1.0,
+                    looping: true,
+                },
                 Headway {
                     from: Vec2::ZERO,
                     walked: 0.0,
