@@ -11,6 +11,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Feuille de route 3 : phase 179, dix essais de physique de référence.** Chute, rebonds, autres gravités, frottement, roulement, tir dans l'air, impact, flottaison, décollage et décrochage : les données et les vidéos sont dans `docs/reference-physique/`. Rien n'est encore codé.
 
 ### Corrigé
+- **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.
+- **Jeux en ligne : `input.toml` compte dans tous les jeux.** `input.pressed("tirer")` répond maintenant au clavier, à la souris et à la manette ; avant, un jeu en ligne n'avait que `input.key_down`, donc ni clic ni bouton de manette.
+- **Les scripts du serveur parlent.** Leurs erreurs et `log.info` s'écrivent dans la console du serveur, et dans celle de l'éditeur avec « Jouer à plusieurs ». Avant, un script en erreur ne disait rien. Une erreur répétée n'est redite qu'une fois par minute.
+- **`ui.set` atteint tous les écrans.** Un score caché sous un menu, ou un écran pas encore ouvert, garde la valeur envoyée ; avant, elle était perdue et la console se remplissait d'erreurs.
+- **Le chat s'efface.** Une ligne reçue, comme « X a rejoint la partie », disparaît au bout de 12 secondes au lieu de cacher le bas de l'écran jusqu'à la fin ; les dernières reviennent quand on écrit.
+- **L'archive Linux dézippée se lance.** `bin/editor` et les autres programmes gardent leur droit d'exécution, sans `chmod`.
+- Wiki : comment faire un menu « héberger ou rejoindre », et pourquoi `Data` n'arrive pas sur l'écran des joueurs en ligne, et retourner une image.
 - **La version Linux se lance sur les Linux courants.** Elle était compilée sur un système trop récent et refusait de démarrer sur Ubuntu 24.04 ou Debian 13 (« GLIBC_2.43 not found »), comme la 0.1.0. Elle demande maintenant Ubuntu 22.04, Debian 12 ou plus récent, et la publication le vérifie.
 - **Ouvrir un dossier sans `.seproj`** : la console dit quelles scènes il contient, au lieu de montrer seulement une vue vide. Les fichiers internes de `.simpleengine` n'apparaissent plus dans « Fichiers ».
 - Désinstaller avec le fichier téléchargé ne laisse plus l'icône dans le dossier.

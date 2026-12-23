@@ -27,6 +27,9 @@ pub const CHAT_LOG_LINES: usize = 8;
 /// Longueur maximale d'une bulle affichée (caractères).
 pub const BUBBLE_MAX_CHARS: usize = 48;
 
+/// Durée d'affichage d'une ligne reçue (s) ; toutes reviennent pendant la saisie.
+const LINE_SECS: f64 = 12.0;
+
 /// Largeur du champ de saisie (unités virtuelles).
 const INPUT_WIDTH: f32 = 460.0;
 
@@ -38,6 +41,8 @@ pub struct ChatOverlay {
     renderer: UiRenderer,
     bubbles: BubbleBoard,
     log: VecDeque<String>,
+    /// Heure d'arrivée de chaque ligne de `log`.
+    arrived: VecDeque<f64>,
     mixer: VoiceMixer,
     typing: Option<LineEditor>,
     clock: f64,
@@ -57,6 +62,7 @@ impl ChatOverlay {
             access: AccessibilitySettings::default(),
             bubbles: BubbleBoard::new(),
             log: VecDeque::new(),
+            arrived: VecDeque::new(),
             mixer: VoiceMixer::new(),
             typing: None,
             clock: 0.0,
@@ -98,15 +104,25 @@ impl ChatOverlay {
         self.bubbles.push(message, self.clock);
         println!("[chat] {}", message.display());
         self.log.push_back(message.display());
+        self.arrived.push_back(self.clock);
         while self.log.len() > CHAT_LOG_LINES {
             self.log.pop_front();
+            self.arrived.pop_front();
         }
     }
 
-    /// Lignes affichées (plus ancienne d'abord).
+    /// Dernières lignes reçues (plus ancienne d'abord).
     #[must_use]
     pub fn log(&self) -> &VecDeque<String> {
         &self.log
+    }
+
+    /// Lignes à montrer maintenant : les récentes, ou toutes pendant la saisie.
+    fn shown(&self) -> impl Iterator<Item = &String> {
+        let lines = self.log.iter().zip(&self.arrived);
+        lines
+            .filter(|(_, at)| self.typing.is_some() || self.clock - **at < LINE_SECS)
+            .map(|(line, _)| line)
     }
 
     /// Messages reçus depuis le début.
@@ -200,6 +216,7 @@ impl ChatOverlay {
             self.ui = Some(ui);
         }
         let bubbles = self.bubbles.active(self.clock);
+        let lines: Vec<String> = self.shown().cloned().collect();
         let Some(ui) = self.ui.as_mut() else {
             return Ok(());
         };
@@ -235,7 +252,7 @@ impl ChatOverlay {
             );
         }
         // Journal en bas à gauche.
-        if !self.log.is_empty() || self.typing.is_some() {
+        if !lines.is_empty() || self.typing.is_some() {
             let mut style = PanelStyle::column(4.0).with_background(hex(0x14_14_18, 0.94), 12.0);
             style.layout.align_items = se_ui::taffy::AlignItems::FLEX_START;
             style.layout.position = se_ui::taffy::Position::Absolute;
@@ -246,8 +263,8 @@ impl ChatOverlay {
                 bottom: length(16.0),
             };
             let panel = ui.panel(root, style);
-            for line in &self.log {
-                ui.text(panel, line.clone(), TextStyle::new(18.0));
+            for line in lines {
+                ui.text(panel, line, TextStyle::new(18.0));
             }
             if let Some(line) = &self.typing {
                 let input = ui.input(panel, line.clone(), "", 18.0);
@@ -308,6 +325,11 @@ mod tests {
             }
         }
         assert_eq!(overlay.log().len(), CHAT_LOG_LINES);
+        assert_eq!(overlay.shown().count(), CHAT_LOG_LINES);
+        overlay.clock += LINE_SECS;
+        assert_eq!(overlay.shown().count(), 0, "les lignes s'effacent");
+        overlay.start_typing();
+        assert_eq!(overlay.shown().count(), CHAT_LOG_LINES);
         assert!(overlay.voice_samples(0.02).is_empty());
     }
 }
