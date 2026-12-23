@@ -257,3 +257,40 @@ fn a_lamp_lights_a_field_like_any_object() {
         r.renderer_3d().unwrap().massive_mut().remove_field(field);
     }
 }
+
+/// Un modèle préparé une fois et semé dans deux champs donne la même image, à l'octet, que deux
+/// champs qui préparent chacun le leur.
+#[test]
+fn fields_that_share_a_model_look_the_same() {
+    let Some(mut shared) = renderer(320, 180) else {
+        return;
+    };
+    let mut apart = renderer(320, 180).unwrap();
+    let groves = [-60.0, 60.0].map(|x| {
+        ScatterSettings {
+            count: 400,
+            center: Vec3::new(x, 0.0, 0.0),
+            area: Vec2::splat(100.0),
+            seed: 3,
+            scale: (0.8, 1.3),
+        }
+        .generate()
+    });
+    let settings = FieldSettings {
+        crown_shade: true,
+        ..FieldSettings::default()
+    };
+    let tree = ModelData::broadleaf_tree();
+    let (gpu, three) = shared.gpu_and_renderer_3d().unwrap();
+    let massive = three.massive_mut();
+    let model = std::sync::Arc::new(massive.field_model(gpu, &tree, true).unwrap());
+    for grove in groves {
+        massive.add_field_of(gpu, &model, grove.clone(), settings);
+        apart.add_field(&tree, grove, settings).unwrap();
+    }
+    let cam = camera(Vec3::new(0.0, 8.0, 70.0), Vec3::ZERO);
+    let frame = Frame3d::new(cam, &[]);
+    let [a, b] = [&mut shared, &mut apart].map(|r| r.render_3d(&frame).unwrap());
+    assert!(green_pixels(&a) > 1000);
+    assert_eq!(a.rgba(), b.rgba());
+}

@@ -6,18 +6,25 @@
 //! `x_lod2.glb` s'ils existent (générés par `tools/blender/foule.py`) ; sinon les niveaux
 //! manquants sont simplifiés au chargement.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Instant, SystemTime};
 
 use bevy_ecs::entity::Entity;
+use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::{
     Animator, CROWD_SETTINGS_FILE, CrowdLook, CrowdOutfit, CrowdPriority, CrowdSettings,
     CrowdStats, Model3d,
 };
-use se_render::{CrowdAgent, CrowdConfig, CrowdModelId, GpuContext, ModelData, Renderer3d};
+use se_render::{
+    CrowdAgent, CrowdConfig, CrowdModel, CrowdModelId, GpuContext, ModelData, Renderer3d,
+};
 
 /// Ce que le cache sait d'un modèle (avec ses pièces).
 #[derive(Debug, Clone)]
@@ -25,6 +32,8 @@ enum CrowdEntry {
     /// Chargé dans le chemin foule. `rich` : le modèle a des cartes ou de grandes images, que
     /// la foule ne montre pas.
     Crowd { id: CrowdModelId, rich: bool },
+    /// En préparation à côté du jeu : chemin classique en attendant.
+    Loading,
     /// Pas de squelette ou erreur : chemin classique (message gardé pour `crowd_stats`).
     Classic(String),
 }
@@ -37,6 +46,8 @@ pub struct CrowdView {
     settings_stamp: Option<SystemTime>,
     last_check: Option<Instant>,
     entries: HashMap<String, CrowdEntry>,
+    /// Préparation à côté du jeu ; `None` : au moment du dessin.
+    workshop: Option<Workshop>,
     /// Personnages dessinés avec toutes leurs cartes à l'image précédente.
     full: HashSet<Entity>,
     /// Personnages confiés à la foule à l'image précédente.
@@ -100,6 +111,120 @@ fn loses_detail(model: &ModelData) -> bool {
             .any(|i| i.width().max(i.height()) > se_render::CROWD_TEXTURE_SIZE)
 }
 
+/// Personnage à lire : modèle et pièces, sous la clé `key`.
+struct Wanted {
+    root: PathBuf,
+    model: String,
+    parts: Vec<String>,
+    key: String,
+}
+
+impl Wanted {
+    /// Niveaux de détail habillés, et `true` si la foule les montrerait moins bien que le rendu
+    /// ordinaire.
+    fn read(&self) -> Result<(Vec<ModelData>, bool), String> {
+        let load = |path: &str| {
+            ModelData::from_glb_file(se_core::asset_path(&self.root, path))
+                .map_err(|e| e.to_string())
+        };
+        let model = &self.model;
+        let full = load(model)?;
+        if !full.is_skinned() {
+            return Err(format!(
+                "« {model} » n'a pas de squelette : chemin classique"
+            ));
+        }
+        let pieces = (self.parts.iter())
+            .map(|p| load(p))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut lods = vec![full.merge_parts(&pieces).map_err(|e| e.to_string())?];
+        for path in lod_paths(&self.root, model).iter().skip(1) {
+            let lod = load(path)?;
+            lods.push(lod.merge_parts(&pieces).map_err(|e| e.to_string())?);
+        }
+        let rich = self.parts.is_empty() && lods.first().is_some_and(loses_detail);
+        Ok((lods, rich))
+    }
+}
+
+/// Clé du personnage, et son modèle prêt (avec `rich`) ou la raison de s'en passer.
+type Made = (String, Result<(CrowdModel, bool), String>);
+
+/// Prépare les personnages de foule sur un seul autre fil, qui s'arrête quand tout est fait.
+#[derive(Default)]
+struct Workshop {
+    orders: Arc<Mutex<VecDeque<Wanted>>>,
+    done: Arc<Mutex<Vec<Made>>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    waiting: usize,
+}
+
+impl Workshop {
+    fn order(&mut self, gpu: &GpuContext, three: &mut Renderer3d, wanted: Wanted) {
+        lock(&self.orders).push_back(wanted);
+        self.waiting += 1;
+        self.work(gpu, three);
+    }
+
+    /// Modèles terminés depuis l'appel précédent.
+    fn finished(&mut self, gpu: &GpuContext, three: &mut Renderer3d) -> Vec<Made> {
+        if self.waiting == 0 {
+            return Vec::new();
+        }
+        // Une commande a pu arriver juste quand le fil s'arrêtait.
+        self.work(gpu, three);
+        let made = std::mem::take(&mut *lock(&self.done));
+        self.waiting -= made.len().min(self.waiting);
+        made
+    }
+
+    fn work(&mut self, gpu: &GpuContext, three: &mut Renderer3d) {
+        let busy = self.thread.as_ref().is_some_and(|t| !t.is_finished());
+        if busy || lock(&self.orders).is_empty() {
+            return;
+        }
+        let mut builder = three.crowd_builder(gpu);
+        let gpu = gpu.clone();
+        let (orders, done) = (Arc::clone(&self.orders), Arc::clone(&self.done));
+        let stop = Arc::clone(&self.stop);
+        // Sans fil disponible, un nouvel essai a lieu à l'image suivante.
+        self.thread = std::thread::Builder::new()
+            .name("personnages".to_owned())
+            .spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let next = lock(&orders).pop_front();
+                    let Some(wanted) = next else { break };
+                    // Un fichier abîmé ne doit pas laisser son personnage attendu.
+                    let made = catch_unwind(AssertUnwindSafe(|| {
+                        let (lods, rich) = wanted.read()?;
+                        builder
+                            .build_beside_game(&gpu, &wanted.key, &lods)
+                            .map(|model| (model, rich))
+                            .map_err(|e| e.to_string())
+                    }))
+                    .unwrap_or_else(|_| Err("préparation interrompue".to_owned()));
+                    lock(&done).push((wanted.key, made));
+                }
+            })
+            .ok();
+    }
+}
+
+impl Drop for Workshop {
+    fn drop(&mut self) {
+        // Le pilote ne doit plus compiler quand le jeu se ferme.
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn lock<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl CrowdView {
     /// Lit `crowd.toml` dans `asset_root` (réglages par défaut s'il n'existe pas).
     #[must_use]
@@ -111,6 +236,7 @@ impl CrowdView {
             settings_stamp: None,
             last_check: None,
             entries: HashMap::new(),
+            workshop: None,
             full: HashSet::new(),
             sent: 0,
         };
@@ -196,34 +322,73 @@ impl CrowdView {
         if let Some(entry) = self.entries.get(&key) {
             return entry.clone();
         }
-        let root = self.asset_root.clone();
-        let load = |path: &str| ModelData::from_glb_file(se_core::asset_path(&root, path));
-        let result = (|| -> Result<CrowdEntry, String> {
-            let full = load(model).map_err(|e| e.to_string())?;
-            if !full.is_skinned() {
-                return Ok(CrowdEntry::Classic(format!(
-                    "« {model} » n'a pas de squelette : chemin classique"
-                )));
-            }
-            let pieces = parts
-                .iter()
-                .map(|p| load(p))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?;
-            let mut lods = vec![full.merge_parts(&pieces).map_err(|e| e.to_string())?];
-            for path in lod_paths(&root, model).iter().skip(1) {
-                let lod = load(path).map_err(|e| e.to_string())?;
-                lods.push(lod.merge_parts(&pieces).map_err(|e| e.to_string())?);
-            }
-            let rich = parts.is_empty() && lods.first().is_some_and(loses_detail);
-            three
-                .load_crowd_model(gpu, &key, &lods)
-                .map(|id| CrowdEntry::Crowd { id, rich })
-                .map_err(|e| e.to_string())
-        })();
-        let entry = result.unwrap_or_else(CrowdEntry::Classic);
+        let wanted = Wanted {
+            root: self.asset_root.clone(),
+            model: model.to_owned(),
+            parts: parts.to_vec(),
+            key: key.clone(),
+        };
+        let entry = if let Some(workshop) = &mut self.workshop {
+            workshop.order(gpu, three, wanted);
+            CrowdEntry::Loading
+        } else {
+            wanted
+                .read()
+                .and_then(|(lods, rich)| {
+                    three
+                        .load_crowd_model(gpu, &key, &lods)
+                        .map(|id| CrowdEntry::Crowd { id, rich })
+                        .map_err(|e| e.to_string())
+                })
+                .unwrap_or_else(CrowdEntry::Classic)
+        };
         self.entries.insert(key, entry.clone());
         entry
+    }
+
+    /// Prépare désormais les modèles sur un autre fil (jeu dans une fenêtre).
+    pub fn load_beside_game(&mut self) {
+        self.workshop = Some(Workshop::default());
+    }
+
+    /// Commande d'avance les personnages animés de la scène, derrière l'écran d'attente.
+    pub(crate) fn expect(&mut self, world: &mut World, gpu: &GpuContext, three: &mut Renderer3d) {
+        if self.workshop.is_none() || !self.settings.enabled {
+            return;
+        }
+        // Ceux dont la pose vient du processeur ne passent pas par la foule.
+        let advanced = se_anim::advanced_anim_entities(world);
+        let mut query =
+            world.query_filtered::<(Entity, &Model3d, Option<&CrowdOutfit>), With<Animator>>();
+        for (entity, model, outfit) in query.iter(world) {
+            if !advanced.contains(&entity) {
+                let parts = outfit.map_or(&[][..], |o| &o.parts);
+                self.load_entry(gpu, three, &model.model, parts);
+            }
+        }
+    }
+
+    /// `true` tant qu'un modèle est en préparation.
+    #[must_use]
+    pub fn loading(&self) -> bool {
+        self.workshop.as_ref().is_some_and(|w| w.waiting > 0)
+    }
+
+    /// Ajoute à la foule les modèles préparés à côté du jeu.
+    pub(crate) fn receive(&mut self, gpu: &GpuContext, three: &mut Renderer3d) {
+        let Some(workshop) = &mut self.workshop else {
+            return;
+        };
+        for (key, made) in workshop.finished(gpu, three) {
+            let entry = match made {
+                Ok((model, rich)) => CrowdEntry::Crowd {
+                    id: three.add_crowd_model(gpu, model),
+                    rich,
+                },
+                Err(message) => CrowdEntry::Classic(message),
+            };
+            self.entries.insert(key, entry);
+        }
     }
 
     /// Retire de `scene` les personnages animés et les renvoie en agents de foule.
@@ -237,6 +402,7 @@ impl CrowdView {
         three: &mut Renderer3d,
     ) -> Vec<CrowdAgent> {
         self.poll_settings();
+        self.receive(gpu, three);
         self.sent = 0;
         if !self.settings.enabled {
             self.full.clear();
@@ -453,7 +619,7 @@ impl CrowdView {
             .values()
             .filter_map(|e| match e {
                 CrowdEntry::Classic(reason) => Some(reason.clone()),
-                CrowdEntry::Crowd { .. } => None,
+                CrowdEntry::Crowd { .. } | CrowdEntry::Loading => None,
             })
             .collect()
     }

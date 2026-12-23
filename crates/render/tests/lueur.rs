@@ -285,6 +285,45 @@ fn opening_the_shutter_changes_light_in_under_a_second() {
     assert_eq!(stats.rebuilds, rebuilds + 1, "{stats:?}");
 }
 
+/// Une voiture qui roule sans arrêt ne garde pas Lueur dans sa convergence rapide, la plus chère ;
+/// la lumière de la pièce reste la même, et un changement après le calme la relance.
+#[test]
+fn a_scene_that_never_stops_moving_settles_into_the_cheap_pace() {
+    let (mut renderer, cube) = setup();
+    let post = settings(true, LueurMode::Software);
+    let mut instances = room(cube, false);
+    let moving = instances.len();
+    instances.push(ModelInstance::new(cube, Mat4::IDENTITY));
+    let mut step = |i: u32| {
+        let x = (i as f32 * 0.1).sin();
+        instances[moving].transform = Mat4::from_scale_rotation_translation(
+            Vec3::splat(0.4),
+            glam::Quat::IDENTITY,
+            Vec3::new(x, 0.3, 1.0),
+        );
+        let image = renderer
+            .render_3d(&frame(&instances, 9.0, post.clone(), true))
+            .unwrap();
+        let blend = renderer.renderer_3d().unwrap().lueur_stats().blend;
+        (blend, west_wall(&image))
+    };
+    let runs: Vec<(f32, f32)> = (0..200).map(&mut step).collect();
+    let mean = |part: &[(f32, f32)]| part.iter().map(|r| r.1).sum::<f32>() / part.len() as f32;
+    let (early, late) = (runs[60], runs[199]);
+    let (fast, calm) = (mean(&runs[60..100]), mean(&runs[180..]));
+    println!(
+        "mélange {} puis {}, mur ouest {fast} puis {calm}",
+        early.0, late.0
+    );
+    assert!(late.0 < early.0 * 0.5, "{early:?} puis {late:?}");
+    assert!((calm - fast).abs() < 0.05 * fast, "{fast} puis {calm}");
+    // Deux secondes sans mouvement, puis un nouveau départ : la lumière suit vite.
+    for _ in 0..90 {
+        step(200);
+    }
+    assert!(step(210).0 > late.0 * 2.0);
+}
+
 /// Lumière moyenne (linéaire) d'un morceau de l'image, en parts de sa largeur et de sa hauteur.
 fn patch(image: &ImageData, [x0, y0, x1, y1]: [f32; 4]) -> Vec3 {
     let (w, h) = (image.width() as f32, image.height() as f32);

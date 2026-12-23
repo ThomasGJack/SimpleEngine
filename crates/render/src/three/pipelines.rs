@@ -79,6 +79,20 @@ pub(crate) fn both<A: Send, B: Send>(
     (a, b)
 }
 
+/// Exécute `work` ; ce qu'il répartit ([`both`]) n'occupe qu'un quart des cœurs, le reste est au jeu.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn on_few_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(native::spare_cores())
+        .thread_name(|_| "shaders".to_owned())
+        .build();
+    match pool {
+        Ok(pool) => pool.install(work),
+        // Pas de fil disponible : le travail se fait quand même.
+        Err(_) => work(),
+    }
+}
+
 /// Exécute `a` puis `b` : le navigateur n'a qu'un fil.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn both<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
@@ -111,6 +125,8 @@ mod native {
     struct Slot<T> {
         value: OnceLock<T>,
         make: Box<dyn Fn() -> T + Send + Sync>,
+        /// Un fil s'en charge déjà.
+        taken: AtomicBool,
     }
 
     /// Pipeline créé à sa première utilisation, ou d'avance par [`BackgroundWork`].
@@ -127,7 +143,13 @@ mod native {
             Self(Arc::new(Slot {
                 value: OnceLock::new(),
                 make: Box::new(make),
+                taken: AtomicBool::new(false),
             }))
+        }
+
+        /// Le pipeline est créé : [`Self::get`] répond tout de suite.
+        pub(crate) fn ready(&self) -> bool {
+            self.0.value.get().is_some()
         }
 
         /// Le pipeline, créé sur-le-champ s'il manque. Attendre un autre fil qui le crée
@@ -152,12 +174,14 @@ mod native {
             value
         }
 
-        /// Ajoute sa création à `jobs` s'il manque encore.
+        /// Ajoute sa création à `jobs` s'il manque encore et que personne n'y travaille.
         pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
-            if self.0.value.get().is_none() {
+            if !self.ready() && !self.0.taken.load(Ordering::Relaxed) {
                 let slot = self.clone();
                 jobs.push(Box::new(move || {
-                    slot.get();
+                    if !slot.0.taken.swap(true, Ordering::Relaxed) {
+                        slot.get();
+                    }
                 }));
             }
         }
@@ -187,13 +211,18 @@ mod native {
     }
 
     impl BackgroundWork {
-        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu.
-        pub(crate) fn run(&mut self, jobs: Vec<Job>) {
-            let count = (cores() / 4).clamp(1, 4).min(jobs.len());
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(jobs);
+        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu. Derrière
+        /// l'écran d'attente (`hurry`), la moitié : l'autre lit les modèles.
+        pub(crate) fn run(&mut self, jobs: Vec<Job>, hurry: bool) {
+            let threads = if hurry {
+                (cores() / 2).max(1)
+            } else {
+                spare_cores()
+            };
+            let mut queue = self.lock();
+            queue.extend(jobs);
+            let count = threads.min(queue.len());
+            drop(queue);
             for _ in 0..count {
                 let (queue, stop) = (Arc::clone(&self.queue), Arc::clone(&self.stop));
                 // Sans fil disponible, chaque pipeline attendra sa première utilisation.
@@ -204,6 +233,32 @@ mod native {
                     self.threads.push(thread);
                 }
             }
+        }
+
+        /// Fait passer `jobs` devant les travaux lancés par [`Self::run`].
+        pub(crate) fn first(&mut self, jobs: Vec<Job>) {
+            if jobs.is_empty() {
+                return;
+            }
+            let mut queue = self.lock();
+            let waiting = std::mem::take(&mut *queue);
+            queue.extend(jobs);
+            queue.extend(waiting);
+            drop(queue);
+            self.threads.retain(|t| !t.is_finished());
+            if self.threads.is_empty() {
+                self.run(Vec::new(), false);
+            }
+        }
+
+        /// Plus rien en attente ni en cours.
+        pub(crate) fn is_done(&mut self) -> bool {
+            self.threads.retain(|t| !t.is_finished());
+            self.threads.is_empty() && self.lock().is_empty()
+        }
+
+        fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Job>> {
+            self.queue.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
         /// Termine les travaux lancés, sur tous les cœurs : ici, rien d'autre ne presse.
@@ -223,6 +278,11 @@ mod native {
             }
             CREATED.with(|c| c.set(counted));
         }
+    }
+
+    /// Fils qui peuvent travailler à côté du jeu.
+    pub(super) fn spare_cores() -> usize {
+        (cores() / 4).clamp(1, 4)
     }
 
     fn cores() -> usize {
@@ -436,6 +496,10 @@ mod web {
             Self(make())
         }
 
+        pub(crate) fn ready(&self) -> bool {
+            true
+        }
+
         pub(crate) fn get(&self) -> &T {
             &self.0
         }
@@ -447,7 +511,13 @@ mod web {
     pub(crate) struct BackgroundWork {}
 
     impl BackgroundWork {
-        pub(crate) fn run(&mut self, _jobs: Vec<Job>) {}
+        pub(crate) fn run(&mut self, _jobs: Vec<Job>, _hurry: bool) {}
+
+        pub(crate) fn first(&mut self, _jobs: Vec<Job>) {}
+
+        pub(crate) fn is_done(&mut self) -> bool {
+            true
+        }
 
         pub(crate) fn finish(&mut self) {}
     }
@@ -478,7 +548,7 @@ mod tests {
         slots.iter().for_each(|s| s.plan(&mut jobs));
         assert_eq!(jobs.len(), 19);
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         slots.iter().rev().for_each(|s| {
             s.get();
         });
@@ -492,7 +562,7 @@ mod tests {
         let mut jobs = Vec::new();
         slot.plan(&mut jobs);
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         std::thread::sleep(Duration::from_millis(50));
         take();
         slot.get();
@@ -507,7 +577,7 @@ mod tests {
         let mut jobs = Vec::new();
         (0..1000).for_each(|_| counted(&made, 5).plan(&mut jobs));
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         drop(background);
         assert!(made.load(Ordering::Relaxed) < 100);
     }

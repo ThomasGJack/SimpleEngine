@@ -25,8 +25,8 @@ pub const HLOD_CELL: f32 = 64.0;
 pub(crate) const STABLE_FRAMES: u32 = 8;
 /// Carrés fusionnés en même temps, chacun sur son fil, pendant que le jeu continue.
 pub(crate) const MERGES_AT_ONCE: usize = 4;
-/// Une fusion en cours depuis ce nombre d'images est attendue : le décor lointain finit par
-/// être prêt même si les autres fils sont très occupés.
+/// Hors écran, une fusion en cours depuis ce nombre d'images est attendue : deux suites d'images
+/// égales donnent le même résultat. Une fenêtre n'attend jamais.
 pub(crate) const MERGE_MAX_AGE: u32 = 8;
 /// Phase 105 : à partir de ce nombre d'instances, les objets des carrés en attente de fusion
 /// restent hors de la structure des rayons (TLAS) jusqu'à leur fusion. Chaque carré fusionné

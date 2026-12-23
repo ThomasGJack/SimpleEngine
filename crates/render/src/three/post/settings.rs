@@ -1182,7 +1182,8 @@ impl PostSettings {
                 ray_tracing: RayTracingSettings {
                     enabled: true,
                     path_lighting: true,
-                    path_bounces: 8,
+                    // Une pièce claire éclairée par une fenêtre perd 13 % de sa lumière à 8 rebonds.
+                    path_bounces: 32,
                     shadow_samples: 2,
                     ao_samples: 4,
                     half_resolution: false,

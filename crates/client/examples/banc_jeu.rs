@@ -189,6 +189,35 @@ fn settings(quality: Quality, patch: Option<&Value>) -> Result<PostSettings> {
     serde_json::from_value(all).context("--set : réglage inconnu")
 }
 
+/// Charge la scène sans les composants que seul le serveur du jeu connaît (portes, zones,
+/// habitants…) : ils ne se dessinent pas.
+fn load(engine: &mut Engine, path: &std::path::Path) -> Result<()> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("scène « {} » illisible", path.display()))?;
+    let mut scene: Value = serde_json::from_str(&text)
+        .with_context(|| format!("scène « {} » : JSON invalide", path.display()))?;
+    let mut unknown = std::collections::BTreeSet::new();
+    for entity in scene["entities"].as_array_mut().into_iter().flatten() {
+        if let Some(components) = entity["components"].as_object_mut() {
+            components.retain(|name, _| {
+                let known = engine.registry.contains(name);
+                if !known {
+                    unknown.insert(name.clone());
+                }
+                known
+            });
+        }
+    }
+    if !unknown.is_empty() {
+        let names: Vec<&str> = unknown.iter().map(String::as_str).collect();
+        println!("composants du serveur ignorés : {}", names.join(", "));
+    }
+    let origin = format!("« {} »", path.display());
+    let text = scene.to_string();
+    se_core::load_scene_str(&mut engine.world, &engine.registry, &text, &origin)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let o = parse()?;
     let assets = o.project.join("assets");
@@ -222,7 +251,7 @@ fn main() -> Result<()> {
         let mut engine = Engine::new(20.0)?;
         se_race::install(&mut engine)?;
         se_terrain::install_terrain_solids(&mut engine, &assets)?;
-        engine.load_scene(assets.join(&scene))?;
+        load(&mut engine, &assets.join(&scene))?;
         let world = &mut engine.world;
         let path = Path::new(world);
         let race = world.query::<&TrackPoint>().iter(world).next().is_some();

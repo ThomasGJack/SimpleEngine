@@ -191,11 +191,16 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
     }
     let side = (drops.iter().map(|d| d.volume).sum::<f32>() / drops.len() as f32).cbrt();
     let coarse = (drops.len() as f32 / MANY as f32).cbrt().max(1.0);
-    let grid = Grid::new(&flatten(drops), side * MESH * coarse);
+    let (alone, close) = apart(flatten(drops));
+    let mut out = balls(&alone);
+    if close.is_empty() {
+        return out;
+    }
+    let grid = Grid::new(&close, side * MESH * coarse);
     // Hauteur de liquide à la verticale de chaque point : ce que la lumière traverse.
     let mut columns: HashMap<(i32, i32), f32> = HashMap::new();
     let wide = 2.0 * side;
-    for d in drops {
+    for Bead { drop: d, .. } in &close {
         let key = (
             (d.at.x / wide).floor() as i32,
             (d.at.z / wide).floor() as i32,
@@ -205,7 +210,6 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
     let mut order: Vec<IVec3> = grid.blocks.keys().copied().collect();
     order.sort_unstable_by_key(|b| b.to_array());
     let mut places: HashMap<IVec3, u16> = HashMap::new();
-    let mut out = Vec::new();
     let mut mesh = FlowMesh::default();
     for block in order {
         if mesh.vertices.len() > usize::from(u16::MAX) - 4 * NODES {
@@ -214,11 +218,19 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
         }
         for i in 0..NODES as i32 {
             let node = block * SIDE + IVec3::new(i % SIDE, i / SIDE % SIDE, i / (SIDE * SIDE));
-            let here = grid.distance(node, &grid.node(node)) < 0.0;
+            let own = grid.blocks.get(&block);
+            let here = own.is_some_and(|b| grid.distance(node, &b[i as usize]) < 0.0);
             for axis in 0..3 {
                 let along = IVec3::AXES[axis];
                 let next = node + along;
-                if here == (grid.distance(next, &grid.node(next)) < 0.0) {
+                // La recherche d'un bloc coûte cher : le voisin est presque toujours dans le même.
+                let (other, place) = split(next);
+                let there = if other == block {
+                    own.is_some_and(|b| grid.distance(next, &b[place]) < 0.0)
+                } else {
+                    grid.distance(next, &grid.node(next)) < 0.0
+                };
+                if here == there {
                     continue;
                 }
                 // Les quatre cases autour de cette arête forment un carré.
@@ -243,6 +255,77 @@ fn skin(drops: &[Droplet]) -> Vec<Arc<FlowMesh>> {
     }
     out.push(Arc::new(mesh));
     out
+}
+
+/// Sépare les gouttes qui ne touchent aucune autre.
+fn apart(beads: Vec<Bead>) -> (Vec<Bead>, Vec<Bead>) {
+    let reach = |b: &Bead| REACH * b.drop.volume.cbrt() * (1.0 + b.film.length());
+    let cell = 2.0 * beads.iter().map(reach).fold(1e-6, f32::max);
+    let key = |p: Vec3| (p / cell).floor().as_ivec3();
+    let mut near: HashMap<IVec3, Vec<(Vec3, f32)>> = HashMap::new();
+    for b in &beads {
+        (near.entry(key(b.drop.at)).or_default()).push((b.drop.at, reach(b)));
+    }
+    let touched = |b: &Bead| {
+        let (home, own) = (key(b.drop.at), reach(b));
+        let count: usize = (0..27)
+            .filter_map(|c| near.get(&(home + IVec3::new(c % 3 - 1, c / 3 % 3 - 1, c / 9 - 1))))
+            .flatten()
+            .filter(|(at, far)| at.distance(b.drop.at) < own + far)
+            .count();
+        // Elle se compte elle-même.
+        count > 1
+    };
+    let (close, alone) = beads.into_iter().partition(|b| touched(b));
+    (alone, close)
+}
+
+/// Tranches et côtés d'une goutte seule.
+const RINGS: u16 = 5;
+const SIDES: u16 = 8;
+
+/// Gouttes seules : des boules, aplaties sur ce qui les porte.
+fn balls(beads: &[Bead]) -> Vec<Arc<FlowMesh>> {
+    let each = usize::from((RINGS + 1) * SIDES);
+    let most = usize::from(u16::MAX) / each;
+    let turn = std::f32::consts::TAU / f32::from(SIDES);
+    (beads.chunks(most))
+        .map(|beads| {
+            let mut mesh = FlowMesh::default();
+            for Bead { drop, film } in beads {
+                let side = drop.volume.cbrt();
+                let up = film.normalize_or(Vec3::Y);
+                let (right, front) = up.any_orthonormal_pair();
+                let (tall, wide) = (SKIN * side, SKIN * side * (1.0 + film.length()));
+                let base = mesh.vertices.len() as u16;
+                for ring in 0..=RINGS {
+                    let (sin, cos) =
+                        (std::f32::consts::PI * f32::from(ring) / f32::from(RINGS)).sin_cos();
+                    for k in 0..SIDES {
+                        let (s, c) = (turn * f32::from(k)).sin_cos();
+                        let flat = (right * c + front * s) * sin;
+                        let normal = (flat / wide + up * cos / tall).normalize_or(up);
+                        mesh.vertices.push(FlowVertex {
+                            position: (drop.at + flat * wide + up * cos * tall).to_array(),
+                            slope: fold_normal(normal),
+                            flow: [drop.velocity.x, drop.velocity.z],
+                            depth: side,
+                            rise: drop.velocity.y,
+                            foam: drop.age,
+                        });
+                        if ring > 0 {
+                            let next = (k + 1) % SIDES;
+                            let (a, b) = (base + (ring - 1) * SIDES + k, base + ring * SIDES + k);
+                            let (c, d) =
+                                (base + (ring - 1) * SIDES + next, base + ring * SIDES + next);
+                            mesh.indices.extend([a, b, c, c, b, d]);
+                        }
+                    }
+                }
+            }
+            Arc::new(mesh)
+        })
+        .collect()
 }
 
 /// Côtés d'un filet dessiné.
@@ -555,9 +638,12 @@ mod tests {
 
     fn volume(meshes: &[Arc<FlowMesh>]) -> f32 {
         let mut six = 0.0;
+        // Depuis un sommet : loin du centre du monde, les produits perdraient leurs décimales.
+        let from = Vec3::from(meshes[0].vertices[0].position);
         for mesh in meshes {
             for t in mesh.indices.as_chunks::<3>().0 {
-                let [a, b, c] = t.map(|i| Vec3::from(mesh.vertices[usize::from(i)].position));
+                let [a, b, c] =
+                    t.map(|i| Vec3::from(mesh.vertices[usize::from(i)].position) - from);
                 six += a.dot(b.cross(c));
             }
         }

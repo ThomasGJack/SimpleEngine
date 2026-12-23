@@ -468,3 +468,6 @@ zstd = { path = "crates/zstd" }
 # (vendor/rapier/LISEZ-MOI.md).
 rapier2d = { path = "vendor/rapier/rapier2d" }
 rapier3d-f64 = { path = "vendor/rapier/rapier3d-f64" }
+# Phase 121 : wgpu-core relisait tous les objets de la scène à chaque passe de rayons
+# (vendor/wgpu-core/LISEZ-MOI.md).
+wgpu-core = { path = "vendor/wgpu-core" }

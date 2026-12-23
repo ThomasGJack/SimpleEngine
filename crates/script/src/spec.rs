@@ -726,7 +726,7 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "key_down",
         &[("key", "string")],
         "boolean",
-        "Touche physique enfoncée (\"w\", \"space\"…).",
+        "Touche enfoncée, par son nom en minuscules (\"w\", \"space\"…) ; la rangée des chiffres : \"digit1\" à \"digit0\", même sur AZERTY.",
         "if input.key_down(\"space\") then log.info(\"saut\") end",
     ),
     api(

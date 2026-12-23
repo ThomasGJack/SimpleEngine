@@ -37,6 +37,7 @@ se_mcp.workspace = true
 se_build.workspace = true
 se_starter = { workspace = true, features = ["course"] }
 se_race.workspace = true
+se_living_city.workspace = true
 se_brain.workspace = true
 se_creator.workspace = true
 se_deploy.workspace = true

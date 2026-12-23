@@ -62,6 +62,20 @@ fn seen(client: &mut NetSession, other: u32) -> Option<(DVec3, DVec3, f64)> {
 
 #[test]
 fn two_players_walk_in_a_climbing_rocket() {
+    // Après un gel de la machine, l'écran rattrape son retard et montre le marcheur un peu plus
+    // vite : l'écart est alors normal. La scène est rejouée, et la dernière fois rien n'est excusé.
+    for _ in 0..2 {
+        match climb(Duration::from_millis(100)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant la montée : on recommence"),
+        }
+    }
+    assert_eq!(climb(Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène. Rien n'est vérifié, et l'arrêt est renvoyé, si la machine s'est figée
+/// plus de `frozen` entre deux tours de boucle, une fois la fusée partie.
+fn climb(frozen: Duration) -> Option<Duration> {
     let mut game = start();
     let address = game.net.local_addr().unwrap();
     let mut clients: Vec<NetSession> = [0, 120]
@@ -102,6 +116,7 @@ fn two_players_walk_in_a_climbing_rocket() {
     let mut tracks: [Vec<(f64, DVec3, DVec3)>; 2] = [Vec::new(), Vec::new()];
     let (mut climbed, mut fixed) = (0.0f64, 0);
     let mut settled: Option<[u64; 2]> = None;
+    let mut longest = Duration::ZERO;
     while launched.is_none_or(|t| t.elapsed() < Duration::from_secs(14)) {
         assert!(begin.elapsed() < Duration::from_secs(40), "pas parti");
         game.poll();
@@ -131,6 +146,9 @@ fn two_players_walk_in_a_climbing_rocket() {
         let dt = last.elapsed();
         last = Instant::now();
         let time = launched.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        if time > 1.0 {
+            longest = longest.max(dt);
+        }
         for (i, client) in clients.iter_mut().enumerate() {
             // Le premier va et vient, le second reste debout.
             let walking = i == 0 && time > 4.0;
@@ -156,6 +174,9 @@ fn two_players_walk_in_a_climbing_rocket() {
             }
         }
         std::thread::sleep(Duration::from_millis(5));
+    }
+    if longest > frozen {
+        return Some(longest);
     }
     println!("altitude {climbed:.0} m, {fixed} pièces reçues");
     assert!(climbed > 300.0 && fixed > 20, "{climbed} m, {fixed} pièces");
@@ -189,4 +210,5 @@ fn two_players_walk_in_a_climbing_rocket() {
             "client {who} : {walked} m, {jerk} m"
         );
     }
+    None
 }

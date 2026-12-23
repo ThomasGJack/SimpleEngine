@@ -69,20 +69,37 @@ pub(crate) struct TraceInstance {
     pub through: bool,
     /// Surface d'une lampe : vue dans les reflets, elle ne fait pas d'ombre à sa propre lumière.
     pub lamp: bool,
-    /// Carré de décor lointain fusionné (HLOD).
-    pub merged: bool,
     /// Rang de l'objet dans la liste dessinée ([`NO_SOURCE`] : maillage simplifié).
     pub source: u32,
-    /// Empreinte de l'instance et de la version de son maillage (voir [`Self::hashed`]).
-    pub hash: u64,
 }
 
 impl TraceInstance {
-    /// L'instance avec son empreinte ; `version` : voir [`RayTracer::mesh_version`].
-    pub fn hashed(mut self, version: u64) -> Self {
-        self.hash = instance_hash(&self) ^ version.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        self
+    /// Ce qu'il faut garder de l'instance pour la suivre d'une image à l'autre. `rank` : rang de
+    /// l'objet, pour le retrouver ; `version` : voir [`RayTracer::mesh_version`].
+    pub fn key(&self, rank: u32, merged: bool, version: u64) -> TraceKey {
+        TraceKey {
+            hash: instance_hash(self) ^ version.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+            model: self.model,
+            mesh: self.mesh as u32,
+            rank,
+            merged,
+        }
     }
+}
+
+/// Une [`TraceInstance`] réduite à son empreinte et à sa place. Presque tout le décor est le même
+/// d'une image à l'autre : ses instances complètes, huit fois plus grosses, ne sont écrites que
+/// pour refaire une TLAS.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TraceKey {
+    /// Empreinte de l'instance et de la version de son maillage.
+    pub hash: u64,
+    pub model: u32,
+    pub mesh: u32,
+    /// Rang de l'objet dans la liste d'où il vient.
+    pub rank: u32,
+    /// Carré de décor lointain fusionné (HLOD).
+    pub merged: bool,
 }
 
 /// [`TraceInstance::source`] d'un objet qui ne vient pas de la liste dessinée.
@@ -167,7 +184,7 @@ struct Sides {
 }
 
 /// Empreintes (décor, mobiles), qui tiennent compte de l'ordre dans chaque groupe.
-fn hashes_of(instances: &[TraceInstance], sides: &[bool]) -> [u64; 2] {
+fn hashes_of(instances: &[TraceKey], sides: &[bool]) -> [u64; 2] {
     let mut hashes = [0u64; 2];
     for (i, side) in instances.iter().zip(sides) {
         let key = &mut hashes[usize::from(*side)];
@@ -182,7 +199,7 @@ impl Sides {
     ///
     /// Le décor n'est refait que si un de ses objets manque, si beaucoup d'objets arrivent
     /// ensemble, ou si des mobiles sont posés depuis [`SETTLE_FRAMES`].
-    fn split(&mut self, instances: &[TraceInstance]) -> ([u64; 2], Vec<bool>) {
+    fn split(&mut self, instances: &[TraceKey]) -> ([u64; 2], Vec<bool>) {
         self.frame += 1;
         let frame = self.frame;
         let still = &self.still;
@@ -218,7 +235,7 @@ impl Sides {
                 m.since = frame;
             }
         }
-        let mobile = |i: &TraceInstance| {
+        let mobile = |i: &TraceKey| {
             let mobile = Mobile {
                 model: i.model,
                 since: frame,
@@ -227,8 +244,27 @@ impl Sides {
             (i.hash, mobile)
         };
         let settled = |m: &Mobile, frames: u64| m.since + frames <= frame;
+        // Un mobile qui avance change d'empreinte : l'ancienne disparaît, une nouvelle du même modèle
+        // arrive. Sans ce décompte, des centaines de voitures feraient retrier tout le décor à chaque
+        // image.
+        let mut gone: KeyMap<usize> = KeyMap::default();
+        for (hash, m) in &self.moving {
+            if !m.merged && !moving.contains_key(hash) {
+                *gone.entry(u64::from(m.model)).or_default() += 1;
+            }
+        }
+        let arrived = new
+            .iter()
+            .filter(|i| match gone.get_mut(&u64::from(i.model)) {
+                Some(left) if *left > 0 => {
+                    *left -= 1;
+                    false
+                }
+                _ => true,
+            })
+            .count();
         if self.still_hash == Some(hashes[0])
-            && new.len() <= FEW_NEW
+            && arrived <= FEW_NEW
             && !moving.values().any(|m| settled(m, SETTLE_FRAMES))
         {
             moving.extend(new.into_iter().map(mobile));
@@ -400,13 +436,17 @@ impl RayTracer {
 
     /// Construit les BLAS en attente et la TLAS des `instances`.
     /// `buffers(model, mesh)` donne (sommets, indices) d'un maillage ; `stride` = taille
-    /// d'un sommet (la position est en tête). `keep_placed` : remplit [`Self::placed`].
+    /// d'un sommet (la position est en tête). `full` : l'instance complète d'une clé.
+    /// `keep_placed` : remplit [`Self::placed`].
     pub fn build<'a>(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        instances: &[TraceInstance],
-        buffers: impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
+        instances: &[TraceKey],
+        (full, buffers): (
+            impl Fn(&TraceKey) -> Option<TraceInstance>,
+            impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
+        ),
         stride: u64,
         keep_placed: bool,
     ) {
@@ -420,7 +460,7 @@ impl RayTracer {
         if keep_placed {
             for side in [false, true] {
                 let of_side = instances.iter().zip(&sides).filter(|(_, s)| **s == side);
-                self.placed.extend(of_side.map(|(i, _)| *i));
+                self.placed.extend(of_side.filter_map(|(i, _)| full(i)));
             }
         }
         let rebuild_still = self.still.hash != Some(keys[0]);
@@ -468,7 +508,10 @@ impl RayTracer {
             }
             let mut n = 0u32;
             for (inst, _) in instances.iter().zip(&sides).filter(|(_, s)| **s == moving) {
-                let Some(mesh) = self.blas.get(&(inst.model, inst.mesh)) else {
+                let Some(mesh) = self.blas.get(&(inst.model, inst.mesh as usize)) else {
+                    continue;
+                };
+                let Some(inst) = full(inst) else {
                     continue;
                 };
                 tlas[n as usize] = Some(wgpu::TlasInstance::new(
@@ -603,7 +646,7 @@ mod tests {
         assert_eq!(r[0], 1.0);
         assert_eq!(r[5], 1.0);
     }
-    fn at(model: u32, x: f32) -> TraceInstance {
+    fn at(model: u32, x: f32) -> TraceKey {
         TraceInstance {
             model,
             mesh: 0,
@@ -618,17 +661,15 @@ mod tests {
             },
             through: false,
             lamp: false,
-            merged: false,
             source: 0,
-            hash: 0,
         }
-        .hashed(1)
+        .key(0, false, 1)
     }
 
     #[test]
     fn merging_far_cells_keeps_the_still_structure() {
         let mut parts = Sides::default();
-        let cell = |model: u32| TraceInstance {
+        let cell = |model: u32| TraceKey {
             merged: true,
             ..at(model, 0.0)
         };
@@ -643,7 +684,11 @@ mod tests {
         }
         // Un carré refait à la même place change la petite structure, pas la grande.
         let (before, _) = parts.split(&[near[0], near[1], cell(100)]);
-        let scene = [near[0], near[1], cell(100).hashed(2)];
+        let again = TraceKey {
+            hash: !cell(100).hash,
+            ..cell(100)
+        };
+        let scene = [near[0], near[1], again];
         let (after, _) = parts.split(&scene);
         assert_eq!(before[0], after[0]);
         assert_ne!(before[1], after[1]);
@@ -674,6 +719,26 @@ mod tests {
             parts.split(&parked);
         }
         assert_eq!(parts.split(&parked).1, [false; 3]);
+    }
+
+    #[test]
+    fn many_moving_objects_do_not_sort_the_scenery_again() {
+        let mut parts = Sides::default();
+        let scene = |step: usize| {
+            let mut scene = vec![at(0, 0.0), at(2, step.min(1) as f32)];
+            scene.extend((0..200).map(|i| at(1, i as f32 + 0.001 * step as f32)));
+            scene
+        };
+        parts.split(&scene(0));
+        let (first, sides) = parts.split(&scene(1));
+        assert!(!sides[0] && sides[1..].iter().all(|mobile| *mobile));
+        // Le modèle 2 s'est arrêté : il rejoint le décor quand celui-ci est retrié, ce que les 200
+        // objets en mouvement ne demandent pas.
+        for step in 2..SETTLE_FRAMES as usize {
+            let (hashes, sides) = parts.split(&scene(step));
+            assert_eq!(hashes[0], first[0]);
+            assert!(sides[1], "retrié à l'image {step}");
+        }
     }
 
     #[test]

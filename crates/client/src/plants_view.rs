@@ -2,14 +2,17 @@
 //! un aspect par génération. D'un jour à l'autre, seuls les aspects changent : ils glissent de
 //! l'ancien vers le nouveau, sans que rien n'apparaisse d'un coup.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use bevy_ecs::prelude::{Entity, World};
 use glam::{DVec3, Vec3};
 use se_ecs::{PlantView, Planting, Transform3d, Water, local_origin};
 use se_render::{
-    FieldId, FieldLook, FieldSettings, MAX_LOOKS, ModelData, PAGE_SIZE, ScatterInstance,
+    FieldId, FieldLook, FieldModel, FieldSettings, MAX_LOOKS, ModelData, PAGE_SIZE, ScatterInstance,
 };
 use se_seasons::place::Places;
 use se_seasons::view::{CohortView, ZoneView, decode};
@@ -29,6 +32,9 @@ const BLEND: f32 = 0.35;
 const MAX_LITTER: f32 = 400_000.0;
 /// Distance d'affichage des feuilles mortes (m).
 const LITTER_DISTANCE: f32 = 90.0;
+
+/// Temps par image après lequel les plantations à créer attendent la suivante.
+const CREATE_TIME: Duration = Duration::from_millis(3);
 
 /// Un champ massif et les aspects de ses zones.
 struct Layer {
@@ -90,16 +96,29 @@ struct Drawn {
 #[derive(Default)]
 pub struct PlantsView {
     drawn: HashMap<Entity, Drawn>,
+    models: Models,
+    /// Des plantations attendent encore leurs champs.
+    loading: bool,
 }
+
+/// Modèles de plantes préparés, partagés par tous les champs qui les sèment.
+type Models = HashMap<(&'static str, bool), Arc<FieldModel>>;
 
 impl PlantsView {
     /// Oublie tout (GPU perdu) : les champs seront recréés à la prochaine image.
     pub fn clear(&mut self) {
         self.drawn.clear();
+        self.models.clear();
+    }
+
+    /// Des plantations attendent encore : elles apparaissent aux images suivantes.
+    pub(crate) fn loading(&self) -> bool {
+        self.loading
     }
 
     /// Met les champs d'accord avec les plantations du monde. `dt` : temps depuis l'image
-    /// précédente, `None` pour une image isolée.
+    /// précédente, `None` pour une image isolée, qui crée tous les champs ; sinon, ceux qui ne
+    /// tiennent pas dans [`CREATE_TIME`] attendent l'image suivante.
     ///
     /// # Errors
     /// Espèce inconnue, erreur GPU.
@@ -127,6 +146,8 @@ impl PlantsView {
             .collect();
         waters.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.0.z.total_cmp(&b.0.z)));
         let solids = world.get_resource::<TerrainSolids>();
+        let start = Instant::now();
+        self.loading = false;
         for (entity, planting, view, transform) in query.iter(world) {
             // Champ posé loin du centre du monde : ses plantes sont mesurées depuis un point proche.
             let place = transform.map_or(DVec3::ZERO, Transform3d::position);
@@ -168,8 +189,13 @@ impl PlantsView {
             });
             let fresh = !keep;
             if fresh {
+                if dt.is_some() && start.elapsed() >= CREATE_TIME {
+                    // L'ancien champ, s'il y en a un, reste tel quel jusqu'à son tour.
+                    self.loading = true;
+                    continue;
+                }
                 self.forget(entity, host);
-                let drawn = Drawn::new(key, planting, view, &ground, host)
+                let drawn = Drawn::new(key, planting, view, &ground, (host, &mut self.models))
                     .with_context(|| format!("Planting de l'entité {entity}"))?;
                 self.drawn.insert(entity, drawn);
             }
@@ -178,6 +204,8 @@ impl PlantsView {
                 drawn.show(host, if fresh { None } else { dt });
             }
         }
+        // Un modèle que plus aucun champ ne sème rend sa mémoire vidéo.
+        self.models.retain(|_, m| Arc::strong_count(m) > 1);
         Ok(())
     }
 
@@ -239,6 +267,26 @@ fn look_of(kind: &Species, c: &CohortView) -> FieldLook {
     }
 }
 
+/// Modèle intégré d'une plante, aux couleurs d'une vraie.
+fn plant_model(name: &str) -> Result<ModelData> {
+    let mut model = ModelData::builtin(name)
+        .with_context(|| format!("modèle intégré « {name} » introuvable"))?;
+    // Une vraie feuille renvoie rarement plus de 20 % du vert, et une écorce est presque grise ;
+    // les vieux modèles sont bien plus vifs, ce qui se voit sur une forêt entière.
+    for m in &mut model.materials {
+        if name == "@feuillu" && m.name == "écorce" {
+            m.base_color = BARK;
+        }
+        let green = m.base_color[1];
+        if m.name.starts_with("feuill") && green > LEAF_GREEN {
+            for c in &mut m.base_color[..3] {
+                *c *= LEAF_GREEN / green;
+            }
+        }
+    }
+    Ok(model)
+}
+
 /// Densité (par m²) des tapis de feuilles mortes d'une plantation.
 fn litter_density(planting: &Planting) -> f32 {
     (MAX_LITTER / (planting.area[0] * planting.area[1]).max(1.0)).min(0.5)
@@ -250,7 +298,7 @@ impl Drawn {
         planting: &Planting,
         view: &PlantView,
         ground: &Ground<'_>,
-        host: &mut impl FieldHost,
+        (host, models): (&mut impl FieldHost, &mut Models),
     ) -> Result<Self> {
         let grid = planting.grid();
         let zones = grid[0] * grid[1];
@@ -261,52 +309,46 @@ impl Drawn {
             let reach = distance * 1.2 + size[0].max(size[1]) * 1.5;
             ((std::f32::consts::PI * reach * reach / (size[0] * size[1])) as usize).clamp(1, zones)
         };
-        let mut add = |model: &str, height: f32, distance: f32, pages: usize, looks: usize| {
-            let oak = model == "@feuillu";
-            let mut model = ModelData::builtin(model)
-                .with_context(|| format!("modèle intégré « {model} » introuvable"))?;
-            // Une vraie feuille renvoie rarement plus de 20 % du vert, et une écorce est
-            // presque grise ; les vieux modèles sont bien plus vifs, ce qui se voit sur une
-            // forêt entière.
-            for m in &mut model.materials {
-                if oak && m.name == "écorce" {
-                    m.base_color = BARK;
-                }
-                let green = m.base_color[1];
-                if m.name.starts_with("feuill") && green > LEAF_GREEN {
-                    for c in &mut m.base_color[..3] {
-                        *c *= LEAF_GREEN / green;
-                    }
-                }
-            }
-            let looks = looks.clamp(1, MAX_LOOKS);
-            let settings = FieldSettings {
-                draw_distance: distance,
-                // Des brins simplifiés deviendraient de grosses lames : l'herbe et les cultures
-                // passent directement à l'image de loin.
-                lod1_distance: Some(if height < 3.0 {
-                    (height * 9.0).max(20.0)
-                } else {
-                    height * 3.0
-                }),
-                impostor_distance: Some((height * 9.0).max(20.0)),
-                looks,
-                spare_pages: pages,
-                crown_shade: height > 0.1,
-                origin: ground.origin,
-                ..FieldSettings::default()
+        let mut add =
+            |name: &'static str, height: f32, distance: f32, pages: usize, looks: usize| {
+                let crown_shade = height > 0.1;
+                let looks = looks.clamp(1, MAX_LOOKS);
+                let settings = FieldSettings {
+                    draw_distance: distance,
+                    // Des brins simplifiés deviendraient de grosses lames : l'herbe et les cultures
+                    // passent directement à l'image de loin.
+                    lod1_distance: Some(if height < 3.0 {
+                        (height * 9.0).max(20.0)
+                    } else {
+                        height * 3.0
+                    }),
+                    impostor_distance: Some((height * 9.0).max(20.0)),
+                    looks,
+                    spare_pages: pages,
+                    crown_shade,
+                    origin: ground.origin,
+                    ..FieldSettings::default()
+                };
+                let (gpu, massive) = host.gpu_and_massive()?;
+                let model = match models.entry((name, crown_shade)) {
+                    Entry::Occupied(known) => known.into_mut(),
+                    Entry::Vacant(place) => place.insert(Arc::new(massive.field_model(
+                        gpu,
+                        &plant_model(name)?,
+                        crown_shade,
+                    )?)),
+                };
+                let field = massive.add_field_of(gpu, model, Vec::new(), settings);
+                anyhow::Ok(Layer {
+                    field,
+                    zones: BTreeMap::new(),
+                    burnt: BTreeMap::new(),
+                    shown: Vec::with_capacity(looks),
+                    wanted: Vec::with_capacity(looks),
+                    free: Vec::new(),
+                    moving: false,
+                })
             };
-            let field = host.add_field(&model, Vec::new(), settings)?;
-            anyhow::Ok(Layer {
-                field,
-                zones: BTreeMap::new(),
-                burnt: BTreeMap::new(),
-                shown: Vec::with_capacity(looks),
-                wanted: Vec::with_capacity(looks),
-                free: Vec::new(),
-                moving: false,
-            })
-        };
         let mut layers = Vec::new();
         let mut falls = None;
         for (rank, sown) in planting.plants.iter().enumerate() {
@@ -525,5 +567,62 @@ impl Drawn {
                 massive.set_looks(layer.field, layer.shown.clone());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use se_render::OffscreenRenderer;
+
+    use super::*;
+
+    /// En jeu, les champs arrivent peu à peu ; une image isolée les a tous.
+    #[test]
+    fn fields_arrive_over_a_few_frames_and_share_their_models() {
+        let Ok(mut host) = OffscreenRenderer::new(32, 32) else {
+            assert!(std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1"));
+            return;
+        };
+        let mut world = World::new();
+        for i in 0..6 {
+            let planting: Planting = serde_json::from_value(serde_json::json!({
+                "area": [60.0, 60.0],
+                "plants": [{ "species": "oak", "density": 0.01 }],
+            }))
+            .expect("plantation");
+            let at = Transform3d {
+                translation: Vec3::new(i as f32 * 200.0, 0.0, 0.0),
+                ..Transform3d::default()
+            };
+            world.spawn((planting, PlantView::default(), at));
+        }
+        let mut plants = PlantsView::default();
+        let mut turns = 0;
+        loop {
+            let before = plants.drawn.len();
+            plants
+                .sync(&mut world, &mut host, Some(0.016))
+                .expect("champs");
+            assert!(plants.drawn.len() > before, "rien créé à cette image");
+            turns += 1;
+            if !plants.loading() {
+                break;
+            }
+        }
+        assert_eq!(plants.drawn.len(), 6);
+        // Le premier chêne se prépare seul : plus long que le temps d'une image.
+        assert!(turns > 1, "{turns}");
+        // Chêne et feuilles mortes.
+        assert_eq!(plants.models.len(), 2);
+
+        let mut isolated = PlantsView::default();
+        isolated.sync(&mut world, &mut host, None).expect("champs");
+        assert_eq!((isolated.drawn.len(), isolated.loading()), (6, false));
+
+        world.clear_entities();
+        plants
+            .sync(&mut world, &mut host, Some(0.016))
+            .expect("champs");
+        assert!(plants.models.is_empty());
     }
 }

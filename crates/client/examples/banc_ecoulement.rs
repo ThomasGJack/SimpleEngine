@@ -244,6 +244,14 @@ fn main() -> Result<()> {
     for _ in 0..WARMUP {
         view3d::draw_offscreen(&mut renderer, o.size, &mut engine, &mut models)?;
     }
+    // Les images d'avance encore en file compteraient dans la première mesurée.
+    renderer.gpu().wait_idle()?;
+    let begin = Instant::now();
+    renderer.renderer_3d()?.finish_pipelines();
+    println!(
+        "  shaders encore en préparation après {WARMUP} images : {:.0} ms",
+        begin.elapsed().as_secs_f64() * 1e3
+    );
     if let Some(dir) = &o.png {
         std::fs::create_dir_all(dir)?;
     }
@@ -287,6 +295,10 @@ fn main() -> Result<()> {
                 renderer.gpu().wait_idle()?;
             }
             images.add(begin.elapsed().as_secs_f64() * 1e3);
+            let made = renderer.renderer_3d()?.profile().pipelines_created;
+            if made > 0 {
+                println!("  seconde {second}, image {n} : {made} shaders créés pendant l'image");
+            }
             gpu.add(
                 engine
                     .world

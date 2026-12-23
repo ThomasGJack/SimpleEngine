@@ -25,7 +25,7 @@
 //! `ville_rp_bench.json` puis quitte), `--offscreen`, `--size LxH`, `--vsync`,
 //! `--out f.json`, `--png f.png` (hors écran : dernière image), `--seed S`.
 //!
-//! La nuit, les phares, les enseignes et une lampe torche (vue de la rue) s'allument ; `--bench`
+//! La nuit, les phares, les enseignes, les lampadaires et une lampe torche (vue de la rue) s'allument ; `--bench`
 //! suit alors une voiture puis marche dans la rue, et le rapport donne le temps de chaque passe.
 //!
 //! Fenêtre : `C` ou `Espace` change de caméra (survol, poursuite d'une voiture, rue,
@@ -486,8 +486,11 @@ fn spawn_shops(engine: &mut Engine, city: &City, kit: &Kit, wanted: u32) -> usiz
 #[derive(bevy_ecs::component::Component)]
 struct Torch;
 
-/// Allume la ville : deux phares par voiture, un tube au-dessus de chaque enseigne et une lampe
-/// torche, tous avec leurs ombres. Renvoie le nombre de lampes.
+/// Flux d'un lampadaire de rue de 4 m.
+const STREET_LUMENS: f32 = 4000.0;
+
+/// Allume la ville : deux phares par voiture, un tube au-dessus de chaque enseigne, les
+/// lampadaires et une lampe torche, tous avec leurs ombres. Renvoie le nombre de lampes.
 fn light_up(world: &mut World) -> usize {
     let cars: Vec<EntityId> = world
         .query_filtered::<&EntityId, With<TrafficCar>>()
@@ -557,7 +560,35 @@ fn light_up(world: &mut World) -> usize {
         },
         Transform3d::IDENTITY,
     ));
-    cars.len() * 2 + signs.len() + 1
+    // Les lampadaires de la ville : une dalle lumineuse sous chaque tête.
+    let posts: Vec<Transform3d> = world
+        .query::<(&Transform3d, &Model3d)>()
+        .iter(world)
+        .filter(|(_, model)| model.model.contains("lampadaire"))
+        .map(|(at, _)| *at)
+        .collect();
+    for post in &posts {
+        world.spawn((
+            Name("Lampadaire".to_owned()),
+            PointLight {
+                kind: LampKind::Panel,
+                color: [1.0, 0.78, 0.5],
+                lumens: Some(STREET_LUMENS),
+                range: 16.0,
+                size: Some([0.36, 0.36]),
+                visible: true,
+                ..PointLight::default()
+            },
+            Transform3d {
+                translation: post.translation + Vec3::Y * 3.94,
+                rotation: Vec3::new(-90.0, 0.0, 0.0),
+                scale: Vec3::ONE,
+                ..Transform3d::IDENTITY
+            },
+        ));
+    }
+    println!("lampadaires allumés : {}", posts.len());
+    cars.len() * 2 + signs.len() + posts.len() + 1
 }
 
 /// Caméras de la démo.
