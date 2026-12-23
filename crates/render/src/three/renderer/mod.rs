@@ -266,6 +266,8 @@ pub struct Renderer3d {
     sort_scratch: SortScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
+    /// Attendre les fusions du décor lointain ([`hlod::MERGE_MAX_AGE`]) : rendu hors écran.
+    pub(crate) wait_for_merges: bool,
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.

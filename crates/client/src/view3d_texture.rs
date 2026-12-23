@@ -39,6 +39,11 @@ impl FieldHost for Host<'_> {
     fn remove_field(&mut self, id: FieldId) {
         self.three.massive_mut().remove_field(id);
     }
+    fn gpu_and_massive(
+        &mut self,
+    ) -> Result<(&GpuContext, &mut se_render::MassiveRenderer), RenderError> {
+        Ok((self.gpu, self.three.massive_mut()))
+    }
     fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
         Some(self.three.massive_mut())
     }

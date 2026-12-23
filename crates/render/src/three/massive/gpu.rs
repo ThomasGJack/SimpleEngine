@@ -1,6 +1,8 @@
 //! Partie GPU de la géométrie massive : réservoir d'occurrences, culling compute, dessin
 //! indirect par niveau, pré-rendu des imposteurs.
 
+use std::sync::Arc;
+
 use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
 use wgpu::util::DeviceExt;
@@ -88,13 +90,26 @@ struct GpuLod {
     indices: wgpu::Buffer,
 }
 
-struct Field {
-    grid: StreamGrid,
-    settings: FieldSettings,
+/// Modèle prêt à être semé : niveaux de détail et imposteur, sur le GPU. Plusieurs champs du
+/// même modèle se le partagent ([`MassiveRenderer::add_field_of`]).
+pub struct FieldModel {
     chain_center: Vec3,
     radius: f32,
     lod_triangles: (usize, usize),
     lods: [GpuLod; 2],
+    /// Axe et demi-largeur de l'imposteur.
+    axis: Vec3,
+    half_width: f32,
+    /// Bas et haut du modèle.
+    height: (f32, f32),
+    atlas_group: wgpu::BindGroup,
+    _atlas: [wgpu::Texture; 2],
+}
+
+struct Field {
+    grid: StreamGrid,
+    settings: FieldSettings,
+    shape: Arc<FieldModel>,
     instances: wgpu::Buffer,
     pages: wgpu::Buffer,
     page_count: u32,
@@ -106,8 +121,6 @@ struct Field {
     cull_uniform: wgpu::Buffer,
     cull_group: wgpu::BindGroup,
     draw_groups: [wgpu::BindGroup; 3],
-    atlas_group: wgpu::BindGroup,
-    _atlas: [wgpu::Texture; 2],
     field_uniforms: [wgpu::Buffer; 3],
     /// Phase 113 : du repère du champ à celui de l'image (X, Z), déjà écrit sur le GPU.
     shift: Vec3,
@@ -502,14 +515,92 @@ impl MassiveRenderer {
         instances: Vec<ScatterInstance>,
         settings: FieldSettings,
     ) -> Result<FieldId, RenderError> {
+        let shape = Arc::new(self.field_model(gpu, model, settings.crown_shade)?);
+        Ok(self.add_field_of(gpu, &shape, instances, settings))
+    }
+
+    /// Prépare `model` une fois pour tous les champs qui le sèment ; `crown_shade` : voir
+    /// [`FieldSettings::crown_shade`].
+    ///
+    /// # Errors
+    /// [`RenderError::Model`] si le modèle n'a aucun sommet.
+    pub fn field_model(
+        &self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        crown_shade: bool,
+    ) -> Result<FieldModel, RenderError> {
         let mut chain = LodChain::generate(model).ok_or_else(|| RenderError::Model {
             origin: model.origin.clone(),
             message: "le modèle n'a aucun sommet : impossible d'en faire un champ".to_owned(),
         })?;
-        if settings.crown_shade {
+        if crown_shade {
             chain.full.shade_crown();
             chain.reduced.shade_crown();
         }
+        let device = &gpu.device;
+        let lods = [&chain.full, &chain.reduced].map(|mesh| upload_lod(device, mesh));
+        let (lo, hi) = chain.bounds;
+        let axis = Vec3::new((lo.x + hi.x) * 0.5, 0.0, (lo.z + hi.z) * 0.5);
+        let half_width = chain
+            .full
+            .vertices
+            .iter()
+            .map(|v| Vec2::new(v.position[0] - axis.x, v.position[2] - axis.z).length())
+            .fold(0.0f32, f32::max)
+            .max(0.01)
+            * 1.02;
+        let (lo_y, hi_y) = (lo.y, hi.y.max(lo.y + 0.01));
+        let atlas = self.bake_impostor(
+            gpu,
+            &lods[0],
+            chain.full.indices.len() as u32,
+            axis,
+            half_width,
+            (lo_y, hi_y),
+        );
+        let views = atlas
+            .each_ref()
+            .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+        let atlas_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.massive_atlas_group"),
+            layout: &self.atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&views[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&views[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Ok(FieldModel {
+            chain_center: (lo + hi) * 0.5,
+            radius: chain.radius(),
+            lod_triangles: (chain.full.triangle_count(), chain.reduced.triangle_count()),
+            lods,
+            axis,
+            half_width,
+            height: (lo_y, hi_y),
+            atlas_group,
+            _atlas: atlas,
+        })
+    }
+
+    /// Ajoute un champ d'un modèle déjà préparé par [`Self::field_model`].
+    pub fn add_field_of(
+        &mut self,
+        gpu: &GpuContext,
+        shape: &Arc<FieldModel>,
+        instances: Vec<ScatterInstance>,
+        settings: FieldSettings,
+    ) -> FieldId {
         let device = &gpu.device;
         let max_pages = settings.max_resident.div_ceil(PAGE_SIZE);
         let grid = StreamGrid::new(
@@ -520,7 +611,6 @@ impl MassiveRenderer {
         );
         let page_count = grid.page_counts.len() as u32;
         let capacity = (page_count as usize * PAGE_SIZE).max(PAGE_SIZE);
-        let lods = [&chain.full, &chain.reduced].map(|mesh| upload_lod(device, mesh));
         let instances_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.massive_instances"),
             size: (capacity * std::mem::size_of::<GpuInstance>()) as u64,
@@ -544,13 +634,14 @@ impl MassiveRenderer {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        let (full, reduced) = shape.lod_triangles;
         let template: [u32; 15] = [
-            chain.full.indices.len() as u32,
+            full as u32 * 3,
             0,
             0,
             0,
             0,
-            chain.reduced.indices.len() as u32,
+            reduced as u32 * 3,
             0,
             0,
             0,
@@ -611,28 +702,13 @@ impl MassiveRenderer {
             ],
         });
 
-        let (lo, hi) = chain.bounds;
-        let axis = Vec3::new((lo.x + hi.x) * 0.5, 0.0, (lo.z + hi.z) * 0.5);
-        let half_width = chain
-            .full
-            .vertices
-            .iter()
-            .map(|v| Vec2::new(v.position[0] - axis.x, v.position[2] - axis.z).length())
-            .fold(0.0f32, f32::max)
-            .max(0.01)
-            * 1.02;
-        let (lo_y, hi_y) = (lo.y, hi.y.max(lo.y + 0.01));
+        let (axis, half_width, (lo_y, hi_y)) = (shape.axis, shape.half_width, shape.height);
         let field_uniforms = [0u32, 1, 2].map(|level| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("se_render.massive_field_uniform"),
                 contents: bytemuck::bytes_of(&FieldUniform {
                     info: [level * capacity as u32, IMPOSTOR_TILES, 0, 0],
-                    extent: [
-                        half_width,
-                        lo_y,
-                        hi_y,
-                        settings.thin_distance(chain.radius()),
-                    ],
+                    extent: [half_width, lo_y, hi_y, settings.thin_distance(shape.radius)],
                     axis: [axis.x, 0.0, axis.z, 0.0],
                 }),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
@@ -662,36 +738,6 @@ impl MassiveRenderer {
                 ],
             })
         });
-        let atlas = self.bake_impostor(
-            gpu,
-            &lods[0],
-            chain.full.indices.len() as u32,
-            axis,
-            half_width,
-            (lo_y, hi_y),
-        );
-        let views = atlas
-            .each_ref()
-            .map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
-        let atlas_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.massive_atlas_group"),
-            layout: &self.atlas_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
-
         let id = FieldId(self.next_id);
         self.next_id += 1;
         self.fields.push((
@@ -699,10 +745,7 @@ impl MassiveRenderer {
             Field {
                 grid,
                 settings,
-                chain_center: (lo + hi) * 0.5,
-                radius: chain.radius(),
-                lod_triangles: (chain.full.triangle_count(), chain.reduced.triangle_count()),
-                lods,
+                shape: Arc::clone(shape),
                 instances: instances_buffer,
                 pages,
                 page_count,
@@ -713,14 +756,12 @@ impl MassiveRenderer {
                 cull_uniform,
                 cull_group,
                 draw_groups,
-                atlas_group,
-                _atlas: atlas,
                 field_uniforms,
                 shift: Vec3::ZERO,
                 _visible: visible,
             },
         ));
-        Ok(id)
+        id
     }
 
     /// Change les aspects d'un champ (phase 162) à la prochaine image, sans toucher aux
@@ -923,8 +964,8 @@ impl MassiveRenderer {
             s.resident_instances += f.grid.resident;
             s.cells += f.grid.cells.len();
             s.resident_cells += f.grid.resident_cells();
-            s.lod0_triangles += f.lod_triangles.0;
-            s.lod1_triangles += f.lod_triangles.1;
+            s.lod0_triangles += f.shape.lod_triangles.0;
+            s.lod1_triangles += f.shape.lod_triangles.1;
         }
         s
     }
@@ -998,7 +1039,7 @@ impl MassiveRenderer {
             let draw = field.settings.draw_distance.min(camera.far);
             let (uploads, changed) = field.grid.update(
                 cam2,
-                draw + field.radius * 2.0,
+                draw + field.shape.radius * 2.0,
                 // Image isolée : pas d'image suivante, tout ce qui est à portée part d'un coup.
                 if continuous {
                     field.settings.upload_budget
@@ -1024,15 +1065,16 @@ impl MassiveRenderer {
                     bytemuck::cast_slice(&field.grid.page_counts),
                 );
             }
-            let (lod1, impostor) = field.settings.lod_distances(field.radius);
+            let (lod1, impostor) = field.settings.lod_distances(field.shape.radius);
             let capacity = (field.page_count as usize * PAGE_SIZE).max(PAGE_SIZE) as u32;
             let uniform = CullUniform {
                 planes,
                 camera: eye.extend(1.0).to_array(),
-                lod: [lod1, impostor, draw, field.radius],
+                lod: [lod1, impostor, draw, field.shape.radius],
                 center: field
+                    .shape
                     .chain_center
-                    .extend(field.settings.thin_distance(field.radius))
+                    .extend(field.settings.thin_distance(field.shape.radius))
                     .to_array(),
                 info: [
                     capacity,
@@ -1094,7 +1136,7 @@ impl MassiveRenderer {
         pass.set_bind_group(3, clouds, &[]);
         pass.set_pipeline(mesh_pipeline);
         for (_, field) in &self.fields {
-            for (level, lod) in field.lods.iter().enumerate() {
+            for (level, lod) in field.shape.lods.iter().enumerate() {
                 pass.set_bind_group(1, &field.draw_groups[level], &[]);
                 pass.set_vertex_buffer(0, lod.vertices.slice(..));
                 pass.set_index_buffer(lod.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1105,7 +1147,7 @@ impl MassiveRenderer {
         pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint32);
         for (_, field) in &self.fields {
             pass.set_bind_group(1, &field.draw_groups[2], &[]);
-            pass.set_bind_group(2, &field.atlas_group, &[]);
+            pass.set_bind_group(2, &field.shape.atlas_group, &[]);
             pass.draw_indexed_indirect(&field.args, 40);
         }
     }

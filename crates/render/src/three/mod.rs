@@ -114,8 +114,8 @@ pub use maille::{
 };
 pub use maps::{AlphaMode, AverageMaterial, DetailVertex, MaterialMaps, TextureMap, UvPlace};
 pub use massive::{
-    FieldId, FieldLook, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS, MassiveRenderer,
-    MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,
+    FieldId, FieldLook, FieldModel, FieldSettings, LodChain, LodMesh, LodVertex, MAX_LOOKS,
+    MassiveRenderer, MassiveStats, PAGE_SIZE, ScatterInstance, ScatterSettings,
 };
 pub use material::{
     HEAT_POINTS, HeatLook, MAX_SURFACE_LAYERS, MaterialOverride, NITS_PER_UNIT, NprStyle, ShaderId,

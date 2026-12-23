@@ -580,6 +580,7 @@ impl Renderer3d {
             instance_scratch: InstanceScratch::default(),
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
+            wait_for_merges: false,
             hlod_scratch: Vec::new(),
             nature,
             clouds,
