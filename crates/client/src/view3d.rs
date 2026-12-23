@@ -131,6 +131,13 @@ pub trait FieldHost {
     ) -> Result<FieldId, RenderError>;
     /// Retire un champ.
     fn remove_field(&mut self, id: FieldId);
+    /// GPU et champs massifs : pour préparer un modèle une fois et le semer dans plusieurs champs.
+    ///
+    /// # Errors
+    /// Le moteur 3D n'a pas pu démarrer.
+    fn gpu_and_massive(
+        &mut self,
+    ) -> Result<(&se_render::GpuContext, &mut se_render::MassiveRenderer), RenderError>;
     /// Champs massifs (phase 162) ; `None` si le moteur 3D n'a pas pu démarrer.
     fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer>;
     /// Phase 73 : Maille fonctionne (les `ScatterField` à `maille: true` lui reviennent).
@@ -152,6 +159,13 @@ macro_rules! field_host {
                 if let Ok(three) = self.renderer_3d() {
                     three.massive_mut().remove_field(id);
                 }
+            }
+            fn gpu_and_massive(
+                &mut self,
+            ) -> Result<(&se_render::GpuContext, &mut se_render::MassiveRenderer), RenderError>
+            {
+                let (gpu, three) = self.gpu_and_renderer_3d()?;
+                Ok((gpu, three.massive_mut()))
             }
             fn massive(&mut self) -> Option<&mut se_render::MassiveRenderer> {
                 self.renderer_3d().ok().map(|three| three.massive_mut())
@@ -654,8 +668,9 @@ impl SceneModels {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         self.crowd.expect(world, gpu, three);
         self.crowd.receive(gpu, three);
+        self.plants.sync(world, renderer, Some(0.0))?;
         let waiting = self.arrivals.as_ref().map_or(0, |a| a.waiting());
-        Ok(waiting == 0 && !self.crowd.loading())
+        Ok(waiting == 0 && !self.crowd.loading() && !self.plants.loading())
     }
 
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
