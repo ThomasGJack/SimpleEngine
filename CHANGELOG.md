@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- **Tirs refusés après un à-coup du réseau.** Après deux petits gels de suite, l'écran d'un joueur pouvait rester une demi-seconde en retard et ne revenait qu'en une dizaine de secondes ; le serveur refusait ses tirs pendant ce temps. L'écran rattrape maintenant ce retard en une seconde environ, sans saut.
 - **README en anglais** : `README.en.md`, relié au README français par un lien en haut de chaque page.
 - Site : nouvelles captures (décors de montagne, port, crue, voitures déformables, nouvel éditeur, import glTF) en WebP pour téléphone et ordinateur, et nouvelle image de partage.
 - Site : montage du moteur en haut de l'accueil, huit clips dans « En action » (graines de Semis, mur en huit matériaux, explosion, Lueur, vent, foule, forêt), vidéos chargées seulement à l'approche.
