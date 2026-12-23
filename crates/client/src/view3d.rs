@@ -2020,7 +2020,10 @@ where
             }
             // Ampoule, boule, lanterne : la lumière part du dedans de l'objet lumineux, qui ne lui
             // fait pas d'ombre.
-            if let Some(place) = models.kept.place(entity, &scene.entities)
+            // Une lampe sans modèle n'a pas d'instance à elle : la chercher parcourrait toute la foule.
+            if (entity_ref.contains::<Model3d>()
+                || entity_ref.contains::<se_character::Character>())
+                && let Some(place) = models.kept.place(entity, &scene.entities)
                 && let Some(look) = scene
                     .instances
                     .get_mut(place)
