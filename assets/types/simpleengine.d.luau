@@ -466,7 +466,7 @@ declare stats: {
 
 -- Actions du joueur (input.toml)
 declare input: {
-    -- Touche physique enfoncée ("w", "space"…).
+    -- Touche enfoncée, par son nom en minuscules ("w", "space"…) ; la rangée des chiffres : "digit1" à "digit0", même sur AZERTY.
     key_down: (key: string) -> boolean,
     -- Action de input.toml enfoncée (joueur 1 par défaut).
     pressed: (action: string, player: number?) -> boolean,
