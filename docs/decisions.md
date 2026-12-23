@@ -2439,3 +2439,10 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Objets reçus à comparer | Le passage de contrôle (une image sur 16) ne relit que les composants écrits depuis le précédent, d'après les marques de changement de l'ECS | Un script qui change un objet reçu est toujours corrigé, et un décor immobile ne coûte rien |
 | Tissus simulés et budget de mémoire vidéo | Leur modèle est dynamique : toujours en mémoire vidéo, hors du streaming | La simulation écrit dans son tampon ; un modèle en attente n'en a pas |
 | Image déjà montrée | Le fil de rendu attend l'état suivant au lieu de la redessiner | La redessiner retarde la prochaine et gonfle le compteur |
+
+## Lampes d'un grand décor en plein jour — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Projecteurs et panneaux | Rangés seulement dans les grappes que leur faisceau peut toucher (`Beam`), au lieu de toute la boule de leur portée | Gain exact : l'image est la même au point près |
+| Lampe couverte par le soleil | Pas de coupure automatique | À 8 m sous un lampadaire de 6 500 lumens, sa lumière vaut encore environ un dixième du soleil du moteur, et davantage à l'ombre : la couper se verrait. La portée reste au créateur du jeu |

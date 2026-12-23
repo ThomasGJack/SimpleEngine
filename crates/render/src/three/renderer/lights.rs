@@ -42,6 +42,7 @@ fn cluster_light(p: &PointLight, shape: u32) -> ClusterLight {
         color: p.color * p.intensity,
         ray_shadows: p.shadows,
         shape,
+        beam: myriade::Beam::of(&p.shape),
     }
 }
 
