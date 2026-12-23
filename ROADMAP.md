@@ -37,9 +37,10 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 
 ## Bloc P — Premier jeu
 
-### [ ] Phase 65 — Jeu de démo public
+### [x] Phase 65 — Jeu de démo public
 Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu des piétons, de la circulation et des avions. Serveur : `assets/ville_rp.seserver` ; crate `se_living_city`.
 - **Validé si :** le jeu se télécharge sur se.simplegames.fr et rejoint un serveur public ouvert. *(Critère modifié par le mainteneur le 21 décembre 2026 : publication sur le site, sans Steam.)*
+- **État (2026-12-23) :** fait. Ville RP se télécharge sur se.simplegames.fr et rejoint le serveur public. L'archive prise sur le site a tenu 10 min avec deux joueurs, sans déconnexion ; marche, conduite, chat et carte vérifiés à deux sur la même archive (même empreinte), achats sur la version du jour juste avant. Une heure de ville simulée passe sans blocage (`crates/server/tests/ville_rp.rs`).
 
 ## Bloc R — Technologies maison : rendu nouvelle génération
 

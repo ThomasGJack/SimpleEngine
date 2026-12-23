@@ -68,6 +68,7 @@ pub mod net_graph;
 pub mod net_input;
 pub mod net_pad;
 pub mod online_menu;
+mod outfit_view;
 pub mod pacing;
 pub mod patine_view;
 pub mod pick;
