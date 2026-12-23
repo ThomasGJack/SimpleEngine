@@ -753,53 +753,8 @@ impl GameIo {
             }
         }
         for request in requests {
-            let result = match request {
-                AudioRequest::Play { bus, path } => audio
-                    .bus(&bus)
-                    .and_then(|bus| audio.play(bus, se_core::asset_path(&self.assets, &path))),
-                AudioRequest::Music { path } => {
-                    audio.play_music(se_core::asset_path(&self.assets, &path))
-                }
-                AudioRequest::StopMusic => {
-                    audio.stop_music();
-                    Ok(())
-                }
-                AudioRequest::Listening { mode } => Listening::parse(&mode)
-                    .map(|choice| world.insert_resource(ListeningChoice(choice))),
-                AudioRequest::Volume { bus, volume } => audio.bus(&bus).map(|bus| {
-                    audio.set_volume(bus, volume);
-                }),
-                AudioRequest::Mix { mix, fade_secs } => {
-                    match (world.get_resource_mut::<MixDirector>(), mix) {
-                        (Some(mut d), Some(mix)) => d.request(&mix, fade_secs),
-                        (Some(mut d), None) => {
-                            d.release(fade_secs);
-                            Ok(())
-                        }
-                        (None, _) => Ok(()),
-                    }
-                }
-                AudioRequest::MusicState {
-                    state,
-                    hold_secs,
-                    release,
-                } => match world.get_resource_mut::<MusicDirector>() {
-                    Some(mut d) if release => {
-                        d.release(&state);
-                        Ok(())
-                    }
-                    Some(mut d) => d.request(&state, hold_secs),
-                    None => {
-                        self.messages.push(format!(
-                            "audio.music_state(« {state} ») : pas de « {MUSIC_CONFIG_FILE} » dans les assets"
-                        ));
-                        Ok(())
-                    }
-                },
-            };
-            if let Err(err) = result {
-                self.messages.push(err.to_string());
-            }
+            let done = perform(world, audio, &self.assets, request);
+            self.messages.extend(done.err());
         }
         let now = Instant::now();
         let dt = self
@@ -821,6 +776,35 @@ impl GameIo {
             if !self.messages.contains(&warning) {
                 self.messages.push(warning);
             }
+        }
+    }
+
+    /// Partie en ligne : joue les demandes `audio.*` des scripts du joueur sur `engine`, celui
+    /// de la session, qui s'occupe déjà des sons du monde. Il s'ouvre au premier son demandé.
+    pub fn play_scripts(&mut self, world: &mut World, engine: &mut Option<AudioEngine>) {
+        let requests = world
+            .get_resource_mut::<ScriptAudio>()
+            .map(|mut q| q.drain())
+            .unwrap_or_default();
+        if requests.is_empty() || self.audio_failed {
+            return;
+        }
+        if engine.is_none() {
+            match AudioEngine::new_or_silent() {
+                Ok(opened) => *engine = Some(opened),
+                Err(err) => {
+                    self.messages.push(err.to_string());
+                    self.audio_failed = true;
+                    return;
+                }
+            }
+        }
+        let Some(engine) = engine else {
+            return;
+        };
+        for request in requests {
+            let done = perform(world, engine, &self.assets, request);
+            self.messages.extend(done.err());
         }
     }
 
@@ -979,6 +963,59 @@ fn save_user_map(
             "touches du joueur non gardées dans « {} » : {err}",
             dir.display()
         ));
+    }
+}
+
+/// Exécute une demande `audio.*` d'un script.
+fn perform(
+    world: &mut World,
+    audio: &mut AudioEngine,
+    assets: &Path,
+    request: AudioRequest,
+) -> Result<(), String> {
+    match request {
+        AudioRequest::Play { bus, path } => audio
+            .bus(&bus)
+            .and_then(|bus| audio.play(bus, se_core::asset_path(assets, &path)))
+            .map_err(|e| e.to_string()),
+        AudioRequest::Music { path } => audio
+            .play_music(se_core::asset_path(assets, &path))
+            .map_err(|e| e.to_string()),
+        AudioRequest::StopMusic => {
+            audio.stop_music();
+            Ok(())
+        }
+        AudioRequest::Listening { mode } => Listening::parse(&mode)
+            .map(|choice| world.insert_resource(ListeningChoice(choice)))
+            .map_err(|e| e.to_string()),
+        AudioRequest::Volume { bus, volume } => audio
+            .bus(&bus)
+            .map(|bus| audio.set_volume(bus, volume))
+            .map_err(|e| e.to_string()),
+        AudioRequest::Mix { mix, fade_secs } => {
+            match (world.get_resource_mut::<MixDirector>(), mix) {
+                (Some(mut d), Some(mix)) => d.request(&mix, fade_secs).map_err(|e| e.to_string()),
+                (Some(mut d), None) => {
+                    d.release(fade_secs);
+                    Ok(())
+                }
+                (None, _) => Ok(()),
+            }
+        }
+        AudioRequest::MusicState {
+            state,
+            hold_secs,
+            release,
+        } => match world.get_resource_mut::<MusicDirector>() {
+            Some(mut d) if release => {
+                d.release(&state);
+                Ok(())
+            }
+            Some(mut d) => d.request(&state, hold_secs).map_err(|e| e.to_string()),
+            None => Err(format!(
+                "audio.music_state(« {state} ») : pas de « {MUSIC_CONFIG_FILE} » dans les assets"
+            )),
+        },
     }
 }
 

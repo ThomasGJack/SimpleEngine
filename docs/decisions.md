@@ -2509,3 +2509,13 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Rapport avec la phase 99 | Elle reste : fréquence par objet entier. La 184 agit à l'intérieur d'un objet | Les deux gains s'ajoutent |
 | Budgets chiffrés | Objectifs, pas mesures ; les coûts actuels des liquides viennent du PC fixe, le 2026-12-23 | À confirmer au début de chaque phase, dans la même séance que la mesure de départ |
 | Origine des techniques | Les nôtres ou des articles cités, aucun code repris | Règle du mainteneur |
+
+## Scripts en ligne — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Actions d'`input.toml` en ligne | Lues dans tous les jeux, plus seulement les courses | Un clic ou une manette ne faisait rien dans un jeu en ligne fait par un débutant |
+| Sons demandés par un script de joueur | Joués par le moteur audio de la partie en ligne | Ils restaient en file sans que personne les lise |
+| Journal des scripts du serveur | Écrit dans la console : 20 lignes par seconde au plus, une même erreur une fois par minute | Une erreur à chaque tick était invisible, et ne doit pas devenir illisible |
+| `ui.set` | Vaut pour tous les écrans ouverts, et pour ceux qui ne le sont pas encore | Un score sous un menu perdait ses valeurs |
+| Lignes du chat | Effacées après 15 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |
