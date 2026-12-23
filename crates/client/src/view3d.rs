@@ -29,6 +29,8 @@ pub struct SceneModels {
     missing: crate::view::Missing,
     /// Matières Patine (phase 172).
     patines: crate::patine_view::Patines,
+    /// Tenues des personnages posés os par os.
+    outfits: crate::outfit_view::Outfits,
     /// Date du fichier de chaque modèle chargé : un `.glb` refait sous le même nom est relu.
     dates: crate::model_dates::ModelDates,
     /// Chemin foule (phase 33) : personnages animés, réglages `crowd.toml`.
@@ -541,6 +543,7 @@ impl SceneModels {
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
             patines: crate::patine_view::Patines::default(),
+            outfits: crate::outfit_view::Outfits::default(),
             kept: crate::model_cache::ModelCache::default(),
             catalog: None,
             fields: HashMap::new(),
@@ -1114,6 +1117,9 @@ pub fn load_model_data(path: &Path) -> Result<ModelData, se_render::RenderError>
     }
     if text.starts_with(crate::patine_view::PREFIX) {
         return crate::patine_view::load(&text);
+    }
+    if text.starts_with(crate::outfit_view::PREFIX) {
+        return crate::outfit_view::load(&text);
     }
     if text.starts_with('@') {
         return ModelData::builtin(&text).ok_or_else(|| RenderError::Model {
@@ -1801,6 +1807,7 @@ where
                 &'static se_ecs::Heat,
                 Option<&'static se_physics::Collider3d>,
             )>,
+            Option<&'static se_ecs::CrowdLook>,
         );
         let mut still = world.query_filtered::<Row, bevy_ecs::query::Without<Animator>>();
         let mut animated = world.query_filtered::<Row, bevy_ecs::query::With<Animator>>();
@@ -1813,8 +1820,18 @@ where
         // Cache local chemin → modèle au hachage rapide (FNV).
         let mut ids: HashMap<&str, ModelId, std::hash::BuildHasherDefault<Fnv>> =
             HashMap::default();
-        for (entity, scene_order, model, current, previous, shown, material, animator, heat) in
-            listed.chain(animated.iter(world))
+        for (
+            entity,
+            scene_order,
+            model,
+            current,
+            previous,
+            shown,
+            material,
+            animator,
+            heat,
+            look,
+        ) in listed.chain(animated.iter(world))
         {
             if hidden == Some(entity) {
                 continue;
@@ -1840,6 +1857,11 @@ where
             let dressed = (material.and_then(|m| m.patine.as_ref())).and_then(|patine| {
                 let scale = transform.scale;
                 (models.patines).dressed(&models.asset_root, &model.model, patine, scale)
+            });
+            // Posé os par os, il quitte la foule et ses couleurs par pièce.
+            let dressed = dressed.or_else(|| {
+                let look = look.filter(|_| advanced.contains(&entity))?;
+                (models.outfits).dressed(&models.asset_root, &model.model, look)
             });
             let id = match dressed {
                 Some(name) => models.get_or_load(&name, load)?,

@@ -98,6 +98,28 @@ pub fn pack_look_color(rgb: [f32; 3]) -> u32 {
     q(rgb[0]) | (q(rgb[1]) << 8) | (q(rgb[2]) << 16) | (255 << 24)
 }
 
+impl ModelData {
+    /// Donne à chaque pièce la couleur de son emplacement (0 = celle du modèle), comme le fait la
+    /// foule sur le GPU : un personnage qui la quitte garde ainsi sa tenue.
+    pub fn recolor(&mut self, colors: [u32; 4]) {
+        for material in &mut self.materials {
+            let slot = look_slot_of(&material.name) as usize;
+            let Some(color) = slot.checked_sub(1).and_then(|i| colors.get(i)) else {
+                continue;
+            };
+            let [r, g, b, set] = color.to_le_bytes();
+            if set == 0 {
+                continue;
+            }
+            // Même courbe que `look_color` dans `crowd_common.wgsl`.
+            let linear = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+            let alpha = material.base_color[3];
+            material.base_color = [linear(r), linear(g), linear(b), alpha];
+            material.base_color_texture = None;
+        }
+    }
+}
+
 impl CrowdAgent {
     /// Agent en pose de repos, sans teinte ni priorité.
     #[must_use]
