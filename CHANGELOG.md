@@ -37,6 +37,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Ville RP : une place libre pour chaque joueur qui arrive.** Un joueur pouvait apparaître debout sur une voiture garée ; les 25 places d'arrivée sont maintenant toutes sur le trottoir, près d'une voiture à conduire.
 - **Points clairs sur les façades à l'ombre.** À une cinquantaine de mètres, la tranche ensoleillée d'un mur du kit de ville pouvait passer devant sa façade, un pixel de loin en loin.
 
+- Site : le petit jeu « Boules de neige » à télécharger pour Windows et Linux, avec son projet pour l'éditeur 0.2.0, en français et en anglais.
+
 ## [0.2.0] - 2026-12-23
 
 Notes courtes, en français et en anglais : [`docs/versions/0.2.0.md`](docs/versions/0.2.0.md).
