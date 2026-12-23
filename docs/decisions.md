@@ -2471,3 +2471,11 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Air et ailes | Paramètres imposés pendant l'essai seulement ; les lois du moteur ne changent pas | La référence prend un coefficient fixe et 1,225 kg/m³. Le moteur calcule la traînée d'une boule selon sa vitesse, avec l'air à 20 °C |
 | Décollage (09) | On juge la vitesse à laquelle les roues quittent le sol | Dans le CSV, l'avion quitte le sol à 30,0 m/s, mais la portance seule ne dépasse le poids qu'à 30,7 m/s : la traction, inclinée, porte le reste |
 | Flottaison (08) | On laisse l'objet se calmer au-delà de la fin du CSV avant de juger la part immergée | À la dernière image, la glace oscille encore (88 % immergés pour 92 % au repos) |
+
+## Écrans de chargement (phase 180) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Un écran `.seui` ordinaire, relié à l'avancement réel | Thèmes, traductions, éditeur et outils `ui_*` existent déjà ; aucun nouveau format |
+| Part de chaque étape dans la barre | Durées mesurées au lancement précédent sur la même machine | Le nombre de fichiers ou de shaders ne dit rien du temps : au PC de mesure, un seul shader de reflets prenait 6 s |
+| Attente ajoutée exprès | Possible, coupée par défaut | Elle sert à laisser lire une astuce, mais le joueur ne doit pas attendre sans que le créateur l'ait voulu |

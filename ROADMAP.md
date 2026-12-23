@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 180**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 181**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -33,7 +33,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
-| Feuille de route 3 (pas commencée) | 178, 179 |
+| Feuille de route 3 (pas commencée) | 178, 179, 180 |
 
 ## Bloc P — Premier jeu
 
@@ -600,6 +600,27 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
   - les essais de la phase 150 passent toujours, avec leurs seuils ; si le solveur de la phase 174 existe, il passe les mêmes dix essais ;
   - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
+
+## Bloc AQ — Habiller son jeu
+
+### [ ] Phase 180 — Écrans de chargement
+- **Vague :** feuille de route 3
+- **Pourquoi :** un créateur ne peut pas choisir ce que son joueur voit pendant une attente, et le joueur ne sait pas où elle en est.
+- **Déjà là, à réutiliser :** au démarrage d'un jeu 3D, `Warmup` (`crates/client/src/warmup.rs`) crée le moteur, lit les modèles et compile les shaders de la scène sur d'autres fils, et mesure la durée de chaque étape ; les écrans `.seui` ont déjà un nœud `bar`, des thèmes et des transitions ; `assets/ui/loading.seui` donne une maquette ; `scene.load` change de scène.
+- **Ce qui manque :** la barre du démarrage est un trait qui va et vient, sans pourcentage ni texte, et ne se personnalise pas ; elle ne sert ni aux jeux 2D ni au changement de scène ; `loading.seui` affiche des valeurs écrites à la main (« 71 % ») ; le téléchargement des assets n'écrit son état que dans la console.
+- **Livrables :** un écran de chargement créé d'une phrase par MCP, ou en un clic dans l'éditeur, avec une barre qui suit le travail réel : téléchargement, modèles, textures, sons, shaders, scène et connexion au serveur.
+  - **avancement vrai :** chaque étape compte ce qui est fait et ce qui reste (« 34 shaders sur 52 », « 18 Mo sur 26 »). La part de chaque étape vient des durées mesurées au lancement précédent sur cette machine, ou d'une moyenne la première fois. La barre ne recule jamais, et une étape sans total connu le dit au lieu d'inventer un pourcentage ;
+  - **quand il s'affiche :** au lancement, au changement de scène, à l'entrée d'un serveur, ou à la demande d'un script. Le créateur ajoute ses propres étapes, comme la génération d'un monde, et choisit s'il faut tout attendre ou laisser le reste arriver pendant le jeu ;
+  - **son allure :** modèles prêts (barre, anneau, étapes cochées, image plein écran avec astuces qui défilent), couleurs, logo, musique, transition ; durée d'affichage minimale en option, coupée par défaut ; bouton « Appuyer pour jouer » en option ;
+  - **pour le créer :** outils MCP (créer, régler, prévisualiser, lire l'avancement et la durée de chaque étape), fonctions Luau et panneau de l'éditeur avec aperçu qui simule une attente lente, un échec ou une coupure ;
+  - **si ça échoue :** message clair avec le fichier ou l'étape en cause, et un bouton pour réessayer ou revenir au menu ;
+  - **partout :** jeux 2D et 3D, solo et en ligne, ordinateur, téléphone et navigateur ; textes traduits et lisibles par un lecteur d'écran.
+- **Validé si :**
+  - par MCP, « ajoute un écran de chargement avec mon logo, une barre orange et des astuces » donne un écran qui marche au lancement et au changement de scène, vérifié par captures à trois moments de l'attente ;
+  - sur un jeu 3D, un jeu 2D et un jeu en ligne qui télécharge ses assets, la barre ne recule jamais, n'atteint 100 % que quand le jeu est prêt, et reste à moins de 15 points du temps réellement écoulé à partir du deuxième lancement ;
+  - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
+  - l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
+  - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
 
 # Repères
 
