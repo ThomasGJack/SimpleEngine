@@ -257,8 +257,13 @@ fn lamp_light(i: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return color.rgb * lamp_irradiance(u32(color.w + 0.5), lamp, p, n);
 }
 
+// Part de la lumière déjà reçue sous laquelle l'ombre d'une lampe ne se voit pas : en plein jour,
+// un lampadaire ne coûte aucun rayon.
+const LAMP_FAINT: f32 = 0.002;
+
 // Éclairement des lampes : une seule est tirée, en proportion de ce qu'elle apporte, et ombrée.
-fn lamps_received(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// `lit` : éclairement déjà reçu du soleil et des alentours.
+fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
     let count = params.full.z;
     if count == 0u {
         return vec3<f32>(0.0);
@@ -290,16 +295,17 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let shape = lamp_shape(u32(lamps[2u * kept + 1u].w + 0.5));
     let d = lamp_surface_point(shape, center, p - center, vec2<f32>(rand(), rand())) - p;
     let dist = length(d);
-    if occluded(p, d / dist, max(dist - 0.02, 0.001)) {
-        return vec3<f32>(0.0);
+    let light = kept_light * (total / kept_weight) * (f32(count) / f32(tries));
+    if all(light < LAMP_FAINT * lit) {
+        return light;
     }
-    return kept_light * (total / kept_weight) * (f32(count) / f32(tries)) * light_through(p, d / dist, dist);
+    return light * light_past(p, d / dist, max(dist - 0.02, 0.001));
 }
 
 // Lumière émise et diffusée par une surface touchée ; `around` : lumière indirecte qu'elle reçoit.
 fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial, around: vec3<f32>) -> vec3<f32> {
     let origin = p + n * 0.01;
-    var e = lamps_received(origin, n) / PI;
+    var e = vec3<f32>(0.0);
     if params.sun_dir.w > 0.5 {
         let to_light = -normalize(params.sun_dir.xyz);
         let n_dot_l = dot(n, to_light);
@@ -307,6 +313,7 @@ fn matte(p: vec3<f32>, n: vec3<f32>, m: HitMaterial, around: vec3<f32>) -> vec3<
             e += params.sun_color.rgb * (n_dot_l / PI * light_past(origin, to_light, 2000.0));
         }
     }
+    e += lamps_received(origin, n, (e + around) * PI) / PI;
     let light = e + around;
     // Reflet d'une surface vue dans un reflet : lumière moyenne autour d'elle.
     let f0 = mix(vec3<f32>(0.04), m.color, m.metallic);

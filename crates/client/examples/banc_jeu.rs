@@ -3,12 +3,14 @@
 //! ```text
 //! cargo run --release -p client --example banc_jeu -- --project examples/dernier-virage
 //!     [--scene scenes/rassemblement.sescene] [--quality low,high] [--size 1600x900]
-//!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier]
+//!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier] [--at 0,5]
 //! ```
 //!
 //! La caméra suit le tracé d'une course (`TrackPoint`), voitures devant elle ; sans tracé, elle
 //! tourne autour des véhicules garés. `--set` change des réglages du rendu, pour mesurer ce que
-//! coûte un effet. `--png` enregistre huit images réparties sur le parcours : lancer deux fois et
+//! coûte un effet. `--at x,z` pose la caméra à cet endroit et ne la bouge plus (joueur à l'arrêt ;
+//! l'eau et le ciel continuent) : la ligne « modèles » dit alors si la mémoire vidéo tient la
+//! scène, ou si des modèles y entrent et en sortent sans fin. `--png` enregistre huit images réparties sur le parcours : lancer deux fois et
 //! les comparer montre ce qu'un changement du moteur a fait à l'image.
 
 use std::path::PathBuf;
@@ -40,6 +42,7 @@ struct Options {
     frames: u32,
     set: Option<Value>,
     png: Option<PathBuf>,
+    at: Option<Vec3>,
 }
 
 fn parse() -> Result<Options> {
@@ -51,6 +54,7 @@ fn parse() -> Result<Options> {
         frames: 120,
         set: None,
         png: None,
+        at: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -75,6 +79,12 @@ fn parse() -> Result<Options> {
             "--frames" => o.frames = value.parse::<u32>()?.max(SHOTS),
             "--set" => o.set = Some(serde_json::from_str(&value)?),
             "--png" => o.png = Some(value.into()),
+            "--at" => {
+                let (x, z) = value
+                    .split_once(',')
+                    .context("--at : x,z attendu (ex. 0,5)")?;
+                o.at = Some(Vec3::new(x.trim().parse()?, 0.0, z.trim().parse()?));
+            }
             other => bail!(
                 "option « {other} » inconnue ; options : --project, --scene, --quality, --size, --frames, --set, --png"
             ),
@@ -179,6 +189,35 @@ fn settings(quality: Quality, patch: Option<&Value>) -> Result<PostSettings> {
     serde_json::from_value(all).context("--set : réglage inconnu")
 }
 
+/// Charge la scène sans les composants que seul le serveur du jeu connaît (portes, zones,
+/// habitants…) : ils ne se dessinent pas.
+fn load(engine: &mut Engine, path: &std::path::Path) -> Result<()> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("scène « {} » illisible", path.display()))?;
+    let mut scene: Value = serde_json::from_str(&text)
+        .with_context(|| format!("scène « {} » : JSON invalide", path.display()))?;
+    let mut unknown = std::collections::BTreeSet::new();
+    for entity in scene["entities"].as_array_mut().into_iter().flatten() {
+        if let Some(components) = entity["components"].as_object_mut() {
+            components.retain(|name, _| {
+                let known = engine.registry.contains(name);
+                if !known {
+                    unknown.insert(name.clone());
+                }
+                known
+            });
+        }
+    }
+    if !unknown.is_empty() {
+        let names: Vec<&str> = unknown.iter().map(String::as_str).collect();
+        println!("composants du serveur ignorés : {}", names.join(", "));
+    }
+    let origin = format!("« {} »", path.display());
+    let text = scene.to_string();
+    se_core::load_scene_str(&mut engine.world, &engine.registry, &text, &origin)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let o = parse()?;
     let assets = o.project.join("assets");
@@ -212,7 +251,7 @@ fn main() -> Result<()> {
         let mut engine = Engine::new(20.0)?;
         se_race::install(&mut engine)?;
         se_terrain::install_terrain_solids(&mut engine, &assets)?;
-        engine.load_scene(assets.join(&scene))?;
+        load(&mut engine, &assets.join(&scene))?;
         let world = &mut engine.world;
         let path = Path::new(world);
         let race = world.query::<&TrackPoint>().iter(world).next().is_some();
@@ -233,6 +272,8 @@ fn main() -> Result<()> {
         let mut models = SceneModels::new(assets.clone());
         let mut passes: Vec<(String, f64)> = Vec::new();
         let (mut gpu, mut cpu, mut counts) = (0.0, 0.0, Value::Null);
+        let mut whole: Vec<f64> = Vec::new();
+        let (mut moved, mut memory) = ((0, 0), String::new());
         for frame in 0..WARMUP + o.frames {
             // Le tour complet tient dans la mesure, à vitesse constante entre deux images.
             let time = frame as f32 / FPS;
@@ -247,13 +288,17 @@ fn main() -> Result<()> {
             }
             if let Some(mut place) = world.get_mut::<Transform3d>(camera) {
                 let up = Vec3::Y * if race { 3.0 } else { 1.8 };
-                let from = path.at(along) + up;
-                face(&mut place, from, path.at(along + 20.0) + up * 0.6);
+                let (from, to) = match o.at {
+                    Some(at) => (at, at + Vec3::NEG_Z * 20.0),
+                    None => (path.at(along), path.at(along + 20.0)),
+                };
+                face(&mut place, from + up, to + up * 0.6);
             }
             let every = o.frames / SHOTS;
             let shot = (frame.checked_sub(WARMUP))
                 .filter(|f| f % every == every - 1)
                 .and(o.png.as_ref());
+            let started = std::time::Instant::now();
             let image =
                 with_offscreen_frame(&mut renderer, o.size, &mut engine, &mut models, |r, f| {
                     let mut f = f.clone();
@@ -265,15 +310,29 @@ fn main() -> Result<()> {
                     r.draw_3d(&f)?;
                     Ok::<_, RenderError>(None)
                 })?;
+            let spent = started.elapsed().as_secs_f64() * 1000.0;
             renderer.gpu().wait_idle()?;
             if let (Some(image), Some(dir)) = (image, shot) {
                 let name = format!("{}-{:03}.png", quality.name(), frame - WARMUP);
                 std::fs::write(dir.join(name), image.to_png()?)?;
             }
+            let profile = renderer.renderer_3d()?.profile();
+            let streaming = &profile.streaming;
             if frame < WARMUP {
+                moved = (streaming.loads_total, streaming.evictions_total);
                 continue;
             }
-            let profile = renderer.renderer_3d()?.profile();
+            if frame + 1 == WARMUP + o.frames {
+                memory = format!(
+                    "modèles : {:.0} Mo sur {:.0} Mo permis, {:.0} Mo pour tout garder ; {} envois et {} retraits pendant la mesure",
+                    streaming.resident_mb,
+                    streaming.budget_mb,
+                    streaming.full_mb,
+                    streaming.loads_total - moved.0,
+                    streaming.evictions_total - moved.1
+                );
+            }
+            whole.push(spent);
             gpu += f64::from(profile.gpu_ms);
             cpu += f64::from(profile.cpu_ms);
             for pass in &profile.passes {
@@ -292,6 +351,12 @@ fn main() -> Result<()> {
             quality.name(),
             gpu / n,
             cpu / n
+        );
+        println!("  {memory}");
+        whole.sort_by(f64::total_cmp);
+        println!(
+            "  {:.2} ms de processeur pour une image courante (médiane, scène et dessin)",
+            whole.get(whole.len() / 2).copied().unwrap_or_default()
         );
         passes.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (name, ms) in passes {
