@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "items": [
+    { "id": "bois", "name": "Bois", "max_stack": 50, "value": 2, "weight": 1.0, "tags": ["matériau", "récolte"] },
+    { "id": "pierre", "name": "Pierre", "max_stack": 50, "value": 1, "weight": 2.0, "tags": ["matériau", "récolte"] },
+    { "id": "minerai_fer", "name": "Minerai de fer", "max_stack": 50, "value": 4, "weight": 2.5, "tags": ["matériau", "récolte"] },
+    { "id": "planche", "name": "Planche", "max_stack": 50, "value": 1, "weight": 0.3, "tags": ["matériau"] },
+    { "id": "lingot_fer", "name": "Lingot de fer", "max_stack": 30, "value": 12, "weight": 1.0, "tags": ["matériau"] },
+    { "id": "hache", "name": "Hache", "max_stack": 1, "value": 30, "weight": 2.0, "tags": ["outil"] },
+    { "id": "pioche", "name": "Pioche", "max_stack": 1, "value": 35, "weight": 2.5, "tags": ["outil"] },
+    { "id": "coffre", "name": "Coffre", "max_stack": 5, "value": 20, "weight": 8.0, "tags": ["meuble"] },
+    { "id": "ble", "name": "Blé", "max_stack": 99, "value": 1, "weight": 0.1, "tags": ["récolte"] },
+    { "id": "farine", "name": "Farine", "max_stack": 50, "value": 2, "weight": 0.5, "tags": ["cuisine"] },
+    { "id": "pain", "name": "Pain", "max_stack": 20, "value": 5, "weight": 0.3, "tags": ["nourriture"] },
+    { "id": "pomme", "name": "Pomme", "max_stack": 30, "value": 2, "weight": 0.2, "tags": ["nourriture", "récolte"] },
+    { "id": "eau", "name": "Gourde d'eau", "max_stack": 10, "value": 2, "weight": 1.0, "tags": ["boisson"] },
+    { "id": "viande_crue", "name": "Viande crue", "max_stack": 20, "value": 3, "weight": 0.5, "tags": ["chasse"] },
+    { "id": "viande_cuite", "name": "Viande cuite", "max_stack": 20, "value": 7, "weight": 0.5, "tags": ["nourriture"] },
+    { "id": "cuir", "name": "Cuir", "max_stack": 30, "value": 6, "weight": 0.8, "tags": ["chasse", "matériau"] },
+    { "id": "bandage", "name": "Bandage", "max_stack": 10, "value": 8, "weight": 0.1, "tags": ["soin"] }
+  ],
+  "recipes": [
+    { "id": "planches", "inputs": [{ "item": "bois", "count": 1 }], "outputs": [{ "item": "planche", "count": 4 }] },
+    { "id": "lingot_fer", "inputs": [{ "item": "minerai_fer", "count": 2 }, { "item": "bois", "count": 1 }], "outputs": [{ "item": "lingot_fer", "count": 1 }], "duration": 3, "station": "four" },
+    { "id": "hache", "inputs": [{ "item": "lingot_fer", "count": 1 }, { "item": "planche", "count": 2 }], "outputs": [{ "item": "hache", "count": 1 }], "duration": 2, "station": "etabli" },
+    { "id": "pioche", "inputs": [{ "item": "lingot_fer", "count": 2 }, { "item": "planche", "count": 2 }], "outputs": [{ "item": "pioche", "count": 1 }], "duration": 2, "station": "etabli" },
+    { "id": "coffre", "inputs": [{ "item": "planche", "count": 8 }], "outputs": [{ "item": "coffre", "count": 1 }] },
+    { "id": "farine", "inputs": [{ "item": "ble", "count": 3 }], "outputs": [{ "item": "farine", "count": 1 }] },
+    { "id": "pain", "inputs": [{ "item": "farine", "count": 2 }, { "item": "eau", "count": 1 }], "outputs": [{ "item": "pain", "count": 2 }], "duration": 5, "station": "four" },
+    { "id": "viande_cuite", "inputs": [{ "item": "viande_crue", "count": 1 }, { "item": "bois", "count": 1 }], "outputs": [{ "item": "viande_cuite", "count": 1 }] },
+    { "id": "bandage", "inputs": [{ "item": "cuir", "count": 1 }], "outputs": [{ "item": "bandage", "count": 2 }] }
+  ],
+  "shops": [
+    { "id": "bazar", "coins": 500, "entries": [
+      { "item": "pain", "stock": 40 }, { "item": "pomme", "stock": 60 }, { "item": "eau", "stock": 40 },
+      { "item": "bois", "stock": 100 }, { "item": "planche", "stock": 100 }, { "item": "bandage", "stock": 20 }
+    ] },
+    { "id": "forgeron", "coins": 800, "entries": [
+      { "item": "minerai_fer", "stock": 50 }, { "item": "lingot_fer", "stock": 20 },
+      { "item": "hache", "stock": 5 }, { "item": "pioche", "stock": 5 }
+    ] }
+  ]
+}

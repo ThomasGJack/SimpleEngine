@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "parameters": {
+    "vitesse": { "kind": "float", "default": 0.0 },
+    "saluer": { "kind": "trigger", "default": 0.0 }
+  },
+  "entry": "locomotion",
+  "states": {
+    "locomotion": {
+      "motion": {
+        "blend1d": {
+          "parameter": "vitesse",
+          "children": [
+            { "clip": "recul", "at": -0.7 },
+            { "clip": "repos", "at": 0.0 },
+            { "clip": "marche", "at": 1.1 },
+            { "clip": "course", "at": 2.3 }
+          ]
+        }
+      },
+      "speed": 1.0
+    },
+    "salut": {
+      "motion": { "clip": { "name": "salut", "looping": false } },
+      "speed": 1.0
+    }
+  },
+  "transitions": [
+    {
+      "from": "locomotion",
+      "to": "salut",
+      "conditions": [ { "parameter": "saluer", "op": "true", "value": 0.0 } ],
+      "duration": 0.25
+    },
+    {
+      "from": "salut",
+      "to": "locomotion",
+      "conditions": [],
+      "duration": 0.3,
+      "exit_time": 1.0
+    }
+  ]
+}
