@@ -157,7 +157,7 @@ impl Renderer3d {
         let first = self.prepared_msaa.is_none();
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
-            self.start_background();
+            self.start_background(false);
             self.plan_pipelines(gpu, &settings);
         }
         self.ensure_samples(&gpu.device, msaa);

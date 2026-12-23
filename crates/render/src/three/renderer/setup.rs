@@ -663,8 +663,17 @@ impl Renderer3d {
     /// ce que montre la première image, puis le reste à côté du jeu.
     pub fn prepare_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
         self.plan_pipelines(gpu, settings);
-        self.start_background();
+        self.start_background(false);
         self.finish_pipelines();
+    }
+
+    /// Commence [`Self::prepare_pipelines`] sans attendre, pendant que les modèles se chargent :
+    /// l'image de préparation ([`Self::warm_up`]) finit ce qui reste.
+    pub fn begin_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+        self.plan_pipelines(gpu, settings);
+        // Aucune image n'attend ces pipelines : ils ne comptent pas comme créés en jeu.
+        crate::three::pipelines::take();
+        self.start_background(true);
     }
 
     /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
@@ -723,7 +732,7 @@ impl Renderer3d {
     }
 
     /// Lance à côté du jeu la création des pipelines prévus que rien n'a encore demandés.
-    pub(super) fn start_background(&mut self) {
+    pub(super) fn start_background(&mut self, hurry: bool) {
         if !std::mem::take(&mut self.background_planned) {
             return;
         }
@@ -749,7 +758,7 @@ impl Renderer3d {
         if let Some(liquid) = &self.liquid {
             liquid.plan(&mut jobs);
         }
-        self.background.run(jobs);
+        self.background.run(jobs, hurry);
     }
 
     /// Phase 147 : dessine `frame` hors écran et attend le GPU. Tous les shaders sont ensuite
@@ -798,7 +807,7 @@ impl Renderer3d {
         self.warming = false;
         drawn?;
         self.submit(gpu, encoder);
-        self.start_background();
+        self.start_background(false);
         self.finish_pipelines();
         gpu.wait_idle()?;
         Ok(compiling)

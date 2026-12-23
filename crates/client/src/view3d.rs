@@ -673,6 +673,33 @@ impl SceneModels {
         Ok(waiting == 0 && !self.crowd.loading() && !self.plants.loading())
     }
 
+    /// Lance la compilation des shaders avec les réglages de la scène, pendant que ses modèles se
+    /// lisent. `false` : ces réglages ne sont pas encore arrivés ; `anyway` : ne les attend plus.
+    ///
+    /// # Errors
+    /// Moteur 3D impossible à créer.
+    pub(crate) fn begin_shaders(
+        &self,
+        world: &mut World,
+        renderer: &mut WindowRenderer,
+        anyway: bool,
+    ) -> Result<bool> {
+        let settings = world.query::<&RenderSettings>().iter(world).next().cloned();
+        if settings.is_none() && !anyway {
+            return Ok(false);
+        }
+        let quality = world
+            .query::<&se_ecs::AdvancedRendering>()
+            .iter(world)
+            .last()
+            .copied();
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        let chosen = (settings.as_ref(), quality.as_ref());
+        let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
+        three.begin_pipelines(gpu, &post);
+        Ok(true)
+    }
+
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
     /// nombre d'entités `Model3d` n'a pas changé depuis le dernier appel : rien à faire).
     pub fn missing_models(&mut self, world: &mut World) -> Option<Vec<String>> {
