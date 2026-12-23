@@ -60,7 +60,7 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
    git push origin vX.Y.Z
    ```
    Pour une préversion : `vX.Y.Z-beta.1` (la release est marquée « Pre-release » et n'apparaît que sur le canal Préversion du hub).
-5. Le workflow **Release** (`.github/workflows/release.yml`) publie en 30 à 60 minutes la release avec :
+5. Le workflow **Release** (`.github/workflows/release.yml`) prépare en 30 à 60 minutes la release, en brouillon (visible du mainteneur seul), avec :
 
 | Fichier | Contenu |
 |---|---|
@@ -71,6 +71,8 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
 | `SHA256SUMS.txt` | Les empreintes de tous les fichiers (vérifiées par l'installeur) |
 
 GitHub ajoute aussi ses propres archives « Source code (zip / tar.gz) ».
+
+6. Télécharge l'installeur du brouillon et essaie-le : installation, ouverture de l'éditeur, un projet de la version précédente. Si tout passe, publie le brouillon (**Edit**, puis **Publish release**).
 
 Fabriquer l'installeur à la main, sans GitHub : `.\scripts\package-installer.ps1` (Windows) ou `./scripts/package-installer.sh` (Linux). Le résultat est dans `dist/`.
 
