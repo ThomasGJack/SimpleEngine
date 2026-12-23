@@ -46,7 +46,10 @@ fn lamp_area_light(s: LampShape, center: vec3<f32>, color: vec3<f32>, p: vec3<f3
     if e <= 0.0 {
         return out;
     }
-    out.diffuse = m.diffuse_albedo * color * (e / LAMP_PI);
+    // Relief de la matière : celui de la direction du centre de la lampe.
+    let to = normalize(c);
+    let relief = brdf_relief_shape(m.relief, m.n_dot_v, max(dot(n, to), 0.05), dot(v, to));
+    out.diffuse = m.diffuse_albedo * color * (e / LAMP_PI * relief);
     // Un tube se voit comme une bande de sa largeur, tournée vers le point éclairé.
     var seen = s;
     if s.kind == LAMP_TUBE {

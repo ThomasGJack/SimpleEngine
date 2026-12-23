@@ -3,6 +3,7 @@
 
 use super::{bind, buffer_type, layout_entry, pipeline};
 use crate::GpuContext;
+use crate::three::pipelines::ComputePipeline;
 
 /// Taille de la table (`SKY_WIDTH` et `SKY_HEIGHT` de `sky.wgsl`).
 pub(crate) const SKY_SIZE: (u32, u32) = (1024, 512);
@@ -21,7 +22,7 @@ pub(super) fn sky_source() -> String {
 /// Table du ciel et son calcul.
 pub(crate) struct SkyTable {
     layout: wgpu::BindGroupLayout,
-    bake: wgpu::ComputePipeline,
+    bake: ComputePipeline,
     pub(crate) buffer: wgpu::Buffer,
     key: Option<u64>,
     /// Images depuis le dernier calcul.

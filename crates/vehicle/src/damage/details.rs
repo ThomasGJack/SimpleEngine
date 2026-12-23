@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use glam::{Mat4, Quat, Vec3};
 use serde_json::Value;
 
-use super::parts::{Named, Role, matrix, named, sides};
+use se_core::glb_objects::matrix;
+
+use super::parts::{Named, Role, named, sides};
 
 /// Course d'une aiguille de vitesse ou de régime, de zéro au maximum.
 pub const DIAL_SWEEP: f32 = 240.0 * std::f32::consts::PI / 180.0;

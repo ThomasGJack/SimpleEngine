@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::three::lamp::RayLamps;
+use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
     GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
 };
@@ -50,7 +51,7 @@ pub(super) struct RtState {
     /// Phase 121 : reflets des vitres.
     pub(super) glass: GlassMirror,
     /// Dessin de la vitre la plus proche (statique, avec squelette).
-    pub(super) glass_front: [wgpu::RenderPipeline; 2],
+    pub(super) glass_front: [RenderPipeline; 2],
 }
 
 impl Renderer3d {
@@ -458,6 +459,7 @@ impl Renderer3d {
         let req = HybridRequest {
             reflections: rts.reflections,
             ao: rts.ao,
+            bounce: rts.bounce_light,
             half_resolution: rts.half_resolution,
             smooth_only: false,
             denoise: rts.denoise,
@@ -611,6 +613,7 @@ impl Renderer3d {
             shadows,
             reflections: hybrid.is_some_and(|h| h.reflections.is_some()),
             ao: hybrid.is_some_and(|h| h.ao.is_some()),
+            bounce_light: hybrid.is_some_and(|h| h.bounce.is_some()),
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
             trace_size: match (hybrid, path) {
@@ -668,7 +671,7 @@ pub(super) fn glass_front_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-) -> [wgpu::RenderPipeline; 2] {
+) -> [RenderPipeline; 2] {
     [("vs_main", false), ("vs_skinned", true)].map(|(vs, skinned)| {
         make_pipeline(
             device,

@@ -103,7 +103,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "screenshot_path_traced",
-            description: "Image de référence PNG, calculée en path tracing complet (rebonds, textures, verre, lampes, objets lumineux, ciel) : mêmes paramètres que screenshot (`width`, `height`, `eye`, `look_at`) plus `samples` (1-4096, défaut 64 ; plus = moins de grain) et `bounces` (0-32, défaut 4). Erreur explicite sur un GPU sans ray tracing matériel.",
+            description: "Image de référence PNG, calculée en path tracing complet (rebonds, textures, verre, lampes, objets lumineux, ciel) : mêmes paramètres que screenshot (`width`, `height`, `eye`, `look_at`) plus `samples` (1-4096, défaut 64 ; plus = moins de grain) et `bounces` (0-32, défaut 32 ; moins = trop sombre dans une pièce claire). Erreur explicite sur un GPU sans ray tracing matériel.",
             schema: object(
                 json!({
                     "width": { "type": "integer" },
@@ -119,7 +119,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "compare_with_reference",
-            description: "Vérifie que la lumière d'une scène 3D est juste : rend la même vue en temps réel et en image de référence (path tracing), à la même exposition, et mesure l'écart. Renvoie trois images dans cet ordre (temps réel, référence, carte des écarts : noir = juste, jaune clair = faux) et un JSON : `difference` (écart perceptuel moyen, 0 = identique ; au-dessous de 0.05 l'image est très proche, au-dessus de 0.15 elle est nettement différente), `luminance_ratio` (1 = même luminosité), `regions` (zones les plus fausses, en pixels, « trop clair » ou « trop sombre »), objets absents ou simplifiés. Paramètres de screenshot (`width`, `height`, `eye`, `look_at`), `samples` (1-4096, défaut 256), `bounces` (0-32, défaut 8), `images` (false = JSON seul). Scènes d'essai prêtes : assets/scenes/lumiere/. Causes connues des écarts : docs/lumiere.md. Erreur explicite sur un GPU sans ray tracing matériel.",
+            description: "Vérifie que la lumière d'une scène 3D est juste : rend la même vue en temps réel et en image de référence (path tracing), à la même exposition, et mesure l'écart. Renvoie trois images dans cet ordre (temps réel, référence, carte des écarts : noir = juste, jaune clair = faux) et un JSON : `difference` (écart perceptuel moyen, 0 = identique ; au-dessous de 0.05 l'image est très proche, au-dessus de 0.15 elle est nettement différente), `luminance_ratio` (1 = même luminosité), `regions` (zones les plus fausses, en pixels, « trop clair » ou « trop sombre »), objets absents ou simplifiés. Paramètres de screenshot (`width`, `height`, `eye`, `look_at`), `samples` (1-4096, défaut 256), `bounces` (0-32, défaut 32), `images` (false = JSON seul). Scènes d'essai prêtes : assets/scenes/lumiere/. Causes connues des écarts : docs/lumiere.md. Erreur explicite sur un GPU sans ray tracing matériel.",
             schema: object(
                 json!({
                     "width": { "type": "integer" },
@@ -483,7 +483,7 @@ impl ToolContext<'_> {
     }
 
     fn screenshot_path_traced(&mut self, args: &Map<String, Value>) -> Out {
-        let (content, summary, r) = self.capture_reference(args, (64, 4), false)?;
+        let (content, summary, r) = self.capture_reference(args, (64, 32), false)?;
         Ok((
             content,
             format!(
@@ -501,7 +501,7 @@ impl ToolContext<'_> {
                 .as_bool()
                 .ok_or_else(|| format!("« images » doit être true ou false (reçu {v})"))?,
         };
-        let (captured, _, _) = self.capture_reference(args, (256, 8), true)?;
+        let (captured, _, _) = self.capture_reference(args, (256, 32), true)?;
         let report = self
             .engine
             .world

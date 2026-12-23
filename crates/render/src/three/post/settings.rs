@@ -785,8 +785,11 @@ pub struct RayTracingSettings {
     pub ao: bool,
     /// Portée de l'occlusion, en mètres.
     pub ao_radius: f32,
-    /// Rayons d'occlusion par pixel (1 à 8).
+    /// Rayons d'occlusion et de rebonds par pixel (1 à 8).
     pub ao_samples: u32,
+    /// Lumière des rebonds calculée pour chaque pixel au lieu d'être lue dans les sondes de
+    /// Lueur : dégradés sans taches et ombres douces au pied des petits objets. Demande Lueur.
+    pub bounce_light: bool,
     /// Reflets et occlusion tracés à mi-résolution (4 fois moins de rayons).
     pub half_resolution: bool,
     /// Débruitage : accumulation temporelle + filtre spatial à trous guidé par la
@@ -840,6 +843,7 @@ impl Default for RayTracingSettings {
             // Lueur connaît déjà les ombres plus larges que l'écart entre ses sondes.
             ao_radius: 0.35,
             ao_samples: 2,
+            bounce_light: true,
             half_resolution: true,
             denoise: true,
             path_lighting: false,
@@ -866,7 +870,7 @@ impl RayTracingSettings {
     /// Reflets ou occlusion RT demandés (passe hybride en espace écran).
     #[must_use]
     pub fn wants_hybrid(&self) -> bool {
-        self.enabled && !self.path_tracing && (self.reflections || self.ao)
+        self.enabled && !self.path_tracing && (self.reflections || self.ao || self.bounce_light)
     }
 
     /// Éclairage complet par rayons demandé.

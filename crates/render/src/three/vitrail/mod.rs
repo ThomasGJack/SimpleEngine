@@ -15,6 +15,7 @@
 
 use super::post::{Transparency, TransparencyMode};
 use crate::GpuContext;
+use crate::three::pipelines::RenderPipeline;
 
 /// Format de la somme pondérée (rgb × a × poids, a × poids).
 const ACCUM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -73,7 +74,7 @@ pub(crate) struct Vitrail {
     composite_module: wgpu::ShaderModule,
     composite_pipeline_layout: wgpu::PipelineLayout,
     /// Par nombre d'échantillons : teinte du fond, puis composition.
-    composite: Vec<(u32, [wgpu::RenderPipeline; 2])>,
+    composite: Vec<(u32, [RenderPipeline; 2])>,
     params: wgpu::Buffer,
     targets: Option<Targets>,
     /// Groupe 2 des pipelines `fs_oit` et groupe de composition de l'image en cours.
@@ -474,7 +475,7 @@ pub(crate) fn oit_pipeline(
     layout: &wgpu::PipelineLayout,
     (module, vs, fs): (&wgpu::ShaderModule, &str, &str),
     cull_mode: Option<wgpu::Face>,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     super::pipelines::render(
         device,
         &wgpu::RenderPipelineDescriptor {

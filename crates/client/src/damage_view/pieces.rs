@@ -6,12 +6,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glam::{Quat, Vec2, Vec3};
+use se_core::blades::Blades;
 use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Vertex3d};
 use se_vehicle::damage::details::detail;
 use se_vehicle::damage::parts::{Named, Place, hinge, named, usual_place};
-use se_vehicle::damage::{
-    Axle, Blades, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal,
-};
+use se_vehicle::damage::{Axle, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal};
 
 use super::lamps::Sockets;
 

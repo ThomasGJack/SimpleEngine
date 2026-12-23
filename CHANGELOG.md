@@ -21,6 +21,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
   (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
   clavier. Rien n'est téléchargé avant le clic. Construction : `scripts/demos-navigateur.sh`.
+- **Jeux 3D dans le navigateur bien plus vite à l'écran** : seuls les shaders que la scène utilise
+  sont compilés. Démo de démolition : 7,8 s au lieu de 41 s à la première visite, 1,3 s ensuite.
 - **Mini-carte des courses.** La route, la ligne de départ et les adversaires s'y dessinent tout seuls, en solo et en ligne.
 - **Compteurs ronds dans l'interface.** Le nœud `gauge` d'un écran `.seui` dessine un compteur de vitesse ou un compte-tours : arc ou aiguille, graduations, zone rouge, net à toutes les tailles.
 - **Montrer un panneau au bon moment.** `visible_if` cache un nœud selon une valeur du jeu : un compteur seulement au volant, un avertissement en zone rouge.
@@ -229,6 +231,21 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
+- **Liste des joueurs dans l'ordre.** Le dernier arrivé dans une partie en ligne voyait les autres dans le désordre : tout le monde a maintenant la même liste, du plus ancien au plus récent.
+- **Physique au repos.** Un ralentissement de l'ordinateur ne réveille plus des fils de calcul quand rien ne bouge.
+- **Après un gel, un joueur ne garde plus de retard.** Un chargement ou un ralentissement d'un tiers de seconde laissait des commandes en attente sur le serveur : chaque geste, au volant surtout, restait en retard jusqu'à la fin de la partie, et les voitures voisines s'affichaient deux à trois mètres trop loin. Le serveur repère ce retard et le résorbe en deux à trois secondes, sans à-coup.
+- **Grands modèles vus de loin en ligne.** Le serveur lit la taille d'un modèle `.glb` dans son en-tête : un terrain, un immeuble ou un pont est envoyé à tous ceux qui peuvent le voir, même loin de son centre. `NetReach` n'est plus nécessaire pour cela.
+- **Changer la taille d'un objet en pleine partie** se voit chez tous les joueurs, en 2D comme en 3D, même si un autre objet bouge en même temps.
+- **Objets créés par un script en ligne** : une voile, une chute d'eau, un semis, une zone d'écho ou une musique sans modèle 3D arrivent maintenant chez les joueurs.
+- **Erreurs des scripts d'un joueur.** Une erreur Luau survenue chez un joueur s'affiche dans sa console et remonte au serveur, dans le journal et dans `get_logs`, avec le nom du joueur, le fichier et la ligne. La même erreur n'est notée qu'une fois par minute.
+- **Son dans un grand bâtiment.** Un son à plusieurs pièces de distance pouvait être muet alors qu'une porte était ouverte : la recherche du passage s'arrêtait trop tôt. Son coût reste borné à chaque image.
+- **Avion : virage serré à gaz réduits.** Avec l'aide au pilotage, l'avion desserre son virage au lieu de décrocher et de partir sur le dos.
+- **Lampes sur les plantes.** Arbres, buissons et cultures sont éclairés la nuit par les lampes, comme les autres objets, avec l'ombre des murs pour celles qui en ont une.
+- **Navigateur : les pales tournent.** Rotors et hélices d'un modèle `.glb` tournent dans la page comme sur PC, avec leur disque flou.
+- **`query_entities` au-delà de 200 objets.** Le résultat dit combien il en reste et comment lire la suite (`after`, `limit`).
+- **Client en ligne : une grande carte immobile ne coûte presque plus rien.** Le client comparait sans cesse tous les objets reçus à leur valeur du serveur, même sans aucun changement. Dans la vallée de Dernier Virage (1 835 objets), un tour de calcul passe de 11,9 à 3,4 ms.
+- **Mémoire vidéo pleine : les drapeaux, toiles et vêtements simulés s'affichent quand même.** Leur création échouait et chargeait un modèle de plus à chaque image tant que la mémoire restait pleine.
+- **Client en ligne : une image déjà affichée n'est plus redessinée.** Le nombre d'images par seconde ne compte que des images nouvelles.
 - Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
 - **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
 - **Miel doré** au lieu de rouge sombre, écume moins blanche et moins longue après une vague, et eau qui attend l'arrivée des murs quand un joueur rejoint une partie.
@@ -256,6 +273,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Reflets nets sur une voiture lancée.** La carrosserie, les vitres et l'aileron ne se couvrent plus de points ni de taches : le reflet suit la vitesse et la courbure de la surface. Un sol coloré par une image s'y reflète à sa couleur, et non plus en blanc.
 - **Les vitres reflètent ce qui les entoure.** En « haut », le reflet d'une vitre est calculé par rayon : la route, l'herbe et le rétroviseur s'y voient à leur place, sans rayures. La vitre du fond d'un habitacle ne reflète plus le ciel, qui l'éclaircissait trop.
 - **Beaucoup de lampes à ombre ne ralentissent plus l'image.** Avec des rayons, seules les deux lampes les plus fortes de chaque pixel en lancent, et aucune en plein soleil si elle n'y ajoute rien ; les autres lisent leur carte d'ombre. Une carte que la caméra ne peut pas voir attend, et une lampe qui sort du champ ne fait plus tout redessiner.
+- **Carrosserie sans points clairs.** En mouvement, les reflets se couvraient de petits points sur les bords arrondis d'une voiture (bas des vitres, angle du toit) ; ils sont lissés, et un reflet de miroir garde sa netteté.
+- **La lumière qui rebondit dans une pièce n'a plus de taches.** En « haut », la lumière entrée par une fenêtre est suivie depuis chaque pixel : le dégradé des murs et du plafond est lisse, sa couleur et sa force suivent l'image de référence, et la pièce ne bat plus d'une image à l'autre. Tout est calculé pendant le jeu. Réglage `ray_tracing.bounce_light`.
+- **Image de référence plus juste dans les pièces claires.** Elle suit 32 rebonds au lieu de 8 ; il lui manquait jusqu'à un cinquième de la lumière.
+- **La route se voit la nuit devant les phares.** Le goudron, la terre, le béton et la peinture renvoient la lumière rasante vers celui qui les éclaire, comme de vraies matières rugueuses. Une route sombre en renvoie trois fois plus qu'avant. Le rendu et l'image de référence suivent la même formule.
 - Une lampe d'intensité 0 est éteinte, même si son flux est donné en `lumens`.
 - **Collines lointaines sans points d'ombre.** Un relief affiché en version simplifiée ne se fait plus d'ombre à lui-même.
 - Sons en ligne : un objet qui glissait ou roulait prenait tout le débit réservé aux sons du monde, et les chocs, casses et explosions suivants étaient perdus. Les frottements en ont maintenant la moitié au plus, et une explosion passe toujours.

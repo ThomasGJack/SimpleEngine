@@ -561,8 +561,8 @@ impl CarViews {
             for (slot, id) in whole {
                 if let Slot::Blades(i) = *slot {
                     let blades = &car.blades()[i];
-                    let blur = view.motion.blur(blades);
-                    let turn = view.motion.blades.get(i).copied().unwrap_or(0.0);
+                    let blur = view.motion.blades.blur(blades);
+                    let turn = view.motion.blades.turns.get(i).copied().unwrap_or(0.0);
                     let hub = body_at * Mat4::from_translation(blades.center);
                     let (seat, axis) = (blades.center, blades.axis);
                     let [r, g, b, a] = base.tint;

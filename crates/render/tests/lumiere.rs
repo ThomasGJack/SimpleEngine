@@ -482,3 +482,62 @@ fn direct_light_is_identical_in_both_renderers() {
     // La silhouette est lissée dans la référence et crénelée ici : les bords restent faux.
     assert!(c.mean < 0.03, "{}", c.mean);
 }
+
+/// Route la nuit, vue du siège, éclairée par les phares de la voiture : lumière renvoyée par un
+/// éclairement donné, dans la géométrie normalisée à 30 m (lampe à 0,65 m, œil à 1,2 m). Mesures
+/// publiées sur route sèche : 10 à 40 mcd/m²/lx selon que le revêtement est sombre ou clair.
+#[test]
+fn a_dry_road_sends_headlights_back_to_the_driver() {
+    let mut renderer = OffscreenRenderer::new(SIZE, SIZE).unwrap();
+    let plane = renderer
+        .load_model(&ModelData::plane(400.0, [1.0; 4]))
+        .unwrap();
+    let away = Vec3::new(0.0, 0.0, 30.0);
+    let camera = Camera3d {
+        fov_y: 0.2f32.to_radians(),
+        ..Camera3d::look_at(away + Vec3::Y * 1.2, Vec3::ZERO)
+    };
+    let received = 20.0;
+    let lamp = away + Vec3::Y * 0.65;
+    let lights = [PointLight {
+        position: lamp,
+        color: Vec3::ONE,
+        intensity: received * lamp.length_squared(),
+        range: 10_000.0,
+        ..PointLight::default()
+    }];
+    for (name, color, roughness, real) in [
+        ("goudron sombre", 0.05, 0.86, 5.0..20.0),
+        ("béton clair", 0.3, 0.9, 20.0..50.0),
+        ("peinture mate", 0.8, 0.9, 60.0..120.0),
+    ] {
+        let instances = [ModelInstance {
+            material: Some(MaterialOverride {
+                base_color: [color, color, color, 1.0],
+                roughness,
+                ..MaterialOverride::default()
+            }),
+            ..ModelInstance::new(plane, Mat4::IDENTITY)
+        }];
+        let mut f = frame(&instances, camera, 0.0);
+        f.point_lights = &lights;
+        if color > 0.5 {
+            f.post.exposure.compensation = -2.0;
+        }
+        let gain = f.post.exposure.compensation.exp2();
+        let seen = center_linear(&renderer.render_3d(&f).unwrap()) / gain;
+        let returned = 1000.0 * seen / received;
+        println!("{name} : {returned:.1} mcd/m²/lx");
+        assert!(
+            real.contains(&returned),
+            "{name} : {returned} hors de {real:?}"
+        );
+        if let Some(r) = reference(&mut renderer, &f, 64, 1) {
+            let exact = disk_mean(&r.hdr, 0.2)[1];
+            assert!(
+                (seen / exact - 1.0).abs() < 0.05,
+                "{name} : {seen} contre {exact}"
+            );
+        }
+    }
+}

@@ -11,6 +11,7 @@
 //!
 //! Une image isolée (capture) n'a pas de précédente : elle garde le calcul complet.
 
+use crate::three::pipelines::RenderPipeline;
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
 
 use crate::three::clouds::{CloudScene, living_source};
@@ -83,7 +84,7 @@ impl SkyGroups<'_> {
     fn draw(
         self,
         mut pass: wgpu::RenderPass<'_>,
-        pipeline: &wgpu::RenderPipeline,
+        pipeline: &RenderPipeline,
         own: &wgpu::BindGroup,
     ) {
         pass.set_pipeline(pipeline);
@@ -196,18 +197,18 @@ struct Half {
 }
 
 struct Pipelines {
-    air: wgpu::RenderPipeline,
-    rays: wgpu::RenderPipeline,
-    whole: wgpu::RenderPipeline,
-    blend: wgpu::RenderPipeline,
+    air: RenderPipeline,
+    rays: RenderPipeline,
+    whole: RenderPipeline,
+    blend: RenderPipeline,
     shader: wgpu::ShaderModule,
     /// Ciel à l'écran, par nombre d'échantillons.
-    sky: Vec<(u32, wgpu::RenderPipeline)>,
+    sky: Vec<(u32, RenderPipeline)>,
 }
 
 struct OverPipelines {
-    half: wgpu::RenderPipeline,
-    over: wgpu::RenderPipeline,
+    half: RenderPipeline,
+    over: RenderPipeline,
     layout: wgpu::BindGroupLayout,
 }
 
@@ -299,7 +300,7 @@ fn full_screen(
     layout: &wgpu::PipelineLayout,
     (shader, entry): (&wgpu::ShaderModule, &str),
     formats: &[wgpu::TextureFormat],
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     let targets: Vec<_> = formats.iter().map(|f| Some((*f).into())).collect();
     pipelines::render(
         device,

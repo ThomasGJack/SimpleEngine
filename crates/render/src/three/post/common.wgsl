@@ -78,6 +78,10 @@ struct Post {
 @group(0) @binding(10) var specular_tex: texture_2d<f32>;
 // Reflets ray tracés des surfaces lisses, à pleine résolution (le reste est à mi-résolution).
 @group(0) @binding(11) var smooth_tex: texture_2d<f32>;
+// Lumière des rebonds ray tracée (rgb ; a : connue) et lumière des sondes que contient l'image à sa
+// place.
+@group(0) @binding(12) var bounce_tex: texture_2d<f32>;
+@group(0) @binding(13) var probes_tex: texture_2d<f32>;
 
 struct FsIn {
     @builtin(position) pos: vec4<f32>,

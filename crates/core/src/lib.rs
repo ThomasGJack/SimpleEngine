@@ -5,11 +5,13 @@
 
 mod animation;
 mod asset_ids;
+pub mod blades;
 mod effects;
 mod engine;
 mod error;
 mod faults;
 pub mod fs;
+pub mod glb_objects;
 mod headless;
 mod interpolation;
 mod memory;

@@ -1708,7 +1708,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Ombre d'un relief simplifié | Départ du rayon décollé de l'écart toléré entre les deux niveaux de détail | Les rayons voient le modèle complet, l'écran le modèle simplifié |
 | Reflet des vitres | Un rayon par pixel, pour la vitre la plus proche et de rugosité sous 0,4 ; environ 41 Mo en 1080p, seulement si une vitre est visible. Une vitre vue à moins de 3 m derrière une autre ne reflète rien | L'image d'ambiance, prise ailleurs, donnait un reflet strié et trop clair. Tracer chaque épaisseur de verre coûterait plusieurs fois plus |
 | Ombres de nombreuses lampes | En « haut », rayons pour les deux lampes les plus fortes du pixel, carte d'ombre pour les autres (12 lampes au plus) ; 6 faces redessinées par image au lieu de 24 | Sur la carte libre de la démo (76 lampes), un rayon par lampe et par pixel triplait presque le dessin de la scène |
+| Diffus des matières rugueuses | Oren-Nayar qui garde l'énergie (Fujii ; Portsmouth, Kutz et Hill, 2025), relief égal au carré de la rugosité, comme celui du reflet. Une matière garde sa couleur : un blanc renvoie toute la lumière | Avec Lambert, une route vue du siège renvoyait 2 mcd/m²/lx, contre 10 à 40 mesurés sur de vraies routes sèches |
+| Phares | Intensité, portée et inclinaison inchangées | Elles sont déjà celles de vrais phares : c'est la route qui était trop sombre |
 | Carte d'ombre hors de vue | Dessinée une fois, puis refaite seulement quand la caméra peut voir ce qu'elle éclaire | Un passant sous une lampe derrière la caméra faisait redessiner sa carte à chaque image |
+| Rebonds | En « haut », premier rebond suivi par pixel (deux rayons à mi-résolution), sondes de Lueur pour les suivants | Des sondes à un mètre l'une de l'autre laissent des taches d'un mètre ; les resserrer coûterait huit fois plus à chaque division par deux |
+| Tirages des sondes de Lueur | Une rotation par sonde, tirée d'une suite régulière, au lieu d'une rotation au hasard commune à toutes | Toutes voyaient la tache de soleil la même image, ou aucune : la pièce entière battait |
+| Rebonds de la référence | 32 au lieu de 8 | Dans une pièce claire, s'arrêter à huit retirait jusqu'à un cinquième de la lumière |
 | Lampe d'intensité 0 | Éteinte, même avec des `lumens` | C'est ce qu'attend un script qui éteint une lampe |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
@@ -2172,7 +2177,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
   casse-briques, qui marche en WebGL2.
 - **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
   passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
-  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
+  refait les calculs de la carte graphique et fige l'image. Mesuré sur une RTX 5070 Ti (Edge 159) : 174 à 180 images par seconde.
+- **Pipelines créés à leur première utilisation** dans le navigateur (`three/pipelines.rs`). Il
+  compile les shaders l'un après l'autre et l'image attend tous ceux demandés avant elle : le moteur
+  en créait 114 d'avance, une scène en utilise 27 à 51. De l'ouverture à la première image de la
+  démolition, même machine : 7,8 s au lieu de 40,9 s à la première visite, 1,3 s au lieu de 26,7 s
+  ensuite. Aucun n'est créé en cours de partie dans les démos ; un jeu qui montre plus tard une
+  matière nouvelle (premier objet en verre) aura une image plus longue à ce moment-là. Il reste
+  surtout les matières : 2,7 à 2,9 s par variante du shader PBR.
 - **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
   en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
 
@@ -2387,7 +2399,7 @@ Pour plus tard :
 | Haut régime | Pales qui s'effacent et disque transparent, qui ne jette qu'une ombre légère | L'œil voit un disque, pas des pales |
 | Distance | 400 m pour un avion ou un hélicoptère, 70 m pour un bateau | Un rotor de 10 m se voit de loin |
 
-Reste : le client navigateur garde les pales immobiles ; un modèle à squelette tourne avec ses propres clips.
+Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les pales d'un modèle `.glb` avec les mêmes règles (`se_core::blades`) ; il ne connaît pas l'état du moteur et se fie au pilote à bord et au mouvement. Les engins sans modèle, dessinés par l'atelier, n'y sont pas encore affichés.
 
 ## Caméra du joueur — 2026-12-22
 
@@ -2403,3 +2415,22 @@ Reste : le client navigateur garde les pales immobiles ; un modèle à squelette
 | Vue intérieure | Sa voiture n'est pas dessinée, sauf si `cabin` dit que le modèle a un habitacle | Les vitres d'un modèle sont opaques dans le moteur ; la vue marche ainsi avec toutes les voitures |
 | Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
 | Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |
+
+## Défauts relevés en construisant l'aérodrome de démonstration — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Taille d'un modèle `.glb` au serveur | Lue dans l'en-tête du fichier (bornes de chaque objet), gardée en mémoire, relue si le fichier change | Le serveur n'a besoin ni des sommets ni des images ; un en-tête pèse quelques Ko |
+| Distance de vue d'un grand modèle | Coin le plus éloigné × échelle, en plus de la distance habituelle | Même règle que les collisions et les formes de base ; `NetReach` reste prioritaire |
+| Erreurs des scripts d'un joueur | Envoyées au serveur, 50 différentes au plus, la même une fois par minute | Un joueur malveillant ou un script en boucle ne doit pas remplir le journal |
+| Passage du son | 600 points explorés au plus par recherche (40 avant) et 120 par mise à jour ; au-delà, un passage déjà connu attend | 340 suffisent pour 25 pièces meublées sans plafond, et l'image ne doit pas sauter |
+| Avion avec aide | Inclinaison limitée à ce que l'aile porte à cette vitesse (marge de 20 %) ; manche et palonnier retenus près du décrochage, incidence tenue sous 11,5° | C'est ce que fait une protection de domaine de vol ; sans aide, rien ne change |
+| Lampes sur les plantes | Surface mate, mêmes grappes et cartes d'ombre que les objets ; une lampe ombrée par rayons les éclaire sans ombre | Un rayon par feuille coûterait trop ; à revoir si un arbre éclairé à travers un mur gêne |
+
+## Grande carte en ligne, à l'arrêt — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Objets reçus à comparer | Le passage de contrôle (une image sur 16) ne relit que les composants écrits depuis le précédent, d'après les marques de changement de l'ECS | Un script qui change un objet reçu est toujours corrigé, et un décor immobile ne coûte rien |
+| Tissus simulés et budget de mémoire vidéo | Leur modèle est dynamique : toujours en mémoire vidéo, hors du streaming | La simulation écrit dans son tampon ; un modèle en attente n'en a pas |
+| Image déjà montrée | Le fil de rendu attend l'état suivant au lieu de la redessiner | La redessiner retarde la prochaine et gonfle le compteur |

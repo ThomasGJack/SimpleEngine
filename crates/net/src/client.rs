@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
@@ -229,6 +230,8 @@ pub struct RemoteEntity {
     tilt: TiltBuffer,
     /// Composants reçus depuis la dernière recopie dans le monde miroir.
     fresh: bool,
+    /// Parent et placement dans son repère, déjà lus dans `components`.
+    parent: Option<(u32, LocalTransform)>,
 }
 
 impl RemoteEntity {
@@ -236,6 +239,12 @@ impl RemoteEntity {
     fn read_pose(&mut self) {
         self.base = transform3d_of(&self.components);
         self.rest = pose_of(&self.components);
+    }
+
+    /// De nouveaux composants sont arrivés : relit le parent, et tout sera comparé au miroir.
+    fn received(&mut self) {
+        self.fresh = true;
+        self.parent = parent_link(&self.components);
     }
 
     /// Voir [`attach::follow_far_pose`].
@@ -354,6 +363,9 @@ pub struct NetClient {
     far_poses: Vec<(u32, f64)>,
     /// Recopies faites dans le monde miroir (voir `COMPARE_FRAMES`).
     syncs: u32,
+    /// Fin des dernières recopies, en ticks de changement du monde miroir : ce qui a été écrit
+    /// depuis par un script ou un effet du client est comparé, le reste est encore juste.
+    compared: [Option<Tick>; COMPARE_FRAMES as usize],
     /// Phase 34 : transfert vers un autre shard en cours (début).
     transferring: Option<Instant>,
     /// Phase 34 : transferts réussis.
@@ -578,6 +590,7 @@ impl NetClient {
             mirror_reset: false,
             far_poses: Vec::new(),
             syncs: 0,
+            compared: [None; COMPARE_FRAMES as usize],
             transferring: None,
             transfers: 0,
             tick_offset: 0,
@@ -1313,7 +1326,7 @@ impl NetClient {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     // Déjà connue (transfert de shard) : l'interpolation continue.
                     entity.components = components;
-                    entity.fresh = true;
+                    entity.received();
                     entity.read_pose();
                     return;
                 }
@@ -1326,6 +1339,7 @@ impl NetClient {
                     net_id,
                     RemoteEntity {
                         base: transform3d_of(&components),
+                        parent: parent_link(&components),
                         components,
                         buffer,
                         flags: 0,
@@ -1343,11 +1357,11 @@ impl NetClient {
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let mut moved = has_transform(&components);
                     entity.components.extend(components);
-                    entity.fresh = true;
+                    entity.received();
                     if moved {
                         entity.read_pose();
                     }
-                    if parent_link(&entity.components).is_none()
+                    if entity.parent.is_none()
                         && let Some(follow) = entity.follow.take()
                     {
                         // Détachée : repart de l'endroit où elle est affichée, pas de sa
@@ -1371,7 +1385,6 @@ impl NetClient {
                 let (latest, shown) = (f64::from(self.last_snapshot_tick), self.render_tick());
                 if let Some(entity) = self.entities.get_mut(&net_id) {
                     let moved = has_transform(&components);
-                    entity.fresh = true;
                     for (name, patch) in components {
                         let target = entity
                             .components
@@ -1379,6 +1392,7 @@ impl NetClient {
                             .or_insert(serde_json::Value::Null);
                         crate::patch::apply_merge_patch(target, &patch);
                     }
+                    entity.received();
                     if moved {
                         entity.read_pose();
                         if !entity.follow_far_pose(latest, latest, shown) {
@@ -1770,6 +1784,9 @@ impl NetClient {
             let alpha = (self.accumulator.as_secs_f64() * self.tick_rate()) as f32;
             let mut shown = previous.lerp(&current, alpha.clamp(0.0, 1.0));
             shown.shift(self.correction);
+            if let Some(rest) = self.entities.get(&net_id).and_then(|e| e.rest) {
+                shown.transform.scale = rest.transform.scale;
+            }
             return Some(shown);
         }
         let mut pose = self.remote_pose(net_id)?;
@@ -1923,7 +1940,7 @@ impl NetClient {
             let kept = self
                 .entities
                 .get(net_id)
-                .and_then(|remote| parent_link(&remote.components))
+                .and_then(|remote| remote.parent)
                 .filter(|(parent, _)| self.entities.contains_key(parent))
                 .and_then(|(parent, _)| self.mirror.get(&parent))
                 .and_then(|parent| world.get::<EntityId>(*parent))
@@ -1946,15 +1963,18 @@ impl NetClient {
         let ids: Vec<u32> = self.entities.keys().copied().collect();
         let tick = self.render_tick();
         self.syncs = self.syncs.wrapping_add(1);
+        let slot = (self.syncs % COMPARE_FRAMES) as usize;
+        let since = self.compared[slot];
+        let now = world.change_tick();
         for net_id in ids {
             let display = self.display_pose(net_id);
             let Some(fresh) = self.entities.get_mut(&net_id).map(|e| &mut e.fresh) else {
                 continue;
             };
             // Comparer chaque composant coûte cher : seulement quand il en arrive, puis de temps
-            // en temps, au cas où un script du client en aurait changé un.
-            let mut compare =
-                std::mem::take(fresh) || self.syncs.wrapping_add(net_id) % COMPARE_FRAMES == 0;
+            // en temps ceux qu'un script ou un effet du client a pu changer.
+            let mut compare = std::mem::take(fresh);
+            let check = self.syncs.wrapping_add(net_id) % COMPARE_FRAMES == 0;
             let Some(remote) = self.entities.get(&net_id) else {
                 continue;
             };
@@ -1967,8 +1987,18 @@ impl NetClient {
             let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
                 continue;
             };
-            for (name, value) in remote.components.iter().filter(|_| compare) {
+            for (name, value) in remote.components.iter().filter(|_| compare || check) {
                 if name == TRANSFORM || name == TRANSFORM3D || name == PARENT {
+                    continue;
+                }
+                if !compare
+                    && let Some(since) = since
+                    && !value.is_null()
+                    && registry.watch(name).is_some_and(|watch| {
+                        let entity = entity_mut.as_readonly();
+                        watch.has(&entity) && !watch.changed(&entity, since, now)
+                    })
+                {
                     continue;
                 }
                 // `null` : composant retiré par le serveur (phase 31).
@@ -2005,7 +2035,8 @@ impl NetClient {
                 }
             }
             // Attachée à une entité connue : placée plus bas, d'après son parent.
-            let follows = parent_link(&remote.components)
+            let follows = remote
+                .parent
                 .is_some_and(|(parent, _)| self.entities.contains_key(&parent));
             if !follows && entity_mut.contains::<Parent>() {
                 entity_mut.remove::<Parent>();
@@ -2035,6 +2066,8 @@ impl NetClient {
             }
         }
         self.sync_attached(world);
+        // Ce qui est écrit après cet instant porte un tick plus récent.
+        self.compared[slot] = Some(world.increment_change_tick());
     }
 
     /// Phase 110 : relie les entités attachées à leur parent du monde miroir et les place.
@@ -2044,7 +2077,7 @@ impl NetClient {
             .entities
             .iter()
             .filter_map(|(id, remote)| {
-                let (parent, local) = parent_link(&remote.components)?;
+                let (parent, local) = remote.parent?;
                 self.mirror
                     .contains_key(&parent)
                     .then_some((*id, parent, local))

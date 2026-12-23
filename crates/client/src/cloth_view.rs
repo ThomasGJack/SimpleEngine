@@ -272,7 +272,8 @@ impl ClothSystem {
         }
         data.meshes.truncate(1);
         data.skeleton = se_render::Skeleton::default();
-        let id = renderer.load_model(gpu, &data)?;
+        // Toujours en mémoire vidéo, même budget plein : la simulation écrit dans son tampon.
+        let id = renderer.load_dynamic_model(gpu, &data, None)?;
         let buffer = renderer
             .mesh_vertex_buffer(id, 0)
             .context("tampon de sommets du vêtement introuvable")?

@@ -263,8 +263,8 @@ fn lumens_give_the_expected_lux() {
 }
 
 /// Couleur moyenne autour de la colonne `x`, au milieu de l'image, par rapport au sol nu.
-fn beside_bare_floor(image: &ImageData, x: u32) -> [f32; 3] {
-    let mean = |cx: u32| -> [f32; 3] {
+fn beside_bare_floor(image: &ImageData, bare: &ImageData, x: u32) -> [f32; 3] {
+    let mean = |image: &ImageData, cx: u32| -> [f32; 3] {
         let mut sum = [0.0f32; 3];
         for y in SIZE / 2 - 3..SIZE / 2 + 3 {
             for x in cx - 3..cx + 3 {
@@ -276,7 +276,7 @@ fn beside_bare_floor(image: &ImageData, x: u32) -> [f32; 3] {
         }
         sum
     };
-    let (seen, open) = (mean(x), mean(SIZE * 3 / 4));
+    let (seen, open) = (mean(image, x), mean(bare, x));
     std::array::from_fn(|c| seen[c] / open[c])
 }
 
@@ -328,13 +328,19 @@ fn glass_tints_the_sun_instead_of_casting_a_full_shadow() {
     let mut f = frame(&instances, &[], camera, Quality::Low);
     f.light.intensity = 1.5;
     f.light.direction = Vec3::new(slope, -1.0, 0.0);
+    // Le même sol sans la vitre.
+    let bare = Frame3d {
+        instances: &instances[..1],
+        ..f.clone()
+    };
+    let bare = renderer.render_3d(&bare).unwrap();
     // Deux faces : 4 % de reflet et √couleur à chacune, à peu près droit devant.
     let expected = [0.9f32, 0.25, 0.1].map(|c| c * 0.96 * 0.96);
     let check = |name: &str, image: &ImageData, tolerance: f32| {
         save(&format!("vitre_{name}"), image);
         // La vitre est au bord gauche de la vue, sa lumière teintée un peu plus à droite.
         for (what, x) in [("lumière au sol", SIZE / 4), ("sol vu à travers", 6)] {
-            let got = beside_bare_floor(image, x);
+            let got = beside_bare_floor(image, &bare, x);
             println!("vitre, {name}, {what} : {got:.3?} pour {expected:.3?}");
             for (g, e) in got.iter().zip(expected) {
                 assert!(

@@ -73,7 +73,8 @@ pub struct AccountProof {
 /// endurance dans l'état de marche, message `character`) et voitures déformables (composants
 /// `VehicleDamage`, `VehicleDebris` et `VehicleHull`, voitures sans roue), regard du
 /// joueur dans ses entrées de marche ;
-/// 25 = lot 9 : cordons souples (`Cable.strands` et `Cable.broken`).
+/// 25 = lot 9 : cordons souples (`Cable.strands` et `Cable.broken`) et erreurs des scripts client
+/// envoyées au serveur (message `script_error`).
 pub const PROTOCOL_VERSION: u32 = 25;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
