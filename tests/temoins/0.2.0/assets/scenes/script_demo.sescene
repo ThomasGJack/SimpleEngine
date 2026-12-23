@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "centre",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            1.0,
+            1.0
+          ],
+          "color": [
+            0.6,
+            0.6,
+            0.65,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            0.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "satellite",
+        "Script": {
+          "path": "orbit.luau"
+        },
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.8,
+            0.8
+          ],
+          "color": [
+            0.94,
+            0.54,
+            0.24,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            2.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "repere_0",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.5,
+            0.5
+          ],
+          "color": [
+            0.4,
+            0.45,
+            0.55,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -4.0,
+            -4.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "repere_1",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.5,
+            0.5
+          ],
+          "color": [
+            0.4,
+            0.45,
+            0.55,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            4.0,
+            -4.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "repere_2",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.5,
+            0.5
+          ],
+          "color": [
+            0.4,
+            0.45,
+            0.55,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            -4.0,
+            4.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "repere_3",
+        "Sprite": {
+          "image": "test/smiley_16.png",
+          "size": [
+            0.5,
+            0.5
+          ],
+          "color": [
+            0.4,
+            0.45,
+            0.55,
+            1.0
+          ]
+        },
+        "Transform": {
+          "translation": [
+            4.0,
+            4.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        }
+      }
+    }
+  ]
+}

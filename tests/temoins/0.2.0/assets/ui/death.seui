@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "name": "death",
+  "focus": "death.respawn",
+  "back": "none",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "center",
+    "background": "#2a0c0c@0.55",
+    "children": [
+      {
+        "type": "panel",
+        "background": "bg@0.95",
+        "radius": 16,
+        "border": "border",
+        "padding": 32,
+        "gap": 10,
+        "align": "center",
+        "children": [
+          {
+            "type": "text",
+            "text": "Tu es tombé·e",
+            "size": 34,
+            "color": "error"
+          },
+          {
+            "type": "text",
+            "text": "Le froid a eu raison de toi près du lac.",
+            "size": 15,
+            "color": "text_muted"
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "width": 360,
+            "children": [
+              {
+                "type": "text",
+                "text": "Objets conservés",
+                "size": 13,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Canne, 1 284 €",
+                "size": 13
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "justify": "between",
+            "width": 360,
+            "children": [
+              {
+                "type": "text",
+                "text": "Réapparition automatique",
+                "size": 13,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "dans 10 s",
+                "size": 13,
+                "color": "warn",
+                "id": "death.timer"
+              }
+            ]
+          },
+          {
+            "type": "bar",
+            "id": "death.progress",
+            "value": 35,
+            "max": 100,
+            "width": 360,
+            "height": 6,
+            "color": "error"
+          },
+          {
+            "type": "button",
+            "id": "death.respawn",
+            "text": "Réapparaître à la maison",
+            "action": "respawn:home",
+            "variant": "primary",
+            "width": 360
+          },
+          {
+            "type": "button",
+            "id": "death.hospital",
+            "text": "Réapparaître à l'hôpital",
+            "action": "respawn:hospital",
+            "width": 360
+          },
+          {
+            "type": "button",
+            "id": "death.wait",
+            "text": "Attendre les secours",
+            "action": "wait_medic",
+            "width": 360
+          }
+        ]
+      }
+    ]
+  }
+}

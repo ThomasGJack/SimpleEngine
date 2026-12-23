@@ -29,7 +29,7 @@
 </p>
 
 > [!NOTE]
-> The project is young and moving fast. [Version 0.1.0](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 20, 2026. This page describes the `main` branch, which does much more and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources) until the next release. APIs and file formats may still change.
+> The project is young and moving fast. [Version 0.2.0](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 23, 2026. This page describes the `main` branch, which may be slightly ahead and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). APIs and file formats may still change.
 
 > [!IMPORTANT]
 > SimpleEngine is developed in French. For now, the editor, the roadmap, almost all of the wiki and the other documents linked from this page are only available in French. Names in the code are in English, and questions, issues and pull requests in English are welcome.

@@ -8,7 +8,7 @@ Les réponses courtes aux questions qu'on se pose avant de commencer. Pour une p
 Non pour commencer. Le tutoriel intégré te fait modifier un premier script en une quinzaine de minutes ([Premiers pas](Premiers-pas)), et une IA peut écrire les scripts à ta place ([Ton premier jeu avec l'IA](Premier-jeu-avec-l-IA)). Savoir lire un script aide dès que le jeu grandit.
 
 **Pourquoi l'éditeur que j'ai installé ne ressemble-t-il pas à celui du wiki ?**
-La version à télécharger, la 0.1.0, est plus ancienne que ce que décrit le wiki. [Installer SimpleEngine](Installer-SimpleEngine) compare les deux.
+Tu as sans doute la 0.1.0, bien plus ancienne. Ouvre **SimpleEngine Setup** et clique sur **Mettre à jour**.
 
 **Le moteur est-il prêt pour un vrai projet ?**
 Il est jeune : la première version publique date du 20 décembre 2026. Il convient pour apprendre, faire des prototypes et des petits jeux. Pour un projet long, attends-toi à des bugs et à des changements d'une version à l'autre, et garde des copies.
