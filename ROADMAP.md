@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 179**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 180**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -33,7 +33,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
-| Feuille de route 3 (pas commencée) | 178 |
+| Feuille de route 3 (pas commencée) | 178, 179 |
 
 ## Bloc P — Premier jeu
 
@@ -568,6 +568,38 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
   - une forêt d'un million d'arbres, avec 4 espèces et 8 variantes chacune, tourne à au moins 90 % de la vitesse de la forêt d'aujourd'hui (`--example forest`), sur la même machine et dans la même séance ;
   - deux joueurs voient le même arbre coupé tomber au même endroit, puis la même repousse.
+
+## Bloc AP — Physique vérifiée
+
+### [ ] Phase 179 — Dix essais de physique de référence
+- **Vague :** feuille de route 3
+- **Pourquoi :** le banc de la phase 150 compare le moteur à des formules, surtout à l'arrivée. Le mainteneur a fourni dix essais complets, avec l'état de chaque objet à chaque image et une vidéo pour l'œil. Ils couvrent aussi ce que ce banc ne teste pas : l'air, l'eau, le roulement, les autres gravités et l'aile.
+- **Référence :** [`docs/reference-physique/`](docs/reference-physique/README.md). Les CSV font foi ; les vidéos servent au contrôle visuel. Le README donne les paramètres, les tolérances et les limites.
+- **Déjà là, à réutiliser :** le banc `se_physics::reference` et son outil MCP `physics_reference` (chute, rebond, pente) ; la traînée de `se_wind` ; Archimède, traînée et masse entraînée de `se_liquid` ; l'aile de `se_vehicle::flight`.
+- **Livrables :** les dix essais rejoués par le vrai moteur, dans les tests et par MCP, comparés aux CSV image par image. Chaque essai rend la valeur mesurée, la valeur attendue, l'écart, la tolérance et l'instant du plus grand écart ; une scène par essai s'ouvre dans l'éditeur, avec la caméra de la vidéo pour comparer côte à côte.
+- **À respecter :**
+  - les paramètres de l'essai sont imposés pour lui seul (air à 1,225 kg/m³, coefficient de traînée fixe, courbe de portance). En jeu, le moteur garde ses propres lois : air à 1,204 kg/m³ et traînée d'une boule qui dépend de sa vitesse ;
+  - la comparaison se fait aux sous-pas de 60 Hz, qui tombent sur les images des CSV, et non aux ticks de 20 Hz ;
+  - aucun réglage du solveur ne change pour faire passer un essai si un seuil de la phase 150 en souffre ;
+  - un écart qui vient d'une loi plus juste dans le moteur est expliqué et noté dans `docs/decisions.md`, jamais caché en élargissant la tolérance.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| 01 Chute de 6 m, vide | 1,106 s pour tous les objets | 1 image |
+| 01 Chute de 6 m, air | bowling 1,11 s, ballon de plage 1,52 s (feuille : indicative) | 2 images |
+| 02 Rebond depuis 2,5 m, restitution 0,88 / 0,78 / 0,35 / 0,15 | 1,94 / 1,52 / 0,31 / 0,06 m | 2 % |
+| 03 Saut à 3 m/s | Lune 2,78 m, Mars 1,21 m, Terre 0,46 m, Jupiter 0,18 m | 2 % |
+| 04 Poussée de 250 N pendant 0,6 s | 20 kg : 7,31 m ; 40 kg : 1,26 m ; 200 kg : immobile | 3 % |
+| 05 Pente de 10°, 6 m | cube 2,65 s, boule 3,14 s, cylindre 3,25 s, anneau 3,75 s | 2 images |
+| 06 Tir à 45°, 20 m/s | vide 40,8 m, acier 40,1 m, foot 29,1 m, plage 4,9 m | 2 % |
+| 07 Impact sur 15 caisses | 1 kg : le mur tient ; 60 kg : il s'écroule | comportement, pas caisse par caisse |
+| 08 Flottaison | part immergée au repos = densité de l'objet / densité de l'eau, 100 % au plus | 2 points, une fois l'objet calmé |
+| 09 Décollage | vers 30 m/s | 1 m/s |
+| 10 Décrochage | la portance chute au-delà de 16° d'incidence et l'avion perd de l'altitude | comportement |
+
+  - les essais de la phase 150 passent toujours, avec leurs seuils ; si le solveur de la phase 174 existe, il passe les mêmes dix essais ;
+  - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
 
 # Repères
 
