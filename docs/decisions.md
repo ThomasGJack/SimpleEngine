@@ -724,6 +724,8 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
 | Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
 | Traversées | Les piétons passent au rouge des voitures, sur les passages seulement ; une voiture reste à la ligne si la sortie du carrefour est pleine | Sans règle de priorité, piétons et voitures finissaient par s'attendre tous (test `traffic_and_walkers_never_jam`) |
+| Foule aux coins de rue | Un piéton qui marche 4 s sans faire 2 m ignore les corps des autres jusqu'à en être sorti ; après 10 s contre une voiture garée, il coupe au travers | Ceux qui attendent au feu ne s'écartent pas : 154 piétons sur 1 500 finissaient figés en 82 min. Une seconde de chevauchement se voit moins qu'une foule arrêtée |
+| Archive Windows de la démo | Construite à la main par `release-windows.yml` (option `ville_rp`), sur une machine de GitHub ; artefact gardé 7 jours, rien n'est publié | Même script et mêmes contrôles que sur un PC, sans immobiliser celui du mainteneur |
 | Rayons | Deux TLAS (décor, objets mobiles), interrogées par chaque rayon ; un modèle est mobile dès que ses instances changent à nombre égal, puis redevient décor après 600 images sans mouvement | Refaire la TLAS de 34 000 instances coûtait 10 ms par image sur le PC fixe ; image identique, testée au bit près |
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
@@ -1987,6 +1989,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Cache de pipelines sur disque | Non : `create_pipeline_cache` est `unsafe` dans wgpu, et le pilote garde déjà les siens | L'interdiction d'`unsafe` vaut plus que ce gain |
 | Barre d'attente | Aussi sur ordinateur (elle était réservée aux téléphones) | Une fenêtre figée passe pour un jeu planté |
 | Marge des ombres du soleil | Chaque échantillon est comparé au plan de la surface ; il ne reste que 1 cm de marge, plus un décalage qui suit l'inclinaison | L'ancienne marge, en texels, décollait l'ombre des pieds. Le plan ne sert que du côté qui remonte vers le soleil : prolongé de l'autre côté, il passait sous le sol et noircissait le bas des murs |
+| Tranches des murs du kit de ville | 3 cm derrière la façade, sous les languettes qui ferment la jointure | À 2 mm, la profondeur ne les séparait plus de la façade à 50 m |
 | Modèles du kit de ville déjà écrits dans un projet | Gardés tels quels ; les supprimer pour recevoir les nouveaux murs | Un créateur a pu les retoucher |
 
 ## Effondrement et fracture réels (phase 160) — 2026-12-22

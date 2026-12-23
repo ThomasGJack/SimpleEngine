@@ -98,6 +98,7 @@ pub use server::{
     PACKET_OVERHEAD, PlayerSession, PlayerStateKeeper, QueueMember, QueueRow, ServerEvent,
     SessionLoader, SessionLookup, SessionToken, ViewerInfo, ViewerStats, WebAccess,
     WebTransportKind, clean_line, lan_address, new_net_key, parse_net_key, random_client_id,
+    spawn_point,
 };
 #[cfg(feature = "native")]
 pub use snapshot::{WORLD_SAVE_FILE, load_world_snapshot, save_world_snapshot};
