@@ -23,10 +23,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **La version Linux se lance sur les Linux courants.** Elle était compilée sur un système trop récent et refusait de démarrer sur Ubuntu 24.04 ou Debian 13 (« GLIBC_2.43 not found »), comme la 0.1.0. Elle demande maintenant Ubuntu 22.04, Debian 12 ou plus récent, et la publication le vérifie.
 - **Ouvrir un dossier sans `.seproj`** : la console dit quelles scènes il contient, au lieu de montrer seulement une vue vide. Les fichiers internes de `.simpleengine` n'apparaissent plus dans « Fichiers ».
 - Désinstaller avec le fichier téléchargé ne laisse plus l'icône dans le dossier.
-
-### Corrigé
 - **Un joueur vu de loin garde ses bras et ses jambes.** Un personnage déjà très simple, sans niveaux de détail fournis, était encore simplifié au-delà de 15 m et perdait ses membres.
 - **Les messages de la discussion s'effacent au bout de 15 secondes**, et reviennent quand on écrit. Ils restaient à l'écran toute la partie.
+- **Phase 65 — Ville RP est publique.** La démo se télécharge sur se.simplegames.fr et rejoint une ville partagée, sans compte ni installation.
+- **Un personnage garde sa tenue quand il monte en voiture, conduit ou tombe.** Il reprenait les couleurs d'origine de son modèle.
+- **La carte s'ouvre avec la touche M sur un clavier français.** En ligne, le jeu attendait l'emplacement américain de cette touche, qui écrit une virgule.
 - **Ville RP : la couleur du joueur va sur sa chemise**, plus sur son visage, et le conducteur tient sous le toit de sa voiture.
 - **Ville RP : les piétons ne s'agglutinent plus aux coins de rue.** Ceux qui attendaient au feu barraient la route aux autres, et la foule finissait par s'y figer. Un piéton coincé plus de quatre secondes se faufile maintenant, et la circulation y gagne aussi.
 - **PNJ : plus de sur-place à un coin de mur.** Le chemin qui longeait un mur passait juste sur son bord ; un agent pouvait y tourner sans fin entre deux points. Il passe maintenant du côté libre.

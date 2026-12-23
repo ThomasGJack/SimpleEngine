@@ -94,6 +94,7 @@ impl Session {
             "create_entity",
             json!({"components": {"Name": "personne",
                 "Model3d": {"model": "models/personnage.glb"},
+                "CrowdLook": {"top": [1.0, 0.35, 0.0], "bottom": [0.35, 0.1, 0.5]},
                 "Transform3d": {"translation": at, "scale": [size, size, size]}}}),
         );
         made["id"].as_u64().unwrap()
