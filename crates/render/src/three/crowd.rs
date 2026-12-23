@@ -669,13 +669,19 @@ impl ModelData {
         Ok(merged)
     }
 
+    /// Triangles gardés au moins par [`Self::simplified`] : un corps fait de boîtes en a 192.
+    pub const FEWEST_TRIANGLES: usize = 256;
+
     /// Version simplifiée (regroupement de sommets sur une grille) visant `ratio` × le
     /// nombre de triangles. Les sommets ne sont regroupés qu'à l'intérieur d'un même maillage
     /// et d'un même os dominant : les membres ne se soudent pas entre eux. Sert de secours
     /// quand les LOD n'ont pas été générés avec Blender (`tools/blender/foule.py`).
+    ///
+    /// Jamais moins de [`Self::FEWEST_TRIANGLES`] : en dessous, un personnage perd ses membres.
     #[must_use]
     pub fn simplified(&self, ratio: f32) -> ModelData {
-        let target = ((self.triangle_count() as f32 * ratio.clamp(0.01, 1.0)) as usize).max(1);
+        let target = ((self.triangle_count() as f32 * ratio.clamp(0.01, 1.0)) as usize)
+            .max(Self::FEWEST_TRIANGLES);
         let Some((min, max)) = self.bounds() else {
             return self.clone();
         };
@@ -756,6 +762,18 @@ mod tests {
     use crate::{AnimChannel, AnimProperty, AnimationClip, Camera3d, Interpolation, NodeData};
     use crate::{CrowdAgent, SkinData};
     use glam::Quat;
+
+    #[test]
+    fn a_body_made_of_boxes_keeps_its_limbs() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/models/personnage.glb"
+        );
+        let body = ModelData::from_glb_file(path).unwrap();
+        for ratio in [0.3, 0.08] {
+            assert_eq!(body.simplified(ratio).triangle_count(), 192);
+        }
+    }
 
     fn arm() -> Skeleton {
         Skeleton {
