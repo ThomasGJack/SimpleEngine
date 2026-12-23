@@ -6,6 +6,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- **Ville RP : les piétons ne s'agglutinent plus aux coins de rue.** Ceux qui attendaient au feu barraient la route aux autres, et la foule finissait par s'y figer. Un piéton coincé plus de quatre secondes se faufile maintenant, et la circulation y gagne aussi.
+- **PNJ : plus de sur-place à un coin de mur.** Le chemin qui longeait un mur passait juste sur son bord ; un agent pouvait y tourner sans fin entre deux points. Il passe maintenant du côté libre.
+- **Ville RP : une place libre pour chaque joueur qui arrive.** Un joueur pouvait apparaître debout sur une voiture garée ; les 25 places d'arrivée sont maintenant toutes sur le trottoir, près d'une voiture à conduire.
+- **Points clairs sur les façades à l'ombre.** À une cinquantaine de mètres, la tranche ensoleillée d'un mur du kit de ville pouvait passer devant sa façade, un pixel de loin en loin.
+
 ## [0.2.0] - 2026-12-23
 
 Notes courtes, en français et en anglais : [`docs/versions/0.2.0.md`](docs/versions/0.2.0.md).

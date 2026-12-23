@@ -1402,7 +1402,34 @@ impl NavMesh {
             }
         }
         funnel.push((goal, goal));
-        string_pull(&funnel)
+        let mut points = string_pull(&funnel);
+        if !self.has_levels() {
+            self.leave_edges(&mut points);
+        }
+        points
+    }
+
+    /// Deux coins d'un même mur sont sur la même arête de cellules : le tronçon qui les relie
+    /// longe cette arête, et l'arrondi le place d'un côté ou de l'autre. Il est décalé d'un
+    /// dixième de cellule du côté marchable, pour que chaque coin voie vraiment le suivant.
+    fn leave_edges(&self, points: &mut [Vec2]) {
+        let last = points.len().saturating_sub(1);
+        for i in 1..points.len() {
+            let (a, b) = (points[i - 1], points[i]);
+            if (a.x != b.x && a.y != b.y) || self.segment_walkable(a, b) {
+                continue;
+            }
+            let aside = (b - a).perp().normalize_or_zero() * self.config.cell_size * 0.1;
+            let shift = [aside, -aside]
+                .into_iter()
+                .find(|s| self.segment_walkable(a + *s, b + *s));
+            for k in [i - 1, i] {
+                // Le départ et l'arrivée ne bougent pas.
+                if k > 0 && k < last {
+                    points[k] += shift.unwrap_or(Vec2::ZERO);
+                }
+            }
+        }
     }
 
     fn poly_center(&self, poly: PolyId) -> Vec2 {
@@ -1560,6 +1587,24 @@ mod tests {
         // Proche de l'optimum : 2 × hypoténuse via le coin (≈ 31 m) + marge.
         let best = Vec2::new(2.0, 5.0).distance(Vec2::new(11.0, 31.0)) * 2.0;
         assert!(route.length() < best * 1.15, "{} vs {best}", route.length());
+    }
+
+    #[test]
+    fn every_corner_of_a_path_sees_the_next_one() {
+        // Un trottoir de part et d'autre d'une rue, qui ne se traverse que par un passage : les
+        // deux coins du passage sont sur la même arête de cellules.
+        let street =
+            |z: f32, depth: f32| Footprint::rect(Vec2::new(20.0, z), Vec2::new(1.5, depth));
+        let obstacles = [(1, street(7.5, 7.5)), (2, street(29.5, 9.5))];
+        let mesh = NavMesh::build(config(40.0), flat(), obstacles).unwrap();
+        let (a, b) = (Vec2::new(16.5, 22.0), Vec2::new(23.5, 22.0));
+        for (from, to) in [(a, b), (b, a)] {
+            let points = mesh.find_path(from, to).unwrap().points;
+            assert_eq!(points.len(), 4, "{points:?}");
+            for w in points.windows(2) {
+                assert!(mesh.segment_walkable(w[0], w[1]), "{points:?}");
+            }
+        }
     }
 
     #[test]
