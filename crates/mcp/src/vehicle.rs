@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Dossier des types de véhicules (relatif aux assets).
 pub const VEHICLE_TYPES_DIR: &str = "vehicles";
@@ -69,6 +69,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "vehicle_set_params",
@@ -90,6 +91,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_create_type",
@@ -111,6 +113,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "vehicle_tyre",
@@ -126,6 +129,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_enter",
@@ -139,6 +143,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &["id", "passenger"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_exit",
@@ -151,6 +156,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &["passenger"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_drive",
@@ -167,12 +173,14 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_status",
             description: "État des véhicules (ou du seul `id`) : sorte, type, position, vitesse (m/s et km/h), cap (degrés), altitude, au sol / dans l'eau / accidenté / épuisé, gaz, endurance, allure, places (occupants, conducteur), commandes tenues, bot, feux (`lights` : phares, clignotants, frein, recul), aéronef (`instruments` : vitesse dans l'air et au sol, hauteur, montée, assiette, rotor, volets, train, givre, vitesse de décrochage, alertes), moto (inclinaison, cabrage, chute), remorques (angles), bras, train, voiture réaliste (régime, rapport, températures des pneus et des freins, usure, dégâts, carburant, route mouillée), bateau ou sous-marin (`naval` : tirant d'eau, stabilité, gîte limite, profondeur et profondeur de rupture, eau et trou de chaque compartiment, ballasts, air comprimé), et la liste des paramètres modifiables. 100 véhicules au plus.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "vehicle_bench",
@@ -196,6 +204,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ];
     defs.extend(crate::workshop::workshop_tool_defs());

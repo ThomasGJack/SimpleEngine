@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Définitions des outils audio.
 #[must_use]
@@ -36,6 +36,7 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "audio_map",
@@ -49,12 +50,14 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "list_audio_options",
             description: "Liste les préréglages de réverbération (ReverbZone.preset ; « auto » ou pas de zone = calculée depuis les murs), les matériaux d'obstacles (AudioOccluder.material) et les états de musique dynamique (audio/music.toml), avec des exemples de composants à poser via create_entity.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_music_state",
@@ -72,6 +75,7 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
                 &["name", "track"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "request_music",
@@ -85,6 +89,7 @@ pub fn audio_tool_defs() -> Vec<ToolDef> {
                 &["state"],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
     ]
 }

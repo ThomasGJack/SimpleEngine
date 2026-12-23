@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, confirmed, json_text};
 use crate::mods::{find_project, replace_section};
 use crate::tools::object;
-use crate::{Permission, ToolContext, ToolDef};
+use crate::{Permission, ToolContext, ToolDef, ToolHints};
 
 /// Outils de ce module (groupe « mobile » du catalogue).
 pub const TOOLS: &[&str] = &[
@@ -33,6 +33,7 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Ce que donnera le jeu sur téléphone : identifiant de l'application, sens de l'écran, icône, numéro de version, et commandes tactiles (`source` : « touch.toml », « manette » si elles sont déduites des liaisons de manette d'input.toml, « aucune » si le jeu ne reçoit que des touchers simples, comme des clics) avec leurs réglages, dont le gyroscope ; `touch.online` : commandes des parties en ligne, « moteur » si le jeu n'a pas de touch_online.toml. Construire avec build_game, platform = android.",
             schema: object(json!({ "project": project }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_mobile_settings",
@@ -48,6 +49,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_touch_controls",
@@ -62,6 +64,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

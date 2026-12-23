@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed};
 use crate::mods::{find_project, write_section};
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Outils de ce module (groupe « créateur » du catalogue).
 pub const TOOLS: &[&str] = &[
@@ -64,6 +64,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE.online(),
         },
         ToolDef {
             name: "creator_dashboard",
@@ -77,6 +78,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "creator_crashes",
@@ -86,6 +88,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "creator_crash",
@@ -95,6 +98,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "creator_crash_fixed",
@@ -104,12 +108,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "save_list",
             description: "Parties enregistrées sur ce PC pour le jeu ouvert : emplacement, titre, date, temps de jeu.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "save_write",
@@ -119,12 +125,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["slot"],
             ),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "save_load",
             description: "Reprend une partie enregistrée : toute la scène est remplacée (annulable par undo) et les scripts abonnés reçoivent le message « save_loaded ».",
             schema: object(json!({ "slot": slot }), &["slot"]),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "save_delete",
@@ -134,6 +142,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["slot"],
             ),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

@@ -9,7 +9,7 @@ use glam::DVec3;
 use se_anim::{AnimAssets, AnimGraph};
 use se_command::EntityId;
 use se_ecs::Transform3d;
-use se_mcp::{Permission, ToolContent, ToolDef};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::WalkState;
 use se_vehicle::{Seated, VehicleState};
 use se_walk::{ServerCharacters, WalkConfig};
@@ -45,6 +45,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
             "jump_height": positive
         } }),
         permission: Permission::Run,
+        hints: ToolHints::SET,
     }]
 }
 

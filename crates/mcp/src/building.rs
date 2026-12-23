@@ -13,11 +13,17 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, confirmed, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 const AS_PROP: &str = "Nom du joueur au nom duquel agir (droits vérifiés comme pour lui) ; absent = le serveur (tous les droits).";
 
-fn def(name: &'static str, description: &'static str, props: Value, req: &[&str]) -> ToolDef {
+fn def(
+    name: &'static str,
+    hints: ToolHints,
+    description: &'static str,
+    props: Value,
+    req: &[&str],
+) -> ToolDef {
     let mut props = props;
     if let Value::Object(map) = &mut props {
         map.insert(
@@ -30,6 +36,7 @@ fn def(name: &'static str, description: &'static str, props: Value, req: &[&str]
         description,
         schema: object(props, req),
         permission: Permission::Scenes,
+        hints,
     }
 }
 
@@ -39,6 +46,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         def(
             "build_place",
+            ToolHints::CHANGE,
             "Pose une pièce de construction sur la grille de 3 m (niveaux de 3 m). `kind` : foundation (niveau 0), floor / roof (niveau ≥ 1, portés par un mur en dessous ou prolongeant d'une case un sol porté), wall / door / window (sur un bord de case : `rotation` = côté, 0 = +Z, 1 = +X, 2 = −Z, 3 = −X ; posés sur une fondation/un sol ou sur un mur), stairs (sur une fondation/un sol). `cell` = [x, niveau, z] ; la case couvre [3x, 3x+3[ × [3z, 3z+3[. Refus lisible si non soutenu, occupé ou interdit. Annulable.",
             json!({
                 "kind": { "type": "string", "enum": ["foundation", "floor", "wall", "door", "window", "roof", "stairs"] },
@@ -49,12 +57,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "build_remove",
+            ToolHints::OVERWRITE,
             "Démolit une pièce (`uid`, voir building_list). Refusé si d'autres pièces ou des meubles reposent dessus (liste donnée). Demande `confirm: true`. Annulable.",
             json!({ "uid": uid, "confirm": { "type": "boolean" } }),
             &["uid"],
         ),
         def(
             "furniture_place",
+            ToolHints::CHANGE,
             "Pose un meuble (`kind` : bed, table, chair, chest, lamp, shelf, sofa) à `position` [x, y, z] en mètres (`y` choisit le niveau), `rotation` en degrés. Accroché à la grille de 0,5 m et au quart de tour si `snap` (vrai par défaut). Doit être entièrement sur une fondation ou un sol, sans traverser de mur ni chevaucher un meuble. Annulable.",
             json!({
                 "kind": { "type": "string" },
@@ -66,6 +76,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "ground_dig",
+            ToolHints::CHANGE,
             "Creuse (`depth` > 0) ou remblaie (`depth` < 0) le sol en (x, z) sur un rayon `radius` (m), profil en cloche. Interdit sous une fondation. La modification est un objet persistant rejoué sur le terrain. Annulable.",
             json!({
                 "x": { "type": "number" }, "z": { "type": "number" },
@@ -75,30 +86,35 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "plant_seed",
+            ToolHints::CHANGE,
             "Sème une graine (`species` : radis, carotte, ble) en (x, z). Croissance déterministe au rythme des ticks (graine → pousse → mûre), puis plant_harvest. Annulable.",
             json!({ "species": { "type": "string" }, "x": { "type": "number" }, "z": { "type": "number" } }),
             &["species", "x", "z"],
         ),
         def(
             "plant_harvest",
+            ToolHints::OVERWRITE,
             "Récolte une plante mûre (`uid`) ; refus avec le temps restant si elle ne l'est pas. Annulable.",
             json!({ "uid": uid }),
             &["uid"],
         ),
         def(
             "tree_spawn",
+            ToolHints::CHANGE,
             "Plante un arbre adulte (`species` : chene, pin, bouleau) en (x, z). Annulable.",
             json!({ "species": { "type": "string" }, "x": { "type": "number" }, "z": { "type": "number" } }),
             &["species", "x", "z"],
         ),
         def(
             "tree_chop",
+            ToolHints::OVERWRITE,
             "Donne un coup de hache à un arbre (`uid`) : dégâts fixés par le serveur ; à 0 PV il devient une souche qui repousse après un temps. Annulable.",
             json!({ "uid": uid }),
             &["uid"],
         ),
         def(
             "property_create",
+            ToolHints::CHANGE,
             "Crée une parcelle (serveur uniquement) : cases [x, z] de `min` à `max` inclus, `owner` facultatif. Les joueurs ne construisent que dans une parcelle où ils ont le droit. Annulable.",
             json!({
                 "name": { "type": "string" },
@@ -110,12 +126,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "property_set_owner",
+            ToolHints::OVERWRITE,
             "Change le propriétaire d'une propriété (`property` = uid ; `owner` absent ou vide = la libérer). Seul le propriétaire actuel (ou le serveur) le peut ; un joueur peut prendre une parcelle libre. Demande `confirm: true` si un propriétaire est remplacé. Annulable.",
             json!({ "property": uid, "owner": { "type": "string" }, "confirm": { "type": "boolean" } }),
             &["property"],
         ),
         def(
             "property_add_roommate",
+            ToolHints::SET,
             "Ajoute (ou met à jour) un colocataire `name` à une propriété, avec ses droits `rights` {build, furnish, open} (tous vrais par défaut). Seul le propriétaire (ou le serveur). Annulable.",
             json!({
                 "property": uid,
@@ -133,6 +151,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "key_give",
+            ToolHints::SET,
             "Donne au joueur `to` une clé de la porte `door` (uid) : il pourra l'ouvrir même verrouillée. Seul le propriétaire (ou le serveur). Annulable.",
             json!({ "door": uid, "to": { "type": "string" } }),
             &["door", "to"],
@@ -148,6 +167,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

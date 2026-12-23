@@ -17,7 +17,7 @@ use se_ecs::{
     Planting, SmokeFire, Spray, Transform, Transform3d,
 };
 use se_living_city::server::LivingPart;
-use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
+use se_mcp::{McpRequest, Permission, ToolContent, ToolDef, ToolHints};
 use se_nav::NavDoor;
 use se_net::{NetId, Replicated};
 use se_physics::{
@@ -175,6 +175,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["player", "action"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "action_stats",
@@ -184,6 +185,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "action_probe",
@@ -197,6 +199,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "combat_body",
@@ -209,6 +212,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

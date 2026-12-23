@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use se_lobby::{MasterClient, Registrar, ServerFilter, ServerInfo, UreqHttp};
-use se_mcp::{Permission, ToolContent, ToolDef};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::PROTOCOL_VERSION;
 use serde_json::{Map, Value, json};
 
@@ -87,6 +87,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
             description: "File d'attente du serveur (quand toutes les places sont prises) : places, places occupées, capacité de la file, puis chaque personne dans l'ordre d'entrée (position 1 = prochaine), nom, compte, prioritaire, numéro d'arrivée, ticks d'attente. 500 lignes au plus.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_max_slots",
@@ -96,6 +97,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["slots"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "join_bots",
@@ -105,24 +107,28 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["n"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "whitelist_add",
             description: "Ajoute un compte à la liste blanche (format fournisseur:id, ex. steam:76561198000000000, discord:80351110224678912, dev:alice) et active la liste. Enregistré dans le fichier `[lobby] whitelist` du .seserver s'il est configuré.",
             schema: object(json!({ "account": { "type": "string" } }), &["account"]),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "whitelist_remove",
             description: "Retire un compte de la liste blanche (les joueurs déjà en jeu restent connectés).",
             schema: object(json!({ "account": { "type": "string" } }), &["account"]),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "whitelist_list",
             description: "Liste blanche : active ou non, fichier, comptes autorisés.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "list_servers",
@@ -146,12 +152,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "server_register_status",
             description: "État de l'enregistrement de ce serveur auprès du serveur maître : URL, enregistré ou non, adresse retenue, battements réussis / ratés, dernière erreur, âge du dernier battement, et ce qui est annoncé.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

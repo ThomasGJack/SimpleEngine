@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ScreenshotRequest, ToolContent, ToolDef};
+use crate::{Permission, ScreenshotRequest, ToolContent, ToolDef, ToolHints};
 
 /// Images au plus dans une vidéo.
 pub const MAX_VIDEO_FRAMES: u64 = 24;
@@ -58,12 +58,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Capture d'écran depuis un point de vue : `view: \"top\"` (dessus) ou `\"character\"` (proche du personnage `target` ; en 3D derrière et au-dessus de lui). `distance` règle le cadrage. Renvoie une image PNG. Le HUD (UiLabel) est dessiné dessus.",
             schema: object(view_props(), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "record_video",
             description: "Filme une courte séquence : fait avancer la simulation de `ticks` en prenant `frames` images (vue `view`/`target` comme view_from). Écrit un GIF animé (`path`, défaut captures/video.gif) et renvoie une planche PNG de toutes les images, numérotées dans l'ordre, pour voir le mouvement. Met la simulation en pause.",
             schema: object(video, &[]),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "read_ui",
@@ -73,6 +75,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "observe",
@@ -82,6 +85,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "press_action",
@@ -99,6 +103,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["actions"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         crate::fingers::def(),
         ToolDef {
@@ -117,6 +122,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["title"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

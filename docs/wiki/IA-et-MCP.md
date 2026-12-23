@@ -86,6 +86,8 @@ Le client `claude-code`, créé au premier lancement, a les quatre. Un client aj
 
 Supprimer un objet ou écraser un fichier échoue tant que l'IA ne renvoie pas la demande avec `confirm: true`. Cette étape évite les suppressions par mégarde, mais c'est l'assistant qui confirme, pas une fenêtre de l'éditeur. Pour valider chaque action toi-même, garde les demandes d'autorisation activées dans ton assistant.
 
+Chaque outil annonce aussi ce qu'il fait : lire seulement, modifier, supprimer ou écraser, agir hors de ton ordinateur. Un assistant qui lit ces indications te demande ton accord avant une action risquée, et pas pour une simple lecture.
+
 ### Ce qui sort de ton ordinateur
 
 Le serveur MCP n'écoute que sur `127.0.0.1` et n'envoie rien de lui-même. Ton assistant, lui, transmet à son fournisseur ce qu'il lit : textes, scripts et captures. Pour que tout reste chez toi, utilise un modèle local, par exemple avec LM Studio.

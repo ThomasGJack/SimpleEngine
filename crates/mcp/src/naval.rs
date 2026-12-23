@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, json_text};
 use crate::tools::{ToolDef, object};
 use crate::vehicle::{arg_entity, rounded, to_value};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Définitions des outils.
 #[must_use]
@@ -30,6 +30,7 @@ pub fn naval_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_sonar",
@@ -42,6 +43,7 @@ pub fn naval_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use se_mcp::{Permission, ToolContent, ToolDef};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use serde_json::{Map, Value, json};
 
 use super::{EndurancePlan, EnduranceReport, STOP_FILE};
@@ -33,6 +33,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 "database": { "type": "string" }
             } }),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "endurance_status",
@@ -41,12 +42,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 "dir": { "type": "string" }, "points": { "type": "boolean" }
             } }),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "endurance_stop",
             description: "Arrête un essai d'endurance avant la fin : le serveur témoin sauvegarde, la base est vérifiée et le rapport est terminé (jusqu'à 2 minutes). `dir` : un essai précis (défaut : le dernier lancé).",
             schema: json!({ "type": "object", "properties": { "dir": { "type": "string" } } }),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
     ]
 }

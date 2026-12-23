@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::environment::number;
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « environnement » du catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -40,6 +40,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_sky",
@@ -59,6 +60,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "add_weather",
@@ -79,12 +81,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["kind", "x", "z"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "remove_weather",
             description: "Retire une averse, un orage ou un front par son numéro (`id`, voir get_sky), ou tous sans `id`. Annulable.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "sky_forecast",
@@ -100,6 +104,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["places"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

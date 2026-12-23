@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Décisions renvoyées au plus par `brain_run`.
 const MAX_RUN: usize = 50;
@@ -61,12 +61,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path", "senses", "actions"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "brain_get",
             description: "Lit un cerveau `path` : description complète, plan des entrées (quel sens occupe quelles entrées) et des sorties, paramètres, taille des poids, entités qui l'utilisent. Erreur claire si le fichier est refusé (poids modifiés, forme incohérente). Lecture seule.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_set_senses",
@@ -76,6 +78,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path", "senses"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "brain_set_actions",
@@ -85,6 +88,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path", "actions"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "brain_attach",
@@ -98,6 +102,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["ids", "path"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "brain_run",
@@ -107,12 +112,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_status",
             description: "État des mini IA Instinct : cerveaux actifs, décisions au dernier tick, en attente (fréquence, niveau de détail), durée du dernier pas (ms), erreurs (cerveau refusé, cible introuvable), cerveaux chargés. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

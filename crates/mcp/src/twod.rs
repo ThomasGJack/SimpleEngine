@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Définitions des outils 2D.
 #[must_use]
@@ -45,6 +45,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["width", "height", "tileset"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "tilemap_paint",
@@ -61,6 +62,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "tilemap_import_tmx",
@@ -74,6 +76,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "tilemap_info",
@@ -87,6 +90,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "sprite_normal_map",
@@ -102,6 +106,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["image"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "sprite_bake_style",
@@ -118,6 +123,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["image", "output"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }
