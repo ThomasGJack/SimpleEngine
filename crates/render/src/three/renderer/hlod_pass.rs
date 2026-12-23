@@ -17,6 +17,7 @@ impl Renderer3d {
         let distance = settings.culling.hlod_distance;
         self.hlod_stats = (0, 0);
         self.hlod.pending = PendingGrid::default();
+        self.hlod.held = hlod::HeldCells::default();
         // Image isolée : objets d'origine. Les carrés fusionnés dépendent des images d'avant
         // (stabilité, distance de fusion) ; la capture en dépendrait aussi.
         if !frame.continuous {
@@ -171,6 +172,7 @@ impl Renderer3d {
             cell.bounds = (*lo, *hi);
             let d = eye.clamp(*lo, *hi).distance(eye);
             if d <= distance || *count < 2 {
+                cell.in_rays = true;
                 continue;
             }
             if cell.stable < hlod::STABLE_FRAMES {
@@ -178,7 +180,8 @@ impl Renderer3d {
                 // attendent déjà hors de la structure des rayons (y mettre 200 000 objets pour
                 // huit images donnait les images les plus lentes). Un carré dont le contenu
                 // bouge garde les siens.
-                if !cell.changed {
+                cell.in_rays |= cell.changed;
+                if !cell.in_rays {
                     pending.set(*key, true);
                 }
                 continue;
@@ -193,7 +196,7 @@ impl Renderer3d {
                 }
                 _ => {
                     to_build.push(*key);
-                    pending.set(*key, true);
+                    pending.set(*key, !cell.in_rays);
                 }
             }
         }
@@ -361,8 +364,59 @@ impl Renderer3d {
                 ))
             })
             .collect();
+        self.hold_in_rays(&active, &info, slot);
         self.hlod_stats = (instances.len() as u32, merged_count as u32);
         self.hlod_scratch = info;
         Ok((Some(kept), instances))
+    }
+
+    /// Carrés fusionnés à l'écran dont les objets étaient déjà un par un dans la structure des
+    /// rayons : ils y restent, à la place du carré. Trop nombreux, ils en sortent ensemble.
+    fn hold_in_rays(
+        &mut self,
+        active: &[(i32, i32)],
+        info: &[Option<HlodInfo>],
+        slot: impl Fn((i32, i32)) -> usize + Sync,
+    ) {
+        if self.rt.is_none() {
+            return;
+        }
+        let cells = &mut self.hlod.cells;
+        let mut grid = Vec::new();
+        let mut models = Vec::new();
+        for key in active {
+            let Some(cell) = cells.get(key).filter(|c| c.in_rays) else {
+                continue;
+            };
+            let at = slot(*key);
+            if grid.len() <= at {
+                grid.resize(at + 1, false);
+            }
+            grid[at] = true;
+            models.extend(cell.built.map(|(_, id)| id));
+        }
+        if models.is_empty() {
+            return;
+        }
+        let objects = par_chunks(info, |part, start| {
+            part.iter()
+                .enumerate()
+                .filter(|(_, i)| {
+                    i.as_ref()
+                        .is_some_and(|i| grid.get(slot(i.0)).is_some_and(|held| *held))
+                })
+                .map(|(k, _)| (start + k) as u32)
+                .collect::<Vec<u32>>()
+        })
+        .concat();
+        if objects.len() > info.len() / hlod::HELD_SHARE {
+            for key in active {
+                if let Some(cell) = cells.get_mut(key) {
+                    cell.in_rays = false;
+                }
+            }
+            return;
+        }
+        self.hlod.held = hlod::HeldCells { objects, models };
     }
 }

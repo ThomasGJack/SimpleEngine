@@ -205,6 +205,9 @@ impl Renderer3d {
             && instances.len() > hlod::DEFER_RAYS_ABOVE
             && !self.hlod.pending.is_empty())
         .then_some(&self.hlod.pending);
+        // Des objets ajoutés après la liste dessinée : ceux des carrés fusionnés que les rayons
+        // gardent en détail. Le carré lui-même n'y entre pas.
+        let held = (instances.len() > spheres.len()).then_some(&self.hlod.held.models);
         let tracer = &rt.tracer;
         // Phase 105 : un bloc par fil sur les grosses scènes, dans l'ordre.
         let mut list = par_chunks(instances, |part, start| {
@@ -231,6 +234,9 @@ impl Renderer3d {
                     current = Some(instance.model);
                     meshes.clear();
                     merged = false;
+                    if held.is_some_and(|held| held.contains(&instance.model)) {
+                        continue;
+                    }
                     if let Some(model) = models.get(instance.model.0 as usize) {
                         merged = model.merged;
                         meshes.extend(model.meshes.iter().enumerate().filter_map(|(index, m)| {
