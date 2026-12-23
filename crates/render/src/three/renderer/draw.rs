@@ -3,6 +3,7 @@
 use super::*;
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
+use crate::three::massive::LampInputs;
 
 /// Écart maximal entre un modèle simplifié affiché et le modèle complet que voient les rayons,
 /// en part de la distance à la caméra.
@@ -730,7 +731,14 @@ impl Renderer3d {
             gpu,
             encoder,
             (&frame.camera, aspect, frame.origin),
-            &frame.light,
+            (
+                &frame.light,
+                &LampInputs {
+                    lights: &self.lights_buffer,
+                    point_shadows: &self.point_shadows.view,
+                    myriade: &self.myriade,
+                },
+            ),
             foliage,
             frame.continuous,
         );

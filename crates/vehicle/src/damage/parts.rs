@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use glam::{Mat4, Quat, Vec3};
+use glam::Vec3;
+use se_core::blades::{Blades, plain_name};
+use se_core::glb_objects::{glb_header, glb_objects};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 /// Une pièce. L'ordre donne son bit dans [`Parts`] : ne rien intercaler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -419,26 +420,11 @@ pub(super) fn sides(rest: &str) -> (bool, bool, bool, bool) {
     found
 }
 
-/// Nom en minuscules, sans accent, mots séparés par « _ ».
-pub(super) fn plain(name: &str) -> String {
-    name.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'à' | 'â' => 'a',
-            'ô' => 'o',
-            'î' | 'ï' => 'i',
-            ' ' | '-' => '_',
-            c => c,
-        })
-        .collect()
-}
-
 /// Pièce désignée par le nom d'un objet ; `None` : un nom inconnu, qui suit la caisse.
 #[must_use]
 pub fn named(name: &str) -> Option<Named> {
     let own = name.split('.').next().unwrap_or(name);
-    let text = plain(own);
+    let text = plain_name(own);
     let (rest, what) = WORDS.iter().find_map(|(word, what)| {
         let rest = text.strip_prefix(word)?;
         (rest.is_empty() || rest.starts_with(['_', '0', '1', '2', '3', '4']))
@@ -490,35 +476,6 @@ impl Place {
         self.high = self.high.max(other.high);
         self.pivot = self.pivot.or(other.pivot);
     }
-}
-
-/// Hélice ou rotor d'un modèle.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Blades {
-    /// Nom de son objet.
-    pub name: String,
-    /// Moyeu : l'origine de l'objet, sinon le milieu de sa boîte.
-    pub center: Vec3,
-    /// Axe de rotation.
-    pub axis: Vec3,
-    /// Rayon (m).
-    pub radius: f32,
-}
-
-/// Axe d'une hélice ou d'un rotor d'après le nom de son objet ; `None` pour un autre objet.
-#[must_use]
-pub fn blade_axis(name: &str) -> Option<Vec3> {
-    let text = plain(name.split('.').next().unwrap_or(name));
-    let word = |w: &str| {
-        text.strip_prefix(w)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['_', '1', '2', '3', '4']))
-    };
-    let is = |words: &[&str]| words.iter().any(|w| word(w));
-    let tail = (text.split('_')).any(|w| matches!(w, "queue" | "tail" | "anticouple"));
-    if is(&["rotor", "rotors", "pales", "blades"]) || (tail && text.contains("rotor")) {
-        return Some(if tail { Vec3::X } else { Vec3::Y });
-    }
-    is(&["helice", "helices", "propeller", "propellers", "prop"]).then_some(Vec3::Z)
 }
 
 /// Pièces d'un modèle et leur place.
@@ -585,76 +542,18 @@ impl Layout {
     /// texture n'est lu. `None` si le fichier est illisible.
     #[must_use]
     pub fn of_glb(bytes: &[u8]) -> Option<Self> {
-        let size = u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?) as usize;
-        let doc: Value = serde_json::from_slice(bytes.get(20..20 + size)?).ok()?;
-        let list = |key: &str| doc[key].as_array().map_or(&[][..], Vec::as_slice);
-        let (nodes, meshes, accessors) = (list("nodes"), list("meshes"), list("accessors"));
-        let scene = &doc["scenes"][doc["scene"].as_u64().unwrap_or(0) as usize]["nodes"];
-        let index = |v: &Value| v.as_u64().map(|i| i as usize);
-        let mut stack: Vec<(usize, Mat4)> = scene
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| Some((index(v)?, Mat4::IDENTITY)))
+        let objects = glb_objects(&glb_header(bytes)?);
+        let blades = Blades::among(&objects);
+        let found = (objects.into_iter())
+            .map(|o| {
+                let place = Place {
+                    low: o.low,
+                    high: o.high,
+                    pivot: o.pivot,
+                };
+                (o.name.as_deref().and_then(named), place)
+            })
             .collect();
-        let mut found: Vec<(Option<Named>, Place)> = Vec::new();
-        let mut blades = Vec::new();
-        // Un fichier abîmé peut faire tourner ses nœuds en rond.
-        let mut left = nodes.len();
-        while let Some((i, parent)) = stack.pop() {
-            let (Some(node), true) = (nodes.get(i), left > 0) else {
-                continue;
-            };
-            left -= 1;
-            let world = parent * matrix(node);
-            for child in node["children"].as_array().into_iter().flatten() {
-                stack.extend(index(child).map(|c| (c, world)));
-            }
-            let Some(mesh) = index(&node["mesh"]).and_then(|m| meshes.get(m)) else {
-                continue;
-            };
-            let name = node["name"].as_str().or_else(|| mesh["name"].as_str());
-            let mut bounds: Option<(Vec3, Vec3)> = None;
-            for primitive in mesh["primitives"].as_array().into_iter().flatten() {
-                let Some(a) =
-                    index(&primitive["attributes"]["POSITION"]).and_then(|a| accessors.get(a))
-                else {
-                    continue;
-                };
-                let (Some(lo), Some(hi)) = (vec3(&a["min"]), vec3(&a["max"])) else {
-                    continue;
-                };
-                for k in 0..8 {
-                    let pick = glam::BVec3::new(k & 1 == 0, k & 2 == 0, k & 4 == 0);
-                    let p = world.transform_point3(Vec3::select(pick, lo, hi));
-                    let (l, h) = bounds.unwrap_or((p, p));
-                    bounds = Some((l.min(p), h.max(p)));
-                }
-            }
-            let Some((low, high)) = bounds else { continue };
-            let pivot = world.w_axis.truncate();
-            let place = Place {
-                low,
-                high,
-                pivot: (pivot.length_squared() > 1e-6).then_some(pivot),
-            };
-            if let Some((name, usual)) = name.and_then(|n| Some((n, blade_axis(n)?))) {
-                let center = place.pivot.unwrap_or_else(|| place.center());
-                // Axe choisi par l'auteur du modèle : propriété « axis » de l'objet.
-                let axis = vec3(&node["extras"]["axis"])
-                    .map_or(usual, |a| world.transform_vector3(a))
-                    .normalize_or(usual);
-                let reach = (high - center).abs().max((low - center).abs());
-                blades.push(Blades {
-                    name: name.to_owned(),
-                    center,
-                    axis,
-                    radius: (reach - reach * axis.abs()).max_element().max(0.05),
-                });
-            }
-            found.push((name.and_then(named), place));
-        }
-        blades.sort_by(|a: &Blades, b| a.name.cmp(&b.name));
         Some(Self {
             blades,
             ..Self::of_places(found)
@@ -748,31 +647,6 @@ impl Layout {
     }
 }
 
-pub(super) fn vec3(v: &Value) -> Option<Vec3> {
-    let n = |i: usize| v.get(i)?.as_f64().map(|f| f as f32);
-    Some(Vec3::new(n(0)?, n(1)?, n(2)?))
-}
-
-pub(super) fn matrix(node: &Value) -> Mat4 {
-    if let Some(m) = node["matrix"].as_array().filter(|m| m.len() == 16) {
-        let mut cells = [0.0f32; 16];
-        for (c, v) in cells.iter_mut().zip(m) {
-            *c = v.as_f64().unwrap_or(0.0) as f32;
-        }
-        return Mat4::from_cols_array(&cells);
-    }
-    let r = &node["rotation"];
-    let turn = match (vec3(r), r.get(3).and_then(Value::as_f64)) {
-        (Some(v), Some(w)) => Quat::from_xyzw(v.x, v.y, v.z, w as f32),
-        _ => Quat::IDENTITY,
-    };
-    Mat4::from_scale_rotation_translation(
-        vec3(&node["scale"]).unwrap_or(Vec3::ONE),
-        turn,
-        vec3(&node["translation"]).unwrap_or(Vec3::ZERO),
-    )
-}
-
 /// Charnière d'une pièce qui pend : le point du modèle, sinon le bord habituel de sa boîte ;
 /// et l'axe autour duquel elle tourne.
 #[must_use]
@@ -797,6 +671,7 @@ pub fn hinge(role: Role, place: &Place) -> (Vec3, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use se_core::blades::blade_axis;
 
     #[test]
     fn names_in_both_languages() {

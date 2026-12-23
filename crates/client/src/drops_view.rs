@@ -8,6 +8,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::{DVec3, IVec3, Vec2, Vec3};
+use se_liquid::bulk::Skin;
 use se_liquid::{Droplet, LiquidDrops, ThreadPoint};
 use se_render::{FlowMesh, FlowVertex, fold_normal};
 
@@ -420,8 +421,49 @@ fn on_skin(at: Vec3, local: Vec3, nodes: &[Node; 8], step: f32) -> Vec3 {
     at + away.normalize_or_zero() * miss.clamp(-step, step)
 }
 
+/// Peau d'un écoulement complet, et les gouttes qui s'en sont détachées.
+fn flowing(skin: &Skin) -> Vec<Arc<FlowMesh>> {
+    const NONE: u16 = u16::MAX;
+    let mut out = Vec::new();
+    let mut mesh = FlowMesh::default();
+    let mut places = vec![NONE; skin.points.len()];
+    let mut taken: Vec<u32> = Vec::new();
+    for triangle in skin.triangles.as_chunks::<3>().0 {
+        if mesh.vertices.len() + 3 >= usize::from(NONE) {
+            out.push(Arc::new(std::mem::take(&mut mesh)));
+            for n in taken.drain(..) {
+                places[n as usize] = NONE;
+            }
+        }
+        for n in triangle {
+            let (place, p) = (&mut places[*n as usize], &skin.points[*n as usize]);
+            if *place == NONE {
+                *place = mesh.vertices.len() as u16;
+                taken.push(*n);
+                mesh.vertices.push(FlowVertex {
+                    position: p.at.to_array(),
+                    slope: fold_normal(p.normal),
+                    flow: [p.velocity.x, p.velocity.z],
+                    depth: p.thick,
+                    rise: p.velocity.y,
+                    // Négatif : un filet, que la lumière traverse comme une lentille.
+                    foam: if p.thread { -p.age.max(1e-3) } else { p.age },
+                });
+            }
+            mesh.indices.push(*place);
+        }
+    }
+    if !mesh.indices.is_empty() {
+        out.push(Arc::new(mesh));
+    }
+    out.extend(self::skin(&skin.loose));
+    out
+}
+
 struct Kept {
     revision: u32,
+    /// Peau de l'écoulement complet dessinée, dans l'ordre du tick.
+    slice: usize,
     /// Origine de l'image pour laquelle les peaux sont faites (phase 113).
     origin: DVec3,
     meshes: Vec<Arc<FlowMesh>>,
@@ -436,7 +478,7 @@ struct Skins(HashMap<Entity, Kept>);
 /// Les positions partent de `origin`.
 pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<FlowPicture> {
     let mut query = world.query::<(Entity, &LiquidDrops)>();
-    let any = query.iter(world).any(|(_, d)| !d.drops.is_empty());
+    let any = query.iter(world).any(|(_, d)| !d.is_empty());
     let mut skins = world.remove_resource::<Skins>().unwrap_or_default();
     if !any {
         return Vec::new();
@@ -449,21 +491,36 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
     }
     let mut out = Vec::new();
     for (entity, blob) in query.iter(world) {
-        if blob.drops.is_empty() {
+        let asleep = blob.is_asleep();
+        let behind = if asleep {
+            0.0
+        } else {
+            blob.lag().unwrap_or((1.0 - alpha.clamp(0.0, 1.0)) * step)
+        };
+        let whole = blob.flowing_skin(behind);
+        let Some(middle) = (whole.and_then(|w| w.1.points.first().map(|p| p.at)))
+            .or_else(|| whole?.1.loose.first().map(|d| d.at))
+            .or_else(|| blob.drops.first().map(|d| d.at))
+        else {
             continue;
-        }
+        };
+        let slice = whole.map_or(0, |w| w.0);
         let kept = skins.0.entry(entity).or_insert_with(|| Kept {
             revision: blob.revision().wrapping_sub(1),
+            slice,
             origin,
             meshes: Vec::new(),
             seen: true,
         });
         kept.seen = true;
-        if kept.revision != blob.revision() {
+        if kept.revision != blob.revision() || kept.slice != slice {
             let settled: Vec<Droplet> =
                 (blob.drops.iter().filter(|d| !d.flying)).copied().collect();
             kept.meshes = skin(&settled);
             kept.meshes.extend(tubes(&blob.threads(), blob.is_steady()));
+            if let Some((_, whole, _)) = whole {
+                kept.meshes.extend(flowing(whole));
+            }
             kept.origin = DVec3::ZERO;
         }
         let shift = (kept.origin - origin).as_vec3();
@@ -474,18 +531,16 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
         }
         kept.origin = origin;
         kept.revision = blob.revision();
-        let asleep = blob.is_asleep();
+        kept.slice = slice;
         out.push(FlowPicture {
             liquid: blob.liquid.clone(),
             drops: true,
             meshes: kept.meshes.clone(),
-            center: (blob.drops[0].at.as_dvec3() - origin).as_vec3(),
+            center: (middle.as_dvec3() - origin).as_vec3(),
             size: Vec2::ONE,
-            lag: if asleep {
-                0.0
-            } else {
-                blob.lag().unwrap_or((1.0 - alpha.clamp(0.0, 1.0)) * step)
-            },
+            // Les éclaboussures d'un écoulement complet reculent avec lui : l'écart reste sous une
+            // image.
+            lag: whole.map_or(behind, |w| w.2),
             here: None,
         });
     }

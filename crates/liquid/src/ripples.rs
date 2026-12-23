@@ -367,6 +367,7 @@ fn splash(world: &mut World, bath: &Bath, at: Vec3, (radius, speed, volume): (f3
         .take::<LiquidDrops>()
         .filter(|d| d.liquid == bath.liquid)
         .unwrap_or_else(|| LiquidDrops::new(&bath.liquid));
+    thrown.spray |= thrown.drops.is_empty();
     let mut taken = 0.0;
     for k in 0..CROWN {
         let seed = k as u32 ^ at.x.to_bits() ^ at.z.to_bits();

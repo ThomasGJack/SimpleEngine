@@ -8,7 +8,7 @@ use glam::{DVec3, Vec3};
 use se_combat::Health;
 use se_command::{EntityId, Signal, Signals};
 use se_ecs::{
-    Device, Heat, HeatSource, Magnet, MoveLock, RealMaterial, Shock, Transform3d, WetFilm,
+    Cable, Device, Heat, HeatSource, Magnet, MoveLock, RealMaterial, Shock, Transform3d, WetFilm,
 };
 use se_heat::Block;
 use se_liquid::Basins;
@@ -471,7 +471,12 @@ pub(crate) fn strike(world: &mut World, entity: Entity, part: f64) -> f32 {
 pub(crate) fn ignite(world: &mut World, cache: &Cache, wire: usize) {
     /// Longueur des flammes d'une gaine (m).
     const FLAME: f32 = 0.05;
-    let points = along(&cache.circuit, wire);
+    let mut points = along(&cache.circuit, wire);
+    if cache.circuit.wires[wire].cable.broken > 0 {
+        // Seul l'endroit où des brins ont cassé est assez chaud.
+        let from = points[0];
+        points.retain(|p| p.distance(from) <= Cable::WORN);
+    }
     let mut query = world.query::<(Entity, &RealMaterial, &Transform3d, Option<&Collider3d>)>();
     let mut near: Vec<(Entity, String)> = query
         .iter(world)

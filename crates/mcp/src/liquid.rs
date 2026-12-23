@@ -141,7 +141,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_source",
-            description: "Crée une source, un tuyau percé ou une pompe dans une étendue `liquid_flow` (sans `id`), ou la modifie (`id`). `liters_per_second` : débit (défaut 10), négatif pour pomper ; `into` : cuve que la pompe remplit, ou entité près de laquelle elle rejette ; `radius` en mètres ; `open: false` arrête. `jet` : vitesse de sortie en m/s ([X, Y, Z]) ; le liquide tombe alors en gouttes (robinet, tuyau percé, gouttière), remplit un seau ou une cuve, s'étale au sol ; `radius` est celui du trou (défaut 0,01). `from` : cuve percée ; le débit et la vitesse viennent de la hauteur du liquide au-dessus du trou, `jet` donne la direction, et la cuve se vide. `liquid` : liquide du jet (défaut eau).",
+            description: "Crée une source, un tuyau percé ou une pompe dans une étendue `liquid_flow` (sans `id`), ou la modifie (`id`). `liters_per_second` : débit (défaut 10), négatif pour pomper ; `into` : cuve que la pompe remplit, ou entité près de laquelle elle rejette ; `radius` en mètres ; `open: false` arrête. `jet` : vitesse de sortie en m/s ([X, Y, Z]) ; le liquide tombe alors en gouttes (robinet, tuyau percé, gouttière), remplit un seau ou une cuve, s'étale au sol ; `radius` est celui du trou (défaut 0,01). `from` : cuve percée ; le débit et la vitesse viennent de la hauteur du liquide au-dessus du trou, `jet` donne la direction, et la cuve se vide. `liquid` : liquide du jet (défaut eau) ; `celsius` : sa température, qui change sa viscosité (miel : 4 fois plus fluide à 30 °C qu'à 20 °C).",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -153,7 +153,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "into": { "type": "integer", "minimum": 1 },
                     "jet": vec3,
                     "from": { "type": "integer", "minimum": 1 },
-                    "liquid": { "type": "string" }
+                    "liquid": { "type": "string" },
+                    "celsius": { "type": "number" }
                 }),
                 &[],
             ),

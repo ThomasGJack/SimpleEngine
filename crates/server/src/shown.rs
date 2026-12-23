@@ -3,11 +3,14 @@
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{Changed, Or};
+use bevy_ecs::resource::IsResource;
 use bevy_ecs::world::EntityRef;
 use se_audio::{AudioEmitter, MusicTrigger, ReverbZone};
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
 use se_net::{AutoReach, Everywhere, NetReach, Player, Replicated};
 use se_physics::{Collider, Collider3d};
+
+use crate::model_size::ModelSizes;
 
 /// Composants affichés ou entendus par le client, sans effet sur les règles du jeu. La caméra
 /// reste locale (chaque client suit son joueur) et `Environment` voyage à part.
@@ -81,7 +84,11 @@ type Resized = (
         Added<Replicated>,
         Changed<Transform3d>,
         Changed<Transform>,
-        Or<(Changed<Collider3d>, Changed<Collider>)>,
+        Or<(
+            Changed<Collider3d>,
+            Changed<Collider>,
+            Changed<se_ecs::Model3d>,
+        )>,
         Or<(
             Changed<se_ecs::Water>,
             Changed<se_ecs::Planting>,
@@ -113,9 +120,13 @@ type Resized = (
 
 /// Tient à jour le rayon de chaque entité, pour qu'un grand sol ou le soleil restent là quand
 /// un joueur s'éloigne de leur centre.
-pub fn update_reach(mut commands: Commands, changed: Query<EntityRef, Resized>) {
+pub fn update_reach(
+    mut commands: Commands,
+    changed: Query<EntityRef, (Resized, Without<IsResource>)>,
+    mut models: ResMut<ModelSizes>,
+) {
     for entity in &changed {
-        let reach = reach_of(&entity);
+        let reach = reach_of(&entity, &mut models);
         let old = entity.get::<AutoReach>().map_or(0.0, |r| r.0);
         // Un petit objet garde la zone d'intérêt ordinaire, qui compte déjà 50 m de marge.
         let reach = if reach < 25.0 { 0.0 } else { reach };
@@ -130,7 +141,7 @@ const BOLT_REACH: f32 = 10_000.0;
 
 /// Distance (m) entre le centre de l'entité et le point le plus éloigné qu'elle montre, touche,
 /// éclaire ou fait entendre. Infinie pour ce qui règle toute la scène.
-fn reach_of(entity: &EntityRef) -> f32 {
+fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
     if entity.contains::<se_ecs::DirectionalLight>()
         || entity.contains::<se_ecs::RenderSettings>()
         || entity.contains::<se_ecs::PlayerCamera>()
@@ -159,12 +170,13 @@ fn reach_of(entity: &EntityRef) -> f32 {
     let half = |size: [f32; 2]| 0.5 * size[0].hypot(size[1]);
     let mut reach = 0.0f32;
     let mut add = |r: f32| reach = reach.max(r);
-    // Une forme de base (`@cube`, `@sol`…) mesure 1 m avant sa mise à l'échelle.
-    if entity
-        .get::<se_ecs::Model3d>()
-        .is_some_and(|m| m.model.starts_with('@'))
-    {
-        add(scale);
+    if let Some(m) = entity.get::<se_ecs::Model3d>() {
+        // Une forme de base (`@cube`, `@sol`…) mesure 1 m avant sa mise à l'échelle.
+        add(if m.model.starts_with('@') {
+            scale
+        } else {
+            models.reach(&m.model) * scale
+        });
     }
     if let Some(c) = entity.get::<Collider3d>() {
         let (low, high) = c.shape.bounds();

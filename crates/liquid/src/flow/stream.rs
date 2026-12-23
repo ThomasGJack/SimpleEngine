@@ -715,7 +715,7 @@ impl FlowReceiver {
         self.falling.retain(|entity| {
             let over = world
                 .get::<LiquidDrops>(*entity)
-                .is_none_or(|d| d.drops.is_empty());
+                .is_none_or(LiquidDrops::is_empty);
             if over && let Ok(e) = world.get_entity_mut(*entity) {
                 e.despawn();
             }

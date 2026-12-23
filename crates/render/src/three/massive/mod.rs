@@ -20,6 +20,7 @@ mod lod;
 
 use glam::{DVec3, Vec2, Vec3};
 
+pub(crate) use gpu::LampInputs;
 pub use gpu::{FieldId, MassiveRenderer, MassiveStats};
 pub use lod::{LodChain, LodMesh, LodVertex};
 

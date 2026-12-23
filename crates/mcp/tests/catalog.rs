@@ -495,3 +495,34 @@ fn light_and_material_tools() {
     let mat: Value = serde_json::from_str(&mat).unwrap();
     assert!((mat["values"]["roughness"].as_f64().unwrap() - 0.2).abs() < 1e-6);
 }
+
+#[test]
+fn query_entities_reads_a_big_scene_page_by_page() {
+    let mut rig = Rig::new("pages");
+    for i in 1..=450 {
+        rig.engine
+            .world
+            .spawn((se_ecs::EntityId(i), se_ecs::Name(format!("objet {i}"))));
+    }
+    let mut ids = Vec::new();
+    let mut args = json!({"name_contains": "objet"});
+    loop {
+        let page: Value =
+            serde_json::from_str(&rig.call("query_entities", args.clone()).unwrap()).unwrap();
+        assert_eq!(page["total"], 450);
+        for e in page["entities"].as_array().unwrap() {
+            ids.push(e["id"].as_u64().unwrap());
+        }
+        let Some(next) = page["next"]["after"].as_u64() else {
+            break;
+        };
+        args["after"] = json!(next);
+    }
+    assert_eq!(ids, (1..=450).collect::<Vec<u64>>());
+    let page = rig.call("query_entities", json!({"limit": 3})).unwrap();
+    let page: Value = serde_json::from_str(&page).unwrap();
+    assert_eq!(page["entities"].as_array().unwrap().len(), 3);
+    assert_eq!(page["next"]["left"], 447);
+    let error = rig.call("query_entities", json!({"limit": 0})).unwrap_err();
+    assert!(error.contains("1 à 1000"), "{error}");
+}

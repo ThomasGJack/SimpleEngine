@@ -12,10 +12,11 @@ use se_vehicle::Seated;
 /// en chasseraient les messages.
 const ANNOUNCE_UP_TO: usize = 40;
 
-/// Joueurs connectés, par connexion.
+/// Joueurs connectés.
 #[derive(Debug, Default)]
 pub struct Presence {
-    players: BTreeMap<u64, RosterEntry>,
+    /// Connexion et joueur, par ordre d'arrivée : la liste affichée garde cet ordre.
+    players: Vec<(u64, RosterEntry)>,
     /// Dernière place dite à chaque joueur.
     seats: BTreeMap<u64, (u32, u8)>,
 }
@@ -36,10 +37,14 @@ impl Presence {
                         id: *net_id,
                         name: name.clone(),
                     };
+                    // Revenu avant la fin de son ancienne connexion : il ne compte qu'une fois.
+                    self.players
+                        .retain(|(id, p)| id != client_id && p.id != *net_id);
                     self.tell(net, &RosterMessage::Join(entry.clone()));
-                    self.players.insert(*client_id, entry);
+                    self.players.push((*client_id, entry));
                     self.seats.remove(client_id);
-                    let all = RosterMessage::All(self.players.values().cloned().collect());
+                    let all =
+                        RosterMessage::All(self.players.iter().map(|(_, p)| p.clone()).collect());
                     send(net, *client_id, &all);
                     lines.push(if *resumed {
                         format!("{name} est de retour")
@@ -49,13 +54,11 @@ impl Presence {
                 }
                 ServerEvent::Disconnected { client_id, .. } => {
                     self.seats.remove(client_id);
-                    let Some(gone) = self.players.remove(client_id) else {
+                    // Absent de la liste : ce joueur est déjà revenu par une autre connexion.
+                    let Some(at) = self.players.iter().position(|(id, _)| id == client_id) else {
                         continue;
                     };
-                    // Même joueur déjà revenu par une autre connexion : il est toujours là.
-                    if self.players.values().any(|p| p.id == gone.id) {
-                        continue;
-                    }
+                    let (_, gone) = self.players.remove(at);
                     self.tell(net, &RosterMessage::Leave(gone.id));
                     lines.push(format!("{} a quitté la partie", gone.name));
                 }
@@ -89,7 +92,7 @@ impl Presence {
     }
 
     fn tell(&self, net: &mut NetServer, message: &RosterMessage) {
-        for client_id in self.players.keys() {
+        for (client_id, _) in &self.players {
             send(net, *client_id, message);
         }
     }

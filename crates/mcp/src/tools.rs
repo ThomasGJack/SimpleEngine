@@ -92,11 +92,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "query_entities",
-            description: "Liste les entités (ID, nom, composants). Filtres facultatifs : `with` (composants requis), `name_contains`. 200 résultats au plus.",
+            description: "Liste les entités (ID, nom, composants). Filtres facultatifs : `with` (composants requis), `name_contains`. Par ordre d'ID, 200 par page (`limit`, 1000 au plus) ; s'il en reste, `next.after` est à redonner dans `after` pour la page suivante. `total` compte toutes les entités trouvées.",
             schema: object(
                 json!({
                     "with": { "type": "array", "items": { "type": "string" } },
-                    "name_contains": { "type": "string" }
+                    "name_contains": { "type": "string" },
+                    "after": { "type": "integer", "minimum": 0, "description": "Commence après cet ID (`next.after` de la page précédente)" },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Entités par page (200 par défaut)" }
                 }),
                 &[],
             ),

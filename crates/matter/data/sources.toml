@@ -416,3 +416,28 @@ licence = "faits cités"
 title = "Réglage choisi par SimpleEngine : ce n'est pas une mesure"
 url = "https://github.com/ThomasGJack/SimpleEngine"
 licence = "GPL-3.0-or-later"
+
+[source.kamboj-2020]
+title = "Kamboj, Nayik, Bera et Nanda (2020), rhéologie de quatre miels indiens, Journal of Food Science and Technology 57, 2985"
+url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7316878/"
+licence = "faits cités"
+
+[source.honey-coil-2023]
+title = "Filet de miel, Frontiers in Soft Matter (2023), 1163393 : viscosité et tension de surface à 30 °C"
+url = "https://www.frontiersin.org/articles/10.3389/frsfm.2023.1163393/full"
+licence = "faits cités"
+
+[source.macedo-2013]
+title = "Macedo et al. (2013), viscosité d'huiles végétales, constantes de Vogel, table I"
+url = "https://zenodo.org/records/1329827"
+licence = "faits cités"
+
+[source.giordano-2008]
+title = "Giordano, Russell et Dingwell (2008), viscosité des magmas, Earth and Planetary Science Letters 271, 123, table 4"
+url = "https://www.eoas.ubc.ca/~krussell/VISCOSITY/grdViscosity.html"
+licence = "faits cités"
+
+[source.flowgo]
+title = "FLOWGO, modèle de refroidissement des coulées de lave, université d'Hawaï"
+url = "https://www.soest.hawaii.edu/"
+licence = "faits cités"

@@ -7,6 +7,11 @@
 <meta name="description" content="SimpleEngine est un moteur de jeu libre. Vous pouvez aider sans savoir coder : tester une version, traduire l'interface, dessiner, écrire un tutoriel. Chaque façon d'aider commence par un premier pas simple.">
 <meta name="theme-color" content="#18191c">
 <link rel="canonical" href="https://se.simplegames.fr/aider">
+<link rel="alternate" hreflang="fr" href="https://se.simplegames.fr/aider">
+<link rel="alternate" hreflang="en" href="https://se.simplegames.fr/en/aider">
+<link rel="alternate" hreflang="x-default" href="https://se.simplegames.fr/aider">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:locale:alternate" content="en_GB">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Aider SimpleEngine">
 <meta property="og:description" content="Tester, traduire, dessiner, écrire ou coder : chaque façon d'aider le moteur commence par un premier pas simple.">
@@ -21,6 +26,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/ChakraPetch-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<script src="/langue.js"></script>
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
@@ -46,6 +52,10 @@
         GitHub <span class="nav__etoiles" data-etoiles hidden></span>
       </a>
     </nav>
+    <div class="langues" role="group" aria-label="Langue">
+      <a href="/aider" hreflang="fr" lang="fr" data-langue="fr" aria-current="true" title="Français">FR</a>
+      <a href="/en/aider" hreflang="en" lang="en" data-langue="en" title="English">EN</a>
+    </div>
   </div>
 </header>
 <main id="accueil">
@@ -66,7 +76,7 @@
     <article class="carte aide">
       <div class="carte__icone" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2M5.5 5c.8 3 3 5.5 6 7M10.5 5c-.8 3-3 5.5-6 7"/><path d="M13 21l4-9 4 9M14.5 18h5"/></svg></div>
       <h3>Traduire</h3>
-      <p>L'éditeur existe en dix langues : français, anglais, allemand, espagnol, italien, portugais du Brésil, polonais, russe, japonais et chinois. Les relectures par des natifs sont précieuses.</p>
+      <p>Les textes communs à tous les jeux (menus, options, messages de connexion, accessibilité) existent en treize langues, de l'anglais au japonais en passant par l'arabe et l'hindi. Les relectures par des natifs sont précieuses. L'éditeur, lui, est encore en français seulement.</p>
       <p class="aide__pas"><strong>Premier pas</strong> Ouvrez le fichier de votre langue dans le dossier <code>crates/i18n/locales</code>, corrigez une tournure maladroite et proposez la modification, directement depuis GitHub.</p>
       <a class="carte__cta" href="https://github.com/ThomasGJack/SimpleEngine/tree/main/crates/i18n/locales" rel="noopener">Voir les fichiers de langue →</a>
     </article>

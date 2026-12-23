@@ -21,6 +21,7 @@
 
 mod field;
 
+use crate::three::pipelines::ComputePipeline;
 use std::collections::BTreeMap;
 
 use glam::{DVec3, IVec2, IVec3, Mat4, Vec3};
@@ -492,8 +493,8 @@ struct Resources {
 
 /// Pipelines d'une variante (logicielle ou RT).
 struct Variant {
-    light: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    trace: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    light: (wgpu::BindGroupLayout, ComputePipeline),
+    trace: (wgpu::BindGroupLayout, ComputePipeline),
 }
 
 /// Liaisons de Lueur pour le shader PBR (vraies ressources ou remplaçants 1×1).
@@ -569,11 +570,11 @@ pub(crate) struct LueurRenderer {
     sampler: wgpu::Sampler,
     dummies: Dummies,
     res: Option<Resources>,
-    clear: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    splat: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    finalize: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    relocate: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    blend: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    clear: (wgpu::BindGroupLayout, ComputePipeline),
+    splat: (wgpu::BindGroupLayout, ComputePipeline),
+    finalize: (wgpu::BindGroupLayout, ComputePipeline),
+    relocate: (wgpu::BindGroupLayout, ComputePipeline),
+    blend: (wgpu::BindGroupLayout, ComputePipeline),
     software: Variant,
     hardware: Option<Variant>,
     layout: Option<LueurLayout>,
@@ -900,7 +901,7 @@ fn pass(
     module: &wgpu::ShaderModule,
     entry: &str,
     slots: &[Slot],
-) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+) -> (wgpu::BindGroupLayout, ComputePipeline) {
     let label = format!("se_render.lueur_{entry}");
     let entries: Vec<_> = slots.iter().map(|s| s.entry()).collect();
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

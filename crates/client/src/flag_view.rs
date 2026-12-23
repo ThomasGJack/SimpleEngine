@@ -224,7 +224,9 @@ impl FlagSystem {
             .filter(|id| (id.0 as usize) < renderer.model_count());
         let model = match known {
             Some(id) => id,
-            None => renderer.load_model(gpu, &data)?,
+            // Toujours en mémoire vidéo : la simulation écrit dans son tampon. Un modèle suivi par
+            // le streaming n'en aurait pas quand le budget est plein.
+            None => renderer.load_dynamic_model(gpu, &data, None)?,
         };
         let buffer = renderer
             .mesh_vertex_buffer(model, 0)
@@ -240,7 +242,14 @@ impl FlagSystem {
             solver: SolverKind::Classique,
             ..ClothParams::default()
         };
-        let sim = GpuCloth::new(gpu, &sheet, params, None, Some(&buffer))?;
+        let sim = match GpuCloth::new(gpu, &sheet, params, None, Some(&buffer)) {
+            Ok(sim) => sim,
+            Err(e) => {
+                // Réessayé à l'image suivante : le même modèle ressert, au lieu d'un de plus.
+                self.free.entry((owner, shape)).or_default().push(model);
+                return Err(e.into());
+            }
+        };
         Ok(FlagState {
             key,
             shape,
@@ -447,6 +456,54 @@ impl FlagState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Un budget de mémoire vidéo déjà plein n'empêche pas un tissu de flotter ; avant, sa
+    /// création échouait et chargeait un modèle de plus à chaque image.
+    #[test]
+    fn a_full_video_memory_budget_does_not_stop_the_flags() {
+        let mut renderer = match se_render::OffscreenRenderer::new(64, 36) {
+            Ok(r) => r,
+            Err(e) if std::env::var("SE_REQUIRE_GPU").as_deref() != Ok("1") => {
+                eprintln!("test GPU ignoré : {e}");
+                return;
+            }
+            Err(e) => panic!("GPU requis (SE_REQUIRE_GPU=1) : {e}"),
+        };
+        let mut post = se_render::PostSettings::preset(se_render::Quality::Low);
+        post.streaming.budget_mb = 64;
+        let mut big = ModelData::cube(1.0, [1.0; 4]);
+        big.images = vec![ImageData::from_rgba(2048, 2048, vec![200; 2048 * 2048 * 4]).unwrap()];
+        big.materials[0].base_color_texture = Some(0);
+        let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+        for _ in 0..12 {
+            three.load_dynamic_model(gpu, &big, None).unwrap();
+        }
+        let camera = se_render::Camera3d::look_at(Vec3::new(0.0, 0.5, 3.0), Vec3::ZERO);
+        let frame = se_render::Frame3d {
+            post,
+            ..se_render::Frame3d::new(camera, &[])
+        };
+        renderer.draw_3d(&frame).unwrap();
+        let (gpu, three) = renderer.gpu_and_renderer_3d().unwrap();
+        let memory = &three.profile().streaming;
+        assert!(memory.resident_mb > memory.budget_mb, "{memory:?}");
+        let flag = Flag {
+            entity: Entity::PLACEHOLDER,
+            cloth: WindCloth::default(),
+            placement: Mat4::IDENTITY,
+        };
+        let count = three.model_count();
+        let mut system = FlagSystem::default();
+        for frame in 0..4 {
+            let mut shown = Vec::new();
+            let at = (f64::from(frame) / 60.0, None, DVec3::ZERO);
+            let flags = std::slice::from_ref(&flag);
+            system.simulate(gpu, three, flags, None, at, false, &mut shown);
+            assert_eq!(system.last_error, None);
+            assert_eq!(shown.len(), 1);
+            assert_eq!(three.model_count(), count + 1);
+        }
+    }
 
     #[test]
     fn every_pin_mode_holds_the_right_edge() {

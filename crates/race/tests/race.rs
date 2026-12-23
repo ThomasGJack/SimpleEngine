@@ -222,6 +222,26 @@ fn the_grid_leaves_without_a_pile_up() {
     assert!(slowest > 50.0, "voiture coincée à {slowest:.0} km/h");
 }
 
+/// Un joueur qui ne démarre pas (parti prendre un café, image lente) ne retient personne.
+#[test]
+fn a_player_asleep_on_the_grid_blocks_nobody() {
+    for count in [4, 6, 8] {
+        let mut e = engine(
+            &format!("fais-moi un jeu de course avec {count} voitures sur une île"),
+            |_| {},
+        );
+        e.run_ticks(5);
+        start_race(&mut e.world).unwrap();
+        e.run_ticks(60 + 20 * 20);
+        let report = race_report(&mut e.world).unwrap();
+        for car in report["standings"].as_array().unwrap() {
+            let done = car["travelled_m"].as_f64().unwrap();
+            let asleep = car["player"] == true;
+            assert!(asleep || done > 60.0, "bloquée sur la grille : {car}");
+        }
+    }
+}
+
 /// Le sol calculé d'avance par un joueur en ligne est repris tel quel, puis oublié si la scène
 /// change.
 #[test]

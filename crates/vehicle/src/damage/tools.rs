@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::crush::absorbed;
-use super::parts::{Layout, Named, Parts, Role, named, plain};
+use super::parts::{Layout, Named, Parts, Role, named};
 use super::step::{Subject, bends, fallen_piece, feel, mend, metal};
 use super::strike::{dent_of, strike};
 use super::{Crash, EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell};
@@ -413,7 +413,7 @@ fn aim(wish: &CrashWish, low: Vec3, high: Vec3) -> Result<(Vec3, Vec3), String> 
     let (center, half) = ((low + high) * 0.5, (high - low) * 0.5);
     if wish.point.is_none() && wish.direction.is_none() {
         let asked = wish.side.as_deref().unwrap_or("front");
-        let name = plain(asked.trim());
+        let name = se_core::blades::plain_name(asked.trim());
         let side = SIDES
             .iter()
             .find(|(en, fr, _)| *en == name || *fr == name)

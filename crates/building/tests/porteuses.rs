@@ -158,6 +158,24 @@ fn a_broken_piece_leaves_its_place_and_survives_a_restart() {
         fastest = loose.fold(fastest, |m, s| m.max(s.velocity.length()));
     }
     assert!(fastest < 20.0, "un morceau part à {fastest} m/s");
+    // Le tas finit de se poser : un morceau qui roule encore au moment de la sauvegarde continue
+    // sa chute après le redémarrage, et n'est donc pas comparé.
+    let moving = |e: &mut Engine| {
+        let mut all = e.world.query::<&RubbleShards>();
+        let loose = all.iter(&e.world).flat_map(|s| &s.loose);
+        loose.filter(|s| !s.resting).count()
+    };
+    for _ in 0..100 {
+        if moving(&mut e) == 0 {
+            break;
+        }
+        e.run_ticks(10);
+    }
+    let restless = moving(&mut e);
+    assert!(
+        restless <= 4,
+        "{restless} morceaux bougent encore après une minute"
+    );
     assert!(e.world.get::<Rubble>(wall).is_some());
     assert!(e.world.get::<NavObstacle>(wall).is_none());
     let before = snapshot(&mut e.world, &e.registry);
@@ -175,7 +193,7 @@ fn a_broken_piece_leaves_its_place_and_survives_a_restart() {
     let shards = |e: &Engine, w: Entity| e.world.get::<RubbleShards>(w).unwrap().clone();
     let (a, b) = (shards(&e, wall), shards(&again, back));
     assert_eq!(a.loose.len(), b.loose.len());
-    for (a, b) in a.loose.iter().zip(&b.loose) {
+    for (a, b) in a.loose.iter().zip(&b.loose).filter(|(a, _)| a.resting) {
         assert!(a.position.distance(b.position) < 0.1, "{a:?} {b:?}");
     }
     let count = |all: &[ObjectData]| {

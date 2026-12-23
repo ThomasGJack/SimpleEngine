@@ -513,6 +513,24 @@ impl MyriadeGpu {
     }
 }
 
+/// WGSL : listes de lampes et formes de `pbr.wgsl` (liaisons 20 et 21 du groupe 0), pour un
+/// autre rendu qui déclare `lights`. À placer derrière `effects::lights_source`.
+pub(crate) fn lists_source() -> String {
+    let pbr = include_str!("pbr.wgsl");
+    let part = |from: &str, to: &str| {
+        pbr.find(from)
+            .and_then(|at| pbr.get(at..))
+            .and_then(|rest| rest.get(..rest.find(to)?))
+            .unwrap_or_default()
+    };
+    [
+        part("struct MyriadeParams", "const MYRIADE_MAX_RAYS"),
+        part("fn myriade_cluster(", "fn myriade_hash("),
+        super::lamp::LAMP_WGSL,
+    ]
+    .join("\n")
+}
+
 /// Entrées de disposition du PBR pour Myriade (liaisons 20 et 21).
 pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
     let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {

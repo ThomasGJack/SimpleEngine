@@ -1,3 +1,5 @@
+<p align="center"><b>Français</b> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <img src="assets/branding/png/reseaux/readme_banniere_1600x400.png" alt="SimpleEngine, le moteur de jeu pour tous" width="100%">
 </p>

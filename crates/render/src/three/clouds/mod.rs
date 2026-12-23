@@ -6,6 +6,7 @@
 
 mod optics;
 
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
@@ -188,10 +189,10 @@ impl MapTexture {
 struct Engine {
     shader: wgpu::ShaderModule,
     pipeline_layout: wgpu::PipelineLayout,
-    pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    pipelines: Vec<(u32, RenderPipeline)>,
     /// Nuages devant le décor, sans la Voûte, et la disposition de leur profondeur.
-    over: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
-    shadow: wgpu::ComputePipeline,
+    over: Option<(RenderPipeline, wgpu::BindGroupLayout)>,
+    shadow: ComputePipeline,
     shadow_out: wgpu::BindGroup,
     write_group: wgpu::BindGroup,
 }
@@ -407,7 +408,7 @@ fn compute(
     module: &wgpu::ShaderModule,
     entry: &str,
     groups: &[Option<&wgpu::BindGroupLayout>],
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(entry),
         bind_group_layouts: groups,

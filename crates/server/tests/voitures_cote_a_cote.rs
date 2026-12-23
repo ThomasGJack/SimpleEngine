@@ -27,21 +27,28 @@ fn at(world: &World, entity: Entity) -> DVec3 {
 
 #[test]
 fn each_driver_sees_the_other_where_the_hit_is_judged() {
-    side_by_side(false);
+    side_by_side(false, false);
 }
 
 /// Une image sur quatre dure trois fois plus que la durée annoncée à l'affichage : la voiture
 /// d'à côté ne doit pas sembler accélérer, ni sauter en avant.
 #[test]
 fn a_long_frame_does_not_throw_the_other_car_forward() {
-    side_by_side(true);
+    side_by_side(true, false);
+}
+
+/// Tout s'arrête 0,4 s au départ (chargement, antivirus) : le retard pris ne reste pas.
+#[test]
+fn a_freeze_does_not_leave_the_players_late() {
+    side_by_side(false, true);
 }
 
 /// Image annoncée à l'affichage quand elles sont irrégulières.
 const FRAME: Duration = Duration::from_millis(16);
 
 /// `uneven` : images irrégulières, toutes annoncées comme durant [`FRAME`].
-fn side_by_side(uneven: bool) {
+/// `freeze` : un gel de 0,4 s au départ des voitures.
+fn side_by_side(uneven: bool, mut freeze: bool) {
     let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -109,6 +116,10 @@ fn side_by_side(uneven: bool) {
             truth.insert(game.net.tick(), [at(world, cars[0]), at(world, cars[1])]);
         }
         let since = (now - started).as_secs_f32();
+        if freeze && !cars.is_empty() && since > 1.0 {
+            freeze = false;
+            std::thread::sleep(Duration::from_millis(400));
+        }
         let long = if frame.is_multiple_of(4) { 3 } else { 1 };
         let show = !uneven || now - last_frame >= FRAME * long;
         if show {

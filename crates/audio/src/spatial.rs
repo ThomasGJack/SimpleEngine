@@ -23,7 +23,7 @@ use crate::contact::{self, ContactVoices, WorldSounds};
 use crate::mixer::MixDirector;
 use crate::motor::{EngineDrive, EngineVoices, MotorState, heard};
 use crate::music::{MUSIC_CONFIG_FILE, MusicChange, MusicConfig, MusicDirector};
-use crate::propagation::{Detour, find_detour};
+use crate::propagation::{Detour, count_detour};
 use crate::{
     AudioEngine, AudioError, Bus, DeviceStatus, Listening, MixLevels, VoiceId, VoiceStats,
 };
@@ -67,6 +67,8 @@ struct KnownDetour {
 
 /// Passages recalculés au plus par mise à jour : les plus anciens d'abord.
 const DETOURS_PER_UPDATE: usize = 6;
+/// Points explorés par mise à jour : au-delà, les passages déjà connus attendent la suivante.
+const STEPS_PER_UPDATE: usize = 120;
 /// Déplacement à partir duquel un passage est à revoir (m).
 const DETOUR_MOVE: f32 = 0.25;
 /// Sources les plus proches qui ont droit à leurs premiers échos.
@@ -98,6 +100,8 @@ pub struct SpatialAudio {
     origin: DVec3,
     walls: u64,
     frame: u64,
+    /// Points explorés depuis le début de la mise à jour.
+    detour_steps: usize,
     detours: BTreeMap<Entity, KnownDetour>,
     /// Dernière position et vitesse lissée de chaque source (effet Doppler).
     motions: BTreeMap<Entity, (Vec3, Vec3)>,
@@ -288,6 +292,7 @@ impl SpatialAudio {
             self.walls += 1;
         }
         self.frame += 1;
+        self.detour_steps = 0;
         let ambience = self.measure_room(listener.position, dt);
         engine.set_room(&ambience);
 
@@ -659,6 +664,7 @@ impl SpatialAudio {
             detours,
             walls,
             frame,
+            detour_steps,
             ..
         } = self;
         acoustics.hear_by(listener, source, options, |crossing| {
@@ -670,16 +676,17 @@ impl SpatialAudio {
                 let still = known.walls == *walls
                     && known.source.distance(source.position) < DETOUR_MOVE
                     && known.ear.distance(ear) < DETOUR_MOVE;
-                if still || known.frame > refresh_before {
+                if still || known.frame > refresh_before || *detour_steps >= STEPS_PER_UPDATE {
                     return known.detour;
                 }
             }
-            let detour = find_detour(
+            let detour = count_detour(
                 acoustics,
                 source.position,
                 ear,
                 source.max_distance,
                 &options.ignore,
+                detour_steps,
             );
             detours.insert(
                 entity,
