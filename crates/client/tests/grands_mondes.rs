@@ -125,14 +125,29 @@ fn the_image_is_the_same_100_km_away() {
     let Some(expected) = near.screenshot("centre", size.clone()) else {
         return;
     };
-    let mut far = Session::new();
-    far.shift(FAR);
-    let seen = far.screenshot("loin", size).unwrap();
+    let mut seen_from = |name: &str, offset: DVec3| {
+        let mut moved = Session::new();
+        moved.shift(offset);
+        let seen = moved.screenshot(name, size.clone()).unwrap();
+        (
+            different_pixels(&expected, &seen, 4),
+            different_pixels(&expected, &seen, 24),
+        )
+    };
     // Le bord d'une ombre dépend de sa place dans la grille des cartes d'ombre : il change d'un
-    // rien dès qu'une scène est déplacée, même d'un mètre. Aucune forme, elle, ne bouge.
-    let soft = different_pixels(&expected, &seen, 4);
-    let hard = different_pixels(&expected, &seen, 24);
-    assert!(hard == 0, "{hard} pixels nettement différents à 100 km");
+    // rien dès qu'une scène est déplacée, même de cinq centimètres. Aucune forme, elle, ne bouge :
+    // à 100 km, il ne change pas davantage que tout près (une forme décalée d'un pixel en
+    // changerait des milliers).
+    let near = [(0.05, 0.02), (3.0, -5.0)]
+        .map(|(x, z)| seen_from("a_cote", DVec3::new(x, 0.0, z)))
+        .into_iter()
+        .fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+    let (soft, hard) = seen_from("loin", FAR);
+    println!("pixels changés : {soft} et {hard} nettement à 100 km, {near:?} tout près");
+    assert!(
+        hard <= near.1 + 10,
+        "{hard} pixels nettement différents à 100 km, {near:?} tout près"
+    );
     assert!(soft < 1300, "{soft} pixels différents sur 129 600 à 100 km");
 }
 
