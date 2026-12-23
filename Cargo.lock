@@ -1839,6 +1839,7 @@ dependencies = [
  "se_heat",
  "se_input",
  "se_liquid",
+ "se_living_city",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -6182,6 +6183,7 @@ dependencies = [
  "se_terrain",
  "serde",
  "serde_json",
+ "tracing",
  "zstd",
 ]
 

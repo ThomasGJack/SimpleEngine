@@ -775,6 +775,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["electric_device"]),
     },
     EditorAction {
+        label: "Remplacer le cordon",
+        place: "Inspecteur (Électricité)",
+        mcp: tools(&["electric_cable"]),
+    },
+    EditorAction {
         label: "Relier à…",
         place: "Inspecteur (Électricité)",
         mcp: tools(&["electric_cable"]),

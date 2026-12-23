@@ -580,6 +580,7 @@ impl Renderer3d {
             instance_scratch: InstanceScratch::default(),
             sort_scratch: SortScratch::default(),
             hlod_stats: (0, 0),
+            patient: false,
             hlod_scratch: Vec::new(),
             nature,
             clouds,
@@ -614,9 +615,14 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
+            prepared_kinds: (false, 0),
             background: BackgroundWork::default(),
             background_planned: false,
+            spare: BackgroundWork::default(),
+            spare_planned: false,
+            drawn_source: None,
             loading_frame: true,
+            warming: false,
             pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
@@ -660,13 +666,26 @@ impl Renderer3d {
     /// ce que montre la première image, puis le reste à côté du jeu.
     pub fn prepare_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
         self.plan_pipelines(gpu, settings);
-        self.start_background();
+        self.start_background(false);
+        self.start_spare();
         self.finish_pipelines();
+    }
+
+    /// Commence [`Self::prepare_pipelines`] sans attendre, pendant que les modèles se chargent :
+    /// l'image de préparation ([`Self::warm_up`]) finit ce qui reste.
+    pub fn begin_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+        self.plan_pipelines(gpu, settings);
+        // Aucune image n'attend ces pipelines : ils ne comptent pas comme créés en jeu.
+        crate::three::pipelines::take();
+        let common = self.common_material_jobs(settings);
+        self.background.run(common, true);
+        self.start_background(true);
     }
 
     /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
     pub fn finish_pipelines(&mut self) {
         self.background.finish();
+        self.spare.finish();
     }
 
     /// Prévoit les pipelines d'une partie avec `settings` : passes à l'échantillonnage MSAA
@@ -675,11 +694,16 @@ impl Renderer3d {
     /// les réglages ne changent pas.
     pub(super) fn plan_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
         let msaa = self.post.msaa_for(settings.msaa);
-        if self.prepared_msaa == Some(msaa) {
+        // Le premier modèle à cartes et chaque shader du jeu, même arrivés en cours de partie,
+        // amènent leurs pipelines.
+        let kinds = (self.detail_used, self.custom.len());
+        if self.prepared_msaa == Some(msaa) && self.prepared_kinds == kinds {
             return;
         }
         self.prepared_msaa = Some(msaa);
+        self.prepared_kinds = kinds;
         self.background_planned = true;
+        self.spare_planned = true;
         self.crowd.get_or_insert_with(|| {
             CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
         });
@@ -700,20 +724,42 @@ impl Renderer3d {
                 self.vault.wake(&gpu.device, false, samples);
             }
         }
-        // Pas de saccade quand apparaît le premier objet à couches ou à style.
-        self.ensure_pbr(
-            &gpu.device,
-            PbrVariant {
-                samples: msaa,
-                layers_and_style: true,
-                detail: false,
-            },
-        );
+        // Ni quand apparaît le premier objet à couches ou à style.
+        for detail in [false, true] {
+            if !detail || self.detail_used {
+                self.ensure_pbr(
+                    &gpu.device,
+                    PbrVariant {
+                        samples: msaa,
+                        layers_and_style: true,
+                        detail,
+                    },
+                );
+            }
+        }
     }
 
     /// Lance à côté du jeu la création des pipelines prévus que rien n'a encore demandés.
-    pub(super) fn start_background(&mut self) {
+    pub(super) fn start_background(&mut self, hurry: bool) {
         if !std::mem::take(&mut self.background_planned) {
+            return;
+        }
+        let mut jobs = Vec::new();
+        for slot in &self.capture_pipelines {
+            slot.plan(&mut jobs);
+        }
+        if let Some(crowd) = &self.crowd {
+            crowd.plan(&mut jobs);
+        }
+        if let Some(liquid) = &self.liquid {
+            liquid.plan(&mut jobs);
+        }
+        self.background.run(jobs, hurry);
+    }
+
+    /// Lance à côté du jeu la création des variantes des matières qui manquent encore.
+    pub(super) fn start_spare(&mut self) {
+        if !std::mem::take(&mut self.spare_planned) {
             return;
         }
         let mut jobs = Vec::new();
@@ -729,20 +775,14 @@ impl Renderer3d {
                 set.plan(&mut jobs);
             }
         }
-        for slot in &self.capture_pipelines {
-            slot.plan(&mut jobs);
-        }
-        if let Some(crowd) = &self.crowd {
-            crowd.plan(&mut jobs);
-        }
-        if let Some(liquid) = &self.liquid {
-            liquid.plan(&mut jobs);
-        }
-        self.background.run(jobs);
+        self.spare.run(jobs, false);
     }
 
-    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Tous les shaders sont ensuite
-    /// compilés et les données envoyées : l'image suivante, à l'écran, ne fait plus attendre.
+    /// Phase 147 : dessine `frame` hors écran et attend le GPU. Ce qu'elle montre est ensuite
+    /// compilé et envoyé : l'image suivante, à l'écran, ne fait plus attendre. Les variantes des
+    /// matières qu'elle ne montre pas se créent à côté du jeu ; pour tout créer d'abord, appeler
+    /// [`Self::prepare_pipelines`] avant.
+    /// Renvoie le temps passé à compiler avant de dessiner.
     ///
     /// # Errors
     /// Voir [`Self::draw`].
@@ -751,7 +791,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         size: (u32, u32),
         frame: &Frame3d<'_>,
-    ) -> Result<(), RenderError> {
+    ) -> Result<std::time::Duration, RenderError> {
         let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.warm_up"),
             size: wgpu::Extent3d {
@@ -773,13 +813,25 @@ impl Renderer3d {
                 label: Some("se_render.warm_up_encoder"),
             });
         self.select_view(0, 1);
-        self.draw(gpu, &mut encoder, &view, size, frame)?;
+        // Ensemble, sur tous les cœurs : le dessin les créerait un par un.
+        let start = crate::clock::Instant::now();
+        if frame.continuous {
+            self.plan_pipelines(gpu, &frame.post);
+            let shown = self.material_jobs(gpu, frame);
+            self.background.first(shown);
+            self.start_background(false);
+            self.background.finish();
+        }
+        let compiling = start.elapsed();
+        self.warming = true;
+        let drawn = self.draw(gpu, &mut encoder, &view, size, frame);
+        self.warming = false;
+        drawn?;
         self.submit(gpu, encoder);
-        // Les matières que cette image n'a pas montrées : créées pendant le jeu, elles
-        // prendraient au téléphone le peu de cœurs qu'il a, et figeraient ses premières images.
-        self.start_background();
-        self.finish_pipelines();
-        gpu.wait_idle()
+        self.start_background(false);
+        self.background.finish();
+        gpu.wait_idle()?;
+        Ok(compiling)
     }
 
     /// Crée au besoin les pipelines des matières à cartes, si un modèle chargé en a une.

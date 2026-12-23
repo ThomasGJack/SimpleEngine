@@ -70,7 +70,18 @@ pub fn differences(
                 }
                 v
             };
-            let (right, seen) = (read(world, entity), read(shown_world, *shown));
+            let (mut right, seen) = (read(world, entity), read(shown_world, *shown));
+            // Le réseau cite les objets par leur identifiant réseau.
+            if let (Some(right), true, Some(links)) = (
+                &mut right,
+                ReplicationRegistry::cites_net_ids(name),
+                registry.entity_links(name),
+            ) {
+                links(right, &mut |id| {
+                    let target = se_ecs::peek_entity(world, se_ecs::EntityId(id))?;
+                    world.get::<NetId>(target).map(|id| u64::from(id.0))
+                });
+            }
             if right != seen {
                 out.push(format!(
                     "{id} {name} : {right:?} au serveur, {seen:?} affiché"

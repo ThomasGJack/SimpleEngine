@@ -285,6 +285,10 @@ impl EditorState {
         // Jeux de voiture (phase 171) : véhicules, règles de course, compteur.
         se_race::install(&mut engine)?;
         se_camera::install(&mut engine);
+        // Ville habitée : l'éditeur ouvre et règle sa scène, le serveur la construit.
+        engine
+            .registry
+            .register::<se_living_city::LivingCity>("LivingCity")?;
         // Phase 141 : objets à ramasser, armes et corps touchables.
         se_action::register_action_components(&mut engine.registry)?;
         se_mcp::install_populate(&mut engine)?;
@@ -686,6 +690,14 @@ impl EditorState {
                         se_command::count(count, "entité")
                     ),
                 );
+                let world = &mut self.engine.world;
+                let mut cities = world.query::<&se_living_city::LivingCity>();
+                if cities.iter(world).next().is_some() {
+                    self.say(
+                        Severity::Info,
+                        "la ville de cette scène (composant LivingCity) se construit quand le serveur la lance : l'éditeur n'en montre que les réglages",
+                    );
+                }
             }
             Err(e) => self.say(Severity::Error, e.to_string()),
         }

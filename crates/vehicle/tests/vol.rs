@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
 use se_vehicle::controls::{
-    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
-    drive_input,
+    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_THROTTLE_DOWN, BUTTON_THROTTLE_UP, BUTTON_YAW_LEFT,
+    BUTTON_YAW_RIGHT, drive_input,
 };
 use se_vehicle::machine::{Core, Machine};
 use se_vehicle::state::{FLAG_ENGINE_OFF, FLAG_STALL};
@@ -165,6 +165,35 @@ fn the_aid_never_stalls_even_pulling_all_the_way() {
     for i in 0..1200 {
         s = fly(&p, s, &Sky::default(), TICK, (1, i8::from(i > 600), 0));
         assert!(!s.has(FLAG_STALL), "à {i} : {s:?}");
+    }
+}
+
+/// Gaz réduits puis virage à fond : l'aide desserre le virage au lieu de laisser partir une aile.
+#[test]
+fn the_aid_holds_a_tight_turn_at_reduced_throttle() {
+    let sky = Sky::default();
+    for name in ["avion", "avion-de-ligne", "planeur"] {
+        let p = build(name, 1.0);
+        for cut in [0.0, 1.0, 1.4, 1.8, 2.5] {
+            let cruise = fly(&p, aloft(&p, 60.0), &sky, 2.0, (0, 0, BUTTON_THROTTLE_UP));
+            let slow = fly(&p, cruise, &sky, cut, (0, 0, BUTTON_THROTTLE_DOWN));
+            for pull in [-1, 0, 1] {
+                for rudder in [0, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT] {
+                    let mut s = slow;
+                    for i in 0..600 {
+                        s = fly(&p, s, &sky, TICK, (pull, 1, rudder));
+                        if s.position.y < 5.0 {
+                            break;
+                        }
+                        assert!(
+                            !s.has(FLAG_STALL) && s.roll.abs() < 1.2,
+                            "{name}, gaz {}, manche {pull}, palonnier {rudder}, à {i} : {s:?}",
+                            s.throttle
+                        );
+                    }
+                }
+            }
+        }
     }
 }
 

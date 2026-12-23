@@ -20,7 +20,8 @@ mod lod;
 
 use glam::{DVec3, Vec2, Vec3};
 
-pub use gpu::{FieldId, MassiveRenderer, MassiveStats};
+pub(crate) use gpu::LampInputs;
+pub use gpu::{FieldId, FieldModel, MassiveRenderer, MassiveStats};
 pub use lod::{LodChain, LodMesh, LodVertex};
 
 /// Occurrences par page du réservoir GPU.

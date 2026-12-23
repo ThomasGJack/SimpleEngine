@@ -8,6 +8,7 @@
 mod atmosphere;
 mod liquid;
 
+use crate::three::pipelines::RenderPipeline;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec2, Vec3};
@@ -431,8 +432,8 @@ impl From<&Sky> for FoliageParams {
 
 /// Pipelines de la passe HDR de la scène pour un nombre d'échantillons.
 struct ScenePipelines {
-    sky: wgpu::RenderPipeline,
-    grass: wgpu::RenderPipeline,
+    sky: RenderPipeline,
+    grass: RenderPipeline,
 }
 
 /// Cibles de la passe de la scène, pour les ciels dessinés par un autre module.
@@ -445,7 +446,7 @@ impl NatureTargets {
         named: (&str, &wgpu::PipelineLayout),
         shader: (&wgpu::ShaderModule, &str, &str),
         samples: u32,
-    ) -> wgpu::RenderPipeline {
+    ) -> RenderPipeline {
         let depth = depth_state(false, wgpu::CompareFunction::LessEqual);
         nature_pipeline(
             device,
@@ -462,7 +463,7 @@ impl NatureTargets {
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         [nature, clouds]: [&wgpu::BindGroupLayout; 2],
-    ) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    ) -> (RenderPipeline, wgpu::BindGroupLayout) {
         let depth = depth_layout(device);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.clouds_over"),
@@ -482,7 +483,7 @@ impl NatureTargets {
         device: &wgpu::Device,
         named: (&str, &wgpu::PipelineLayout),
         shader: (&wgpu::ShaderModule, &str, &str),
-    ) -> wgpu::RenderPipeline {
+    ) -> RenderPipeline {
         nature_pipeline(
             device,
             named,
@@ -498,7 +499,7 @@ impl NatureTargets {
         (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
         [nature, clouds]: [&wgpu::BindGroupLayout; 2],
         format: wgpu::TextureFormat,
-    ) -> wgpu::RenderPipeline {
+    ) -> RenderPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.sky_alone"),
             bind_group_layouts: &[Some(nature), Some(clouds)],
@@ -622,7 +623,7 @@ fn nature_pipeline(
     (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
     (depth, blend): (Option<wgpu::DepthStencilState>, Option<wgpu::BlendState>),
     (samples, scene, write): (u32, bool, SceneWrite),
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     let targets = scene_targets(blend, write);
     // Hors de la passe de la scène : couleur, lumière indirecte et reflet.
     let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
@@ -661,7 +662,7 @@ pub struct NatureRenderer {
     scene_pipelines: Vec<(u32, ScenePipelines)>,
     shaders: [wgpu::ShaderModule; 2],
     layouts: [wgpu::PipelineLayout; 2],
-    post_pipeline: wgpu::RenderPipeline,
+    post_pipeline: RenderPipeline,
     uniform: wgpu::Buffer,
     /// Uniforme du ciel et de la lumière, partagée avec les liquides.
     layout: wgpu::BindGroupLayout,

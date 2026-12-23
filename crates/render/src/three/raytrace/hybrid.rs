@@ -12,6 +12,7 @@
 //! Intel avec un pilote Vulkan / DirectX 12 qui les annonce. Rien de ce module n'existe sur un
 //! GPU sans ray tracing matériel : le rendu garde SSAO, SSR et la carte d'ombre.
 
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use glam::{Mat4, Vec3};
 use serde::Serialize;
 
@@ -433,18 +434,18 @@ impl Stage {
 pub(crate) struct HybridTracer {
     vertex_return: bool,
     layout: wgpu::BindGroupLayout,
-    hybrid: wgpu::ComputePipeline,
+    hybrid: ComputePipeline,
     /// Reflets des vitres : profondeur et normale de la plus proche au groupe 1.
-    glass: wgpu::ComputePipeline,
+    glass: ComputePipeline,
     glass_layout: wgpu::BindGroupLayout,
     glass_params: wgpu::Buffer,
     /// Sortie des rebonds quand personne ne les demande.
     unused: [wgpu::TextureView; 2],
     denoise_layout: wgpu::BindGroupLayout,
-    temporal: wgpu::ComputePipeline,
-    atrous: wgpu::ComputePipeline,
+    temporal: ComputePipeline,
+    atrous: ComputePipeline,
     blit_layout: wgpu::BindGroupLayout,
-    blit: wgpu::RenderPipeline,
+    blit: RenderPipeline,
     lamps: wgpu::Buffer,
     /// Reflets et occlusion (ou path tracing).
     stage: Stage,
@@ -825,7 +826,7 @@ impl HybridTracer {
 
     fn dispatch(
         encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::ComputePipeline,
+        pipeline: &ComputePipeline,
         group: &wgpu::BindGroup,
         offset: Option<u32>,
         size: (u32, u32),

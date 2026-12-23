@@ -1,6 +1,7 @@
 //! Composants visibles → moteur de rendu, communs au client de bureau et au navigateur : une
 //! matière, une lampe ou un feu a le même aspect partout. Aucun accès au disque ni à une fenêtre.
 
+mod blades;
 mod fire;
 mod image;
 mod lamp;
@@ -11,6 +12,7 @@ mod patine;
 mod rubble;
 mod scene;
 
+pub use blades::{blade_haze, blade_pose, blade_tint, take_blades};
 pub use fire::{Hearth, HeatFires, volume_system};
 pub use image::{BUILTIN_WHITE, MISSING_IMAGE, builtin_image};
 pub use lamp::{lamp, push_surface};

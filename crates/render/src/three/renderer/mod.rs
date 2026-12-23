@@ -13,6 +13,7 @@ mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
+mod readiness;
 mod reference_pass;
 mod setup;
 mod sky_alone;
@@ -21,6 +22,7 @@ mod velocity;
 mod views;
 mod volumes;
 
+use crate::three::pipelines::RenderPipeline;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -29,7 +31,7 @@ use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
-use crate::three::crowd_gpu::CrowdRenderer;
+use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
@@ -49,7 +51,7 @@ use crate::three::lights_gpu::{
     slot_buffer, write_slots,
 };
 use crate::three::lueur::{
-    self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
+    self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats, MeshField,
 };
 use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
@@ -108,8 +110,8 @@ use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
-pub use model::MAX_MORPH_TARGETS;
 use model::*;
+pub use model::{MAX_MORPH_TARGETS, ModelPrep};
 pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
@@ -148,7 +150,7 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
     /// Ombres des matières découpées (statique, avec squelette), créées avec la première.
-    cut_shadow: Option<[wgpu::RenderPipeline; 2]>,
+    cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
     map_sampler: wgpu::Sampler,
@@ -156,7 +158,7 @@ pub struct Renderer3d {
     /// Pipelines PBR du moteur.
     base: PbrSets,
     /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
-    outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
+    outlines: Vec<(u32, [RenderPipeline; 2])>,
     post: PostProcessor,
     detected: Quality,
     pbr_layout: wgpu::PipelineLayout,
@@ -169,8 +171,8 @@ pub struct Renderer3d {
     panels: Option<crate::three::PanelRenderer>,
     style_target: Option<StyleTarget>,
     upscaler: Upscaler,
-    shadow_pipeline: wgpu::RenderPipeline,
-    skinned_shadow_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: RenderPipeline,
+    skinned_shadow_pipeline: RenderPipeline,
     pbr_morph_layout: wgpu::PipelineLayout,
     /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
     pbr_glass_layout: wgpu::PipelineLayout,
@@ -200,7 +202,7 @@ pub struct Renderer3d {
     sun_shadows: DepthArray,
     /// Teinte du soleil derrière les objets transparents (1×1 : aucun, ou ombres par rayons).
     sun_tint: TintArray,
-    sun_tint_pipelines: [wgpu::RenderPipeline; 2],
+    sun_tint_pipelines: [RenderPipeline; 2],
     /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
@@ -215,12 +217,12 @@ pub struct Renderer3d {
     env_sampler: wgpu::Sampler,
     /// Pipelines PBR des captures de sondes (statique, avec squelette) : une seule cible
     /// HDR, sans MSAA.
-    capture_pipelines: [Later<wgpu::RenderPipeline>; 2],
+    capture_pipelines: [Later<RenderPipeline>; 2],
     gi_capture: Option<GiCapture>,
-    gi_project: wgpu::RenderPipeline,
+    gi_project: RenderPipeline,
     gi_project_layout: wgpu::BindGroupLayout,
     gi_params: wgpu::Buffer,
-    env_mip: wgpu::RenderPipeline,
+    env_mip: RenderPipeline,
     env_mip_layout: wgpu::BindGroupLayout,
     gi_grid: Option<ProbeGrid>,
     /// Phase 121 : numéro de forme de chaque lampe de l'image.
@@ -265,6 +267,9 @@ pub struct Renderer3d {
     sort_scratch: SortScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
+    /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
+    /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
+    pub(crate) patient: bool,
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
@@ -304,18 +309,28 @@ pub struct Renderer3d {
     occlusion: Option<Occlusion>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
-    occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    occluder_pipelines: Vec<(u32, RenderPipeline)>,
     /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
-    depth_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    depth_pipelines: Vec<(u32, RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
+    /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
+    prepared_kinds: (bool, usize),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
+    /// Variantes des matières que la scène ne montrait pas à l'ouverture (`readiness`) ;
+    /// `spare_planned` : elles restent à lancer.
+    spare: BackgroundWork,
+    spare_planned: bool,
+    /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
+    drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
+    /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
+    warming: bool,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -516,10 +531,27 @@ impl Renderer3d {
         name: &str,
         lods: &[ModelData],
     ) -> Result<CrowdModelId, RenderError> {
-        let crowd = self.crowd.get_or_insert_with(|| {
-            CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
-        });
-        crowd.load_model(gpu, name, lods)
+        self.crowd_or_new(gpu).load_model(gpu, name, lods)
+    }
+
+    /// De quoi préparer des modèles de foule sur un autre fil, sans figer l'image.
+    pub fn crowd_builder(&mut self, gpu: &GpuContext) -> CrowdBuilder {
+        let builder = self.crowd_or_new(gpu).builder();
+        if self.prepared_msaa.is_none() {
+            // Avant la première image, c'est du chargement, pas une saccade.
+            crate::three::pipelines::take();
+        }
+        builder
+    }
+
+    /// Ajoute un modèle préparé avec [`Self::crowd_builder`].
+    pub fn add_crowd_model(&mut self, gpu: &GpuContext, model: CrowdModel) -> CrowdModelId {
+        self.crowd_or_new(gpu).add_model(model)
+    }
+
+    fn crowd_or_new(&mut self, gpu: &GpuContext) -> &mut CrowdRenderer {
+        self.crowd
+            .get_or_insert_with(|| CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout))
     }
 
     /// Chemin foule (réglages, statistiques), s'il a été créé.

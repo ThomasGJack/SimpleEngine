@@ -21,6 +21,7 @@
 
 mod field;
 
+use crate::three::pipelines::ComputePipeline;
 use std::collections::BTreeMap;
 
 use glam::{DVec3, IVec2, IVec3, Mat4, Vec3};
@@ -560,8 +561,8 @@ struct Resources {
 
 /// Pipelines d'une variante (logicielle ou RT).
 struct Variant {
-    light: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    trace: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    light: (wgpu::BindGroupLayout, ComputePipeline),
+    trace: (wgpu::BindGroupLayout, ComputePipeline),
 }
 
 /// Liaisons de Lueur pour le shader PBR (vraies ressources ou remplaçants 1×1).
@@ -637,11 +638,11 @@ pub(crate) struct LueurRenderer {
     sampler: wgpu::Sampler,
     dummies: Dummies,
     res: Option<Resources>,
-    clear: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    splat: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    finalize: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    relocate: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    blend: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    clear: (wgpu::BindGroupLayout, ComputePipeline),
+    splat: (wgpu::BindGroupLayout, ComputePipeline),
+    finalize: (wgpu::BindGroupLayout, ComputePipeline),
+    relocate: (wgpu::BindGroupLayout, ComputePipeline),
+    blend: (wgpu::BindGroupLayout, ComputePipeline),
     software: Variant,
     hardware: Option<Variant>,
     layout: Option<LueurLayout>,
@@ -970,7 +971,7 @@ fn pass(
     module: &wgpu::ShaderModule,
     entry: &str,
     slots: &[Slot],
-) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+) -> (wgpu::BindGroupLayout, ComputePipeline) {
     let label = format!("se_render.lueur_{entry}");
     let entries: Vec<_> = slots.iter().map(|s| s.entry()).collect();
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1272,7 +1273,12 @@ impl LueurRenderer {
     }
 
     /// Calcule le champ de distance d'un modèle qui vient d'être chargé (indice = `ModelId`).
-    pub fn add_model(&mut self, model: u32, data: &super::model::ModelData) {
+    pub fn add_model(
+        &mut self,
+        model: u32,
+        data: &super::model::ModelData,
+        field: Option<MeshField>,
+    ) {
         let index = model as usize;
         if self.fields.len() <= index {
             self.fields.resize_with(index + 1, || None);
@@ -1282,8 +1288,7 @@ impl LueurRenderer {
             .iter()
             .find(|m| m.base_color_texture.is_some())
             .map(|m| [m.base_color[0], m.base_color[1], m.base_color[2]]);
-        self.fields[index] =
-            MeshField::from_model(data).map(|field| FieldSlot::new(field, under_texture));
+        self.fields[index] = field.map(|field| FieldSlot::new(field, under_texture));
         self.fields_dirty = true;
     }
 
@@ -2251,7 +2256,8 @@ mod tests {
         };
         let new = || {
             let mut lueur = LueurRenderer::new(&gpu, false);
-            lueur.add_model(0, &crate::ModelData::cube(1.0, [0.8, 0.2, 0.1, 1.0]));
+            let cube = crate::ModelData::cube(1.0, [0.8, 0.2, 0.1, 1.0]);
+            lueur.add_model(0, &cube, MeshField::from_model(&cube));
             lueur
         };
         let settings = Lueur {

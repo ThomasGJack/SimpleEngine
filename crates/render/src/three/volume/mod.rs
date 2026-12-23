@@ -18,6 +18,7 @@ mod gas;
 mod gpu;
 mod pipelines;
 
+use crate::three::pipelines::RenderPipeline;
 use std::collections::HashMap;
 
 use glam::Vec3;
@@ -588,7 +589,7 @@ impl VolumeRenderer {
         self.draw_with(pass, &self.pipelines.oit);
     }
 
-    fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline) {
+    fn draw_with(&self, pass: &mut wgpu::RenderPass<'_>, pipeline: &RenderPipeline) {
         let Some(depth) = self.pipelines.depth_group.as_ref() else {
             return;
         };

@@ -8,6 +8,7 @@
 
 use super::{bind, buffer_type, layout_entry, pipeline};
 use crate::GpuContext;
+use crate::three::pipelines::ComputePipeline;
 
 /// Cases de la table (puissance de deux, comme `CACHE_CELLS` de `trace.wgsl`).
 const CELLS: u32 = 1 << 19;
@@ -32,7 +33,7 @@ struct Info {
 
 pub(crate) struct LightCache {
     layout: wgpu::BindGroupLayout,
-    resolve: wgpu::ComputePipeline,
+    resolve: ComputePipeline,
     info: wgpu::Buffer,
     /// Table lue et remplie par `cs_light`.
     pub(crate) cells: wgpu::Buffer,

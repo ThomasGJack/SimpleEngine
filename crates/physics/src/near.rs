@@ -60,6 +60,12 @@ impl NearSolid {
         p.cmpge(self.low - reach).all() && p.cmple(self.high + reach).all()
     }
 
+    /// `true` si le solide touche la boîte de `low` à `high`.
+    #[must_use]
+    pub fn meets(&self, low: Vec3, high: Vec3) -> bool {
+        self.low.cmple(high).all() && self.high.cmpge(low).all()
+    }
+
     /// Vitesse du solide au point `p` (m/s).
     #[must_use]
     pub fn velocity_at(&self, p: Vec3) -> Vec3 {
@@ -82,6 +88,33 @@ impl NearSolid {
             normal: away / distance * side,
             distance: distance * side,
         })
+    }
+
+    /// Distance signée de `p` au solide, pour une grille de cellules de côté `cell`. Une paroi plus
+    /// mince qu'une cellule, ou sans épaisseur, y compte pour une cellule : rien ne la traverse.
+    #[must_use]
+    pub fn gap(&self, p: Vec3, back: f32, cell: f32) -> f32 {
+        let found = self.shape.project_point(&self.pose(back), v(p), false);
+        let away = p - from_v(found.point);
+        let distance = away.length();
+        if self.shape.as_heightfield().is_some() {
+            // Un terrain n'a rien au-dessous de lui.
+            return if away.y < 0.0 { -distance } else { distance };
+        }
+        if self
+            .shape
+            .as_trimesh()
+            .is_some_and(|m| m.pseudo_normals().is_none())
+        {
+            return distance - 0.5 * cell;
+        }
+        let half = single(self.shape.compute_local_aabb().half_extents().min_element());
+        let pad = (0.5 * cell - half).max(0.0);
+        if found.is_inside {
+            -distance - pad
+        } else {
+            distance - pad
+        }
     }
 
     /// Premier contact d'un trajet de `from` à `to` : part parcourue et normale.

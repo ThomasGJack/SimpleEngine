@@ -568,3 +568,32 @@ fn sans_reglage_le_bouton_de_course_ne_fait_rien() {
     assert_eq!((out.position, out.state), (s.feet, s.state));
     assert_eq!((s.state.moving, s.state.effort), (Vec3::ZERO, 0.0));
 }
+
+/// Collé à une paroi (voiture, mur qui penche à peine), un personnage immobile reste au sol à
+/// chaque pas : pris pour un corps en l'air, il perdait le saut demandé à ce pas-là.
+#[test]
+fn colle_a_une_paroi_on_reste_au_sol_et_on_saute() {
+    for lean in [0.0f32, 0.05, 0.5, 2.0, -0.05, -0.5, -2.0] {
+        for gap in 0..50 {
+            let gap = gap as f32 * 5e-4;
+            let mut s = Scene::new(Vec3::ZERO);
+            // Trottoir de 15 cm, et une paroi de 1,3 m posée dessus.
+            s.block(Vec3::new(0.0, 0.075, 0.0), Vec3::new(20.0, 0.15, 20.0), 0.0);
+            let radius = s.config.radius;
+            s.block(Vec3::new(2.0, 0.8, 0.0), Vec3::new(2.0, 1.3, 4.0), lean);
+            s.feet = Vec3::new(1.0 - radius - gap, 0.15, 0.0);
+            s.go(Vec3::ZERO, false, false, 3);
+            for tick in 0..12 {
+                s.go(Vec3::ZERO, false, false, 1);
+                assert!(
+                    s.state.grounded && (s.feet.y - 0.15).abs() < 1e-3,
+                    "paroi à {lean}°, écart {gap}, pas {tick} : {} {:?}",
+                    s.feet,
+                    s.state
+                );
+            }
+            s.go(Vec3::ZERO, true, false, 1);
+            assert!(s.feet.y > 0.3, "saut perdu, paroi à {lean}°, écart {gap}");
+        }
+    }
+}

@@ -28,19 +28,32 @@ fn timed<T>(create: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Pipeline de dessin du moteur 3D. Se passe partout où `wgpu` attend le sien.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use wgpu::RenderPipeline;
+
+/// Pipeline de calcul du moteur 3D.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use wgpu::ComputePipeline;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web::{ComputePipeline, RenderPipeline, compute, render};
+
 /// Crée un pipeline de dessin.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render(
     device: &wgpu::Device,
     desc: &wgpu::RenderPipelineDescriptor<'_>,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     timed(|| device.create_render_pipeline(desc))
 }
 
 /// Crée un pipeline de calcul.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn compute(
     device: &wgpu::Device,
     desc: &wgpu::ComputePipelineDescriptor<'_>,
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     timed(|| device.create_compute_pipeline(desc))
 }
 
@@ -64,6 +77,20 @@ pub(crate) fn both<A: Send, B: Send>(
         c.set((count + na + nb, total + ta + tb));
     });
     (a, b)
+}
+
+/// Exécute `work` ; ce qu'il répartit ([`both`]) n'occupe qu'un quart des cœurs, le reste est au jeu.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn on_few_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(native::spare_cores())
+        .thread_name(|_| "shaders".to_owned())
+        .build();
+    match pool {
+        Ok(pool) => pool.install(work),
+        // Pas de fil disponible : le travail se fait quand même.
+        Err(_) => work(),
+    }
 }
 
 /// Exécute `a` puis `b` : le navigateur n'a qu'un fil.
@@ -98,6 +125,8 @@ mod native {
     struct Slot<T> {
         value: OnceLock<T>,
         make: Box<dyn Fn() -> T + Send + Sync>,
+        /// Un fil s'en charge déjà.
+        taken: AtomicBool,
     }
 
     /// Pipeline créé à sa première utilisation, ou d'avance par [`BackgroundWork`].
@@ -114,7 +143,13 @@ mod native {
             Self(Arc::new(Slot {
                 value: OnceLock::new(),
                 make: Box::new(make),
+                taken: AtomicBool::new(false),
             }))
+        }
+
+        /// Le pipeline est créé : [`Self::get`] répond tout de suite.
+        pub(crate) fn ready(&self) -> bool {
+            self.0.value.get().is_some()
         }
 
         /// Le pipeline, créé sur-le-champ s'il manque. Attendre un autre fil qui le crée
@@ -139,12 +174,14 @@ mod native {
             value
         }
 
-        /// Ajoute sa création à `jobs` s'il manque encore.
+        /// Ajoute sa création à `jobs` s'il manque encore et que personne n'y travaille.
         pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
-            if self.0.value.get().is_none() {
+            if !self.ready() && !self.0.taken.load(Ordering::Relaxed) {
                 let slot = self.clone();
                 jobs.push(Box::new(move || {
-                    slot.get();
+                    if !slot.0.taken.swap(true, Ordering::Relaxed) {
+                        slot.get();
+                    }
                 }));
             }
         }
@@ -174,13 +211,18 @@ mod native {
     }
 
     impl BackgroundWork {
-        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu.
-        pub(crate) fn run(&mut self, jobs: Vec<Job>) {
-            let count = (cores() / 4).clamp(1, 4).min(jobs.len());
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(jobs);
+        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu. Derrière
+        /// l'écran d'attente (`hurry`), la moitié : l'autre lit les modèles.
+        pub(crate) fn run(&mut self, jobs: Vec<Job>, hurry: bool) {
+            let threads = if hurry {
+                (cores() / 2).max(1)
+            } else {
+                spare_cores()
+            };
+            let mut queue = self.lock();
+            queue.extend(jobs);
+            let count = threads.min(queue.len());
+            drop(queue);
             for _ in 0..count {
                 let (queue, stop) = (Arc::clone(&self.queue), Arc::clone(&self.stop));
                 // Sans fil disponible, chaque pipeline attendra sa première utilisation.
@@ -191,6 +233,32 @@ mod native {
                     self.threads.push(thread);
                 }
             }
+        }
+
+        /// Fait passer `jobs` devant les travaux lancés par [`Self::run`].
+        pub(crate) fn first(&mut self, jobs: Vec<Job>) {
+            if jobs.is_empty() {
+                return;
+            }
+            let mut queue = self.lock();
+            let waiting = std::mem::take(&mut *queue);
+            queue.extend(jobs);
+            queue.extend(waiting);
+            drop(queue);
+            self.threads.retain(|t| !t.is_finished());
+            if self.threads.is_empty() {
+                self.run(Vec::new(), false);
+            }
+        }
+
+        /// Plus rien en attente ni en cours.
+        pub(crate) fn is_done(&mut self) -> bool {
+            self.threads.retain(|t| !t.is_finished());
+            self.threads.is_empty() && self.lock().is_empty()
+        }
+
+        fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Job>> {
+            self.queue.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
         /// Termine les travaux lancés, sur tous les cœurs : ici, rien d'autre ne presse.
@@ -212,6 +280,11 @@ mod native {
         }
     }
 
+    /// Fils qui peuvent travailler à côté du jeu.
+    pub(super) fn spare_cores() -> usize {
+        (cores() / 4).clamp(1, 4)
+    }
+
     fn cores() -> usize {
         std::thread::available_parallelism().map_or(1, usize::from)
     }
@@ -226,17 +299,205 @@ mod native {
     }
 }
 
-/// Le navigateur n'a qu'un fil et compile lui-même à côté : tout est créé d'avance.
+/// Dans le navigateur, un pipeline n'est qu'une description jusqu'à sa première utilisation.
+///
+/// Le navigateur traduit et compile les shaders l'un après l'autre, et une image attend tous ceux
+/// demandés avant elle, même ceux qu'elle n'utilise pas. Le moteur en prévoit plus de cent, une
+/// scène en montre une quarantaine : les créer tous d'avance retenait la première image une
+/// demi-minute.
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use super::Job;
+    use std::cell::OnceCell;
+    use std::ops::Deref;
+    use std::rc::Rc;
 
+    use super::{Job, timed};
+
+    struct Slot<T> {
+        value: OnceCell<T>,
+        make: Box<dyn Fn() -> T>,
+    }
+
+    /// Valeur créée à sa première utilisation.
+    pub(crate) struct OnUse<T>(Rc<Slot<T>>);
+
+    pub(crate) type RenderPipeline = OnUse<wgpu::RenderPipeline>;
+    pub(crate) type ComputePipeline = OnUse<wgpu::ComputePipeline>;
+
+    impl<T> OnUse<T> {
+        fn new(make: impl Fn() -> T + 'static) -> Self {
+            Self(Rc::new(Slot {
+                value: OnceCell::new(),
+                make: Box::new(make),
+            }))
+        }
+    }
+
+    impl<T> Clone for OnUse<T> {
+        fn clone(&self) -> Self {
+            Self(Rc::clone(&self.0))
+        }
+    }
+
+    impl<T> Deref for OnUse<T> {
+        type Target = T;
+
+        fn deref(&self) -> &T {
+            self.0.value.get_or_init(|| timed(&self.0.make))
+        }
+    }
+
+    /// Copie d'une étape de shader : module, point d'entrée et réglages.
+    struct Stage {
+        module: wgpu::ShaderModule,
+        entry: Option<String>,
+        constants: Vec<(String, f64)>,
+        zero_memory: bool,
+    }
+
+    impl Stage {
+        fn new(
+            module: &wgpu::ShaderModule,
+            entry: Option<&str>,
+            options: &wgpu::PipelineCompilationOptions<'_>,
+        ) -> Self {
+            Self {
+                module: module.clone(),
+                entry: entry.map(str::to_owned),
+                constants: options
+                    .constants
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), *value))
+                    .collect(),
+                zero_memory: options.zero_initialize_workgroup_memory,
+            }
+        }
+
+        fn constants(&self) -> Vec<(&str, f64)> {
+            self.constants
+                .iter()
+                .map(|(name, value)| (name.as_str(), *value))
+                .collect()
+        }
+
+        fn options<'a>(
+            &self,
+            constants: &'a [(&'a str, f64)],
+        ) -> wgpu::PipelineCompilationOptions<'a> {
+            wgpu::PipelineCompilationOptions {
+                constants,
+                zero_initialize_workgroup_memory: self.zero_memory,
+            }
+        }
+    }
+
+    /// Décrit un pipeline de dessin, créé à sa première utilisation.
+    pub(crate) fn render(
+        device: &wgpu::Device,
+        desc: &wgpu::RenderPipelineDescriptor<'_>,
+    ) -> RenderPipeline {
+        let device = device.clone();
+        let label = desc.label.map(str::to_owned);
+        let layout = desc.layout.cloned();
+        let vertex = Stage::new(
+            desc.vertex.module,
+            desc.vertex.entry_point,
+            &desc.vertex.compilation_options,
+        );
+        let buffers: Vec<_> = desc
+            .vertex
+            .buffers
+            .iter()
+            .map(|slot| {
+                slot.as_ref()
+                    .map(|b| (b.array_stride, b.step_mode, b.attributes.to_vec()))
+            })
+            .collect();
+        let primitive = desc.primitive;
+        let depth_stencil = desc.depth_stencil.clone();
+        let multisample = desc.multisample;
+        let fragment = desc.fragment.as_ref().map(|f| {
+            let stage = Stage::new(f.module, f.entry_point, &f.compilation_options);
+            (stage, f.targets.to_vec())
+        });
+        let multiview_mask = desc.multiview_mask;
+        OnUse::new(move || {
+            let vertex_constants = vertex.constants();
+            let fragment_constants = fragment
+                .as_ref()
+                .map(|(stage, _)| stage.constants())
+                .unwrap_or_default();
+            let buffers: Vec<_> = buffers
+                .iter()
+                .map(|slot| {
+                    slot.as_ref().map(|(array_stride, step_mode, attributes)| {
+                        wgpu::VertexBufferLayout {
+                            array_stride: *array_stride,
+                            step_mode: *step_mode,
+                            attributes,
+                        }
+                    })
+                })
+                .collect();
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: label.as_deref(),
+                layout: layout.as_ref(),
+                vertex: wgpu::VertexState {
+                    module: &vertex.module,
+                    entry_point: vertex.entry.as_deref(),
+                    compilation_options: vertex.options(&vertex_constants),
+                    buffers: &buffers,
+                },
+                primitive,
+                depth_stencil: depth_stencil.clone(),
+                multisample,
+                fragment: fragment
+                    .as_ref()
+                    .map(|(stage, targets)| wgpu::FragmentState {
+                        module: &stage.module,
+                        entry_point: stage.entry.as_deref(),
+                        compilation_options: stage.options(&fragment_constants),
+                        targets,
+                    }),
+                multiview_mask,
+                cache: None,
+            })
+        })
+    }
+
+    /// Décrit un pipeline de calcul, créé à sa première utilisation.
+    pub(crate) fn compute(
+        device: &wgpu::Device,
+        desc: &wgpu::ComputePipelineDescriptor<'_>,
+    ) -> ComputePipeline {
+        let device = device.clone();
+        let label = desc.label.map(str::to_owned);
+        let layout = desc.layout.cloned();
+        let stage = Stage::new(desc.module, desc.entry_point, &desc.compilation_options);
+        OnUse::new(move || {
+            let constants = stage.constants();
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: label.as_deref(),
+                layout: layout.as_ref(),
+                module: &stage.module,
+                entry_point: stage.entry.as_deref(),
+                compilation_options: stage.options(&constants),
+                cache: None,
+            })
+        })
+    }
+
+    /// Rien à remettre à plus tard ici : les pipelines attendent déjà d'être utiles.
     #[derive(Clone)]
     pub(crate) struct Later<T>(T);
 
     impl<T> Later<T> {
         pub(crate) fn new(make: impl Fn() -> T + 'static) -> Self {
             Self(make())
+        }
+
+        pub(crate) fn ready(&self) -> bool {
+            true
         }
 
         pub(crate) fn get(&self) -> &T {
@@ -250,7 +511,13 @@ mod web {
     pub(crate) struct BackgroundWork {}
 
     impl BackgroundWork {
-        pub(crate) fn run(&mut self, _jobs: Vec<Job>) {}
+        pub(crate) fn run(&mut self, _jobs: Vec<Job>, _hurry: bool) {}
+
+        pub(crate) fn first(&mut self, _jobs: Vec<Job>) {}
+
+        pub(crate) fn is_done(&mut self) -> bool {
+            true
+        }
 
         pub(crate) fn finish(&mut self) {}
     }
@@ -281,7 +548,7 @@ mod tests {
         slots.iter().for_each(|s| s.plan(&mut jobs));
         assert_eq!(jobs.len(), 19);
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         slots.iter().rev().for_each(|s| {
             s.get();
         });
@@ -295,7 +562,7 @@ mod tests {
         let mut jobs = Vec::new();
         slot.plan(&mut jobs);
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         std::thread::sleep(Duration::from_millis(50));
         take();
         slot.get();
@@ -310,7 +577,7 @@ mod tests {
         let mut jobs = Vec::new();
         (0..1000).for_each(|_| counted(&made, 5).plan(&mut jobs));
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         drop(background);
         assert!(made.load(Ordering::Relaxed) < 100);
     }

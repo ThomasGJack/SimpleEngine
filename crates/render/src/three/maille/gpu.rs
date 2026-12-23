@@ -1,6 +1,7 @@
 //! Partie GPU de Maille : tampons par modèle, parcours hiérarchique en compute, rastérisation
 //! logicielle des petits triangles, dessin indirect des gros clusters, streaming des niveaux.
 
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use crate::three::renderer::CLOUD_BINDINGS;
 use std::sync::Arc;
 
@@ -217,12 +218,12 @@ struct ModelGroups {
 }
 
 struct Pipelines {
-    init: wgpu::ComputePipeline,
-    args: wgpu::ComputePipeline,
-    traverse: wgpu::ComputePipeline,
-    finalize: wgpu::ComputePipeline,
-    raster_depth: wgpu::ComputePipeline,
-    raster_id: wgpu::ComputePipeline,
+    init: ComputePipeline,
+    args: ComputePipeline,
+    traverse: ComputePipeline,
+    finalize: ComputePipeline,
+    raster_depth: ComputePipeline,
+    raster_id: ComputePipeline,
 }
 
 /// Géométrie virtualisée (voir le module).
@@ -233,9 +234,9 @@ pub struct MailleRenderer {
     draw_layout: Option<wgpu::PipelineLayout>,
     /// Pipelines (matériel une face, matériel deux faces, résolution) par nombre
     /// d'échantillons MSAA.
-    draw_pipelines: Vec<(u32, [wgpu::RenderPipeline; 3])>,
+    draw_pipelines: Vec<(u32, [RenderPipeline; 3])>,
     /// Phase 73 : passe d'ombre du soleil.
-    shadow_pipeline: Option<wgpu::RenderPipeline>,
+    shadow_pipeline: Option<RenderPipeline>,
     cull_layout: Option<wgpu::BindGroupLayout>,
     args_layout: Option<wgpu::BindGroupLayout>,
     raster_layout: Option<wgpu::BindGroupLayout>,
@@ -323,7 +324,7 @@ fn compute(
     layout: &wgpu::PipelineLayout,
     module: &wgpu::ShaderModule,
     entry: &str,
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     crate::three::pipelines::compute(
         device,
         &wgpu::ComputePipelineDescriptor {

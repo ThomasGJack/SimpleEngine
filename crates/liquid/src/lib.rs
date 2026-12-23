@@ -20,6 +20,7 @@
 
 mod authoring;
 mod body;
+pub mod bulk;
 mod drops;
 mod flow;
 mod flow_authoring;
@@ -56,7 +57,7 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
-pub use drops::{Droplet, LiquidDrops, MAX_DROPS, ThreadPoint};
+pub use drops::{Droplet, LiquidDetail, LiquidDrops, MAX_DROPS, ThreadPoint};
 #[cfg(not(target_arch = "wasm32"))]
 pub use flow::stream;
 pub use flow::{

@@ -1,8 +1,12 @@
 //! Touches clavier → ressource `PressedKeys` lue par les scripts (`input.key_down`).
 
+use std::collections::HashMap;
+
+use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_core::PressedKeys;
-use winit::keyboard::{Key, NamedKey};
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{Key, NamedKey, PhysicalKey};
 
 /// Nom d'une touche, en minuscules : caractère (`"w"`) ou touche nommée (`"arrowup"`).
 #[must_use]
@@ -12,6 +16,42 @@ pub fn key_name(key: &Key) -> Option<String> {
         Key::Named(NamedKey::Space) => Some("space".to_owned()),
         Key::Named(named) => Some(format!("{named:?}").to_lowercase()),
         _ => None,
+    }
+}
+
+/// Touche de la rangée des chiffres (`"digit1"`), la même sur AZERTY, où elle écrit `&`.
+#[must_use]
+pub fn digit_name(key: PhysicalKey) -> Option<String> {
+    let PhysicalKey::Code(code) = key else {
+        return None;
+    };
+    Some(format!("{code:?}").to_lowercase()).filter(|name| name.starts_with("digit"))
+}
+
+/// Nom donné à chaque touche enfoncée. Maj relâchée entre-temps, une même touche écrit autre chose
+/// (`1` puis `&` sur AZERTY) : c'est ce nom-ci qu'il faut relâcher.
+#[derive(Resource, Default)]
+struct HeldNames(HashMap<PhysicalKey, String>);
+
+/// Note l'appui ou le relâchement d'une touche du clavier dans le monde.
+pub fn apply_event(world: &mut World, event: &KeyEvent) {
+    let pressed = event.state == ElementState::Pressed;
+    apply(world, event.physical_key, &event.logical_key, pressed);
+}
+
+/// Comme [`apply_event`], touche par touche : sa place sur le clavier et ce qu'elle écrit.
+pub fn apply(world: &mut World, physical: PhysicalKey, logical: &Key, pressed: bool) {
+    let mut held = world.get_resource_or_insert_with(HeldNames::default);
+    let before = held.0.remove(&physical);
+    if pressed && let Some(name) = key_name(logical) {
+        held.0.insert(physical, name);
+    }
+    if let Some(name) = before {
+        set_key(world, name, false);
+    }
+    apply_key(world, logical, pressed);
+    if let Some(name) = digit_name(physical) {
+        set_key(world, name, pressed);
     }
 }
 
@@ -37,11 +77,32 @@ pub fn release_all(world: &mut World) {
     if let Some(mut keys) = world.get_resource_mut::<PressedKeys>() {
         keys.0.clear();
     }
+    world.remove_resource::<HeldNames>();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use winit::keyboard::KeyCode;
+
+    #[test]
+    fn digits_do_not_depend_on_the_layout() {
+        let name = |code| digit_name(PhysicalKey::Code(code));
+        assert_eq!(name(KeyCode::Digit1).as_deref(), Some("digit1"));
+        assert_eq!(name(KeyCode::KeyA), None);
+    }
+
+    /// Maj + la touche `1` d'un AZERTY, Maj relâchée la première : rien ne reste enfoncé.
+    #[test]
+    fn a_key_released_under_another_name_is_not_stuck() {
+        let mut world = World::new();
+        let one = PhysicalKey::Code(KeyCode::Digit1);
+        apply(&mut world, one, &Key::Character("1".into()), true);
+        let down = &world.resource::<PressedKeys>().0;
+        assert!(down.contains("1") && down.contains("digit1"));
+        apply(&mut world, one, &Key::Character("&".into()), false);
+        assert!(world.resource::<PressedKeys>().0.is_empty());
+    }
 
     #[test]
     fn names_are_lowercase() {

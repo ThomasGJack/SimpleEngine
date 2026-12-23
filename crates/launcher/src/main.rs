@@ -37,7 +37,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 const OPTIONS: &str = "--master, --game, --news, --manifest, --servers, --client, --name, --installed, \
-                       --assets, --headless, --screenshot, --size, --seconds";
+                       --assets, --headless, --screenshot, --size, --seconds, --help";
 const CLEAR: [f64; 4] = [0.035, 0.035, 0.045, 1.0];
 
 struct Options {
@@ -75,7 +75,7 @@ fn default_client() -> PathBuf {
 }
 
 impl Options {
-    fn parse() -> Result<Self> {
+    fn parse() -> Result<Option<Self>> {
         let mut o = Self {
             source: DataSource::default(),
             client: default_client(),
@@ -113,10 +113,14 @@ impl Options {
                     o.size = (w.parse()?, h.parse()?);
                 }
                 "--seconds" => o.seconds = Some(value("--seconds")?.parse()?),
+                "-h" | "--help" => {
+                    print!("{}", include_str!("help.txt"));
+                    return Ok(None);
+                }
                 other => bail!("option « {other} » inconnue ; options : {OPTIONS}"),
             }
         }
-        Ok(o)
+        Ok(Some(o))
     }
 
     fn font(&self) -> Result<Font> {
@@ -275,7 +279,9 @@ impl ApplicationHandler for App {
 }
 
 fn main() -> Result<()> {
-    let options = Options::parse()?;
+    let Some(options) = Options::parse()? else {
+        return Ok(());
+    };
     let mut state = LauncherState::new(&options.installed);
     state.refresh(&options.source);
     if options.headless {

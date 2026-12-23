@@ -949,7 +949,17 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Film mince | Dessiné plus large que les gouttes du calcul, à volume égal ; un sol mouillé est assombri (Lekner et Dorf) | Un film d'un demi-millimètre demanderait des centaines de milliers de gouttes |
 | Surface des cuves | Somme d'ondes stationnaires amorties par la viscosité, pour l'image seulement ; 35 % de l'élan d'un objet devient des ondes, la pente est limitée à 0,45 (réglages choisis) | Coûte presque rien, et le niveau de la cuve reste exact |
 | Miel | Absorption et diffusion choisies pour l'affichage : ambré en filet, doré en pot | Pas de mesure publiée utilisable trouvée ; sans diffusion, un grand pot paraissait rouge sombre |
-| Limites des petits volumes | Deux liquides versés ensemble ne se mélangent pas ; les plis du miel qui s'enroule ne restent pas visibles sur le tas ; pas de bulles ni de mousse dans un verre ; un film ne laisse pas de trace humide derrière lui ; la viscosité ne dépend pas de la température ; la lave versée ne se solidifie pas ; en ligne, la couronne de gouttes d'un objet tombé dans une cuve n'est pas vue des joueurs | À reprendre si un jeu en a besoin |
+| Limites des petits volumes | Deux liquides versés ensemble ne se mélangent pas ; les plis du miel qui s'enroule ne restent pas visibles sur le tas ; pas de bulles ni de mousse dans un verre ; un film ne laisse pas de trace humide derrière lui ; en ligne, la couronne de gouttes d'un objet tombé dans une cuve n'est pas vue des joueurs | À reprendre si un jeu en a besoin |
+| Écoulement complet des liquides versés | Particules APIC (Jiang et al., 2015) sur une grille décalée creuse, viscosité implicite couplée à surface libre (Batty et Bridson, 2008), pression avec surface au bon endroit dans la cellule, courbure et angle de contact pour la tension | Les gouttes par positions freinaient l'eau et ne donnaient au miel ni ses vraies vitesses ni ses plis. Écrit pour SE d'après les articles, sans code repris |
+| Où il tourne | Clients et solo, dès la qualité moyenne ; serveur, tests et qualité basse gardent les gouttes | Le serveur décide seulement où le liquide arrive ; l'image demande le détail. Un fil à part calcule le tick suivant : l'image a un tick de retard, jamais d'attente si le calcul tient dans le tick |
+| Finesse | Trois cellules dans le rayon du filet ; au-delà du budget de la qualité (6 000, 16 000 ou 40 000 cellules pour la scène), les cellules grossissent | Le coût reste borné quand la flaque grandit |
+| Viscosité et température | Loi d'Arrhenius autour de la mesure, énergie `viscosity_activation` dans la bibliothèque | Une seule valeur par liquide, vérifiable ; assez juste entre 0 et 60 °C |
+| Écoulement complet et temps réel | Un versement qui dépasse 70 % du tick six fois de suite passe à des cellules deux fois plus grosses ; un calcul en retard laisse la dernière image du liquide au lieu de retenir le jeu (il coule alors un peu moins vite), six ticks au plus | Mesuré sur Ryzen 7 9800X3D et RTX 5070 Ti : à 1280×720, qualité haute : miel 7 ms par image, eau 9 à 11 ms, miel et eau 11 à 12 ms (une image en retard sur 300) ; ultra et cinq liquides à la fois : 14 à 17 ms, à la limite |
+| Goutte qui retombe sur le liquide | Elle avance pas à pas jusqu'à lui et en prend la vitesse | Lue au point milieu, sa vitesse montait à 11 m/s sans qu'elle bouge, et le calcul se coupait en 12 pas par image au lieu de 2 : l'eau est 4,7 fois plus rapide à calculer, avec les mêmes écarts aux lois |
+| Liquide épais (miel, boue, lave) | Pression et tension de surface d'abord, viscosité ensuite, puis une seconde pression | Ajoutée après la viscosité, la tension agitait le bord d'une lave et en faisait sauter des éclats à 0,6 m/s ; coût : environ un quart de calcul en plus pour le miel |
+| Image d'un filet transparent | Un seul rayon suivi, dévié deux fois | Un second suivi dans `fs_water` faisait perdre la carte graphique (RTX 5070 Ti, pilote 621.40), même sans aucun filet à l'image |
+| Écarts mesurés de l'écoulement complet | Flaque visqueuse : 1 à 4 % de la loi de Huppert ; goutte qui vibre : 2 % ; film sur une pente : 2 % à la surface, 6 % au quart de sa hauteur, davantage contre le sol ; front d'un barrage rompu : 6 à 13 % en avance sur Martin et Moyce ; boue sous son épaisseur limite : 0,1 mm/s au lieu de l'arrêt | Essais `bulk_laws.rs` |
+| Limites de l'écoulement complet | Un film plus mince qu'une cellule n'est pas suivi ; la croûte de lave est étalée sur une cellule ; deux versements s'ignorent ; un corps mobile écarte le liquide mais n'en reçoit pas encore la poussée ; angle de contact unique (46°) faute de mesures par matière ; absent du navigateur | À reprendre |
 | Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
 
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
@@ -1004,13 +1014,15 @@ Limites connues : un objet de plusieurs dizaines de mètres est calculé grossi�
 | Fusible, disjoncteur | Courbe thermique : ne coupe pas à 1,13 fois son calibre, coupe à 1,45 fois | Un câble trop fin fond avant que sa protection trop grosse ne saute : c'est son contact qui la fait sauter |
 | Corps humain | Résistance selon la tension (CEI 60479), dose I²t de Dalziel ; blessure en proportion de la dose mortelle | Le différentiel de 30 mA sauve, comme en vrai |
 | Nageur | La tension baisse comme l'inverse de la distance à l'appareil | Mortel tout près, inoffensif à trois mètres |
+| Cordon souple | Les brins cassent selon l'allongement (distance entre les bouts ÷ longueur) : 20 % pour un brin de cuivre recuit (EN 13602), le premier à 10 % parce qu'une torsade n'est pas tendue également ; un par pas au plus. L'usure suit Coffin-Manson à l'exposant ½. Réglage à demander (`flexible`) | Lisible et calculé en direct ; les scènes qui donnent une longueur courte pour fixer une résistance ne changent pas |
+| Endroit abîmé | 30 cm à la sortie du premier bout, avec les brins restants seulement ; il porte la chaleur du câble, le reste chauffe en proportion | Sur une zone bien plus courte, le cuivre voisin évacuerait la chaleur et rien ne fondrait |
 | Aimants | Champ d'un cylindre sur son axe et force B²A/2µ₀, saturation du fer à 1,8 T ; dipôles entre deux aimants | Suffisant à un jeu, sans calcul de champ dans tout l'espace |
 | Orages (phase 159) | Au serveur, chaque éclair au sol du ciel vivant frappe pour de vrai, sans réglage à activer ; deux au plus par tick, et rien n'est rattrapé après un saut dans le temps | Un orage courant ne touche un lieu donné que très rarement ; un ciel accéléré 60 fois ne doit pas ravager la carte |
 | Averses et feu | La pluie qui mouille un objet est celle de son lieu, lue dans `se_sky` | L'orage qui allume un arbre peut aussi l'éteindre |
 | Réseau | Le serveur envoie `Power`, arrondi à quatre chiffres ; les clients ne calculent aucun circuit | Même coupure pour tous |
 | Objet branché mais mal placé | Le câble est ignoré, avec une phrase dans `problems` | Rien ne s'arrête pour une erreur de branchement |
 
-Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une clôture sous tension est au même potentiel partout ; un moteur n'a qu'une vitesse par tension.
+Limites connues : pas de condensateur, de bobine ni de décalage de phase ; une clôture sous tension est au même potentiel partout ; un moteur n'a qu'une vitesse par tension ; un cordon tendu ne retient pas l'appareil qui le tire et sa fiche ne sort pas de la prise ; tout cordon souple casse comme du cuivre recuit, quel que soit son métal.
 
 ## Vent réel (phase 158) — 2026-12-22
 
@@ -1888,6 +1900,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Angle à 15 m/s sur 30 m | 37,4° pour la ligne qui va du sol au centre de gravité de l'ensemble ; le cadre penche de 1 à 3° de plus (largeur du pneu), moins si le pilote se déhanche | C'est ce que l'on mesure sur une vraie moto |
 | Remorque | Articulée au crochet, un angle et une vitesse par remorque ; stabilité calculée par linéarisation, retrouvée par la simulation | La vitesse où elle se met à osciller est annoncée avant l'essai |
 | Remorques et murs | Une remorque bute contre les murs et retient le véhicule qui la tire. Contact résolu tour à tour avec les attelages (8 passes), seulement quand un mur est à portée ; disques de la largeur de la remorque, plus un petit à chaque coin | Mesuré : au plus 9 cm dans un mur à 108 km/h, 5 cm en coupant un angle avec une semi-remorque. Sans mur, le calcul est le même qu'avant |
+| Butée d'attelage | L'attelage bute à 25° en montant ou en descendant, par un ressort amorti ; rien ne change en dessous | Sans butée, un choc à 108 km/h pliait l'ensemble en V et laissait la voiture debout sur le nez pendant dix secondes. La norme des boules demande 20° au moins |
 | Train | Une abscisse et une vitesse sur la voie pour toute la rame ; attelages rigides ; freinage limité par l'adhérence acier sur acier (0,15) et par la propagation de l'air dans la conduite | La distance d'arrêt d'un train vient de là, pas du jeu des attelages |
 | Voie | `RailTrack` : une suite de points, lissée ; un train créé loin de toute voie reçoit un ovale | Une phrase suffit pour voir rouler un train |
 | Aiguillages | Trouvés par la forme : un bout de voie posé dans l'alignement d'une autre s'y raccorde. Le conducteur choisit en braquant, sinon le train suit l'aiguille posée. Quatre aiguillages au plus sous un même train quand il recule ; prise en talon, l'aiguille laisse passer sans se déplacer | Rien à relier à la main ; le choix du conducteur est prédit chez lui comme au serveur |
@@ -2169,7 +2182,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
   casse-briques, qui marche en WebGL2.
 - **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
   passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
-  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
+  refait les calculs de la carte graphique et fige l'image. Mesuré sur une RTX 5070 Ti (Edge 159) : 174 à 180 images par seconde.
+- **Pipelines créés à leur première utilisation** dans le navigateur (`three/pipelines.rs`). Il
+  compile les shaders l'un après l'autre et l'image attend tous ceux demandés avant elle : le moteur
+  en créait 114 d'avance, une scène en utilise 27 à 51. De l'ouverture à la première image de la
+  démolition, même machine : 7,8 s au lieu de 40,9 s à la première visite, 1,3 s au lieu de 26,7 s
+  ensuite. Aucun n'est créé en cours de partie dans les démos ; un jeu qui montre plus tard une
+  matière nouvelle (premier objet en verre) aura une image plus longue à ce moment-là. Il reste
+  surtout les matières : 2,7 à 2,9 s par variante du shader PBR.
 - **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
   en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
 
@@ -2384,7 +2404,7 @@ Pour plus tard :
 | Haut régime | Pales qui s'effacent et disque transparent, qui ne jette qu'une ombre légère | L'œil voit un disque, pas des pales |
 | Distance | 400 m pour un avion ou un hélicoptère, 70 m pour un bateau | Un rotor de 10 m se voit de loin |
 
-Reste : le client navigateur garde les pales immobiles ; un modèle à squelette tourne avec ses propres clips.
+Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les pales d'un modèle `.glb` avec les mêmes règles (`se_core::blades`) ; il ne connaît pas l'état du moteur et se fie au pilote à bord et au mouvement. Les engins sans modèle, dessinés par l'atelier, n'y sont pas encore affichés.
 
 ## Caméra du joueur — 2026-12-22
 
@@ -2400,3 +2420,43 @@ Reste : le client navigateur garde les pales immobiles ; un modèle à squelette
 | Vue intérieure | Sa voiture n'est pas dessinée, sauf si `cabin` dit que le modèle a un habitacle | Les vitres d'un modèle sont opaques dans le moteur ; la vue marche ainsi avec toutes les voitures |
 | Champ choisi par le joueur | Horizontal, en 16:9, de 60 à 100° | C'est l'habitude des réglages de jeu |
 | Touche C en aéronef | Reste aux volets ; V change toujours de vue | La touche servait déjà |
+
+## Défauts relevés en construisant l'aérodrome de démonstration — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Taille d'un modèle `.glb` au serveur | Lue dans l'en-tête du fichier (bornes de chaque objet), gardée en mémoire, relue si le fichier change | Le serveur n'a besoin ni des sommets ni des images ; un en-tête pèse quelques Ko |
+| Distance de vue d'un grand modèle | Coin le plus éloigné × échelle, en plus de la distance habituelle | Même règle que les collisions et les formes de base ; `NetReach` reste prioritaire |
+| Erreurs des scripts d'un joueur | Envoyées au serveur, 50 différentes au plus, la même une fois par minute | Un joueur malveillant ou un script en boucle ne doit pas remplir le journal |
+| Passage du son | 600 points explorés au plus par recherche (40 avant) et 120 par mise à jour ; au-delà, un passage déjà connu attend | 340 suffisent pour 25 pièces meublées sans plafond, et l'image ne doit pas sauter |
+| Avion avec aide | Inclinaison limitée à ce que l'aile porte à cette vitesse (marge de 20 %) ; manche et palonnier retenus près du décrochage, incidence tenue sous 11,5° | C'est ce que fait une protection de domaine de vol ; sans aide, rien ne change |
+| Lampes sur les plantes | Surface mate, mêmes grappes et cartes d'ombre que les objets ; une lampe ombrée par rayons les éclaire sans ombre | Un rayon par feuille coûterait trop ; à revoir si un arbre éclairé à travers un mur gêne |
+
+## Grande carte en ligne, à l'arrêt — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Objets reçus à comparer | Le passage de contrôle (une image sur 16) ne relit que les composants écrits depuis le précédent, d'après les marques de changement de l'ECS | Un script qui change un objet reçu est toujours corrigé, et un décor immobile ne coûte rien |
+| Tissus simulés et budget de mémoire vidéo | Leur modèle est dynamique : toujours en mémoire vidéo, hors du streaming | La simulation écrit dans son tampon ; un modèle en attente n'en a pas |
+| Image déjà montrée | Le fil de rendu attend l'état suivant au lieu de la redessiner | La redessiner retarde la prochaine et gonfle le compteur |
+
+## Lampes d'un grand décor en plein jour — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Projecteurs et panneaux | Rangés seulement dans les grappes que leur faisceau peut toucher (`Beam`), au lieu de toute la boule de leur portée | Gain exact : l'image est la même au point près |
+| Lampe couverte par le soleil | Pas de coupure automatique | À 8 m sous un lampadaire de 6 500 lumens, sa lumière vaut encore environ un dixième du soleil du moteur, et davantage à l'ombre : la couper se verrait. La portée reste au créateur du jeu |
+
+## Ouverture d'un jeu 3D — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Modèles d'un jeu dans une fenêtre | Lus et préparés sur d'autres fils, un quart des cœurs pendant la partie ; l'objet apparaît quand son modèle est prêt | Figée plus de 3 s, la fenêtre perdait sa connexion et recevait tout le monde à nouveau. Une capture attend toujours tout |
+| Images lointaines des personnages de foule | Un seul moteur 3D les photographie toutes, sur un autre fil ; en attendant, le personnage passe par le rendu ordinaire | Deux moteurs complets étaient créés par modèle. Images identiques à l'octet (essai) |
+| Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Au téléphone et hors écran, tout est compilé d'abord | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
+| Changement de qualité avant la fin | L'ancien réglage d'ombres par rayons et de MSAA reste jusqu'à ce que les pipelines du nouveau sachent dessiner le décor | Sinon l'image s'arrêterait plusieurs secondes |
+| Shaders et modèles | La compilation commence dès que les réglages de la scène sont là (1 s d'attente au plus), sur la moitié des cœurs, pendant que les modèles se lisent | L'une attendait l'autre sans raison |
+| Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
+| Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
+| Fusion du décor lointain (HLOD) | Une fenêtre n'attend jamais une fusion ; un rendu hors écran l'attend au bout de 8 images | L'attente figeait l'image jusqu'à 1,6 s sur un petit processeur. Les objets séparés restent affichés en attendant |
+| Cache de shaders du moteur (`PipelineCache`) | Pas ajouté | Vulkan seulement et une fonction `unsafe`. Les pilotes ont le leur, qui peut être plein : à revoir si l'ouverture reste trop longue |

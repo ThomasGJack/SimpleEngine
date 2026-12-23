@@ -31,7 +31,7 @@ use crate::{ClientEntry, McpConfig, McpRequest, Permission, ToolContent, ToolDef
 /// Le moteur doit répondre en moins de ce délai (il traite les requêtes entre deux images).
 const ENGINE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Outils longs (rendu d'une vidéo image par image, simulation enregistrée,
-/// parcours d'éditeur) : délai étendu.
+/// parcours d'éditeur, image du jeu) : délai étendu.
 const LONG_TOOL_TIMEOUT: Duration = Duration::from_secs(900);
 
 /// Taille maximale d'un appel transmis par le lien.
@@ -47,7 +47,19 @@ fn engine_timeout(tool: &str) -> Duration {
         | "race_test_drive"
         | "create_game"
         | "net_probe"
-        | "compare_with_reference" => LONG_TOOL_TIMEOUT,
+        | "compare_with_reference"
+        // Première image d'un projet : le pilote de la carte prépare les shaders, plus de
+        // 30 s sur une machine occupée.
+        | "screenshot"
+        | "screenshot_path_traced"
+        | "cine_preview"
+        | "photo_capture"
+        | "patine_preview"
+        | "sprite_preview"
+        | "view_from"
+        | "record_video"
+        | "observe"
+        | "check_flashes" => LONG_TOOL_TIMEOUT,
         _ => ENGINE_TIMEOUT,
     }
 }

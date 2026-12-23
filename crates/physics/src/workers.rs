@@ -38,6 +38,10 @@ impl Workers {
         if wanted > 0 {
             return wanted;
         }
+        // Tout dort : un tick lent vient alors de la machine, il n'y a rien à répartir.
+        if active == 0 {
+            return 1;
+        }
         let by_load = (load / MS_PER_THREAD) as usize;
         let by_bodies = if active < WORTH_IT {
             1

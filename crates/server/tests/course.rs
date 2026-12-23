@@ -211,12 +211,18 @@ fn play(sentence: &str, count: usize) {
             (true.into(), true.into())
         );
         let (rpm, red, max) = (read("rpm"), read("rpm_red"), read("rpm_max"));
-        assert!(
-            rpm.as_u64() >= Some(700) && red.as_u64() < max.as_u64(),
-            "{rpm} {red} {max}"
-        );
+        let gear = read("gear").as_str().unwrap().to_owned();
+        if sentence.contains("bateaux") {
+            // Un bateau n'a ni compte-tours ni boîte de vitesses.
+            assert_eq!((&rpm, &max, gear.as_str()), (&0.into(), &0.into(), ""));
+        } else {
+            assert!(
+                rpm.as_u64() >= Some(700) && red.as_u64() < max.as_u64(),
+                "{rpm} {red} {max}"
+            );
+            assert!(!gear.is_empty());
+        }
         assert!(read("speed").as_u64() > Some(20));
-        assert!(!read("gear").as_str().unwrap().is_empty());
     }
     if let Ok(dir) = std::env::var("SE_INTERFACE_PNG") {
         std::fs::create_dir_all(&dir).unwrap();

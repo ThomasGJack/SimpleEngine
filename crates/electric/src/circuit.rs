@@ -123,13 +123,15 @@ impl WireHeat {
     fn new(cable: &Cable, metal: &Conductor) -> Self {
         use std::f64::consts::PI;
         let section = f64::from(cable.section) * 1e-6;
+        // Là où des brins ont cassé, il reste moins de métal à chauffer dans la même gaine.
+        let metal_left = section * f64::from(cable.whole());
         let core = (section * 4.0 / PI).sqrt();
         let outer = core + 2.0 * SHEATH;
         let wires = f64::from(cable.wires);
         let sheath = PI / 4.0 * (outer * outer - core * core);
         let thermal = &metal.thermal;
         Self {
-            core: wires * section * thermal.density * thermal.specific_heat.value,
+            core: wires * metal_left * thermal.density * thermal.specific_heat.value,
             sheath: wires * sheath * PVC.0 * PVC.1,
             link: wires * 2.0 * PI * PVC_CONDUCTS / ((core + outer) / (2.0 * core)).ln(),
             surface: PI * outer * (1.0 + 0.6 * (wires - 1.0)),
@@ -450,13 +452,27 @@ impl Wire {
         293.15 + self.priced
     }
 
+    /// Résistance (Ω) d'un fil : en tout, et par mètre de son endroit le plus chaud.
+    fn ohms(&self) -> (f64, f64) {
+        let section = f64::from(self.cable.section);
+        let whole = f64::from(self.cable.whole());
+        if whole >= 1.0 {
+            let ohms = self.metal.wire(self.length, section, self.kelvin());
+            return (ohms, ohms / self.length);
+        }
+        let worn = f64::from(Cable::WORN).min(self.length);
+        let thin = self.metal.wire(worn, section * whole, self.kelvin());
+        // Le reste, plus gros, chauffe moins : en proportion de ce qu'il perd par mètre.
+        let rest = (self.metal).wire(self.length - worn, section, 293.15 + self.priced * whole);
+        (thin + rest, thin / worn)
+    }
+
     /// Fils `+` et neutre, contact entre les deux au bout, fuite à la terre.
     fn branches(&self, out: &mut Vec<Branch>) {
         let ohms = if self.cable.cut {
             1.0 / OPEN
         } else {
-            self.metal
-                .wire(self.length, f64::from(self.cable.section), self.kelvin())
+            self.ohms().0
         };
         out.push(Branch::resistor(self.from[0], self.to[0], ohms));
         if self.cable.wires > 1 {
@@ -651,6 +667,52 @@ impl Circuit {
     pub fn wake_wire(&mut self, wire: usize) {
         let w = &mut self.wires[wire];
         self.islands[w.island].renew_wire(wire, w);
+    }
+
+    /// Tend un cordon sur `distance` mètres : use et casse ses brins, un par appel. `true` : il
+    /// en reste à casser.
+    pub fn pull(&mut self, w: usize, distance: f64) -> bool {
+        /// Tremblement qui n'est pas un changement de sens.
+        const GATE: f64 = 1e-3;
+        let wire = &mut self.wires[w];
+        if !wire.cable.breakable() {
+            return false;
+        }
+        let now = laws::stretch(distance, wire.length);
+        let state = &mut wire.state;
+        let rising = state.pull >= state.turn;
+        if (rising && now >= state.pull) || (!rising && now <= state.pull) {
+            state.pull = now;
+        } else if (now - state.pull).abs() > GATE {
+            if rising {
+                state.fatigue += laws::wear(state.pull - state.turn);
+            }
+            state.turn = state.pull;
+            state.pull = now;
+        }
+        let broken = laws::broken_strands(wire.cable.strands, now, state.fatigue);
+        if broken <= wire.cable.broken {
+            return false;
+        }
+        wire.cable.broken += 1;
+        wire.cable.cut = wire.cable.broken >= wire.cable.strands;
+        wire.touched = true;
+        let more = broken > wire.cable.broken;
+        self.refit(w);
+        more
+    }
+
+    /// Reprend un câble dont les brins, la gaine ou la coupure ont changé.
+    pub fn refit(&mut self, w: usize) {
+        let wire = &mut self.wires[w];
+        wire.thermal = WireHeat::new(&wire.cable, &wire.metal);
+        self.wake_wire(w);
+    }
+
+    /// Îlot d'un câble.
+    #[must_use]
+    pub fn island_of(&self, w: usize) -> usize {
+        self.wires[w].island
     }
 
     /// Appareils du même îlot que `unit`.
@@ -1083,21 +1145,26 @@ impl Circuit {
         let mut busy = false;
         let mut dirty = false;
         let wire = &mut self.wires[w];
-        if wire.cable.cut {
-            return false;
-        }
-        let watts = wire.watts.abs();
+        // Un fil coupé ne chauffe plus, mais il refroidit encore.
+        let cut = wire.cable.cut;
+        let watts = if cut { 0.0 } else { wire.watts.abs() };
         let known = [wire.state.heat, wire.state.sheath];
         if dt <= 0.0 || (watts <= 1e-9 && known.iter().all(|h| *h < 1e-3)) {
             return false;
         }
-        let [heat, sheath] = wire.thermal.after(known, watts / wire.length, dt);
+        let per_meter = if wire.cable.whole() < 1.0 && !cut {
+            let (all, hottest) = wire.ohms();
+            hottest / all
+        } else {
+            1.0 / wire.length
+        };
+        let [heat, sheath] = wire.thermal.after(known, watts * per_meter, dt);
         busy |= (heat - known[0]).abs().max((sheath - known[1]).abs()) > 1e-3 * dt;
         wire.state.sheath = sheath;
         let before = 293.15 + wire.state.heat;
         wire.state.heat = heat;
         let now = 293.15 + heat;
-        dirty |= (heat - wire.priced).abs() > DRIFT;
+        dirty |= !cut && (heat - wire.priced).abs() > DRIFT;
         if wire.cable.insulated && now >= SHEATH_MELTS {
             wire.cable.insulated = false;
             wire.state.trip = 1.0;
@@ -1108,7 +1175,7 @@ impl Circuit {
         if before < SHEATH_BURNS && now >= SHEATH_BURNS {
             events.push(Event::Burning(w));
         }
-        if wire.metal.thermal.melting.is_some_and(|m| now >= m) {
+        if !cut && wire.metal.thermal.melting.is_some_and(|m| now >= m) {
             wire.cable.cut = true;
             wire.touched = true;
             events.push(Event::Cut(w));

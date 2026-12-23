@@ -209,8 +209,8 @@ fn no_pipeline_is_created_during_the_game() {
     }
 }
 
-/// Phase 147 : après une image hors écran sur un autre fil, la première image à l'écran ne
-/// compile plus rien.
+/// Phase 147 : après une image hors écran sur un autre fil, qui a tout préparé, la première image
+/// à l'écran ne compile plus rien.
 #[test]
 fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
     let Some(r) = renderer() else { return };
@@ -228,8 +228,8 @@ fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
                 continuous: true,
                 ..Frame3d::new(camera, &instances)
             };
+            three.prepare_pipelines(&gpu, &frame.post);
             three.warm_up(&gpu, (160, 90), &frame).unwrap();
-            assert!(three.profile().pipelines_created > 0);
             (three, instances)
         }
     })
@@ -256,5 +256,88 @@ fn a_warm_up_on_another_thread_leaves_nothing_to_compile() {
     ] {
         three.warm_up(&gpu, (160, 90), &frame).unwrap();
         assert_eq!(three.profile().pipelines_created, 0);
+    }
+}
+
+/// Après l'écran d'attente, ce que la scène ne montrait pas se compile à côté du jeu : un objet de
+/// verre apparaît quand son pipeline est prêt, une caisse enneigée se montre d'abord sans neige,
+/// et aucune image n'attend.
+#[test]
+fn a_new_kind_of_object_never_stops_the_game() {
+    let Some(r) = renderer() else { return };
+    let gpu = r.gpu().clone();
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut three = Renderer3d::new(&gpu, format).unwrap();
+    let cube = three
+        .load_model(&gpu, &ModelData::cube(1.0, [0.8, 0.7, 0.6, 1.0]))
+        .unwrap();
+    let object = |x: f32, material: Option<MaterialOverride>| ModelInstance {
+        material,
+        ..ModelInstance::new(cube, Mat4::from_translation(Vec3::X * x))
+    };
+    let plain = [object(0.0, None)];
+    let everything = [
+        plain[0],
+        object(
+            -2.0,
+            Some(MaterialOverride {
+                base_color: [0.6, 0.8, 1.0, 0.3],
+                ..MaterialOverride::default()
+            }),
+        ),
+        object(
+            2.0,
+            Some(MaterialOverride {
+                toon: true,
+                ..MaterialOverride::default()
+            }),
+        ),
+    ];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
+    let start = Frame3d {
+        continuous: true,
+        ..Frame3d::new(camera, &plain)
+    };
+    three.warm_up(&gpu, (160, 90), &start).unwrap();
+    let view = gpu
+        .device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 160,
+                height: 90,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut draw = |instances| {
+        let frame = Frame3d {
+            instances,
+            ..start.clone()
+        };
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        three
+            .draw(&gpu, &mut encoder, &view, (160, 90), &frame)
+            .unwrap();
+        three.submit(&gpu, encoder);
+        gpu.wait_idle().unwrap();
+        let p = three.profile();
+        assert_eq!(p.pipelines_created, 0, "{}", p.summary());
+        p.instances
+    };
+    assert_eq!(draw(&plain), 1);
+    // La caisse à style est déjà là, le verre se prépare.
+    assert_eq!(draw(&everything), 2);
+    let started = std::time::Instant::now();
+    while draw(&everything) < 3 {
+        assert!(started.elapsed().as_secs() < 120, "le verre n'arrive pas");
     }
 }

@@ -3,9 +3,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use se_render::{
-    Camera3d, FieldSettings, Frame3d, ImageData, ModelData, OffscreenRenderer, ScatterSettings,
+    Camera3d, DirectionalLight, FieldSettings, Frame3d, ImageData, ModelData, ModelInstance,
+    OffscreenRenderer, PointLight, PostSettings, Quality, ScatterSettings, Tonemap,
 };
 
 fn renderer(w: u32, h: u32) -> Option<OffscreenRenderer> {
@@ -163,4 +164,133 @@ fn streaming_only_keeps_nearby_cells() {
     let after = r.renderer_3d().unwrap().massive().stats();
     assert!(after.resident_instances < 5_000, "{after:?}");
     assert!(after.resident_cells > 0);
+}
+
+/// La nuit, une lampe éclaire un décor massif comme un objet ordinaire, de près et en imposteur,
+/// et un mur lui fait de l'ombre.
+#[test]
+fn a_lamp_lights_a_field_like_any_object() {
+    let Some(mut r) = renderer(128, 128) else {
+        return;
+    };
+    let mut cube = ModelData::builtin("@cube").unwrap();
+    for m in &mut cube.materials {
+        (m.base_color, m.roughness) = ([0.5, 0.5, 0.5, 1.0], 1.0);
+    }
+    let cube_id = r.load_model(&cube).unwrap();
+    let object = ModelInstance::new(cube_id, Mat4::IDENTITY);
+    // Entre la lampe et le décor, hors de l'image.
+    let wall = ModelInstance::new(
+        cube_id,
+        Mat4::from_translation(Vec3::new(2.0, 3.0, 5.0))
+            * Mat4::from_scale(Vec3::new(3.0, 3.0, 0.2)),
+    );
+    let shot = |r: &mut OffscreenRenderer, name: &str, things: &[ModelInstance], lit, clusters| {
+        let mut post = PostSettings::preset(Quality::Low);
+        post.tonemap = Tonemap::None;
+        post.exposure.auto = false;
+        post.exposure.compensation = 0.0;
+        post.bloom.enabled = false;
+        post.lueur.enabled = false;
+        post.gi.enabled = false;
+        post.shadows.enabled = true;
+        post.shadows.point_shadows = true;
+        post.myriade.enabled = clusters;
+        let lamp = PointLight {
+            position: Vec3::new(4.0, 6.0, 10.0),
+            color: Vec3::ONE,
+            intensity: 150.0,
+            range: 60.0,
+            shadows: things.contains(&wall),
+            ..PointLight::default()
+        };
+        let image = r
+            .render_3d(&Frame3d {
+                light: DirectionalLight {
+                    intensity: 0.0,
+                    ambient: Vec3::ZERO,
+                    ..DirectionalLight::default()
+                },
+                clear_color: [0.0, 0.0, 0.0, 1.0],
+                post,
+                point_lights: if lit {
+                    std::slice::from_ref(&lamp)
+                } else {
+                    &[]
+                },
+                ..Frame3d::new(camera(Vec3::new(0.0, 0.0, 4.0), Vec3::ZERO), things)
+            })
+            .unwrap();
+        std::fs::write(
+            format!("../../target/massive_lampe_{name}.png"),
+            image.to_png().unwrap(),
+        )
+        .ok();
+        let at = (64 * 128 + 64) * 4;
+        f32::from(image.rgba()[at + 1])
+    };
+    let wanted = [false, true].map(|clusters| shot(&mut r, "objet", &[object], true, clusters));
+    assert!(wanted[0] > 60.0, "{wanted:?}");
+    for (name, distance) in [("proche", 1000.0), ("imposteur", 0.5)] {
+        let one = vec![se_render::ScatterInstance::default()];
+        let settings = FieldSettings {
+            lod1_distance: Some(distance),
+            impostor_distance: Some(distance),
+            ..FieldSettings::default()
+        };
+        let field = r.add_field(&cube, one, settings).unwrap();
+        for (wanted, clusters) in wanted.into_iter().zip([false, true]) {
+            let dark = shot(&mut r, name, &[], false, clusters);
+            let lit = shot(&mut r, name, &[], true, clusters);
+            let shaded = shot(&mut r, &format!("{name}_ombre"), &[wall], true, clusters);
+            eprintln!("{name}, grappes {clusters} : objet {wanted}, champ {lit}, ombre {shaded}");
+            assert!(dark < 2.0, "{name} : {dark} sans lampe");
+            assert!(
+                (lit - wanted).abs() < 0.08 * wanted,
+                "{name} : {lit} / {wanted}"
+            );
+            assert!(
+                shaded < 0.1 * lit,
+                "{name} : {shaded} derrière le mur, {lit} sans"
+            );
+        }
+        r.renderer_3d().unwrap().massive_mut().remove_field(field);
+    }
+}
+
+/// Un modèle préparé une fois et semé dans deux champs donne la même image, à l'octet, que deux
+/// champs qui préparent chacun le leur.
+#[test]
+fn fields_that_share_a_model_look_the_same() {
+    let Some(mut shared) = renderer(320, 180) else {
+        return;
+    };
+    let mut apart = renderer(320, 180).unwrap();
+    let groves = [-60.0, 60.0].map(|x| {
+        ScatterSettings {
+            count: 400,
+            center: Vec3::new(x, 0.0, 0.0),
+            area: Vec2::splat(100.0),
+            seed: 3,
+            scale: (0.8, 1.3),
+        }
+        .generate()
+    });
+    let settings = FieldSettings {
+        crown_shade: true,
+        ..FieldSettings::default()
+    };
+    let tree = ModelData::broadleaf_tree();
+    let (gpu, three) = shared.gpu_and_renderer_3d().unwrap();
+    let massive = three.massive_mut();
+    let model = std::sync::Arc::new(massive.field_model(gpu, &tree, true).unwrap());
+    for grove in groves {
+        massive.add_field_of(gpu, &model, grove.clone(), settings);
+        apart.add_field(&tree, grove, settings).unwrap();
+    }
+    let cam = camera(Vec3::new(0.0, 8.0, 70.0), Vec3::ZERO);
+    let frame = Frame3d::new(cam, &[]);
+    let [a, b] = [&mut shared, &mut apart].map(|r| r.render_3d(&frame).unwrap());
+    assert!(green_pixels(&a) > 1000);
+    assert_eq!(a.rgba(), b.rgba());
 }

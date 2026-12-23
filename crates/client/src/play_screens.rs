@@ -4,7 +4,8 @@
 //! - `pause` : Échap (Start à la manette), en ligne hors d'une course ;
 //! - l'affichage de jeu (`hud`, ou le seul écran marqué `"hud": true`) : en ligne, hors d'une
 //!   course, dès que le joueur est dans la partie ;
-//! - `aide_touches` : une seule fois par joueur, au début de sa première partie.
+//! - `aide_touches` : une seule fois par joueur, au début de sa première partie ; un clic
+//!   n'importe où, Échap ou Entrée la ferme.
 //!
 //! L'option `options.game.names` (noms au-dessus des joueurs) et l'aide déjà vue sont gardées dans
 //! le dossier du joueur, fichier [`USER_FILE`].
@@ -243,6 +244,19 @@ impl PlayScreens {
         self.open(world, &hud);
     }
 
+    /// Une course a ses propres compteurs : l'affichage de jeu ouvert à l'arrivée, avant que la
+    /// course soit connue, leur laisse la place.
+    pub fn hide_hud(&mut self, world: &mut World) {
+        if !std::mem::replace(&mut self.hud_shown, false) {
+            return;
+        }
+        if let Some(mut flow) = world.get_non_send_mut::<UiFlow>()
+            && let Some(hud) = flow.main_hud().map(str::to_owned)
+        {
+            flow.close(&hud);
+        }
+    }
+
     /// Montre les touches à la première partie du joueur, dès qu'aucun menu n'est ouvert.
     pub fn first_help(&mut self, world: &mut World) {
         if self.choices.help_seen
@@ -294,7 +308,14 @@ mod tests {
         screens.first_help(&mut world);
         assert_eq!(stack(&world), [HELP_SCREEN]);
         assert!(help_open(&world));
-        world.get_non_send_mut::<UiFlow>().unwrap().close_top();
+        // Un clic à côté du bouton suffit ; l'image d'ouverture, elle, n'écoute pas encore.
+        let registry = se_ecs::ComponentRegistry::with_base_components();
+        let (mut ui, _) = crate::game_ui::GameUi::new(&root);
+        let corner = Some(glam::Vec2::new(5.0, 700.0));
+        ui.frame(&mut world, &registry, (1280, 720), corner, true);
+        assert!(help_open(&world));
+        ui.frame(&mut world, &registry, (1280, 720), corner, true);
+        assert!(!help_open(&world));
         screens.first_help(&mut world);
         assert!(stack(&world).is_empty());
         let mut again = PlayScreens::new(Some(&dir), true);
@@ -313,6 +334,10 @@ mod tests {
         world.get_non_send_mut::<UiFlow>().unwrap().close("hud");
         screens.show_hud(&mut world);
         assert!(stack(&world).is_empty() && screens.messages.is_empty());
+        let mut late = PlayScreens::new(None, true);
+        late.show_hud(&mut world);
+        late.hide_hud(&mut world);
+        assert!(stack(&world).is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -139,6 +139,8 @@ electric.cable({ from = secteur, to = lampe, section = 1.5 })
 
 `section` est la grosseur du câble en mm². Trop fin pour l'appareil, il chauffe et peut prendre feu. `electric_device` crée aussi batterie, moteur, radiateur, interrupteur, fusible et disjoncteur. `electric_magnet` pose un aimant, `electric_strike` fait tomber la foudre, `electric_state` mesure tensions et courants.
 
+Pour un cordon qui peut casser, ajoute `flexible = true` et une longueur (`length`, en mètres). Si l'appareil s'éloigne trop, ses brins lâchent un à un ; avec moins de cuivre, le même courant chauffe le cordon jusqu'à faire fondre sa gaine. `repair = true` en pose un neuf.
+
 ## Gaz et pression
 
 `gas_volume` crée l'air d'une pièce (`room`), un réservoir (`tank`), un ballon d'hélium (`balloon`) ou une cabine (`cabin`). `gas_link` les relie par une vanne, `gas_piston` pousse un vérin.

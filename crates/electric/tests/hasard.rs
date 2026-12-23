@@ -138,6 +138,13 @@ impl Game {
                     r["from_pole"] = json!(d.pick(&["+", "-", "out"]));
                     r["to_pole"] = json!(d.pick(&["+", "-", "out"]));
                 }
+                // Cordon souple, souvent trop court.
+                if d.below(3) == 0 {
+                    r["flexible"] = json!(true);
+                    if d.below(2) == 0 {
+                        r["length"] = json!(d.wide());
+                    }
+                }
                 serde_json::from_value(r)
                     .map_err(|e| e.to_string())
                     .and_then(|r| se_electric::cable_command(world, &r))

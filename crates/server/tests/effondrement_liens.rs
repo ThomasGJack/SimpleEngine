@@ -16,7 +16,8 @@ use se_vehicle::VehicleState;
 use serde_json::{Value, json};
 
 fn start(players: usize) -> (Table, Vec<Screen>) {
-    let table = Table::new(&MemoryWorldStore::new());
+    // Un morceau lancé par la voiture glisse à plus de 60 m : il ne doit pas tomber du bord.
+    let table = Table::on_ground(&MemoryWorldStore::new(), 200.0);
     let port = table.game.net.local_addr().unwrap().port();
     let screens = (0..players).map(|i| Screen::new(port, i)).collect();
     (table, screens)
@@ -77,6 +78,30 @@ fn down(table: &mut Table, id: EntityId) -> bool {
         .is_none_or(|(_, s)| s.fallen || !s.shards.loose.is_empty() || !s.shards.gone.is_empty())
 }
 
+/// Attend que les morceaux se posent : l'écran d'un joueur montre avec un peu de retard ce qui
+/// roule encore.
+fn settle(table: &mut Table, screens: &mut [Screen]) {
+    let mut restless = Vec::new();
+    for _ in 0..20 {
+        restless = ruins_of(table)
+            .into_iter()
+            .flat_map(|(id, (_, s))| s.shards.loose.into_iter().map(move |l| (id, l)))
+            .filter(|(_, l)| !l.resting && l.velocity.length() > 0.05)
+            .map(|(id, l)| {
+                format!(
+                    "{id}, morceau {} : {} à {}",
+                    l.shard, l.velocity, l.position
+                )
+            })
+            .collect();
+        live(table, screens, 1.0);
+        if restless.is_empty() {
+            return;
+        }
+    }
+    panic!("les décombres roulent toujours : {restless:?}");
+}
+
 /// Tous les joueurs voient les ruines du serveur.
 fn same_for_all(table: &mut Table, screens: &[Screen]) {
     let truth = ruins_of(table);
@@ -131,6 +156,7 @@ fn une_voiture_prend_un_poteau_et_l_abri_tombe() {
         json!({ "id": car, "throttle": 0, "buttons": ["handbrake"] }),
     );
     live(&mut table, &mut screens, 5.0);
+    settle(&mut table, &mut screens);
     same_for_all(&mut table, &screens);
     println!("{:.1} Ko/s au plus fort", peak as f32 / 1024.0);
     assert!(peak < LIMIT);

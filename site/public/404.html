@@ -3,16 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Page introuvable — SimpleEngine</title>
+<title>Page introuvable · Page not found — SimpleEngine</title>
+<meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main class="section centre">
-  <img src="/img/branding/icone.svg" alt="" width="96" height="96" style="margin:0 auto 24px">
+<main class="section centre introuvable">
+  <img src="/img/branding/icone.svg" alt="" width="96" height="96">
   <h1>Page introuvable</h1>
   <p class="chapo">La page demandée n'existe pas ou a été déplacée.</p>
-  <p style="margin-top:28px"><a class="bouton bouton--plein" href="/">Retour à l'accueil</a></p>
+  <p class="introuvable__boutons"><a class="bouton bouton--plein" href="/">Retour à l'accueil</a></p>
+  <div lang="en" class="introuvable__en">
+    <h2>Page not found</h2>
+    <p class="chapo">The page you asked for does not exist or has moved.</p>
+    <p class="introuvable__boutons"><a class="bouton" href="/en/">Back to the home page</a></p>
+  </div>
 </main>
 </body>
 </html>

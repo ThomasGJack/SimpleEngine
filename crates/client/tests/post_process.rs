@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use client::capture::Capturer;
 use se_command::CommandHistory;
 use se_core::Engine;
+use se_ecs::DirectionalLight;
 use se_mcp::{
     McpLog, McpRequest, RunState, ScreenshotRequest, ToolContent, ToolContext, handle_request,
 };
@@ -126,6 +127,12 @@ fn mean_saturation(image: &ImageData) -> f32 {
 fn every_effect_is_driven_by_mcp_and_changes_the_image() {
     let mut s = Session::new();
     s.ok("load_scene", json!({"path": "scenes/village3d.sescene"}));
+    // Soleil de fin d'après-midi : à midi, la clarté du village est déjà celle que vise
+    // l'exposition automatique, qui n'a alors rien à corriger.
+    let world = &mut s.engine.world;
+    for mut sun in world.query::<&mut DirectionalLight>().iter_mut(world) {
+        sun.intensity = 1.0;
+    }
 
     // Référence « avant » : préréglage bas, effets coupés (rendu de la phase 17).
     s.ok("set_render_quality", json!({"quality": "low"}));

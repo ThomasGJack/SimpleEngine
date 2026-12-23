@@ -7,6 +7,7 @@
 //! n'est ajouté au coût d'une scène immobile.
 
 use super::*;
+use crate::three::pipelines::RenderPipeline;
 
 /// Format de la vitesse : écart en UV.
 pub(crate) const VELOCITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -81,9 +82,9 @@ struct BoxRaw {
 pub(super) struct VelocityPass {
     layout: wgpu::BindGroupLayout,
     boxes_layout: wgpu::BindGroupLayout,
-    rigid: wgpu::RenderPipeline,
-    skinned: wgpu::RenderPipeline,
-    boxes: wgpu::RenderPipeline,
+    rigid: RenderPipeline,
+    skinned: RenderPipeline,
+    boxes: RenderPipeline,
     params: wgpu::Buffer,
     joints: wgpu::Buffer,
     meshes: wgpu::Buffer,

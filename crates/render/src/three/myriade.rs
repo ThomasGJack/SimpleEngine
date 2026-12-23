@@ -18,7 +18,9 @@
 
 use glam::{Mat4, Vec3, Vec4};
 
-use super::lamp::{LAMP_BUFFER_WORDS, LOBES_AT, LightProfileId, profile_offset};
+use super::lamp::{
+    LAMP_BUFFER_WORDS, LOBES_AT, LampKind, LampShape, LightProfileId, profile_offset,
+};
 use super::lamp_lobe::lobe_words;
 use super::renderer::parallel::par_jobs_if;
 
@@ -54,6 +56,8 @@ pub struct ClusterLight {
     pub ray_shadows: bool,
     /// Numéro de forme de la lampe (phase 121), 0 pour une ampoule simple.
     pub shape: u32,
+    /// Côté éclairé, si la lampe n'éclaire pas tout autour d'elle.
+    pub beam: Option<Beam>,
 }
 
 /// Résultat de [`build_clusters`] : une entrée `[début, nombre]` par grappe dans
@@ -210,6 +214,48 @@ impl ClusterBounds {
         // touche tout juste.
         d.length_squared() <= r * r * 1.0001 + 1e-6
     }
+
+    /// Le faisceau d'un projecteur ou d'un panneau (sommet `c` en vue) peut éclairer un point de
+    /// la grappe `(x, y, z)`. Prudent : la grappe est remplacée par la boule qui l'entoure.
+    fn in_beam(&self, x: u32, y: u32, z: u32, c: Vec3, beam: &Beam) -> bool {
+        let bx = self.x[(z * CLUSTER_X + x) as usize];
+        let by = self.y[(z * CLUSTER_Y + y) as usize];
+        let bz = self.z[z as usize];
+        let lo = Vec3::new(bx[0], by[0], -bz[1]);
+        let hi = Vec3::new(bx[1], by[1], -bz[0]);
+        let reach = (hi - lo).length() * 0.5 * 1.01 + 1e-3;
+        let to = (lo + hi) * 0.5 - c;
+        let along = to.dot(beam.axis);
+        let aside = (to - beam.axis * along).length();
+        let (sin, cos) = beam.half_angle;
+        along > -reach && aside * cos - along * sin <= reach
+    }
+}
+
+/// Côté éclairé d'une lampe : rien au-delà de `half_angle` autour de `axis`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beam {
+    /// Direction éclairée (unitaire).
+    pub axis: Vec3,
+    /// Sinus et cosinus du demi-angle, de 90° au plus.
+    pub half_angle: (f32, f32),
+}
+
+impl Beam {
+    /// Faisceau de la lampe de forme `shape` ; `None` si elle éclaire tout autour d'elle.
+    #[must_use]
+    pub fn of(shape: &LampShape) -> Option<Self> {
+        let cos = match shape.kind {
+            LampKind::Spot => shape.cones.1,
+            LampKind::Panel => 0.0,
+            LampKind::Point | LampKind::Tube => return None,
+        };
+        let axis = shape.axis.try_normalize()?;
+        (0.0..=1.0).contains(&cos).then(|| Self {
+            axis,
+            half_angle: ((1.0 - cos * cos).max(0.0).sqrt(), cos),
+        })
+    }
 }
 
 /// Range les lumières dans les grappes de la caméra (`view`, `proj` sans gigue TAA).
@@ -239,10 +285,16 @@ pub fn build_clusters(
                 continue;
             };
             let center = view.transform_point3(l.position);
+            let beam = l.beam.map(|b| Beam {
+                axis: view.transform_vector3(b.axis),
+                ..b
+            });
             for z in b[4]..=b[5] {
                 for y in b[2]..=b[3] {
                     for x in b[0]..=b[1] {
-                        if bounds.touches(x, y, z, center, l.range) {
+                        if bounds.touches(x, y, z, center, l.range)
+                            && beam.is_none_or(|b| bounds.in_beam(x, y, z, center, &b))
+                        {
                             hits.push(((start + k) as u32, cluster_index(x, y, z) as u32));
                         }
                     }
@@ -513,6 +565,24 @@ impl MyriadeGpu {
     }
 }
 
+/// WGSL : listes de lampes et formes de `pbr.wgsl` (liaisons 20 et 21 du groupe 0), pour un
+/// autre rendu qui déclare `lights`. À placer derrière `effects::lights_source`.
+pub(crate) fn lists_source() -> String {
+    let pbr = include_str!("pbr.wgsl");
+    let part = |from: &str, to: &str| {
+        pbr.find(from)
+            .and_then(|at| pbr.get(at..))
+            .and_then(|rest| rest.get(..rest.find(to)?))
+            .unwrap_or_default()
+    };
+    [
+        part("struct MyriadeParams", "const MYRIADE_MAX_RAYS"),
+        part("fn myriade_cluster(", "fn myriade_hash("),
+        super::lamp::LAMP_WGSL,
+    ]
+    .join("\n")
+}
+
 /// Entrées de disposition du PBR pour Myriade (liaisons 20 et 21).
 pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
     let buffer = |binding, ty| wgpu::BindGroupLayoutEntry {
@@ -557,7 +627,76 @@ mod tests {
             color: Vec3::ONE,
             ray_shadows: false,
             shape: 0,
+            beam: None,
         }
+    }
+
+    /// Un projecteur ou un panneau quitte les grappes qu'il n'éclaire pas, jamais celle d'un
+    /// point qu'il éclaire.
+    #[test]
+    fn a_beam_keeps_every_point_it_lights() {
+        let (view, proj) = camera();
+        let to_world = view.inverse();
+        let unproject = proj.inverse();
+        let mut seed = 7u32;
+        let mut random = |lo: f32, hi: f32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            lo + (hi - lo) * (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let (mut lit, mut kept, mut all) = (0, 0, 0);
+        for k in 0..60 {
+            let shape = if k % 3 == 0 {
+                LampShape::panel(2.0, 1.0)
+            } else {
+                LampShape::spot(20.0, random(25.0, 178.0))
+            };
+            let shape = LampShape {
+                axis: Vec3::new(random(-1.0, 1.0), random(-1.0, 1.0), random(-1.0, 1.0))
+                    .normalize_or(Vec3::NEG_Y),
+                ..shape
+            };
+            let bulb = light(
+                random(-20.0, 20.0),
+                random(-5.0, 10.0),
+                random(-60.0, 10.0),
+                random(5.0, 50.0),
+            );
+            let lamp = ClusterLight {
+                beam: Beam::of(&shape),
+                ..bulb
+            };
+            assert!(lamp.beam.is_some());
+            let count = |l| {
+                let c = build_clusters(view, proj, 0.1, 200.0, &[l]);
+                (c.indices.len(), c)
+            };
+            let (around, _) = count(bulb);
+            let (few, clusters) = count(lamp);
+            all += around;
+            kept += few;
+            for _ in 0..4000 {
+                let (x, y) = (random(-1.0, 1.0), random(-1.0, 1.0));
+                let depth = 0.1 * 2000f32.powf(random(0.0, 1.0));
+                let ray = unproject.project_point3(Vec3::new(x, y, 0.5));
+                let p = to_world.transform_point3(ray * (depth / -ray.z));
+                let away = p - lamp.position;
+                let cos = if shape.kind == LampKind::Spot {
+                    shape.cones.1
+                } else {
+                    0.0
+                };
+                if away.length() >= lamp.range || away.normalize().dot(shape.axis) <= cos {
+                    continue;
+                }
+                let tile = |v: f32, n: u32| (((v * 0.5 + 0.5) * n as f32) as u32).min(n - 1);
+                let slice = depth_slice(depth, 0.1, 200.0).unwrap();
+                let at = cluster_index(tile(x, CLUSTER_X), tile(-y, CLUSTER_Y), slice);
+                assert_eq!(clusters.headers[at][1], 1, "{shape:?} {p}");
+                lit += 1;
+            }
+        }
+        assert!(lit > 5000, "{lit}");
+        assert!(kept * 10 < all * 7, "{kept} grappes sur {all}");
     }
 
     #[test]

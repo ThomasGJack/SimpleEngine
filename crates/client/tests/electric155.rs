@@ -392,6 +392,42 @@ fn a_lit_room(quality: &str) {
     assert!(mean(&cut) < 1.2 * mean(&off), "{quality}");
 }
 
+/// Un lampadaire du catalogue transformé en lampe : son abat-jour s'éteint avec le courant.
+#[test]
+fn a_furniture_lamp_goes_dark_without_current() {
+    for quality in ["low", "medium", "high"] {
+        let mut s = Session::new(&format!("shade-{quality}"));
+        s.json("set_render_quality", json!({ "quality": quality }));
+        s.create(json!({ "Environment": { "time_of_day": 0.0 } }));
+        let lamp = s.create(json!({
+            "Transform3d": { "translation": [0, 0, 0] },
+            "Model3d": { "model": "@lampadaire" }
+        }));
+        s.device(json!({ "id": lamp, "kind": "lamp", "watts": 12 }));
+        let source = s.device(json!({ "kind": "generator", "position": [-6, 0, 0] }));
+        s.cable(json!({ "from": source, "to": lamp }));
+        if !s.gpu() {
+            return;
+        }
+        let shade = |s: &mut Session, name: &str| {
+            s.step(0.5);
+            let name = format!("{name}_{quality}");
+            let near = s.shot(&name, json!([0, 1.5, 0.8]), json!([0, 1.5, 0]), [160, 90]);
+            // Le milieu de l'abat-jour, sans le ciel autour.
+            let at = (45 * 160 + 80) * 4;
+            near.rgba()[at..at + 3]
+                .iter()
+                .map(|c| f64::from(*c))
+                .sum::<f64>()
+        };
+        let on = shade(&mut s, "abat_jour_allume");
+        s.device(json!({ "id": source, "on": false }));
+        let off = shade(&mut s, "abat_jour_eteint");
+        println!("{quality} : allumé {on:.1}, éteint {off:.1}");
+        assert!(on > 3.0 * off, "{quality} : {on} / {off}");
+    }
+}
+
 /// Une boule lumineuse qui porte sa lumière, comme un débutant la fait : éclairée ou éteinte, la
 /// pièce doit changer autant dans chaque qualité.
 #[test]

@@ -624,9 +624,22 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let below = select(liquid.size.y, thick, running) + 0.5;
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
-        var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        // Un filet est une lentille ronde : le rayon ressort de l'autre côté, encore plus dévié, et
+        // montre ce qui l'entoure à l'envers. Un seul rayon est suivi, filet ou non : un de plus
+        // ici bloquait la carte sur le pilote NVIDIA 621.40.
+        let lens = beads && in.crest < 0.0;
+        var start = in.world;
+        var ray = down;
+        if lens {
+            let across = 2.0 * max(dot(-n, down), 0.0);
+            let far_side = n + down * across;
+            let leaves = refract(down, -far_side / max(length(far_side), 1e-4), layer.y);
+            ray = select(down, leaves, dot(leaves, leaves) > 0.0);
+            start += down * across * thick / 1.6;
+        }
+        var hit = trace(start, ray, min(bottom, FAR_UNDER_WATER), 40);
         let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
-        if running && hit.found {
+        if running && hit.found && !lens {
             // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière
             // une berge qui cache le fond, et une berge devant l'eau n'est pas le fond : dans les
             // deux cas, le fond est là où la grille le dit.
@@ -636,22 +649,13 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         var body = glow(layer, select(liquid.size.y, thick, running)) * light;
         if beads {
             let behind = textureSampleLevel(background, linear_sampler,
-                clamp(to_uv(nature.view_proj * vec4<f32>(in.world + down * 2.0 * thick, 1.0)),
+                clamp(to_uv(nature.view_proj * vec4<f32>(start + ray * select(2.0, 12.0, lens) * thick, 1.0)),
                     vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
             // Plus petite que quelques pixels, une goutte ne montre plus une image retournée.
             let near = textureSampleLevel(background, linear_sampler,
                 clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
             let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
             var through = mix(near, select(behind, hit.color, hit.found), sharp);
-            if in.crest < 0.0 {
-                // Un filet est une lentille ronde : le rayon ressort de l'autre côté, encore plus
-                // dévié, et montre ce qui l'entoure à l'envers.
-                let across = 2.0 * max(dot(-n, down), 0.0);
-                let far_side = n + down * across;
-                let leaves = refract(down, -normalize(far_side), layer.y);
-                let round = seen(in.world + down * across * thick / 1.6, select(down, leaves, any(leaves != vec3<f32>(0.0))));
-                through = mix(near, round, sharp);
-            }
             if in.crest >= 0.0 {
                 // Un sol mouillé est plus sombre : une partie de la lumière qu'il renvoie reste
                 // prise sous le film et y est absorbée (Lekner et Dorf, 1988). 0,47 : part que la
@@ -852,8 +856,15 @@ fn ior_of(index: u32) -> f32 {
 }
 
 fn ripple(x: i32, z: i32) -> f32 {
-    let i = clamp(x, 0, 15) + 16 * clamp(z, 0, 15);
-    return liquid.ripples[i / 4][i % 4];
+    let i = u32(clamp(x, 0, 15) + 16 * clamp(z, 0, 15));
+    // Sans indexer un vecteur par une variable : certains pilotes s'y bloquent.
+    let four = liquid.ripples[i >> 2u];
+    let two = select(four.xy, four.zw, (i & 2u) != 0u);
+    return select(two.x, two.y, (i & 1u) != 0u);
+}
+
+fn ripple_row(x: i32, z: i32) -> vec4<f32> {
+    return vec4<f32>(ripple(x - 1, z), ripple(x, z), ripple(x + 1, z), ripple(x + 2, z));
 }
 
 // Surface de la cuve en `p` : hauteur autour du niveau, puis pentes selon X et Z. Courbe de
@@ -873,14 +884,15 @@ fn ripple_at(p: vec3<f32>) -> vec3<f32> {
         3.0 * u.y * u.y * u.y - 6.0 * u.y * u.y + 4.0, t.y * t.y * t.y) / 6.0;
     let dx = vec4<f32>(-u.x * u.x, 3.0 * t.x * t.x - 4.0 * t.x, -3.0 * u.x * u.x + 4.0 * u.x, t.x * t.x) / 2.0;
     let dz = vec4<f32>(-u.y * u.y, 3.0 * t.y * t.y - 4.0 * t.y, -3.0 * u.y * u.y + 4.0 * u.y, t.y * t.y) / 2.0;
-    var out = vec3<f32>(0.0);
-    for (var j = 0; j < 4; j++) {
-        let z = i32(cell.y) + j - 1;
-        let x = i32(cell.x);
-        let row = vec4<f32>(ripple(x - 1, z), ripple(x, z), ripple(x + 1, z), ripple(x + 2, z));
-        out += vec3<f32>(dot(row, wx) * wz[j], dot(row, dx) * wz[j] * scale.x, dot(row, wx) * dz[j] * scale.y);
-    }
-    return out;
+    let x = i32(cell.x);
+    let z = i32(cell.y);
+    let a = ripple_row(x, z - 1);
+    let b = ripple_row(x, z);
+    let c = ripple_row(x, z + 1);
+    let d = ripple_row(x, z + 2);
+    let along = vec4<f32>(dot(a, wx), dot(b, wx), dot(c, wx), dot(d, wx));
+    let across = vec4<f32>(dot(a, dx), dot(b, dx), dot(c, dx), dot(d, dx));
+    return vec3<f32>(dot(along, wz), dot(across, wz) * scale.x, dot(along, dz) * scale.y);
 }
 
 // Distance où le rayon traverse la surface ondulée (niveau `level`), au plus `reach`.
@@ -900,32 +912,30 @@ fn meet_surface(p: vec3<f32>, dir: vec3<f32>, level: f32, reach: f32) -> f32 {
     if lo >= hi {
         return 1e30;
     }
-    let steps = 20;
     // Juste après une traversée, le côté est celui où va le rayon.
     let skip = lo + (hi - lo) * 1e-3 + 1e-5;
-    var last = skip;
     let start = p + dir * skip;
     let under = start.y - level - ripple_at(start).x < 0.0;
-    for (var i = 1; i <= steps; i++) {
-        let to = mix(skip, hi, f32(i) / f32(steps));
-        let at = p + dir * to;
-        if (at.y - level - ripple_at(at).x < 0.0) != under {
-            var a = last;
-            var b = to;
-            for (var k = 0; k < 7; k++) {
-                let middle = 0.5 * (a + b);
-                let q = p + dir * middle;
-                if (q.y - level - ripple_at(q).x < 0.0) == under {
-                    a = middle;
-                } else {
-                    b = middle;
-                }
-            }
-            return b;
+    // Vingt pas pour trouver où le rayon change de côté, puis sept moitiés pour s'en approcher :
+    // une seule boucle, de longueur fixe.
+    var near = skip;
+    var far = hi;
+    let step = (hi - skip) / 20.0;
+    var found = false;
+    for (var i = 0; i < 27; i++) {
+        if !found && i >= 20 {
+            break;
         }
-        last = to;
+        let to = select(min(near + step, hi), 0.5 * (near + far), found);
+        let at = p + dir * to;
+        if (at.y - level - ripple_at(at).x < 0.0) == under {
+            near = to;
+        } else {
+            far = to;
+            found = true;
+        }
     }
-    return 1e30;
+    return select(1e30, far, found);
 }
 
 struct TankPixel {

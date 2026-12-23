@@ -112,6 +112,21 @@ fn a_still_scenery_is_read_once_and_every_change_arrives() {
     assert_eq!(seen(&mut mirror, "mur 9").unwrap().1.x, 9.123_456);
     assert!(seen(&mut mirror, "porte").is_some());
 
+    // Le client non plus ne relit pas son miroir quand rien n'y change ; ce qu'un script du
+    // client a modifié revient à la valeur du serveur.
+    play(&mut world, &mut mirror, 20);
+    let before = READS.load(Ordering::Relaxed);
+    play(&mut world, &mut mirror, 20);
+    assert_eq!(READS.load(Ordering::Relaxed) - before, 0, "miroir relu");
+    let mut query = mirror.query::<(&Name, &mut Counted)>();
+    for (name, mut counted) in query.iter_mut(&mut mirror) {
+        if name.0 == "mur 7" {
+            counted.value = 99;
+        }
+    }
+    play(&mut world, &mut mirror, 20);
+    assert_eq!(seen(&mut mirror, "mur 7").unwrap().0, Some(5));
+
     world.entity_mut(walls[8]).insert(Counted { value: 3 });
     play(&mut world, &mut mirror, 12);
     assert_eq!(seen(&mut mirror, "mur 8").unwrap().0, Some(3));

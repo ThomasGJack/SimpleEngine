@@ -327,6 +327,198 @@ fn without_a_right_fuse_the_same_cable_starts_a_fire() {
 }
 
 #[test]
+fn a_wire_melted_through_cools_down() {
+    let (mut s, _, _, thin, _) = thin_cable(2000.0);
+    let mut seconds = 0.0;
+    while !s.get::<Cable>(thin).unwrap().cut && seconds < 900.0 {
+        s.seconds(1.0);
+        seconds += 1.0;
+    }
+    let hot = s.power(thin).celsius;
+    s.seconds(60.0);
+    let warm = s.power(thin).celsius;
+    s.seconds(600.0);
+    let cold = s.power(thin).celsius;
+    println!("fil coupé après {seconds} s : {hot} °C, {warm} °C une minute après, puis {cold} °C");
+    assert!(hot > 600.0, "{hot} °C");
+    assert!(warm < hot * 0.5, "{warm} °C une minute après");
+    assert!((19.0..30.0).contains(&cold), "{cold} °C à la fin");
+    assert!(s.get::<Cable>(thin).unwrap().cut, "il reste coupé");
+}
+
+/// Tableau, disjoncteur, prise et radiateur de 3 kW au bout d'un cordon souple d'un mètre.
+fn cord(guard: Value) -> (Scene, u64, u64, u64) {
+    let mut s = Scene::new();
+    let g = s.device(json!({ "kind": "generator", "watts": 20000 }));
+    let mut guard = guard;
+    guard["position"] = json!([0, 0, 1]);
+    let b = s.device(guard);
+    let p = s.device(json!({ "kind": "socket", "position": [0, 0, 2] }));
+    let h = s.device(json!({ "kind": "heater", "watts": 3000, "position": [0.9, 0, 2] }));
+    s.cable(json!({ "from": g, "to": b }));
+    s.cable(json!({ "from": b, "to": p }));
+    let c = s.cable(json!({ "from": p, "to": h, "section": 2.5, "length": 1, "flexible": true }));
+    (s, b, h, c)
+}
+
+impl Scene {
+    fn put(&mut self, id: u64, x: f32) {
+        let e = find_entity(&mut self.0.world, EntityId(id)).unwrap();
+        self.0
+            .world
+            .get_mut::<Transform3d>(e)
+            .unwrap()
+            .translation
+            .x = x;
+    }
+
+    /// Éloigne lentement un appareil, jusqu'à `strands` brins cassés.
+    fn drag(&mut self, heater: u64, cable: u64, strands: u16) -> f32 {
+        let mut x = 0.9;
+        while self.get::<Cable>(cable).unwrap().broken < strands {
+            x += 0.0005;
+            self.put(heater, x);
+            self.0.run_ticks(1);
+            assert!(x < 1.3, "rien ne casse");
+        }
+        x
+    }
+}
+
+#[test]
+fn a_cord_pulled_too_far_breaks_strand_by_strand_then_overheats() {
+    let (mut s, breaker, heater, cord) = cord(json!({ "kind": "breaker", "amps": 16 }));
+    s.seconds(600.0);
+    let normal = s.power(cord);
+    let whole = s.get::<Cable>(cord).unwrap();
+    assert_eq!(
+        (whole.strands, whole.broken),
+        (50, 0),
+        "il pend : rien ne casse"
+    );
+    let first = s.drag(heater, cord, 1);
+    assert!((1.09..1.12).contains(&first), "premier brin à {first} m");
+    let mut last = 1;
+    let mut x = first;
+    while last < 46 {
+        x += 0.0005;
+        s.put(heater, x);
+        s.0.run_ticks(1);
+        let now = s.get::<Cable>(cord).unwrap().broken;
+        assert!(
+            now == last || now == last + 1,
+            "un à un : {last} puis {now}"
+        );
+        last = now;
+    }
+    let state = describe_circuit(&mut s.0.world, Some(EntityId(cord)), 100);
+    println!("{}", state["cables"][0]);
+    assert_eq!(state["cables"][0]["broken"], 46);
+    assert!(state["cables"][0]["tension_newtons"].as_f64().unwrap() > 50.0);
+    assert!(s.power(cord).amps > 12.0, "le radiateur marche encore");
+    let mut seconds = 0.0;
+    while s.get::<Cable>(cord).unwrap().insulated && seconds < 900.0 {
+        s.seconds(1.0);
+        seconds += 1.0;
+    }
+    println!("cordon entier : {normal:?} ; gaine fondue après {seconds} s à {x} m");
+    assert!(normal.celsius < 60.0, "{normal:?}");
+    assert!((20.0..600.0).contains(&seconds), "{seconds} s");
+    s.seconds(2.0);
+    assert_eq!(s.power(breaker).fault, Some(Fault::Overload));
+    // Un cordon neuf, assez long, et tout repart.
+    let request = json!({ "id": cord, "repair": true, "length": 1.5 });
+    let request: CableRequest = serde_json::from_value(request).unwrap();
+    let plan = cable_command(&mut s.0.world, &request).unwrap();
+    s.run(plan.command);
+    s.device(json!({ "id": breaker, "repair": true, "closed": true }));
+    s.seconds(300.0);
+    let new = s.get::<Cable>(cord).unwrap();
+    assert_eq!((new.broken, new.insulated, new.cut), (0, true, false));
+    assert!(s.power(cord).celsius < 60.0 && s.power(heater).level > 0.8);
+}
+
+#[test]
+fn a_cord_much_too_short_snaps_and_repeated_tugs_wear_one_out() {
+    let (mut s, _, heater, cord_id) = cord(json!({ "kind": "breaker", "amps": 16 }));
+    s.seconds(1.0);
+    s.put(heater, 1.3);
+    s.0.run_ticks(10);
+    assert_eq!(
+        s.get::<Cable>(cord_id).unwrap().broken,
+        10,
+        "un brin par pas"
+    );
+    s.seconds(3.0);
+    let c = s.get::<Cable>(cord_id).unwrap();
+    assert!(c.cut && c.broken == 50);
+    assert_eq!(s.power(heater).amps, 0.0);
+    assert_eq!(s.power(cord_id).fault, Some(Fault::Cut));
+
+    let (mut s, _, heater, cord_id) = cord(json!({ "kind": "breaker", "amps": 16 }));
+    let mut tugs = 0;
+    while s.get::<Cable>(cord_id).unwrap().broken == 0 && tugs < 200 {
+        s.put(heater, 1.08);
+        s.0.run_ticks(2);
+        s.put(heater, 0.9);
+        s.0.run_ticks(2);
+        tugs += 1;
+    }
+    println!("premier brin après {tugs} tractions à 8 %");
+    assert!((3..50).contains(&tugs), "{tugs}");
+}
+
+#[test]
+fn a_cable_without_strands_never_breaks() {
+    let mut s = Scene::new();
+    let g = s.device(json!({ "kind": "generator" }));
+    let l = s.device(json!({ "kind": "lamp", "position": [5, 0, 0] }));
+    let c = s.cable(json!({ "from": g, "to": l, "section": 1.5, "length": 1 }));
+    s.seconds(5.0);
+    assert!(s.power(l).level > 0.9);
+    let c = s.get::<Cable>(c).unwrap();
+    assert!(!c.cut && c.broken == 0);
+}
+
+#[test]
+#[ignore = "mesure de vitesse"]
+fn ten_thousand_moving_cords_stay_cheap() {
+    let mut s = Scene::new();
+    let mut lamps = Vec::new();
+    for i in 0..10_000 {
+        let z = i as f32;
+        let g = s.device(json!({ "kind": "generator", "position": [0, 0, z] }));
+        let l = s.device(json!({ "kind": "lamp", "position": [0.9, 0, z] }));
+        s.cable(json!({ "from": g, "to": l, "section": 1, "length": 1, "flexible": true }));
+        lamps.push(l);
+    }
+    s.seconds(60.0);
+    let lamps: Vec<_> = lamps
+        .into_iter()
+        .map(|l| find_entity(&mut s.0.world, EntityId(l)).unwrap())
+        .collect();
+    let mut time = |moves: bool| {
+        let mut spent = 0.0;
+        for tick in 0..100 {
+            if moves {
+                for l in &lamps {
+                    s.0.world.get_mut::<Transform3d>(*l).unwrap().translation.x =
+                        0.9 + 0.001 * (tick % 20) as f32;
+                }
+            }
+            let begin = std::time::Instant::now();
+            s.0.run_ticks(1);
+            spent += begin.elapsed().as_secs_f64() * 10.0;
+        }
+        spent
+    };
+    let (still, moving) = (time(false), time(true));
+    println!(
+        "10 000 cordons : {still:.3} ms au repos, {moving:.3} ms quand tous bougent (tout le moteur)"
+    );
+}
+
+#[test]
 fn a_short_circuit_follows_the_standard_heating_law() {
     // IEC 60364 : t = (115·S/I)² de 70 à 160 °C pour du cuivre sous PVC.
     let mut s = Scene::new();

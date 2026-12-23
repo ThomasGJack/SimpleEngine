@@ -940,7 +940,7 @@ log.info("étendue", crue)
 
 ### liquid.source
 
-`liquid.source(args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}): EntityId`
+`liquid.source(args: {id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?, celsius: number?}): EntityId`
 
 Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».
 
@@ -1159,7 +1159,7 @@ electric.device({ id = bouton, closed = true })
 
 ### electric.cable
 
-`electric.cable(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?}): EntityId`
+`electric.cable(args: {id: EntityId?, name: string?, from: EntityId?, to: EntityId?, from_pole: string?, to_pole: string?, material: string?, section: number?, wires: number?, length: number?, path: {{number}}?, insulated: boolean?, cut: boolean?, flexible: boolean?, strands: number?, broken: number?, repair: boolean?}): EntityId`
 
 Relie deux appareils (deux fils : aller et retour) ou règle un câble ; section en mm².
 
@@ -2372,7 +2372,7 @@ Actions du joueur (input.toml).
 
 `input.key_down(key: string): boolean`
 
-Touche physique enfoncée ("w", "space"…).
+Touche enfoncée, par son nom en minuscules ("w", "space"…) ; la rangée des chiffres : "digit1" à "digit0", même sur AZERTY.
 
 ```lua
 if input.key_down("space") then log.info("saut") end

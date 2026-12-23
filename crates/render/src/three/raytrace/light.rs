@@ -6,6 +6,7 @@
 //! remplace la scène tramée sur les objets connus des rayons ; les autres (personnages animés,
 //! herbe, foules) gardent leur éclairage ordinaire.
 
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use glam::{Mat4, Vec3};
 
 use super::hybrid::{RtFrame, storage, storage_texture, tex, uniform, view_entry};
@@ -168,12 +169,12 @@ struct Past {
 /// Éclairage « ultra ».
 pub(crate) struct PathLight {
     layout: wgpu::BindGroupLayout,
-    plan: wgpu::ComputePipeline,
-    temporal: wgpu::ComputePipeline,
-    variance: wgpu::ComputePipeline,
-    atrous: wgpu::ComputePipeline,
+    plan: ComputePipeline,
+    temporal: ComputePipeline,
+    variance: ComputePipeline,
+    atrous: ComputePipeline,
     compose_layout: wgpu::BindGroupLayout,
-    compose: wgpu::RenderPipeline,
+    compose: RenderPipeline,
     params: wgpu::Buffer,
     targets: Option<Targets>,
     past: Option<Past>,
@@ -431,7 +432,7 @@ impl PathLight {
     fn filter(
         &self,
         (gpu, encoder): (&GpuContext, &mut wgpu::CommandEncoder),
-        pipeline: &wgpu::ComputePipeline,
+        pipeline: &ComputePipeline,
         t: &Targets,
         slot: u32,
         pass: &Pass<'_>,
