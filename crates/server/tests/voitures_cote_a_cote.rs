@@ -46,9 +46,24 @@ fn a_freeze_does_not_leave_the_players_late() {
 /// Image annoncée à l'affichage quand elles sont irrégulières.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// Un gel de la machine en pleine mesure retarde les commandes d'un joueur le temps que le serveur
+/// les rattrape (deux à trois secondes) : l'écart est alors normal. La scène est rejouée, et la
+/// dernière fois rien n'est excusé.
+fn side_by_side(uneven: bool, freeze: bool) {
+    for _ in 0..2 {
+        match race(uneven, freeze, Duration::from_millis(100)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant la route : on recommence"),
+        }
+    }
+    assert_eq!(race(uneven, freeze, Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène. Rien n'est vérifié, et l'arrêt est renvoyé, si la machine s'est figée
+/// plus de `frozen` entre deux tours de boucle, une fois les voitures lancées.
 /// `uneven` : images irrégulières, toutes annoncées comme durant [`FRAME`].
-/// `freeze` : un gel de 0,4 s au départ des voitures.
-fn side_by_side(uneven: bool, mut freeze: bool) {
+/// `freeze` : un gel de 0,4 s, voulu, au départ des voitures.
+fn race(uneven: bool, mut freeze: bool, frozen: Duration) -> Option<Duration> {
     let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut config = ServerConfig::load(assets.join("server3d.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -77,6 +92,7 @@ fn side_by_side(uneven: bool, mut freeze: bool) {
     let mut inside = 0.0f64;
     let mut started = Instant::now();
     let mut last = Instant::now();
+    let mut longest = Duration::ZERO;
     let (mut frame, mut last_frame) = (0u32, Instant::now());
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -119,6 +135,8 @@ fn side_by_side(uneven: bool, mut freeze: bool) {
         if freeze && !cars.is_empty() && since > 1.0 {
             freeze = false;
             std::thread::sleep(Duration::from_millis(400));
+        } else if !cars.is_empty() && (1.6..8.0).contains(&since) {
+            longest = longest.max(dt);
         }
         let long = if frame.is_multiple_of(4) { 3 } else { 1 };
         let show = !uneven || now - last_frame >= FRAME * long;
@@ -170,6 +188,9 @@ fn side_by_side(uneven: bool, mut freeze: bool) {
         assert!(now < deadline, "test trop long");
         std::thread::sleep(game.until_next_tick().min(Duration::from_millis(2)));
     }
+    if longest > frozen {
+        return Some(longest);
+    }
     let mut gaps: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
     for (tick, car, raw, shown) in seen {
         let before = tick.floor();
@@ -190,4 +211,5 @@ fn side_by_side(uneven: bool, mut freeze: bool) {
     assert!(raw.0 > 100 && raw.1 > 2.0, "{raw:?}");
     assert!(shown.1 < 0.35 && shown.2 < 0.8, "{shown:?}");
     assert!(inside > 0.0 && inside < 3.0, "{inside}");
+    None
 }
