@@ -18,6 +18,15 @@ pub(super) struct PbrSet {
 impl PbrSet {
     /// Pipeline d'un maillage ; le verre ignore les blend shapes.
     pub(super) fn get(&self, transparent: bool, skinned: bool, morph: bool) -> &RenderPipeline {
+        self.slot(transparent, skinned, morph).get()
+    }
+
+    pub(super) fn slot(
+        &self,
+        transparent: bool,
+        skinned: bool,
+        morph: bool,
+    ) -> &Later<RenderPipeline> {
         match (transparent, skinned, morph) {
             (false, false, false) => &self.opaque,
             (false, true, false) => &self.skinned,
@@ -26,7 +35,6 @@ impl PbrSet {
             (true, false, _) => &self.glass,
             (true, true, _) => &self.glass_skinned,
         }
-        .get()
     }
 
     /// Ajoute à `jobs` les pipelines pas encore créés, les plus courants d'abord.

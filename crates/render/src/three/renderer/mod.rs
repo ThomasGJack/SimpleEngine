@@ -13,6 +13,7 @@ mod origin;
 pub(in crate::three) mod parallel;
 mod passes;
 mod rays;
+mod readiness;
 mod reference_pass;
 mod setup;
 mod sky_alone;
@@ -266,8 +267,9 @@ pub struct Renderer3d {
     sort_scratch: SortScratch,
     /// Phase 92 : carrés fusionnés dessinés et objets qu'ils remplacent (dernière image).
     hlod_stats: (u32, u32),
-    /// Attendre les fusions du décor lointain ([`hlod::MERGE_MAX_AGE`]) : rendu hors écran.
-    pub(crate) wait_for_merges: bool,
+    /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
+    /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
+    pub(crate) patient: bool,
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.
@@ -319,6 +321,12 @@ pub struct Renderer3d {
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
+    /// Variantes des matières que la scène ne montrait pas à l'ouverture (`readiness`) ;
+    /// `spare_planned` : elles restent à lancer.
+    spare: BackgroundWork,
+    spare_planned: bool,
+    /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
+    drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
     /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
