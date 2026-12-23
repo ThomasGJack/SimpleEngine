@@ -2479,3 +2479,27 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Format | Un écran `.seui` ordinaire, relié à l'avancement réel | Thèmes, traductions, éditeur et outils `ui_*` existent déjà ; aucun nouveau format |
 | Part de chaque étape dans la barre | Durées mesurées au lancement précédent sur la même machine | Le nombre de fichiers ou de shaders ne dit rien du temps : au PC de mesure, un seul shader de reflets prenait 6 s |
 | Attente ajoutée exprès | Possible, coupée par défaut | Elle sert à laisser lire une astuce, mais le joueur ne doit pas attendre sans que le créateur l'ait voulu |
+
+## Corps et voiture de référence (phases 181 à 183) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Découpage | Trois phases : corps (181), comportement de la voiture (182), mécanique visible (183) | Une phase est une tâche. Le banc de la voiture ne doit pas attendre les pièces du moteur |
+| Vidéos | Copies allégées dans `docs/reference-corps-voiture/` (720p, sans son, environ 13 Mo) ; les originaux restent hors du dépôt | Les originaux pèsent plus de 100 Mo, et ces vidéos ne servent qu'à l'œil |
+| Doublons | Les douze séquences de la voiture sont dans la vidéo longue, seule gardée. La vidéo de physique reprend les dix essais de la phase 179 : rien d'ajouté | Vérifié sur les durées et les images |
+| Valeurs | Lues sur les panneaux affichés et mises en tableau dans le README | Aucun fichier de mesures n'accompagne ces vidéos |
+| Tolérances | 15 % sur les charges de la voiture, 30 % sur la force d'une chute | Les charges affichées ne donnent pas toutes le même centre de gravité ; un maximum lu sur des images espacées peut être trop bas |
+| Son du moteur | Pas de référence sonore | Le son de la vidéo n'a pas pu être écouté. La phase 183 compare la fréquence calculée à celle des combustions |
+| Chair | De l'image, calculée par chaque client ; la chute reste au serveur | Le résultat du jeu ne doit pas dépendre d'un détail visuel, et le réseau n'y gagne rien |
+
+## Simulation à détail variable (phases 184 et 185) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| But des phases 181 à 185 | Coller au vrai comportement, avec un coût en millisecondes à tenir dans chaque critère | Demande du mainteneur : le plus réaliste possible, et très optimisé par nos propres techniques |
+| Socle commun | Une phase à part (184), faite avant les corps, la voiture et les liquides | Sinon chaque système réinvente ses niveaux de détail et se dispute le temps de calcul |
+| Ce qui règle le détail | L'erreur commise, à l'écran pour l'image et en unités physiques pour ce qui touche | La seule distance laisse un choc lointain faux et un détail caché trop cher |
+| Serveur | Seuils physiques seulement, jamais la caméra ni la puissance d'une machine | Le résultat doit rester le même pour tous, et déterministe |
+| Rapport avec la phase 99 | Elle reste : fréquence par objet entier. La 184 agit à l'intérieur d'un objet | Les deux gains s'ajoutent |
+| Budgets chiffrés | Objectifs, pas mesures ; les coûts actuels des liquides viennent du PC fixe, le 2026-12-23 | À confirmer au début de chaque phase, dans la même séance que la mesure de départ |
+| Origine des techniques | Les nôtres ou des articles cités, aucun code repris | Règle du mainteneur |
