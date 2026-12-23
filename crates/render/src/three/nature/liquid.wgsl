@@ -624,9 +624,22 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let below = select(liquid.size.y, thick, running) + 0.5;
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
-        var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        // Un filet est une lentille ronde : le rayon ressort de l'autre côté, encore plus dévié, et
+        // montre ce qui l'entoure à l'envers. Un seul rayon est suivi, filet ou non : un de plus
+        // ici bloquait la carte sur le pilote NVIDIA 621.40.
+        let lens = beads && in.crest < 0.0;
+        var start = in.world;
+        var ray = down;
+        if lens {
+            let across = 2.0 * max(dot(-n, down), 0.0);
+            let far_side = n + down * across;
+            let leaves = refract(down, -far_side / max(length(far_side), 1e-4), layer.y);
+            ray = select(down, leaves, dot(leaves, leaves) > 0.0);
+            start += down * across * thick / 1.6;
+        }
+        var hit = trace(start, ray, min(bottom, FAR_UNDER_WATER), 40);
         let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
-        if running && hit.found {
+        if running && hit.found && !lens {
             // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière
             // une berge qui cache le fond, et une berge devant l'eau n'est pas le fond : dans les
             // deux cas, le fond est là où la grille le dit.
@@ -636,22 +649,13 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         var body = glow(layer, select(liquid.size.y, thick, running)) * light;
         if beads {
             let behind = textureSampleLevel(background, linear_sampler,
-                clamp(to_uv(nature.view_proj * vec4<f32>(in.world + down * 2.0 * thick, 1.0)),
+                clamp(to_uv(nature.view_proj * vec4<f32>(start + ray * select(2.0, 12.0, lens) * thick, 1.0)),
                     vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
             // Plus petite que quelques pixels, une goutte ne montre plus une image retournée.
             let near = textureSampleLevel(background, linear_sampler,
                 clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
             let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
             var through = mix(near, select(behind, hit.color, hit.found), sharp);
-            if in.crest < 0.0 {
-                // Un filet est une lentille ronde : le rayon ressort de l'autre côté, encore plus
-                // dévié, et montre ce qui l'entoure à l'envers.
-                let across = 2.0 * max(dot(-n, down), 0.0);
-                let far_side = n + down * across;
-                let leaves = refract(down, -normalize(far_side), layer.y);
-                let round = seen(in.world + down * across * thick / 1.6, select(down, leaves, any(leaves != vec3<f32>(0.0))));
-                through = mix(near, round, sharp);
-            }
             if in.crest >= 0.0 {
                 // Un sol mouillé est plus sombre : une partie de la lumière qu'il renvoie reste
                 // prise sous le film et y est absorbée (Lekner et Dorf, 1988). 0,47 : part que la
