@@ -204,7 +204,7 @@ async function lancer() {
     const enMain = matchMedia("(pointer: coarse)").matches;
     demo = await moteur.Demo.open(vue, nom, enMain, adresse.get("backend") === "webgl");
     fichiers.slice(1).forEach(([f], i) => demo.give_file(f, recus[i + 1]));
-    avancer(0.98, nom === "briques" ? T("Préparation de l'image…", "Preparing the image…") : T("Préparation de l'image… Comptez environ 30 secondes.", "Preparing the image… This takes about 30 seconds."));
+    avancer(0.98, nom === "briques" ? T("Préparation de l'image…", "Preparing the image…") : T("Préparation de l'image… Comptez une dizaine de secondes la première fois.", "Preparing the image… This takes about ten seconds the first time."));
     await attendre();
     montrerReglages();
     boucle();

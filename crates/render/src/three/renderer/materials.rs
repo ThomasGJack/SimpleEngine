@@ -2,26 +2,22 @@
 
 use super::*;
 use crate::three::pipelines::Job;
+use crate::three::pipelines::RenderPipeline;
 
 /// Pipelines PBR d'un shader (celui du moteur ou un shader de matériau personnalisé).
 pub(super) struct PbrSet {
-    opaque: Later<wgpu::RenderPipeline>,
-    skinned: Later<wgpu::RenderPipeline>,
-    glass: Later<wgpu::RenderPipeline>,
-    glass_skinned: Later<wgpu::RenderPipeline>,
+    opaque: Later<RenderPipeline>,
+    skinned: Later<RenderPipeline>,
+    glass: Later<RenderPipeline>,
+    glass_skinned: Later<RenderPipeline>,
     /// Maillages à blend shapes (phase 32), opaques seulement.
-    morph: Later<wgpu::RenderPipeline>,
-    morph_skinned: Later<wgpu::RenderPipeline>,
+    morph: Later<RenderPipeline>,
+    morph_skinned: Later<RenderPipeline>,
 }
 
 impl PbrSet {
     /// Pipeline d'un maillage ; le verre ignore les blend shapes.
-    pub(super) fn get(
-        &self,
-        transparent: bool,
-        skinned: bool,
-        morph: bool,
-    ) -> &wgpu::RenderPipeline {
+    pub(super) fn get(&self, transparent: bool, skinned: bool, morph: bool) -> &RenderPipeline {
         match (transparent, skinned, morph) {
             (false, false, false) => &self.opaque,
             (false, true, false) => &self.skinned,
@@ -110,7 +106,7 @@ pub(super) fn make_pipeline(
     (skinned, samples): (bool, u32),
     fragment: Option<wgpu::FragmentState<'_>>,
     (bias, depth_write, cull_mode): (wgpu::DepthBiasState, bool, Option<wgpu::Face>),
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
     let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
@@ -160,7 +156,7 @@ pub(super) fn make_oit_pipeline(
     (shader, vs_entry): (&wgpu::ShaderModule, &str),
     skinned: bool,
     fragment: Option<wgpu::FragmentState<'_>>,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     let detail = vs_entry.starts_with("vs_detail") || vs_entry.starts_with("vs_shadow_cut");
     let buffers = &vertex_buffers(skinned, detail);
     crate::three::pipelines::render(
@@ -358,7 +354,7 @@ pub(super) fn outline_set(
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     samples: u32,
-) -> [wgpu::RenderPipeline; 2] {
+) -> [RenderPipeline; 2] {
     let targets = scene_targets(None, SceneWrite::Flat);
     let outline = |label: &str, vs: &str, skinned: bool| {
         make_pipeline(

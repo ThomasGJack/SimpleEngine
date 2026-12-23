@@ -3,6 +3,7 @@
 
 mod obstacles;
 
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3};
@@ -427,10 +428,10 @@ struct GpuEmitter {
 /// Pipelines du tri des particules.
 struct SortPipelines {
     layout: wgpu::BindGroupLayout,
-    keys: wgpu::ComputePipeline,
-    local: wgpu::ComputePipeline,
-    wide: wgpu::ComputePipeline,
-    merge: wgpu::ComputePipeline,
+    keys: ComputePipeline,
+    local: ComputePipeline,
+    wide: ComputePipeline,
+    merge: ComputePipeline,
     /// Réglages des pas entre paquets, un emplacement par pas.
     steps: wgpu::Buffer,
 }
@@ -543,9 +544,9 @@ fn draw_source() -> String {
 
 /// Rendu des particules, des décals et du style.
 pub struct EffectsRenderer {
-    sim_pipeline: wgpu::ComputePipeline,
+    sim_pipeline: ComputePipeline,
     sort_pipelines: SortPipelines,
-    oit_pipeline: wgpu::RenderPipeline,
+    oit_pipeline: RenderPipeline,
     scene_layout: wgpu::BindGroupLayout,
     shadow_sampler: wgpu::Sampler,
     /// Caméra, lumières et profondeur de l'image en cours.
@@ -568,7 +569,7 @@ pub struct EffectsRenderer {
     decal_buffer: wgpu::Buffer,
     decal_capacity: usize,
     decal_count: u32,
-    style_pipeline: wgpu::RenderPipeline,
+    style_pipeline: RenderPipeline,
     style_layout: wgpu::BindGroupLayout,
     style_buffer: wgpu::Buffer,
     /// Phase 94 : distance au-delà de laquelle les émetteurs sont simulés moins souvent.
@@ -659,9 +660,9 @@ pub(crate) fn medium_shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
 
 /// Pipelines dessinés dans les cibles HDR + normales de la scène (phase 19).
 struct LatePipelines {
-    additive: wgpu::RenderPipeline,
-    alpha: wgpu::RenderPipeline,
-    decal: wgpu::RenderPipeline,
+    additive: RenderPipeline,
+    alpha: RenderPipeline,
+    decal: RenderPipeline,
 }
 
 pub(crate) fn read_depth(compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {
@@ -686,7 +687,7 @@ pub(crate) fn effect_pipeline(
     cull: Option<wgpu::Face>,
     format: wgpu::TextureFormat,
     scene: Option<u32>,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     let targets = match scene {
         Some(_) => scene_targets(blend, SceneWrite::Overlay).to_vec(),
         None => vec![Some(wgpu::ColorTargetState {
@@ -1540,7 +1541,7 @@ impl EffectsRenderer {
     fn draw_emitters<'a>(
         &'a self,
         pass: &mut wgpu::RenderPass<'_>,
-        pipeline: impl Fn(&ParticleParams) -> &'a wgpu::RenderPipeline,
+        pipeline: impl Fn(&ParticleParams) -> &'a RenderPipeline,
     ) {
         let Some(scene) = self.scene_group.as_ref() else {
             return;

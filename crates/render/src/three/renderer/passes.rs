@@ -1,6 +1,7 @@
 //! Enregistrement des passes : ombres, sondes, environnement, scène et transparence.
 
 use super::*;
+use crate::three::pipelines::RenderPipeline;
 
 /// Morceau de la passe tardive (phase 75 : le verre de Vitrail s'intercale).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,8 +46,8 @@ impl Renderer3d {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         groups: &[DrawGroup],
-        [pipeline, skinned]: [&wgpu::RenderPipeline; 2],
-        cut: Option<&[wgpu::RenderPipeline; 2]>,
+        [pipeline, skinned]: [&RenderPipeline; 2],
+        cut: Option<&[RenderPipeline; 2]>,
         materials: bool,
     ) {
         pass.set_vertex_buffer(1, self.instances.slice(..));

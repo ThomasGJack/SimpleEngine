@@ -4,6 +4,7 @@
 use super::lighting::{MAX_CASCADES, MAX_GI_PROBES, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS};
 use super::post::HDR_FORMAT;
 use super::renderer::DEPTH_FORMAT;
+use crate::three::pipelines::RenderPipeline;
 
 /// Écart entre deux emplacements d'un tampon à décalage dynamique.
 pub(crate) const SLOT_STRIDE: u64 = 256;
@@ -366,7 +367,7 @@ pub(crate) fn fullscreen_pipeline(
     layout: &wgpu::BindGroupLayout,
     (shader, fs_entry): (&wgpu::ShaderModule, &str),
     target: wgpu::ColorTargetState,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],

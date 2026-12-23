@@ -7,6 +7,7 @@
 //! d'extension propriétaire.
 
 use crate::GpuContext;
+use crate::three::pipelines::RenderPipeline;
 
 /// Méthode d'agrandissement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -186,8 +187,8 @@ fn color_target(
 pub struct Upscaler {
     format: wgpu::TextureFormat,
     layout: wgpu::BindGroupLayout,
-    easu: wgpu::RenderPipeline,
-    rcas: wgpu::RenderPipeline,
+    easu: RenderPipeline,
+    rcas: RenderPipeline,
     sampler: wgpu::Sampler,
     easu_params: wgpu::Buffer,
     rcas_params: wgpu::Buffer,
@@ -322,7 +323,7 @@ impl Upscaler {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (pipeline, params): (&wgpu::RenderPipeline, &wgpu::Buffer),
+        (pipeline, params): (&RenderPipeline, &wgpu::Buffer),
         source: &wgpu::TextureView,
         target: &wgpu::TextureView,
     ) {

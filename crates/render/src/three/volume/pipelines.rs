@@ -5,6 +5,7 @@ use super::super::pipelines;
 use super::super::vitrail::oit_pipeline;
 use super::gas;
 use crate::GpuContext;
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 
 /// Taille d'un emplacement d'uniforme (un pas de simulation).
 pub(super) const SLOT: u64 = 256;
@@ -23,20 +24,20 @@ pub(crate) struct ViewUniform {
 
 /// Étapes de la simulation.
 pub(super) struct SimPipelines {
-    pub(super) init: wgpu::ComputePipeline,
-    pub(super) obstacles: wgpu::ComputePipeline,
-    pub(super) force: wgpu::ComputePipeline,
-    pub(super) divergence: wgpu::ComputePipeline,
-    pub(super) red: wgpu::ComputePipeline,
-    pub(super) black: wgpu::ComputePipeline,
-    pub(super) project: wgpu::ComputePipeline,
-    pub(super) advect: wgpu::ComputePipeline,
-    pub(super) correct: wgpu::ComputePipeline,
-    pub(super) total_before: wgpu::ComputePipeline,
-    pub(super) total_after: wgpu::ComputePipeline,
-    pub(super) total_ratio: wgpu::ComputePipeline,
-    pub(super) reduce: wgpu::ComputePipeline,
-    pub(super) light: wgpu::ComputePipeline,
+    pub(super) init: ComputePipeline,
+    pub(super) obstacles: ComputePipeline,
+    pub(super) force: ComputePipeline,
+    pub(super) divergence: ComputePipeline,
+    pub(super) red: ComputePipeline,
+    pub(super) black: ComputePipeline,
+    pub(super) project: ComputePipeline,
+    pub(super) advect: ComputePipeline,
+    pub(super) correct: ComputePipeline,
+    pub(super) total_before: ComputePipeline,
+    pub(super) total_after: ComputePipeline,
+    pub(super) total_ratio: ComputePipeline,
+    pub(super) reduce: ComputePipeline,
+    pub(super) light: ComputePipeline,
 }
 
 pub(super) struct Pipelines {
@@ -48,8 +49,8 @@ pub(super) struct Pipelines {
     depth_layout: wgpu::BindGroupLayout,
     draw_module: wgpu::ShaderModule,
     draw_pipeline_layout: wgpu::PipelineLayout,
-    direct: Vec<(u32, wgpu::RenderPipeline)>,
-    pub(super) oit: wgpu::RenderPipeline,
+    direct: Vec<(u32, RenderPipeline)>,
+    pub(super) oit: RenderPipeline,
     pub(super) depth_group: Option<wgpu::BindGroup>,
     pub(super) view: wgpu::Buffer,
     pub(super) planck: wgpu::Buffer,
@@ -356,7 +357,7 @@ impl Pipelines {
         self.direct.push((samples, pipeline));
     }
 
-    pub(super) fn direct(&self, samples: u32) -> Option<&wgpu::RenderPipeline> {
+    pub(super) fn direct(&self, samples: u32) -> Option<&RenderPipeline> {
         self.direct
             .iter()
             .find(|(s, _)| *s == samples)

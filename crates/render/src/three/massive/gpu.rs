@@ -1,6 +1,7 @@
 //! Partie GPU de la géométrie massive : réservoir d'occurrences, culling compute, dessin
 //! indirect par niveau, pré-rendu des imposteurs.
 
+use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 
@@ -122,13 +123,13 @@ pub(crate) struct LampInputs<'a> {
 
 /// Dessine des champs d'occurrences massifs (voir le module).
 pub struct MassiveRenderer {
-    cull_pipeline: wgpu::ComputePipeline,
+    cull_pipeline: ComputePipeline,
     shader: wgpu::ShaderModule,
     mesh_layout: wgpu::PipelineLayout,
     impostor_layout: wgpu::PipelineLayout,
     /// Pipelines (maillages, imposteurs) par nombre d'échantillons MSAA.
-    pipelines: Vec<(u32, wgpu::RenderPipeline, wgpu::RenderPipeline)>,
-    bake_pipeline: wgpu::RenderPipeline,
+    pipelines: Vec<(u32, RenderPipeline, RenderPipeline)>,
+    bake_pipeline: RenderPipeline,
     cull_layout: wgpu::BindGroupLayout,
     draw_layout: wgpu::BindGroupLayout,
     atlas_layout: wgpu::BindGroupLayout,
@@ -215,7 +216,7 @@ fn draw_pipelines(
     shader: &wgpu::ShaderModule,
     (mesh_layout, impostor_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     samples: u32,
-) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+) -> (RenderPipeline, RenderPipeline) {
     let target = scene_targets(None, SceneWrite::Surface);
     let vertex_layouts = [Some(lod_vertex_layout())];
     let multisample = wgpu::MultisampleState {
