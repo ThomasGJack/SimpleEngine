@@ -725,6 +725,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
 | Traversées | Les piétons passent au rouge des voitures, sur les passages seulement ; une voiture reste à la ligne si la sortie du carrefour est pleine | Sans règle de priorité, piétons et voitures finissaient par s'attendre tous (test `traffic_and_walkers_never_jam`) |
 | Foule aux coins de rue | Un piéton qui marche 4 s sans faire 2 m ignore les corps des autres jusqu'à en être sorti ; après 10 s contre une voiture garée, il coupe au travers | Ceux qui attendent au feu ne s'écartent pas : 154 piétons sur 1 500 finissaient figés en 82 min. Une seconde de chevauchement se voit moins qu'une foule arrêtée |
+| Niveaux de détail calculés d'un personnage | Jamais moins de 256 triangles | Sous ce nombre, un corps perd ses membres, et l'économie est nulle : les quelques personnages sans niveaux fournis sont surtout des joueurs |
 | Archive Windows de la démo | Construite à la main par `release-windows.yml` (option `ville_rp`), sur une machine de GitHub ; artefact gardé 7 jours, rien n'est publié | Même script et mêmes contrôles que sur un PC, sans immobiliser celui du mainteneur |
 | Rayons | Deux TLAS (décor, objets mobiles), interrogées par chaque rayon ; un modèle est mobile dès que ses instances changent à nombre égal, puis redevient décor après 600 images sans mouvement | Refaire la TLAS de 34 000 instances coûtait 10 ms par image sur le PC fixe ; image identique, testée au bit près |
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
@@ -2517,4 +2518,4 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Sons demandés par un script de joueur | Joués par le moteur audio de la partie en ligne | Ils restaient en file sans que personne les lise |
 | Journal des scripts du serveur | Écrit dans la console : 20 lignes par seconde au plus, une même erreur une fois par minute | Une erreur à chaque tick était invisible, et ne doit pas devenir illisible |
 | `ui.set` | Vaut pour tous les écrans ouverts, et pour ceux qui ne le sont pas encore | Un score sous un menu perdait ses valeurs |
-| Lignes du chat | Effacées après 12 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |
+| Lignes du chat | Effacées après 15 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |

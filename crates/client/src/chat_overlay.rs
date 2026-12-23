@@ -22,13 +22,12 @@ use se_ui::{
 };
 use se_voice::{HeardVoice, SAMPLE_RATE, VoiceMixer};
 
+/// Secondes pendant lesquelles une ligne reste affichée (toutes reviennent pendant la saisie).
+const LINE_SECONDS: f64 = 15.0;
 /// Lignes de chat gardées à l'écran.
 pub const CHAT_LOG_LINES: usize = 8;
 /// Longueur maximale d'une bulle affichée (caractères).
 pub const BUBBLE_MAX_CHARS: usize = 48;
-
-/// Durée d'affichage d'une ligne reçue (s) ; toutes reviennent pendant la saisie.
-const LINE_SECS: f64 = 12.0;
 
 /// Largeur du champ de saisie (unités virtuelles).
 const INPUT_WIDTH: f32 = 460.0;
@@ -41,8 +40,8 @@ pub struct ChatOverlay {
     renderer: UiRenderer,
     bubbles: BubbleBoard,
     log: VecDeque<String>,
-    /// Heure d'arrivée de chaque ligne de `log`.
-    arrived: VecDeque<f64>,
+    /// Arrivée de chaque ligne de `log`.
+    heard_at: VecDeque<f64>,
     mixer: VoiceMixer,
     typing: Option<LineEditor>,
     clock: f64,
@@ -62,7 +61,7 @@ impl ChatOverlay {
             access: AccessibilitySettings::default(),
             bubbles: BubbleBoard::new(),
             log: VecDeque::new(),
-            arrived: VecDeque::new(),
+            heard_at: VecDeque::new(),
             mixer: VoiceMixer::new(),
             typing: None,
             clock: 0.0,
@@ -104,25 +103,26 @@ impl ChatOverlay {
         self.bubbles.push(message, self.clock);
         println!("[chat] {}", message.display());
         self.log.push_back(message.display());
-        self.arrived.push_back(self.clock);
+        self.heard_at.push_back(self.clock);
         while self.log.len() > CHAT_LOG_LINES {
             self.log.pop_front();
-            self.arrived.pop_front();
+            self.heard_at.pop_front();
         }
+    }
+
+    /// Lignes affichées maintenant : les récentes, ou toutes pendant la saisie.
+    fn shown_lines(&self) -> impl Iterator<Item = &String> {
+        self.log
+            .iter()
+            .zip(&self.heard_at)
+            .filter(|(_, at)| self.typing.is_some() || self.clock - **at < LINE_SECONDS)
+            .map(|(line, _)| line)
     }
 
     /// Dernières lignes reçues (plus ancienne d'abord).
     #[must_use]
     pub fn log(&self) -> &VecDeque<String> {
         &self.log
-    }
-
-    /// Lignes à montrer maintenant : les récentes, ou toutes pendant la saisie.
-    fn shown(&self) -> impl Iterator<Item = &String> {
-        let lines = self.log.iter().zip(&self.arrived);
-        lines
-            .filter(|(_, at)| self.typing.is_some() || self.clock - **at < LINE_SECS)
-            .map(|(line, _)| line)
     }
 
     /// Messages reçus depuis le début.
@@ -216,7 +216,7 @@ impl ChatOverlay {
             self.ui = Some(ui);
         }
         let bubbles = self.bubbles.active(self.clock);
-        let lines: Vec<String> = self.shown().cloned().collect();
+        let lines: Vec<String> = self.shown_lines().cloned().collect();
         let Some(ui) = self.ui.as_mut() else {
             return Ok(());
         };
@@ -306,6 +306,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn old_lines_leave_the_screen() {
+        let mut overlay = ChatOverlay::new("assets");
+        let message = ChatMessage::from_json(&serde_json::json!({
+            "id": 1, "tick": 1, "channel": "global", "kind": "say",
+            "from": 3, "from_name": "Ana", "text": "bonjour",
+        }))
+        .unwrap();
+        overlay.push_message(&message);
+        assert_eq!(overlay.shown_lines().count(), 1);
+        overlay.clock += LINE_SECONDS + 1.0;
+        assert_eq!(overlay.shown_lines().count(), 0);
+        overlay.start_typing();
+        assert_eq!(
+            overlay.shown_lines().count(),
+            1,
+            "revient pendant la saisie"
+        );
+    }
+
+    #[test]
     fn typing_and_log() {
         let mut overlay = ChatOverlay::new("assets");
         assert!(overlay.submit().is_none());
@@ -325,11 +345,6 @@ mod tests {
             }
         }
         assert_eq!(overlay.log().len(), CHAT_LOG_LINES);
-        assert_eq!(overlay.shown().count(), CHAT_LOG_LINES);
-        overlay.clock += LINE_SECS;
-        assert_eq!(overlay.shown().count(), 0, "les lignes s'effacent");
-        overlay.start_typing();
-        assert_eq!(overlay.shown().count(), CHAT_LOG_LINES);
         assert!(overlay.voice_samples(0.02).is_empty());
     }
 }
