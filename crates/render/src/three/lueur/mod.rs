@@ -83,8 +83,19 @@ const FIELD_SIZE: IVec3 = IVec3::new(
     LUEUR_FIELD_DIMS[1] as i32,
     LUEUR_FIELD_DIMS[2] as i32,
 );
+/// Côté d'un bloc (voxels) : la plus petite partie d'une cascade refaite quand un objet bouge.
+const BLOCK: i32 = 4;
+/// Blocs d'une cascade.
+const BLOCKS: IVec3 = IVec3::new(
+    FIELD_SIZE.x / BLOCK,
+    FIELD_SIZE.y / BLOCK,
+    FIELD_SIZE.z / BLOCK,
+);
+/// Rangées de blocs d'une cascade (un bit par bloc en x, 16 par rangée).
+const BLOCK_ROWS: usize = (BLOCKS.y * BLOCKS.z) as usize;
+const _: () = assert!(BLOCKS.x == 16);
 /// Taille d'un emplacement de paramètres (tampon à décalage dynamique).
-const PARAM_STRIDE: u64 = 1536;
+const PARAM_STRIDE: u64 = 2304;
 /// Emplacements : image courante + itérations d'une capture isolée.
 const PARAM_SLOTS: u64 = LUEUR_CAPTURE_ITERATIONS as u64 + 1;
 
@@ -329,8 +340,7 @@ pub(crate) struct LueurParams {
     points: [[f32; 4]; 16],
     // Phase 121 : formes des 8 lampes (3 lignes chacune), puis profils moyens (4 lignes).
     lamp_rows: [[f32; 4]; 56],
-    region_min: [[i32; 4]; 3],
-    region_max: [[i32; 4]; 3],
+    dirty_blocks: [[[u16; 8]; BLOCK_ROWS / 8]; 3],
 }
 
 #[repr(C)]
@@ -371,7 +381,7 @@ impl Included<'_> {
 }
 
 /// Au-delà de ce nombre d'objets changés, les volumes sont refaits en entier.
-const MAX_PARTIAL_CHANGES: usize = 256;
+const MAX_PARTIAL_CHANGES: usize = 4096;
 
 /// Objets assemblés dans les volumes, suivis d'une image à l'autre : seule la partie touchée
 /// par ce qui a changé est refaite.
@@ -421,6 +431,64 @@ fn voxel_box(cascade: &LueurCascade, lo: Vec3, hi: Vec3) -> (IVec3, IVec3) {
         a.as_ivec3().clamp(IVec3::ZERO, dims),
         b.as_ivec3().clamp(IVec3::ZERO, dims),
     )
+}
+
+/// Blocs d'une cascade à refaire : seules les places touchées par ce qui a changé, même quand
+/// les objets qui bougent sont dispersés dans tout le volume (rue, foule).
+#[derive(Clone, Copy)]
+struct DirtyBlocks([u16; BLOCK_ROWS]);
+
+impl DirtyBlocks {
+    const NONE: Self = Self([0; BLOCK_ROWS]);
+    const ALL: Self = Self([u16::MAX; BLOCK_ROWS]);
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|row| *row == 0)
+    }
+
+    fn join(&mut self, other: &Self) {
+        for (row, more) in self.0.iter_mut().zip(&other.0) {
+            *row |= more;
+        }
+    }
+
+    /// Rangées de blocs que traverse la boîte de voxels `[a, b[` : (y, z, rang), et les bits
+    /// de cette boîte dans chaque rangée.
+    fn rows(a: IVec3, b: IVec3) -> (u16, impl Iterator<Item = (i32, i32, usize)>) {
+        let (lo, hi) = (a / BLOCK, (b + BLOCK - 1) / BLOCK);
+        let bits = ((1u32 << hi.x) - (1u32 << lo.x)) as u16;
+        let rows = (lo.y..hi.y)
+            .flat_map(move |y| (lo.z..hi.z).map(move |z| (y, z, (y * BLOCKS.z + z) as usize)));
+        (bits, rows)
+    }
+
+    /// Marque les blocs touchés par la boîte de voxels `[a, b[` (non vide).
+    fn mark(&mut self, a: IVec3, b: IVec3) {
+        let (bits, rows) = Self::rows(a, b);
+        for (_, _, row) in rows {
+            self.0[row] |= bits;
+        }
+    }
+
+    /// Partie de la boîte `[a, b[` qui contient tous ses voxels à refaire ; `None` s'il n'y en a pas.
+    fn within(&self, a: IVec3, b: IVec3) -> Option<(IVec3, IVec3)> {
+        let (bits, rows) = Self::rows(a, b);
+        let (mut lo, mut hi, mut seen) = (BLOCKS, IVec3::ZERO, 0u16);
+        for (y, z, row) in rows {
+            let found = self.0[row] & bits;
+            if found != 0 {
+                seen |= found;
+                lo = lo.min(IVec3::new(BLOCKS.x, y, z));
+                hi = hi.max(IVec3::new(0, y + 1, z + 1));
+            }
+        }
+        if seen == 0 {
+            return None;
+        }
+        lo.x = seen.trailing_zeros() as i32;
+        hi.x = 16 - seen.leading_zeros() as i32;
+        Some((a.max(lo * BLOCK), b.min(hi * BLOCK)))
+    }
 }
 
 /// Un objet bien plus petit qu'un voxel est laissé de côté dans les cascades lointaines.
@@ -584,6 +652,8 @@ pub(crate) struct LueurRenderer {
     restart: bool,
     scene_hash: u64,
     placed: Placed,
+    /// Ce qui reste à refaire dans les cascades qui attendent leur tour.
+    pending: [DirtyBlocks; LUEUR_MAX_CASCADES as usize],
     maille_version: u64,
     /// Sol sous la caméra : (empreinte de la scène, case de 4 m de l'œil, hauteur).
     ground: Option<(u64, IVec2, Option<f32>)>,
@@ -1183,6 +1253,7 @@ impl LueurRenderer {
             restart: false,
             scene_hash: 0,
             placed: Placed::default(),
+            pending: [DirtyBlocks::NONE; LUEUR_MAX_CASCADES as usize],
             maille_version: 0,
             ground: None,
             frame: 0,
@@ -1467,32 +1538,73 @@ impl LueurRenderer {
         } else {
             Some(Vec::new())
         };
+        let moved: Vec<bool> = layout
+            .cascades
+            .iter()
+            .enumerate()
+            .map(|(c, cascade)| {
+                self.layout
+                    .as_ref()
+                    .and_then(|l| l.cascades.get(c))
+                    .is_none_or(|old| old.base != cascade.base || old.voxel != cascade.voxel)
+            })
+            .collect();
         let mut dirty = 0u32;
-        let mut regions = [(FIELD_SIZE, IVec3::ZERO); LUEUR_MAX_CASCADES as usize];
+        let mut blocks = [DirtyBlocks::NONE; LUEUR_MAX_CASCADES as usize];
         for (c, cascade) in layout.cascades.iter().enumerate() {
-            let moved = self
-                .layout
-                .as_ref()
-                .and_then(|l| l.cascades.get(c))
-                .is_none_or(|old| old.base != cascade.base || old.voxel != cascade.voxel);
-            let region = &mut regions[c];
             match &changed {
-                Some(boxes) if !moved => {
+                Some(boxes) if !moved[c] => {
                     for &(lo, hi) in boxes {
                         let (a, b) = voxel_box(cascade, lo, hi);
                         if (b - a).min_element() > 0 && !too_small(c, cascade, lo, hi) {
-                            *region = (region.0.min(a), region.1.max(b));
+                            blocks[c].mark(a, b);
                         }
                     }
                 }
-                _ => *region = (IVec3::ZERO, FIELD_SIZE),
+                _ => blocks[c] = DirtyBlocks::ALL,
             }
-            if (region.1 - region.0).min_element() > 0 {
+            if !blocks[c].is_empty() {
                 dirty |= 1 << c;
             }
         }
         let partial_build = changed.is_some();
         self.scene_hash = scene_hash;
+
+        // Après un changement de la scène (porte, volet, objet déplacé), la lumière converge
+        // quatre fois plus vite pendant un moment : les rebonds multiples suivent.
+        let step = dt.max(0.0);
+        self.busy_time = if scene_changed {
+            self.busy_time + step
+        } else {
+            (self.busy_time.min(BUSY_TIME) - 2.0 * step).max(0.0)
+        };
+        let whole = changed.is_none();
+        if dirty != 0 && continuous && (whole || (scene_changed && self.busy_time < BUSY_TIME)) {
+            self.fast_time = FAST_CONVERGENCE_TIME;
+        }
+        let mut response = settings.response.max(0.01);
+        // En régime calme, le cache monde n'éclaire qu'un voxel sur quatre par image
+        // (le plus gros coût de calcul) ; tout est recalculé après un changement.
+        let partial = continuous && self.fast_time <= 0.0;
+        if continuous && self.fast_time > 0.0 {
+            response = (response * 0.25).max(0.02);
+            self.fast_time -= dt.max(0.0);
+        }
+        // Phase 97 : période de mise à jour de chaque cascade (0 = sautée cette image).
+        // Une cascade qui vient de glisser (nouvelles sondes) est toujours mise à jour.
+        let periods = spread_periods(self.frame, spread && partial, &moved);
+        // Une cascade lointaine attend son tour pour refaire ce que les objets mobiles y ont touché.
+        for (c, block) in blocks.iter_mut().enumerate() {
+            block.join(&std::mem::replace(&mut self.pending[c], DirtyBlocks::NONE));
+            if periods[c] == 0 {
+                self.pending[c] = std::mem::replace(block, DirtyBlocks::NONE);
+            }
+            if block.is_empty() {
+                dirty &= !(1 << c);
+            } else {
+                dirty |= 1 << c;
+            }
+        }
 
         // Travaux d'assemblage des cascades à refaire.
         let mut raw: Vec<SplatRaw> = Vec::new();
@@ -1521,11 +1633,13 @@ impl LueurRenderer {
                         continue;
                     }
                     let (a, b) = voxel_box(cascade, lo, hi);
-                    let (a, b) = (a.max(regions[c].0), b.min(regions[c].1));
-                    let box_size = b - a;
-                    if box_size.min_element() <= 0 {
+                    if (b - a).min_element() <= 0 {
                         continue;
                     }
+                    let Some((a, b)) = blocks[c].within(a, b) else {
+                        continue;
+                    };
+                    let box_size = b - a;
                     let count = (box_size.x * box_size.y * box_size.z) as u32;
                     if total.saturating_add(count) > MAX_SPLAT_VOXELS || raw.len() >= MAX_SPLATS {
                         self.placed.truncated = true;
@@ -1593,26 +1707,6 @@ impl LueurRenderer {
         } else {
             LUEUR_CAPTURE_ITERATIONS
         };
-        // Après un changement de la scène (porte, volet, objet déplacé), la lumière converge
-        // quatre fois plus vite pendant un moment : les rebonds multiples suivent.
-        let step = dt.max(0.0);
-        self.busy_time = if scene_changed {
-            self.busy_time + step
-        } else {
-            (self.busy_time.min(BUSY_TIME) - 2.0 * step).max(0.0)
-        };
-        let whole = changed.is_none();
-        if dirty != 0 && continuous && (whole || (scene_changed && self.busy_time < BUSY_TIME)) {
-            self.fast_time = FAST_CONVERGENCE_TIME;
-        }
-        let mut response = settings.response.max(0.01);
-        // En régime calme, le cache monde n'éclaire qu'un voxel sur quatre par image
-        // (le plus gros coût de calcul) ; tout est recalculé après un changement.
-        let partial = continuous && self.fast_time <= 0.0;
-        if continuous && self.fast_time > 0.0 {
-            response = (response * 0.25).max(0.02);
-            self.fast_time -= dt.max(0.0);
-        }
         let blend = if continuous {
             (1.0 - (-dt.max(0.0) / response).exp()).clamp(0.02, 1.0)
         } else {
@@ -1633,20 +1727,6 @@ impl LueurRenderer {
                 lamp_rows[24 + i * 4..28 + i * 4].copy_from_slice(profile);
             }
         }
-        // Phase 97 : période de mise à jour de chaque cascade (0 = sautée cette image).
-        // Une cascade qui vient de glisser (nouvelles sondes) est toujours mise à jour.
-        let moved: Vec<bool> = layout
-            .cascades
-            .iter()
-            .enumerate()
-            .map(|(c, cascade)| {
-                self.layout
-                    .as_ref()
-                    .and_then(|l| l.cascades.get(c))
-                    .is_none_or(|old| old.base != cascade.base || old.voxel != cascade.voxel)
-            })
-            .collect();
-        let periods = spread_periods(self.frame, spread && partial, &moved);
         let mut cascades = [[0.0f32; 4]; 3];
         let mut bases = [[0i32; 4]; 3];
         for (c, cascade) in layout.cascades.iter().enumerate() {
@@ -1697,8 +1777,7 @@ impl LueurRenderer {
             jobs: [raw.len() as u32, total, wg_x, 0],
             points,
             lamp_rows,
-            region_min: regions.map(|(a, _)| a.extend(0).to_array()),
-            region_max: regions.map(|(_, b)| b.extend(0).to_array()),
+            dirty_blocks: blocks.map(|b| bytemuck::cast(b.0)),
         };
         let mut slots = vec![0u8; (PARAM_STRIDE * u64::from(iterations)) as usize];
         for k in 0..iterations {
@@ -2242,7 +2321,7 @@ mod tests {
             let voxels = draw(&mut kept, eye, &objects);
             println!("étape {step} : {voxels} voxels au lieu de {full}");
             assert!(
-                step >= 4 || voxels * 2 < full,
+                step >= 4 || voxels * 5 < full * 3,
                 "étape {step} : {voxels} / {full}"
             );
             let mut fresh = new();
@@ -2251,11 +2330,30 @@ mod tests {
             let differing = a.iter().zip(&b).filter(|(x, y)| x != y).count();
             assert_eq!(differing, 0, "étape {step} : champ différent");
         }
+        // Une rue : des objets qui bougent aux quatre coins, tout le reste immobile. Seuls les
+        // alentours de ceux qui bougent sont refaits, pas tout ce qu'il y a entre eux.
+        let mut street: Vec<Mat4> = (0..625)
+            .map(|i| {
+                let at = Vec3::new((i % 25) as f32 - 12.0, 0.0, (i / 25) as f32 - 12.0);
+                Mat4::from_translation(at * 1.2)
+            })
+            .collect();
+        let (mut kept, eye) = (new(), Vec3::new(0.0, 2.0, 0.0));
+        let full = draw(&mut kept, eye, &street);
+        for corner in [0, 24, 600, 624] {
+            street[corner].w_axis.y += 0.4;
+        }
+        let voxels = draw(&mut kept, eye, &street);
+        println!("rue : {voxels} voxels au lieu de {full}");
+        assert!(voxels * 5 < full, "rue : {voxels} / {full}");
+        let mut fresh = new();
+        draw(&mut fresh, eye, &street);
+        assert!(read_field(&gpu, &kept) == read_field(&gpu, &fresh));
     }
 
     #[test]
     fn params_match_wgsl_layout() {
-        assert_eq!(std::mem::size_of::<LueurParams>(), 1472);
+        assert_eq!(std::mem::size_of::<LueurParams>(), 2144);
         assert!(std::mem::size_of::<LueurParams>() as u64 <= PARAM_STRIDE);
         assert_eq!(std::mem::size_of::<SplatRaw>(), 208);
         assert_eq!(ATLAS_SIZE, (1024, 384));
