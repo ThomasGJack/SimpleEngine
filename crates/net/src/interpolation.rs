@@ -603,6 +603,9 @@ impl ServerClock {
     const CATCH_BACK: f64 = 0.5;
     /// Accélération quand la connexion s'améliore : rien ne presse.
     const RELAX: f64 = 0.03;
+    /// Accélération quand l'écran est plus en retard que le maximum réglé (deux gels de suite) :
+    /// tant que ça dure, le serveur refuse les tirs du joueur, qui vise un passé trop ancien.
+    const CATCH_UP: f64 = 0.5;
 
     /// Horloge dont le retard d'affichage reste entre `min` et `max` (ticks).
     #[must_use]
@@ -661,8 +664,13 @@ impl ServerClock {
             } else {
                 Self::SLEW
             };
+            let speedup = if target - *render > self.max_delay + 1.0 {
+                Self::CATCH_UP
+            } else {
+                Self::RELAX
+            };
             *render += ticks;
-            *render += (target_render - *render).clamp(-slowdown * ticks, Self::RELAX * ticks);
+            *render += (target_render - *render).clamp(-slowdown * ticks, speedup * ticks);
         }
     }
 
@@ -783,6 +791,34 @@ impl ServerClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// L'horloge se recale sur des instantanés en retard, retenus par un gel ; les suivants
+    /// arrivent à l'heure. L'écran revient vite sous le retard maximal, sans saut.
+    #[test]
+    fn the_screen_catches_up_after_a_reset_on_late_snapshots() {
+        let mut clock = ServerClock::default();
+        for tick in 0..60 {
+            clock.advance(1.0);
+            clock.observe(f64::from(tick));
+        }
+        // Gel de 14 ticks : trois instantanés d'avant le gel arrivent seulement maintenant, et le serveur
+        // y a perdu 4 ticks.
+        clock.advance(14.0);
+        for tick in 60..63 {
+            clock.observe(f64::from(tick));
+        }
+        let mut late = Vec::new();
+        for tick in 70..100 {
+            let before = clock.render().unwrap();
+            clock.advance(1.0);
+            clock.observe(f64::from(tick));
+            let step = clock.render().unwrap() - before;
+            assert!((0.0..=1.6).contains(&step), "saut de {step} ticks");
+            late.push(f64::from(tick) - clock.render().unwrap());
+        }
+        assert!(late[0] > 7.0, "scène sans retard : {late:?}");
+        assert!(late[20..].iter().all(|l| *l <= 5.1), "{late:?}");
+    }
 
     /// Le serveur se fige 350 ms puis reprend où il en était.
     #[test]
