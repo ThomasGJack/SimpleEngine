@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- **La version Linux se lance sur les Linux courants.** Elle était compilée sur un système trop récent et refusait de démarrer sur Ubuntu 24.04 ou Debian 13 (« GLIBC_2.43 not found »), comme la 0.1.0. Elle demande maintenant Ubuntu 22.04, Debian 12 ou plus récent, et la publication le vérifie.
+
 ## [0.2.0] - 2026-12-23
 
 Notes courtes, en français et en anglais : [`docs/versions/0.2.0.md`](docs/versions/0.2.0.md).
