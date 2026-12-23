@@ -6,7 +6,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.
-- **Un jeu 3D qui s'ouvre encore plus vite.** Le moteur 3D démarre sans attendre les tracés de reflets, la fenêtre se montre une fois la carte graphique ouverte, et l'écran d'attente ne compile que les liquides de la scène. Sur le PC de mesure, la première image arrive en 14 à 17,5 s au premier lancement, au lieu de 22 à 23.
+- **Un jeu 3D qui s'ouvre encore plus vite.** Le moteur 3D démarre sans attendre les tracés de reflets, et la fenêtre se montre une fois la carte graphique ouverte. Sur le PC de mesure, la première image arrive en 16 s environ au premier lancement, au lieu de 22,7.
 - **Feuille de route 3 : phase 180, écrans de chargement.** Créés par MCP ou dans l'éditeur, avec une barre qui suit le travail réel : téléchargement, modèles, shaders, scène, connexion. Rien n'est encore codé.
 - **Feuille de route 3 : phase 179, dix essais de physique de référence.** Chute, rebonds, autres gravités, frottement, roulement, tir dans l'air, impact, flottaison, décollage et décrochage : les données et les vidéos sont dans `docs/reference-physique/`. Rien n'est encore codé.
 
