@@ -26,6 +26,70 @@ pub(super) struct MailleRays {
     pub(super) color: [f32; 3],
 }
 
+/// Un maillage d'un objet, tel que les rayons le voient. `source` : rang de l'objet.
+fn traced(instance: &ModelInstance, mesh: usize, look: &GpuMesh, source: u32) -> TraceInstance {
+    let t = instance.tint;
+    let surface = &look.surface;
+    let over = instance.material.as_ref();
+    let own = over.filter(|m| !m.keep_model_color);
+    let base = own.map_or(look.base_color, |m| m.base_color);
+    let (metallic, roughness) = own.map_or((surface.metallic, surface.roughness), |m| {
+        (m.metallic, m.roughness)
+    });
+    let lamp = over.is_some_and(|m| m.lamp);
+    let glow = over
+        .filter(|m| m.keep_model_color)
+        .map_or(1.0, |m| m.glow.max(0.0));
+    let mut emission = over
+        .and_then(|m| m.emitted(t))
+        .unwrap_or_else(|| surface.emissive.map(|e| e * glow));
+    if lamp {
+        // Signe lu par `hybrid.wgsl` : surface d'une lampe.
+        emission = emission.map(|e| -e.max(1e-6));
+    }
+    // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
+    let through = own
+        .or(look.glass.as_deref())
+        .or(over)
+        .and_then(|m| m.let_through(t));
+    TraceInstance {
+        model: instance.model.0,
+        mesh,
+        transform: instance.transform,
+        material: HitMaterial {
+            color: std::array::from_fn(|c| base[c] * look.texture_color[c] * t[c]),
+            metallic,
+            emission,
+            roughness,
+            through: through.unwrap_or_default(),
+            pad: 0.0,
+        },
+        through: through.is_some(),
+        lamp,
+        source,
+    }
+}
+
+/// Phase 73 : occurrence d'un modèle Maille (maillage grossier).
+fn traced_maille(model: u32, transform: Mat4, color: [f32; 3]) -> TraceInstance {
+    TraceInstance {
+        model: MAILLE_RAY_KEY | model,
+        mesh: 0,
+        transform,
+        material: HitMaterial {
+            color,
+            metallic: 0.0,
+            emission: [0.0; 3],
+            roughness: 1.0,
+            through: [0.0; 3],
+            pad: 0.0,
+        },
+        through: false,
+        lamp: false,
+        source: NO_SOURCE,
+    }
+}
+
 /// Ray tracing matériel : structures d'accélération, pipelines PBR à ombres RT (par nombre
 /// d'échantillons MSAA), path tracer.
 pub(super) struct RtState {
@@ -179,53 +243,8 @@ impl Renderer3d {
                     continue;
                 }
                 for &(mesh, look, version) in &meshes {
-                    let t = instance.tint;
-                    let surface = &look.surface;
-                    let over = instance.material.as_ref();
-                    let own = over.filter(|m| !m.keep_model_color);
-                    let base = own.map_or(look.base_color, |m| m.base_color);
-                    let (metallic, roughness) = own
-                        .map_or((surface.metallic, surface.roughness), |m| {
-                            (m.metallic, m.roughness)
-                        });
-                    let lamp = over.is_some_and(|m| m.lamp);
-                    let glow = over
-                        .filter(|m| m.keep_model_color)
-                        .map_or(1.0, |m| m.glow.max(0.0));
-                    let mut emission = over
-                        .and_then(|m| m.emitted(t))
-                        .unwrap_or_else(|| surface.emissive.map(|e| e * glow));
-                    if lamp {
-                        // Signe lu par `hybrid.wgsl` : surface d'une lampe.
-                        emission = emission.map(|e| -e.max(1e-6));
-                    }
-                    // Verre ou découpe : ceux du matériau posé sur l'objet, sinon ceux du modèle.
-                    let through = own
-                        .or(look.glass.as_deref())
-                        .or(over)
-                        .and_then(|m| m.let_through(t));
                     list.push(
-                        TraceInstance {
-                            model: instance.model.0,
-                            mesh,
-                            transform: instance.transform,
-                            material: HitMaterial {
-                                color: std::array::from_fn(|c| {
-                                    base[c] * look.texture_color[c] * t[c]
-                                }),
-                                metallic,
-                                emission,
-                                roughness,
-                                through: through.unwrap_or_default(),
-                                pad: 0.0,
-                            },
-                            through: through.is_some(),
-                            lamp,
-                            source: k as u32,
-                            merged,
-                            hash: 0,
-                        }
-                        .hashed(version),
+                        traced(instance, mesh, look, k as u32).key(k as u32, merged, version),
                     );
                 }
             }
@@ -233,7 +252,8 @@ impl Renderer3d {
         })
         .concat();
         // Phase 73 : occurrences Maille proches de la caméra (maillage grossier).
-        for near in self.maille.near().0 {
+        let near = self.maille.near().0;
+        for (rank, near) in near.iter().enumerate() {
             let Some(rays) = self.maille_proxies.get(&near.model) else {
                 continue;
             };
@@ -244,42 +264,36 @@ impl Renderer3d {
             else {
                 continue;
             };
-            list.push(
-                TraceInstance {
-                    model,
-                    mesh: 0,
-                    transform: near.transform,
-                    material: HitMaterial {
-                        color: rays.color,
-                        metallic: 0.0,
-                        emission: [0.0; 3],
-                        roughness: 1.0,
-                        through: [0.0; 3],
-                        pad: 0.0,
-                    },
-                    through: false,
-                    lamp: false,
-                    merged: false,
-                    source: NO_SOURCE,
-                    hash: 0,
-                }
-                .hashed(version),
-            );
+            let whole = traced_maille(near.model, near.transform, rays.color);
+            list.push(whole.key(rank as u32, false, version));
         }
         let proxies = &self.maille_proxies;
         rt.tracer.build(
             gpu,
             encoder,
             &list,
-            |m, i| {
-                if m & MAILLE_RAY_KEY != 0 {
-                    let (vertices, indices) =
-                        proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
-                    return Some((vertices, indices));
-                }
-                let mesh = models.get(m as usize)?.meshes.get(i)?;
-                Some((&mesh.vertices, &mesh.indices))
-            },
+            (
+                |key| {
+                    if key.model & MAILLE_RAY_KEY != 0 {
+                        let near = near.get(key.rank as usize)?;
+                        let color = proxies.get(&near.model)?.color;
+                        return Some(traced_maille(near.model, near.transform, color));
+                    }
+                    let mesh = key.mesh as usize;
+                    let look = models.get(key.model as usize)?.meshes.get(mesh)?;
+                    let instance = instances.get(key.rank as usize)?;
+                    Some(traced(instance, mesh, look, key.rank))
+                },
+                |m, i| {
+                    if m & MAILLE_RAY_KEY != 0 {
+                        let (vertices, indices) =
+                            proxies.get(&(m & !MAILLE_RAY_KEY))?.buffers.as_ref()?;
+                        return Some((vertices, indices));
+                    }
+                    let mesh = models.get(m as usize)?.meshes.get(i)?;
+                    Some((&mesh.vertices, &mesh.indices))
+                },
+            ),
             std::mem::size_of::<Vertex3d>() as u64,
             path_tracing,
         );

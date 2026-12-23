@@ -133,6 +133,22 @@ Coût sur RTX 5070 Ti, 1920 × 1080, « haut », image entière sans puis avec c
 | Salle des lampes | 0,150 | 0,086 | 0,075 |
 | Rue mouillée de nuit | 0,223 | 0,117 | |
 
+Mêmes scènes sur RTX 5070 Ti, 540 lignes, référence de 1 024 rayons par pixel et 32 rebonds, ultra encore à 8 rebonds (23 décembre 2026) :
+
+| Scène | Haute | Ultra |
+|---|---|---|
+| Pièce noire | 0,001 | 0,000 |
+| Pièce fermée | 0,141 | 0,071 |
+| Pièce à la fenêtre | 0,107 | 0,186 |
+| Miroir | 0,048 | 0,029 |
+| Métal rugueux | 0,071 | 0,038 |
+| Verre | 0,138 | 0,031 |
+| Extérieur | 0,064 | 0,037 |
+| Salle des lampes | 0,111 | 0,121 |
+| Rue mouillée de nuit | 0,145 | 0,067 |
+
+Ultra perdait 13 % de la lumière de la pièce à la fenêtre : murs clairs, tout y est du rebond, et 8 rebonds ne suffisent pas. Il en suit maintenant 32. En conteneur (90 lignes, 128 rayons), l'écart passe de 0,174 à 0,103 dans cette pièce, de 0,062 à 0,058 dans la pièce fermée et de 0,097 à 0,092 dans la salle des lampes. La roulette russe arrête les chemins faibles : l'éclairage coûte 23 % de plus dans la pièce à la fenêtre, 4 % dehors. À remesurer sur RTX.
+
 La salle des lampes et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui manque : le halo des lampes très fines, et 2 à 6 % de lumière que le débruitage écarte autour des petites sources.
 
 Pour refaire le tableau :
