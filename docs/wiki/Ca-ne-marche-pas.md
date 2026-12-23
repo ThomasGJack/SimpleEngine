@@ -37,7 +37,7 @@ Ne désactive pas ton antivirus.
 
 ### Je ne trouve ni le tutoriel ni les modèles
 
-La version 0.1.0 ne les contient pas. Voir [Quelle version choisir](Installer-SimpleEngine#quelle-version-choisir-).
+La version 0.1.0 ne les contient pas. Ouvre **SimpleEngine Setup** et clique sur **Mettre à jour**.
 
 ### La compilation des sources échoue
 
@@ -127,7 +127,7 @@ Le résultat de **Exporter → Jeu pour ordinateur** s'affiche dans le panneau *
 | « scène de départ introuvable » | Ouvre la bonne scène, puis menu **Fichier**, **Définir comme scène de départ** |
 | « runtime du jeu introuvable » | Ouvre **SimpleEngine Setup** et clique sur **Réparer** |
 | Accès refusé, ou fichier utilisé | Ferme le jeu compilé, puis relance **Exporter → Jeu pour ordinateur** |
-| « lancement de cargo impossible » | L'éditeur a besoin de Rust pour fabriquer le jeu. Installe les outils de [Compiler depuis les sources](Compiler-depuis-les-sources). La version 0.1.0 installée ne sait pas encore s'en passer |
+| « lancement de cargo impossible » | L'éditeur a besoin de Rust pour fabriquer le jeu. Installe les outils de [Compiler depuis les sources](Compiler-depuis-les-sources). À partir de la 0.2.0, un éditeur installé s'en passe : mets-le à jour |
 
 Avec un éditeur compilé depuis les sources, le premier build est long : le bouton affiche « Build… » tant qu'il travaille.
 

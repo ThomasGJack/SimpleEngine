@@ -3,7 +3,7 @@
 Le tutoriel intégré à l'éditeur te fait jouer, créer un objet, écrire un script et fabriquer un petit jeu à partager. Il ne demande aucune connaissance et dure environ 15 minutes.
 
 > [!NOTE]
-> Il te faut l'éditeur de la branche `main` : la version 0.1.0 n'a pas ce tutoriel. Voir [Installer SimpleEngine](Installer-SimpleEngine).
+> Il te faut la version 0.2.0 ou plus récente : la 0.1.0 n'a pas ce tutoriel. Voir [Installer SimpleEngine](Installer-SimpleEngine).
 
 ## 1. Commencer le tutoriel
 

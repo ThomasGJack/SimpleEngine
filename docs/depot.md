@@ -50,7 +50,8 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
 ## Sortir une version
 
 1. Dans `CHANGELOG.md`, renomme **Non publié** en `## [X.Y.Z] - AAAA-MM-JJ` et rouvre une section **Non publié** vide au-dessus.
-2. Mets `version = "X.Y.Z"` dans `[workspace.package]` de `Cargo.toml`.
+   Écris aussi les notes de la release, courtes, en français puis en anglais, dans `docs/versions/X.Y.Z.md`. Sans ce fichier, la section du journal est publiée telle quelle, et GitHub refuse plus de 125 000 caractères.
+2. Mets `version = "X.Y.Z"` dans `[workspace.package]` de `Cargo.toml`, puis lance `./scripts/figer-version.sh` et commite ce qu'il crée.
 3. Fusionne ces changements dans `main` par une PR.
 4. Crée le tag et pousse-le :
    ```bash
