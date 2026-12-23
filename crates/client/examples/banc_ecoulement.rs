@@ -259,8 +259,15 @@ fn main() -> Result<()> {
         );
         let mut cells = 0;
         for n in 0..RATE as u32 {
-            if let Some(cells) = o.cells {
-                engine.world.insert_resource(LiquidDetail::Full { cells });
+            // Filmé image par image, le calcul prend son temps : rien ne doit l'alléger.
+            let chosen = engine.world.get_resource::<LiquidDetail>().copied();
+            let chosen = o.cells.or(match chosen {
+                Some(LiquidDetail::Full { cells, .. }) => Some(cells),
+                _ => None,
+            });
+            if let Some(cells) = chosen {
+                let live = o.png.is_none();
+                (engine.world).insert_resource(LiquidDetail::Full { cells, live });
             }
             let begin = Instant::now();
             engine.tick();

@@ -28,7 +28,12 @@ pub enum LiquidDetail {
     #[default]
     Drops,
     /// Écoulement complet, sur `cells` cellules de liquide au plus pour toute la scène.
-    Full { cells: usize },
+    Full {
+        cells: usize,
+        /// Grossit les cellules d'un versement que cette machine ne calcule pas en temps réel.
+        /// À couper pour filmer image par image.
+        live: bool,
+    },
 }
 
 /// Cellules dans le rayon d'un filet.
@@ -45,6 +50,11 @@ const REACH: f32 = 4.0;
 /// d'une surface brûlante (W/(m².K)).
 const HOT: f32 = 500.0;
 const AIR: f32 = 30.0;
+/// Part d'un tick que le calcul peut prendre, et ticks de suite au-delà avant de l'alléger.
+const SHARE: f32 = 0.7;
+const SLOW: u32 = 6;
+/// Plus grosses cellules d'un versement allégé, en rayons de filet.
+const THICKEST: f32 = 0.8;
 /// Gouttes enregistrées au plus.
 const SAVED: usize = 1500;
 
@@ -59,6 +69,8 @@ pub(super) struct Full {
     shown: Arc<Shown>,
     /// Durée du dernier calcul (s), et cellules de liquide.
     cost: (f32, usize),
+    /// Ticks de suite où le calcul n'a pas tenu dans sa part de tick.
+    slow: u32,
 }
 
 impl std::fmt::Debug for Full {
@@ -85,6 +97,7 @@ impl Full {
             cell,
             shown: Arc::default(),
             cost: (0.0, 0),
+            slow: 0,
         }
     }
 
@@ -239,9 +252,9 @@ pub(super) fn step(
         return;
     }
     order.sort_unstable();
-    let budget = match detail {
-        LiquidDetail::Full { cells } => cells / order.len(),
-        LiquidDetail::Drops => 0,
+    let (budget, live) = match detail {
+        LiquidDetail::Full { cells, live } => (cells / order.len(), live),
+        LiquidDetail::Drops => (0, false),
     };
     let mut blobs: Vec<(Entity, LiquidDrops)> = order
         .into_iter()
@@ -303,6 +316,16 @@ pub(super) fn step(
             if let Some(full) = &mut blob.full {
                 full.shown = Arc::new(shown);
                 full.cost = (seconds, bulk.effort().cells);
+                full.slow = if live && seconds > SHARE * dt {
+                    full.slow + 1
+                } else {
+                    0
+                };
+                let largest = (blob.spout).map_or(COARSE, |s| THICKEST * s.radius);
+                if full.slow >= SLOW && bulk.cell() < largest {
+                    full.slow = 0;
+                    bulk.coarsen();
+                }
             }
         }
         blob.spray &= !blob.drops.is_empty();

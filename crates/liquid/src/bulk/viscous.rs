@@ -2,6 +2,8 @@
 //! l'air. Les trois composantes sont liées : c'est ce couplage qui fait plier et s'enrouler un
 //! filet de miel (Batty et Bridson, 2008).
 
+use glam::Vec3;
+
 use super::Liquid;
 use super::grid::{AXES, BLOCK, Grid};
 use super::pressure::solve;
@@ -9,7 +11,10 @@ use super::pressure::solve;
 const CHUNK: usize = 1024;
 const NONE: u32 = u32::MAX;
 const ROUNDS: usize = 200;
+/// Erreur acceptée, rapportée au but.
 const ERROR: f64 = 1e-2;
+/// Diffusion par pas (en cellules carrées) sous laquelle la viscosité ne changerait rien.
+const FLUID: f32 = 1e-2;
 /// Part de liquide sous laquelle une face ne compte pas.
 const LEAST: f32 = 0.02;
 /// Cisaillement (1/s) sous lequel une boue compte comme arrêtée.
@@ -86,12 +91,12 @@ impl Grid {
         self.thick = thick;
     }
 
-    /// Applique la viscosité. Rend le nombre de tours du calcul.
-    pub fn thicken(&mut self, liquid: &Liquid, dt: f32) -> usize {
+    /// Applique la viscosité, après une poussée de `push` (m/s). Rend le nombre de tours du calcul.
+    pub fn thicken(&mut self, liquid: &Liquid, dt: f32, push: Vec3) -> usize {
         let usual = liquid.thickness.at(liquid.kelvin);
         let numbers = usual * dt / (liquid.density * self.cell * self.cell);
         self.held = Default::default();
-        if numbers < 1e-3 && liquid.yield_stress <= 0.0 && liquid.cooling.is_none() {
+        if numbers < FLUID && liquid.yield_stress <= 0.0 && liquid.cooling.is_none() {
             return 0;
         }
         let grid = &*self;
@@ -190,9 +195,16 @@ impl Grid {
             diagonal: 1.0,
         });
         goal.push(0.0);
+        // Un liquide épais tombe à vitesse presque constante : la viscosité va reprendre une grande
+        // part de l'élan que vient de donner la pesanteur, autant partir de là.
+        let guess = if numbers > 1.0 {
+            push * 0.5
+        } else {
+            Vec3::ZERO
+        };
         let mut x: Vec<f32> = faces
             .iter()
-            .map(|(a, i, _)| grid.velocity[*a][*i as usize])
+            .map(|(a, i, _)| grid.velocity[*a][*i as usize] - guess[*a])
             .chain([0.0])
             .collect();
         let mut stress = vec![0.0_f32; strains.len()];
@@ -253,19 +265,9 @@ impl Grid {
                 }
                 let (mut sum, mut count) = (0.0, 0.0);
                 for a in AXES {
-                    let (under, over) = (grid.down(a, i), grid.up(a, i));
-                    for (j, next) in [(under, grid.down(a, under)), (over, grid.up(a, over))] {
+                    for j in [grid.down(a, i), grid.up(a, i)] {
                         if known[j] {
-                            let near = grid.velocity[axis][j];
-                            // Tout droit : le bord d'un filet qui tourne tourne aussi.
-                            sum += if known[next]
-                                && grid.weight[axis][next] >= 0.0
-                                && grid.weight[axis][j] >= 0.0
-                            {
-                                2.0 * near - grid.velocity[axis][next]
-                            } else {
-                                near
-                            };
+                            sum += grid.velocity[axis][j];
                             count += 1.0;
                         }
                     }

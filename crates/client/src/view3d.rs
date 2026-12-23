@@ -2169,7 +2169,7 @@ fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
         Quality::High => 16_000,
         Quality::Ultra => 40_000,
     };
-    se_liquid::LiquidDetail::Full { cells }
+    se_liquid::LiquidDetail::Full { cells, live: true }
 }
 
 /// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.

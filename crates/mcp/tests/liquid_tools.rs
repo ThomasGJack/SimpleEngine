@@ -44,9 +44,10 @@ fn poured(celsius: f64) -> (f32, Engine, u64) {
     se_physics::register_physics3d_components(&mut engine.registry).unwrap();
     se_liquid::install_liquids(&mut engine);
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
-    engine
-        .world
-        .insert_resource(LiquidDetail::Full { cells: 6000 });
+    engine.world.insert_resource(LiquidDetail::Full {
+        cells: 6000,
+        live: false,
+    });
     call(
         &mut engine,
         "create_entity",

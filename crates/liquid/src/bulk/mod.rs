@@ -22,7 +22,7 @@ use grid::Grid;
 /// Particules par cellule.
 const PER_CELL: f32 = 8.0;
 /// Cellules parcourues au plus en un pas.
-const CFL: f32 = 4.0;
+const CFL: f32 = 6.0;
 /// Plus long pas de calcul (s).
 const LONGEST: f32 = 1.0 / 120.0;
 /// Température de l'air (K).
@@ -281,7 +281,7 @@ impl Bulk {
         self.grid.push(self.gravity * dt);
         self.grid.pull_surface(&self.liquid);
         let grid = lap();
-        let viscous_rounds = self.grid.thicken(&self.liquid, dt);
+        let viscous_rounds = self.grid.thicken(&self.liquid, dt, self.gravity * dt);
         let viscous = lap();
         let pressure_rounds = self.grid.press(&self.liquid, dt);
         self.grid.spread();
