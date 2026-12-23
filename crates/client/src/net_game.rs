@@ -2307,6 +2307,7 @@ impl NetApp {
     /// Relâche tout ce que le joueur tenait.
     fn release_all(&mut self) {
         self.pressed.clear();
+        crate::keys::release_all(&mut self.session.engine.world);
         self.touch.input.release_all();
         self.pad.release_all();
         self.trigger = false;
@@ -2881,6 +2882,10 @@ impl ApplicationHandler for NetApp {
             && !self.session.chat.typing()
         {
             crate::key_labels::learn(&mut self.session.engine.world, event);
+            // `input.key_down` des scripts du joueur ; un écran ouvert garde les appuis.
+            if event.state == ElementState::Released || !self.screen_open() {
+                crate::keys::apply_event(&mut self.session.engine.world, event);
+            }
             self.on_pad = false;
             if let Some(io) = &mut self.race_io {
                 io.handle_key_event(event);
@@ -2927,6 +2932,7 @@ impl ApplicationHandler for NetApp {
                                 }
                             } else {
                                 self.pressed.clear();
+                                crate::keys::release_all(&mut self.session.engine.world);
                                 self.session.chat.start_typing();
                             }
                         }

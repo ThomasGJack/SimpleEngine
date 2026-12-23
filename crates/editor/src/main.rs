@@ -399,7 +399,7 @@ impl App {
             if let Some(ui) = &mut self.state.game.ui {
                 ui.handle_key_event(key);
             }
-            client::keys::apply_key(&mut self.state.engine.world, &key.logical_key, pressed);
+            client::keys::apply_event(&mut self.state.engine.world, key);
         }
     }
 

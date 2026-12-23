@@ -2549,18 +2549,18 @@ impl ApplicationHandler for App {
                     if kept {
                         // Tenue avant l'ouverture du menu, la touche doit être relâchée au jeu.
                         if event.state == ElementState::Released {
-                            crate::keys::apply_key(world, &event.logical_key, false);
+                            crate::keys::apply_event(world, &event);
                         }
                         return;
                     }
                 }
                 // Une touche du jeu ne pilote pas la fenêtre (pause, caméra, filtrage).
                 let used_by_game = self.game_io.uses_key(&event);
+                crate::keys::apply_event(&mut self.engine.world, &event);
                 let KeyEvent {
                     logical_key, state, ..
                 } = event;
                 let pressed = state == ElementState::Pressed;
-                crate::keys::apply_key(&mut self.engine.world, &logical_key, pressed);
                 if pressed
                     && !used_by_game
                     && logical_key == Key::Named(NamedKey::Escape)

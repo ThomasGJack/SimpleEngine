@@ -345,3 +345,30 @@ fn a_big_model_is_sent_to_a_player_far_from_its_centre() {
     // Un petit objet au même endroit reste hors de vue.
     assert!(online.seen("borne").is_none());
 }
+
+/// `input.key_down` répond au clavier du joueur en ligne, comme en solo.
+#[test]
+fn an_online_script_reads_the_player_keyboard() {
+    use client::keys;
+    use client::winit::keyboard::{Key, KeyCode, PhysicalKey};
+    const GREET: &str = r#"--!strict
+function on_tick(_dt: number)
+    if input.key_down("digit1") then
+        if #world.query("Name") < 50 then
+            entity.create({ Name = "salut", Transform = { translation = { 0, 0 } } })
+        end
+    end
+end
+"#;
+    let mut online = Online::start("clavier", true, &json!([]), GREET);
+    assert!(online.until(10, |o| o.player.net.player().is_some()));
+    assert!(
+        !online.until(1, |o| o.seen("salut").is_some()),
+        "sans appui"
+    );
+    // La première touche des chiffres d'un clavier AZERTY.
+    let one = PhysicalKey::Code(KeyCode::Digit1);
+    let world = &mut online.player.engine.world;
+    keys::apply(world, one, &Key::Character("&".into()), true);
+    assert!(online.until(5, |o| o.seen("salut").is_some()), "pas lue");
+}
