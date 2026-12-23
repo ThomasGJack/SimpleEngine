@@ -754,6 +754,7 @@ impl Renderer3d {
 
     /// Phase 147 : dessine `frame` hors écran et attend le GPU. Tous les shaders sont ensuite
     /// compilés et les données envoyées : l'image suivante, à l'écran, ne fait plus attendre.
+    /// Renvoie le temps passé à compiler avant de dessiner.
     ///
     /// # Errors
     /// Voir [`Self::draw`].
@@ -762,7 +763,7 @@ impl Renderer3d {
         gpu: &GpuContext,
         size: (u32, u32),
         frame: &Frame3d<'_>,
-    ) -> Result<(), RenderError> {
+    ) -> Result<std::time::Duration, RenderError> {
         let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.warm_up"),
             size: wgpu::Extent3d {
@@ -787,9 +788,11 @@ impl Renderer3d {
         // Tous les pipelines ensemble, sur tous les cœurs : le dessin les créerait un par un.
         // Même ceux que cette image ne montre pas : créés pendant le jeu, ils prendraient au
         // téléphone le peu de cœurs qu'il a, et figeraient ses premières images.
+        let start = crate::clock::Instant::now();
         if frame.continuous {
             self.prepare_pipelines(gpu, &frame.post);
         }
+        let compiling = start.elapsed();
         self.warming = true;
         let drawn = self.draw(gpu, &mut encoder, &view, size, frame);
         self.warming = false;
@@ -797,7 +800,8 @@ impl Renderer3d {
         self.submit(gpu, encoder);
         self.start_background();
         self.finish_pipelines();
-        gpu.wait_idle()
+        gpu.wait_idle()?;
+        Ok(compiling)
     }
 
     /// Crée au besoin les pipelines des matières à cartes, si un modèle chargé en a une.
