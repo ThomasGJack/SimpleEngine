@@ -125,7 +125,7 @@ fn the_image_is_the_same_100_km_away() {
     let Some(expected) = near.screenshot("centre", size.clone()) else {
         return;
     };
-    let mut seen_from = |name: &str, offset: DVec3| {
+    let seen_from = |name: &str, offset: DVec3| {
         let mut moved = Session::new();
         moved.shift(offset);
         let seen = moved.screenshot(name, size.clone()).unwrap();
