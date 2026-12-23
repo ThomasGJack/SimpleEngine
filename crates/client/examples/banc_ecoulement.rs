@@ -244,6 +244,8 @@ fn main() -> Result<()> {
     for _ in 0..WARMUP {
         view3d::draw_offscreen(&mut renderer, o.size, &mut engine, &mut models)?;
     }
+    // Les images d'avance encore en file compteraient dans la première mesurée.
+    renderer.gpu().wait_idle()?;
     if let Some(dir) = &o.png {
         std::fs::create_dir_all(dir)?;
     }
