@@ -17,6 +17,9 @@ use crate::three::reference::{
 };
 
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Lumière la plus forte d'un tirage. Son carré est rangé dans [`LIGHT_FORMAT`], qui s'arrête à
+/// 65 504. Plus bas, une lampe reflétée sur une route mouillée perdait son halo.
+const BRIGHTEST: f32 = 250.0;
 /// Lumière de la surface ; son alpha contient deux nombres (voir `cs_light`).
 const DIRECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const GUIDE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
@@ -544,7 +547,7 @@ impl PathLight {
                 done: self.frame.wrapping_mul(req.samples.max(1)),
                 samples: req.samples.max(1),
                 bounces: req.bounces,
-                clamp: 64.0,
+                clamp: BRIGHTEST,
                 stratified: req.stratified,
                 cached,
                 reuse,
