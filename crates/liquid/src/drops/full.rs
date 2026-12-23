@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::resource::Resource;
@@ -53,6 +54,8 @@ const AIR: f32 = 30.0;
 /// Part d'un tick que le calcul peut prendre, et ticks de suite au-delà avant de l'alléger.
 const SHARE: f32 = 0.7;
 const SLOW: u32 = 6;
+/// Ticks au bout desquels le jeu attend tout de même un calcul en retard.
+const PATIENCE: f32 = 6.0;
 /// Plus grosses cellules d'un versement allégé, en rayons de filet.
 const THICKEST: f32 = 0.8;
 /// Gouttes enregistrées au plus.
@@ -71,6 +74,8 @@ pub(super) struct Full {
     cost: (f32, usize),
     /// Ticks de suite où le calcul n'a pas tenu dans sa part de tick.
     slow: u32,
+    /// Le calcul a pris du retard : la dernière image reste, sans revenir en arrière.
+    held: bool,
 }
 
 impl std::fmt::Debug for Full {
@@ -98,6 +103,7 @@ impl Full {
             shown: Arc::default(),
             cost: (0.0, 0),
             slow: 0,
+            held: false,
         }
     }
 
@@ -124,6 +130,7 @@ impl Full {
 
     /// Peau à dessiner `behind` secondes avant la fin du tick, et son avance sur cet instant.
     pub fn skin(&self, behind: f32) -> Option<(usize, &Skin, f32)> {
+        let behind = if self.held { 0.0 } else { behind };
         let first = self.shown.first()?;
         let n = (self.shown.iter())
             .position(|(early, _)| *early <= behind + 1e-4)
@@ -177,6 +184,18 @@ struct Work {
     /// Solides relevés au dernier lancement, et la région où ils l'ont été.
     solids: Vec<NearSolid>,
     region: (Vec3, Vec3),
+    /// Heure du lancement.
+    since: Instant,
+}
+
+impl Work {
+    /// `true` si le jeu tourne au rythme réel et que le calcul n'a pas fini à temps. Le liquide
+    /// coule alors un peu moins vite, au lieu de retenir toute l'image.
+    fn is_late(&self, dt: f32) -> bool {
+        let past = self.since.elapsed().as_secs_f32();
+        matches!(&self.state, State::Busy(job) if !job.is_finished())
+            && (0.7 * dt..PATIENCE * dt).contains(&past)
+    }
 }
 
 /// Calculs en cours.
@@ -263,6 +282,12 @@ pub(super) fn step(
     let waters = pools(world);
     let mut arrived = Vec::new();
     for (n, (entity, blob)) in blobs.iter_mut().enumerate() {
+        if live && works.0.get(entity).is_some_and(|w| w.is_late(dt)) {
+            if let Some(full) = &mut blob.full {
+                full.held = true;
+            }
+            continue;
+        }
         let fluid = match cache.fluid(&blob.liquid) {
             Ok(fluid) => fluid,
             Err(e) => {
@@ -315,6 +340,7 @@ pub(super) fn step(
             };
             if let Some(full) = &mut blob.full {
                 full.shown = Arc::new(shown);
+                full.held = false;
                 full.cost = (seconds, bulk.effort().cells);
                 full.slow = if live && seconds > SHARE * dt {
                     full.slow + 1
@@ -381,6 +407,7 @@ pub(super) fn step(
                 state,
                 solids,
                 region,
+                since: Instant::now(),
             },
         );
     }
@@ -493,7 +520,7 @@ fn moved(before: &[NearSolid], (low, high): (Vec3, Vec3), now: &[NearSolid]) -> 
 fn launch(bulk: Box<Bulk>, solids: Vec<NearSolid>, dt: f32) -> State {
     let spare = bulk.clone();
     let job = move || {
-        let clock = std::time::Instant::now();
+        let clock = Instant::now();
         let mut bulk = bulk;
         let slices = (dt / PICTURE).round().max(1.0) as u32;
         let slice = dt / slices as f32;

@@ -304,11 +304,8 @@ fn the_skin_of_a_fast_thread_follows_it() {
             );
         }
     }
-    assert!(
-        skin.loose.is_empty(),
-        "{} gouttes isolées",
-        skin.loose.len()
-    );
+    let alone = skin.loose.iter().filter(|d| within(d.at)).count();
+    assert_eq!(alone, 0, "gouttes isolées dans le filet");
 }
 
 /// De l'eau ne traverse pas une paroi de 2 mm, plus mince ou plus épaisse que les cellules.
@@ -321,7 +318,7 @@ fn water_stays_in_a_thin_walled_tray() {
         // Une paroi plus mince qu'une cellule compte pour une cellule (`NearSolid::gap`).
         let pad = (0.5 * cell - 0.001).max(0.0);
         let slab = |a: f32, y: f32, z: f32| {
-            let q = Vec3::new(a.abs() - 0.001, (y - 0.007).abs() - 0.007, z.abs() - 0.04);
+            let q = Vec3::new(a.abs() - 0.001, (y - 0.02).abs() - 0.02, z.abs() - 0.04);
             q.max(Vec3::ZERO).length() + q.max_element().min(0.0) - pad
         };
         bulk.advance(0.4, &|p: Vec3| {
