@@ -160,7 +160,7 @@ const SOURCE: ApiSpec = api(
     "source",
     &[(
         "args",
-        "{id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?}",
+        "{id: EntityId?, name: string?, position: {number}?, liters_per_second: number?, radius: number?, open: boolean?, into: EntityId?, jet: {number}?, from: EntityId?, liquid: string?, celsius: number?}",
     )],
     "EntityId",
     "Crée ou modifie une source ; un débit négatif pompe, vers la cuve ou l'entité « into ».",

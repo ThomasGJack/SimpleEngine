@@ -20,6 +20,7 @@ boiling_point = { value = 373.124, unit = "K", source = "coolprop", range = [373
 ior = { value = 1.333, unit = "1", source = "refractiveindex", note = "à 590 nm" }
 viscosity = { value = 0.001002, unit = "Pa.s", source = "coolprop", range = [0.0010016, 0.00102141], check = { value = 0.00102141, source = "chemicals" } }
 surface_tension = { value = 0.07282, unit = "N/m", source = "coolprop", range = [0.0727115, 0.07282], check = { value = 0.0727115, source = "chemicals" } }
+viscosity_activation = { value = 16.3, unit = "kJ/mol", source = "coolprop", note = "calculée entre 20 et 40 °C" }
 
 [[material]]
 id = "heavy_water"
@@ -888,10 +889,13 @@ name_en = "Honey"
 tags = ["aqueous", "food", "liquid"]
 finish = "polished"
 shading = "glass"
-absorption = { value = [5.268, 29.89, 115.1], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l'affichage : part transmise (0.9, 0.55, 0.1) à travers 20 mm" }
+absorption = { value = [10.54, 51.08, 212.0], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l'affichage, miel ambré : part transmise (0.9, 0.6, 0.12) à travers 10 mm" }
+scattering = { value = [60.0, 60.0, 60.0], unit = "1/m", source = "simpleengine", estimated = true, note = "choisie pour l'affichage : pollen et microcristaux, qui gardent un miel épais doré au lieu de rouge sombre" }
 density = { value = 1419.8, unit = "kg/m3", source = "anton-paar", range = [1402.7, 1419.8], check = { value = 1402.7, source = "fao-honey" } }
 ior = { value = 1.485, unit = "1", source = "honey-2023" }
 viscosity = { value = 14.1, unit = "Pa.s", source = "anton-paar", range = [2.0, 14.1], note = "sources en désaccord, marge élargie (wikipedia-viscosity)" }
+surface_tension = { value = 0.0801, unit = "N/m", source = "honey-coil-2023", temperature = 303.15, note = "à 30 °C" }
+viscosity_activation = { value = 97.0, unit = "kJ/mol", source = "kamboj-2020", note = "calculée entre 5 et 30 °C, miel de coton" }
 
 [[material]]
 id = "beer"
@@ -984,6 +988,7 @@ density = { value = 913.0, unit = "kg/m3", source = "cozma-2024", temperature = 
 ior = { value = 1.471, unit = "1", source = "cozma-2024", temperature = 298.15 }
 viscosity = { value = 0.0583, unit = "Pa.s", source = "brock-2008" }
 surface_tension = { value = 0.02424, unit = "N/m", source = "cozma-2024", temperature = 298.15 }
+viscosity_activation = { value = 26.7, unit = "kJ/mol", source = "macedo-2013", note = "calculée entre 24 et 40 °C depuis la loi de Vogel de l'article" }
 
 [[material]]
 id = "soybean_oil"
@@ -1134,6 +1139,8 @@ specific_heat = { value = 1450.0, unit = "J/(kg.K)", source = "lesher-spera" }
 thermal_conductivity = { value = 0.6, unit = "W/(m.K)", source = "lesher-spera" }
 viscosity = { value = 100.0, unit = "Pa.s", source = "lesher-spera", note = "à 1 200 °C ; elle dépend beaucoup de la température et des cristaux" }
 surface_tension = { value = 0.36, unit = "N/m", source = "walker-mullins", range = [0.35, 0.37] }
+viscosity_activation = { value = 286.0, unit = "kJ/mol", source = "giordano-2008", note = "calculée à 1 200 °C depuis la loi de Vogel d'une basanite" }
+emissivity = { value = 0.95, unit = "1", source = "flowgo", note = "modèle de coulées FLOWGO" }
 
 [[material]]
 id = "lava_rhyolite"

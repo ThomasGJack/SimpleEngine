@@ -28,6 +28,8 @@ struct Liquid {
     // Trois lignes par sillage : début, sens de marche ; courbure, vitesse, hauteur, couche ;
     // longueur formée, longueur et largeur de la coque, resserrement des couches rapides.
     wakes: array<vec4<f32>, 24>,
+    // Cuve : hauteurs de la surface autour de son niveau, 16 par 16 (`count.y` : la plus grande).
+    ripples: array<vec4<f32>, 64>,
 };
 
 @group(1) @binding(0) var<uniform> liquid: Liquid;
@@ -461,7 +463,8 @@ fn vs_flow(in: FlowIn) -> WaterOut {
         bead.clip = nature.view_proj * vec4<f32>(p, 1.0);
         bead.world = p;
         bead.normal = normalize(n);
-        bead.crest = 0.0;
+        // Temps depuis que ce liquide est sorti (s) ; négatif dans un filet encore en l'air.
+        bead.crest = in.state.z;
         bead.stream = vec4<f32>(0.0, 0.0, in.state.x, 0.0);
         return bead;
     }
@@ -592,7 +595,17 @@ fn fs_water(in: WaterOut) -> LiquidOut {
     var surface_kelvin = kelvin;
     var gloss = 1.0;
     if kelvin > 700.0 && layer.z < 0.5 {
-        surface_kelvin = crust(in.world.xz, in.stream.xy, time, kelvin);
+        if beads {
+            // Chaque goutte connaît son âge : la même loi, avec des fentes à sa taille.
+            let far = nature.origin.xyz * 60.0;
+            let base = floor(far);
+            let grain = fbm_from(in.world * 60.0 + (far - base), base);
+            let torn = smoothstep(0.8, 1.0, 1.0 - abs(grain - 0.47) * 6.0);
+            let age = mix(log2(max(abs(in.crest), 0.003)) * 0.30103, -2.5, 0.7 * torn);
+            surface_kelvin = min(303.0 + 273.15 - 140.0 * (age - 3.5563), kelvin);
+        } else {
+            surface_kelvin = crust(in.world.xz, in.stream.xy, time, kelvin);
+        }
         gloss = mix(0.1, 1.0, smoothstep(900.0, 1300.0, surface_kelvin));
     }
     let f = reflectance(layer, dot(n, v)) * gloss;
@@ -611,9 +624,22 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         let below = select(liquid.size.y, thick, running) + 0.5;
         // Derrière une goutte, on voit au loin à travers elle.
         let bottom = select(below / max(-down.y, 0.05), 3.0, beads);
-        var hit = trace(in.world, down, min(bottom, FAR_UNDER_WATER), 40);
+        // Un filet est une lentille ronde : le rayon ressort de l'autre côté, encore plus dévié, et
+        // montre ce qui l'entoure à l'envers. Un seul rayon est suivi, filet ou non : un de plus
+        // ici bloquait la carte sur le pilote NVIDIA 621.40.
+        let lens = beads && in.crest < 0.0;
+        var start = in.world;
+        var ray = down;
+        if lens {
+            let across = 2.0 * max(dot(-n, down), 0.0);
+            let far_side = n + down * across;
+            let leaves = refract(down, -far_side / max(length(far_side), 1e-4), layer.y);
+            ray = select(down, leaves, dot(leaves, leaves) > 0.0);
+            start += down * across * thick / 1.6;
+        }
+        var hit = trace(start, ray, min(bottom, FAR_UNDER_WATER), 40);
         let here = (nature.view_proj * vec4<f32>(in.world, 1.0)).w;
-        if running && hit.found {
+        if running && hit.found && !lens {
             // La grille connaît la vraie profondeur. Un rayon qui touche plus loin est passé derrière
             // une berge qui cache le fond, et une berge devant l'eau n'est pas le fond : dans les
             // deux cas, le fond est là où la grille le dit.
@@ -623,13 +649,23 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         var body = glow(layer, select(liquid.size.y, thick, running)) * light;
         if beads {
             let behind = textureSampleLevel(background, linear_sampler,
-                clamp(to_uv(nature.view_proj * vec4<f32>(in.world + down * 2.0 * thick, 1.0)),
+                clamp(to_uv(nature.view_proj * vec4<f32>(start + ray * select(2.0, 12.0, lens) * thick, 1.0)),
                     vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
             // Plus petite que quelques pixels, une goutte ne montre plus une image retournée.
             let near = textureSampleLevel(background, linear_sampler,
                 clamp(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0)), vec2<f32>(0.001), vec2<f32>(0.999)), 0.0).rgb;
             let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
-            let through = mix(near, select(behind, hit.color, hit.found), sharp);
+            var through = mix(near, select(behind, hit.color, hit.found), sharp);
+            if in.crest >= 0.0 {
+                // Un sol mouillé est plus sombre : une partie de la lumière qu'il renvoie reste
+                // prise sous le film et y est absorbée (Lekner et Dorf, 1988). 0,47 : part que la
+                // surface de l'eau renvoie vers le bas.
+                let bare = clamp(through / max(light, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
+                let gap = drawn_at(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0))) - here;
+                let near_ground = 5.0 * thick + 0.02;
+                let soaked = 1.0 - smoothstep(near_ground, 2.0 * near_ground, gap);
+                through *= mix(vec3<f32>(1.0), 0.52 / (1.0 - 0.47 * bare), soaked);
+            }
             body = through * transmission(layer, thick) + glow(layer, thick) * light;
         } else if hit.found {
             // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
@@ -661,7 +697,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         if in.stream.w > 0.0 {
             // Bulles : des trous de plus en plus petits quand l'eau blanchit.
             let grain = drifting(in.world.xz, in.stream.xy, time, 4.0);
-            foam = smoothstep(1.0 - in.stream.w, 1.35 - in.stream.w, grain + 0.2) * 0.85;
+            foam = smoothstep(1.0 - in.stream.w, 1.35 - in.stream.w, grain + 0.2) * 0.75;
             // De l'écume est blanche et mate : elle suit le relief de l'eau.
             let sun = nature.sun_color.rgb * nature.sun_color.w * max(dot(n, nature.sun.xyz), 0.0) / PI;
             color = mix(color, (sun + nature.ambient.rgb) * (0.75 + 0.2 * grain), foam);
@@ -819,6 +855,89 @@ fn ior_of(index: u32) -> f32 {
     return liquid.layers[index].y;
 }
 
+fn ripple(x: i32, z: i32) -> f32 {
+    let i = u32(clamp(x, 0, 15) + 16 * clamp(z, 0, 15));
+    // Sans indexer un vecteur par une variable : certains pilotes s'y bloquent.
+    let four = liquid.ripples[i >> 2u];
+    let two = select(four.xy, four.zw, (i & 2u) != 0u);
+    return select(two.x, two.y, (i & 1u) != 0u);
+}
+
+fn ripple_row(x: i32, z: i32) -> vec4<f32> {
+    return vec4<f32>(ripple(x - 1, z), ripple(x, z), ripple(x + 1, z), ripple(x + 2, z));
+}
+
+// Surface de la cuve en `p` : hauteur autour du niveau, puis pentes selon X et Z. Courbe de
+// degré 3, lisse d'un point à l'autre.
+fn ripple_at(p: vec3<f32>) -> vec3<f32> {
+    if liquid.count.y <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let scale = 15.0 / liquid.size.xz;
+    let q = clamp(((p.xz - liquid.center.xz) / liquid.size.xz + 0.5) * 15.0, vec2<f32>(0.0), vec2<f32>(15.0));
+    let cell = floor(q);
+    let t = q - cell;
+    let u = 1.0 - t;
+    let wx = vec4<f32>(u.x * u.x * u.x, 3.0 * t.x * t.x * t.x - 6.0 * t.x * t.x + 4.0,
+        3.0 * u.x * u.x * u.x - 6.0 * u.x * u.x + 4.0, t.x * t.x * t.x) / 6.0;
+    let wz = vec4<f32>(u.y * u.y * u.y, 3.0 * t.y * t.y * t.y - 6.0 * t.y * t.y + 4.0,
+        3.0 * u.y * u.y * u.y - 6.0 * u.y * u.y + 4.0, t.y * t.y * t.y) / 6.0;
+    let dx = vec4<f32>(-u.x * u.x, 3.0 * t.x * t.x - 4.0 * t.x, -3.0 * u.x * u.x + 4.0 * u.x, t.x * t.x) / 2.0;
+    let dz = vec4<f32>(-u.y * u.y, 3.0 * t.y * t.y - 4.0 * t.y, -3.0 * u.y * u.y + 4.0 * u.y, t.y * t.y) / 2.0;
+    let x = i32(cell.x);
+    let z = i32(cell.y);
+    let a = ripple_row(x, z - 1);
+    let b = ripple_row(x, z);
+    let c = ripple_row(x, z + 1);
+    let d = ripple_row(x, z + 2);
+    let along = vec4<f32>(dot(a, wx), dot(b, wx), dot(c, wx), dot(d, wx));
+    let across = vec4<f32>(dot(a, dx), dot(b, dx), dot(c, dx), dot(d, dx));
+    return vec3<f32>(dot(along, wz), dot(across, wz) * scale.x, dot(along, dz) * scale.y);
+}
+
+// Distance où le rayon traverse la surface ondulée (niveau `level`), au plus `reach`.
+fn meet_surface(p: vec3<f32>, dir: vec3<f32>, level: f32, reach: f32) -> f32 {
+    let tall = liquid.count.y;
+    // Tranche où la surface peut se trouver.
+    var lo = 0.0;
+    var hi = reach;
+    if abs(dir.y) > 1e-6 {
+        let a = (level - tall - p.y) / dir.y;
+        let b = (level + tall - p.y) / dir.y;
+        lo = max(min(a, b), 0.0);
+        hi = min(max(a, b), reach);
+    } else if abs(p.y - level) > tall {
+        return 1e30;
+    }
+    if lo >= hi {
+        return 1e30;
+    }
+    // Juste après une traversée, le côté est celui où va le rayon.
+    let skip = lo + (hi - lo) * 1e-3 + 1e-5;
+    let start = p + dir * skip;
+    let under = start.y - level - ripple_at(start).x < 0.0;
+    // Vingt pas pour trouver où le rayon change de côté, puis sept moitiés pour s'en approcher :
+    // une seule boucle, de longueur fixe.
+    var near = skip;
+    var far = hi;
+    let step = (hi - skip) / 20.0;
+    var found = false;
+    for (var i = 0; i < 27; i++) {
+        if !found && i >= 20 {
+            break;
+        }
+        let to = select(min(near + step, hi), 0.5 * (near + far), found);
+        let at = p + dir * to;
+        if (at.y - level - ripple_at(at).x < 0.0) == under {
+            near = to;
+        } else {
+            far = to;
+            found = true;
+        }
+    }
+    return select(1e30, far, found);
+}
+
 struct TankPixel {
     @location(0) color: vec4<f32>,
     @location(1) normal: vec4<f32>,
@@ -847,7 +966,12 @@ fn fs_tank(in: TankOut) -> TankPixel {
 
     var color = vec3<f32>(0.0);
     var through = vec3<f32>(1.0);
+    // Les ondes ne bougent que la surface libre, pas la limite entre deux liquides.
+    let wavy = liquid.count.y > 1e-5 && count > 0u;
     var medium = layer_at(p.y);
+    if wavy && medium + 1u >= count {
+        medium = select(count, count - 1u, p.y < surface + ripple_at(p).x);
+    }
 
     if entry > 0.0 {
         // Face d'entrée : la paroi de verre, puis ce qui est derrière.
@@ -907,6 +1031,21 @@ fn fs_tank(in: TankOut) -> TankPixel {
             next = medium - 1u;
         }
         plane = max(plane, 0.0);
+        var level_normal = vec3<f32>(0.0, 1.0, 0.0);
+        if wavy && medium + 1u >= count {
+            // Vers le bas depuis la couche du dessus, la limite suivante reste plate.
+            let flat_plane = select(1e30, plane, medium < count && dir.y < 0.0);
+            let flat_next = next;
+            plane = meet_surface(p, dir, surface, min(side, flat_plane));
+            next = select(count, count - 1u, medium >= count);
+            if plane > flat_plane {
+                plane = flat_plane;
+                next = flat_next;
+            } else if plane < side {
+                let slope = ripple_at(p + dir * plane).yz;
+                level_normal = normalize(vec3<f32>(-slope.x, 1.0, -slope.y));
+            }
+        }
         let segment = max(min(side, plane), 0.0);
         let hit = trace(p, dir, segment, 24);
         if hit.found {
@@ -934,8 +1073,8 @@ fn fs_tank(in: TankOut) -> TankPixel {
         }
         if plane < side {
             // Surface libre, ou limite entre deux liquides.
-            let n = vec3<f32>(0.0, -sign(dir.y), 0.0);
-            let cosine = abs(dir.y);
+            let n = level_normal * -sign(dot(dir, level_normal));
+            let cosine = abs(dot(dir, level_normal));
             let from_air = medium >= count;
             var f = vec3<f32>(fresnel(ior_of(medium), ior_of(next), cosine));
             if from_air {
@@ -960,7 +1099,7 @@ fn fs_tank(in: TankOut) -> TankPixel {
             through *= 1.0 - f;
             dir = refract(dir, n, ior_of(medium) / ior_of(next));
             medium = next;
-            p.y += sign(dir.y) * 1e-5;
+            p -= n * 1e-5;
         } else {
             // Paroi. Ce qui la touche est vu directement, sans réflexion totale.
             let contact = touching(p);

@@ -912,6 +912,9 @@ impl NetSession {
         });
         se_script_api::install_world(&mut engine.world, &mut engine.registry)?;
         engine.world.insert_resource(se_script_api::NetRole::Client);
+        engine
+            .world
+            .insert_resource(se_liquid::LiquidDetail::default());
         se_script_api::start_cinematics(&mut engine.world, &engine.registry, &options.assets);
         // Phase 84 : mains des joueurs VR et objets tenus.
         se_xr::register_xr_components(&mut engine.registry)?;

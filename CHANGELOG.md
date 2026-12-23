@@ -11,10 +11,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - Site : nouvelle présentation de la feuille de route (« Déjà là », « En ce moment », « Ensuite », domaines avec progression, fiche détaillée, recherche et horizon), lue depuis ROADMAP.md.
 
 ### Ajouté
+- **Écoulement réel des liquides versés.** Dès la qualité moyenne, un liquide qui coule est calculé en entier et en direct : pression, viscosité, tension de surface, adhérence aux parois, seuil d'écoulement de la boue, refroidissement de la lave. Le miel s'enroule et fait un tas sans règle spéciale, l'eau file aux bords. Le calcul tourne dans un fil à part et sa finesse suit la qualité choisie.
+- **Température d'un liquide versé.** `celsius` sur `liquid_source` (MCP et Luau) : un miel à 30 °C coule presque quatre fois plus vite qu'à 20 °C, d'après des mesures publiées.
+- **Liquides versés comme en vrai.** Un robinet donne un filet continu qui s'affine et dévie la lumière, au lieu d'un chapelet de billes. Le miel s'étire, tourne en se posant et s'étale lentement ; la boue tient en tas ; la lave versée rougeoie sous sa croûte ; l'eau et l'huile filent en nappe et assombrissent ce qu'elles mouillent.
+- **La surface d'une cuve bouge.** Ce qu'on y verse et ce qui y tombe y font des ondes, qui rebondissent sur les parois et se calment ; un objet qui entre vite projette des gouttes.
 - **Un cordon électrique trop court casse tout seul.** Avec `flexible: true` sur `electric_cable` (« Cordon souple » dans l'éditeur, `flexible = true` en Luau), les brins lâchent un à un dès 10 % d'allongement, plus tôt après des tractions répétées. Là où il en manque, le cordon chauffe pour de vrai : gaine fondue, court-circuit, feu si la protection est mauvaise. `electric_state` donne les brins cassés, l'allongement et la force ; `repair` pose un cordon neuf. Un câble déjà posé ne change pas. Protocole réseau 25.
 - **Des pales qui tournent.** Les rotors d'hélicoptère et les hélices d'avion, de bateau et de sous-marin tournent à l'écran selon le régime du moteur : arrêtés sans pilote, lancés en une seconde, freinés après la coupure, avec un disque flou à haut régime. C'est vrai pour les engins de l'atelier, l'avion par défaut et un modèle Blender dont l'objet s'appelle `rotor`, `rotor_queue` ou `helice`. En ligne, chaque joueur le voit sans donnée de plus sur le réseau.
 - **Sols nets de près.** Le terrain et la route des courses, et les terrains cuits par `terrain_bake`, gagnent un grain fin (touffes, terre, gravillons) calculé sans image : la leur n'a qu'un point tous les 0,4 à 1 m. Rien à refaire pour les jeux existants. Un modèle importé l'obtient avec le nombre `se_ground` (0 à 1) dans les propriétés de sa matière sous Blender.
-
 - **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
   (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
   clavier. Rien n'est téléchargé avant le clic. Construction : `scripts/demos-navigateur.sh`.
@@ -245,6 +248,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Client en ligne : une image déjà affichée n'est plus redessinée.** Le nombre d'images par seconde ne compte que des images nouvelles.
 - Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
 - **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
+- **Miel doré** au lieu de rouge sombre, écume moins blanche et moins longue après une vague, et eau qui attend l'arrivée des murs quand un joueur rejoint une partie.
 - **Décor immobile en ligne sans calcul inutile.** Le client réécrivait à chaque image la place des objets qui ne bougent pas, et le rendu les recalculait tous.
 - **Départ de course bloqué par un joueur immobile.** Les voitures de l'ordinateur contournent celle qui ne démarre pas, au lieu d'attendre derrière elle.
 - **La mémoire d'un serveur ne monte plus partie après partie.** À chaque changement de direction du vent, le calcul de l'abri derrière les bâtiments rend toute sa mémoire au système au lieu de la morceler. Un serveur installé par `scripts/deploy-linux.sh` rend aussitôt à Linux les gros blocs dont il ne se sert plus. Une charge créée par `gas_blast` ou un script disparaît du monde une fois sa boule de feu éteinte, au lieu d'y rester invisible (`GasBlast.vanish` pour une charge posée à la main).

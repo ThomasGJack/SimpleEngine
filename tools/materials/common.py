@@ -23,6 +23,7 @@ UNITS = {
     "thermal_expansion": "1e-6/K", "melting_point": "K", "boiling_point": "K",
     "electrical_resistivity": "ohm.m", "emissivity": "1", "ior": "1",
     "viscosity": "Pa.s", "surface_tension": "N/m", "yield_stress": "Pa",
+    "viscosity_activation": "kJ/mol",
     "ignition_temperature": "K", "flash_point": "K", "heat_of_combustion": "MJ/kg",
     "heat_of_gasification": "MJ/kg", "heat_of_fusion": "kJ/kg", "heat_of_vaporization": "kJ/kg",
     "char_yield": "1", "soot_yield": "1", "radiant_fraction": "1",
