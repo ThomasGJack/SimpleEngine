@@ -1096,11 +1096,15 @@ impl NetClient {
             return;
         };
         let speed = welcome.player_speed;
+        // Serveur trop en retard : oublier la plus ancienne entrée la ferait perdre pour de bon, et
+        // le joueur sauterait d'autant à la réponse suivante. Il attend, puis repart d'où il est.
+        if self.pending.len() >= MAX_PENDING_INPUTS {
+            self.previous_predicted = Some(predicted);
+            self.send_inputs();
+            return;
+        }
         self.input_seq = self.input_seq.wrapping_add(1);
         self.pending.push_back((self.input_seq, input));
-        while self.pending.len() > MAX_PENDING_INPUTS {
-            self.pending.pop_front();
-        }
         let dt = self.step().as_secs_f32();
         self.previous_predicted = Some(predicted);
         // Au volant, l'entrée conduit le véhicule (prédit par le gameplay) : l'avatar, assis,
@@ -1110,9 +1114,13 @@ impl NetClient {
         } else {
             self.ride = None;
         }
-        // Toutes les entrées non confirmées : une rafale de paquets perdus (serveur en retard,
-        // tampon réseau plein, changement de shard) ne coûte aucun pas au joueur, donc aucune
-        // correction. Trois octets par entrée en attente.
+        self.send_inputs();
+    }
+
+    /// Envoie toutes les entrées non confirmées : une rafale de paquets perdus (serveur en retard,
+    /// tampon réseau plein, changement de shard) ne coûte aucun pas au joueur, donc aucune
+    /// correction. Trois octets par entrée en attente.
+    fn send_inputs(&mut self) {
         let first = self.pending.front().map(|(seq, _)| *seq);
         if let Some(first_seq) = first {
             let frame = InputFrame {

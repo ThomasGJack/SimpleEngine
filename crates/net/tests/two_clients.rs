@@ -357,6 +357,49 @@ fn prediction_survives_jitter_and_packet_loss() {
     );
 }
 
+/// Un serveur débordé (4 ticks par seconde au lieu de 20) prend du retard sur les commandes. Le
+/// joueur attend, au lieu d'en perdre et de sauter en arrière à chaque réponse.
+#[test]
+fn an_overloaded_server_never_throws_the_player_back() {
+    let mut h = Harness::new();
+    let mut a = lagged(h.addr(), "Patient");
+    let start = Instant::now();
+    while a
+        .player()
+        .is_none_or(|id| a.display_transform(id).is_none())
+    {
+        h.frame(&mut [(&mut a, MoveInput::default())]);
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", a.state());
+    }
+    let right = MoveInput::new(1, 0);
+    let tick = std::mem::replace(&mut h.step, Duration::from_millis(250));
+    let mut most = 0;
+    let begin = Instant::now();
+    while begin.elapsed() < Duration::from_secs(8) {
+        // Le tick dure plus longtemps, pas le pas de temps du jeu.
+        std::thread::sleep(Duration::from_millis(8));
+        let now = Instant::now();
+        let dt = now - h.last;
+        h.last = now;
+        h.server.receive(dt, &mut h.world);
+        h.accumulator += dt;
+        if h.accumulator >= h.step {
+            h.accumulator = Duration::ZERO;
+            h.server.apply_inputs(&mut h.world, tick.as_secs_f32());
+            h.server.send(&mut h.world, &h.registry);
+        }
+        a.update(dt, right);
+        most = most.max(a.stats().pending_inputs);
+    }
+    let stats = a.stats();
+    assert_eq!(a.state(), &ClientState::Connected);
+    assert!(
+        most >= 64,
+        "le serveur devait être débordé : {most} en attente"
+    );
+    assert!(stats.max_correction < 0.05, "{stats:?}");
+}
+
 /// Deux joueurs du même nom restent distincts : l'anti-triche et les sanctions désignent un
 /// joueur par son nom.
 #[test]

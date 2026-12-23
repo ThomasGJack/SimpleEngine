@@ -883,16 +883,24 @@ impl WebSession {
             return;
         }
         let speed = welcome.speed;
+        // Serveur trop en retard : le joueur attend, comme sur le client natif, au lieu de perdre
+        // ses plus anciennes entrées et de sauter à la réponse suivante.
+        if self.pending.len() >= MAX_PENDING {
+            self.previous = self.predicted;
+            self.send_inputs();
+            return;
+        }
         self.input_seq = self.input_seq.wrapping_add(1);
         self.pending.push_back((self.input_seq, input));
-        while self.pending.len() > MAX_PENDING {
-            self.pending.pop_front();
-        }
         if let Some(pose) = self.predicted {
             self.previous = Some(pose);
             self.predicted = Some(self.step_input(pose, input, dt, speed));
         }
-        // Toutes les entrées non confirmées, comme le client natif.
+        self.send_inputs();
+    }
+
+    /// Envoie toutes les entrées non confirmées, comme le client natif.
+    fn send_inputs(&mut self) {
         if let Some((first_seq, _)) = self.pending.front() {
             let frame = InputFrame {
                 first_seq: *first_seq,
