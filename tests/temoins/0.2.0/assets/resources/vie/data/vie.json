@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "activities": [
+    { "id": "dormir", "hours": 8, "gains": { "energy": 110 }, "needs_object": true, "moodlet": "bien_repose" },
+    { "id": "sieste", "hours": 1.5, "gains": { "energy": 20 } },
+    { "id": "cuisiner", "hours": 1, "gains": { "hunger": 65 }, "needs_object": true },
+    { "id": "grignoter", "hours": 0.5, "gains": { "hunger": 20 } },
+    { "id": "douche", "hours": 0.5, "gains": { "hygiene": 75 }, "needs_object": true, "moodlet": "propre" },
+    { "id": "se_laver_mains", "hours": 0.2, "gains": { "hygiene": 15 } },
+    { "id": "regarder_tv", "hours": 2, "gains": { "fun": 50 }, "needs_object": true },
+    { "id": "lire", "hours": 1.5, "gains": { "fun": 28 } }
+  ],
+  "interactions": [
+    { "id": "discuter", "friendship": 3, "gains": { "social": 12 } },
+    { "id": "complimenter", "friendship": 4, "gains": { "social": 10 }, "min_friendship": 5 },
+    { "id": "plaisanter", "friendship": 5, "gains": { "social": 14, "fun": 6 }, "min_friendship": 15, "min_mood": -20, "moodlet": "bonne_conversation", "rejected_moodlet": "rejete" },
+    { "id": "flirter", "friendship": 2, "romance": 14, "gains": { "social": 15 }, "min_friendship": 40, "min_mood": 20, "moodlet": "amoureux", "rejected_moodlet": "rejete" },
+    { "id": "se_disputer", "friendship": -12, "gains": { "social": 4 }, "moodlet": "vexe" }
+  ],
+  "moodlets": [
+    { "id": "bien_repose", "value": 15, "hours": 6 },
+    { "id": "propre", "value": 10, "hours": 4 },
+    { "id": "bonne_conversation", "value": 10, "hours": 3 },
+    { "id": "amoureux", "value": 20, "hours": 6 },
+    { "id": "vexe", "value": -20, "hours": 4 },
+    { "id": "rejete", "value": -10, "hours": 2 }
+  ]
+}
