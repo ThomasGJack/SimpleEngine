@@ -130,7 +130,7 @@ impl Viewer<'_> {
                 ui,
                 Icon::Folder,
                 "Rien ici pour l'instant",
-                "Changez la recherche, ou copiez vos images, sons et modèles dans le dossier \
+                "Change la recherche, ou copie tes images, sons et modèles dans le dossier \
                  « assets » du projet : ils apparaissent tout seuls.",
             );
             return;

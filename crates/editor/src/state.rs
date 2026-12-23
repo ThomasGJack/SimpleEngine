@@ -798,7 +798,7 @@ impl EditorState {
         self.say(
             Severity::Info,
             format!(
-                "Ce dossier contient {what}. Double-cliquez dessus dans Fichiers pour l'ouvrir."
+                "Ce dossier contient {what}. Double-clique dessus dans Fichiers pour l'ouvrir."
             ),
         );
     }

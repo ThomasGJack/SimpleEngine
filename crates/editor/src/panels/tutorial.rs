@@ -85,7 +85,9 @@ impl EditorUi {
                 ui.add_space(8.0);
                 ui.label(RichText::new(step.title()).size(20.0).strong());
                 ui.add_space(6.0);
-                ui.label(RichText::new(unbroken(step.instructions())).size(14.0));
+                if !select_first(ui, state) {
+                    ui.label(RichText::new(unbroken(step.instructions())).size(14.0));
+                }
                 ui.add_space(12.0);
                 if step == Step::Build {
                     build_state(ui, state);
@@ -107,6 +109,26 @@ impl EditorUi {
                 });
             });
     }
+}
+
+/// Un clic dans le vide a désélectionné l'objet de l'étape : sans lui, l'Inspecteur est vide et
+/// ses boutons n'existent pas. Dit quoi faire à la place des instructions ; `false` si tout va
+/// bien.
+pub(super) fn select_first(ui: &mut Ui, state: &mut EditorState) -> bool {
+    let Some(id) = state.step_selection() else {
+        return false;
+    };
+    let name = state.name_of(id).unwrap_or_default();
+    let text = format!(
+        "L'Inspecteur montre les réglages de l'objet choisi. Clique d'abord sur « {name} », dans la \
+         vue ou dans le panneau Objets."
+    );
+    ui.label(RichText::new(unbroken(&text)).size(14.0));
+    ui.add_space(8.0);
+    if theme::accent_button(ui, &format!("Choisir « {name} »")).clicked() {
+        state.select([id]);
+    }
+    true
 }
 
 /// Étape « Compile ton jeu » : en cours, ou l'erreur et où trouver de l'aide.

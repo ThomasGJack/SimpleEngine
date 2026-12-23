@@ -11,6 +11,7 @@ use se_command::{Command, EntityId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::guides::paths::Goal;
 use crate::state::{EditorState, PlayMode, Severity};
 
 /// Nom du projet créé par le tutoriel.
@@ -25,7 +26,7 @@ const PLAY_TICKS: u64 = 160;
 /// Script donné à l'objet par « Ajouter un script ».
 pub const OBJECT_SCRIPT: &str = r#"--!strict
 -- Ce script fait aller et venir l'objet qui le porte, de gauche à droite.
--- Change un nombre, enregistre avec Ctrl+S, puis lance le jeu avec Play.
+-- Change un nombre, enregistre avec Ctrl+S, puis clique sur Jouer.
 
 local DISTANCE: number = 1 -- distance parcourue de chaque côté, en mètres
 local SPEED: number = 2 -- vitesse du va-et-vient
@@ -357,11 +358,36 @@ impl EditorState {
         }
     }
 
+    /// Objet que l'étape en cours règle dans l'Inspecteur, s'il n'est pas (ou plus) choisi.
+    pub fn step_selection(&mut self) -> Option<EntityId> {
+        if self.mode() != PlayMode::Edit {
+            return None;
+        }
+        let wanted = match self.tutorial.as_ref().map(|t| t.step) {
+            Some(Step::Color | Step::AddScript) => self.tutorial_object(),
+            Some(_) => None,
+            None => match self.guide.as_ref()?.step()?.goal {
+                Goal::Change(name, ..) => self.id_by_name(name),
+                _ => None,
+            },
+        }?;
+        (self.selected != Some(wanted)).then_some(wanted)
+    }
+
     /// Vérifie l'étape en cours ; appelé par [`EditorState::update`].
     pub fn update_tutorial(&mut self) {
         let Some(step) = self.tutorial.as_ref().map(|t| t.step) else {
             return;
         };
+        // L'objet a été supprimé : ces étapes seraient sans issue.
+        let needs_object = matches!(
+            step,
+            Step::Move | Step::Color | Step::AddScript | Step::EditScript
+        );
+        if needs_object && self.mode() == PlayMode::Edit && self.tutorial_object().is_none() {
+            self.enter_step(Step::Create);
+            return;
+        }
         if self.tutorial_step_done(step) {
             let next = step.next();
             self.say(

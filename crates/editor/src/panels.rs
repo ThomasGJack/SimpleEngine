@@ -1113,7 +1113,8 @@ impl EditorUi {
         for action in actions {
             self.run(action, state);
         }
-        if escape {
+        // Échap ferme d'abord le sélecteur de couleur ou le menu ouvert : l'objet reste choisi.
+        if escape && !egui::Popup::is_any_open(ui.ctx()) {
             state.selected = None;
         }
         if cycle != 0 {
@@ -1604,7 +1605,7 @@ impl Viewer<'_> {
         }
         let empty = self.state.known_outline().rows().is_empty();
         let text = if empty {
-            "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter »"
+            "La scène est vide : glisse un modèle depuis Fichiers, ou clique sur « Ajouter »"
         } else if self.viewport.is_3d {
             "Clic droit : tourner autour · Clic milieu : déplacer · Molette : zoomer · F : tout voir"
         } else {
@@ -1699,7 +1700,7 @@ impl Viewer<'_> {
             let (title, text) = if filter.is_empty() {
                 (
                     "Aucun objet",
-                    "Cliquez sur « Ajouter », ou glissez un modèle depuis Fichiers vers la scène.",
+                    "Clique sur « Ajouter », ou glisse un modèle depuis Fichiers vers la scène.",
                 )
             } else {
                 ("Aucun résultat", "Aucun objet ne porte ce nom.")
@@ -1898,8 +1899,8 @@ impl Viewer<'_> {
             fx::empty_state(
                 ui,
                 Icon::Select,
-                "Choisissez un objet",
-                "Cliquez sur un objet dans la scène ou dans la liste : ses réglages s'affichent ici.",
+                "Choisis un objet",
+                "Clique sur un objet dans la scène ou dans la liste : ses réglages s'affichent ici.",
             );
             return;
         };
