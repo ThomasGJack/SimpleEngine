@@ -70,6 +70,8 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
 | `SimpleEngine-X.Y.Z-sources.zip` | Le code source exact de la version |
 | `SHA256SUMS.txt` | Les empreintes de tous les fichiers (vérifiées par l'installeur) |
 
+Les programmes Linux se lancent à partir d'Ubuntu 22.04 et Debian 12 (glibc 2.35) ; le workflow le vérifie. Pour refaire seulement les fichiers Linux d'une release, lance-le à la main avec le tag et la case « Linux seulement ».
+
 GitHub ajoute aussi ses propres archives « Source code (zip / tar.gz) ».
 
 6. Télécharge l'installeur du brouillon et essaie-le : installation, ouverture de l'éditeur, un projet de la version précédente. Si tout passe, publie le brouillon (**Edit**, puis **Publish release**).
