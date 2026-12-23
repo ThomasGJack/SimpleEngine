@@ -464,7 +464,6 @@ impl Renderer3d {
                 ),
                 points: important_lights(frame.point_lights, frame.shared_camera().position)
                     .into_iter()
-                    .take(MAX_POINT_LIGHTS)
                     .map(|(_, p)| LueurLamp {
                         position: p.position,
                         range: p.range,

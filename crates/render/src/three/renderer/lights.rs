@@ -8,8 +8,9 @@ use glam::Vec3Swizzles;
 /// ou deux et compte sur le TAA).
 pub(super) const STILL_SHADOW_RAYS: u32 = 32;
 
-/// Lumières valides et leur rang dans `lights`. Au-delà de [`MAX_POINT_LIGHTS`], les plus
-/// importantes vues de `camera` d'abord : une longue rue garde ses lampadaires proches.
+/// Lumières valides et leur rang dans `lights`, [`MAX_POINT_LIGHTS`] au plus : les plus
+/// importantes vues de `camera` d'abord quand il y en a davantage (une longue rue garde ses
+/// lampadaires proches).
 pub(super) fn important_lights(lights: &[PointLight], camera: Vec3) -> Vec<(usize, &PointLight)> {
     let mut valid: Vec<(usize, &PointLight)> = lights
         .iter()
@@ -17,21 +18,31 @@ pub(super) fn important_lights(lights: &[PointLight], camera: Vec3) -> Vec<(usiz
         .filter(|(_, p)| p.intensity > 0.0 && p.range > 0.0 && p.position.is_finite())
         .collect();
     if valid.len() > MAX_POINT_LIGHTS {
-        let key = |p: &PointLight| {
-            myriade::priority(
-                &ClusterLight {
-                    position: p.position,
-                    range: p.range,
-                    color: p.color * p.intensity,
-                    ray_shadows: p.shadows,
-                    shape: 0,
-                },
-                camera,
-            )
+        let mut ranked: Vec<(f32, usize, &PointLight)> = valid
+            .iter()
+            .map(|&(i, p)| (cluster_light(p, 0), i, p))
+            .map(|(light, i, p)| (myriade::priority(&light, camera), i, p))
+            .collect();
+        let order = |a: &(f32, usize, &PointLight), b: &(f32, usize, &PointLight)| {
+            b.0.total_cmp(&a.0).then(a.1.cmp(&b.1))
         };
-        valid.sort_by(|a, b| key(b.1).total_cmp(&key(a.1)));
+        ranked.select_nth_unstable_by(MAX_POINT_LIGHTS - 1, order);
+        ranked.truncate(MAX_POINT_LIGHTS);
+        ranked.sort_unstable_by(order);
+        valid = ranked.into_iter().map(|(_, i, p)| (i, p)).collect();
     }
     valid
+}
+
+/// Lumière telle que Myriade la range.
+fn cluster_light(p: &PointLight, shape: u32) -> ClusterLight {
+    ClusterLight {
+        position: p.position,
+        range: p.range,
+        color: p.color * p.intensity,
+        ray_shadows: p.shadows,
+        shape,
+    }
 }
 
 /// Phase 95 — Tamis : lumières ponctuelles qui reçoivent une carte d'ombre, avec leur
@@ -241,16 +252,32 @@ const PROBE_MARGIN: f32 = 0.3;
 impl Renderer3d {
     /// Nombre d'objets dont la boîte contient `p`.
     fn boxes_around(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
+        // Les grandes villes ont des dizaines de milliers d'objets : un bloc par fil.
+        par_chunks(instances, |part, _| self.boxes_in(part, p))
+            .into_iter()
+            .sum()
+    }
+
+    fn boxes_in(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
         let mut count = 0;
         for i in instances {
             let Some(model) = self.models.get(i.model.0 as usize) else {
                 continue;
             };
-            let (scale, _, origin) = i.transform.to_scale_rotation_translation();
-            let reach = model.radius * scale.abs().max_element() + PROBE_MARGIN;
+            // Loin de tout l'objet : inutile de décomposer sa matrice.
+            let axes = [i.transform.x_axis, i.transform.y_axis, i.transform.z_axis];
+            let largest = axes
+                .iter()
+                .fold(0.0f32, |m, a| m.max(a.truncate().length_squared()))
+                .sqrt();
             let (lo, hi) = model.bounds;
-            let center = i.transform.transform_point3((lo + hi) * 0.5);
-            if !origin.is_finite() || center.distance_squared(p) > reach * reach {
+            let middle = i.transform.transform_point3((lo + hi) * 0.5);
+            let far = model.radius * largest * 1.001 + PROBE_MARGIN;
+            if middle.distance_squared(p) > far * far {
+                continue;
+            }
+            let (scale, _, origin) = i.transform.to_scale_rotation_translation();
+            if !origin.is_finite() {
                 continue;
             }
             let local = i.transform.inverse().transform_point3(p);
@@ -310,17 +337,11 @@ impl Renderer3d {
             .iter()
             .copied()
             .filter(|(i, _)| !shadow_mapped.contains(i))
-            .map(|(i, p)| ClusterLight {
-                position: p.position,
-                range: p.range,
-                color: p.color * p.intensity,
-                ray_shadows: p.shadows,
-                shape: self.lamp_shapes.get(i).copied().unwrap_or(0),
-            })
+            .map(|(i, p)| cluster_light(p, self.lamp_shapes.get(i).copied().unwrap_or(0)))
             .collect();
         let camera = frame.camera.position;
-        lights
-            .sort_by(|a, b| myriade::priority(b, camera).total_cmp(&myriade::priority(a, camera)));
+        // `total_cmp` des priorités, qui sont positives : l'ordre de leurs bits.
+        lights.sort_by_cached_key(|l| std::cmp::Reverse(myriade::priority(l, camera).to_bits()));
         lights.truncate(myriade::MAX_MYRIADE_LIGHTS);
         let near = frame.camera.near.max(1e-4);
         let far = frame.camera.far.max(near * 2.0);
@@ -456,8 +477,7 @@ impl Renderer3d {
         // Lumières ponctuelles : les premières avec `shadows` reçoivent une cubemap d'ombre.
         // Avec beaucoup de lumières, les plus importantes vues de la caméra d'abord (cartes
         // d'ombre pour les proches, rayons pour les autres avec Myriade).
-        let valid = important_lights(frame.point_lights, frame.camera.position);
-        let points: Vec<(usize, &PointLight)> = valid.into_iter().take(MAX_POINT_LIGHTS).collect();
+        let points = important_lights(frame.point_lights, frame.camera.position);
         let max_maps = if settings.myriade.enabled {
             (settings.myriade.shadow_maps as usize).min(MAX_SHADOWED_POINT_LIGHTS)
         } else {

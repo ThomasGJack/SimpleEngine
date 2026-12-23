@@ -1719,6 +1719,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Tirages des sondes de Lueur | Une rotation par sonde, tirée d'une suite régulière, au lieu d'une rotation au hasard commune à toutes | Toutes voyaient la tache de soleil la même image, ou aucune : la pièce entière battait |
 | Rebonds de la référence | 32 au lieu de 8 | Dans une pièce claire, s'arrêter à huit retirait jusqu'à un cinquième de la lumière |
 | Lampe d'intensité 0 | Éteinte, même avec des `lumens` | C'est ce qu'attend un script qui éteint une lampe |
+| Copie de wgpu-core | `vendor/wgpu-core` remplace `wgpu-core` 30.0.2 de crates.io ; une seule modification, décrite dans son `LISEZ-MOI.md` | À chaque passe de rayons, wgpu relisait la liste de tous les objets de la scène, un par un, au lieu des maillages différents. Rien ne permet de l'éviter de l'extérieur. Écrit en Rust, licence MIT ou Apache 2.0, compatible avec la nôtre |
 
 ## Atelier de véhicules (phase 166) — 2026-12-22
 

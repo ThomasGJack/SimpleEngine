@@ -20,6 +20,7 @@ use glam::{Mat4, Vec3, Vec4};
 
 use super::lamp::{LAMP_BUFFER_WORDS, LOBES_AT, LightProfileId, profile_offset};
 use super::lamp_lobe::lobe_words;
+use super::renderer::parallel::par_jobs_if;
 
 /// Tuiles d'écran en largeur.
 pub const CLUSTER_X: u32 = 16;
@@ -35,6 +36,8 @@ pub const MAX_MYRIADE_LIGHTS: usize = 4096;
 pub const MAX_LIGHTS_PER_CLUSTER: u32 = 128;
 /// Place totale de la liste d'indices (toutes grappes confondues).
 pub const CLUSTER_INDEX_CAPACITY: usize = CLUSTER_COUNT * 64;
+/// Lumières rangées par un fil à la fois.
+const LIGHTS_PER_JOB: usize = 256;
 /// Rayons d'ombre par pixel au plus.
 pub const MAX_SHADOW_RAYS: u32 = 4;
 
@@ -219,38 +222,37 @@ pub fn build_clusters(
     far: f32,
     lights: &[ClusterLight],
 ) -> Clusters {
-    let boxes: Vec<Option<[u32; 6]>> = lights
-        .iter()
-        .take(MAX_MYRIADE_LIGHTS)
-        .map(|l| light_box(view, proj, (near, far), l.position, l.range))
-        .collect();
+    let lights = &lights[..lights.len().min(MAX_MYRIADE_LIGHTS)];
     let mut counts = vec![0u32; CLUSTER_COUNT];
     let mut dropped = 0u32;
     let mut wanted = vec![0u32; CLUSTER_COUNT];
     let bounds = ClusterBounds::new(proj, near, far);
-    // Sphère de chaque lumière en vue : seules les grappes que la sphère touche vraiment
-    // (et pas toute la boîte écran × profondeur qui l'entoure) la reçoivent.
-    let spheres: Vec<(Vec3, f32)> = lights
-        .iter()
-        .take(MAX_MYRIADE_LIGHTS)
-        .map(|l| (view.transform_point3(l.position), l.range))
-        .collect();
-    let for_each = |light: usize, b: &[u32; 6], f: &mut dyn FnMut(usize)| {
-        let (c, r) = spheres[light];
-        for z in b[4]..=b[5] {
-            for y in b[2]..=b[3] {
-                for x in b[0]..=b[1] {
-                    if bounds.touches(x, y, z, c, r) {
-                        f(cluster_index(x, y, z));
+    // Grappes de chaque lumière, dans l'ordre des lumières : seules les grappes que sa sphère
+    // touche vraiment (et pas toute la boîte écran × profondeur qui l'entoure) la reçoivent.
+    // Calculées une fois, un bloc de lumières par fil.
+    let jobs = lights.len().div_ceil(LIGHTS_PER_JOB);
+    let hits = par_jobs_if(lights.len() * 16, jobs, |job| {
+        let mut hits: Vec<(u32, u32)> = Vec::new();
+        let start = job * LIGHTS_PER_JOB;
+        for (k, l) in lights[start..].iter().take(LIGHTS_PER_JOB).enumerate() {
+            let Some(b) = light_box(view, proj, (near, far), l.position, l.range) else {
+                continue;
+            };
+            let center = view.transform_point3(l.position);
+            for z in b[4]..=b[5] {
+                for y in b[2]..=b[3] {
+                    for x in b[0]..=b[1] {
+                        if bounds.touches(x, y, z, center, l.range) {
+                            hits.push(((start + k) as u32, cluster_index(x, y, z) as u32));
+                        }
                     }
                 }
             }
         }
-    };
-    for (light, b) in boxes.iter().enumerate() {
-        if let Some(b) = b {
-            for_each(light, b, &mut |i| wanted[i] += 1);
-        }
+        hits
+    });
+    for (_, cluster) in hits.iter().flatten() {
+        wanted[*cluster as usize] += 1;
     }
     // Place de chaque grappe : plafonnée, puis réduite d'autant partout si la liste totale
     // déborde (chaque grappe garde sa part, les lointaines aussi).
@@ -278,20 +280,18 @@ pub fn build_clusters(
     }
     let mut indices = vec![0u32; total];
     let mut visible = 0u32;
-    for (light, b) in boxes.iter().enumerate() {
-        let Some(b) = b else { continue };
-        let mut placed = false;
-        for_each(light, b, &mut |i| {
-            let [start, room] = headers[i];
-            if counts[i] < room {
-                indices[(start + counts[i]) as usize] = light as u32;
-                counts[i] += 1;
-                placed = true;
-            } else {
-                dropped += 1;
-            }
-        });
-        visible += u32::from(placed);
+    let mut last = None;
+    for &(light, cluster) in hits.iter().flatten() {
+        let i = cluster as usize;
+        let [start, room] = headers[i];
+        if counts[i] < room {
+            indices[(start + counts[i]) as usize] = light;
+            counts[i] += 1;
+            visible += u32::from(last != Some(light));
+            last = Some(light);
+        } else {
+            dropped += 1;
+        }
     }
     for (h, c) in headers.iter_mut().zip(&counts) {
         h[1] = *c;

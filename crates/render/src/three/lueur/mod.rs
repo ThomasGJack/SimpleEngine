@@ -70,6 +70,9 @@ const MAX_STEPS: f32 = 64.0;
 /// Durée (s) de la convergence accélérée après un changement de la scène : le temps que les rebonds
 /// d'une pièce qu'on vient de fermer s'éteignent. Plus court, la fin de l'extinction traîne.
 const FAST_CONVERGENCE_TIME: f32 = 0.75;
+/// Une scène qui change sans arrêt depuis ce temps (s) vit sa vie (voitures qui roulent, foule) :
+/// la lumière suit au rythme normal, sinon tout serait recalculé à chaque image pour toujours.
+const BUSY_TIME: f32 = 2.0;
 /// Voxels assemblés au plus par reconstruction (protège les très grosses scènes).
 const MAX_SPLAT_VOXELS: u32 = 16 * 1024 * 1024;
 /// Travaux d'assemblage au plus (n° sur 21 bits dans les clés).
@@ -593,6 +596,8 @@ pub(crate) struct LueurRenderer {
     pixel_bounce: bool,
     /// Temps restant (s) de convergence accélérée après un changement de la scène.
     fast_time: f32,
+    /// Temps (s) depuis lequel la scène change ; retombe quand elle se calme.
+    busy_time: f32,
 }
 
 /// Source WGSL des passes de Lueur (avec rayons logiciels ou RT matériel).
@@ -1182,6 +1187,7 @@ impl LueurRenderer {
             ground: None,
             frame: 0,
             fast_time: 0.0,
+            busy_time: 0.0,
             pixel_bounce: false,
             debug_view: match std::env::var("SE_LUEUR_DEBUG").as_deref() {
                 Ok("1") => 16,
@@ -1585,7 +1591,14 @@ impl LueurRenderer {
         };
         // Après un changement de la scène (porte, volet, objet déplacé), la lumière converge
         // quatre fois plus vite pendant un moment : les rebonds multiples suivent.
-        if dirty != 0 && continuous {
+        let step = dt.max(0.0);
+        self.busy_time = if scene_changed {
+            self.busy_time + step
+        } else {
+            (self.busy_time.min(BUSY_TIME) - 2.0 * step).max(0.0)
+        };
+        let whole = changed.is_none();
+        if dirty != 0 && continuous && (whole || (scene_changed && self.busy_time < BUSY_TIME)) {
             self.fast_time = FAST_CONVERGENCE_TIME;
         }
         let mut response = settings.response.max(0.01);
@@ -2015,6 +2028,7 @@ impl LueurRenderer {
         self.ground = None;
         self.frame = 0;
         self.fast_time = 0.0;
+        self.busy_time = 0.0;
     }
 
     /// Bas de ce qui est sous l'œil (boîtes des instances qui couvrent sa position en x, z),
