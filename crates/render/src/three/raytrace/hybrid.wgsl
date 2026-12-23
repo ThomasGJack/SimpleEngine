@@ -192,6 +192,11 @@ fn cosine_at(n: vec3<f32>, r1: f32, r2: f32) -> vec3<f32> {
 
 // Direction de reflet : miroir autour d'une microfacette visible depuis `v` (Heitz 2018).
 fn glossy_dir(v: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
+    return glossy_at(v, n, roughness, vec2<f32>(rand(), rand()));
+}
+
+// Même direction, au point `xi` du carré unité.
+fn glossy_at(v: vec3<f32>, n: vec3<f32>, roughness: f32, xi: vec2<f32>) -> vec3<f32> {
     let alpha = roughness * roughness;
     let m = basis(n);
     let vh = normalize(vec3<f32>(alpha * dot(v, m[0]), alpha * dot(v, m[1]), max(dot(v, n), 1e-3)));
@@ -201,8 +206,8 @@ fn glossy_dir(v: vec3<f32>, n: vec3<f32>, roughness: f32) -> vec3<f32> {
         t1 = vec3<f32>(-vh.y, vh.x, 0.0) / sqrt(len2);
     }
     let t2 = cross(vh, t1);
-    let r = sqrt(rand());
-    let phi = 2.0 * PI * rand();
+    let r = sqrt(xi.x);
+    let phi = 2.0 * PI * xi.y;
     let p1 = r * cos(phi);
     let s = 0.5 * (1.0 + vh.z);
     let p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * r * sin(phi);
@@ -412,6 +417,12 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     // Départ décollé selon la distance (précision de la profondeur).
     let origin = p + n * (0.01 + dist * max(0.0015, params.tune.w));
 
+    // Décalage fixe des suites de tirages de ce pixel.
+    seed = (id.x * 1973u + id.y * 9277u) | 1u;
+    rand();
+    let start = vec2<f32>(rand(), rand());
+    init_seed(id.xy, 17u);
+
     // Occlusion (r) et distance du point vu dans le reflet (g, 0 : aucun reflet).
     var ao = vec2<f32>(1.0, 0.0);
     let count = max(u32(params.tune.z), 1u) * max(params.full.w, 1u);
@@ -421,11 +432,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
     var bounce = vec4<f32>(0.0);
     var probes = vec4<f32>(0.0);
     if (params.opts.w & 32u) != 0u && known {
-        seed = (id.x * 1973u + id.y * 9277u) | 1u;
-        rand();
-        let offset = vec2<f32>(rand(), rand());
-        init_seed(id.xy, 17u);
-        let b = bounced(p, origin, n, v, count, offset);
+        let b = bounced(p, origin, n, v, count, start.yx);
         ao.x = b.open;
         bounce = vec4<f32>(b.light, 1.0);
         probes = vec4<f32>(b.probes, 1.0);
@@ -454,8 +461,12 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
         if reflective && roughness <= max_rough {
             let rays = max(params.full.w, 1u);
             let fade = select(1.0 - smoothstep(max_rough * 0.75, max_rough, roughness), 1.0, max_rough >= 1.0);
+            // Suite de Roberts décalée d'un pixel à l'autre, comme pour les rebonds : les images qui
+            // se suivent se partagent la tache au lieu de retomber au hasard au même endroit.
+            let first = (params.opts.z * rays) & 0xffffu;
             for (var k = 0u; k < rays; k++) {
-                let d = glossy_dir(v, n, roughness);
+                let i = f32(first + k);
+                let d = glossy_at(v, n, roughness, fract(start + i * vec2<f32>(0.754877666, 0.569840291)));
                 let hit = trace(origin, d, FAR);
                 var radiance = vec3<f32>(0.0);
                 ao.y += select(FAR, hit.t, hit.found) / f32(rays);

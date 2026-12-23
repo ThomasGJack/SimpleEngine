@@ -463,7 +463,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     let lobe = alpha * center_ao.g / max(center_ao.g + away, 1e-3) / params.camera.w;
     let refl_spread = select(clamp(0.5 * lobe / params.tune.x, 0.0, 1.0), 1.0, path);
     // Surface courbe : un voisin tourné de plus que cette tache voit autre chose.
-    let turn = 0.5 * alpha + 0.01;
+    let turn = 1.25 * alpha + 0.02;
     let kernel = array<f32, 3>(0.25, 0.5, 0.25);
     var sum_refl = vec4<f32>(0.0);
     var sum_ao = vec2<f32>(0.0);

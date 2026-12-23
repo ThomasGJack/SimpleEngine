@@ -114,7 +114,9 @@ En « haut » et avec le ray tracing matériel (`ray_tracing.bounce_light`, acti
 
 La référence (1 024 rayons par pixel) garde du grain, qui compte dans les deux colonnes. En lumière, six endroits de la pièce d'essai sont entre 0,82 et 1,05 fois la référence et varient de moins de 3 % : `bounced_light_matches_the_reference_and_stays_steady` (`crates/render/tests/lueur.rs`).
 
-Limites : en « moyen » ou sans ray tracing matériel, les sondes restent seules et les taches aussi ; l'herbe, les massifs et la foule gardent les sondes ; le coût sur une vraie carte graphique reste à mesurer.
+Limites : en « moyen » ou sans ray tracing matériel, les sondes restent seules et les taches aussi ; l'herbe, les massifs et la foule gardent les sondes ; un fin liseré clair reste sur les arêtes du plafond.
+
+Coût sur RTX 5070 Ti, 1920 × 1080, « haut », image entière sans puis avec ces rebonds : pièce 2,90 → 4,26 ms, rue mouillée de nuit 5,30 → 7,00 ms, extérieur 3,26 → 4,14 ms. Écarts à la référence sur cette carte : 0,131 → 0,106 (pièce, 1 024 rayons et 32 rebonds) ; 0,207 → 0,132 et 0,105 → 0,065 (rue et extérieur, 64 rayons et 4 rebonds).
 
 ### Écarts mesurés
 
@@ -170,6 +172,8 @@ Le verre transparent a son propre reflet (`raytrace/glass.rs`, entrée `cs_glass
 | Suivi par la seule distance du point reflété | 6,1 / 255 | 1,67 |
 | Suivi avec la courbure | 7,7 / 255 | 1,14 |
 | Image calculée d'un coup | 0 | 1,26 |
+
+Depuis, les rayons d'un pixel suivent une suite régulière d'une image à l'autre et le lissage va jusqu'à l'inclinaison que la rugosité étale : l'écart est de 5,9 et le grain de 0,73, contre 0,67 pour l'image calculée d'un coup.
 
 L'écart restant est un léger étalement des détails sombres au bord de la boule. Les textures en plus prennent environ 180 Mo en 1080p. La rotation de l'objet entre deux images n'est pas prise en compte. Essais : `a_glossy_object_on_the_move_keeps_a_clean_reflection` et `a_simplified_far_hill_does_not_shadow_itself` (`crates/render/tests/rayons.rs`).
 
