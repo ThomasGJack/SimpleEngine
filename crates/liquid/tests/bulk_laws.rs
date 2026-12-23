@@ -438,6 +438,21 @@ fn lava_cools_and_stiffens() {
     assert!(hottest > 1460.0);
 }
 
+/// Une lave de 100 Pa.s se verse sans que sa tension de surface en fasse sauter des éclats.
+#[test]
+fn lava_pours_without_throwing_drops() {
+    let mut bulk = Bulk::new(liquid(2600.0, 100.0, 0.36), 0.0015);
+    bulk.nozzles
+        .push(nozzle(15e-6, 0.005, Vec3::new(0.0, 0.08, 0.0)));
+    for _ in 0..80 {
+        bulk.advance(1.0 / 120.0, &floor);
+        let leap = (bulk.parcels.iter())
+            .map(|p| p.velocity.y)
+            .fold(0.0, f32::max);
+        assert!(leap < 0.1, "de la lave monte à {leap} m/s");
+    }
+}
+
 /// La peau est fermée, tournée vers l'air, et enferme le volume du liquide.
 #[test]
 fn the_skin_holds_the_liquid() {

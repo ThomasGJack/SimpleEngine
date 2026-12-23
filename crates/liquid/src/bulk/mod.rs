@@ -91,6 +91,9 @@ fn spread(n: u32, ratio: f64) -> f32 {
     (f64::from(n) * ratio).fract() as f32
 }
 
+/// Diffusion par pas (en cellules carrées) au-delà de laquelle la viscosité lisse aussi la tension.
+const THICK: f32 = 1.0;
+
 impl Bulk {
     /// Aucun liquide, sur des cellules de `cell` mètres.
     #[must_use]
@@ -281,9 +284,17 @@ impl Bulk {
         self.grid.push(self.gravity * dt);
         self.grid.pull_surface(&self.liquid);
         let grid = lap();
+        let steady = self.liquid.thickness.at(self.liquid.kelvin) * dt
+            / (self.liquid.density * self.cell * self.cell);
+        let thick = steady > THICK;
+        let first = if thick {
+            self.grid.press_first(&self.liquid, dt)
+        } else {
+            0
+        };
         let viscous_rounds = self.grid.thicken(&self.liquid, dt, self.gravity * dt);
         let viscous = lap();
-        let pressure_rounds = self.grid.press(&self.liquid, dt);
+        let pressure_rounds = first + self.grid.press_last(&self.liquid, dt, thick);
         self.grid.spread();
         let pressure = lap();
         self.grid
