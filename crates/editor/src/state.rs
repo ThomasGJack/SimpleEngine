@@ -494,7 +494,15 @@ impl EditorState {
         }
     }
 
+    /// Place de l'objet `id` dans la scène 3D.
+    pub(crate) fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
+        let entity = self.entity(id)?;
+        let place = self.engine.world.get::<se_ecs::Transform3d>(entity)?;
+        Some(place.position())
+    }
+
     /// Entité ECS de `id`, si elle existe.
+    #[must_use]
     pub fn entity(&mut self, id: EntityId) -> Option<Entity> {
         entity_by_id(&mut self.engine.world, id).ok()
     }
@@ -1280,6 +1288,17 @@ impl EditorState {
             };
             self.say(severity, status.summary());
         }
+    }
+
+    /// Enregistre la scène avant un export, qui lit les fichiers du projet : sans cela, le jeu
+    /// exporté serait l'ancien. Une partie en cours est arrêtée d'abord. `false` si la scène
+    /// n'a pas pu être enregistrée (la raison est dans les messages).
+    pub fn save_before_export(&mut self) -> bool {
+        if self.has_unsaved_changes() {
+            self.stop();
+            self.save_scene();
+        }
+        !self.has_unsaved_changes()
     }
 
     /// Bouton « Build » : build de distribution en arrière-plan (même chemin que l'outil MCP

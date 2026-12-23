@@ -5,10 +5,9 @@ use std::path::PathBuf;
 
 use egui::RichText;
 
-use super::{EditorUi, Viewer};
+use super::EditorUi;
 use crate::state::EditorState;
 use crate::theme::color;
-use crate::viewport::Viewport;
 
 /// Fenêtre « Nouvelle scène ».
 pub(super) struct NewSceneForm {
@@ -150,14 +149,9 @@ impl EditorUi {
     }
 
     /// Fenêtres « modifications non enregistrées » et « sauvegarde automatique trouvée ».
-    pub(super) fn unsaved_windows(
-        &mut self,
-        ctx: &egui::Context,
-        state: &mut EditorState,
-        viewport: &mut Viewport,
-    ) {
+    pub(super) fn unsaved_windows(&mut self, ctx: &egui::Context, state: &mut EditorState) {
         if let Some(action) = self.confirm_discard.clone() {
-            self.confirm_window(ctx, state, viewport, action);
+            self.confirm_window(ctx, state, action);
         }
         if let Some(path) = state.autosave_offer.clone() {
             let mut choice = None;
@@ -198,7 +192,6 @@ impl EditorUi {
         &mut self,
         ctx: &egui::Context,
         state: &mut EditorState,
-        viewport: &mut Viewport,
         action: DiscardAction,
     ) {
         let what = match &action {
@@ -251,12 +244,7 @@ impl EditorUi {
                     state.save_scene();
                 }
                 if code_dirty {
-                    Viewer {
-                        ui_state: self,
-                        state,
-                        viewport,
-                    }
-                    .code_save();
+                    self.code.save(state);
                 }
                 // Échec d'enregistrement (disque plein…) : la fenêtre reste, rien n'est perdu.
                 let code_left = action.closes_code() && self.code.is_dirty();

@@ -261,7 +261,7 @@ fn reinstalling_a_version_replaces_it_whole() {
         components: vec![],
         make_current: true,
     };
-    let mut install = || {
+    let install = || {
         let mut payload = Payload::from_exe(&out.setup).unwrap();
         install::install(&mut payload, &req, &mut |_| {}, &AtomicBool::new(false)).unwrap();
     };

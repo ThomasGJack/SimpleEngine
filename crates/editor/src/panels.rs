@@ -645,7 +645,7 @@ impl EditorUi {
         if self.welcome.open {
             self.welcome_ui(ui, state);
             self.ai_link_window(ui.ctx(), state);
-            self.unsaved_windows(ui.ctx(), state, viewport);
+            self.unsaved_windows(ui.ctx(), state);
             if self.show_display {
                 self.display_window(ui.ctx(), state);
             }
@@ -726,7 +726,7 @@ impl EditorUi {
         }
         self.compat_window(ui.ctx(), state);
         self.new_scene_window(ui.ctx(), state);
-        self.unsaved_windows(ui.ctx(), state, viewport);
+        self.unsaved_windows(ui.ctx(), state);
         if self.palette.open {
             let source = (state.outline().revision(), self.assets_cache.len());
             if self.palette_source != Some(source) {
@@ -841,7 +841,7 @@ impl EditorUi {
             PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
             PaletteAction::PlayMultiplayer => self.play_multiplayer(state),
             PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
-            PaletteAction::Save => state.save_scene(),
+            PaletteAction::Save => self.save(state),
             PaletteAction::Undo => state.undo(),
             PaletteAction::Redo => state.redo(),
             PaletteAction::Delete => state.delete_selected(),
@@ -899,9 +899,9 @@ impl EditorUi {
             }
             PaletteAction::Play => self.play(state),
             PaletteAction::Pause => state.pause(),
-            PaletteAction::Step => state.step(1),
+            PaletteAction::Step => self.step(state),
             PaletteAction::Stop => state.stop(),
-            PaletteAction::Build => state.build(),
+            PaletteAction::Build => self.export(state, EditorState::build),
             PaletteAction::Settings => self.show_settings = true,
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
@@ -1179,11 +1179,33 @@ impl EditorUi {
 
     /// Lance le jeu et montre la vue, même depuis l'onglet Code.
     fn play(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
         state.play();
         self.focus_tab(Tab::Viewport);
     }
 
+    fn step(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
+        state.step(1);
+    }
+
+    /// « Enregistrer » : la scène et le script ouvert.
+    fn save(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
+        state.save_scene();
+    }
+
+    /// Exporte le jeu tel qu'il est à l'écran : le script et la scène ouverts sont enregistrés
+    /// d'abord, car l'export lit les fichiers du projet.
+    fn export(&mut self, state: &mut EditorState, build: fn(&mut EditorState)) {
+        self.code.save_if_dirty(state);
+        if state.save_before_export() {
+            build(state);
+        }
+    }
+
     fn make_multiplayer(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
         match state.make_multiplayer(None, false) {
             Ok(message) => state.say(Severity::Info, message),
             Err(e) => state.say(Severity::Error, e),
@@ -1192,6 +1214,7 @@ impl EditorUi {
     }
 
     fn play_multiplayer(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
         match state.play_multiplayer(crate::multiplayer::DEFAULT_PLAYERS) {
             Ok(message) => state.say(Severity::Info, message),
             Err(e) => {

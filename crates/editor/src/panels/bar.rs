@@ -224,7 +224,7 @@ impl EditorUi {
                 ui.close();
             }
             if ui.button("Enregistrer          Ctrl+S").clicked() {
-                state.save_scene();
+                self.save(state);
                 ui.close();
             }
             if ui.button("Mettre à jour le projet…").clicked() {
@@ -487,7 +487,7 @@ impl EditorUi {
         if !self.prefs.simple || mode == PlayMode::Paused {
             let step = fx::icon_button(ui, Icon::Step, "Un pas");
             if step.on_hover_text("Avance d'un tick (50 ms)").clicked() {
-                state.step(1);
+                self.step(state);
             }
         }
         ui.add_enabled_ui(mode != PlayMode::Edit, |ui| {
@@ -543,7 +543,7 @@ impl EditorUi {
                 );
             tutorial::spotlight(ui.ctx(), state, Target::Build, &game);
             if game.clicked() {
-                state.build();
+                self.export(state, EditorState::build);
                 ui.close();
             }
             if ui
@@ -555,7 +555,7 @@ impl EditorUi {
                 )
                 .clicked()
             {
-                state.build_web();
+                self.export(state, EditorState::build_web);
                 ui.close();
             }
             if ui
@@ -567,7 +567,7 @@ impl EditorUi {
                 )
                 .clicked()
             {
-                state.build_android();
+                self.export(state, EditorState::build_android);
                 ui.close();
             }
             ui.separator();

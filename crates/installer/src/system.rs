@@ -301,6 +301,14 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
         if state.system.desktop_shortcut && desk.is_dir() {
             let entry = desktop_entry(crate::PRODUCT, &exe, &exe_dir, "SimpleEngine", &icon);
             std::fs::write(&link, entry).map_err(|e| SetupError::io(&link, e))?;
+            // Sans le droit d'exécution, plusieurs bureaux (Cinnamon, XFCE) refusent d'ouvrir
+            // un raccourci posé sur le bureau.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755))
+                    .map_err(|e| SetupError::io(&link, e))?;
+            }
         } else {
             let _ = std::fs::remove_file(&link);
         }
