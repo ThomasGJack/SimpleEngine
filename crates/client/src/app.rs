@@ -71,7 +71,6 @@ use crate::render_thread::DisplayClock;
 use crate::touch_view::Pointer;
 use crate::view::{SceneTextures, collect_sprites, find_asset_root, load_image, sprite_bounds};
 use crate::view3d::{self, SceneModels};
-use crate::warmup::WarmupState;
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
 use se_assets::{AssetEvent, AssetServer, AssetStreamer, StreamerConfig, SyncReport, ZoneSet};
@@ -1406,7 +1405,7 @@ impl App {
             options,
             engine,
             textures,
-            models: SceneModels::new(asset_root.clone()),
+            models: SceneModels::beside_game(asset_root.clone()),
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             touch_overlay: crate::touch_view::TouchOverlay::new(asset_root.clone()),
@@ -2368,28 +2367,9 @@ impl App {
         let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
-        let warmup = &mut self.warmup;
-        if !view3d::has_3d(&mut self.engine.world) {
-            return Ok(false);
-        }
-        match warmup.advance(renderer)? {
-            WarmupState::Ready => return Ok(false),
-            WarmupState::NeedsFrame => {
-                let frame = view3d::extract_window(
-                    renderer,
-                    &mut self.engine.world,
-                    &self.engine.registry,
-                    1.0,
-                    &mut self.models,
-                    0.0,
-                )?;
-                warmup.first_frame(renderer, frame)?;
-            }
-            WarmupState::Busy => {}
-        }
-        warmup.draw_waiting(renderer, elapsed.as_secs_f32())?;
-        std::thread::sleep(Duration::from_millis(15));
-        Ok(true)
+        let scene = (&mut self.engine.world, &self.engine.registry);
+        self.warmup
+            .advance(renderer, scene, &mut self.models, elapsed)
     }
 
     fn draw_window(

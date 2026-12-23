@@ -86,7 +86,7 @@ pub use crowd::{
     IMPOSTOR_ANGLES, IMPOSTOR_FRAMES, IMPOSTOR_LEVEL, PlannedInstance, impostor_fade, joint_names,
     look_slot_of, pack_look_color, quantize_time, select_level,
 };
-pub use crowd_gpu::{CROWD_TEXTURE_SIZE, CrowdRenderer, IMPOSTOR_TILE};
+pub use crowd_gpu::{CROWD_TEXTURE_SIZE, CrowdBuilder, CrowdModel, CrowdRenderer, IMPOSTOR_TILE};
 pub use cull::{CullGrid, Frustum, Side, SizeTest, Sphere, ViewCounts};
 pub use dress::{SurfaceImages, SurfacePlacement};
 pub use effects::{
@@ -146,8 +146,8 @@ pub(crate) use reference::reference_post;
 pub use reference::{PathTraceSettings, ReferenceStats};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, Mover, ORIGIN_REACH,
-    ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, SkyRender, StereoEye, render_origin,
+    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, ModelPrep, Mover,
+    ORIGIN_REACH, ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, SkyRender, StereoEye, render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

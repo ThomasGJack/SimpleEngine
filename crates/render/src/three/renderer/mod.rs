@@ -30,7 +30,7 @@ use glam::{DVec3, Mat3, Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::three::budget::{BudgetController, apply_level, far_update_period};
-use crate::three::crowd_gpu::CrowdRenderer;
+use crate::three::crowd_gpu::{CrowdBuilder, CrowdModel, CrowdRenderer};
 use crate::three::cull::{CullGrid, Frustum, SizeTest, Sphere, ViewCounts};
 use crate::three::effects::{
     DecalInstance, EffectsInput, EffectsRenderer, GroundPatch, Obstacle, ParticleSystem,
@@ -50,7 +50,7 @@ use crate::three::lights_gpu::{
     slot_buffer, write_slots,
 };
 use crate::three::lueur::{
-    self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats,
+    self, LueurBindings, LueurLayout, LueurLight, LueurRenderer, LueurStats, MeshField,
 };
 use crate::three::material::{
     MaterialOverride, OverrideGpu, ShaderId, ShadingModel, SurfacePattern,
@@ -109,8 +109,8 @@ use instances::WantedPose;
 use lights::*;
 pub(crate) use materials::pbr_source;
 use materials::*;
-pub use model::MAX_MORPH_TARGETS;
 use model::*;
+pub use model::{MAX_MORPH_TARGETS, ModelPrep};
 pub(crate) use model::{MaterialUniform, upload_rgba_format};
 pub use origin::{ORIGIN_REACH, ORIGIN_STEP, render_origin};
 pub(crate) use parallel::BackgroundJob;
@@ -312,11 +312,15 @@ pub struct Renderer3d {
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.
     prepared_msaa: Option<u32>,
+    /// Pipelines prévus : matières à cartes, nombre de shaders du jeu.
+    prepared_kinds: (bool, usize),
     /// Pipelines créés à côté du jeu ; `background_planned` : il en reste à lancer.
     background: BackgroundWork,
     background_planned: bool,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
     loading_frame: bool,
+    /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
+    warming: bool,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -517,10 +521,27 @@ impl Renderer3d {
         name: &str,
         lods: &[ModelData],
     ) -> Result<CrowdModelId, RenderError> {
-        let crowd = self.crowd.get_or_insert_with(|| {
-            CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
-        });
-        crowd.load_model(gpu, name, lods)
+        self.crowd_or_new(gpu).load_model(gpu, name, lods)
+    }
+
+    /// De quoi préparer des modèles de foule sur un autre fil, sans figer l'image.
+    pub fn crowd_builder(&mut self, gpu: &GpuContext) -> CrowdBuilder {
+        let builder = self.crowd_or_new(gpu).builder();
+        if self.prepared_msaa.is_none() {
+            // Avant la première image, c'est du chargement, pas une saccade.
+            crate::three::pipelines::take();
+        }
+        builder
+    }
+
+    /// Ajoute un modèle préparé avec [`Self::crowd_builder`].
+    pub fn add_crowd_model(&mut self, gpu: &GpuContext, model: CrowdModel) -> CrowdModelId {
+        self.crowd_or_new(gpu).add_model(model)
+    }
+
+    fn crowd_or_new(&mut self, gpu: &GpuContext) -> &mut CrowdRenderer {
+        self.crowd
+            .get_or_insert_with(|| CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout))
     }
 
     /// Chemin foule (réglages, statistiques), s'il a été créé.

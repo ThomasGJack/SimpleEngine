@@ -1202,7 +1202,12 @@ impl LueurRenderer {
     }
 
     /// Calcule le champ de distance d'un modèle qui vient d'être chargé (indice = `ModelId`).
-    pub fn add_model(&mut self, model: u32, data: &super::model::ModelData) {
+    pub fn add_model(
+        &mut self,
+        model: u32,
+        data: &super::model::ModelData,
+        field: Option<MeshField>,
+    ) {
         let index = model as usize;
         if self.fields.len() <= index {
             self.fields.resize_with(index + 1, || None);
@@ -1212,8 +1217,7 @@ impl LueurRenderer {
             .iter()
             .find(|m| m.base_color_texture.is_some())
             .map(|m| [m.base_color[0], m.base_color[1], m.base_color[2]]);
-        self.fields[index] =
-            MeshField::from_model(data).map(|field| FieldSlot::new(field, under_texture));
+        self.fields[index] = field.map(|field| FieldSlot::new(field, under_texture));
         self.fields_dirty = true;
     }
 
@@ -2173,7 +2177,8 @@ mod tests {
         };
         let new = || {
             let mut lueur = LueurRenderer::new(&gpu, false);
-            lueur.add_model(0, &crate::ModelData::cube(1.0, [0.8, 0.2, 0.1, 1.0]));
+            let cube = crate::ModelData::cube(1.0, [0.8, 0.2, 0.1, 1.0]);
+            lueur.add_model(0, &cube, MeshField::from_model(&cube));
             lueur
         };
         let settings = Lueur {

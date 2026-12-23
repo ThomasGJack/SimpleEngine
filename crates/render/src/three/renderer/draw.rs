@@ -161,7 +161,7 @@ impl Renderer3d {
             self.plan_pipelines(gpu, &settings);
         }
         self.ensure_samples(&gpu.device, msaa);
-        self.loading_frame = first || !frame.continuous;
+        self.loading_frame = first || self.warming || !frame.continuous;
         // Style (phase 23) : appliqué après le post-traitement, sur l'image finale (LDR).
         let styled = frame.style.is_active();
         if styled

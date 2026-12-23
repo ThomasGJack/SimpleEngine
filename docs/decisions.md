@@ -2446,3 +2446,13 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 |---|---|---|
 | Projecteurs et panneaux | Rangés seulement dans les grappes que leur faisceau peut toucher (`Beam`), au lieu de toute la boule de leur portée | Gain exact : l'image est la même au point près |
 | Lampe couverte par le soleil | Pas de coupure automatique | À 8 m sous un lampadaire de 6 500 lumens, sa lumière vaut encore environ un dixième du soleil du moteur, et davantage à l'ombre : la couper se verrait. La portée reste au créateur du jeu |
+
+## Ouverture d'un jeu 3D — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Modèles d'un jeu dans une fenêtre | Lus et préparés sur d'autres fils, un quart des cœurs pendant la partie ; l'objet apparaît quand son modèle est prêt | Figée plus de 3 s, la fenêtre perdait sa connexion et recevait tout le monde à nouveau. Une capture attend toujours tout |
+| Images lointaines des personnages de foule | Un seul moteur 3D les photographie toutes, sur un autre fil ; en attendant, le personnage passe par le rendu ordinaire | Deux moteurs complets étaient créés par modèle. Images identiques à l'octet (essai) |
+| Shaders | Tous compilés ensemble avant la première image, y compris ceux que la scène ne montre pas encore | Le dessin les créait un par un ; en laisser pour plus tard figerait la partie |
+| Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
+| Cache de shaders du moteur (`PipelineCache`) | Pas ajouté | Vulkan seulement, une fonction `unsafe`, et les pilotes d'ordinateur ont déjà le leur |

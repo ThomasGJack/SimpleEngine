@@ -4,17 +4,26 @@
 //! ferme un jeu qui ne lit pas ses événements pendant 5 secondes, et Windows annonce qu'il ne
 //! répond pas. Le moteur 3D est donc créé,
 //! puis dessine une première image hors écran, sur un autre fil ; pendant ce temps la fenêtre
-//! montre une barre d'attente et répond.
+//! montre une barre d'attente et répond. L'attente dure aussi le temps de lire les modèles déjà
+//! demandés par la scène ([`PATIENCE`] au plus) : ils n'arrivent pas en pleine partie.
 
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
+use bevy_ecs::world::World;
 use glam::Vec2;
+use se_ecs::ComponentRegistry;
 use se_render::{
     Camera2d, FrameStatus, GpuContext, ImageData, Renderer3d, Sprite, TextureId, WindowRenderer,
 };
 
-use crate::view3d::WindowFrame;
+use crate::view3d::{self, SceneModels, WindowFrame};
+
+/// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
+/// monde qui ne cesse d'arriver se joue quand même.
+const PATIENCE: Duration = Duration::from_secs(20);
+const ROUNDS: u32 = 3;
 
 /// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
 /// une seule fenêtre, et rien de long sur le fil des événements.
@@ -32,20 +41,9 @@ enum Step {
     /// Création du moteur 3D et de ses shaders.
     Opening(Job),
     /// Le moteur est là : il faut une image de la scène à dessiner hors écran.
-    NeedsFrame,
-    /// Première image, hors écran.
+    NeedsFrame(Instant),
+    /// Image de préparation, hors écran.
     Drawing(Job),
-    Ready,
-}
-
-/// Ce que la fenêtre doit faire pour cette image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WarmupState {
-    /// Montrer l'attente ([`Warmup::draw_waiting`]).
-    Busy,
-    /// Lire la scène et la donner à [`Warmup::first_frame`].
-    NeedsFrame,
-    /// Dessiner normalement.
     Ready,
 }
 
@@ -53,16 +51,29 @@ pub enum WarmupState {
 #[derive(Default)]
 pub struct Warmup {
     step: Step,
+    /// Images de préparation dessinées, et ce que la scène contenait à la dernière.
+    rounds: u32,
+    drawn: (u32, usize),
     white: Option<TextureId>,
     turns: f32,
 }
 
 impl Warmup {
-    /// Avance la préparation, sans jamais attendre.
+    /// Avance la préparation, sans attendre un autre fil, et montre l'attente. `false` quand la
+    /// scène de `world` peut être dessinée ; `dt` : durée de l'image précédente.
     ///
     /// # Errors
     /// Moteur 3D impossible à créer, ou première image impossible à dessiner.
-    pub fn advance(&mut self, renderer: &mut WindowRenderer) -> Result<WarmupState> {
+    pub fn advance(
+        &mut self,
+        renderer: &mut WindowRenderer,
+        (world, registry): (&mut World, &ComponentRegistry),
+        models: &mut SceneModels,
+        dt: Duration,
+    ) -> Result<bool> {
+        if matches!(self.step, Step::Ready) || !view3d::has_3d(world) {
+            return Ok(false);
+        }
         self.step = match std::mem::take(&mut self.step) {
             Step::Waiting => {
                 let (gpu, format) = (renderer.gpu().clone(), renderer.format());
@@ -70,36 +81,41 @@ impl Warmup {
             }
             Step::Opening(job) if job.is_finished() => {
                 renderer.set_3d(finish(job)?);
-                Step::NeedsFrame
+                Step::NeedsFrame(Instant::now())
+            }
+            Step::NeedsFrame(since) => {
+                if !models.settle(world, renderer)? && since.elapsed() <= PATIENCE {
+                    Step::NeedsFrame(since)
+                } else {
+                    // Ce qui est arrivé pendant l'image précédente se prépare aussi ici.
+                    let content = (world.entities().count_spawned(), models.len());
+                    if self.rounds == ROUNDS || (self.rounds > 0 && content == self.drawn) {
+                        Step::Ready
+                    } else {
+                        self.rounds += 1;
+                        self.drawn = content;
+                        let frame =
+                            view3d::extract_window(renderer, world, registry, 1.0, models, 0.0)?;
+                        hidden_frame(renderer, frame)?
+                    }
+                }
             }
             Step::Drawing(job) if job.is_finished() => {
                 renderer.set_3d(finish(job)?);
-                Step::Ready
+                Step::NeedsFrame(Instant::now())
             }
-            step => step,
+            // Le moteur 3D est sur un autre fil : les modèles se lisent pendant ce temps.
+            step => {
+                models.look_ahead(world, true);
+                step
+            }
         };
-        Ok(match self.step {
-            Step::NeedsFrame => WarmupState::NeedsFrame,
-            Step::Ready => WarmupState::Ready,
-            Step::Waiting | Step::Opening(_) | Step::Drawing(_) => WarmupState::Busy,
-        })
-    }
-
-    /// Dessine `frame` hors écran sur un autre fil, avec le moteur 3D de `renderer`.
-    ///
-    /// # Errors
-    /// Moteur 3D absent, ou fil impossible à créer.
-    pub fn first_frame(&mut self, renderer: &mut WindowRenderer, frame: WindowFrame) -> Result<()> {
-        let mut three = renderer
-            .take_3d()
-            .context("moteur 3D absent pendant sa préparation")?;
-        let gpu: GpuContext = renderer.gpu().clone();
-        let size = renderer.size();
-        self.step = Step::Drawing(spawn(move || {
-            frame.warm_up(&gpu, &mut three, size)?;
-            Ok(three)
-        })?);
-        Ok(())
+        if matches!(self.step, Step::Ready) {
+            return Ok(false);
+        }
+        self.draw_waiting(renderer, dt.as_secs_f32())?;
+        std::thread::sleep(Duration::from_millis(15));
+        Ok(true)
     }
 
     /// Le GPU a été perdu : tout est à refaire.
@@ -111,7 +127,7 @@ impl Warmup {
     ///
     /// # Errors
     /// Erreur GPU.
-    pub fn draw_waiting(&mut self, renderer: &mut WindowRenderer, dt: f32) -> Result<FrameStatus> {
+    fn draw_waiting(&mut self, renderer: &mut WindowRenderer, dt: f32) -> Result<FrameStatus> {
         let white = match self.white {
             Some(id) => id,
             None => {
@@ -122,6 +138,19 @@ impl Warmup {
         self.turns = (self.turns + dt.min(0.1) * 0.6).fract();
         Ok(renderer.render(&Camera2d::default(), &waiting_bar(white, self.turns))?)
     }
+}
+
+/// Dessine `frame` hors écran sur un autre fil, avec le moteur 3D de `renderer`.
+fn hidden_frame(renderer: &mut WindowRenderer, frame: WindowFrame) -> Result<Step> {
+    let mut three = renderer
+        .take_3d()
+        .context("moteur 3D absent pendant sa préparation")?;
+    let gpu: GpuContext = renderer.gpu().clone();
+    let size = renderer.size();
+    Ok(Step::Drawing(spawn(move || {
+        frame.warm_up(&gpu, &mut three, size)?;
+        Ok(three)
+    })?))
 }
 
 /// Barre où un trait va et vient ; `turns` de 0 à 1 pour un aller-retour.

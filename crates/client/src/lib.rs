@@ -20,6 +20,7 @@ pub use winit;
 pub mod accessibility;
 pub mod admin_panel;
 pub mod app;
+mod arrivals;
 pub mod capture;
 pub mod character_view;
 pub mod chat_overlay;

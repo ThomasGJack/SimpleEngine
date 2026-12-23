@@ -614,9 +614,11 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
+            prepared_kinds: (false, 0),
             background: BackgroundWork::default(),
             background_planned: false,
             loading_frame: true,
+            warming: false,
             pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
@@ -675,10 +677,14 @@ impl Renderer3d {
     /// les réglages ne changent pas.
     pub(super) fn plan_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
         let msaa = self.post.msaa_for(settings.msaa);
-        if self.prepared_msaa == Some(msaa) {
+        // Le premier modèle à cartes et chaque shader du jeu, même arrivés en cours de partie,
+        // amènent leurs pipelines.
+        let kinds = (self.detail_used, self.custom.len());
+        if self.prepared_msaa == Some(msaa) && self.prepared_kinds == kinds {
             return;
         }
         self.prepared_msaa = Some(msaa);
+        self.prepared_kinds = kinds;
         self.background_planned = true;
         self.crowd.get_or_insert_with(|| {
             CrowdRenderer::new(gpu, &self.scene_layout, &self.shadow_layout)
@@ -700,15 +706,19 @@ impl Renderer3d {
                 self.vault.wake(&gpu.device, false, samples);
             }
         }
-        // Pas de saccade quand apparaît le premier objet à couches ou à style.
-        self.ensure_pbr(
-            &gpu.device,
-            PbrVariant {
-                samples: msaa,
-                layers_and_style: true,
-                detail: false,
-            },
-        );
+        // Ni quand apparaît le premier objet à couches ou à style.
+        for detail in [false, true] {
+            if !detail || self.detail_used {
+                self.ensure_pbr(
+                    &gpu.device,
+                    PbrVariant {
+                        samples: msaa,
+                        layers_and_style: true,
+                        detail,
+                    },
+                );
+            }
+        }
     }
 
     /// Lance à côté du jeu la création des pipelines prévus que rien n'a encore demandés.
@@ -773,10 +783,17 @@ impl Renderer3d {
                 label: Some("se_render.warm_up_encoder"),
             });
         self.select_view(0, 1);
-        self.draw(gpu, &mut encoder, &view, size, frame)?;
+        // Tous les pipelines ensemble, sur tous les cœurs : le dessin les créerait un par un.
+        // Même ceux que cette image ne montre pas : créés pendant le jeu, ils prendraient au
+        // téléphone le peu de cœurs qu'il a, et figeraient ses premières images.
+        if frame.continuous {
+            self.prepare_pipelines(gpu, &frame.post);
+        }
+        self.warming = true;
+        let drawn = self.draw(gpu, &mut encoder, &view, size, frame);
+        self.warming = false;
+        drawn?;
         self.submit(gpu, encoder);
-        // Les matières que cette image n'a pas montrées : créées pendant le jeu, elles
-        // prendraient au téléphone le peu de cœurs qu'il a, et figeraient ses premières images.
         self.start_background();
         self.finish_pipelines();
         gpu.wait_idle()

@@ -79,6 +79,20 @@ pub(crate) fn both<A: Send, B: Send>(
     (a, b)
 }
 
+/// Exécute `work` ; ce qu'il répartit ([`both`]) n'occupe qu'un quart des cœurs, le reste est au jeu.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn on_few_threads<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(native::spare_cores())
+        .thread_name(|_| "shaders".to_owned())
+        .build();
+    match pool {
+        Ok(pool) => pool.install(work),
+        // Pas de fil disponible : le travail se fait quand même.
+        Err(_) => work(),
+    }
+}
+
 /// Exécute `a` puis `b` : le navigateur n'a qu'un fil.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn both<A, B>(a: impl FnOnce() -> A, b: impl FnOnce() -> B) -> (A, B) {
@@ -189,7 +203,7 @@ mod native {
     impl BackgroundWork {
         /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu.
         pub(crate) fn run(&mut self, jobs: Vec<Job>) {
-            let count = (cores() / 4).clamp(1, 4).min(jobs.len());
+            let count = spare_cores().min(jobs.len());
             self.queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -223,6 +237,11 @@ mod native {
             }
             CREATED.with(|c| c.set(counted));
         }
+    }
+
+    /// Fils qui peuvent travailler à côté du jeu.
+    pub(super) fn spare_cores() -> usize {
+        (cores() / 4).clamp(1, 4)
     }
 
     fn cores() -> usize {

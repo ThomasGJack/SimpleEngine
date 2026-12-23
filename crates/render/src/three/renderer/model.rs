@@ -263,10 +263,31 @@ fn maps_of(model: &ModelData, mesh: &MeshData) -> MaterialMaps {
         .unwrap_or_default()
 }
 
+/// Calculs longs d'un modèle, sans GPU : à faire sur un autre fil que celui de l'image, puis à
+/// donner à [`Renderer3d::load_prepared_model`]. Le résultat est celui de
+/// [`Renderer3d::load_model`].
+pub struct ModelPrep {
+    /// Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
+    lods: Vec<LodLevel>,
+    /// Phase 70 : champ de distance (scène simplifiée de Lueur).
+    field: Option<MeshField>,
+}
+
+impl ModelPrep {
+    /// Prépare `model`.
+    #[must_use]
+    pub fn new(model: &ModelData) -> Self {
+        Self {
+            lods: build_lods(model, LodBuild::default()),
+            field: MeshField::from_model(model),
+        }
+    }
+}
+
 /// Sorte de modèle envoyé au GPU.
 pub(super) enum UploadKind {
-    /// Modèle chargé par le jeu.
-    Normal,
+    /// Modèle chargé par le jeu, avec sa préparation si elle est déjà faite.
+    Normal(Option<ModelPrep>),
     /// Carré fusionné (HLOD), dans l'emplacement donné s'il y en a un.
     Hlod(Option<ModelId>, hlod::MergedParts),
     /// Géométrie calculée par le jeu (phase 119), dans l'emplacement donné s'il y en a un.
@@ -973,7 +994,21 @@ impl Renderer3d {
         gpu: &GpuContext,
         model: &ModelData,
     ) -> Result<ModelId, RenderError> {
-        self.upload_model(gpu, model, UploadKind::Normal)
+        self.upload_model(gpu, model, UploadKind::Normal(None))
+    }
+
+    /// Comme [`Self::load_model`], avec les calculs longs déjà faits par [`ModelPrep::new`]
+    /// sur ce même `model`.
+    ///
+    /// # Errors
+    /// Voir [`Self::load_model`].
+    pub fn load_prepared_model(
+        &mut self,
+        gpu: &GpuContext,
+        model: &ModelData,
+        prep: ModelPrep,
+    ) -> Result<ModelId, RenderError> {
+        self.upload_model(gpu, model, UploadKind::Normal(Some(prep)))
     }
 
     /// Phase 119 : envoie une géométrie calculée par le jeu (morceaux d'un mur, corps mou),
@@ -1034,15 +1069,19 @@ impl Renderer3d {
         model: &ModelData,
         kind: UploadKind,
     ) -> Result<ModelId, RenderError> {
-        let normal = matches!(kind, UploadKind::Normal);
+        let normal = matches!(kind, UploadKind::Normal(_));
         let like = match kind {
             UploadKind::Dressed(_, like) => Some(like),
             UploadKind::Part(_, like) => like,
             _ => None,
         };
         let mut levels = Vec::new();
+        let mut prep = None;
         let (slot, merged, ready, bounds) = match kind {
-            UploadKind::Normal => (None, None, Vec::new(), None),
+            UploadKind::Normal(ready) => {
+                prep = ready;
+                (None, None, Vec::new(), None)
+            }
             UploadKind::Part(lods, _) => {
                 levels = lods;
                 (None, None, Vec::new(), None)
@@ -1127,13 +1166,10 @@ impl Renderer3d {
                 }
             }
         }
-        // Phase 70 : champ de distance du modèle (scène simplifiée de Lueur).
         if normal {
-            self.lueur.add_model(id.0, model);
-        }
-        // Phase 92 : niveaux de détail simplifiés (maillages statiques seulement).
-        if normal {
-            levels = build_lods(model, LodBuild::default());
+            let ModelPrep { lods, field } = prep.unwrap_or_else(|| ModelPrep::new(model));
+            self.lueur.add_model(id.0, model, field);
+            levels = lods;
         }
         // Phase 92 : géométrie apportée aux HLOD (niveau le plus simple), modèles statiques.
         let hlod_source = (normal && !model.is_skinned())

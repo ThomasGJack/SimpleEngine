@@ -115,7 +115,7 @@ use crate::view3d::{self, SceneModels};
 use crate::voice_talk::{RADIO_KEY, TALK_KEY, TalkInput, TalkMode, VOICE_MODE_SETTING, VoiceTalk};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
-use crate::warmup::{Warmup, WarmupState};
+use crate::warmup::Warmup;
 
 const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --connect-token, --seconds, \
@@ -2272,24 +2272,11 @@ impl NetApp {
         let Some(renderer) = &mut self.renderer else {
             return Ok(false);
         };
-        let warmup = &mut self.warmup;
-        let world = &mut self.session.engine.world;
-        if !view3d::has_3d(world) {
-            return Ok(false);
-        }
-        match warmup.advance(renderer)? {
-            WarmupState::Ready => return Ok(false),
-            WarmupState::NeedsFrame => {
-                let registry = &self.session.engine.registry;
-                let frame =
-                    view3d::extract_window(renderer, world, registry, 1.0, &mut self.models, 0.0)?;
-                warmup.first_frame(renderer, frame)?;
-            }
-            WarmupState::Busy => {}
-        }
-        warmup.draw_waiting(renderer, dt.as_secs_f32())?;
-        std::thread::sleep(Duration::from_millis(15));
-        Ok(true)
+        let scene = (
+            &mut self.session.engine.world,
+            &self.session.engine.registry,
+        );
+        self.warmup.advance(renderer, scene, &mut self.models, dt)
     }
 
     /// La souris sert à regarder : ni écran, ni chat, ni carte, ni jeu de voiture.
@@ -3110,7 +3097,7 @@ pub fn run_session(
         hud: Hud::new(assets.clone()),
         textures: SceneTextures::new(assets.clone()),
         lit2d: None,
-        models: SceneModels::new(assets.clone()),
+        models: SceneModels::beside_game(assets.clone()),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),
         race_io: None,

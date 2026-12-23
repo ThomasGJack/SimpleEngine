@@ -560,223 +560,25 @@ impl CrowdRenderer {
         name: &str,
         lods: &[ModelData],
     ) -> Result<CrowdModelId, RenderError> {
-        let Some(full) = lods.first() else {
-            return Err(model_error(
-                name,
-                "aucun niveau de détail fourni (au moins le modèle complet)".to_owned(),
-            ));
-        };
-        let mut levels: Vec<ModelData> = lods.iter().take(MESH_LEVELS).cloned().collect();
-        while levels.len() < MESH_LEVELS {
-            let ratio = if levels.len() == 1 { 0.3 } else { 0.08 };
-            levels.push(full.simplified(ratio));
-        }
-        let reference = joint_names(&full.skeleton);
-        for (level, model) in levels.iter().enumerate().skip(1) {
-            let joints = joint_names(&model.skeleton);
-            if joints != reference {
-                return Err(model_error(
-                    &model.origin,
-                    format!(
-                        "LOD {level} : os [{}] différents de ceux du LOD 0 [{}] ; tous les \
-                         niveaux doivent partager le même squelette",
-                        joints.join(", "),
-                        reference.join(", ")
-                    ),
-                ));
-            }
-        }
-        let device = &gpu.device;
-        let max = gpu.max_texture_size();
-        let anim = BakedAnimation::bake(&full.skeleton, max, max / IMPOSTOR_TILE.1)?;
+        let model = self.builder().build(gpu, name, lods)?;
+        Ok(self.add_model(model))
+    }
 
-        // Table des matériaux (tous niveaux) et couches de textures.
-        let mut materials = Vec::new();
-        let mut layers: Vec<u8> = Vec::new();
-        let mut layer_count = 0u32;
-        let mut gpu_lods = Vec::with_capacity(MESH_LEVELS);
-        let mut triangles = [0u32; MESH_LEVELS];
-        for (level, model) in levels.iter().enumerate() {
-            let layer_offset = layer_count;
-            for image in &model.images {
-                layers.extend(resize_layer(image, CROWD_TEXTURE_SIZE));
-                layer_count += 1;
-            }
-            let material_offset = materials.len() as u32;
-            materials.extend(model.materials.iter().enumerate().map(|(index, m)| {
-                // De loin, chaque carte compte pour sa moyenne.
-                let average = model.average_material(index);
-                CrowdMaterialRaw {
-                    base_color: m.base_color,
-                    emissive: [
-                        average.emissive[0],
-                        average.emissive[1],
-                        average.emissive[2],
-                        m.base_color_texture
-                            .map_or(-1.0, |i| (layer_offset + i as u32) as f32),
-                    ],
-                    params: [
-                        average.metallic,
-                        average.roughness,
-                        look_slot_of(&m.name) as f32,
-                        0.0,
-                    ],
-                }
-            }));
-            let (vertices, indices) = flatten_lod(model, material_offset)?;
-            triangles[level] = (indices.len() / 3) as u32;
-            gpu_lods.push(GpuLod {
-                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("se_render.crowd_vertices"),
-                    contents: bytemuck::cast_slice(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                }),
-                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("se_render.crowd_indices"),
-                    contents: bytemuck::cast_slice(&indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                }),
-                index_count: indices.len() as u32,
-            });
+    /// De quoi préparer des modèles de foule sur un autre fil que celui de l'image.
+    #[must_use]
+    pub(crate) fn builder(&self) -> CrowdBuilder {
+        CrowdBuilder {
+            model_layout: self.model_layout.clone(),
+            sampler: self.sampler.clone(),
+            photographer: None,
         }
-        if layer_count == 0 {
-            layers = vec![255; (CROWD_TEXTURE_SIZE * CROWD_TEXTURE_SIZE * 4) as usize];
-            layer_count = 1;
-        }
-        let layer_limit = device.limits().max_texture_array_layers;
-        if layer_count > layer_limit {
-            return Err(model_error(
-                name,
-                format!("{layer_count} textures ; le GPU en accepte {layer_limit} par modèle"),
-            ));
-        }
-        let anim_texture = device.create_texture_with_data(
-            &gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("se_render.crowd_anim"),
-                size: wgpu::Extent3d {
-                    width: anim.width,
-                    height: anim.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba32Float,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            bytemuck::cast_slice(&anim.texels),
-        );
-        let material_textures = device.create_texture_with_data(
-            &gpu.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("se_render.crowd_material_textures"),
-                size: wgpu::Extent3d {
-                    width: CROWD_TEXTURE_SIZE,
-                    height: CROWD_TEXTURE_SIZE,
-                    depth_or_array_layers: layer_count,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &layers,
-        );
-        let (bounds_min, bounds_max) = full
-            .bounds()
-            .unwrap_or((Vec3::ZERO, Vec3::new(0.5, 1.8, 0.5)));
-        let (atlas, billboard) = bake_impostors(gpu, full, &anim, (bounds_min, bounds_max))?;
-        // Masque des emplacements recolorables (phase 81) : même cadrage, matériaux émissifs.
-        let (mask_atlas, _) =
-            bake_impostors(gpu, &look_mask_model(full), &anim, (bounds_min, bounds_max))?;
-        let slot_luma = slot_luminance(full);
-        let uniform = CrowdModelUniform {
-            dims: [
-                anim.width,
-                anim.joint_count,
-                IMPOSTOR_ANGLES,
-                anim.impostor_rows,
-            ],
-            billboard,
-            slot_luma,
-        };
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("se_render.crowd_model_uniform"),
-            contents: bytemuck::bytes_of(&uniform),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let materials = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("se_render.crowd_materials"),
-            contents: bytemuck::cast_slice(&materials),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let views = [
-            anim_texture.create_view(&wgpu::TextureViewDescriptor::default()),
-            material_textures.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            }),
-            atlas.create_view(&wgpu::TextureViewDescriptor::default()),
-            mask_atlas.create_view(&wgpu::TextureViewDescriptor::default()),
-        ];
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("se_render.crowd_model_group"),
-            layout: &self.model_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: materials.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(&views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&views[2]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&views[3]),
-                },
-            ],
-        });
-        let center = (bounds_min + bounds_max) * 0.5;
+    }
+
+    /// Ajoute un modèle préparé par [`CrowdBuilder::build`] avec le même contexte GPU.
+    pub(crate) fn add_model(&mut self, model: CrowdModel) -> CrowdModelId {
         let id = CrowdModelId(self.models.len() as u32);
-        self.models.push(CrowdGpuModel {
-            name: name.to_owned(),
-            lods: gpu_lods,
-            group,
-            clip_names: full.skeleton.clips.iter().map(|c| c.name.clone()).collect(),
-            anim,
-            shape: CrowdShape {
-                height: (bounds_max.y - bounds_min.y).max(0.1),
-                center,
-                // Marge pour les membres en mouvement.
-                radius: (bounds_max - bounds_min).length() * 0.6,
-            },
-            triangles,
-            _textures: vec![anim_texture, material_textures, atlas],
-        });
-        Ok(id)
+        self.models.push(model.0);
+        id
     }
 
     /// Choisit les niveaux, remplit le tampon d'instances et prépare les appels de dessin.
@@ -1047,13 +849,17 @@ fn slot_luminance(model: &ModelData) -> [f32; 4] {
     })
 }
 
+/// Format des atlas d'imposteurs.
+const IMPOSTOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
 fn bake_impostors(
     gpu: &GpuContext,
+    renderer: &mut Renderer3d,
     model: &ModelData,
     anim: &BakedAnimation,
     (min, max): (Vec3, Vec3),
 ) -> Result<(wgpu::Texture, [f32; 4]), RenderError> {
-    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+    const FORMAT: wgpu::TextureFormat = IMPOSTOR_FORMAT;
     let (tw, th) = IMPOSTOR_TILE;
     let margin = (max.y - min.y) * 0.06;
     let bottom = min.y - margin;
@@ -1073,7 +879,9 @@ fn bake_impostors(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: FORMAT,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let tile = device.create_texture(&wgpu::TextureDescriptor {
@@ -1091,7 +899,6 @@ fn bake_impostors(
         view_formats: &[],
     });
     let tile_view = tile.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut renderer = Renderer3d::new(gpu, FORMAT)?;
     let id = renderer.load_model(gpu, model)?;
     // (ligne de l'atlas, clip, temps)
     let mut cells: Vec<(u32, Option<usize>, f32)> = vec![(0, None, 0.0)];
@@ -1180,7 +987,269 @@ fn bake_impostors(
     Ok((atlas, [half_width, bottom, top, 0.0]))
 }
 
+/// Modèle de foule prêt, à donner à [`Renderer3d::add_crowd_model`].
+pub struct CrowdModel(CrowdGpuModel);
+
+/// Prépare des modèles de foule, au besoin sur un autre fil que celui de l'image : lecture des
+/// animations, niveaux de détail et images des personnages lointains.
+pub struct CrowdBuilder {
+    model_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// Moteur 3D qui photographie les personnages. Le créer coûte plus que tout le reste : il
+    /// sert à tous les modèles.
+    photographer: Option<Renderer3d>,
+}
+
+impl CrowdBuilder {
+    /// Comme [`Self::build`], pendant que le jeu tourne : un quart des cœurs au plus.
+    ///
+    /// # Errors
+    /// Voir [`Self::build`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn build_beside_game(
+        &mut self,
+        gpu: &GpuContext,
+        name: &str,
+        lods: &[ModelData],
+    ) -> Result<CrowdModel, RenderError> {
+        super::pipelines::on_few_threads(|| self.build(gpu, name, lods))
+    }
+
+    /// Prépare un modèle de foule ; voir [`Renderer3d::load_crowd_model`].
+    ///
+    /// # Errors
+    /// Les mêmes que [`Renderer3d::load_crowd_model`].
+    pub fn build(
+        &mut self,
+        gpu: &GpuContext,
+        name: &str,
+        lods: &[ModelData],
+    ) -> Result<CrowdModel, RenderError> {
+        let Some(full) = lods.first() else {
+            return Err(model_error(
+                name,
+                "aucun niveau de détail fourni (au moins le modèle complet)".to_owned(),
+            ));
+        };
+        let mut levels: Vec<ModelData> = lods.iter().take(MESH_LEVELS).cloned().collect();
+        while levels.len() < MESH_LEVELS {
+            let ratio = if levels.len() == 1 { 0.3 } else { 0.08 };
+            levels.push(full.simplified(ratio));
+        }
+        let reference = joint_names(&full.skeleton);
+        for (level, model) in levels.iter().enumerate().skip(1) {
+            let joints = joint_names(&model.skeleton);
+            if joints != reference {
+                return Err(model_error(
+                    &model.origin,
+                    format!(
+                        "LOD {level} : os [{}] différents de ceux du LOD 0 [{}] ; tous les \
+                         niveaux doivent partager le même squelette",
+                        joints.join(", "),
+                        reference.join(", ")
+                    ),
+                ));
+            }
+        }
+        let device = &gpu.device;
+        let max = gpu.max_texture_size();
+        let anim = BakedAnimation::bake(&full.skeleton, max, max / IMPOSTOR_TILE.1)?;
+
+        // Table des matériaux (tous niveaux) et couches de textures.
+        let mut materials = Vec::new();
+        let mut layers: Vec<u8> = Vec::new();
+        let mut layer_count = 0u32;
+        let mut gpu_lods = Vec::with_capacity(MESH_LEVELS);
+        let mut triangles = [0u32; MESH_LEVELS];
+        for (level, model) in levels.iter().enumerate() {
+            let layer_offset = layer_count;
+            for image in &model.images {
+                layers.extend(resize_layer(image, CROWD_TEXTURE_SIZE));
+                layer_count += 1;
+            }
+            let material_offset = materials.len() as u32;
+            materials.extend(model.materials.iter().enumerate().map(|(index, m)| {
+                // De loin, chaque carte compte pour sa moyenne.
+                let average = model.average_material(index);
+                CrowdMaterialRaw {
+                    base_color: m.base_color,
+                    emissive: [
+                        average.emissive[0],
+                        average.emissive[1],
+                        average.emissive[2],
+                        m.base_color_texture
+                            .map_or(-1.0, |i| (layer_offset + i as u32) as f32),
+                    ],
+                    params: [
+                        average.metallic,
+                        average.roughness,
+                        look_slot_of(&m.name) as f32,
+                        0.0,
+                    ],
+                }
+            }));
+            let (vertices, indices) = flatten_lod(model, material_offset)?;
+            triangles[level] = (indices.len() / 3) as u32;
+            gpu_lods.push(GpuLod {
+                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.crowd_vertices"),
+                    contents: bytemuck::cast_slice(&vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                }),
+                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("se_render.crowd_indices"),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                }),
+                index_count: indices.len() as u32,
+            });
+        }
+        if layer_count == 0 {
+            layers = vec![255; (CROWD_TEXTURE_SIZE * CROWD_TEXTURE_SIZE * 4) as usize];
+            layer_count = 1;
+        }
+        let layer_limit = device.limits().max_texture_array_layers;
+        if layer_count > layer_limit {
+            return Err(model_error(
+                name,
+                format!("{layer_count} textures ; le GPU en accepte {layer_limit} par modèle"),
+            ));
+        }
+        let anim_texture = device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("se_render.crowd_anim"),
+                size: wgpu::Extent3d {
+                    width: anim.width,
+                    height: anim.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            bytemuck::cast_slice(&anim.texels),
+        );
+        let material_textures = device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("se_render.crowd_material_textures"),
+                size: wgpu::Extent3d {
+                    width: CROWD_TEXTURE_SIZE,
+                    height: CROWD_TEXTURE_SIZE,
+                    depth_or_array_layers: layer_count,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &layers,
+        );
+        let (bounds_min, bounds_max) = full
+            .bounds()
+            .unwrap_or((Vec3::ZERO, Vec3::new(0.5, 1.8, 0.5)));
+        let photographer = match &mut self.photographer {
+            Some(ready) => ready,
+            none => none.insert(Renderer3d::new(gpu, IMPOSTOR_FORMAT)?),
+        };
+        let bounds = (bounds_min, bounds_max);
+        let (atlas, billboard) = bake_impostors(gpu, photographer, full, &anim, bounds)?;
+        // Masque des emplacements recolorables (phase 81) : même cadrage, matériaux émissifs.
+        let mask = look_mask_model(full);
+        let (mask_atlas, _) = bake_impostors(gpu, photographer, &mask, &anim, bounds)?;
+        let slot_luma = slot_luminance(full);
+        let uniform = CrowdModelUniform {
+            dims: [
+                anim.width,
+                anim.joint_count,
+                IMPOSTOR_ANGLES,
+                anim.impostor_rows,
+            ],
+            billboard,
+            slot_luma,
+        };
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.crowd_model_uniform"),
+            contents: bytemuck::bytes_of(&uniform),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let materials = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("se_render.crowd_materials"),
+            contents: bytemuck::cast_slice(&materials),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let views = [
+            anim_texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            material_textures.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            }),
+            atlas.create_view(&wgpu::TextureViewDescriptor::default()),
+            mask_atlas.create_view(&wgpu::TextureViewDescriptor::default()),
+        ];
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.crowd_model_group"),
+            layout: &self.model_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&views[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: materials.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&views[1]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&views[2]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&views[3]),
+                },
+            ],
+        });
+        let center = (bounds_min + bounds_max) * 0.5;
+        Ok(CrowdModel(CrowdGpuModel {
+            name: name.to_owned(),
+            lods: gpu_lods,
+            group,
+            clip_names: full.skeleton.clips.iter().map(|c| c.name.clone()).collect(),
+            anim,
+            shape: CrowdShape {
+                height: (bounds_max.y - bounds_min.y).max(0.1),
+                center,
+                // Marge pour les membres en mouvement.
+                radius: (bounds_max - bounds_min).length() * 0.6,
+            },
+            triangles,
+            _textures: vec![anim_texture, material_textures, atlas],
+        }))
+    }
+}
+
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -1190,5 +1259,34 @@ mod tests {
         assert_eq!(std::mem::size_of::<CrowdInstanceRaw>(), 128);
         assert_eq!(std::mem::size_of::<CrowdModelUniform>(), 48);
         assert_eq!(std::mem::size_of::<CrowdMaterialRaw>(), 48);
+    }
+
+    /// Un seul moteur photographie tous les personnages : les images sont celles que donnait un
+    /// moteur neuf pour chacune, à l'octet près.
+    #[test]
+    fn one_photographer_gives_the_same_pictures_as_a_new_one_each_time() {
+        let Ok(gpu) = GpuContext::new_headless() else {
+            assert_ne!(std::env::var("SE_REQUIRE_GPU").as_deref(), Ok("1"));
+            eprintln!("pas de GPU : test ignoré");
+            return;
+        };
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+        let load = |name: &str| ModelData::from_glb_file(assets.join(name)).unwrap();
+        let plain = load("personnage_lod0.glb");
+        let dressed = plain.merge_parts(&[load("chapeau.glb")]).unwrap();
+        let mask = look_mask_model(&dressed);
+        let max = gpu.max_texture_size();
+        let anim = BakedAnimation::bake(&plain.skeleton, max, max / IMPOSTOR_TILE.1).unwrap();
+        let mut shared = Renderer3d::new(&gpu, IMPOSTOR_FORMAT).unwrap();
+        for model in [&plain, &mask, &dressed, &plain] {
+            let mut fresh = Renderer3d::new(&gpu, IMPOSTOR_FORMAT).unwrap();
+            let [a, b] = [&mut shared, &mut fresh].map(|renderer| {
+                let bounds = model.bounds().unwrap();
+                let (atlas, _) = bake_impostors(&gpu, renderer, model, &anim, bounds).unwrap();
+                crate::offscreen::read_texture(&gpu, &atlas).unwrap()
+            });
+            assert!(a.rgba().iter().any(|v| *v != 0), "atlas vide");
+            assert!(a.rgba() == b.rgba(), "image différente");
+        }
     }
 }
