@@ -12,7 +12,7 @@ use se_render::{
     Camera3d, DecalInstance, DecalKind, Frame3d, GrassPatch, LiquidLook, MaterialOverride,
     ModelData, ModelInstance, OffscreenRenderer, ParticleParams, ParticleSystem, PointLight,
     PostSettings, Quality, Renderer3d, Sky, StyleMode, StyleSettings, TankLayer, TankSurface,
-    WaterSurface,
+    WaterSurface, read_texture,
 };
 
 fn renderer() -> Option<OffscreenRenderer> {
@@ -371,4 +371,80 @@ fn a_new_kind_of_object_never_stops_the_game() {
     while draw(&everything, false).0 < 3 {
         assert!(started.elapsed().as_secs() < 120, "le verre n'arrive pas");
     }
+}
+
+/// Une eau apparue en cours de partie se prépare sans arrêter l'image, puis se montre.
+#[test]
+fn water_that_appears_in_game_shows_up_without_stopping_it() {
+    let Some(r) = renderer() else { return };
+    let gpu = r.gpu().clone();
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut three = Renderer3d::new(&gpu, format).unwrap();
+    let ground = three
+        .load_model(&gpu, &ModelData::plane(60.0, [0.9, 0.1, 0.1, 1.0]))
+        .unwrap();
+    let scene = [ModelInstance::new(
+        ground,
+        Mat4::from_translation(Vec3::Y * -2.0),
+    )];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 3.0, 8.0), Vec3::ZERO);
+    let dry = Frame3d {
+        continuous: true,
+        ..Frame3d::new(camera, &scene)
+    };
+    let pool = [WaterSurface {
+        ice: 0.0,
+        center: Vec3::new(0.0, 0.1, 0.0),
+        size: Vec2::splat(10.0),
+        river: false,
+        wave_height: 0.1,
+        flow: Vec2::ZERO,
+        depth: 2.0,
+        wakes: None,
+        look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        flowing: None,
+    }];
+    let wet = Frame3d {
+        water: &pool,
+        ..dry.clone()
+    };
+    three.warm_up(&gpu, (160, 90), &dry).unwrap();
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 160,
+            height: 90,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    // Rouge au centre de l'image : le fond, que l'eau assombrit.
+    let mut red = |frame: &Frame3d<'_>| {
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        three
+            .draw(&gpu, &mut encoder, &view, (160, 90), frame)
+            .unwrap();
+        three.submit(&gpu, encoder);
+        let image = read_texture(&gpu, &target).unwrap();
+        let p = three.profile();
+        assert_eq!(p.pipelines_created, 0, "{}", p.summary());
+        i32::from(image.rgba()[(45 * 160 + 80) * 4])
+    };
+    let before = red(&dry);
+    let started = std::time::Instant::now();
+    let mut waited = 0;
+    while (red(&wet) - before).abs() < 30 {
+        waited += 1;
+        assert!(started.elapsed().as_secs() < 120, "l'eau n'arrive pas");
+    }
+    eprintln!("eau montrée après {waited} images");
+    assert!((red(&dry) - before).abs() < 30);
 }
