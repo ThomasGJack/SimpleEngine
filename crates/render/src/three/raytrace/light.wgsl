@@ -576,7 +576,9 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             let k = kernel[abs(x)] * kernel[abs(y)] * q.same;
             // Le plus bruité des deux décide, dans les deux sens : un point clair rare donne à ses
             // voisins autant qu'il en reçoit, et la lumière totale est gardée.
-            let spread = 2.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
+            // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et
+            // laissait des taches larges sur les murs peu éclairés.
+            let spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
             let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away, q.turn));
             sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
             sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
