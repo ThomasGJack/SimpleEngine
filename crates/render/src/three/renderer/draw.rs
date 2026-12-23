@@ -777,6 +777,7 @@ impl Renderer3d {
                     (frame.water, frame.tanks),
                     has_glass,
                 );
+            self.hurry_liquids(frame, msaa);
         }
         self.effects.set_far_update(settings.budget.far_update_m);
         self.effects.prepare(

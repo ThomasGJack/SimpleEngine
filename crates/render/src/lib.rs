@@ -86,7 +86,7 @@ pub use three::{
     DecalKind, DepthOfField, DetailVertex, DirectionalLight, EFFECT_NAMES, EffectsRenderer,
     EmitterKind, Exposure, FURNITURE, FieldId, FieldLook, FieldModel, FieldSettings, FlowMesh,
     FlowVertex, FlowingSurface, FoliageParams, Frame3d, Gi, GrassPatch, HEAT_POINTS, HeatLook,
-    Interpolation, KTX2_MIME, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES,
+    Interpolation, KTX2_MIME, LiquidKinds, LiquidLook, LodChain, LodMesh, LodVertex, MAX_CASCADES,
     MAX_GI_PROBES, MAX_LOOKS, MAX_MORPH_TARGETS, MAX_POINT_LIGHTS, MAX_SHADOWED_POINT_LIGHTS,
     MAX_SURFACE_LAYERS, MAX_TANK_LAYERS, MISSING_MODEL, MassiveRenderer, MassiveStats,
     MaterialData, MaterialMaps, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,

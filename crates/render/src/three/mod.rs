@@ -128,9 +128,9 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, LiquidLook, MAX_TANK_LAYERS,
-    NatureRenderer, PlanetBelow, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
-    WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
+    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, LiquidKinds, LiquidLook,
+    MAX_TANK_LAYERS, NatureRenderer, PlanetBelow, Sky, TankLayer, TankSurface, WakeField,
+    WakeTable, WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
