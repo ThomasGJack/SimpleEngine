@@ -203,6 +203,43 @@ impl Renderer3d {
         settings.ray_tracing.bounce_light = false;
     }
 
+    /// Pipelines des liquides que montre `frame`.
+    fn liquid_slots(&self, frame: &Frame3d<'_>, msaa: u32) -> Vec<&Later<RenderPipeline>> {
+        let Some(liquid) = &self.liquid else {
+            return Vec::new();
+        };
+        let order = liquid.order(frame.camera.position, frame.water, frame.tanks);
+        order
+            .into_iter()
+            .flat_map(|item| liquid.slots(msaa, item, frame.water))
+            .collect()
+    }
+
+    fn liquids_ready(&self, frame: &Frame3d<'_>, msaa: u32) -> bool {
+        self.liquid_slots(frame, msaa).iter().all(|s| s.ready())
+    }
+
+    /// Ajoute à `jobs` les pipelines des liquides que montre `frame`.
+    pub(super) fn liquid_jobs(&self, frame: &Frame3d<'_>, jobs: &mut Vec<Job>) {
+        let source = self.source(frame, &frame.post.sanitized());
+        for slot in self.liquid_slots(frame, source.msaa) {
+            slot.plan(jobs);
+        }
+    }
+
+    /// Un liquide apparu en jeu avant ses pipelines les fait passer devant ; il se montre quand
+    /// ils sont prêts.
+    pub(super) fn hurry_liquids(&mut self, frame: &Frame3d<'_>, msaa: u32) {
+        if self.patient || self.loading_frame {
+            return;
+        }
+        let mut jobs = Vec::new();
+        for slot in self.liquid_slots(frame, msaa) {
+            slot.plan(&mut jobs);
+        }
+        self.spare.first(jobs);
+    }
+
     /// Garde les ombres par rayons et le MSAA de l'image d'avant tant que les pipelines du
     /// nouveau réglage ne savent pas dessiner le décor.
     pub(super) fn keep_ready_source(&mut self, frame: &Frame3d<'_>, settings: &mut PostSettings) {
@@ -212,9 +249,14 @@ impl Renderer3d {
             && !self.loading_frame
             && !self.patient
             && self.ready_kinds(before, (None, false)) & PLAIN != 0
-            && self.ready_kinds(wanted, (None, false)) & PLAIN == 0
+            && (self.ready_kinds(wanted, (None, false)) & PLAIN == 0
+                || self.liquids_ready(frame, before.msaa)
+                    && !self.liquids_ready(frame, wanted.msaa))
         {
             let mut jobs = Vec::new();
+            for slot in self.liquid_slots(frame, wanted.msaa) {
+                slot.plan(&mut jobs);
+            }
             self.plan_kinds(wanted, (None, false), PLAIN, &mut jobs);
             self.spare.first(jobs);
             settings.ray_tracing = ray_tracing;

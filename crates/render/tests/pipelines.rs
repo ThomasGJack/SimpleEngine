@@ -316,6 +316,18 @@ fn a_new_kind_of_object_never_stops_the_game() {
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default());
+    let pool = [WaterSurface {
+        ice: 0.0,
+        center: Vec3::new(0.0, 0.1, 0.0),
+        size: Vec2::splat(10.0),
+        river: false,
+        wave_height: 0.1,
+        flow: Vec2::ZERO,
+        depth: 2.0,
+        wakes: None,
+        look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        flowing: None,
+    }];
     let mut draw = |instances, reflections: bool| {
         let mut post = start.post.clone();
         post.ray_tracing.enabled = reflections;
@@ -323,6 +335,8 @@ fn a_new_kind_of_object_never_stops_the_game() {
         let frame = Frame3d {
             instances,
             post,
+            // L'eau apparaît en même temps que les nouveaux objets.
+            water: if instances.len() > 1 { &pool } else { &[] },
             ..start.clone()
         };
         let mut encoder = gpu

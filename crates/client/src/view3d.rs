@@ -693,10 +693,23 @@ impl SceneModels {
             .iter(world)
             .last()
             .copied();
+        let liquids = se_render::LiquidKinds {
+            still: world.query::<&se_ecs::Water>().iter(world).next().is_some(),
+            flowing: world
+                .query::<&se_ecs::LiquidFlow>()
+                .iter(world)
+                .next()
+                .is_some(),
+            tanks: world
+                .query::<&se_ecs::LiquidTank>()
+                .iter(world)
+                .next()
+                .is_some(),
+        };
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let chosen = (settings.as_ref(), quality.as_ref());
         let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
-        three.begin_pipelines(gpu, &post);
+        three.begin_pipelines(gpu, &post, liquids);
         Ok(true)
     }
 
