@@ -99,7 +99,8 @@ jobs:
     needs: [meta, android]
     if: ${{ !inputs.linux_seulement }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    # 89 minutes sans cache pour la 0.2.0.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
