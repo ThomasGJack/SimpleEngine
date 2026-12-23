@@ -125,6 +125,8 @@ mod native {
     struct Slot<T> {
         value: OnceLock<T>,
         make: Box<dyn Fn() -> T + Send + Sync>,
+        /// Un fil s'en charge déjà.
+        taken: AtomicBool,
     }
 
     /// Pipeline créé à sa première utilisation, ou d'avance par [`BackgroundWork`].
@@ -141,7 +143,13 @@ mod native {
             Self(Arc::new(Slot {
                 value: OnceLock::new(),
                 make: Box::new(make),
+                taken: AtomicBool::new(false),
             }))
+        }
+
+        /// Le pipeline est créé : [`Self::get`] répond tout de suite.
+        pub(crate) fn ready(&self) -> bool {
+            self.0.value.get().is_some()
         }
 
         /// Le pipeline, créé sur-le-champ s'il manque. Attendre un autre fil qui le crée
@@ -166,12 +174,14 @@ mod native {
             value
         }
 
-        /// Ajoute sa création à `jobs` s'il manque encore.
+        /// Ajoute sa création à `jobs` s'il manque encore et que personne n'y travaille.
         pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
-            if self.0.value.get().is_none() {
+            if !self.ready() && !self.0.taken.load(Ordering::Relaxed) {
                 let slot = self.clone();
                 jobs.push(Box::new(move || {
-                    slot.get();
+                    if !slot.0.taken.swap(true, Ordering::Relaxed) {
+                        slot.get();
+                    }
                 }));
             }
         }
@@ -209,11 +219,10 @@ mod native {
             } else {
                 spare_cores()
             };
-            let count = threads.min(jobs.len());
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .extend(jobs);
+            let mut queue = self.lock();
+            queue.extend(jobs);
+            let count = threads.min(queue.len());
+            drop(queue);
             for _ in 0..count {
                 let (queue, stop) = (Arc::clone(&self.queue), Arc::clone(&self.stop));
                 // Sans fil disponible, chaque pipeline attendra sa première utilisation.
@@ -224,6 +233,32 @@ mod native {
                     self.threads.push(thread);
                 }
             }
+        }
+
+        /// Fait passer `jobs` devant les travaux lancés par [`Self::run`].
+        pub(crate) fn first(&mut self, jobs: Vec<Job>) {
+            if jobs.is_empty() {
+                return;
+            }
+            let mut queue = self.lock();
+            let waiting = std::mem::take(&mut *queue);
+            queue.extend(jobs);
+            queue.extend(waiting);
+            drop(queue);
+            self.threads.retain(|t| !t.is_finished());
+            if self.threads.is_empty() {
+                self.run(Vec::new(), false);
+            }
+        }
+
+        /// Plus rien en attente ni en cours.
+        pub(crate) fn is_done(&mut self) -> bool {
+            self.threads.retain(|t| !t.is_finished());
+            self.threads.is_empty() && self.lock().is_empty()
+        }
+
+        fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Job>> {
+            self.queue.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
         /// Termine les travaux lancés, sur tous les cœurs : ici, rien d'autre ne presse.
@@ -461,6 +496,10 @@ mod web {
             Self(make())
         }
 
+        pub(crate) fn ready(&self) -> bool {
+            true
+        }
+
         pub(crate) fn get(&self) -> &T {
             &self.0
         }
@@ -473,6 +512,12 @@ mod web {
 
     impl BackgroundWork {
         pub(crate) fn run(&mut self, _jobs: Vec<Job>, _hurry: bool) {}
+
+        pub(crate) fn first(&mut self, _jobs: Vec<Job>) {}
+
+        pub(crate) fn is_done(&mut self) -> bool {
+            true
+        }
 
         pub(crate) fn finish(&mut self) {}
     }

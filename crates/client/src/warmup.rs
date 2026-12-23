@@ -189,7 +189,8 @@ fn hidden_frame(renderer: &mut WindowRenderer, frame: WindowFrame) -> Result<Ste
     let gpu: GpuContext = renderer.gpu().clone();
     let size = renderer.size();
     let draw = move || {
-        let compiling = frame.warm_up(&gpu, &mut three, size)?;
+        // Un téléphone a trop peu de cœurs pour compiler le reste pendant le jeu.
+        let compiling = frame.warm_up(&gpu, &mut three, size, like_a_phone())?;
         Ok((three, compiling))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))

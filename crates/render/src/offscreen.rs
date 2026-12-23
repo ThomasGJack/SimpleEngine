@@ -207,7 +207,7 @@ impl OffscreenRenderer {
     pub fn renderer_3d(&mut self) -> Result<&mut Renderer3d, RenderError> {
         if self.three.is_none() {
             let mut three = Renderer3d::new(&self.gpu, OFFSCREEN_FORMAT)?;
-            three.wait_for_merges = true;
+            three.patient = true;
             self.three = Some(three);
         }
         self.three

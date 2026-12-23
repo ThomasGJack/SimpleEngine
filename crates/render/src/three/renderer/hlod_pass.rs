@@ -213,9 +213,7 @@ impl Renderer3d {
         let (mut done, mut running) = (Vec::new(), Vec::new());
         for mut merge in std::mem::take(&mut self.hlod.merges) {
             merge.age += 1;
-            if merge.result.is_finished()
-                || (self.wait_for_merges && merge.age >= hlod::MERGE_MAX_AGE)
-            {
+            if merge.result.is_finished() || (self.patient && merge.age >= hlod::MERGE_MAX_AGE) {
                 done.push(merge);
             } else {
                 running.push(merge);

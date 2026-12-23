@@ -204,6 +204,8 @@ pub(super) struct GpuModel {
     pub(super) live: bool,
     /// Le modèle remplit sa boîte (voir [`ModelData::fills_its_box`]).
     pub(super) solid: bool,
+    /// Variantes des pipelines que demandent ses maillages, objet opaque puis transparent.
+    pub(super) kinds: [readiness::Kinds; 2],
     /// Au moins un maillage est transparent.
     pub(super) see_through: bool,
     pub(super) skeleton: Option<Skeleton>,
@@ -1177,7 +1179,7 @@ impl Renderer3d {
             .flatten()
             .map(Arc::new);
         let surfaces = RaySurfaces::new(model);
-        let lods = levels
+        let lods: Vec<GpuLod> = levels
             .into_iter()
             .map(|level| GpuLod {
                 meshes: level
@@ -1216,7 +1218,9 @@ impl Renderer3d {
             .models
             .get(id.0 as usize)
             .map_or(0, |old| old.revision.wrapping_add(1));
+        let every = meshes.iter().chain(lods.iter().flat_map(|l| &l.meshes));
         let gpu_model = GpuModel {
+            kinds: readiness::mesh_kinds(every),
             revision,
             // Carrés fusionnés : après tous les modèles du jeu.
             rank: HLOD_RANK | id.0,
