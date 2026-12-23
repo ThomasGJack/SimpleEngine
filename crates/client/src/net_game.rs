@@ -2945,6 +2945,7 @@ impl ApplicationHandler for NetApp {
                 event:
                     KeyEvent {
                         physical_key: PhysicalKey::Code(code),
+                        logical_key,
                         state,
                         ..
                     },
@@ -2966,11 +2967,13 @@ impl ApplicationHandler for NetApp {
                     }
                 }
                 ElementState::Pressed => {
+                    let code = crate::keys::game_key(code, &logical_key);
                     if !self.admin_panel.key(code, &mut self.session.net) {
                         self.press(code);
                     }
                 }
                 ElementState::Released => {
+                    let code = crate::keys::game_key(code, &logical_key);
                     self.pressed.remove(&code);
                 }
             },
