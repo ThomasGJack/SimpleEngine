@@ -11,8 +11,8 @@ use crate::releases::{Asset, Release};
 use crate::state::{InstallState, InstalledVersion, SystemOptions};
 
 /// Écrans disponibles pour `--screenshot`.
-pub const SCREENS: [&str; 7] = [
-    "braise", "options", "atelier", "hub", "projets", "confirm", "erreur",
+pub const SCREENS: [&str; 8] = [
+    "braise", "options", "atelier", "hub", "projets", "confirm", "message", "erreur",
 ];
 
 const MB: u64 = 1024 * 1024;
@@ -89,7 +89,7 @@ pub fn model(name: &str) -> Option<Model> {
     };
     let mut m = match name {
         "braise" | "options" | "atelier" | "erreur" => Model::new(Some(manifest()), root(), None),
-        "hub" | "confirm" | "projets" => Model::new(None, root(), Some(state)),
+        "hub" | "confirm" | "message" | "projets" => Model::new(None, root(), Some(state)),
         _ => return None,
     };
     match name {
@@ -143,7 +143,7 @@ pub fn model(name: &str) -> Option<Model> {
                 })
                 .to_vec();
         }
-        "hub" | "confirm" => {
+        "hub" | "confirm" | "message" => {
             m.releases = Fetch::Ready(vec![
                 release(
                     "v0.2.0",
@@ -160,6 +160,14 @@ pub fn model(name: &str) -> Option<Model> {
             ]);
             if name == "confirm" {
                 m.confirm = Some(super::app::uninstall_confirm());
+            }
+            if name == "message" {
+                m.confirm = Some(super::model::Confirm::message(
+                    "Projet impossible à ouvrir",
+                    "ce projet vient de SimpleEngine 0.3.0, plus récent que les versions \
+                     installées (0.1.0). Installe la 0.3.0 avec « SimpleEngine Setup », puis \
+                     ouvre à nouveau le projet",
+                ));
             }
         }
         _ => {}

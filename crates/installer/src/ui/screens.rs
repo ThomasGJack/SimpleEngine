@@ -1329,7 +1329,10 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
 fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
     f.p.fill_rect(R::new(0.0, 0.0, WIDTH, HEIGHT), rgba(0x0c0d0f, 0.62));
     f.begin_modal();
-    let d = R::new(WIDTH / 2.0 - 220.0, HEIGHT / 2.0 - 100.0, 440.0, 200.0);
+    let lines = wrap(f.p, &c.body, Weight::Regular, 14.0, 440.0 - 48.0);
+    let shown = lines.len().clamp(3, 14);
+    let h = 137.0 + shown as f32 * 21.0;
+    let d = R::new(WIDTH / 2.0 - 220.0, (HEIGHT - h) / 2.0, 440.0, h);
     f.p.shadow(d, 14.0, 24.0, rgba(0, 0.35));
     f.p.panel(d, 14.0, panel(), border());
     f.p.text(
@@ -1341,14 +1344,24 @@ fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
         text(),
     );
     let mut y = d.y + 60.0;
-    for line in wrap(f.p, &c.body, Weight::Regular, 14.0, d.w - 48.0)
-        .iter()
-        .take(3)
-    {
-        f.p.text(d.x + 24.0, y, line, Weight::Regular, 14.0, muted());
+    for line in lines.iter().take(shown) {
+        // Un chemin sans espace ne se coupe pas : mieux vaut « … » que déborder.
+        let line = f.p.ellipsize(line, Weight::Regular, 14.0, d.w - 48.0);
+        f.p.text(d.x + 24.0, y, &line, Weight::Regular, 14.0, muted());
         y += 21.0;
     }
     let by = d.bottom() - 24.0 - 40.0;
+    if c.confirm_label.is_empty() {
+        f.button(
+            R::new(d.right() - 24.0 - 120.0, by, 120.0, 40.0),
+            "Compris",
+            Kind::Primary,
+            true,
+            Action::CancelConfirm,
+        );
+        f.end_modal();
+        return;
+    }
     let cw = f.p.measure(&c.confirm_label, Weight::Bold, 14.0) + 40.0;
     f.button(
         R::new(d.right() - 24.0 - cw, by, cw, 40.0),

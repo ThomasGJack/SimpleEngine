@@ -129,8 +129,10 @@ pub fn install(
         return Err(e);
     }
 
-    remove_dir_if_exists(&final_dir)?;
-    std::fs::rename(&partial, &final_dir).map_err(|e| SetupError::io(&final_dir, e))?;
+    if let Err(e) = replace_dir(&partial, &final_dir) {
+        let _ = std::fs::remove_dir_all(&partial);
+        return Err(e);
+    }
 
     let mut state = InstallState::load(&req.root)?.unwrap_or_default();
     state.upsert(InstalledVersion {
@@ -220,6 +222,63 @@ fn remove_dir_if_exists(dir: &Path) -> Result<()> {
     }
 }
 
+/// Nom provisoire d'un dossier qu'on retire.
+fn retired(dir: &Path) -> PathBuf {
+    let mut name = dir.file_name().unwrap_or_default().to_owned();
+    name.push(".ancien");
+    dir.with_file_name(name)
+}
+
+/// Écarte `dir` d'un seul renommage : sous Windows, il échoue sans rien toucher si un programme
+/// du dossier tourne, alors qu'une suppression s'arrête au milieu et laisse une version cassée.
+/// Rend le nouveau nom, ou `None` si `dir` n'existe pas.
+fn retire_dir(dir: &Path) -> Result<Option<PathBuf>> {
+    let old = retired(dir);
+    remove_dir_if_exists(&old)?;
+    match std::fs::rename(dir, &old) {
+        Ok(()) => Ok(Some(old)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        // 32 : « utilisé par un autre processus ».
+        Err(e)
+            if cfg!(windows)
+                && (e.kind() == std::io::ErrorKind::PermissionDenied
+                    || e.raw_os_error() == Some(32)) =>
+        {
+            Err(SetupError::InUse { path: dir.into() })
+        }
+        Err(e) => Err(SetupError::io(dir, e)),
+    }
+}
+
+/// Supprime `dir` en entier, ou n'y touche pas s'il est utilisé.
+fn remove_unused_dir(dir: &Path) -> Result<()> {
+    match retire_dir(dir)? {
+        Some(old) => remove_dir_if_exists(&old),
+        None => Ok(()),
+    }
+}
+
+/// Met `new` à la place de `dir`. En cas d'échec, l'ancien contenu de `dir` reste en place.
+fn replace_dir(new: &Path, dir: &Path) -> Result<()> {
+    let old = retire_dir(dir)?;
+    if let Err(e) = std::fs::rename(new, dir) {
+        if let Some(old) = &old {
+            let _ = std::fs::rename(old, dir);
+        }
+        return Err(SetupError::io(dir, e));
+    }
+    if let Some(old) = old {
+        // Un reste éventuel part à la prochaine installation.
+        let _ = std::fs::remove_dir_all(old);
+    }
+    Ok(())
+}
+
+/// Supprime toutes les versions installées, ou aucune si SimpleEngine est ouvert.
+pub fn remove_all_versions(root: &Path) -> Result<()> {
+    remove_unused_dir(&root.join(VERSIONS_DIR))
+}
+
 /// Manifeste copié dans une version installée.
 pub fn installed_manifest(root: &Path, v: &InstalledVersion) -> Result<PayloadManifest> {
     let path = root.join(&v.dir).join(META_DIR).join(MANIFEST_NAME);
@@ -283,7 +342,7 @@ pub fn repair(root: &Path, version: &str, payload: &mut Payload) -> Result<Vec<S
 pub fn remove_version(root: &Path, version: &str) -> Result<InstallState> {
     let mut state = InstallState::load(root)?.unwrap_or_default();
     let dir = root.join(&state.find(version)?.dir);
-    remove_dir_if_exists(&dir)?;
+    remove_unused_dir(&dir)?;
     state.versions.retain(|v| v.version != version);
     if state.current.as_deref() == Some(version) {
         state.current = state.versions.first().map(|v| v.version.clone());
@@ -297,7 +356,7 @@ pub fn remove_version(root: &Path, version: &str) -> Result<InstallState> {
 /// Le binaire en cours d'exécution est ignoré s'il ne peut pas être supprimé (Windows) :
 /// voir [`crate::system::schedule_self_delete`].
 pub fn remove_all_files(root: &Path) -> Result<()> {
-    remove_dir_if_exists(&root.join(VERSIONS_DIR))?;
+    remove_all_versions(root)?;
     for name in [
         crate::state::STATE_FILE,
         crate::setup_exe_name(),

@@ -237,7 +237,24 @@ fn sizes(done: u64, total: u64) -> String {
 pub struct Confirm {
     pub title: String,
     pub body: String,
+    /// Vide : simple message, avec le seul bouton « Compris ».
     pub confirm_label: String,
+}
+
+impl Confirm {
+    /// Message à lire, sans choix. Le texte d'une erreur devient une phrase.
+    pub fn message(title: impl Into<String>, body: impl Into<String>) -> Self {
+        let body: String = body.into();
+        let mut chars = body.chars();
+        let body = chars.next().map_or_else(String::new, |c| {
+            c.to_uppercase().chain(chars).collect::<String>()
+        });
+        Self {
+            title: title.into(),
+            body,
+            confirm_label: String::new(),
+        }
+    }
 }
 
 /// Tout l'état de l'interface.

@@ -45,6 +45,11 @@ pub enum SetupError {
     NotInstalled { version: String, installed: String },
     #[error("chemin refusé dans l'archive : {0} (doit être relatif et sans « .. »)")]
     UnsafePath(String),
+    #[error(
+        "SimpleEngine est ouvert ({path}) : ferme l'éditeur et les jeux lancés, puis réessaie. \
+         Rien n'a été modifié"
+    )]
+    InUse { path: PathBuf },
     #[error("installation annulée")]
     Cancelled,
     #[error("réseau ({url}) : {message}")]

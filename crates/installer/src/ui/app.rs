@@ -32,12 +32,15 @@ use crate::system;
 pub enum Msg {
     Progress(Progress),
     Download { done: u64, total: u64 },
-    WorkDone(std::result::Result<(InstallState, String), String>),
+    WorkDone(std::result::Result<Installed, String>),
     Releases(std::result::Result<Vec<Release>, String>),
     Picked(Option<PathBuf>),
     ProjectsFolder(Option<PathBuf>),
     Notice(String, Option<InstallState>),
 }
+
+/// Fin d'une installation : état, phrase de succès, et ce qui n'a pas pu se faire.
+type Installed = (InstallState, String, Option<String>);
 
 struct App {
     model: Model,
@@ -59,14 +62,16 @@ struct App {
 }
 
 /// Ouvre la fenêtre de SimpleEngine Setup et rend la main à la fermeture.
-pub fn run(exe: PathBuf, root: Option<PathBuf>, ask_uninstall: bool) -> Result<()> {
+///
+/// `ask` : question ou message à montrer d'abord, sur le hub.
+pub fn run(exe: PathBuf, root: Option<PathBuf>, ask: Option<Confirm>) -> Result<()> {
     let payload = Payload::from_exe(&exe).ok().map(|p| p.manifest);
     let root = root.unwrap_or_else(crate::state::detect_root);
     let state = InstallState::load(&root)?;
     let mut model = Model::new(payload, root, state);
-    if ask_uninstall && model.state.is_some() {
+    if ask.is_some() && model.state.is_some() {
         model.screen = Screen::Hub;
-        model.confirm = Some(uninstall_confirm());
+        model.confirm = ask;
     }
     se_starter::check_window_libraries().map_err(|e| SetupError::System(e.to_string()))?;
     let event_loop = EventLoop::<Msg>::with_user_event()
@@ -194,8 +199,10 @@ impl App {
                 let _ = proxy.send_event(Msg::Progress(p));
             };
             let report = install::install(&mut payload, &req, &mut send, cancel)?;
-            finish_install(&exe, &root, report.state, system, true)
-                .map(|s| (s, format!("SimpleEngine {} est installé", report.version)))
+            finish_install(&exe, &root, report.state, system, true).map(|(s, warning)| {
+                let text = format!("SimpleEngine {} est installé", report.version);
+                (s, text, warning)
+            })
         });
     }
 
@@ -255,15 +262,13 @@ impl App {
                 "installée à côté"
             };
             finish_install(&exe, &root, report.state, system, make_current)
-                .map(|s| (s, format!("Version {} {verb}", report.version)))
+                .map(|(s, warning)| (s, format!("Version {} {verb}", report.version), warning))
         });
     }
 
     fn spawn_work<F>(&mut self, job: F)
     where
-        F: FnOnce(&EventLoopProxy<Msg>, &AtomicBool) -> Result<(InstallState, String)>
-            + Send
-            + 'static,
+        F: FnOnce(&EventLoopProxy<Msg>, &AtomicBool) -> Result<Installed> + Send + 'static,
     {
         self.busy = true;
         self.cancel.store(false, Ordering::Relaxed);
@@ -370,10 +375,11 @@ impl App {
                 m.path_focused = false;
             }
             Action::BrowseFolder => {
-                let start = PathBuf::from(&m.root_text);
+                let start = existing_parent(&m.root_text);
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
-                    let picked = system::pick_folder(&start).ok().flatten();
+                    let picked =
+                        se_starter::pick_folder("Dossier d'installation de SimpleEngine", &start);
                     let _ = proxy.send_event(Msg::Picked(picked));
                 });
             }
@@ -411,7 +417,7 @@ impl App {
                 if let Some(state) = &m.state {
                     match system::launch(&m.root, state, &[]) {
                         Ok(()) => event_loop.exit(),
-                        Err(e) => m.notice = Some(e.to_string()),
+                        Err(e) => m.confirm = Some(failure("SimpleEngine ne démarre pas", &e)),
                     }
                 }
             }
@@ -424,11 +430,7 @@ impl App {
             Action::FocusField(field) => m.projects.focus = Some(field),
             Action::PickTemplate(i) => m.projects.template = i,
             Action::BrowseProjects => {
-                let start = PathBuf::from(m.projects.parent.trim());
-                let start = start
-                    .ancestors()
-                    .find(|p| p.is_dir())
-                    .map_or_else(std::env::temp_dir, Path::to_path_buf);
+                let start = existing_parent(&m.projects.parent);
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
                     let picked = se_starter::pick_folder("Dossier du nouveau projet", &start);
@@ -460,7 +462,7 @@ impl App {
                     m.state = Some(s);
                     m.notice = Some(format!("Version {v} retirée"));
                 }
-                Err(e) => m.notice = Some(e.to_string()),
+                Err(e) => m.confirm = Some(failure("Version toujours installée", &e)),
             },
             Action::AskUninstall => m.confirm = Some(uninstall_confirm()),
             Action::CancelConfirm => m.confirm = None,
@@ -468,7 +470,7 @@ impl App {
                 m.confirm = None;
                 match uninstall_everything(&m.root, &self.exe) {
                     Ok(()) => event_loop.exit(),
-                    Err(e) => m.notice = Some(e.to_string()),
+                    Err(e) => m.confirm = Some(failure("Désinstallation arrêtée", &e)),
                 }
             }
             Action::SetChannel(ch) => {
@@ -483,6 +485,19 @@ impl App {
     }
 }
 
+/// Une erreur, en entier : le pied du hub ne montre qu'une ligne.
+fn failure(title: &str, error: &SetupError) -> Confirm {
+    Confirm::message(title, error.to_string())
+}
+
+/// Le premier dossier qui existe en remontant depuis `text`.
+fn existing_parent(text: &str) -> PathBuf {
+    Path::new(text.trim())
+        .ancestors()
+        .find(|p| p.is_dir())
+        .map_or_else(std::env::temp_dir, Path::to_path_buf)
+}
+
 /// La boîte « Désinstaller SimpleEngine ? ».
 pub fn uninstall_confirm() -> Confirm {
     Confirm {
@@ -495,25 +510,35 @@ pub fn uninstall_confirm() -> Confirm {
 }
 
 /// Après une installation : copie le hub dans le dossier, enregistre les options système
-/// et crée raccourcis / entrée de désinstallation.
+/// et crée raccourcis / entrée de désinstallation. Sans raccourcis possibles (PowerShell bloqué
+/// par l'administrateur…), le moteur est installé quand même : le second résultat le dit.
 fn finish_install(
     exe: &Path,
     root: &Path,
     mut state: InstallState,
     system_opts: crate::state::SystemOptions,
     integrate: bool,
-) -> Result<InstallState> {
+) -> Result<(InstallState, Option<String>)> {
     crate::pack::copy_program(exe, &root.join(crate::setup_exe_name()))?;
     state.system = system_opts;
     state.save(root)?;
-    if integrate {
-        system::integrate(root, &state)?;
-    }
-    Ok(state)
+    let warning = integrate
+        .then(|| system::integrate(root, &state).err())
+        .flatten()
+        .map(|e| {
+            format!(
+                "Les raccourcis n'ont pas pu être créés. Pour ouvrir SimpleEngine, lance « {} ». \
+                 Détail : {e}",
+                root.join(crate::setup_exe_name()).display()
+            )
+        });
+    Ok((state, warning))
 }
 
 /// Désinstallation complète (raccourcis, registre, fichiers, puis le dossier lui-même).
 pub fn uninstall_everything(root: &Path, exe: &Path) -> Result<()> {
+    // D'abord les versions : si SimpleEngine est ouvert, tout reste en place, raccourcis compris.
+    install::remove_all_versions(root)?;
     system::unintegrate()?;
     install::remove_all_files(root)?;
     let inside = exe
@@ -585,8 +610,9 @@ impl ApplicationHandler<Msg> for App {
             Msg::WorkDone(r) => {
                 self.busy = false;
                 match r {
-                    Ok((state, notice)) => {
+                    Ok((state, notice, warning)) => {
                         m.state = Some(state);
+                        m.confirm = warning.map(|w| Confirm::message(notice.clone(), w));
                         m.notice = Some(notice);
                         m.screen = Screen::Hub;
                         if !matches!(m.releases, Fetch::Ready(_)) {

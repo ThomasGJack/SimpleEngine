@@ -43,8 +43,13 @@ fn run(cmd: &mut Command, what: &str) -> Result<String> {
     }
 }
 
+/// Sans cela, PowerShell répond dans le jeu de caractères de la console : un « é » lu en UTF-8
+/// devenait illisible.
+const PS_UTF8: &str = "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}\n";
+
 /// Lance un script PowerShell avec des variables d'environnement.
 fn powershell(script: &str, env: &[(&str, String)], what: &str) -> Result<String> {
+    let script = format!("{PS_UTF8}{script}");
     let mut cmd = Command::new("powershell.exe");
     cmd.args([
         "-NoProfile",
@@ -52,7 +57,7 @@ fn powershell(script: &str, env: &[(&str, String)], what: &str) -> Result<String
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        script,
+        &script,
     ]);
     for (k, v) in env {
         cmd.env(k, v);
@@ -146,6 +151,63 @@ fn desktop_entry(name: &str, exec: &Path, workdir: &Path, comment: &str, icon: &
     )
 }
 
+/// Type des fichiers `.seproj` sous Linux.
+const MIME_TYPE: &str = "application/x-simpleengine-project";
+const MIME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-simpleengine-project">
+    <comment>Projet SimpleEngine</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.seproj"/>
+  </mime-type>
+</mime-info>
+"#;
+
+/// Linux : un double-clic sur un `.seproj` lance `setup --open`. `None` retire l'association.
+fn associate_projects(open_with: Option<(&Path, &Path, &Path)>) -> Result<()> {
+    let Some(apps) = applications_dir() else {
+        return Ok(());
+    };
+    let mime = apps.with_file_name("mime");
+    let types = mime.join("packages/simpleengine.xml");
+    let opener = apps.join("simpleengine-projet.desktop");
+    if let Some((setup, root, icon)) = open_with {
+        for (file, text) in [
+            (&types, MIME_XML.to_owned()),
+            (
+                &opener,
+                format!(
+                    "[Desktop Entry]\nType=Application\nVersion=1.0\nName={}\nExec=\"{}\" --open %f\n\
+                     Path={}\nIcon={}\nTerminal=false\nNoDisplay=true\nMimeType={MIME_TYPE};\n",
+                    crate::PRODUCT,
+                    setup.display(),
+                    root.display(),
+                    icon.display()
+                ),
+            ),
+        ] {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| SetupError::io(dir, e))?;
+            }
+            std::fs::write(file, text).map_err(|e| SetupError::io(file, e))?;
+        }
+    } else if types.is_file() || opener.is_file() {
+        let _ = std::fs::remove_file(&types);
+        let _ = std::fs::remove_file(&opener);
+    } else {
+        return Ok(());
+    }
+    // Absents d'un système minimal : l'association se fait alors à la prochaine session.
+    let _ = Command::new("update-mime-database").arg(&mime).output();
+    let _ = Command::new("update-desktop-database").arg(&apps).output();
+    if open_with.is_some() {
+        let _ = Command::new("xdg-mime")
+            .args(["default", "simpleengine-projet.desktop", MIME_TYPE])
+            .output();
+    }
+    Ok(())
+}
+
 /// Icône des raccourcis, posée à la racine de l'installation.
 pub const ICON_FILE: &str = if cfg!(windows) {
     "simpleengine.ico"
@@ -202,6 +264,12 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
         )?;
         return Ok(());
     }
+    associate_projects(
+        state
+            .system
+            .file_association
+            .then_some((&setup, root, &icon)),
+    )?;
     if let Some(apps) = applications_dir() {
         let main = apps.join("simpleengine.desktop");
         let hub = apps.join("simpleengine-setup.desktop");
@@ -253,6 +321,7 @@ pub fn unintegrate() -> Result<()> {
         )?;
         return Ok(());
     }
+    associate_projects(None)?;
     if let Some(apps) = applications_dir() {
         let _ = std::fs::remove_file(apps.join("simpleengine.desktop"));
         let _ = std::fs::remove_file(apps.join("simpleengine-setup.desktop"));
@@ -284,7 +353,7 @@ pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Resu
     };
     let version = state.version_for(&engine).ok_or_else(|| {
         SetupError::System(format!(
-            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}) : installer la {engine} depuis « SimpleEngine Setup »",
+            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}). Installe la {engine} avec « SimpleEngine Setup », puis ouvre à nouveau le projet",
             state.installed_list()
         ))
     })?;
@@ -365,35 +434,6 @@ pub fn schedule_self_delete(root: &Path) -> Result<()> {
         .spawn()
         .map(|_| ())
         .map_err(|e| SetupError::System(format!("suppression différée impossible : {e}")))
-}
-
-/// Ouvre le sélecteur de dossier natif. `Ok(None)` si l'utilisateur annule ou s'il n'y en
-/// a pas (Linux sans `zenity`).
-pub fn pick_folder(start: &Path) -> Result<Option<PathBuf>> {
-    let out = if cfg!(windows) {
-        powershell(
-            "Add-Type -AssemblyName System.Windows.Forms; \
-             $f = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $f.Description = 'Dossier d''installation de SimpleEngine'; \
-             $f.SelectedPath = $env:SE_START; $f.ShowNewFolderButton = $true; \
-             if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }",
-            &[("SE_START", start.display().to_string())],
-            "sélecteur de dossier",
-        )
-    } else {
-        run(
-            Command::new("zenity").args([
-                "--file-selection",
-                "--directory",
-                "--title=Dossier d'installation de SimpleEngine",
-            ]),
-            "zenity",
-        )
-    };
-    match out {
-        Ok(s) if !s.is_empty() => Ok(Some(PathBuf::from(s))),
-        _ => Ok(None),
-    }
 }
 
 /// Texte du presse-papiers (pour coller un chemin), si disponible.
