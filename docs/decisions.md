@@ -2414,3 +2414,11 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Passage du son | 600 points explorés au plus par recherche (40 avant) et 120 par mise à jour ; au-delà, un passage déjà connu attend | 340 suffisent pour 25 pièces meublées sans plafond, et l'image ne doit pas sauter |
 | Avion avec aide | Inclinaison limitée à ce que l'aile porte à cette vitesse (marge de 20 %) ; manche et palonnier retenus près du décrochage, incidence tenue sous 11,5° | C'est ce que fait une protection de domaine de vol ; sans aide, rien ne change |
 | Lampes sur les plantes | Surface mate, mêmes grappes et cartes d'ombre que les objets ; une lampe ombrée par rayons les éclaire sans ombre | Un rayon par feuille coûterait trop ; à revoir si un arbre éclairé à travers un mur gêne |
+
+## Grande carte en ligne, à l'arrêt — 2026-12-22
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Objets reçus à comparer | Le passage de contrôle (une image sur 16) ne relit que les composants écrits depuis le précédent, d'après les marques de changement de l'ECS | Un script qui change un objet reçu est toujours corrigé, et un décor immobile ne coûte rien |
+| Tissus simulés et budget de mémoire vidéo | Leur modèle est dynamique : toujours en mémoire vidéo, hors du streaming | La simulation écrit dans son tampon ; un modèle en attente n'en a pas |
+| Image déjà montrée | Le fil de rendu attend l'état suivant au lieu de la redessiner | La redessiner retarde la prochaine et gonfle le compteur |

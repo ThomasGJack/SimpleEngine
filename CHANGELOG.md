@@ -241,6 +241,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Navigateur : les pales tournent.** Rotors et hélices d'un modèle `.glb` tournent dans la page comme sur PC, avec leur disque flou.
 - **`query_entities` au-delà de 200 objets.** Le résultat dit combien il en reste et comment lire la suite (`after`, `limit`).
 - **Miel doré** au lieu de rouge sombre, écume moins blanche et moins longue après une vague, et eau qui attend l'arrivée des murs quand un joueur rejoint une partie.
+- **Client en ligne : une grande carte immobile ne coûte presque plus rien.** Le client comparait sans cesse tous les objets reçus à leur valeur du serveur, même sans aucun changement. Dans la vallée de Dernier Virage (1 835 objets), un tour de calcul passe de 11,9 à 3,4 ms.
+- **Mémoire vidéo pleine : les drapeaux, toiles et vêtements simulés s'affichent quand même.** Leur création échouait et chargeait un modèle de plus à chaque image tant que la mémoire restait pleine.
+- **Client en ligne : une image déjà affichée n'est plus redessinée.** Le nombre d'images par seconde ne compte que des images nouvelles.
 - Ombres du soleil en qualité basse : le bord adouci d'une ombre ne dépasse plus quelques centimètres dans une carte grossière. Il éclaircissait le sol sous une voiture vue de loin.
 - **Remorque arrêtée net par un mur :** la voiture ne se dresse plus sur le nez ; l'attelage bute à 25°, comme un vrai.
 - **Décor immobile en ligne sans calcul inutile.** Le client réécrivait à chaque image la place des objets qui ne bougent pas, et le rendu les recalculait tous.
