@@ -24,6 +24,8 @@ use crate::view3d::{self, SceneModels, WindowFrame};
 /// monde qui ne cesse d'arriver se joue quand même.
 const PATIENCE: Duration = Duration::from_secs(20);
 const ROUNDS: u32 = 3;
+/// Attente la plus longue des réglages de la scène avant de compiler les shaders sans eux.
+const SETTINGS_PATIENCE: Duration = Duration::from_secs(1);
 
 /// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
 /// une seule fenêtre, et rien de long sur le fil des événements.
@@ -80,6 +82,8 @@ pub struct Warmup {
     drawn: (u32, usize),
     white: Option<TextureId>,
     turns: f32,
+    /// La compilation des shaders est lancée.
+    compiling: bool,
     spent: Spent,
 }
 
@@ -111,6 +115,10 @@ impl Warmup {
                 Step::NeedsFrame(Instant::now())
             }
             Step::NeedsFrame(since) => {
+                if !self.compiling {
+                    let anyway = since.elapsed() >= SETTINGS_PATIENCE;
+                    self.compiling = models.begin_shaders(world, renderer, anyway)?;
+                }
                 if !models.settle(world, renderer)? && since.elapsed() <= PATIENCE {
                     Step::NeedsFrame(since)
                 } else {

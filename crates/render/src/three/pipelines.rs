@@ -201,9 +201,15 @@ mod native {
     }
 
     impl BackgroundWork {
-        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu.
-        pub(crate) fn run(&mut self, jobs: Vec<Job>) {
-            let count = spare_cores().min(jobs.len());
+        /// Lance `jobs`, dans l'ordre. Un quart des cœurs au plus : le reste est au jeu. Derrière
+        /// l'écran d'attente (`hurry`), la moitié : l'autre lit les modèles.
+        pub(crate) fn run(&mut self, jobs: Vec<Job>, hurry: bool) {
+            let threads = if hurry {
+                (cores() / 2).max(1)
+            } else {
+                spare_cores()
+            };
+            let count = threads.min(jobs.len());
             self.queue
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -466,7 +472,7 @@ mod web {
     pub(crate) struct BackgroundWork {}
 
     impl BackgroundWork {
-        pub(crate) fn run(&mut self, _jobs: Vec<Job>) {}
+        pub(crate) fn run(&mut self, _jobs: Vec<Job>, _hurry: bool) {}
 
         pub(crate) fn finish(&mut self) {}
     }
@@ -497,7 +503,7 @@ mod tests {
         slots.iter().for_each(|s| s.plan(&mut jobs));
         assert_eq!(jobs.len(), 19);
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         slots.iter().rev().for_each(|s| {
             s.get();
         });
@@ -511,7 +517,7 @@ mod tests {
         let mut jobs = Vec::new();
         slot.plan(&mut jobs);
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         std::thread::sleep(Duration::from_millis(50));
         take();
         slot.get();
@@ -526,7 +532,7 @@ mod tests {
         let mut jobs = Vec::new();
         (0..1000).for_each(|_| counted(&made, 5).plan(&mut jobs));
         let mut background = BackgroundWork::default();
-        background.run(jobs);
+        background.run(jobs, false);
         drop(background);
         assert!(made.load(Ordering::Relaxed) < 100);
     }
