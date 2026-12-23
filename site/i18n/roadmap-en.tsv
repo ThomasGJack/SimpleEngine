@@ -234,3 +234,7 @@ P	176	Sand, snow and mud in volume	Granular matter computed with the material po
 P	177	Creatures that learn to walk	A body that is drawn or described ("a six-legged spider, heavy at the front") becomes an articulated skeleton with plausible masses and muscles; an se_brain brain learns, through physics simulation, to stand, walk, turn and get up; a…
 B	AO	Creating nature
 P	178	Tree creator	
+B	AP	Verified physics
+P	179	Ten reference physics tests	The ten tests replayed by the real engine, in the test suite and through MCP, compared with the CSV files frame by frame. Each test returns the measured value, the expected value, the gap, the tolerance and the moment of the largest gap; one scene per…
+B	AQ	Dressing up your game
+P	180	Loading screens	A loading screen created from one sentence through MCP, or in one click in the editor, with a bar that follows the real work: downloads, models, textures, sounds, shaders, scene and server connection.

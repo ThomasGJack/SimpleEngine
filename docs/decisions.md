@@ -2461,3 +2461,22 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
 | Fusion du décor lointain (HLOD) | Une fenêtre n'attend jamais une fusion ; un rendu hors écran l'attend au bout de 8 images | L'attente figeait l'image jusqu'à 1,6 s sur un petit processeur. Les objets séparés restent affichés en attendant |
 | Cache de shaders du moteur (`PipelineCache`) | Pas ajouté | Vulkan seulement et une fonction `unsafe`. Les pilotes ont le leur, qui peut être plein : à revoir si l'ouverture reste trop longue |
+
+## Dix essais de physique de référence (phase 179) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place dans la feuille de route | Phase 179, feuille de route 3, à part de la phase 174 | Demande du mainteneur. Le banc sert au solveur actuel comme au futur, et ne doit pas attendre celui-ci |
+| Fichiers de référence | Dans le dépôt, `docs/reference-physique/` : README du mainteneur inchangé, dix CSV et dix vidéos (environ 9 Mo) | Les tests ont besoin des CSV, et un contributeur doit pouvoir comparer à l'œil sans demander les vidéos |
+| Ce qui fait foi | Les CSV ; les vidéos ne servent qu'au contrôle visuel | Écrit dans le README fourni |
+| Air et ailes | Paramètres imposés pendant l'essai seulement ; les lois du moteur ne changent pas | La référence prend un coefficient fixe et 1,225 kg/m³. Le moteur calcule la traînée d'une boule selon sa vitesse, avec l'air à 20 °C |
+| Décollage (09) | On juge la vitesse à laquelle les roues quittent le sol | Dans le CSV, l'avion quitte le sol à 30,0 m/s, mais la portance seule ne dépasse le poids qu'à 30,7 m/s : la traction, inclinée, porte le reste |
+| Flottaison (08) | On laisse l'objet se calmer au-delà de la fin du CSV avant de juger la part immergée | À la dernière image, la glace oscille encore (88 % immergés pour 92 % au repos) |
+
+## Écrans de chargement (phase 180) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Un écran `.seui` ordinaire, relié à l'avancement réel | Thèmes, traductions, éditeur et outils `ui_*` existent déjà ; aucun nouveau format |
+| Part de chaque étape dans la barre | Durées mesurées au lancement précédent sur la même machine | Le nombre de fichiers ou de shaders ne dit rien du temps : au PC de mesure, un seul shader de reflets prenait 6 s |
+| Attente ajoutée exprès | Possible, coupée par défaut | Elle sert à laisser lire une astuce, mais le joueur ne doit pas attendre sans que le créateur l'ait voulu |
