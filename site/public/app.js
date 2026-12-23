@@ -470,7 +470,9 @@ function perfs(p) {
   }
   const pied = [];
   for (const m of machines.values()) pied.push(`${tr(m, "nom")}${T(" : ", ": ")}${tr(m, "detail")}${tr(m, "reglage") ? `, ${tr(m, "reglage")}` : ""}`);
-  if (p.mesure_le) pied.push(`${T("Mesuré le", "Measured on")} ${new Date(p.mesure_le).toLocaleDateString(LOC, { dateStyle: "long" })}`);
+  const jour = (x) => new Date(x).toLocaleDateString(LOC, { dateStyle: "long" });
+  if (p.mesure_du && p.mesure_le && p.mesure_du !== p.mesure_le) pied.push(`${T("Mesuré du", "Measured from")} ${jour(p.mesure_du)} ${T("au", "to")} ${jour(p.mesure_le)}`);
+  else if (p.mesure_le) pied.push(`${T("Mesuré le", "Measured on")} ${jour(p.mesure_le)}`);
   $("[data-perfs-pied]").textContent = pied.join(" · ");
   $("[data-section-perfs]").hidden = false;
   $$("[data-nav-perfs]").forEach((a) => { a.hidden = false; });

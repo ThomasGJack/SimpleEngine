@@ -316,9 +316,27 @@ fn a_new_kind_of_object_never_stops_the_game() {
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default());
-    let mut draw = |instances| {
+    let pool = [WaterSurface {
+        ice: 0.0,
+        center: Vec3::new(0.0, 0.1, 0.0),
+        size: Vec2::splat(10.0),
+        river: false,
+        wave_height: 0.1,
+        flow: Vec2::ZERO,
+        depth: 2.0,
+        wakes: None,
+        look: LiquidLook::painted(Vec3::new(0.1, 0.3, 0.4)),
+        flowing: None,
+    }];
+    let mut draw = |instances, reflections: bool| {
+        let mut post = start.post.clone();
+        post.ray_tracing.enabled = reflections;
+        post.ray_tracing.shadows = false;
         let frame = Frame3d {
             instances,
+            post,
+            // L'eau apparaît en même temps que les nouveaux objets.
+            water: if instances.len() > 1 { &pool } else { &[] },
             ..start.clone()
         };
         let mut encoder = gpu
@@ -331,13 +349,26 @@ fn a_new_kind_of_object_never_stops_the_game() {
         gpu.wait_idle().unwrap();
         let p = three.profile();
         assert_eq!(p.pipelines_created, 0, "{}", p.summary());
-        p.instances
+        (p.instances, three.ray_tracing_stats().reflections)
     };
-    assert_eq!(draw(&plain), 1);
-    // La caisse à style est déjà là, le verre se prépare.
-    assert_eq!(draw(&everything), 2);
+    assert_eq!(draw(&plain, false), (1, false));
+    // Le joueur demande les reflets tracés : l'image s'en passe jusqu'à ce qu'ils soient prêts.
     let started = std::time::Instant::now();
-    while draw(&everything) < 3 {
+    let traced = gpu.ray_tracing().ray_query;
+    let mut waited = 0;
+    while traced && !draw(&plain, true).1 {
+        waited += 1;
+        assert!(
+            started.elapsed().as_secs() < 120,
+            "les reflets n'arrivent pas"
+        );
+    }
+    eprintln!("reflets tracés après {waited} images");
+    // La caisse à style est déjà là, le verre se prépare.
+    let first = draw(&everything, false).0;
+    assert!((2..=3).contains(&first));
+    let started = std::time::Instant::now();
+    while draw(&everything, false).0 < 3 {
         assert!(started.elapsed().as_secs() < 120, "le verre n'arrive pas");
     }
 }

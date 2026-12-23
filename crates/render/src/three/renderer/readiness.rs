@@ -172,8 +172,72 @@ impl Renderer3d {
             msaa: self.post.msaa_for(settings.msaa),
         };
         let mut jobs = Vec::new();
+        // Le tracé des reflets d'abord : c'est le plus long.
+        self.trace_jobs(settings, &mut jobs);
         self.plan_kinds(source, (None, false), PLAIN, &mut jobs);
         jobs
+    }
+
+    /// Ajoute à `jobs` les tracés des reflets, de l'occlusion et des vitres, si `settings` les
+    /// demande.
+    pub(super) fn trace_jobs(&self, settings: &PostSettings, jobs: &mut Vec<Job>) {
+        if settings.ray_tracing.wants_hybrid()
+            && let Some(rt) = &self.rt
+        {
+            rt.hybrid.plan(jobs);
+        }
+    }
+
+    /// Reflets et occlusion tracés, demandés en jeu avant d'être compilés : l'image s'en passe
+    /// en attendant, comme avec le ray tracing coupé.
+    fn without_unready_traces(&mut self, settings: &mut PostSettings) {
+        let ready = self.rt.as_ref().is_none_or(|rt| rt.hybrid.ready());
+        if ready || self.loading_frame || self.patient || !settings.ray_tracing.wants_hybrid() {
+            return;
+        }
+        let mut jobs = Vec::new();
+        self.trace_jobs(settings, &mut jobs);
+        self.spare.first(jobs);
+        settings.ray_tracing.reflections = false;
+        settings.ray_tracing.ao = false;
+        settings.ray_tracing.bounce_light = false;
+    }
+
+    /// Pipelines des liquides que montre `frame`.
+    fn liquid_slots(&self, frame: &Frame3d<'_>, msaa: u32) -> Vec<&Later<RenderPipeline>> {
+        let Some(liquid) = &self.liquid else {
+            return Vec::new();
+        };
+        let order = liquid.order(frame.camera.position, frame.water, frame.tanks);
+        order
+            .into_iter()
+            .flat_map(|item| liquid.slots(msaa, item, frame.water))
+            .collect()
+    }
+
+    fn liquids_ready(&self, frame: &Frame3d<'_>, msaa: u32) -> bool {
+        self.liquid_slots(frame, msaa).iter().all(|s| s.ready())
+    }
+
+    /// Ajoute à `jobs` les pipelines des liquides que montre `frame`.
+    pub(super) fn liquid_jobs(&self, frame: &Frame3d<'_>, jobs: &mut Vec<Job>) {
+        let source = self.source(frame, &frame.post.sanitized());
+        for slot in self.liquid_slots(frame, source.msaa) {
+            slot.plan(jobs);
+        }
+    }
+
+    /// Un liquide apparu en jeu avant ses pipelines les fait passer devant ; il se montre quand
+    /// ils sont prêts.
+    pub(super) fn hurry_liquids(&mut self, frame: &Frame3d<'_>, msaa: u32) {
+        if self.patient || self.loading_frame {
+            return;
+        }
+        let mut jobs = Vec::new();
+        for slot in self.liquid_slots(frame, msaa) {
+            slot.plan(&mut jobs);
+        }
+        self.spare.first(jobs);
     }
 
     /// Garde les ombres par rayons et le MSAA de l'image d'avant tant que les pipelines du
@@ -185,9 +249,14 @@ impl Renderer3d {
             && !self.loading_frame
             && !self.patient
             && self.ready_kinds(before, (None, false)) & PLAIN != 0
-            && self.ready_kinds(wanted, (None, false)) & PLAIN == 0
+            && (self.ready_kinds(wanted, (None, false)) & PLAIN == 0
+                || self.liquids_ready(frame, before.msaa)
+                    && !self.liquids_ready(frame, wanted.msaa))
         {
             let mut jobs = Vec::new();
+            for slot in self.liquid_slots(frame, wanted.msaa) {
+                slot.plan(&mut jobs);
+            }
             self.plan_kinds(wanted, (None, false), PLAIN, &mut jobs);
             self.spare.first(jobs);
             settings.ray_tracing = ray_tracing;
@@ -195,6 +264,7 @@ impl Renderer3d {
         }
         let drawn = self.source(frame, settings);
         self.drawn_source = Some((drawn, settings.ray_tracing, settings.msaa));
+        self.without_unready_traces(settings);
     }
 
     /// Objets de `all` à dessiner maintenant ; `None` : tous, tels quels. Ce qui manque aux

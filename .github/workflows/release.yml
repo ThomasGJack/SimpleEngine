@@ -1,11 +1,12 @@
 # Publication d'une version : pousser un tag « vX.Y.Z » (ou « vX.Y.Z-beta.1 » pour une
-# préversion) crée la release GitHub avec :
+# préversion) crée la release GitHub, en brouillon, avec :
 #   - SimpleEngine-Setup-X.Y.Z-windows-x64.exe  l'installeur (made by SimpleGames)
 #   - SimpleEngine-X.Y.Z-windows-x64.zip        la version portable (sert aussi aux mises à jour du hub)
 #   - SimpleEngine-X.Y.Z-linux-x64(.zip)         les mêmes pour Linux
 #   - SimpleEngine-X.Y.Z-sources.zip             le code source de la version
 #   - SHA256SUMS.txt                             les empreintes, vérifiées par l'installeur
-# Les notes viennent de la section « [X.Y.Z] » de CHANGELOG.md.
+# Les notes viennent de `docs/versions/X.Y.Z.md` si ce fichier existe, sinon de la section
+# « [X.Y.Z] » de CHANGELOG.md (GitHub refuse des notes de plus de 125 000 caractères).
 name: Release
 
 on:
@@ -168,10 +169,12 @@ jobs:
         run: |
           v="${{ needs.meta.outputs.version }}"
           cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+          if [ -s "docs/versions/$v.md" ]; then cp "docs/versions/$v.md" notes.md; exit 0; fi
           # Section « ## [v] » du CHANGELOG, jusqu'à la section suivante.
           awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "Version $v de SimpleEngine." > notes.md; fi
           printf '\n---\n**Installer :** télécharge `SimpleEngine-Setup-%s-windows-x64.exe` et lance-le (aucun droit administrateur). Le code source est dans `SimpleEngine-%s-sources.zip`.\n' "$v" "$v" >> notes.md
+      # En brouillon : on essaie ces fichiers-là avant de les rendre publics (docs/depot.md).
       - name: Créer la release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -181,5 +184,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" files/* --clobber
           else
-            gh release create "$tag" files/* --title "SimpleEngine $v" --notes-file notes.md $pre
+            gh release create "$tag" files/* --title "SimpleEngine $v" --notes-file notes.md --draft $pre
           fi

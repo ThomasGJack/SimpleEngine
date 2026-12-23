@@ -50,7 +50,8 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
 ## Sortir une version
 
 1. Dans `CHANGELOG.md`, renomme **Non publié** en `## [X.Y.Z] - AAAA-MM-JJ` et rouvre une section **Non publié** vide au-dessus.
-2. Mets `version = "X.Y.Z"` dans `[workspace.package]` de `Cargo.toml`.
+   Écris aussi les notes de la release, courtes, en français puis en anglais, dans `docs/versions/X.Y.Z.md`. Sans ce fichier, la section du journal est publiée telle quelle, et GitHub refuse plus de 125 000 caractères.
+2. Mets `version = "X.Y.Z"` dans `[workspace.package]` de `Cargo.toml`, puis lance `./scripts/figer-version.sh` et commite ce qu'il crée.
 3. Fusionne ces changements dans `main` par une PR.
 4. Crée le tag et pousse-le :
    ```bash
@@ -59,7 +60,7 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
    git push origin vX.Y.Z
    ```
    Pour une préversion : `vX.Y.Z-beta.1` (la release est marquée « Pre-release » et n'apparaît que sur le canal Préversion du hub).
-5. Le workflow **Release** (`.github/workflows/release.yml`) publie en 30 à 60 minutes la release avec :
+5. Le workflow **Release** (`.github/workflows/release.yml`) prépare en 30 à 60 minutes la release, en brouillon (visible du mainteneur seul), avec :
 
 | Fichier | Contenu |
 |---|---|
@@ -70,6 +71,8 @@ Réglages conseillés dans **Settings → General → Pull Requests** : coche **
 | `SHA256SUMS.txt` | Les empreintes de tous les fichiers (vérifiées par l'installeur) |
 
 GitHub ajoute aussi ses propres archives « Source code (zip / tar.gz) ».
+
+6. Télécharge l'installeur du brouillon et essaie-le : installation, ouverture de l'éditeur, un projet de la version précédente. Si tout passe, publie le brouillon (**Edit**, puis **Publish release**).
 
 Fabriquer l'installeur à la main, sans GitHub : `.\scripts\package-installer.ps1` (Windows) ou `./scripts/package-installer.sh` (Linux). Le résultat est dans `dist/`.
 
