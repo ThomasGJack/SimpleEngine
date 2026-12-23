@@ -232,6 +232,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Arrivée dans une ville ou une course en ligne.** Sur un serveur chargé, un joueur recevait son personnage avant la ville ou le circuit et pouvait faire ses premiers pas sans sol ni murs. La carte part maintenant toujours avant.
+- **Saut collé à une paroi.** Contre une voiture ou un mur, un personnage immobile passait pour « en l'air » un pas sur cinq : un saut demandé à ce moment était perdu, et en ligne le joueur pouvait être replacé de 20 cm.
 - **Première capture par MCP.** `screenshot`, `cine_preview`, `record_video`… ne sont plus déclarés trop longs après 30 s, le temps que la carte graphique prépare les shaders.
 - **Bouton « Remplacer le cordon »** de l'éditeur relié à l'outil MCP `electric_cable`.
 - **Liste des joueurs dans l'ordre.** Le dernier arrivé dans une partie en ligne voyait les autres dans le désordre : tout le monde a maintenant la même liste, du plus ancien au plus récent.
