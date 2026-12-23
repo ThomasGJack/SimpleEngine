@@ -308,6 +308,28 @@ fn the_skin_of_a_fast_thread_follows_it() {
     assert_eq!(alone, 0, "gouttes isolées dans le filet");
 }
 
+/// Aucune goutte ne va plus vite que sa chute : posée sur la flaque, elle en prend la vitesse.
+#[test]
+fn nothing_outruns_its_fall() {
+    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 0.0024);
+    bulk.nozzles
+        .push(nozzle(15e-6, 0.005, Vec3::new(0.0, 0.09, 0.0)));
+    let tray = |p: Vec3| {
+        let sides = 0.039 - p.x.abs().max(p.z.abs());
+        (p.y.min(sides), Vec3::ZERO)
+    };
+    // v² = v0² + 2 g h, soit 1,34 m/s ; un creux de la flaque ajoute un peu de hauteur.
+    let mut steps = 0;
+    for _ in 0..90 {
+        steps += bulk.advance(1.0 / 60.0, &tray);
+        let fastest = (bulk.parcels.iter())
+            .map(|p| p.velocity.length())
+            .fold(0.0, f32::max);
+        assert!(fastest < 2.5, "{fastest} m/s");
+    }
+    assert!(steps < 90 * 4, "{steps} pas pour 90 images");
+}
+
 /// De l'eau ne traverse pas une paroi de 2 mm, plus mince ou plus épaisse que les cellules.
 #[test]
 fn water_stays_in_a_thin_walled_tray() {

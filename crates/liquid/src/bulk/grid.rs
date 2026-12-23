@@ -677,7 +677,30 @@ impl Grid {
         }
         p.velocity = velocity;
         p.spin = spin;
-        p.at += pace * dt;
+        let wet = |q: Vec3| self.depth[self.index_of(q.floor().as_ivec3())] < 0.0;
+        if pace.distance_squared(velocity) > 0.25 * velocity.length_squared() && !wet(p.at / cell) {
+            // Une goutte qui tombe sur le liquide avance pas à pas jusqu'à lui, dont elle prend la
+            // vitesse, ou jusqu'à la paroi. Au point milieu, elle lirait celle du liquide au
+            // repos : elle resterait posée dessus en accélérant à chaque pas, sans jamais bouger.
+            let count = (velocity.length() * dt / (0.5 * cell)).ceil().max(1.0);
+            for _ in 0..count as u32 {
+                p.at += velocity * (dt / count);
+                let q = p.at / cell;
+                let (met, near) = if patch.holds(q) {
+                    (patch.sample(q, fall).0, patch.wall_near(q).0)
+                } else if let Some(far) = self.there(q, ahead) {
+                    (far.sample(q, fall).0, far.wall_near(q).0)
+                } else {
+                    continue;
+                };
+                if near < SKIN * cell || wet(q) {
+                    p.velocity = met;
+                    break;
+                }
+            }
+        } else {
+            p.at += pace * dt;
+        }
         let q = p.at / cell;
         let wall = if patch.holds(q) {
             Some(patch.wall_near(q))
