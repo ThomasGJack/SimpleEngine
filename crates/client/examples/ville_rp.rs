@@ -803,6 +803,11 @@ impl Bench {
                 .world
                 .get_resource::<RenderInfo>()
                 .map(|i| i.profile.clone()),
+            // Objets vus par les rayons et nombre de reconstructions de leurs structures.
+            "ray_tracing": engine
+                .world
+                .get_resource::<RenderInfo>()
+                .map(|i| i.ray_tracing.clone()),
             "crowd": crowd,
             "traffic": traffic,
         });
