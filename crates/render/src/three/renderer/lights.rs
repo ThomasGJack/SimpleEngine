@@ -1,6 +1,7 @@
 //! Lumières d'une image : cascades, ombres réutilisées, sondes et Myriade.
 
 use super::*;
+use crate::three::pipelines::RenderPipeline;
 use glam::Vec3Swizzles;
 
 /// Phase 105 : rayons d'ombre par pixel d'une image isolée (une image continue en lance un
@@ -168,7 +169,7 @@ pub(super) fn capture_set(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-) -> [Later<wgpu::RenderPipeline>; 2] {
+) -> [Later<RenderPipeline>; 2] {
     let make = |label: &'static str, vs: &'static str, skinned: bool| {
         let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
         Later::new(move || {

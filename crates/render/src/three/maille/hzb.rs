@@ -6,6 +6,8 @@
 //! un objet immobile est testé là où il était. Un objet qui sort de derrière un autre apparaît
 //! donc avec une image de retard ; la pyramide est invalidée dès que la scène Maille change.
 
+use crate::three::pipelines::ComputePipeline;
+
 /// Format de chaque niveau.
 const HZB_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
@@ -27,8 +29,8 @@ pub(super) struct Hzb {
     float_layout: wgpu::BindGroupLayout,
     /// Groupe 1 du parcours : la pyramide.
     pub(super) cull_layout: wgpu::BindGroupLayout,
-    first_depth: wgpu::ComputePipeline,
-    first_float: wgpu::ComputePipeline,
+    first_depth: ComputePipeline,
+    first_float: ComputePipeline,
     /// Groupe du parcours sans pyramide (texture 1×1).
     dummy_group: wgpu::BindGroup,
     levels: Option<Levels>,
@@ -78,7 +80,7 @@ fn reduce_pipeline(
     layout: &wgpu::BindGroupLayout,
     src_type: &str,
     load: &str,
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     let source = include_str!("hzb.wgsl")
         .replace("SRC_TYPE", src_type)
         .replace("LOAD", load);

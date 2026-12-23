@@ -19,6 +19,7 @@
 //! Phase 105 : l'image est la même avec et sans occlusion. La pré-passe a les échantillons
 //! MSAA et le niveau de détail de la passe principale, et l'ordre des instances est gardé.
 
+use crate::three::pipelines::ComputePipeline;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -227,14 +228,14 @@ impl Growable {
 
 /// Occlusion Hi-Z et dessin indirect de la caméra principale.
 pub(crate) struct Occlusion {
-    hiz_init: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    hiz_init: (wgpu::BindGroupLayout, ComputePipeline),
     /// Niveau 0 de la pyramide depuis une pré-passe MSAA.
-    hiz_init_ms: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
-    hiz_down: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    hiz_init_ms: (wgpu::BindGroupLayout, ComputePipeline),
+    hiz_down: (wgpu::BindGroupLayout, ComputePipeline),
     /// Étapes `cull`, `scan` et `compact` (même groupe de liaison).
     cull_layout: wgpu::BindGroupLayout,
-    cull: [wgpu::ComputePipeline; 3],
-    write_args: (wgpu::BindGroupLayout, wgpu::ComputePipeline),
+    cull: [ComputePipeline; 3],
+    write_args: (wgpu::BindGroupLayout, ComputePipeline),
     targets: Option<Targets>,
     params: wgpu::Buffer,
     args_params: wgpu::Buffer,
@@ -304,7 +305,7 @@ fn pipeline(
     module: &wgpu::ShaderModule,
     entry_point: &str,
     entries: &[wgpu::BindGroupLayoutEntry],
-) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+) -> (wgpu::BindGroupLayout, ComputePipeline) {
     let label = format!("se_render.occlusion_{entry_point}");
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(&label),
@@ -320,7 +321,7 @@ fn pipeline_with(
     module: &wgpu::ShaderModule,
     entry_point: &str,
     layout: &wgpu::BindGroupLayout,
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     let label = format!("se_render.occlusion_{entry_point}");
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(&label),

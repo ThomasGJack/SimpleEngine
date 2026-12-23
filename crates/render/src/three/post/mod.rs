@@ -17,6 +17,7 @@ pub use settings::{
     Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 
+use crate::three::pipelines::RenderPipeline;
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec4};
 
 use super::profile::GpuTimer;
@@ -438,30 +439,30 @@ impl Targets {
 }
 
 struct Pipelines {
-    ssao: wgpu::RenderPipeline,
-    ssao_blur: wgpu::RenderPipeline,
-    lighting: wgpu::RenderPipeline,
-    taa: wgpu::RenderPipeline,
-    dof: wgpu::RenderPipeline,
-    motion: wgpu::RenderPipeline,
-    motion_tiles: wgpu::RenderPipeline,
-    exposure: wgpu::RenderPipeline,
-    bloom_prefilter: wgpu::RenderPipeline,
-    bloom_down: wgpu::RenderPipeline,
-    bloom_up: wgpu::RenderPipeline,
-    composite: wgpu::RenderPipeline,
-    fxaa: wgpu::RenderPipeline,
-    smaa_edges: wgpu::RenderPipeline,
-    smaa_weights: wgpu::RenderPipeline,
-    smaa_blend: wgpu::RenderPipeline,
-    final_pass: wgpu::RenderPipeline,
+    ssao: RenderPipeline,
+    ssao_blur: RenderPipeline,
+    lighting: RenderPipeline,
+    taa: RenderPipeline,
+    dof: RenderPipeline,
+    motion: RenderPipeline,
+    motion_tiles: RenderPipeline,
+    exposure: RenderPipeline,
+    bloom_prefilter: RenderPipeline,
+    bloom_down: RenderPipeline,
+    bloom_up: RenderPipeline,
+    composite: RenderPipeline,
+    fxaa: RenderPipeline,
+    smaa_edges: RenderPipeline,
+    smaa_weights: RenderPipeline,
+    smaa_blend: RenderPipeline,
+    final_pass: RenderPipeline,
     /// Phase 96 : reflets en espace écran seuls (demi-résolution).
-    ssr: wgpu::RenderPipeline,
+    ssr: RenderPipeline,
     /// Phase 96 : passe AA, ou composition sans AA, fusionnée avec la passe finale (écrit
     /// directement dans la cible quand il n'y a ni changement de taille ni netteté).
-    composite_out: wgpu::RenderPipeline,
-    fxaa_out: wgpu::RenderPipeline,
-    smaa_blend_out: wgpu::RenderPipeline,
+    composite_out: RenderPipeline,
+    fxaa_out: RenderPipeline,
+    smaa_blend_out: RenderPipeline,
 }
 
 /// Où se trouve l'image courante dans la chaîne.
@@ -511,7 +512,7 @@ pub(crate) struct PostProcessor {
     point: wgpu::Sampler,
     pipelines: Pipelines,
     depth_copy_layout: wgpu::BindGroupLayout,
-    depth_copy: wgpu::RenderPipeline,
+    depth_copy: RenderPipeline,
     dummy: wgpu::TextureView,
     _dummy_texture: wgpu::Texture,
     lut: Option<(wgpu::TextureView, u32)>,
@@ -943,7 +944,7 @@ impl PostProcessor {
 
     fn pass(
         encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::RenderPipeline,
+        pipeline: &RenderPipeline,
         target: &wgpu::TextureView,
         group: &wgpu::BindGroup,
         load: bool,

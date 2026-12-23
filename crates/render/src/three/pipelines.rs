@@ -28,19 +28,32 @@ fn timed<T>(create: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Pipeline de dessin du moteur 3D. Se passe partout où `wgpu` attend le sien.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use wgpu::RenderPipeline;
+
+/// Pipeline de calcul du moteur 3D.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use wgpu::ComputePipeline;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web::{ComputePipeline, RenderPipeline, compute, render};
+
 /// Crée un pipeline de dessin.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn render(
     device: &wgpu::Device,
     desc: &wgpu::RenderPipelineDescriptor<'_>,
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     timed(|| device.create_render_pipeline(desc))
 }
 
 /// Crée un pipeline de calcul.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn compute(
     device: &wgpu::Device,
     desc: &wgpu::ComputePipelineDescriptor<'_>,
-) -> wgpu::ComputePipeline {
+) -> ComputePipeline {
     timed(|| device.create_compute_pipeline(desc))
 }
 
@@ -226,11 +239,195 @@ mod native {
     }
 }
 
-/// Le navigateur n'a qu'un fil et compile lui-même à côté : tout est créé d'avance.
+/// Dans le navigateur, un pipeline n'est qu'une description jusqu'à sa première utilisation.
+///
+/// Le navigateur traduit et compile les shaders l'un après l'autre, et une image attend tous ceux
+/// demandés avant elle, même ceux qu'elle n'utilise pas. Le moteur en prévoit plus de cent, une
+/// scène en montre une quarantaine : les créer tous d'avance retenait la première image une
+/// demi-minute.
 #[cfg(target_arch = "wasm32")]
 mod web {
-    use super::Job;
+    use std::cell::OnceCell;
+    use std::ops::Deref;
+    use std::rc::Rc;
 
+    use super::{Job, timed};
+
+    struct Slot<T> {
+        value: OnceCell<T>,
+        make: Box<dyn Fn() -> T>,
+    }
+
+    /// Valeur créée à sa première utilisation.
+    pub(crate) struct OnUse<T>(Rc<Slot<T>>);
+
+    pub(crate) type RenderPipeline = OnUse<wgpu::RenderPipeline>;
+    pub(crate) type ComputePipeline = OnUse<wgpu::ComputePipeline>;
+
+    impl<T> OnUse<T> {
+        fn new(make: impl Fn() -> T + 'static) -> Self {
+            Self(Rc::new(Slot {
+                value: OnceCell::new(),
+                make: Box::new(make),
+            }))
+        }
+    }
+
+    impl<T> Clone for OnUse<T> {
+        fn clone(&self) -> Self {
+            Self(Rc::clone(&self.0))
+        }
+    }
+
+    impl<T> Deref for OnUse<T> {
+        type Target = T;
+
+        fn deref(&self) -> &T {
+            self.0.value.get_or_init(|| timed(&self.0.make))
+        }
+    }
+
+    /// Copie d'une étape de shader : module, point d'entrée et réglages.
+    struct Stage {
+        module: wgpu::ShaderModule,
+        entry: Option<String>,
+        constants: Vec<(String, f64)>,
+        zero_memory: bool,
+    }
+
+    impl Stage {
+        fn new(
+            module: &wgpu::ShaderModule,
+            entry: Option<&str>,
+            options: &wgpu::PipelineCompilationOptions<'_>,
+        ) -> Self {
+            Self {
+                module: module.clone(),
+                entry: entry.map(str::to_owned),
+                constants: options
+                    .constants
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), *value))
+                    .collect(),
+                zero_memory: options.zero_initialize_workgroup_memory,
+            }
+        }
+
+        fn constants(&self) -> Vec<(&str, f64)> {
+            self.constants
+                .iter()
+                .map(|(name, value)| (name.as_str(), *value))
+                .collect()
+        }
+
+        fn options<'a>(
+            &self,
+            constants: &'a [(&'a str, f64)],
+        ) -> wgpu::PipelineCompilationOptions<'a> {
+            wgpu::PipelineCompilationOptions {
+                constants,
+                zero_initialize_workgroup_memory: self.zero_memory,
+            }
+        }
+    }
+
+    /// Décrit un pipeline de dessin, créé à sa première utilisation.
+    pub(crate) fn render(
+        device: &wgpu::Device,
+        desc: &wgpu::RenderPipelineDescriptor<'_>,
+    ) -> RenderPipeline {
+        let device = device.clone();
+        let label = desc.label.map(str::to_owned);
+        let layout = desc.layout.cloned();
+        let vertex = Stage::new(
+            desc.vertex.module,
+            desc.vertex.entry_point,
+            &desc.vertex.compilation_options,
+        );
+        let buffers: Vec<_> = desc
+            .vertex
+            .buffers
+            .iter()
+            .map(|slot| {
+                slot.as_ref()
+                    .map(|b| (b.array_stride, b.step_mode, b.attributes.to_vec()))
+            })
+            .collect();
+        let primitive = desc.primitive;
+        let depth_stencil = desc.depth_stencil.clone();
+        let multisample = desc.multisample;
+        let fragment = desc.fragment.as_ref().map(|f| {
+            let stage = Stage::new(f.module, f.entry_point, &f.compilation_options);
+            (stage, f.targets.to_vec())
+        });
+        let multiview_mask = desc.multiview_mask;
+        OnUse::new(move || {
+            let vertex_constants = vertex.constants();
+            let fragment_constants = fragment
+                .as_ref()
+                .map(|(stage, _)| stage.constants())
+                .unwrap_or_default();
+            let buffers: Vec<_> = buffers
+                .iter()
+                .map(|slot| {
+                    slot.as_ref().map(|(array_stride, step_mode, attributes)| {
+                        wgpu::VertexBufferLayout {
+                            array_stride: *array_stride,
+                            step_mode: *step_mode,
+                            attributes,
+                        }
+                    })
+                })
+                .collect();
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: label.as_deref(),
+                layout: layout.as_ref(),
+                vertex: wgpu::VertexState {
+                    module: &vertex.module,
+                    entry_point: vertex.entry.as_deref(),
+                    compilation_options: vertex.options(&vertex_constants),
+                    buffers: &buffers,
+                },
+                primitive,
+                depth_stencil: depth_stencil.clone(),
+                multisample,
+                fragment: fragment
+                    .as_ref()
+                    .map(|(stage, targets)| wgpu::FragmentState {
+                        module: &stage.module,
+                        entry_point: stage.entry.as_deref(),
+                        compilation_options: stage.options(&fragment_constants),
+                        targets,
+                    }),
+                multiview_mask,
+                cache: None,
+            })
+        })
+    }
+
+    /// Décrit un pipeline de calcul, créé à sa première utilisation.
+    pub(crate) fn compute(
+        device: &wgpu::Device,
+        desc: &wgpu::ComputePipelineDescriptor<'_>,
+    ) -> ComputePipeline {
+        let device = device.clone();
+        let label = desc.label.map(str::to_owned);
+        let layout = desc.layout.cloned();
+        let stage = Stage::new(desc.module, desc.entry_point, &desc.compilation_options);
+        OnUse::new(move || {
+            let constants = stage.constants();
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: label.as_deref(),
+                layout: layout.as_ref(),
+                module: &stage.module,
+                entry_point: stage.entry.as_deref(),
+                compilation_options: stage.options(&constants),
+                cache: None,
+            })
+        })
+    }
+
+    /// Rien à remettre à plus tard ici : les pipelines attendent déjà d'être utiles.
     #[derive(Clone)]
     pub(crate) struct Later<T>(T);
 

@@ -21,6 +21,7 @@ mod velocity;
 mod views;
 mod volumes;
 
+use crate::three::pipelines::RenderPipeline;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -148,7 +149,7 @@ const EARLY_WAIT_PASS: &str = "attente du CPU (Lueur soumis en avance)";
 /// et post-traitement (phase 19).
 pub struct Renderer3d {
     /// Ombres des matières découpées (statique, avec squelette), créées avec la première.
-    cut_shadow: Option<[wgpu::RenderPipeline; 2]>,
+    cut_shadow: Option<[RenderPipeline; 2]>,
     /// Un modèle chargé a des cartes ou des couleurs de sommets.
     detail_used: bool,
     map_sampler: wgpu::Sampler,
@@ -156,7 +157,7 @@ pub struct Renderer3d {
     /// Pipelines PBR du moteur.
     base: PbrSets,
     /// Coques de contour (statique, avec squelette) par nombre d'échantillons MSAA.
-    outlines: Vec<(u32, [wgpu::RenderPipeline; 2])>,
+    outlines: Vec<(u32, [RenderPipeline; 2])>,
     post: PostProcessor,
     detected: Quality,
     pbr_layout: wgpu::PipelineLayout,
@@ -169,8 +170,8 @@ pub struct Renderer3d {
     panels: Option<crate::three::PanelRenderer>,
     style_target: Option<StyleTarget>,
     upscaler: Upscaler,
-    shadow_pipeline: wgpu::RenderPipeline,
-    skinned_shadow_pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: RenderPipeline,
+    skinned_shadow_pipeline: RenderPipeline,
     pbr_morph_layout: wgpu::PipelineLayout,
     /// Phase 75 : scène + matériau + groupe 2 de Vitrail (pipelines transparents).
     pbr_glass_layout: wgpu::PipelineLayout,
@@ -200,7 +201,7 @@ pub struct Renderer3d {
     sun_shadows: DepthArray,
     /// Teinte du soleil derrière les objets transparents (1×1 : aucun, ou ombres par rayons).
     sun_tint: TintArray,
-    sun_tint_pipelines: [wgpu::RenderPipeline; 2],
+    sun_tint_pipelines: [RenderPipeline; 2],
     /// Cascades du soleil dans `sun_shadows`. Avec les ombres par rayons, autant de couches
     /// suivent : les objets animés seuls, que les rayons ne voient pas.
     sun_cascades: u32,
@@ -215,12 +216,12 @@ pub struct Renderer3d {
     env_sampler: wgpu::Sampler,
     /// Pipelines PBR des captures de sondes (statique, avec squelette) : une seule cible
     /// HDR, sans MSAA.
-    capture_pipelines: [Later<wgpu::RenderPipeline>; 2],
+    capture_pipelines: [Later<RenderPipeline>; 2],
     gi_capture: Option<GiCapture>,
-    gi_project: wgpu::RenderPipeline,
+    gi_project: RenderPipeline,
     gi_project_layout: wgpu::BindGroupLayout,
     gi_params: wgpu::Buffer,
-    env_mip: wgpu::RenderPipeline,
+    env_mip: RenderPipeline,
     env_mip_layout: wgpu::BindGroupLayout,
     gi_grid: Option<ProbeGrid>,
     /// Phase 121 : numéro de forme de chaque lampe de l'image.
@@ -304,9 +305,9 @@ pub struct Renderer3d {
     occlusion: Option<Occlusion>,
     /// Phase 93 : pré-passe de profondeur des occulteurs (sans biais), par nombre
     /// d'échantillons MSAA.
-    occluder_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    occluder_pipelines: Vec<(u32, RenderPipeline)>,
     /// Profondeur seule des objets opaques, par nombre d'échantillons (`Culling::depth_first`).
-    depth_pipelines: Vec<(u32, wgpu::RenderPipeline)>,
+    depth_pipelines: Vec<(u32, RenderPipeline)>,
     shadow_shader: wgpu::ShaderModule,
     shadow_pipeline_layout: wgpu::PipelineLayout,
     /// Phase 120 : MSAA pour lequel tous les pipelines sont prêts ou prévus.

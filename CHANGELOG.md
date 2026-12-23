@@ -18,6 +18,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Démos du site** : cinq démos se jouent dans le navigateur, sans installation ni serveur
   (démolition, incendie et lance à eau, tempête, foule, casse-briques), au doigt, à la souris et au
   clavier. Rien n'est téléchargé avant le clic. Construction : `scripts/demos-navigateur.sh`.
+- **Jeux 3D dans le navigateur bien plus vite à l'écran** : seuls les shaders que la scène utilise
+  sont compilés. Démo de démolition : 7,8 s au lieu de 41 s à la première visite, 1,3 s ensuite.
 - **Mini-carte des courses.** La route, la ligne de départ et les adversaires s'y dessinent tout seuls, en solo et en ligne.
 - **Compteurs ronds dans l'interface.** Le nœud `gauge` d'un écran `.seui` dessine un compteur de vitesse ou un compte-tours : arc ou aiguille, graduations, zone rouge, net à toutes les tailles.
 - **Montrer un panneau au bon moment.** `visible_if` cache un nœud selon une valeur du jeu : un compteur seulement au volant, un avertissement en zone rouge.

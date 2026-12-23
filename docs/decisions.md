@@ -2160,7 +2160,14 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
   casse-briques, qui marche en WebGL2.
 - **Qualité** : base « basse » avec de meilleures ombres, puis moins de pixels si l'image
   passe sous 38 images par seconde. Les effets, eux, ne changent pas en cours de partie : cela
-  refait les calculs de la carte graphique et fige l'image. Pas encore mesuré sur une vraie carte graphique.
+  refait les calculs de la carte graphique et fige l'image. Mesuré sur une RTX 5070 Ti (Edge 159) : 174 à 180 images par seconde.
+- **Pipelines créés à leur première utilisation** dans le navigateur (`three/pipelines.rs`). Il
+  compile les shaders l'un après l'autre et l'image attend tous ceux demandés avant elle : le moteur
+  en créait 114 d'avance, une scène en utilise 27 à 51. De l'ouverture à la première image de la
+  démolition, même machine : 7,8 s au lieu de 40,9 s à la première visite, 1,3 s au lieu de 26,7 s
+  ensuite. Aucun n'est créé en cours de partie dans les démos ; un jeu qui montre plus tard une
+  matière nouvelle (premier objet en verre) aura une image plus longue à ce moment-là. Il reste
+  surtout les matières : 2,7 à 2,9 s par variante du shader PBR.
 - **Caisses de la démolition** : résistance multipliée par quatre. Au réglage d'origine, une caisse
   en pin de 2 cm casse sous le poids de celles posées dessus dès les premiers ticks.
 

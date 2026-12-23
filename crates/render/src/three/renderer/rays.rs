@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::three::lamp::RayLamps;
+use crate::three::pipelines::RenderPipeline;
 use crate::three::raytrace::{
     GLASS_FORMAT, GlassMirror, HitMaterial, LightRequest, MAX_LAMPS, PathLight,
 };
@@ -50,7 +51,7 @@ pub(super) struct RtState {
     /// Phase 121 : reflets des vitres.
     pub(super) glass: GlassMirror,
     /// Dessin de la vitre la plus proche (statique, avec squelette).
-    pub(super) glass_front: [wgpu::RenderPipeline; 2],
+    pub(super) glass_front: [RenderPipeline; 2],
 }
 
 impl Renderer3d {
@@ -668,7 +669,7 @@ pub(super) fn glass_front_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
-) -> [wgpu::RenderPipeline; 2] {
+) -> [RenderPipeline; 2] {
     [("vs_main", false), ("vs_skinned", true)].map(|(vs, skinned)| {
         make_pipeline(
             device,

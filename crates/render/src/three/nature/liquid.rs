@@ -1,5 +1,6 @@
 //! Phase 153 : rendu des liquides réels (étendues et cuves). Voir `liquid.wgsl`.
 
+use crate::three::pipelines::RenderPipeline;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -227,10 +228,10 @@ pub(crate) struct LiquidTargets<'a> {
 }
 
 struct Pipelines {
-    water: Later<wgpu::RenderPipeline>,
-    flow: Later<wgpu::RenderPipeline>,
-    tank: Later<wgpu::RenderPipeline>,
-    inside: Later<wgpu::RenderPipeline>,
+    water: Later<RenderPipeline>,
+    flow: Later<RenderPipeline>,
+    tank: Later<RenderPipeline>,
+    inside: Later<RenderPipeline>,
 }
 
 /// Copie de l'image et de sa profondeur.
@@ -257,7 +258,7 @@ pub(crate) struct LiquidRenderer {
     item_layout: wgpu::BindGroupLayout,
     image_layout: wgpu::BindGroupLayout,
     copy_layout: wgpu::BindGroupLayout,
-    copy: wgpu::RenderPipeline,
+    copy: RenderPipeline,
     sampler: wgpu::Sampler,
     pipelines: Vec<(u32, Pipelines)>,
     background: Option<Background>,
@@ -1081,7 +1082,7 @@ fn pipeline(
     (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
     targets: &[Option<wgpu::ColorTargetState>],
     (depth, cull, samples): (Option<wgpu::DepthStencilState>, Option<wgpu::Face>, u32),
-) -> wgpu::RenderPipeline {
+) -> RenderPipeline {
     debug_assert!(depth.as_ref().is_none_or(|d| d.format == DEPTH_FORMAT));
     crate::three::pipelines::render(
         device,
