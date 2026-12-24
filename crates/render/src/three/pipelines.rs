@@ -295,6 +295,7 @@ mod native {
         }
 
         /// Plus rien en attente ni en cours.
+        #[cfg(test)]
         pub(crate) fn is_done(&mut self) -> bool {
             self.threads.retain(|t| !t.is_finished());
             self.threads.is_empty() && lock(&self.queue).jobs.is_empty()
@@ -558,10 +559,6 @@ mod web {
         pub(crate) fn run(&mut self, _jobs: Vec<Job>, _hurry: bool) {}
 
         pub(crate) fn first(&mut self, _jobs: Vec<Job>) {}
-
-        pub(crate) fn is_done(&mut self) -> bool {
-            true
-        }
 
         pub(crate) fn finish(&mut self) {}
     }
