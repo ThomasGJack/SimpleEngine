@@ -6,6 +6,9 @@
 //! nuage se trouvait. Les nuages devant le décor sont calculés pour un pixel sur quatre, puis
 //! ramenés à l'écran en suivant la profondeur.
 //!
+//! La lumière d'un éclair n'est jamais reprise : elle est ajoutée à la couche au moment de la
+//! montrer.
+//!
 //! Le ciel reflété par l'eau suit le même chemin : une seconde couche, vue par l'image de la
 //! caméra dans l'eau.
 //!
@@ -23,7 +26,8 @@ use crate::{Camera3d, GpuContext};
 /// Table de l'air : angle avec le soleil, hauteur du regard.
 const AIR_SIZE: (u32, u32) = (96, 128);
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const FAR: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Distance d'un nuage, et lumière des éclairs.
+const FAR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Longueur d'un rayon devant le décor. Sur 32 bits : l'arrondi se verrait aux bords.
 const REACH: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// Part du nouveau calcul dans un pixel refait : le reste lisse le grain des rayons.
@@ -186,7 +190,26 @@ struct View {
     /// Images faites depuis la création.
     count: u32,
     before: Option<Before>,
+    /// Couche et lumière des éclairs, créée au premier éclair.
+    lit: Option<Lit>,
+    /// L'image en cours montre `lit`.
     flashing: bool,
+}
+
+/// Couche montrée pendant un éclair.
+struct Lit {
+    layer: wgpu::TextureView,
+    group: wgpu::BindGroup,
+}
+
+impl View {
+    /// Couche à montrer, et son groupe.
+    fn shown(&self) -> (&wgpu::TextureView, &wgpu::BindGroup) {
+        match &self.lit {
+            Some(lit) if self.flashing => (&lit.layer, &lit.group),
+            _ => (&self.layers[self.current], &self.groups[self.current][2]),
+        }
+    }
 }
 
 /// Nuages devant le décor, à demi-taille.
@@ -201,6 +224,7 @@ struct Pipelines {
     rays: RenderPipeline,
     whole: RenderPipeline,
     blend: RenderPipeline,
+    lit: RenderPipeline,
     shader: wgpu::ShaderModule,
     /// Ciel à l'écran, par nombre d'échantillons.
     sky: Vec<(u32, RenderPipeline)>,
@@ -444,20 +468,31 @@ impl Vault {
             let shader = module(device, "se_render.vault", source(living, ""));
             let make =
                 |entry, formats: &[_]| full_screen(device, layout, (&shader, entry), formats);
-            let ((air, rays), (whole, blend)) = pipelines::both(
+            let ((air, rays), (whole, (blend, lit))) = pipelines::both(
                 || {
                     pipelines::both(
                         || make("fs_air", &[COLOR, COLOR]),
                         || make("fs_rays", &[COLOR, FAR]),
                     )
                 },
-                || pipelines::both(|| make("fs_whole", &[COLOR]), || make("fs_blend", &[COLOR])),
+                || {
+                    pipelines::both(
+                        || make("fs_whole", &[COLOR]),
+                        || {
+                            pipelines::both(
+                                || make("fs_blend", &[COLOR]),
+                                || make("fs_lit", &[COLOR]),
+                            )
+                        },
+                    )
+                },
             );
             Pipelines {
                 air,
                 rays,
                 whole,
                 blend,
+                lit,
                 shader,
                 sky: Vec::new(),
             }
@@ -595,6 +630,7 @@ impl Vault {
             current: 0,
             count: 0,
             before: None,
+            lit: None,
             flashing: false,
         });
     }
@@ -650,15 +686,27 @@ impl Vault {
         };
         let now = Before::new(input, mirror);
         // Un éclair dure quelques centièmes de seconde : repris d'une image à l'autre, il
-        // laisserait une traînée.
+        // laisserait une traînée. Sa lumière est donc ajoutée à part. Tout recalculer coûterait
+        // jusqu'à seize fois plus, et l'image ralentirait à chaque éclair.
         let flashing = input
             .clouds
             .is_some_and(|c| c.flashes.iter().any(|f| f.power > 0.0));
-        let calm = !(flashing || view.flashing) && view.block > 1;
-        view.flashing = flashing;
+        // Une couche refaite en entier à chaque image contient déjà l'éclair.
+        view.flashing = flashing && view.block > 1;
+        if view.flashing && view.lit.is_none() {
+            let layer = target(&gpu.device, "se_render.vault_lit", view.layer_size, COLOR);
+            let [r, m] = &self.air;
+            let group = bind(
+                &gpu.device,
+                &self.layout,
+                (&view.uniform, &self.sampler),
+                [r, m, &view.rays[0], &view.rays[1], &layer],
+            );
+            view.lit = Some(Lit { layer, group });
+        }
         let travel = view
             .before
-            .filter(|_| calm)
+            .filter(|_| view.block > 1)
             .and_then(|b| b.travel(&now, input.sky, living));
         let before = view.before.replace(now).unwrap_or(now);
         view.current = 1 - view.current;
@@ -682,16 +730,22 @@ impl Vault {
         gpu.queue
             .write_buffer(&view.uniform, 0, bytemuck::bytes_of(&uniform));
         let layer = &view.layers[view.current];
-        let [ray_group, blend_group, _] = &view.groups[view.current];
-        if travel.is_some() {
+        let [ray_group, blend_group, screen_group] = &view.groups[view.current];
+        if travel.is_some() || view.flashing {
             let [color, far] = &view.rays;
             let rays = pass(encoder, "se_render.vault_rays", [color, far]);
             shared.draw(rays, &pipelines.rays, ray_group);
+        }
+        if travel.is_some() {
             let blend = pass(encoder, "se_render.vault_blend", [layer]);
             shared.draw(blend, &pipelines.blend, blend_group);
         } else {
             let whole = pass(encoder, "se_render.vault_whole", [layer]);
             shared.draw(whole, &pipelines.whole, ray_group);
+        }
+        if let Some(lit) = view.lit.as_ref().filter(|_| view.flashing) {
+            let lit = pass(encoder, "se_render.vault_lit", [&lit.layer]);
+            shared.draw(lit, &pipelines.lit, screen_group);
         }
     }
 
@@ -704,7 +758,7 @@ impl Vault {
         SkyMirror {
             uniform: view.map_or(&self.uniform, |v| &v.uniform),
             air: &self.air,
-            layer: view.map_or(&self.dummy, |v| &v.layers[v.current]),
+            layer: view.map_or(&self.dummy, |v| v.shown().0),
             sampler: &self.sampler,
         }
     }
@@ -727,7 +781,7 @@ impl Vault {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, shared.nature, &[]);
             pass.set_bind_group(1, shared.clouds, &[]);
-            pass.set_bind_group(2, &view.groups[view.current][2], &[]);
+            pass.set_bind_group(2, view.shown().1, &[]);
             pass.draw(0..3, 0..1);
         }
     }

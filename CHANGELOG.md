@@ -12,6 +12,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
+- **Orage : l'image ne ralentit plus à chaque éclair.** Tout le ciel était recalculé pendant l'éclair. Sa lumière s'ajoute maintenant à part, dans le ciel comme dans ses reflets sur l'eau.
 - **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
 - **Les jeux exportés citent tous les auteurs du moteur.** `LICENCES.txt` ne nommait que SimpleEngine et Material Maker. Il donne maintenant chaque brique contenue dans le jeu (paquets Rust, bibliothèque standard, Luau, polices, données), avec sa licence, le texte demandé par ses auteurs et l'adresse de son code. Même chose pour le serveur livré avec un jeu en ligne, Android, le navigateur, les démos et le moteur installé (`LICENCES-TIERS.txt`). Pour un jeu déjà distribué, refaire l'export et livrer le nouveau fichier.
 - Un test refuse une dépendance dont la licence manque, est inconnue ou n'irait pas avec un jeu vendu.
@@ -24,6 +25,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Documentation
 
+- **Endurance du serveur (phase 142) : essai de 9 h réussi.** Avec 1 000 bots, 50 joueurs simulés et 35 coupures provoquées, aucun objet n'est perdu et la mémoire finit à 194 Mo, contre 369 Mo avec la 0.2.0. L'essai de 24 h est en cours.
 - **Lumière « ultra » mesurée de nouveau sur le PC fixe (phase 151).** Les techniques de la phase la rendent 1,4 à 4,0 fois plus rapide selon la scène ; le but de ÷2 partout n'est pas atteint, la phase reste ouverte. Tableau dans `docs/lumiere.md`.
 - **Feuille de route 3, phase 218 : notre propre ECS, à partir de Bevy.** Une seule porte, `se_ecs`, un banc qui mesure le vrai coût, puis notre copie améliorée de `bevy_ecs`, et des documents mis à jour quand elle sera en place. Rien n'est encore codé.
 - **Feuille de route 3, phases 192 à 217 :** un tableau de fidélité d'abord, puis peau, pluie, sons, nature, personnages, matières, machines, caméra, ciel, une petite IA essayée sur trois calculs lourds, et quatre phases pour les débutants (publier, jouer entre amis, photo en objet, testeur IA). La phase 184 reçoit le budget commun à tout le moteur. Un ordre conseillé, la liste des références encore utiles et les pistes d'une feuille de route 3.1 ferment le document. Rien n'est encore codé.

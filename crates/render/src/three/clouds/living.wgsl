@@ -220,6 +220,9 @@ struct CloudLight {
     transmit: f32,
     // Distance moyenne de la matière vue (m).
     distance: f32,
+    // Lumière des éclairs en cours, en plus de `color` : la Voûte ne la reprend pas d'une image à
+    // l'autre.
+    flash: vec3<f32>,
 };
 
 // Épaisseur optique d'un pas dans un nuage : plus longue, la lumière du fond compterait trop.
@@ -233,7 +236,7 @@ fn on_ray(ro: vec3<f32>, rd: vec3<f32>, far: f32) -> vec3<f32> {
 
 // Marche dans les nuages depuis `ro` vers `rd`, jusqu'à `limit` mètres, avec `steps` pas.
 fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f32) -> CloudLight {
-    var out = CloudLight(vec3<f32>(0.0), 1.0, 0.0);
+    var out = CloudLight(vec3<f32>(0.0), 1.0, 0.0, vec3<f32>(0.0));
     // La Terre est ronde : au loin, les nuages descendent sous l'horizon.
     let top = max(cloud_data.cirrus.w, cloud_data.stratus.z);
     var t0 = 0.0;
@@ -310,19 +313,21 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let tau = sun_depth(p, sun, sun_steps);
         let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
         let sides = depths(p, map);
-        var light = cloud_scatter(p, tau, single, rd, sides);
+        let light = cloud_scatter(p, tau, single, rd, sides);
+        var bright = 0.0;
         for (var k = 0; k < 4; k++) {
             let flash = cloud_data.flashes[k];
             if flash.w > 0.0 {
                 let away = flash.xyz - p;
                 let d2 = dot(away, away) + 90000.0;
                 // La lumière diffuse dans le nuage : elle faiblit vite, mais l'éclaire en entier.
-                light += FLASH * flash.w * exp(-sqrt(d2) / 1800.0) * 3e6 / d2;
+                bright += flash.w * exp(-sqrt(d2) / 1800.0) * 3e6 / d2;
             }
         }
         let kept = exp(-sigma * dt);
         let part = out.transmit * (1.0 - kept);
         out.color += part * light;
+        out.flash += part * bright * FLASH;
         out.distance += part * here;
         weight += part;
         out.transmit *= kept;
@@ -486,5 +491,5 @@ fn living_sky(eye: vec3<f32>, rd: vec3<f32>, jitter: f32, disk: bool, steps: f32
         return sky;
     }
     let clear = haze(c.distance, rd);
-    return sky * c.transmit + c.color * clear + air * (1.0 - clear) * (1.0 - c.transmit);
+    return sky * c.transmit + (c.color + c.flash) * clear + air * (1.0 - clear) * (1.0 - c.transmit);
 }

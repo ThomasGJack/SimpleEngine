@@ -2115,7 +2115,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Forme et lumière des nuages | Inchangées : la Voûte décide seulement où et quand le calcul est refait | L'écart à la référence de la phase 159 reste valable |
 | Lumière de l'air | Une table par angle avec le soleil et hauteur du regard, refaite quand le soleil bouge ; les fonctions de phase restent calculées par pixel | Le tour du soleil reste net avec une petite table |
 | Nuages | Un pixel par bloc de 16 recalculé à chaque image, le reste repris là où le nuage se trouvait (distance du nuage, caméra, vent) | Même image une fois au repos, avec moins de grain |
-| Ce qui a changé trop vite | Tout est recalculé sur l'image : éclair, saut du soleil, de la caméra ou du zoom, grande rotation | Aucune traînée ; ces images coûtent plus cher, comme avant |
+| Éclairs | Leur lumière est calculée à part, par les rayons de l'image, puis étendue à la forme nette du nuage ; le nuage, lui, continue d'être repris | Tout recalculer demandait seize fois plus de rayons en « moyen » : sur le PC fixe, l'image passait de 4 à 37 ms sous une averse, à chaque éclair |
+| Ce qui a changé trop vite | Tout est recalculé sur l'image : saut du soleil, de la caméra ou du zoom, grande rotation | Aucune traînée ; ces images coûtent plus cher, comme avant |
 | Résolution par défaut | Pleine résolution en moyen, haut et ultra, moitié en bas | À moitié, le bord des nuages est un peu plus flou |
 | Nuages et pluie devant le décor | Un pixel sur quatre, ramené à l'écran en suivant la profondeur | Le bord des immeubles et des arbres reste net |
 | Captures | Calcul complet, réglage ignoré | Une image isolée n'a pas de précédente, et doit être la même à chaque fois |
