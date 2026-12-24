@@ -716,12 +716,16 @@ impl CloudRenderer {
     ) {
         let (more, vs, fs) = if reference {
             (
-                include_str!("reference.wgsl"),
+                concat!(
+                    include_str!("paths.wgsl"),
+                    "\n",
+                    include_str!("reference.wgsl")
+                ),
                 "vs_reference",
                 "fs_reference",
             )
         } else {
-            (include_str!("draw.wgsl"), "vs_living", "fs_living")
+            (include_str!("draw.wgsl"), "vs_living", "fs_no_disk")
         };
         let shader = gpu
             .device

@@ -12,9 +12,15 @@
 //! Le ciel reflété par l'eau suit le même chemin : une seconde couche, vue par l'image de la
 //! caméra dans l'eau.
 //!
+//! La lumière des nuages est corrigée par quelques vrais rayons à chaque image (phase 159,
+//! `bounce.rs`).
+//!
 //! Une image isolée (capture) n'a pas de précédente : elle garde le calcul complet.
 
-use crate::three::pipelines::RenderPipeline;
+mod bounce;
+
+use self::bounce::{BouncePipelines, Bounces};
+use crate::three::pipelines::{Job, RenderPipeline};
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
 
 use crate::three::clouds::{CloudScene, living_source};
@@ -49,6 +55,7 @@ struct VaultUniform {
     view_proj: [[f32; 4]; 4],
     inv_view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
+    anchor: [f32; 4],
 }
 
 /// Ce que l'image montre du ciel, vu par la Voûte.
@@ -147,8 +154,7 @@ impl Before {
         }
     }
 
-    /// Chemin de la caméra vers `now`, vu d'un nuage que le vent pousse ; `None` si les deux
-    /// images ne se suivent pas.
+    /// [`Self::path`], ou `None` si les deux images ne se suivent pas.
     fn travel(&self, now: &Self, sky: &Sky, living: bool) -> Option<Vec3> {
         let eye = now.world_eye - self.world_eye;
         let turned = self.forward.dot(now.forward) < (0.35 * now.fov).cos();
@@ -157,6 +163,12 @@ impl Before {
         if !eye.is_finite() || eye.length() > JUMP || turned || sun || zoomed {
             return None;
         }
+        Some(self.path(now, sky, living))
+    }
+
+    /// Chemin de la caméra vers `now`, vu d'un nuage que le vent pousse.
+    fn path(&self, now: &Self, sky: &Sky, living: bool) -> Vec3 {
+        let eye = now.world_eye - self.world_eye;
         let air = if living {
             // La dérive se replie parfois : ce pas-là est ignoré, il ne vaut que quelques
             // centimètres.
@@ -170,7 +182,7 @@ impl Before {
             // Vitesse des nuages dans `common.wgsl`.
             sky.wind * 3.0 * (now.time - self.time).clamp(0.0, 1.0)
         };
-        Some(eye.as_vec3() + Vec3::new(air.x, 0.0, air.y))
+        eye.as_vec3() + Vec3::new(air.x, 0.0, air.y)
     }
 }
 
@@ -186,6 +198,10 @@ struct View {
     rays: [wgpu::TextureView; 2],
     /// Par couche écrite : groupe des rayons, de la reprise et de l'écran.
     groups: [[wgpu::BindGroup; 3]; 2],
+    /// Groupe de la mesure des rebonds, qui ne lit pas son résultat.
+    plain: wgpu::BindGroup,
+    /// Les groupes lisent la mesure des rebonds.
+    bounced: bool,
     current: usize,
     /// Images faites depuis la création.
     count: u32,
@@ -255,6 +271,11 @@ pub(crate) struct Vault {
     /// Ciel reflété, par point de vue ; `None` sans eau à l'écran.
     mirrors: Vec<Option<View>>,
     half: Option<Half>,
+    /// Ciel seul, pour les mesures.
+    alone: Option<RenderPipeline>,
+    bounce_pipelines: Option<BouncePipelines>,
+    /// Rebonds dans les nuages, par point de vue.
+    bounces: Vec<Option<Bounces>>,
     /// Point de vue et sorte de ciel de l'image en cours.
     active: Option<(usize, bool)>,
 }
@@ -424,6 +445,7 @@ impl Vault {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         });
+        entries.push(texture_entry(7, true));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.vault_layout"),
             entries: &entries,
@@ -442,7 +464,7 @@ impl Vault {
         });
         let dummy = target(device, "se_render.vault_empty", (1, 1), COLOR);
         let air = [(); 2].map(|()| target(device, "se_render.vault_air", AIR_SIZE, COLOR));
-        let air_group = bind(device, &layout, (&uniform, &sampler), [&dummy; 5]);
+        let air_group = bind(device, &layout, (&uniform, &sampler), [&dummy; 5], &dummy);
         Self {
             layout,
             pipeline_layout,
@@ -457,6 +479,9 @@ impl Vault {
             views: Vec::new(),
             mirrors: Vec::new(),
             half: None,
+            alone: None,
+            bounce_pipelines: None,
+            bounces: Vec::new(),
             active: None,
         }
     }
@@ -508,6 +533,25 @@ impl Vault {
         }
     }
 
+    /// Prépare au besoin les pipelines des rebonds dans les nuages : tout de suite avec `now`, sinon
+    /// en rendant ce qu'il faut compiler à côté du jeu.
+    pub(crate) fn wake_bounce(
+        &mut self,
+        device: &wgpu::Device,
+        [nature, clouds]: [&wgpu::BindGroupLayout; 2],
+        now: bool,
+    ) -> Vec<Job> {
+        let asked = self.bounce_pipelines.is_some();
+        let pipelines = self
+            .bounce_pipelines
+            .get_or_insert_with(|| BouncePipelines::new(device, [nature, clouds, &self.layout]));
+        if now {
+            pipelines.finish();
+        }
+        // Demandés une seule fois : ils attendent peut-être encore leur tour.
+        if asked { Vec::new() } else { pipelines.jobs() }
+    }
+
     /// Crée au besoin les pipelines des nuages devant le décor (ciel vivant).
     pub(crate) fn wake_over(
         &mut self,
@@ -557,6 +601,7 @@ impl Vault {
         self.active = None;
         self.views.clear();
         self.mirrors.clear();
+        self.bounces.clear();
         self.half = None;
     }
 
@@ -564,6 +609,7 @@ impl Vault {
     pub(crate) fn keep_views(&mut self, count: usize) {
         self.views.truncate(count);
         self.mirrors.truncate(count);
+        self.bounces.truncate(count);
     }
 
     /// `true` si l'image en cours montre la Voûte.
@@ -593,11 +639,16 @@ impl Vault {
         if views.len() <= input.view {
             views.resize_with(input.view + 1, || None);
         }
+        let ratio = self
+            .bounces
+            .get(input.view)
+            .and_then(|b| b.as_ref())
+            .map(|b| &b.ratio);
         let slot = &mut views[input.view];
-        if slot
-            .as_ref()
-            .is_some_and(|v| (v.layer_size, v.block, v.living) == (layer_size, block, living))
-        {
+        if slot.as_ref().is_some_and(|v| {
+            (v.layer_size, v.block, v.living, v.bounced)
+                == (layer_size, block, living, ratio.is_some())
+        }) {
             return;
         }
         let ray_size = (part(layer_size.0, block), part(layer_size.1, block));
@@ -616,8 +667,17 @@ impl Vault {
                 [r, m, &rays[0], &rays[1], old],
                 [r, m, &rays[0], &rays[1], new],
             ]
-            .map(|textures| bind(device, &self.layout, own, textures))
+            .map(|textures| {
+                bind(
+                    device,
+                    &self.layout,
+                    own,
+                    textures,
+                    ratio.unwrap_or(&self.dummy),
+                )
+            })
         });
+        let plain = bind(device, &self.layout, own, [&self.dummy; 5], &self.dummy);
         *slot = Some(View {
             uniform,
             layer_size,
@@ -627,6 +687,8 @@ impl Vault {
             layers,
             rays,
             groups,
+            plain,
+            bounced: ratio.is_some(),
             current: 0,
             count: 0,
             before: None,
@@ -654,11 +716,28 @@ impl Vault {
             let table = pass(encoder, "se_render.vault_air", [r, m]);
             shared.draw(table, &pipelines.air, &self.air_group);
         }
+        self.wake_bounces(&gpu.device, input);
         self.advance(gpu, encoder, shared, input, false);
         if input.mirror {
             self.advance(gpu, encoder, shared, input, true);
         } else if let Some(mirror) = self.mirrors.get_mut(input.view) {
             *mirror = None;
+        }
+    }
+
+    /// Crée ou oublie la mesure des rebonds du point de vue, selon les réglages.
+    fn wake_bounces(&mut self, device: &wgpu::Device, input: &VaultInput<'_>) {
+        if self.bounces.len() <= input.view {
+            self.bounces.resize_with(input.view + 1, || None);
+        }
+        let slot = &mut self.bounces[input.view];
+        let wanted = input.clouds.is_some() && input.settings.bounces > 0;
+        match &self.bounce_pipelines {
+            Some(pipelines) if wanted && pipelines.ready() => {
+                slot.get_or_insert_with(|| Bounces::new(device, pipelines))
+                    .follow(Before::new(input, false), input.sky);
+            }
+            _ => *slot = None,
         }
     }
 
@@ -684,6 +763,7 @@ impl Vault {
         ) else {
             return;
         };
+        let mut bounces = self.bounces.get_mut(input.view).and_then(|b| b.as_mut());
         let now = Before::new(input, mirror);
         // Un éclair dure quelques centièmes de seconde : repris d'une image à l'autre, il
         // laisserait une traînée. Sa lumière est donc ajoutée à part. Tout recalculer coûterait
@@ -701,6 +781,7 @@ impl Vault {
                 &self.layout,
                 (&view.uniform, &self.sampler),
                 [r, m, &view.rays[0], &view.rays[1], &layer],
+                bounces.as_ref().map_or(&self.dummy, |b| &b.ratio),
             );
             view.lit = Some(Lit { layer, group });
         }
@@ -726,9 +807,28 @@ impl Vault {
             view_proj: now.view_proj.to_cols_array_2d(),
             inv_view_proj: exact_inverse(now.view_proj).to_cols_array_2d(),
             eye: now.eye.extend(f32::from(u8::from(mirror))).to_array(),
+            // L'œil d'un reflet n'est pas celui de la caméra.
+            anchor: bounces.as_ref().map_or([0.0; 4], |b| {
+                (b.anchor + input.camera.position - now.eye)
+                    .extend(1.0)
+                    .to_array()
+            }),
         };
         gpu.queue
             .write_buffer(&view.uniform, 0, bytemuck::bytes_of(&uniform));
+        if let (Some(bounces), Some(pipelines), false) =
+            (&mut bounces, &self.bounce_pipelines, mirror)
+        {
+            bounces.measure(
+                gpu,
+                encoder,
+                (pipelines, shared, &view.plain),
+                (
+                    input.settings.bounces.min(SkyVault::MOST_BOUNCES),
+                    input.mirror,
+                ),
+            );
+        }
         let layer = &view.layers[view.current];
         let [ray_group, blend_group, screen_group] = &view.groups[view.current];
         if travel.is_some() || view.flashing {
@@ -784,6 +884,29 @@ impl Vault {
             pass.set_bind_group(2, view.shown().1, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+
+    /// Dessine le ciel seul dans `target` (Rgba32Float), sans le disque du soleil, pour le mesurer.
+    pub(crate) fn draw_alone(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        shared: SkyGroups<'_>,
+        target: &wgpu::TextureView,
+    ) {
+        let (Some(pipelines), Some(Some(view))) = (&self.pipelines[1], self.views.first()) else {
+            return;
+        };
+        let pipeline = self.alone.get_or_insert_with(|| {
+            full_screen(
+                &gpu.device,
+                &self.pipeline_layout,
+                (&pipelines.shader, "fs_no_disk"),
+                &[wgpu::TextureFormat::Rgba32Float],
+            )
+        });
+        let pass = pass(encoder, "se_render.vault_alone", [target]);
+        shared.draw(pass, pipeline, view.shown().1);
     }
 
     /// Nuages et rideaux de pluie devant le décor, par-dessus `targets` (image, lumière
@@ -843,6 +966,7 @@ fn bind(
     layout: &wgpu::BindGroupLayout,
     (uniform, sampler): (&wgpu::Buffer, &wgpu::Sampler),
     textures: [&wgpu::TextureView; 5],
+    ratio: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let mut entries = vec![wgpu::BindGroupEntry {
         binding: 0,
@@ -859,6 +983,10 @@ fn bind(
     entries.push(wgpu::BindGroupEntry {
         binding: 6,
         resource: wgpu::BindingResource::Sampler(sampler),
+    });
+    entries.push(wgpu::BindGroupEntry {
+        binding: 7,
+        resource: wgpu::BindingResource::TextureView(ratio),
     });
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("se_render.vault"),

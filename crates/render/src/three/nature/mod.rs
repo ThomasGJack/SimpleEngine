@@ -903,8 +903,9 @@ impl NatureRenderer {
                 sky.wind.x,
                 sky.wind.y,
                 if sky.snowing { 1.0 } else { 0.0 },
-                // Un éclair du ciel vivant éclaire les choses, il ne blanchit pas l'image.
-                if sky.living { 0.0 } else { sky.flash() },
+                // Un éclair du ciel vivant éclaire les choses et la pluie, il ne blanchit pas
+                // l'image : il est compté en négatif.
+                if sky.living { -sky.glow } else { sky.flash() },
             ],
             tint: sky.foliage_tint.extend(sky.stars()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),

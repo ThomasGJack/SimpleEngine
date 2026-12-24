@@ -62,12 +62,12 @@ fn reservoir_place(p: vec2<i32>) -> u32 {
 
 fn keep_reservoir(p: vec2<i32>, r: Reservoir) {
     let i = reservoir_place(p);
-    reservoirs[i] = bitcast<u32>(r.at.x);
-    reservoirs[i + 1u] = bitcast<u32>(r.at.y);
-    reservoirs[i + 2u] = bitcast<u32>(r.at.z);
-    reservoirs[i + 3u] = octahedral(r.normal) | (u32(r.count) << 24u) | (u32(r.sky) << 31u);
-    reservoirs[i + 4u] = pack_light(r.light);
-    reservoirs[i + 5u] = bitcast<u32>(r.weight);
+    atomicStore(&reservoirs[i], bitcast<u32>(r.at.x));
+    atomicStore(&reservoirs[i + 1u], bitcast<u32>(r.at.y));
+    atomicStore(&reservoirs[i + 2u], bitcast<u32>(r.at.z));
+    atomicStore(&reservoirs[i + 3u], octahedral(r.normal) | (u32(r.count) << 24u) | (u32(r.sky) << 31u));
+    atomicStore(&reservoirs[i + 4u], pack_light(r.light));
+    atomicStore(&reservoirs[i + 5u], bitcast<u32>(r.weight));
 }
 
 fn past_reservoir(p: vec2<i32>) -> Reservoir {

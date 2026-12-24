@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::CommandHistory;
-use se_core::Engine;
+use se_core::{Engine, ParallelSystems};
 use se_ecs::{Model3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContext, handle_request};
 use se_nav::{NavAgent, NavWander};
@@ -143,6 +143,10 @@ fn warm_tick_does_not_allocate() {
     engine.world.spawn(se_ecs::Environment::default());
     se_command::assign_ids(&mut engine.world, &engine.registry);
 
+    // Un système après l'autre : en réglage automatique, une machine chargée fait passer le
+    // moteur à l'exécuteur parallèle de `bevy_ecs`, qui alloue ses propres tâches (mesuré à la
+    // fin du test).
+    engine.set_parallel_systems(ParallelSystems::Never);
     engine.run_ticks(150);
     let paths = |engine: &Engine| {
         engine
@@ -188,5 +192,27 @@ fn warm_tick_does_not_allocate() {
         "tick chaud : 0 allocation dans le moteur ; navigation {nav_quiet} sur {quiet_ticks} \
          ticks (réserve de fils) ; rapier3d {physics_max} au pire par pas"
     );
+
+    // Systèmes en parallèle : seules s'ajoutent les tâches de l'exécuteur, quelques-unes par
+    // tick quel que soit le nombre d'entités (ici plus de 20 000).
+    engine.set_parallel_systems(ParallelSystems::Always);
+    engine.run_ticks(20);
+    let mut executor_max = 0u64;
+    for _ in 0..40 {
+        engine.tick();
+        let report = engine.tick_profile().report();
+        let spent = report
+            .stages
+            .iter()
+            .filter(|s| !s.name.contains("physics3d_step") && !s.name.contains("nav_step_agents"))
+            .map(|s| s.allocs_last)
+            .sum::<u64>();
+        executor_max = executor_max.max(spent);
+    }
+    assert!(
+        executor_max <= 16,
+        "exécuteur parallèle : {executor_max} allocations au pire en un tick"
+    );
+    eprintln!("systèmes en parallèle : {executor_max} allocations au pire par tick");
     let _ = std::fs::remove_dir_all(dir);
 }

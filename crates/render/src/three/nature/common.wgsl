@@ -23,7 +23,8 @@ struct Nature {
     sun_color: vec4<f32>,
     // x : nuages, y : brouillard, z : précipitations, w : neige au sol.
     params: vec4<f32>,
-    // xy : vent (X, Z) en m/s ; z : 1 s'il neige ; w : éclair (0..1).
+    // xy : vent (X, Z) en m/s ; z : 1 s'il neige ; w : éclair d'un ciel simple (0..1),
+    // ou, en négatif, lueur des éclairs d'un ciel vivant.
     wind: vec4<f32>,
     // rgb : teinte saisonnière du feuillage ; w : éclat des étoiles (0 le jour et au crépuscule).
     tint: vec4<f32>,
@@ -413,7 +414,7 @@ fn sky_over(rd: vec3<f32>, disk: f32, air: vec3<f32>, c: vec4<f32>) -> vec3<f32>
     // Pluie / orage : ciel délavé, gris.
     let gray = dot(sky, vec3<f32>(0.3, 0.5, 0.2));
     sky = mix(sky, vec3<f32>(gray), nature.params.z * 0.6);
-    sky += vec3<f32>(nature.wind.w * 3.0);
+    sky += vec3<f32>(max(nature.wind.w, 0.0) * 3.0);
     if vacuum > 0.0 && nature.planet.w > 0.0 {
         sky = mix(sky, planet_view(rd, sky), smoothstep(0.0, 0.5, vacuum));
     }

@@ -332,8 +332,16 @@ impl Studio {
 
     /// Calcul complet de l'image `at`.
     fn truth(&mut self, case: &Case, at: u32) -> ImageData {
-        let shot = Shot::new(at, at, SkyVault::default());
+        let shot = Shot::new(at, at, plain());
         self.frame(case, shot, &mut LivingView::default())
+    }
+}
+
+/// Réglage de base sans les rebonds : une image isolée, à laquelle ces tests comparent, n'en a pas.
+fn plain() -> SkyVault {
+    SkyVault {
+        bounces: 0,
+        ..SkyVault::default()
     }
 }
 
@@ -341,6 +349,7 @@ const OFF: SkyVault = SkyVault {
     enabled: false,
     resolution: 1,
     refresh: 1,
+    bounces: 0,
 };
 
 /// Écart moyen, et écart que dépasse un pixel sur mille, en niveaux (0 à 255).
@@ -378,7 +387,10 @@ fn the_sky_looks_the_same_while_moving() {
         let truth = studio.truth(&case, 20);
         let before = gap(&truth, &studio.sequence(&case, 18, 20, OFF).0);
         for quality in [Quality::Low, Quality::Medium] {
-            let vault = PostSettings::preset(quality).sky;
+            let vault = SkyVault {
+                bounces: 0,
+                ..PostSettings::preset(quality).sky
+            };
             let after = gap(&truth, &studio.sequence(&case, 0, 20, vault).0);
             println!("{name}, {quality:?} : avant {before:?}, après {after:?}");
             assert!(
@@ -403,7 +415,7 @@ fn a_lake_reflects_the_same_sky() {
     let mut studio = Studio::new(r);
     for case in cases().iter().filter(|c| c.lake.is_some()) {
         let truth = studio.truth(case, 12);
-        let (image, _) = studio.sequence(case, 0, 12, SkyVault::default());
+        let (image, _) = studio.sequence(case, 0, 12, plain());
         let now = gap(&truth, &image);
         println!("{} : {now:?}", case.name);
         assert!(now.0 < 5.0, "{} : {now:?}", case.name);
@@ -432,7 +444,7 @@ fn a_flash_leaves_no_trail() {
     for at in 0..12 {
         let shot = Shot {
             flash: (8..10).contains(&at),
-            ..Shot::new(at, 0, SkyVault::default())
+            ..Shot::new(at, 0, plain())
         };
         let image = studio.frame(&case, shot, &mut view);
         if at >= 7 {
@@ -482,7 +494,7 @@ fn a_flash_is_right_while_turning_and_in_the_water() {
         for at in 0..12 {
             let shot = Shot {
                 flash: at >= 8,
-                ..Shot::new(at, 0, SkyVault::default())
+                ..Shot::new(at, 0, plain())
             };
             let image = studio.frame(&case, shot, &mut view);
             if at == 7 || at == 11 {
@@ -501,6 +513,71 @@ fn a_flash_is_right_while_turning_and_in_the_water() {
     }
 }
 
+/// La nuit, l'éclair éclaire le sol dès son image et n'y laisse rien. Une pièce fermée reste noire.
+#[test]
+fn a_flash_lights_the_ground_but_not_a_closed_room() {
+    let Some(r) = renderer(W / 4, H / 4) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let block = |center: [f32; 3], size: [f32; 3]| {
+        let place = Mat4::from_translation(Vec3::from(center)) * Mat4::from_scale(size.into());
+        ModelInstance::new(studio.cube, place)
+    };
+    let ground = block([0.0, -0.5, 0.0], [60.0, 1.0, 60.0]);
+    let room = vec![
+        ground,
+        block([0.0, 4.5, 0.0], [10.0, 1.0, 10.0]),
+        block([4.5, 2.0, 0.0], [1.0, 4.0, 10.0]),
+        block([-4.5, 2.0, 0.0], [1.0, 4.0, 10.0]),
+        block([0.0, 2.0, 4.5], [10.0, 4.0, 1.0]),
+        block([0.0, 2.0, -4.5], [10.0, 4.0, 1.0]),
+    ];
+    let mut camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 2.0), Vec3::new(0.0, 0.0, -1.0));
+    camera.fov_y = 50f32.to_radians();
+    let mut light_of = |instances: &[ModelInstance]| {
+        let mut shown = Vec::new();
+        for at in 0..44 {
+            let sky = Sky {
+                sun_direction: Vec3::new(0.5, 0.8, 0.2).normalize(),
+                fog_density: 0.0,
+                living: true,
+                glow: if at == 41 { 1.0 } else { 0.0 },
+                time: at as f32 * DT,
+                ..Sky::default()
+            };
+            let frame = Frame3d {
+                light: sky.light(),
+                time: sky.time,
+                sky: Some(sky),
+                continuous: at > 0,
+                post: PostSettings {
+                    exposure: PostSettings::off().exposure,
+                    sky: SkyVault {
+                        bounces: 0,
+                        ..SkyVault::default()
+                    },
+                    ..PostSettings::preset(Quality::Medium)
+                },
+                ..Frame3d::new(camera, instances)
+            };
+            let image = studio.r.render_3d(&frame).unwrap();
+            let sum: u64 = image.rgba().iter().map(|&c| u64::from(c)).sum();
+            shown.push(sum as f32 / image.rgba().len() as f32);
+            if at == 41 {
+                save(&format!("éclair au sol {}", instances.len()), &image);
+            }
+        }
+        [shown[40], shown[41], shown[43]]
+    };
+    let outside = light_of(&[ground]);
+    let inside = light_of(&room);
+    println!("avant, pendant, après : dehors {outside:?}, pièce {inside:?}");
+    assert!(outside[1] > outside[0] + 20.0, "sol noir : {outside:?}");
+    assert!((outside[2] - outside[0]).abs() < 1.0, "{outside:?}");
+    assert!(inside[1] < inside[0] + 2.0, "pièce éclairée : {inside:?}");
+}
+
 /// L'image ne ralentit pas pendant un éclair : le ciel n'est pas recalculé en entier.
 #[test]
 fn a_flash_costs_little() {
@@ -512,7 +589,7 @@ fn a_flash_costs_little() {
     for at in 0..24 {
         let shot = Shot {
             flash: at >= 14,
-            ..Shot::new(at, 0, SkyVault::default())
+            ..Shot::new(at, 0, plain())
         };
         studio.frame(&case, shot, &mut view);
         // Les temps du GPU arrivent quelques images plus tard.
@@ -531,6 +608,42 @@ fn a_flash_costs_little() {
     assert!(lit < calm * 2.5, "{calm} ms puis {lit} ms");
 }
 
+/// Les rebonds corrigent la lumière sans à-coup, même quand la caméra avance assez vite pour que
+/// leur carte soit redressée plusieurs fois.
+#[test]
+fn bounces_change_the_light_without_a_jump() {
+    let Some(r) = renderer(W / 4, H / 4) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let case = Case {
+        speed: Vec3::new(400.0, 0.0, 0.0),
+        ..Case::new("rebonds en vol", Some(still([0.5, 0.0, 0.0, 0.0])))
+    };
+    let mut run = |vault: SkyVault| {
+        let mut view = LivingView::default();
+        (0..48)
+            .map(|at| studio.frame(&case, Shot::new(at, 0, vault), &mut view))
+            .collect::<Vec<_>>()
+    };
+    let without = run(plain());
+    let with = run(SkyVault {
+        bounces: SkyVault::MOST_BOUNCES,
+        ..plain()
+    });
+    // Les premières images découvrent le ciel.
+    let jump = |images: &[ImageData]| {
+        (images[8..].windows(2))
+            .map(|two| gap(&two[0], &two[1]).0)
+            .fold(0.0, f32::max)
+    };
+    let (before, after) = (jump(&without), jump(&with));
+    let change = gap(&without[47], &with[47]);
+    println!("d'une image à la suivante : {before:.2} sans, {after:.2} avec ; effet {change:?}");
+    assert!(change.0 > 0.5, "aucun effet : {change:?}");
+    assert!(after < before * 1.15 + 0.2, "{before} puis {after}");
+}
+
 /// Phase 113 : l'origine de l'image se déplace, les nuages non.
 #[test]
 fn moving_the_origin_does_not_move_the_clouds() {
@@ -544,7 +657,7 @@ fn moving_the_origin_does_not_move_the_clouds() {
             let mut view = LivingView::default();
             let mut image = None;
             for at in 0..8 {
-                let mut shot = Shot::new(at, 0, SkyVault::default());
+                let mut shot = Shot::new(at, 0, plain());
                 if at >= 6 {
                     shot.origin = origin;
                 }
@@ -590,7 +703,7 @@ fn a_climbing_ship_sees_the_same_sky() {
                 let images = (0..12).map(|at| studio.frame(&case, shot(at, vault), &mut view));
                 images.last().unwrap()
             };
-            let (vaulted, before) = (run(SkyVault::default()), run(OFF));
+            let (vaulted, before) = (run(plain()), run(OFF));
             let truth = studio.frame(&case, shot(11, OFF).truth(), &mut LivingView::default());
             save(&format!("vaisseau {vacuum} {kind}"), &vaulted);
             let (now, old) = (gap(&truth, &vaulted), gap(&truth, &before));
@@ -630,6 +743,7 @@ fn measure_every_sky() {
                 enabled: resolution > 0,
                 resolution,
                 refresh,
+                bounces: 0,
             };
             let (image, ms) = studio.sequence(case, 0, last, vault);
             let (mean, worst) = gap(&truth, &image);

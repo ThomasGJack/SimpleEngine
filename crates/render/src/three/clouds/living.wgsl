@@ -100,9 +100,19 @@ fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
     var rain = m.z * step(p.y, base + 400.0);
     rain += cloud_data.stratus.w * step(p.y, cloud_data.stratus.y);
     if rain > 0.01 {
-        // Les rideaux de pluie ne sont pas uniformes.
-        let streak = textureSampleLevel(noise_tex, wrap, vec3<f32>(q.x, 0.0, q.z) / NOISE_SIZE * 2.7, 0.0).g;
-        out.rain = 0.00025 * pow(rain, 0.67) * (0.4 + 1.2 * streak);
+        // Des traînées penchées par le vent. Au bord de l'averse, il n'en reste que quelques-unes :
+        // sans cela, le rideau serait un cylindre aux bords droits.
+        let lean = cloud_data.drift.xy / (length(cloud_data.drift.xy) + 1.0) * 0.6 * p.y;
+        let at = vec3<f32>(q.x + lean.x, 0.35 * p.y, q.z + lean.y) / NOISE_SIZE;
+        let wide = textureSampleLevel(noise_tex, wrap, at * 1.3, 0.0).g;
+        // Les traînées fines ne comptent pas dans l'ombre : une lecture de moins.
+        var thin = wide;
+        if fine {
+            thin = textureSampleLevel(noise_tex, wrap, at * vec3<f32>(6.1, 1.0, 6.1), 0.0).g;
+        }
+        let shaft = remap(0.7 * wide + 0.3 * thin, 0.3, 0.7);
+        let there = smoothstep(0.0, 1.0, rain / (12.0 + 0.55 * rain) - 1.9 * (1.0 - shaft));
+        out.rain = 0.00025 * pow(rain, 0.67) * (0.4 + 1.2 * thin) * there;
     }
     return out;
 }
@@ -119,12 +129,17 @@ fn sun_depth(p: vec3<f32>, sun: vec3<f32>, count: f32) -> f32 {
     let growth = pow(reach / after, 1.0 / (count - 1.0));
     for (var i = 0; i < i32(count); i++) {
         let q = p + sun * 0.5 * (before + after);
-        let m = matter(q, cloud_map(q.xz), before < 500.0);
+        let m = matter(q, cloud_map(q.xz), before < 500.0 && q.y > cloud_data.near_map.w - 60.0);
         tau += (m.water + m.ice + m.rain) * (after - before);
         before = after;
         after *= growth;
     }
     return tau;
+}
+
+// Pas vers le soleil quand le regard en fait `steps`.
+fn sun_steps_of(steps: f32) -> f32 {
+    return clamp(floor(steps / 5.0), 10.0, 16.0);
 }
 
 // Épaisseurs optiques qu'il reste au-dessus et au-dessous de `p`, d'après la carte.
@@ -253,7 +268,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     // cherché par moitiés, puis les pas repartent courts et s'allongent : la surface vue ne dépend
     // presque plus du décalage de chaque pixel, donc pas de grain.
     let fineness = 72.0 / steps;
-    let sun_steps = clamp(floor(steps / 5.0), 10.0, 16.0);
+    let sun_steps = sun_steps_of(steps);
     var t = t0;
     var weight = 0.0;
     var inside = false;
@@ -279,7 +294,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let map = cloud_map(p.xz);
         crowded = map.y > 0.003;
         let fine = open < 800.0;
-        let m = matter(p, map, fine);
+        var m = matter(p, map, fine);
+        // Loin de l'œil, le pied du rideau de pluie se perd dans la brume, au lieu de finir par un
+        // trait droit là où le décor s'arrête.
+        m.rain *= mix(1.0, smoothstep(-50.0, 500.0, p.y), smoothstep(5000.0, 12000.0, here));
         let sigma = m.water + m.ice + m.rain;
         let cloudy = m.water + m.ice > 1e-6;
         if cloudy && !inside {
@@ -310,18 +328,21 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if sigma < 1e-6 {
             continue;
         }
-        let tau = sun_depth(p, sun, sun_steps);
+        // La pluie, diffuse, se contente d'une ombre grossière : sous une averse, elle remplit l'écran.
+        let tau = sun_depth(p, sun, select(6.0, sun_steps, cloudy));
         let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
         let sides = depths(p, map);
         let light = cloud_scatter(p, tau, single, rd, sides);
         var bright = 0.0;
+        // L'éclair est dans le nuage : la pluie n'en reçoit que ce qui sort par sa base.
+        let under = exp(min(p.y - cloud_data.near_map.w, 0.0) / 500.0);
         for (var k = 0; k < 4; k++) {
             let flash = cloud_data.flashes[k];
             if flash.w > 0.0 {
                 let away = flash.xyz - p;
                 let d2 = dot(away, away) + 90000.0;
                 // La lumière diffuse dans le nuage : elle faiblit vite, mais l'éclaire en entier.
-                bright += flash.w * exp(-sqrt(d2) / 1800.0) * 3e6 / d2;
+                bright += under * flash.w * exp(-sqrt(d2) / 1800.0) * 3e6 / d2;
             }
         }
         let kept = exp(-sigma * dt);
@@ -455,6 +476,9 @@ fn clear_air_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
     return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
+// Éclat d'une étoile : assez pour un point net, trop peu pour percer un nuage épais.
+const STAR: f32 = 0.35;
+
 // Ce qui est derrière les nuages : air, étoiles, disque du soleil (`disk`), cirrus (`veil`), sol
 // sous l'horizon et traits des éclairs.
 fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, disk: bool) -> vec3<f32> {
@@ -462,7 +486,7 @@ fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, 
     var sky = air;
     if disk {
         if night > 0.01 && rd.y > 0.0 {
-            sky += vec3<f32>(step(0.9975, hash31(floor(rd * 300.0))) * night * 2.0);
+            sky += vec3<f32>(step(0.9975, hash31(floor(rd * 300.0))) * night * STAR);
         }
         if dot(rd, nature.sun.xyz) > 0.99996 && rd.y > -0.01 {
             sky += nature.sun_color.rgb * 60.0;
