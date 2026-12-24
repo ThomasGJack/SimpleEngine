@@ -1712,29 +1712,32 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc BD — Un cœur à nous
 
-### [ ] Phase 218 — Ne plus dépendre de Bevy
-- **Vague :** feuille de route 3 (étapes 1 et 2 tôt, entre deux lots ; étape 3 après leurs mesures)
+### [ ] Phase 218 — Notre propre ECS, à partir de Bevy
+- **Vague :** feuille de route 3 (étapes 1 et 2 tôt, entre deux lots ; les suivantes après leurs mesures)
 - **Pourquoi :** tous les objets d'un jeu vivent dans `bevy_ecs`, une brique que nous ne maîtrisons pas. Le mainteneur veut l'indépendance d'abord, et craint qu'elle freine le moteur un jour. Rien ne l'a encore mesuré : `banc_cpu` donne le temps de chaque étape du tick, pas la part de l'ECS.
 - **Référence :** `bevy_ecs` 0.20.1 tel qu'il est aujourd'hui : même résultat, et sa vitesse comme plancher. Licence MIT ou Apache 2.0, qui permet une copie modifiée.
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
-- **Livrables :** un moteur dont l'ECS est à nous, en trois étapes utiles chacune seule.
-  - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans un seul crate ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
+- **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
+  - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;
-  - **3. décider sur les chiffres :** par défaut, une copie dans `vendor/`, réduite à ce que SE utilise et améliorée là où le banc montre une perte ; un ECS maison seulement si l'ECS prend plus de 20 % du tick et qu'un prototype va au moins 1,5 fois plus vite que la copie améliorée. Ces deux seuils sont des choix de départ.
+  - **3. notre copie améliorée :** `bevy_ecs` entre dans `vendor/`, comme Rapier, réduit à ce que SE utilise ; le banc dit quoi améliorer en premier et prouve qu'on ne perd rien. *(Choix du mainteneur, 24 décembre 2026 : pas d'ECS écrit de zéro dans cette phase.)*
+  - **4. documents :** une fois la copie en place, et pas avant, `README.md` et `README.en.md`, le wiki (Architecture, Technologies), le site en français et en anglais, `CLAUDE.md`, `INDEX.md` et les guides parlent de `se_ecs`. Le journal, les décisions et l'archive gardent leur histoire ;
+  - **5. exemples :** les exemples Rust du dépôt, lus par les créateurs, importent `se_ecs` et jamais `bevy_ecs`.
 - **À respecter :**
   - l'étape 1 ne change aucun comportement ; elle se fait d'un bloc, entre deux lots, pour ne pas gêner les autres travaux ;
   - une copie se maintient : `LISEZ-MOI.md` liste chaque écart, et les corrections utiles de la version d'origine sont relues à chaque nouvelle version ;
-  - un ECS rapide demande du code `unsafe`, interdit chez nous sauf exception. Une version maison n'est lancée qu'avec l'accord du mainteneur, avec ce code réuni dans un seul crate et vérifié par des outils ;
-  - licence et auteurs de Bevy restent cités dans la copie.
+  - la copie contient du code `unsafe`, comme l'original ; il reste dans `vendor/`, et tout ajout de notre part y est justifié et essayé ;
+  - licence et auteurs de Bevy restent cités dans la copie et dans le `LICENCES.txt` livré avec les jeux exportés. Relevé : ce fichier ne cite aujourd'hui que SimpleEngine et les nœuds de Patine, ni Bevy ni les autres briques Rust ; la liste est donc à compléter, sans attendre la copie.
 - **Références que le mainteneur peut fournir :** aucune ; seulement du temps calme sur le PC fixe pour les mesures.
 - **Validé si :**
-  - hors du crate qui sert de porte, une recherche de `bevy` dans le code et les `Cargo.toml` ne trouve rien, et le test refuse un ajout fait exprès ;
+  - hors de `se_ecs` et de `vendor/`, une recherche de `bevy` dans le code, les exemples et les `Cargo.toml` ne trouve rien, et le test refuse un ajout fait exprès ;
+  - la même recherche dans le README, le wiki, le site et les guides ne trouve que les mentions de licence ; un jeu exporté contient bien la licence et les auteurs de Bevy ;
   - **fidélité :** les parties enregistrées avant la phase se rejouent avec la même empreinte à chaque tick, de 1 à 16 fils, sous Windows et sous Linux ;
   - les scènes, prefabs, sauvegardes et projets d'exemple d'avant s'ouvrent sans conversion, et un client dialogue avec le serveur sans changer de version de protocole ;
   - **coût :** aucune ligne du banc ni de `banc_cpu` n'est plus lente de plus de 2 % qu'avant, mesuré dans la même séance sur le PC fixe ; la compilation complète ne s'allonge pas de plus de 5 % ;
-  - le choix de l'étape 3 est écrit dans `docs/decisions.md` avec ses mesures, même si la réponse est « la copie suffit » ;
+  - chaque amélioration de la copie est écrite dans son `LISEZ-MOI.md`, avec sa mesure avant et après ;
   - **débutant :** rien ne change pour lui : mêmes scripts Luau, mêmes noms de composants, mêmes messages d'erreur, sans le mot « bevy » ;
   - par MCP, les outils d'entités et de composants rendent les mêmes réponses qu'avant, et un outil rend la part de l'ECS dans le tick.
 
@@ -1744,7 +1747,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 | Vague | Phases | Pourquoi là |
 |---|---|---|
-| A. Mesurer et partager le temps | 192, puis 218 (étapes 1 et 2), 184 et 179 | Le tableau de fidélité montre chaque écart ; la porte unique de la 218 passe avant que d'autres phases citent encore `bevy_ecs` ; le socle 184, avec son budget commun, rend les suivantes presque gratuites. L'étape 3 de la 218 attend ses mesures |
+| A. Mesurer et partager le temps | 192, puis 218 (étapes 1 et 2), 184 et 179 | Le tableau de fidélité montre chaque écart ; la porte unique de la 218 passe avant que d'autres phases citent encore `bevy_ecs` ; le socle 184, avec son budget commun, rend les suivantes presque gratuites. La copie améliorée de la 218 attend ses mesures |
 | B. Bases du réalisme | 186, 181, 185, 182, 190, 204, 211 | Lumière, corps, liquides, voiture, marche et matières servent à presque tout le reste |
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 |

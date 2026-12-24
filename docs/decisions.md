@@ -2572,5 +2572,5 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Valeurs sans source confirmée | Écrites « à relever », sans nombre | Une cible inventée tromperait le tableau de fidélité |
 | Coûts et tolérances | Choix de départ, à revoir après la première mesure sur le PC fixe | Aucun de ces systèmes n'existe encore |
 | Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
-| Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique et mesures d'abord ; copie dans `vendor/` par défaut ; ECS maison seulement si le banc le justifie. `bevy_ecs` reste la brique en place d'ici là | Le mainteneur veut l'indépendance avant la vitesse ; une copie la donne sans récrire la partie la plus délicate du moteur |
+| Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique `se_ecs`, puis notre copie améliorée dans `vendor/`. Pas d'ECS écrit de zéro. README, wiki et site changent quand la copie est en place ; la licence et les auteurs de Bevy restent cités | Choix du mainteneur : l'indépendance avant la vitesse, sans récrire la partie la plus délicate du moteur |
 | Dérivations | Les nôtres, dès l'étape 1 | Celles de Bevy cherchent `bevy_ecs` dans les dépendances de chaque crate : réexporter ne suffit pas |

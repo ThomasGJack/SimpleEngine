@@ -288,4 +288,4 @@ P	215	Play with friends using a code	An “Invite” button that gives a short c
 P	216	A photo becomes a game object	A solid object, at the right size and in the right material, from one photo or, better, from a few.
 P	217	AI tester that plays your game	A “Test my game” button that plays on its own, finds the defects and shows them.
 B	BD	A core of our own
-P	218	No longer depending on Bevy	An engine whose ECS is our own, in three steps, each useful by itself.
+P	218	Our own ECS, starting from Bevy	An engine whose ECS is our own: a single door, then our improved copy of bevy_ecs.
