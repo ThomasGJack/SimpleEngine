@@ -137,6 +137,11 @@ fn sun_depth(p: vec3<f32>, sun: vec3<f32>, count: f32) -> f32 {
     return tau;
 }
 
+// Pas vers le soleil quand le regard en fait `steps`.
+fn sun_steps_of(steps: f32) -> f32 {
+    return clamp(floor(steps / 5.0), 10.0, 16.0);
+}
+
 // Épaisseurs optiques qu'il reste au-dessus et au-dessous de `p`, d'après la carte.
 fn depths(p: vec3<f32>, map: vec4<f32>) -> vec2<f32> {
     var out = vec2<f32>(0.0);
@@ -263,7 +268,7 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
     // cherché par moitiés, puis les pas repartent courts et s'allongent : la surface vue ne dépend
     // presque plus du décalage de chaque pixel, donc pas de grain.
     let fineness = 72.0 / steps;
-    let sun_steps = clamp(floor(steps / 5.0), 10.0, 16.0);
+    let sun_steps = sun_steps_of(steps);
     var t = t0;
     var weight = 0.0;
     var inside = false;

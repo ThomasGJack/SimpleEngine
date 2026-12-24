@@ -54,7 +54,7 @@ fn modelled(p: vec3<f32>, m: Matter, rd: vec3<f32>) -> Drop {
     let sun = cloud_data.toward.xyz;
     let mu = dot(rd, sun);
     let single = (phase(0u, mu) * m.water + phase(1u, mu) * m.ice + phase(2u, mu) * m.rain) / max(m.water + m.ice + m.rain, 1e-9);
-    let tau = sun_depth(p, sun, 12.0);
+    let tau = sun_depth(p, sun, sun_steps_of(cloud_data.sun.w));
     let all = luminance_of(cloud_scatter(p, tau, single, rd, depths(p, cloud_map(p.xz))));
     let direct = luminance_of(cloud_data.sun.rgb * single);
     return Drop(all, all - direct * exp(-tau), direct);
@@ -141,6 +141,45 @@ fn along(path: Path, eye: vec3<f32>, t: f32) -> vec3<f32> {
     return path.at + path.rd * t;
 }
 
+// Part du soleil qui parvient en `ro`, en `x`, et lectures du nuage qu'il a fallu, en `y`. Comme
+// `sunlit`, mais les pas s'allongent avec la distance et un rayon presque éteint s'arrête au hasard :
+// quelques dizaines de lectures au lieu de centaines, et la même moyenne. `sun_depth`, plus simple,
+// laisse passer trop de lumière : près du soleil, ses quelques pas manquent un nuage sur le trajet.
+fn shade(ro: vec3<f32>, rd: vec3<f32>) -> vec2<f32> {
+    var kept = 1.0;
+    var t = 0.0;
+    var i = 0.0;
+    for (; i < 160.0; i += 1.0) {
+        let p = ro + rd * t;
+        if outside(p, rd) {
+            break;
+        }
+        let map = cloud_map(p.xz);
+        if is_empty(map) {
+            t += max(80.0, t * 0.05);
+            continue;
+        }
+        let most = ceiling_of(p.y, map);
+        let part = max(40.0, t * 0.02);
+        let step = -log(max(1.0 - roll(), 1e-7)) / most;
+        if step > part {
+            t += part;
+            continue;
+        }
+        t += step;
+        let q = ro + rd * t;
+        let m = matter(q, cloud_map(q.xz), true);
+        kept *= max(1.0 - (m.water + m.ice + m.rain) / most, 0.0);
+        if kept < 0.2 {
+            if roll() * 0.2 >= kept {
+                return vec2<f32>(0.0, i + 1.0);
+            }
+            kept = 0.2;
+        }
+    }
+    return vec2<f32>(kept, i);
+}
+
 struct Walk {
     path: Path,
     // Ajouté à la carte : écart, lumière du modèle, 1 si le trajet est fini.
@@ -218,8 +257,9 @@ fn walk(start: Path, eye: vec3<f32>, budget: f32) -> Walk {
             out.first = path.at.x;
             path.at = q;
             path.all = drop.all / bright;
-            path.sum = (drop.direct * sunlit(q, sun) - drop.all) / bright;
-            spent += 40.0;
+            let shadow = shade(q, sun);
+            path.sum = (drop.direct * shadow.x - drop.all) / bright;
+            spent += 20.0 + shadow.y;
         } else {
             let b = i32(path.code) - 1;
             if b >= MOST_BOUNCES {
@@ -234,8 +274,9 @@ fn walk(start: Path, eye: vec3<f32>, budget: f32) -> Walk {
             // comptée `ONE_IN` fois. La moyenne est la même.
             let share = select(1.0, ONE_IN, b > 2);
             if roll() * share < 1.0 {
-                path.sum += share * luminance_of(cloud_data.sun.rgb * phase(soft, dot(rd, sun))) / bright * exp(-sun_depth(q, sun, 12.0));
-                spent += 12.0;
+                let shadow = shade(q, sun);
+                path.sum += share * luminance_of(cloud_data.sun.rgb * phase(soft, dot(rd, sun))) / bright * shadow.x;
+                spent += shadow.y;
             }
         }
         path.rd = scatter(rd, kind(m));
