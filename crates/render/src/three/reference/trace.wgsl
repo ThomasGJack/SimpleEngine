@@ -569,6 +569,24 @@ fn transmittance(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     return vec3<f32>(0.0);
 }
 
+// Une lampe posée dans son ampoule, un globe ou un phare fermé : sa lumière en sort. Au-delà de cette
+// distance (m), l'objet qui l'entoure est une pièce ou un meuble, et il l'arrête.
+const LAMP_CASE: f32 = 0.3;
+
+// Comme `transmittance` jusqu'à une lampe, sans l'objet fermé qui la contient : vu d'elle, il montre
+// d'abord l'envers d'une face. Même règle que les cartes d'ombre, qui ne dessinent pas l'envers.
+fn lamp_transmittance(origin: vec3<f32>, dir: vec3<f32>, dist: f32) -> vec3<f32> {
+    let light = transmittance(origin, dir, dist);
+    if any(light > vec3<f32>(0.0)) {
+        return light;
+    }
+    let hit = trace_ray(origin + dir * dist, -dir, min(LAMP_CASE, dist), MASK_OPAQUE);
+    if !hit.found || surface_point(hit.instance, hit.triangle, hit.barycentrics, -dir).front {
+        return light;
+    }
+    return transmittance(origin, dir, dist - hit.t * 1.001 - 1e-4);
+}
+
 // --- Ciel ---------------------------------------------------------------------------------
 
 //#sky_lookup
@@ -777,7 +795,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         if chosen_w > 0.0 {
             let to = s.position + chosen_to - origin;
             let dist = length(to);
-            let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * transmittance(origin, to / dist, dist);
+            let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(origin, to / dist, dist);
             split_light(m, s, v, normalize(chosen_to), light);
             sum += light;
         }
