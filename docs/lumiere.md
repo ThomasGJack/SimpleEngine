@@ -259,9 +259,9 @@ Mêmes vues après 240 images de jeu (4 secondes à 60 images par seconde), 4 ra
 | Autre ciel, à contre-jour | 10,3 % | 3,8 % | 9,6 % | +1,2 % | 0,123 |
 | Sous une couche grise | 5,3 % | 4,6 % | 2,5 % | +1,1 % | 0,086 |
 
-**L'objectif de 10 % est tenu sur les six vues** : 5,6 % en moyenne, 9,6 % au pire.
+**L'objectif de 10 % est tenu sur les six vues** : 5,6 % en moyenne, 9,6 % au pire. La pire, proche du but, a été remesurée avec 1 024 rayons par pixel : 9,9 % d'écart brut dont 2,5 % de hasard, soit 9,6 % encore.
 
-Le soleil est dans le champ de la vue la plus difficile. Son disque, absent de la référence, comptait à tort dans les anciennes mesures ; il est maintenant retiré. Son ombre dans les voiles minces est mesurée elle aussi par les rayons.
+Le soleil est dans le champ de la vue la plus difficile. Son disque, absent de la référence, n'est plus compté ; l'estimation seule y donne alors 11,3 %. Son ombre dans les voiles minces est mesurée elle aussi par les rayons.
 
 Refaire la mesure : comme ci-dessous, avec `SE_IMAGES=240`.
 
