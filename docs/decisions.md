@@ -2618,6 +2618,16 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Suivre un reflet d'une image à l'autre | Par la profondeur de l'image reflétée : distance pesée par la lumière, rapprochée par la courbure de la surface (mesurée sur les normales voisines), jusqu'à une rugosité de 0,8 | Suivi comme un dessin posé sur la surface, un reflet s'étale. La correction de profondeur selon la rugosité a été essayée et retirée : elle décalait les reflets de 1,5 pixel sur un sol, où l'éclat reste dans le plan de l'œil et de la lampe |
 | Points très clairs dans l'anticrénelage temporel | Aucun rabais quand la lumière vient des rayons | Le rabais retirait 15 à 30 % du halo des lampes dès que la vue bougeait, et l'image changeait à l'arrêt. Le grain mesuré baisse aussi |
 
+### Lumière ultra plus rapide, murs et chrome (24 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pixels laissés de côté par le plan | Un petit programme (`cs_surface`) retrouve leur surface et range les autres dans une liste ; le grand (`cs_light`) ne lance que la liste | Le grand programme coûtait 4 ms à lui seul sur une RTX 5070 Ti en 1080p, même sans rien éclairer |
+| Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième |
+| Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un quart de temps en moins |
+| Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
+| Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit fois plus larges, sans l'éclairage direct (`CACHE_WIDE`) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
+
 ## Démos techniques dans le dépôt — 2026-12-24
 
 | Sujet | Décision | Raison |

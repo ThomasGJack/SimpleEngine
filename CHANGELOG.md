@@ -14,6 +14,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
 
 ### Corrigé
+- **Lumière ultra : des murs lisses.** Dans une pièce éclairée par sa fenêtre, les murs ne sont plus couverts de taches sombres et claires.
+- **Lumière ultra : une boule chromée montre la pièce, et non du grain.** Il en reste un peu pendant la première seconde et en mouvement.
+- **Lumière ultra plus rapide.** Les pixels déjà bien connus ne passent plus par le grand calcul de lumière, à l'arrêt comme en mouvement.
 - **Lumière ultra : les reflets gardent leur forme quand la caméra bouge.** Ils s'étalaient sur les boules de métal et sur la route mouillée, et ne redevenaient nets qu'à l'arrêt.
 - **Lumière ultra : le halo des lampes ne s'assombrit plus dès que la caméra bouge** (15 à 30 % de lumière perdue autour des lampadaires).
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
