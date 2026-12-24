@@ -497,6 +497,10 @@ overrides!(
         resolution: u32,
         /// Images pour refaire tous les nuages : 1, 4 ou 16.
         refresh: u32,
+        /// De vrais rayons suivent la lumière dans les nuages et corrigent peu à peu leur
+        /// éclairage : travail de chaque image (0 à 64, 0 : jamais). Deux fois plus de travail,
+        /// deux fois moins d'attente avant que la lumière soit juste.
+        bounces: u32,
     }
 );
 

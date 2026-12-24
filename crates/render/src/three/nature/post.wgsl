@@ -117,8 +117,11 @@ fn fs_post(in: PostOut) -> Veil {
     if nature.wind.z > 0.5 {
         precip_rgb = vec3<f32>(0.95);
     }
-    // Éclair : flash blanc sur toute l'image.
-    let flash = nature.wind.w * 0.5;
+    // Gouttes et flocons renvoient la lumière du ciel et des éclairs : presque rien la nuit.
+    let around = dot(nature.fog_color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    precip_rgb *= clamp((around + 0.7 * max(-nature.wind.w, 0.0)) / 0.3, 0.0, 1.0);
+    // Éclair d'un ciel simple : flash blanc sur toute l'image.
+    let flash = max(nature.wind.w, 0.0) * 0.5;
     let f = clamp(fog, 0.0, 1.0);
     var rgb = precip_rgb * pa + fog_rgb * f * (1.0 - pa);
     var a = 1.0 - (1.0 - f) * (1.0 - pa);
