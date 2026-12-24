@@ -20,6 +20,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Documentation
 
+- **Lumière « ultra » mesurée de nouveau sur le PC fixe (phase 151).** Les techniques de la phase la rendent 1,4 à 4,0 fois plus rapide selon la scène ; le but de ÷2 partout n'est pas atteint, la phase reste ouverte. Tableau dans `docs/lumiere.md`.
 - **Feuille de route 3, phase 218 : notre propre ECS, à partir de Bevy.** Une seule porte, `se_ecs`, un banc qui mesure le vrai coût, puis notre copie améliorée de `bevy_ecs`, et des documents mis à jour quand elle sera en place. Rien n'est encore codé.
 - **Feuille de route 3, phases 192 à 217 :** un tableau de fidélité d'abord, puis peau, pluie, sons, nature, personnages, matières, machines, caméra, ciel, une petite IA essayée sur trois calculs lourds, et quatre phases pour les débutants (publier, jouer entre amis, photo en objet, testeur IA). La phase 184 reçoit le budget commun à tout le moteur. Un ordre conseillé, la liste des références encore utiles et les pistes d'une feuille de route 3.1 ferment le document. Rien n'est encore codé.
 - **Feuille de route 3, phases 186 à 191 :** pièce éclairée de référence, choc de voiture comparé à de vrais essais, sable, neige et boue, tissu vivant, marche et course, feu. Les phases 182 et 183 reçoivent les valeurs d'un moteur calculé. Fiches et tableaux dans `docs/references-calculees/`. Chaque phase de cette feuille de route a maintenant trois critères : fidélité, coût maximal et bon résultat pour un débutant sans réglage.
