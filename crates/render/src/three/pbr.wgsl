@@ -13,6 +13,7 @@ struct Scene {
     light_dir: vec4<f32>,
     // rgb × intensité.
     light_color: vec4<f32>,
+    // w : éclair en cours (ciel vivant).
     ambient: vec4<f32>,
     // x : 1 / taille de la carte d'ombre ; y : neige accumulée (phase 22) ; z : temps (s) ;
     // w : couche de la dernière cascade du soleil.
@@ -1201,6 +1202,9 @@ fn fs_glass_front(in: VertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(select(n, -n, dot(n, toward) < 0.0), roughness);
 }
 
+// Couleur d'un éclair (la même dans `Sky::light`).
+const FLASH_COLOR: vec3<f32> = vec3<f32>(0.72, 0.8, 1.0);
+
 struct Indirect {
     diffuse: vec3<f32>,
     // Lumière venant de la direction du reflet.
@@ -1214,19 +1218,28 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     let sky = 0.75 + 0.25 * n.y;
     var ambient_diffuse = scene.ambient.rgb * sky * base * (1.0 - metallic);
     let lueur_on = (lueur.frame.y & 1u) != 0u && scene.camera_pos.w < 0.5;
+    // Éclair : l'ambiante le contient déjà. Lueur et les sondes s'étalent sur plusieurs images :
+    // il s'ajoute à part, selon la part de ciel que voit la surface.
+    var flash = vec3<f32>(0.0);
+    if scene.ambient.w > 0.0 && scene.camera_pos.w < 0.5 {
+        flash = FLASH_COLOR * scene.ambient.w * open_sky(world_pos, n);
+    }
     if lueur_on {
         // Lueur (phase 70) : irradiance du cache de radiance (reflets diffus), décalée vers
         // la normale et la caméra contre les fuites de lumière.
         let li = lueur_received(world_pos, n, v);
         if li.a > 0.0 {
-            ambient_diffuse = li.rgb * lueur.settings.w / PI * m.diffuse_albedo;
+            let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+            let sky_light = dot(lueur.sky.rgb, luma) * lueur.sky.w * PI;
+            flash *= clamp(dot(li.rgb, luma) / max(sky_light, 1e-4), 0.0, 1.0);
+            ambient_diffuse = (li.rgb * lueur.settings.w / PI + flash) * m.diffuse_albedo;
         }
     }
     let probes_on = !lueur_on && lights.ambient.w > 0.5;
     if probes_on {
         // GI par sondes (phase 20) : lumière rebondie.
         let e = gi_irradiance(world_pos, n) * lights.gi_origin.w;
-        ambient_diffuse = e / PI * m.diffuse_albedo;
+        ambient_diffuse = (e / PI + flash) * m.diffuse_albedo;
     }
     // Reflet approximatif de l'environnement (sans carte d'environnement) : sans lui, les
     // métaux, qui n'ont pas de diffus, paraîtraient noirs à l'ombre.
@@ -1239,7 +1252,8 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
     if lights.sky.w > 0.0 && scene.camera_pos.w < 0.5 {
         // Sonde de réflexion (phase 20) : mip choisi selon la rugosité.
         env = textureSampleLevel(env_cube, env_sampler, reflected, roughness * lights.probe.w).rgb
-            * lights.sky.w;
+            * lights.sky.w
+            + flash * smoothstep(-0.1, 0.2, reflected.y);
     }
     if lueur_on && (lueur.frame.y & 2u) != 0u && roughness < 0.6 {
         // Reflets brillants de Lueur : rayon dans le champ de la scène, lumière du cache

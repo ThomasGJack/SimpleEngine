@@ -292,7 +292,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
-    if params.pace.y == 0u || count < 64.0 {
+    if count < 24.0 {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
     return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
@@ -613,6 +613,10 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Grain relatif sous lequel un pixel n'est plus filtré.
 const FINE_GRAIN: f32 = 0.02;
+// Part de la variance gardée à chaque passage pour la lumière diffuse. Les voisins partagent une
+// partie de leur grain (mêmes chemins relus d'une image à l'autre) : compter leurs tirages comme
+// indépendants le croyait éteint trop tôt et laissait des taches larges sur les murs.
+const KEPT_GRAIN: f32 = 0.25;
 
 @compute @workgroup_size(8, 8)
 fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -661,6 +665,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     var sum_d = diffuse * vec4<f32>(vec3<f32>(own), own * own);
     var sum_s = specular * vec4<f32>(vec3<f32>(own), own * own);
     var total = vec2<f32>(own);
+    var plain = diffuse.a * own;
     for (var y = -reach; y <= reach; y++) {
         for (var x = -reach; x <= reach; x++) {
             if x == 0 && y == 0 {
@@ -686,10 +691,12 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
             sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
             total += w;
+            plain += dq.a * w.x;
         }
     }
     sum_d /= vec4<f32>(vec3<f32>(total.x), total.x * total.x);
     sum_s /= vec4<f32>(vec3<f32>(total.y), total.y * total.y);
+    sum_d.a = max(sum_d.a, KEPT_GRAIN * plain / total.x);
     // Bord d'objet plus fin qu'un pixel : aucun voisin ne lui ressemble, donc rien ne lisse son
     // grain. Un tirage très clair y restait en point blanc : il ne dépasse plus ses voisins.
     if step == 1 && min(total.x, total.y) < 1.5 * own {

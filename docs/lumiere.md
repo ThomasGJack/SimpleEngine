@@ -244,7 +244,45 @@ La référence des nuages suit chaque rayon de goutte en goutte jusqu'à la sort
 
 En « medium » (72 pas), l'écart du modèle est de 8,5 à 12,1 %, et la lumière totale juste à 4,1 % près.
 
-**L'objectif de 10 % n'est pas tenu partout** : 10,1 % en moyenne sur les six vues, deux sous 10 %, une à 10,0 %, et 11,7 % au pire. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé sur les formes précédentes, plus hautes et étroites : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu. Autre essai : 74 termes candidats (atténuations, distances aux bords, cônes autour du soleil et du ciel, angles) rendus un par un, puis combinés par moindres carrés. Tous ensemble, ils laissent encore 10,3 % sur la vue à contre-jour ; onze termes donnent de 6,1 à 11,1 %, avec des poids négatifs qui n'ont pas de sens physique. Des pas quatre fois plus fins ne gagnent rien non plus. Le modèle actuel est donc gardé.
+### Rebonds : la lumière mesurée pendant le jeu
+
+En jeu, la Voûte ne s'arrête plus à cette estimation. À chaque image, quelques rayons traversent les nuages de goutte en goutte, comme dans la référence, et leur écart avec le modèle est cumulé dans une carte de toutes les directions (128 × 128, 1,6° par point), ancrée à l'air qui dérive. Chaque nuage est corrigé du rapport lu dans la carte. Une image isolée (capture) ne l'a pas : elle garde l'estimation.
+
+Un rayon peut rebondir cent fois, et une carte graphique attend toujours le plus long. Chaque trajet avance donc d'un petit nombre de pas par image, puis reprend à l'image suivante là où il en était ; le découper ne change pas le résultat, car le tirage de chaque pas ne dépend pas des précédents. La carte est aussi découpée en carrés de 8 × 8 points, mesurés à tour de rôle. À moins de 12° du soleil, là où l'éclat change le plus vite, les trajets avancent quatre fois plus.
+
+Réglage : `bounces` de l'effet `sky`, travail de chaque image (0 à 64 ; 0 en « bas » et « moyen », 16 en « haut », 32 en « ultra »). La précision finale est la même, seule l'attente change : sans à-coup, la moitié de la correction est là après une demi-minute environ à 60 images par seconde en « haut », et le reste en 2 à 3 minutes. Comptez deux fois moins en « ultra ».
+
+Coût sur RTX 5070 Ti, 1920 × 1080, autres réglages en « moyen », 2026-12-24, commit be7552b60. Aucune image au-dessus de 16,7 ms jusqu'à 16 ; trois sur 3 345 à 32 sous l'averse.
+
+| `bounces` | Averse | Ciel (GPU) | Orage au loin | Ciel (GPU) |
+|---|---|---|---|---|
+| 0 | 282 images/s | 2,23 ms | 426 images/s | 1,50 ms |
+| 8 | 172 images/s | 4,36 ms | 293 images/s | 2,50 ms |
+| 16 | 159 images/s | 4,85 ms | 299 images/s | 2,42 ms |
+| 32 | 124 images/s | 6,64 ms | 239 images/s | 3,21 ms |
+
+La différence se voit peu à l'œil : « moyen » garde donc l'estimation seule. Défaut connu : une image de 53 à 62 ms, une seule fois, environ 5 s après l'ouverture quand les rebonds sont actifs. Cause probable, corrigée depuis : à chaque image, le moteur ajoutait des fils pour compiler les shaders en attente, jusqu'à prendre tous les cœurs. À remesurer sur le PC fixe.
+
+Mêmes vues une fois la correction installée (environ 1 000 rayons par point), et 256 rayons par pixel pour la référence :
+
+| Vue | Écart par zone | dont hasard de la référence | Écart du modèle | Lumière totale |
+|---|---|---|---|---|
+| Cumulus, soleil dans le dos | 7,5 % | 3,8 % | 6,5 % | -4,5 % |
+| Cumulus, soleil de côté | 7,0 % | 3,8 % | 5,9 % | -2,5 % |
+| Cumulus à contre-jour | 7,0 % | 3,3 % | 6,2 % | -4,4 % |
+| Autre ciel, soleil dans le dos | 7,5 % | 4,0 % | 6,4 % | -5,0 % |
+| Autre ciel, à contre-jour | 8,6 % | 3,8 % | 7,7 % | -4,9 % |
+| Sous une couche grise | 5,9 % | 4,6 % | 3,6 % | -1,9 % |
+
+**L'objectif de 10 % est tenu sur les six vues** : 6,1 % en moyenne, 7,7 % au pire. Avant que la correction soit installée, l'écart est celui de l'estimation seule. Il reste un léger manque de lumière, de 2 à 5 %, dont la cause n'est pas connue.
+
+Le soleil est dans le champ de la vue la plus difficile. Son disque, absent de la référence, n'est plus compté ; l'estimation seule y donne alors 11,3 %. L'ombre du soleil est suivie exactement par les rayons : estimée en douze pas, elle manquait des nuages sur le trajet et rendait quatre petites zones deux fois trop claires près de lui.
+
+Refaire la mesure : comme ci-dessous, avec `SE_IMAGES=2400`.
+
+### Ce que vaut l'estimation seule
+
+**Sans les rebonds, l'objectif de 10 % n'est pas tenu partout** : 10,1 % en moyenne sur les six vues, deux sous 10 %, une à 10,0 %, et 11,7 % au pire. Il manque du contraste entre le sommet éclairé des cumulus (trop sombre de 10 à 20 %) et leur flanc (trop clair). Les constantes ont été ajustées par moindres carrés, zone par zone : aucun réglage ne fait mieux. La lumière qui a beaucoup rebondi est estimée par six rayons autour du point. La résoudre dans un volume (diffusion sur une grille de 96 × 32 × 96 cellules de 160 m, échanges entre nuages voisins compris, constantes réajustées) a été essayé sur les formes précédentes, plus hautes et étroites : 10,6 % en moyenne au lieu de 10,8 %, avec 14,0 % sur la pire vue au lieu de 13,4 %. Ce gain ne paie pas les passes de calcul en plus, l'essai n'est donc pas retenu. Autre essai : 74 termes candidats (atténuations, distances aux bords, cônes autour du soleil et du ciel, angles) rendus un par un, puis combinés par moindres carrés. Tous ensemble, ils laissent encore 10,3 % sur la vue à contre-jour ; onze termes donnent de 6,1 à 11,1 %, avec des poids négatifs qui n'ont pas de sens physique. Des pas quatre fois plus fins ne gagnent rien non plus. Le modèle actuel est donc gardé.
 
 Refaire la mesure : `cargo test -p se_render --test nuages -- --ignored measure_every_view --nocapture` (`SE_ONLY`, `SE_SAMPLES`, `SE_STEPS`, `SE_SHOT_DIR`).
 
@@ -304,6 +342,24 @@ Les deux passages donnent les mêmes écarts et des temps à 2 % près, sauf le 
 - **L'écart :** il monte de 0,001 à 0,004 à l'arrêt, et de 0,002 à 0,008 en mouvement dans quatre scènes (surtout la rue).
 
 Le critère compare à la fin de la phase 121. Mesurée le 22 décembre, elle demandait 46,8 ms (salle des lampes), 35,0 (pièce fermée), 26,5 (rue), 20,4 (verre), 13,7 (pièce noire), 13,3 (métal), 13,1 (miroir) et 7,6 (extérieur) : le gain est alors plus faible, de ÷1,03 dehors à ÷2,5 dans la pièce fermée. Les corrections de justesse faites depuis (cache lu à partir du deuxième rebond, moyenne qui ne dérive plus, lissage plus large) ont allongé l'image de 9 à 18 % ; le reste de la différence n'a pas été cherché. Les écarts de ces deux dates ne se comparent pas : les images de référence ont été refaites.
+
+Suite, le 24 décembre au soir. Mêmes conditions, moyenne de deux passages. « Avant » est `1ee87c40d` (lot 18), « après » `4db075efe` : pixels à éclairer rangés dans une liste, une image sur quatre en mouvement aussi, nouveau lissage des murs. « Coupées » est « après » sans les cinq techniques (un seul passage).
+
+| Scène | Coupées | Avant | Après | Écart fixe (avant → après) | Écart en mouvement | Fin de la phase 121 |
+|---|---|---|---|---|---|---|
+| Salle des lampes | 61,8 ms | 16,5 ms | 11,7 ms | 0,056 → 0,042 | 0,057 → 0,047 | 46,8 ms |
+| Pièce fermée | 49,7 ms | 12,2 ms | 9,2 ms | 0,039 → 0,029 | 0,042 → 0,037 | 35,0 ms |
+| Rue mouillée de nuit | 27,9 ms | 15,4 ms | 10,4 ms | 0,040 → 0,037 | 0,075 → 0,073 | 26,5 ms |
+| Pièce avec fenêtre | 27,1 ms | 7,9 ms | 7,4 ms | 0,056 → 0,043 | 0,065 → 0,054 | non mesurée |
+| Verre | 17,7 ms | 10,4 ms | 10,4 ms | 0,030 → 0,030 | 0,062 → 0,062 | 20,4 ms |
+| Métal rugueux | 12,7 ms | 7,4 ms | 6,3 ms | 0,035 → 0,035 | 0,044 → 0,044 | 13,3 ms |
+| Miroir | 12,0 ms | 6,7 ms | 5,3 ms | 0,017 → 0,017 | 0,030 → 0,031 | 13,1 ms |
+| Extérieur | 8,3 ms | 6,1 ms | 4,8 ms | 0,038 → 0,037 | 0,057 → 0,056 | 7,6 ms |
+
+- **Temps :** par rapport à la fin de la phase 121, le but de ÷2 est tenu partout sauf dans l'extérieur (÷1,6) et, de très peu, le verre (÷1,97).
+- **Écart :** à l'arrêt, les huit scènes passent sous 0,05. Les techniques coûtent encore de 0,001 à 0,005 à l'arrêt, et jusqu'à 0,007 en mouvement (rue).
+- **Un cas plus lent :** une vue rapprochée d'une boule chromée dans une pièce de jour passe de 9,3 à 11,6 ms. Le rangement des rayons en est la cause, le lissage n'y est pour rien ; le détail n'a pas été cherché.
+- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais il reste bien visible, à l'arrêt comme en mouvement. Des points blancs isolés restent aussi sur quelques arêtes.
 
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references

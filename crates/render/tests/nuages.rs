@@ -9,7 +9,7 @@ use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
     Camera3d, CloudScene, CompareSettings, Frame3d, HdrImage, ImageData, MaterialOverride,
-    ModelData, ModelInstance, OffscreenRenderer, PostSettings, Quality, Sky, SkyRender,
+    ModelData, ModelInstance, OffscreenRenderer, PostSettings, Quality, Sky, SkyRender, SkyVault,
     compare_images,
 };
 
@@ -352,12 +352,13 @@ fn seen_gap(truth: &HdrImage, screen: &HdrImage, cloudy: &[bool]) -> f32 {
     sum / count.max(1) as f32
 }
 
-/// Compare `case` à sa référence, tirée avec `samples` rayons par pixel.
+/// Compare `case` à sa référence, tirée avec `samples` rayons par pixel. `images` : images de jeu
+/// passées avant de comparer, 0 pour une image isolée.
 fn gap(
     r: &mut OffscreenRenderer,
     (name, living, (eye, look), sun): (&str, LivingSky, (Vec3, Vec3), Vec3),
     samples: u32,
-    steps: u32,
+    (steps, images): (u32, u32),
 ) -> Gap {
     let env = Environment::default();
     let clouds = LivingView::default().scene(&living, &env, (eye.as_dvec3(), DVec3::ZERO), false);
@@ -369,15 +370,31 @@ fn gap(
     weather_at(&mut sky, (&living, &env), &clouds, (eye, DVec3::ZERO));
     let mut camera = Camera3d::look_at(eye, eye + look);
     camera.fov_y = 55f32.to_radians();
-    let mut view = |clouds: &CloudScene, how: SkyRender| {
+    let mut draw = |clouds: &CloudScene, how: SkyRender, continuous| {
         let frame = Frame3d {
             sky: Some(sky),
             clouds: Some(clouds),
+            continuous,
             ..Frame3d::new(camera, &[])
         };
-        blocks(&r.render_sky(&frame, how).unwrap())
+        r.render_sky(&frame, how).unwrap()
     };
-    let screen = view(&clouds, SkyRender::Steps(steps));
+    // Un vrai jeu montre les nuages plusieurs secondes : la carte des rebonds se remplit. Une
+    // suite courte tire plus de rayons par image.
+    let vault = SkyVault {
+        refresh: 4,
+        bounces: SkyVault::MOST_BOUNCES,
+        ..PostSettings::preset(Quality::High).sky
+    };
+    let mut played = None;
+    for k in 0..images {
+        played = Some(draw(&clouds, SkyRender::Game(vault, steps), k > 0));
+    }
+    let mut view = |clouds: &CloudScene, how: SkyRender| blocks(&draw(clouds, how, false));
+    let screen = match played {
+        Some(image) => blocks(&image),
+        None => view(&clouds, SkyRender::Steps(steps)),
+    };
     let mut none = clouds.clone();
     none.stratus.cover = 0.0;
     for map in [&mut none.near, &mut none.far] {
@@ -433,7 +450,7 @@ fn gap(
         seen,
     };
     println!(
-        "{name}, {steps} pas : écart {:.1} % par carré dont {:.1} % de hasard, soit {:.1} % ; {:+.1} % en tout ; écart perceptuel {:.3}",
+        "{name}, {steps} pas, {images} images : écart {:.1} % par carré dont {:.1} % de hasard, soit {:.1} % ; {:+.1} % en tout ; écart perceptuel {:.3}",
         100.0 * gap.each,
         100.0 * gap.noise,
         100.0 * gap.model(),
@@ -462,13 +479,26 @@ fn clouds_are_lit_like_the_reference() {
         return;
     };
     for case in cases().into_iter().rev().step_by(3) {
-        let gap = gap(&mut r, case, 64, 144);
+        let gap = gap(&mut r, case, 64, (144, 0));
         assert!(gap.model() < 0.13, "{gap:?}");
         assert!(gap.whole.abs() < 0.08, "{gap:?}");
     }
 }
 
-/// `SE_ONLY` : un seul point de vue ; `SE_SAMPLES` : rayons par pixel ; `SE_STEPS` : pas.
+/// Dans un jeu, les rebonds ramènent la lumière des nuages sous les 10 % de la phase 159.
+#[test]
+fn bounces_bring_the_clouds_to_the_reference() {
+    let Some(mut r) = renderer(72, 42) else {
+        return;
+    };
+    let case = cases().into_iter().find(|c| c.0 == "de face").unwrap();
+    let gap = gap(&mut r, case, 64, (144, 800));
+    assert!(gap.model() < 0.1, "{gap:?}");
+    assert!(gap.whole.abs() < 0.05, "{gap:?}");
+}
+
+/// `SE_ONLY` : un seul point de vue ; `SE_SAMPLES` : rayons par pixel ; `SE_STEPS` : pas ;
+/// `SE_IMAGES` : images de jeu passées avant de comparer, avec les rebonds.
 #[test]
 #[ignore = "mesure complète de docs/lumiere.md, plusieurs minutes sans carte graphique"]
 fn measure_every_view() {
@@ -484,7 +514,7 @@ fn measure_every_view() {
                 &mut r,
                 case,
                 number("SE_SAMPLES", 256),
-                number("SE_STEPS", 144),
+                (number("SE_STEPS", 144), number("SE_IMAGES", 0)),
             );
             assert!(gap.whole.abs() < 0.08, "{gap:?}");
         }

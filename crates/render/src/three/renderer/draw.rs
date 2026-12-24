@@ -550,7 +550,15 @@ impl Renderer3d {
             light_color: (light.color * light.intensity.max(0.0))
                 .extend(1.0)
                 .to_array(),
-            ambient: light.ambient.extend(1.0).to_array(),
+            // w : éclair en cours (ciel vivant).
+            ambient: light
+                .ambient
+                .extend(
+                    frame
+                        .sky
+                        .map_or(0.0, |s| if s.living { s.glow } else { 0.0 }),
+                )
+                .to_array(),
             shadow: [
                 1.0 / self.sun_shadows.size as f32,
                 frame.sky.map_or(0.0, |s| s.snow_cover),
@@ -680,6 +688,10 @@ impl Renderer3d {
                 if living.is_some() {
                     let layouts = [self.nature.shared().0, self.clouds.shared().0];
                     self.vault.wake_over(&gpu.device, layouts);
+                    if settings.sky.bounces > 0 {
+                        let jobs = (self.vault).wake_bounce(&gpu.device, layouts, self.patient);
+                        self.spare.run(jobs, false);
+                    }
                 }
                 self.vault.prepare(
                     gpu,

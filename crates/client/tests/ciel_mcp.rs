@@ -348,8 +348,11 @@ fn the_vault_is_set_by_mcp_and_leaves_captures_alone() {
             json!({"effect": "sky", "settings": settings}),
         )
     };
-    let light = set(&mut s, json!({"resolution": 2, "refresh": 4}));
-    assert_eq!(light["sky"], json!({"resolution": 2, "refresh": 4}));
+    let light = set(&mut s, json!({"resolution": 2, "refresh": 4, "bounces": 8}));
+    assert_eq!(
+        light["sky"],
+        json!({"resolution": 2, "refresh": 4, "bounces": 8})
+    );
     let look = [0.0, 9.0, -14.0];
     let vaulted = s.shot("voute", look);
 
@@ -363,7 +366,7 @@ fn the_vault_is_set_by_mcp_and_leaves_captures_alone() {
     let seen = s.ok("get_render_settings", json!({}));
     assert_eq!(
         seen["scene_settings"]["sky"],
-        json!({"resolution": 2, "refresh": 4})
+        json!({"resolution": 2, "refresh": 4, "bounces": 8})
     );
 
     let wrong = s

@@ -1574,8 +1574,12 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Anciennes scènes | Elles gardent le ciel simple ; `set_sky` ou `add_weather` ajoutent le ciel vivant, et un environnement créé par l'IA l'a d'office | Aucun jeu existant ne change d'aspect tout seul |
 | Cartes des nuages | Refaites sur un fil à part, un cinquième d'un cœur au plus ; l'image montre l'ancienne carte en attendant. Une capture isolée les calcule tout de suite | Une carte prend 30 ms : refaite pendant l'image, elle bloquait 200 images sur 600 dans un orage accéléré 10 fois, contre aucune maintenant (3,9 ms au pire, sans carte graphique) |
 | Lumière dans le nuage | Première diffusion exacte (gouttes, glace, pluie), puis diffusion entre les sorties du nuage : haut, bas, soleil, opposé, côtés | C'est la théorie de la diffusion sans absorption ; quinze lectures de densité par point, sans volume à tenir à jour |
-| Écart avec la référence | 10,1 % en moyenne sur six vues (8,1 à 11,7 %), lumière totale juste à 4,4 % près ; l'objectif de 10 % reste à atteindre | Mesuré zone par zone face à une image calculée goutte à goutte. Tableau et cause dans `docs/lumiere.md`. Une lumière diffuse résolue en volume a été essayée sur des formes plus étroites : 10,6 % au lieu de 10,8 %, pour des passes de calcul en plus ; non retenue |
-| Formule de la lumière | Gardée telle quelle, au-dessus du but de 10 % | 74 autres termes, lus aux mêmes endroits ou sur dix rayons de plus, ont été combinés par moindres carrés : même tous ensemble, avec des poids sans sens physique, une vue reste à 10,3 %, et 11,1 % avec onze termes. Des pas quatre fois plus fins ne changent rien. Le reste vient de la forme locale du nuage, qu'il faudrait suivre rebond par rebond |
+| Écart avec la référence | Estimation seule : 10,1 % en moyenne sur six vues (8,1 à 11,7 %). En jeu, avec les rebonds : 3,6 à 7,7 %, 6,1 % en moyenne, sous l'objectif de 10 % | Mesuré zone par zone face à une image calculée goutte à goutte. Tableau et cause dans `docs/lumiere.md`. Une lumière diffuse résolue en volume a été essayée sur des formes plus étroites : 10,6 % au lieu de 10,8 %, pour des passes de calcul en plus ; non retenue |
+| Lumière d'un éclair sur la scène | Ajoutée à part, selon la part de ciel que Lueur voit ; les sondes attendent la fin de l'éclair | Lueur et les sondes s'étalent sur plusieurs images : l'éclair y arriverait en retard et y resterait |
+| Rebonds dans les nuages | De vrais rayons, avancés de quelques pas par image, leur écart avec le modèle cumulé dans une carte des directions ; coût plafonné ; réservés à « haut » et « ultra », désactivés en « bas », en « moyen » et dans les captures | Seule façon trouvée de passer sous 10 % partout : la moyenne tend vers la référence, sans volume à résoudre, et le coût reste fixe. En « moyen », 1 à 2,2 ms par image sur une RTX 5070 Ti seraient trop pour une différence qui se voit peu. Une capture isolée doit être la même à chaque fois et n'a pas d'images précédentes |
+| Rideau de pluie | Traînées tirées du bruit, plus rares au bord de l'averse, penchées par le vent ; au loin, son pied se perd dans la brume ; un éclair l'éclaire surtout sous la base du nuage. La pluie au sol ne change pas | Le rideau dessinait un cylindre aux bords droits, coupé net en bas, visible comme un bloc la nuit sous un éclair |
+| Étoiles | Éclat ramené de 2 à 0,35 | Elles perçaient les nuages minces, bien plus claires que tout le reste du ciel |
+| Formule de la lumière | Gardée telle quelle, au-dessus du but de 10 % à elle seule | 74 autres termes, lus aux mêmes endroits ou sur dix rayons de plus, ont été combinés par moindres carrés : même tous ensemble, avec des poids sans sens physique, une vue reste à 10,3 %, et 11,1 % avec onze termes. Des pas quatre fois plus fins ne changent rien. Le reste vient de la forme locale du nuage, qu'il faudrait suivre rebond par rebond |
 | Ciel d'un joueur | Placé au tick affiché, comme les rafales et les objets ; repris si le jeu est resté figé | Un message en retard, une fenêtre déplacée ou un changement de serveur ne décalent plus l'orage |
 | Plusieurs zones de serveur | La zone où le temps change le publie avec un numéro de révision ; au départ, la première zone de la carte l'emporte. Les instances gardent leur propre ciel | Un seul monde, un seul ciel, sans serveur central ; rien ne circule quand rien ne change, sauf un rappel toutes les 5 s |
 | Bord des nuages | Cherché par moitiés, puis pas réglés sur l'opacité traversée | Plus de grain au loin, et la même lumière à toutes les qualités |
@@ -2112,7 +2116,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Forme et lumière des nuages | Inchangées : la Voûte décide seulement où et quand le calcul est refait | L'écart à la référence de la phase 159 reste valable |
+| Forme et lumière des nuages | Forme inchangée : la Voûte décide où et quand le calcul est refait. Leur lumière est ensuite corrigée par les rebonds de la phase 159 | Voir « Nuages et météo vivants » |
 | Lumière de l'air | Une table par angle avec le soleil et hauteur du regard, refaite quand le soleil bouge ; les fonctions de phase restent calculées par pixel | Le tour du soleil reste net avec une petite table |
 | Nuages | Un pixel par bloc de 16 recalculé à chaque image, le reste repris là où le nuage se trouvait (distance du nuage, caméra, vent) | Même image une fois au repos, avec moins de grain |
 | Éclairs | Leur lumière est calculée à part, par les rayons de l'image, puis étendue à la forme nette du nuage ; le nuage, lui, continue d'être repris | Tout recalculer demandait seize fois plus de rayons en « moyen » : sur le PC fixe, l'image passait de 4 à 37 ms sous une averse, à chaque éclair |
@@ -2617,6 +2621,16 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 |---|---|---|
 | Suivre un reflet d'une image à l'autre | Par la profondeur de l'image reflétée : distance pesée par la lumière, rapprochée par la courbure de la surface (mesurée sur les normales voisines), jusqu'à une rugosité de 0,8 | Suivi comme un dessin posé sur la surface, un reflet s'étale. La correction de profondeur selon la rugosité a été essayée et retirée : elle décalait les reflets de 1,5 pixel sur un sol, où l'éclat reste dans le plan de l'œil et de la lampe |
 | Points très clairs dans l'anticrénelage temporel | Aucun rabais quand la lumière vient des rayons | Le rabais retirait 15 à 30 % du halo des lampes dès que la vue bougeait, et l'image changeait à l'arrêt. Le grain mesuré baisse aussi |
+
+### Lumière ultra plus rapide, murs et chrome (24 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pixels laissés de côté par le plan | Un petit programme (`cs_surface`) retrouve leur surface et range les autres dans une liste ; le grand (`cs_light`) ne lance que la liste | Le grand programme coûtait 4 ms à lui seul sur une RTX 5070 Ti en 1080p, même sans rien éclairer |
+| Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième. Une vue rapprochée d'une boule chromée reste plus lente (9,3 → 11,6 ms) : accepté pour le gain de 21 % en moyenne |
+| Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un cinquième de temps en moins |
+| Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
+| Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit fois plus larges, sans l'éclairage direct (`CACHE_WIDE`) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
 
 ## Démos techniques dans le dépôt — 2026-12-24
 

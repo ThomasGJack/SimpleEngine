@@ -65,7 +65,7 @@ fn fs_half(in: Full) -> Half {
     let covered = 1.0 - c.transmit;
     if covered > 0.0 {
         let clear = haze(c.distance, ray.xyz);
-        out.color = vec4<f32>((c.color + c.flash) * clear + table_air(ray.xyz) * (1.0 - clear) * covered, covered);
+        out.color = vec4<f32>((c.color * bounce_ratio(ray.xyz, c.distance) + c.flash) * clear + table_air(ray.xyz) * (1.0 - clear) * covered, covered);
     }
     return out;
 }

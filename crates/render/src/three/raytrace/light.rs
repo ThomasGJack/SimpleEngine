@@ -14,7 +14,7 @@ use crate::GpuContext;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::three::profile::GpuTimer;
 use crate::three::reference::{
-    LightTargets, RESERVOIR_BYTES, ReferenceTracer, Reuse, TraceRequest,
+    LightTargets, LitList, RESERVOIR_BYTES, ReferenceTracer, Reuse, TraceRequest,
 };
 
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -88,6 +88,7 @@ struct Targets {
     spare: [wgpu::TextureView; 2],
     /// Tirages gardés par pixel : image courante et précédente ; minuscules sans réemploi.
     reservoirs: [wgpu::Buffer; 2],
+    list: LitList,
 }
 
 impl Targets {
@@ -139,6 +140,7 @@ impl Targets {
             spare: ["se_render.light_spare_a", "se_render.light_spare_b"]
                 .map(|label| storage_texture(device, label, (1, 1), LIGHT_FORMAT)),
             reservoirs: reservoirs(device, RESERVOIR_BYTES),
+            list: LitList::new(device, size),
         }
     }
 }
@@ -574,6 +576,9 @@ impl PathLight {
                 past_guide: &t.guide[previous],
                 velocity: velocity.unwrap_or(&t.empty),
                 reservoirs: [&t.reservoirs[previous], &t.reservoirs[current]],
+                // Avec le réemploi, un pixel laissé de côté garde aussi son réservoir : `cs_light`
+                // s'en occupe.
+                list: (planned && reuse.is_none()).then_some(&t.list),
             },
         );
         timer.mark(encoder, "éclairage ultra : rayons");
