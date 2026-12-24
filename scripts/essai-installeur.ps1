@@ -1,5 +1,5 @@
 # Essaie l'installeur Windows comme une personne : mise à jour depuis une version publiée, dossier
-# avec espace et accents, raccourcis, double-clic sur un projet, éditeur resté ouvert,
+# avec espace et accents, raccourci unique vers l'accueil, double-clic sur un projet, éditeur resté ouvert,
 # désinstallation. Fait pour une machine jetable (GitHub Actions) : le script refuse de tourner si
 # SimpleEngine est déjà installé, car les raccourcis et le registre sont communs à toutes les
 # installations.
@@ -76,6 +76,29 @@ function Photo([string]$name) {
         $b.Save((Join-Path $Out "$name.png"))
     } catch { Write-Host "capture $name impossible : $_" }
 }
+Add-Type -Namespace Win -Name Mouse -MemberDefinition @"
+[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+public struct RECT { public int L, T, R, B; }
+"@
+[Win.Mouse]::SetProcessDPIAware() | Out-Null
+# Clic dans la fenêtre de l'accueil, en coordonnées de sa taille d'origine (880 × 560).
+function Click($p, [int]$x, [int]$y) {
+    $p.Refresh()
+    $r = New-Object Win.Mouse+RECT
+    [Win.Mouse]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+    $k = ($r.R - $r.L) / 880
+    [Win.Mouse]::SetCursorPos($r.L + $x * $k, $r.T + $y * $k) | Out-Null
+    Start-Sleep 1
+    [Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+    [Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+function Same([string]$a, [string]$b) {
+    (Test-Path -LiteralPath $a) -and (Test-Path -LiteralPath $b) -and
+        ((Get-Item -LiteralPath $a).FullName -eq (Get-Item -LiteralPath $b).FullName)
+}
 $q = "`"$dir`""
 
 # 1. Une version publiée, puis la nouvelle par-dessus.
@@ -94,24 +117,33 @@ $hub = Join-Path $dir "SimpleEngine Setup.exe"
 $menuLnk = Join-Path $menu "SimpleEngine.lnk"
 foreach ($l in @(@("du bureau", $desk), @("du menu Démarrer", $menuLnk))) {
     $t = Target $l[1]
-    Check "raccourci $($l[0])" ((Test-Path -LiteralPath $t) -and ((Get-Item -LiteralPath $t).FullName -eq (Get-Item -LiteralPath $exe).FullName)) $t
+    Check "raccourci $($l[0]) : il ouvre l'accueil" (Same $t $hub) $t
 }
+$setupLnk = Join-Path $menu "SimpleEngine Setup.lnk"
+Check "un seul raccourci dans le menu Démarrer" (-not (Test-Path $setupLnk))
 Check "présent dans Applications installées" ((Test-Path $key) -and (Get-ItemProperty $key).DisplayVersion -eq $current)
 Check "fichiers .seproj associés" (Test-Path $progid)
 $r = Setup $hub @("--verify")
 Check "fichiers intacts" ($r.Code -eq 0) $r.Text
 
-# 3. L'éditeur s'ouvre par le raccourci et reste ouvert. Il remplace un hub plus ancien que lui,
-# laissé par une mise à jour depuis la 0.2.0.
+# 3. Mise à jour faite par le hub de la 0.2.1 : il laisse son ancien programme, des raccourcis vers
+# l'éditeur et celui de « SimpleEngine Setup ». L'éditeur remet le tout en ordre en s'ouvrant.
 Set-Content -LiteralPath $hub "ancien hub"
+$shell = New-Object -ComObject WScript.Shell
+foreach ($l in @(@($desk, $exe), @($menuLnk, $exe), @($setupLnk, $hub))) {
+    $s = $shell.CreateShortcut($l[0]); $s.TargetPath = $l[1]; $s.Save()
+}
+$json = Join-Path $dir "install.json"
+[IO.File]::WriteAllText($json, ((Get-Content -Raw -Encoding utf8 $json) -replace '"one_shortcut": true', '"one_shortcut": false'))
 Start-Process $desk
 $editor = WaitFor "editor" 30
 Start-Sleep 40
 $alive = $editor -and -not $editor.HasExited
-Check "l'éditeur s'ouvre par le raccourci du bureau" ([bool]$alive) $(if ($alive) { $editor.Refresh(); "fenêtre « $($editor.MainWindowTitle) »" } else { "absent ou fermé après 40 s" })
-Photo "editeur-raccourci"
+Check "l'éditeur s'ouvre par un ancien raccourci" ([bool]$alive) $(if ($alive) { $editor.Refresh(); "fenêtre « $($editor.MainWindowTitle) »" } else { "absent ou fermé après 40 s" })
+Photo "editeur-ancien-raccourci"
 $bundled = Join-Path $dir "versions\$current\bin\simpleengine-setup.exe"
 Check "l'éditeur met à jour SimpleEngine Setup" ((Get-FileHash -LiteralPath $hub).Hash -eq (Get-FileHash -LiteralPath $bundled).Hash)
+Check "les anciens raccourcis n'en font plus qu'un" ((Same (Target $desk) $hub) -and (Same (Target $menuLnk) $hub) -and -not (Test-Path $setupLnk)) (Target $desk)
 
 # 4. Éditeur ouvert : rien ne doit être cassé.
 if ($alive) {
@@ -126,6 +158,22 @@ if ($alive) {
     Check "après ce refus, fichiers toujours intacts" ($r.Code -eq 0) $r.Text
     Close $editor
 }
+# Le raccourci ouvre l'accueil, son bouton ouvre l'éditeur, puis l'accueil se ferme.
+$name = [IO.Path]::GetFileNameWithoutExtension($hub)
+Start-Process $desk
+$window = WaitFor $name 20
+Start-Sleep 12
+Photo "accueil"
+Check "le raccourci ouvre l'accueil, sans lancer l'éditeur" ([bool]($window -and -not $window.HasExited -and (Started "editor").Count -eq 0))
+if ($window) { Click $window 200 320 }
+Start-Sleep 1
+Photo "accueil-ouverture"
+$editor = WaitFor "editor" 30
+for ($i = 0; $i -lt 90 -and $window -and -not $window.HasExited; $i++) { Start-Sleep 1 }
+Check "« Ouvrir SimpleEngine » ouvre l'éditeur et ferme l'accueil" ([bool]($editor -and -not $editor.HasExited -and $window.HasExited)) "$i s"
+Photo "accueil-editeur"
+Close $editor
+Close $window
 # Raccourcis perdus et hub ouvert : une réinstallation remet tout en place.
 Remove-Item -LiteralPath $desk, $menuLnk
 $window = Start-Process $hub -PassThru
@@ -136,27 +184,15 @@ Check "réinstaller, éditeur fermé et SimpleEngine Setup ouvert" ($r.Code -eq 
 Check "les raccourcis perdus sont revenus" ((Test-Path $desk) -and (Test-Path $menuLnk))
 Close $window
 
-# Téléchargement depuis le hub, comme une mise à jour : « Installer à côté » de la 0.1.0, deuxième
-# ligne de la liste. Les captures montrent l'écran d'avancement.
-Add-Type -Namespace Win -Name Mouse -MemberDefinition @"
-[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
-[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-public struct RECT { public int L, T, R, B; }
-"@
-[Win.Mouse]::SetProcessDPIAware() | Out-Null
-$window = Start-Process $hub -PassThru
+# Téléchargement depuis le hub, comme une mise à jour : « Installer à côté » de la 0.1.0, dans
+# la liste des versions. Les captures montrent l'écran d'avancement.
+$window = Start-Process $hub -ArgumentList "--versions" -PassThru
 Start-Sleep 12
-$window.Refresh()
-$r = New-Object Win.Mouse+RECT
-[Win.Mouse]::GetWindowRect($window.MainWindowHandle, [ref]$r) | Out-Null
-$k = ($r.R - $r.L) / 880
 Photo "hub"
-[Win.Mouse]::SetCursorPos($r.L + 785 * $k, $r.T + 278 * $k) | Out-Null
-Start-Sleep 1
-[Win.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
-[Win.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+# Rang de la 0.1.0 dans la liste : une ligne de 48 par version stable publiée.
+$published = [string[]]@((Invoke-RestMethod "https://api.github.com/repos/ThomasGJack/SimpleEngine/releases?per_page=30") |
+    Where-Object { -not $_.prerelease -and -not $_.draft } | ForEach-Object { $_.tag_name })
+Click $window 785 (230 + 48 * [Math]::Max(0, [Array]::IndexOf($published, "v0.1.0")))
 for ($i = 1; $i -le 6; $i++) { Start-Sleep -Milliseconds 700; Photo "telechargement-$i" }
 $there = $false
 for ($i = 0; $i -lt 120 -and -not $there; $i++) {
@@ -183,7 +219,6 @@ $text = Get-Content -Raw -Encoding utf8 $project
 [IO.File]::WriteAllText($project, ($text -replace 'engine = "[^"]*"', 'engine = "9.0.0"'))
 Invoke-Item -LiteralPath $project
 Start-Sleep 15
-$name = [IO.Path]::GetFileNameWithoutExtension($hub)
 $window = WaitFor $name 15
 Check "projet d'une version plus récente : une fenêtre l'explique, l'éditeur ne s'ouvre pas" ([bool]($window -and (Started "editor").Count -eq 0))
 Photo "projet-trop-recent"

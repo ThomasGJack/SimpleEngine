@@ -13,7 +13,7 @@ BEGIN
     BLOCK "040C04B0"
     BEGIN
       VALUE "CompanyName", "SimpleGames"
-      VALUE "FileDescription", "SimpleEngine Setup"
+      VALUE "FileDescription", "SimpleEngine"
       VALUE "FileVersion", "@VERSION@"
       VALUE "InternalName", "simpleengine-setup"
       VALUE "LegalCopyright", "SimpleGames. GPL v3 + exception Jeux libres"

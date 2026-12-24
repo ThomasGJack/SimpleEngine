@@ -77,8 +77,19 @@ pub struct InstallState {
     pub channel: Channel,
     #[serde(default)]
     pub system: SystemOptions,
+    /// Effets animés de l'accueil et de l'installeur.
+    #[serde(default = "yes")]
+    pub animations: bool,
+    /// Vrai si les raccourcis mènent à l'accueil. Jusqu'à la 0.2.1, il y en avait deux : l'éditeur
+    /// et « SimpleEngine Setup ».
+    #[serde(default)]
+    pub one_shortcut: bool,
     #[serde(default)]
     pub versions: Vec<InstalledVersion>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for InstallState {
@@ -88,6 +99,8 @@ impl Default for InstallState {
             current: None,
             channel: Channel::Stable,
             system: SystemOptions::default(),
+            animations: true,
+            one_shortcut: false,
             versions: Vec::new(),
         }
     }

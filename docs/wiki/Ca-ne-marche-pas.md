@@ -25,7 +25,7 @@ Un programme récent et peu répandu peut être signalé à tort.
 1. Télécharge de nouveau l'installeur depuis la page officielle.
 2. Compare son empreinte, une suite de caractères propre à chaque fichier, avec celle de `SHA256SUMS.txt` sur la même page. Pour l'obtenir, ouvre PowerShell dans le dossier du fichier et tape `Get-FileHash` suivi de son nom.
 3. Si les empreintes sont différentes, supprime le fichier. Si elles sont identiques, restaure-le depuis l'historique de l'antivirus et autorise le dossier `%LOCALAPPDATA%\Programs\SimpleEngine`.
-4. Dans **SimpleEngine Setup**, clique sur **Réparer** pour remettre les fichiers supprimés.
+4. Dans la [gestion des versions](Installer-SimpleEngine#mettre-à-jour-réparer-désinstaller), clique sur **Réparer** pour remettre les fichiers supprimés.
 
 Ne désactive pas ton antivirus.
 
@@ -37,7 +37,7 @@ Ne désactive pas ton antivirus.
 
 ### Je ne trouve ni le tutoriel ni les modèles
 
-La version 0.1.0 ne les contient pas. Ouvre **SimpleEngine Setup** et clique sur **Mettre à jour**.
+La version 0.1.0 ne les contient pas. Ouvre la [gestion des versions](Installer-SimpleEngine#mettre-à-jour-réparer-désinstaller) et clique sur **Mettre à jour**.
 
 ### La compilation des sources échoue
 
@@ -57,11 +57,11 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
 
 ### Mon projet vient d'une version plus récente
 
-Un projet enregistré avec une version récente ne s'ouvre pas dans une plus ancienne. Ouvre **SimpleEngine Setup** et clique sur **Mettre à jour**.
+Un projet enregistré avec une version récente ne s'ouvre pas dans une plus ancienne. Ouvre la [gestion des versions](Installer-SimpleEngine#mettre-à-jour-réparer-désinstaller) et clique sur **Mettre à jour**.
 
 ### Rien ne se passe au double-clic
 
-1. Si tu as utilisé l'installeur, ouvre **SimpleEngine Setup** et clique sur **Réparer**.
+1. Si tu as utilisé l'installeur, ouvre la [gestion des versions](Installer-SimpleEngine#mettre-à-jour-réparer-désinstaller) et clique sur **Réparer**.
 2. Cherche un rapport d'erreur :
    - pour l'éditeur, dans `%LOCALAPPDATA%\SimpleEngine\editor\crashes` ;
    - pour un jeu, le fichier `last_error.txt` ou le dossier `crashes` dans `%LOCALAPPDATA%\SimpleEngine\`, sous le nom du jeu.
@@ -137,7 +137,7 @@ Le résultat de **Exporter → Jeu pour ordinateur** s'affiche dans le panneau *
 | Message | Solution |
 |---|---|
 | « scène de départ introuvable » | Ouvre la bonne scène, puis menu **Fichier**, **Définir comme scène de départ** |
-| « runtime du jeu introuvable » | Ouvre **SimpleEngine Setup** et clique sur **Réparer** |
+| « runtime du jeu introuvable » | Ouvre la [gestion des versions](Installer-SimpleEngine#mettre-à-jour-réparer-désinstaller) et clique sur **Réparer** |
 | Accès refusé, ou fichier utilisé | Ferme le jeu compilé, puis relance **Exporter → Jeu pour ordinateur** |
 | « lancement de cargo impossible » | L'éditeur a besoin de Rust pour fabriquer le jeu. Installe les outils de [Compiler depuis les sources](Compiler-depuis-les-sources). À partir de la 0.2.0, un éditeur installé s'en passe : mets-le à jour |
 

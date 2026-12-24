@@ -2664,13 +2664,14 @@ impl WindowFrame {
     }
 
     /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre, ou tout
-    /// (`everything`). Renvoie le temps de compilation.
+    /// (`everything`). `drawing` est appelée avant de dessiner. Renvoie le temps de compilation.
     pub(crate) fn warm_up(
         &self,
         gpu: &GpuContext,
         three: &mut Renderer3d,
         size: (u32, u32),
         everything: bool,
+        drawing: impl Fn(),
     ) -> Result<std::time::Duration, se_render::RenderError> {
         self.with_frames(|frames| match frames.first() {
             Some(frame) => {
@@ -2679,6 +2680,7 @@ impl WindowFrame {
                     three.prepare_pipelines(gpu, &frame.post);
                 }
                 let before = start.elapsed();
+                drawing();
                 Ok(before + three.warm_up(gpu, size, frame)?)
             }
             None => Ok(std::time::Duration::ZERO),

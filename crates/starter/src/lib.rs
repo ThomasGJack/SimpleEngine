@@ -29,7 +29,8 @@ pub use dialog::{open_folder, pick_folder};
 pub use error::StarterError;
 pub use examples::{Example, copy_example, example, examples};
 pub use hub::{
-    BUNDLED_HUB, INSTALLED_HUB, installation_of, refresh_hub, replace_program, replaced_program,
+    BUNDLED_HUB, INSTALLED_HUB, ONE_SHORTCUT_ARG, READY_ENV, has_old_shortcuts, installation_of,
+    refresh_hub, replace_program, replaced_program, signal_ready,
 };
 pub use online::{ONLINE_RULES, ONLINE_SERVER, OnlineGame, OnlineView, SoloGame, make_online};
 pub use paths::{bring_engine_asset, data_dir, default_projects_dir, engine_assets, engine_root};

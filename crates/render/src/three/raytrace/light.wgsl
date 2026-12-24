@@ -308,6 +308,20 @@ fn believed(past: vec4<f32>, count: f32, mean: f32, error: f32) -> f32 {
     return clamp(l, mean - slack, mean + slack) / max(l, 1e-6);
 }
 
+// Arrondi au hasard, juste en moyenne, vers une valeur que la texture à 16 bits sait ranger. Une
+// moyenne de centaines d'images change moins que le pas de ces nombres : l'arrondi du GPU,
+// toujours dans le même sens, l'assombrissait peu à peu ou la figeait.
+fn round_fairly(v: vec4<f32>, p: vec2<i32>, salt: u32) -> vec4<f32> {
+    let step = exp2(max(floor(log2(max(v, vec4<f32>(1e-9)))), vec4<f32>(-14.0)) - 10.0);
+    var h = vec4<u32>(vec2<u32>(p), params.pace.x, salt) * 1664525u + 1013904223u;
+    // Mélange pcg4d.
+    h += h.yzxy * h.wxyz;
+    h ^= h >> vec4<u32>(16u);
+    h += h.yzxy * h.wxyz;
+    let dice = vec4<f32>(h >> vec4<u32>(8u)) / 16777216.0;
+    return floor(v / step + dice) * step;
+}
+
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
@@ -390,8 +404,8 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    textureStore(diffuse_out, p, diffuse);
-    textureStore(specular_out, p, specular);
+    textureStore(diffuse_out, p, round_fairly(diffuse, p, 0u));
+    textureStore(specular_out, p, round_fairly(specular, p, 1u));
     textureStore(state_out, p, state);
 }
 
@@ -562,7 +576,9 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             let k = kernel[abs(x)] * kernel[abs(y)] * q.same;
             // Le plus bruité des deux décide, dans les deux sens : un point clair rare donne à ses
             // voisins autant qu'il en reçoit, et la lumière totale est gardée.
-            let spread = 2.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
+            // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et
+            // laissait des taches larges sur les murs peu éclairés.
+            let spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
             let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away, q.turn));
             sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
             sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
