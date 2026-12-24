@@ -8,9 +8,9 @@
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use se_net::MoveInput;
 
-use super::engine::{FUEL_DENSITY, RPM, full_torque, shift, total_ratio};
+use super::engine::{FUEL_DENSITY, RPM, full_torque, shift, shift_by_hand, total_ratio};
 use super::params::{AIR_DENSITY, RealCarParams};
-use super::state::{AIR_TEMPERATURE, CarState, WHEELS};
+use super::state::{AIR_TEMPERATURE, CarState, ENGINE_CUT, WHEELS};
 use super::tyre::{
     BURST_TEMPERATURE, FLAT_DROP, Tyre, flatness, heat_and_wear, leak, over_inflated,
 };
@@ -85,9 +85,29 @@ fn driver(
         0 if forward.abs() < 0.5 => (0.0, 0.4, car.gear < 0),
         0 => (0.0, 0.0, car.gear < 0),
     };
+    // Boîte manuelle : la pédale de frein ne fait que freiner, et au point mort la voiture roule.
+    let manual = car.asked != 0;
+    let (gas, brake, reverse) = if manual {
+        let rest = if forward.abs() < 0.5 && car.gear != 0 {
+            0.4
+        } else {
+            0.0
+        };
+        match input.y {
+            1.. => (1.0, 0.0, car.gear < 0),
+            0 => (0.0, rest, car.gear < 0),
+            ..=-1 => (0.0, 1.0, car.gear < 0),
+        }
+    } else {
+        (gas, brake, reverse)
+    };
     car.gas = approach(car.gas, gas, PEDAL_RATE);
     car.brake = approach(car.brake, brake, PEDAL_RATE);
-    shift(p, car, forward.abs(), reverse, dt);
+    if manual {
+        shift_by_hand(p, car, forward, dt);
+    } else {
+        shift(p, car, forward.abs(), reverse, dt);
+    }
 
     // Braquage au clavier : pas plus que ce que les pneus avant peuvent tenir.
     let speed = forward.abs().max(1.0);
@@ -351,14 +371,20 @@ pub fn step_towing(
             .map(|i| car.wheel_speed[i] * drive_share(i))
             .sum();
         let wheel_rpm = driven * ratio * RPM;
+        let cut = car.asked == ENGINE_CUT;
         let launch = if p.electric > 0.5 {
             0.0
+        } else if cut {
+            // Contact coupé : le moteur s'arrête en un instant.
+            (car.rpm - 2500.0 * h).max(0.0)
+        } else if car.gear == 0 {
+            p.idle_rpm + car.gas * (0.92 * p.redline_rpm - p.idle_rpm).max(0.0)
         } else {
             p.idle_rpm + car.gas * 0.9 * (p.torque_rpm - p.idle_rpm).max(0.0)
         };
         let slipping = wheel_rpm < launch;
         car.rpm = wheel_rpm.max(launch).min(p.redline_rpm * 1.05);
-        let powered = car.shift <= 0.0 && !drowned && !empty;
+        let powered = car.shift <= 0.0 && !drowned && !empty && !cut;
         let mut torque = if powered {
             car.gas * demand.power * full_torque(p, car.rpm) * engine_health
         } else {

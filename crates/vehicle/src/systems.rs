@@ -18,6 +18,7 @@ use crate::components::{
 };
 use crate::damage::step::{Crashes, damage_system};
 use crate::damage::{Crash, CrashLog};
+use crate::equipment::VehicleEquipment;
 use crate::ground::GroundResource;
 use crate::hull::VehicleHull;
 use crate::land::dig;
@@ -96,6 +97,9 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
             .get::<Transform3d>(entity)
             .map_or(Vec3::ZERO, |t| t.translation);
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
+        state.car.asked = world
+            .get::<VehicleEquipment>(entity)
+            .map_or(0, VehicleEquipment::asked);
         if let VehicleParams::Built(b) = &vehicle.params
             && b.land.bike.is_some()
         {
@@ -482,6 +486,7 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "VehicleHull",
     "VehicleRigging",
     "VehicleLights",
+    "VehicleEquipment",
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",

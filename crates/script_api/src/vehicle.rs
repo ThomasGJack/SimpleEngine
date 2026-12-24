@@ -9,6 +9,7 @@ use se_script::api;
 use se_vehicle::damage::tools::{
     CrashWish, crash_command, repair_command, report, shell_command, tell,
 };
+use se_vehicle::equipment::tools;
 use se_vehicle::naval::{Damage, damage_command};
 use se_vehicle::seats::vehicle_of;
 use se_vehicle::sonar::{Mode, listen};
@@ -254,7 +255,65 @@ pub(crate) const FUNCTIONS: Functions = &[
         ),
         sonar,
     ),
+    (
+        api(
+            "vehicle",
+            "equip",
+            &[
+                ("vehicle", "EntityId"),
+                (
+                    "settings",
+                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
+                ),
+            ],
+            "",
+            "Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.equip(auto, { windows = { fl = 1 }, trunk = 1 })\nvehicle.equip(auto, { gearbox = \"manual\", gear = 1 })",
+        ),
+        equip,
+    ),
+    (
+        api(
+            "vehicle",
+            "equipment",
+            &[("vehicle", "EntityId")],
+            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
+            "Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlog.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, \"boutons\")",
+        ),
+        equipment,
+    ),
+    (
+        api(
+            "vehicle",
+            "control_at",
+            &[
+                ("vehicle", "EntityId"),
+                ("eye", "{number}"),
+                ("direction", "{number}"),
+            ],
+            "string?",
+            "Bouton du modèle que l'on regarde, ou portière dont on regarde la poignée, à portée de main ; nil sinon. À donner ensuite à vehicle.equip par press.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlog.info(vehicle.control_at(auto, { 19.6, 1.2, 0 }, { 0, -0.4, -1 }) or \"rien\")",
+        ),
+        control_at,
+    ),
 ];
+
+fn equip(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let command = tools::equip_command(world, a.id("vehicle")?, &table(a, "settings"))?;
+    run(world, registry, command)?;
+    Ok(Value::Null)
+}
+
+fn equipment(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    tools::report(world, a.id("vehicle")?)
+}
+
+fn control_at(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let (eye, look) = (a.vec3("eye")?, a.vec3("direction")?);
+    json(tools::control_at(world, a.id("vehicle")?, eye, look)?)
+}
 
 fn run(world: &mut World, registry: &ComponentRegistry, command: Command) -> Result<(), String> {
     command

@@ -315,7 +315,10 @@ fn drive_of(
     } else {
         (memory.awake - dt).max(0.0)
     };
-    let stopped = state.is_some_and(|s| s.has(FLAG_ENGINE_OFF));
+    let cut = world
+        .get::<crate::VehicleEquipment>(entity)
+        .is_some_and(|e| !e.engine);
+    let stopped = cut || state.is_some_and(|s| s.has(FLAG_ENGINE_OFF));
     let running = hint.running.unwrap_or(memory.awake > 0.0) && !stopped;
 
     let real = state.filter(|_| vehicle.params.real_car().is_some());

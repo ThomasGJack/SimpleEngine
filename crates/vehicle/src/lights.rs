@@ -136,6 +136,11 @@ impl VehicleLights {
         // La pédale du milieu freine en avant et fait reculer à l'arrêt.
         self.brake = (input.y < 0 && state.speed > CREEP) || (input.y > 0 && state.speed < -CREEP);
         self.reverse = state.speed < -0.05 || (input.y < 0 && state.speed <= CREEP);
+        if state.car.asked != 0 {
+            // Boîte manuelle : la pédale freine toujours, le levier dit la marche arrière.
+            self.brake = input.y < 0;
+            self.reverse = state.car.gear < 0;
+        }
         self
     }
 }
