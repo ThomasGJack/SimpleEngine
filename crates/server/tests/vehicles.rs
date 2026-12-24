@@ -337,6 +337,9 @@ fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
     let mut predicted_response: [Option<Duration>; 2] = [None, None];
     let mut server_response: [Option<Duration>; 2] = [None, None];
     let mut drive_start: [Option<Instant>; 2] = [None, None];
+    // Début de l'appui sur `use` : compté depuis la première image qui l'envoie, pour qu'un
+    // arrêt de la machine à cet instant ne fasse pas sauter l'appui.
+    let mut use_start: [Option<Instant>; 2] = [None, None];
     let mut late_frames = 0;
     while !ai.is_finished() {
         game.poll();
@@ -360,7 +363,11 @@ fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
             let use_at = Duration::from_millis(if i == 0 { 500 } else { 3500 });
             let driving = vehicles[i].vehicle().is_some();
             let input = match since {
-                Some(s) if !driving && s >= use_at && s < use_at + Duration::from_millis(100) => {
+                Some(s)
+                    if !driving
+                        && s >= use_at
+                        && now - *use_start[i].get_or_insert(now) < Duration::from_millis(100) =>
+                {
                     MoveInput::default().with_buttons(BUTTON_USE)
                 }
                 Some(s) if i == 1 && !driving && s < Duration::from_millis(3200) => {
