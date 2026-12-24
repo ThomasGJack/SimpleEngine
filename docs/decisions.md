@@ -1193,7 +1193,7 @@ Test à 1000 joueurs sur le PC fixe, optimisé, 5 passes avant et 5 après en al
 | Sujet | Décision | Raison |
 |---|---|---|
 | Perte du GPU | Tout le rendu est recréé (périphérique, textures, modèles, écrans) à partir de l'ECS et des assets ; aucun état de jeu ne vit sur la carte graphique | Rien à sauvegarder avant la perte, qui arrive sans prévenir |
-| Pilote pendant la reprise | Gardé chargé jusqu'à la réouverture, puis relu du disque si elle échoue | Sans shader à compiler, une scène 2D mettait 9,8 s à revenir sur une machine chargée, contre 0,1 s de travail pour le moteur |
+| Pilote pendant la reprise | Gardé chargé jusqu'à la réouverture, puis relu du disque si elle échoue | Sans shader à compiler, une scène 2D mettait 9,8 s à revenir sur une machine chargée, contre 0,1 s de travail pour le moteur. Sur le PC fixe au repos (24 décembre 2026) : 1,5 s en 2D et 2,0 s en 3D dès le premier lancement, dont 1,4 s pour rouvrir la carte |
 | Essai de la reprise | Outil MCP `test_gpu_loss`, qui détruit vraiment le périphérique | Une reprise jamais essayée ne marche pas le jour où elle sert |
 | Pipelines | Créés avant la première image continue pour la qualité choisie et pour le dernier palier de la qualité automatique ; toute création passe par `three/pipelines.rs`, qui la compte | Une compilation en pleine partie fige l'image ; le compteur rend l'oubli visible dans un test |
 | `renderer.rs` | Découpé en modules d'un même dossier, sans changer le contenu des fonctions | Plusieurs phases peuvent y travailler en même temps |
@@ -1929,7 +1929,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
 | Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
 | Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du deuxième rebond (le premier, lu dans le cache, faussait les murs : une case oublie d'où elle est regardée), sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
-| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
+| Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente ; à 35 %, la rue et la salle des lampes coûtent 5 ms de plus pour 0,001 à 0,002 d'écart en moins en mouvement |
 | Ombre d'un objet qui bouge | Quand un objet bouge, la moyenne gardée est ramenée dans ce que permettent les 25 tirages voisins de l'image, puis pèse 6 tirages au plus | Le sol, lui, ne bouge pas : l'ombre y restait plusieurs images. Rien à payer dans une scène immobile |
 | Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
 | Tirage des sources | Arbre de boîtes descendu selon puissance / distance² (Conty Estevez et Kulla 2018), pour les objets lumineux et, au-delà de 64, pour les lampes | Tirée au hasard parmi des centaines, une lampe est presque toujours trop loin pour compter |
@@ -2115,7 +2115,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Forme et lumière des nuages | Inchangées : la Voûte décide seulement où et quand le calcul est refait | L'écart à la référence de la phase 159 reste valable |
 | Lumière de l'air | Une table par angle avec le soleil et hauteur du regard, refaite quand le soleil bouge ; les fonctions de phase restent calculées par pixel | Le tour du soleil reste net avec une petite table |
 | Nuages | Un pixel par bloc de 16 recalculé à chaque image, le reste repris là où le nuage se trouvait (distance du nuage, caméra, vent) | Même image une fois au repos, avec moins de grain |
-| Ce qui a changé trop vite | Tout est recalculé sur l'image : éclair, saut du soleil, de la caméra ou du zoom, grande rotation | Aucune traînée ; ces images coûtent plus cher, comme avant |
+| Éclairs | Leur lumière est calculée à part, par les rayons de l'image, puis étendue à la forme nette du nuage ; le nuage, lui, continue d'être repris | Tout recalculer demandait seize fois plus de rayons en « moyen » : sur le PC fixe, l'image passait de 4 à 37 ms sous une averse, à chaque éclair |
+| Ce qui a changé trop vite | Tout est recalculé sur l'image : saut du soleil, de la caméra ou du zoom, grande rotation | Aucune traînée ; ces images coûtent plus cher, comme avant |
 | Résolution par défaut | Pleine résolution en moyen, haut et ultra, moitié en bas | À moitié, le bord des nuages est un peu plus flou |
 | Nuages et pluie devant le décor | Un pixel sur quatre, ramené à l'écran en suivant la profondeur | Le bord des immeubles et des arbres reste net |
 | Captures | Calcul complet, réglage ignoré | Une image isolée n'a pas de précédente, et doit être la même à chaque fois |
@@ -2602,3 +2603,10 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Licences acceptées | Celles qui vont avec la GPL v3 et avec un jeu fermé et payant ; la MPL 2.0 en fait partie, avec l'adresse des sources | Un créateur ne doit jamais découvrir une obligation cachée |
 | Protocoles Wayland de KDE | Gardés et cités : leurs fichiers sont en LGPL 2.1, mais seules leurs interfaces entrent dans le programme Linux | La LGPL permet cet usage ; rien à changer pour le jeu |
 | Valeurs des matériaux | Sources citées une à une dans `LICENCES.txt` | Certaines tables demandent de nommer leurs auteurs |
+
+### Lampe dans une ampoule (24 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lampe placée dans un objet opaque | Une coque qui l'entoure à moins de 30 cm ne l'arrête pas, en ultra et dans l'image de référence | Un débutant met une boule brillante autour de sa lampe ; les cartes d'ombre faisaient déjà ainsi. Une caisse plus grande garde la lumière |
+| Lumière ultra pas encore compilée | La partie commence avec la lumière de la haute qualité, puis passe en ultra toute seule | Au tout premier lancement, le pilote y passe plus d'une minute sur un seul cœur ; une image juste mais plus simple vaut mieux qu'une attente |

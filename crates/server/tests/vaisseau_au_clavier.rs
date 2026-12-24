@@ -185,10 +185,11 @@ impl Party {
 #[test]
 fn a_player_flies_and_the_passenger_sees_the_same_flight() {
     // Une machine figée pile à un changement d'allure prolonge à l'écran d'un joueur l'ancienne
-    // vitesse (jusqu'à 300 m/s) : l'écart est alors normal. La scène est rejouée, et la dernière
-    // fois rien n'est excusé.
+    // vitesse (jusqu'à 300 m/s) : l'écart est alors normal. Un arrêt plus court qu'un tick (50 ms)
+    // tient dans la marge d'affichage ; au-delà, l'écart atteint 9 m dès 60 ms d'arrêt. La scène est
+    // rejouée, et la dernière fois rien n'est excusé.
     for _ in 0..2 {
-        match fly_together(Duration::from_millis(100)) {
+        match fly_together(Duration::from_millis(50)) {
             None => return,
             Some(gap) => eprintln!("machine figée {gap:?} pendant le vol : on recommence"),
         }

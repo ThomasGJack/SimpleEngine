@@ -239,7 +239,13 @@ fn a_storm_is_the_same_for_everyone_even_latecomers() {
         for (a, b) in seen.iter().zip(&told) {
             assert!(a.at == b.at && a.position.distance(b.position) < 0.5);
         }
-        assert!((rain(&sky, &env) - rain(&truth, &env)).abs() < 3.0);
+        // L'orage passe : sa pluie change de 0,6 mm/h par seconde de ciel. Elle se compare donc au
+        // même instant, l'écart d'horloge étant déjà vérifié plus haut.
+        let sky = LivingSky {
+            clock: truth.clock,
+            ..sky
+        };
+        assert!((rain(&sky, &env) - rain(&truth, &env)).abs() < 0.1);
     }
 }
 

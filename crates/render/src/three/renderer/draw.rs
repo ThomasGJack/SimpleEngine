@@ -882,8 +882,9 @@ impl Renderer3d {
             ),
         );
         self.timer.mark(encoder, "vitesse des objets");
+        let mut lit_by_rays = false;
         if rt_light {
-            self.run_path_light(
+            lit_by_rays = self.run_path_light(
                 gpu,
                 encoder,
                 &rts,
@@ -1016,6 +1017,13 @@ impl Renderer3d {
             ),
             sun_shadows,
         );
+        self.rt_stats.path_lighting = lit_by_rays;
+        if self.light_waits(frame) {
+            self.rt_stats.fallbacks.push(
+                "éclairage ultra : shaders en préparation ; lumière de la haute qualité en attendant"
+                    .to_owned(),
+            );
+        }
         self.post.set_ray_traced(hybrid_out, path_done);
 
         let post_frame = PostFrame {

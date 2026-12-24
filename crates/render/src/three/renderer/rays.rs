@@ -104,6 +104,7 @@ pub(super) struct RtState {
     pub(super) pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
+    pub(super) programs: TracePrograms,
     /// Ciel vu par les rayons (référence et reflets).
     pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.
@@ -540,7 +541,7 @@ impl Renderer3d {
             .map(|(view, _)| view);
         let light = rt
             .light
-            .get_or_insert_with(|| PathLight::new(gpu, DEPTH_FORMAT));
+            .get_or_insert_with(|| PathLight::new(&gpu.device, rt.programs.filters.clone()));
         let samples = if capture {
             reference_batch(g.size).max(STILL_LIGHT_SAMPLES)
         } else {
@@ -628,6 +629,8 @@ impl Renderer3d {
             reflections: hybrid.is_some_and(|h| h.reflections.is_some()),
             ao: hybrid.is_some_and(|h| h.ao.is_some()),
             bounce_light: hybrid.is_some_and(|h| h.bounce.is_some()),
+            // Noté par `draw_frame`, qui sait si l'éclairage a été posé.
+            path_lighting: false,
             path_tracing: path,
             denoise: (hybrid.is_some() || path) && rts.denoise,
             trace_size: match (hybrid, path) {

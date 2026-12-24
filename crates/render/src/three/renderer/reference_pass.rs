@@ -140,7 +140,7 @@ impl Renderer3d {
         }
         let reference = rt
             .reference
-            .get_or_insert_with(|| ReferenceTracer::new(gpu));
+            .get_or_insert_with(|| ReferenceTracer::new(gpu, rt.programs.clone()));
         reference.stats.skipped = order
             .iter()
             .filter(|i| {

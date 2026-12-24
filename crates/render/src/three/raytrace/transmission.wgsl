@@ -51,3 +51,35 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     }
     return light_filtered(origin, dir, t_max);
 }
+
+// Une lampe posée dans son ampoule, un globe ou un phare fermé : sa lumière en sort. Au-delà de cette
+// distance (m), l'objet qui l'entoure est une pièce ou un meuble, et il l'arrête.
+const LAMP_CASE: f32 = 0.3;
+
+// Comme `light_past` jusqu'à une lampe, sans l'objet fermé qui la contient : vu d'elle, il montre
+// d'abord l'envers d'une face. Même règle que les cartes d'ombre, qui ne dessinent pas l'envers.
+fn lamp_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
+    let light = light_past(origin, dir, t_max);
+    if any(light > vec3<f32>(0.0)) {
+        return light;
+    }
+    let lamp = origin + dir * t_max;
+    let reach = min(LAMP_CASE, t_max);
+    // 1 opaque.
+    var still: ray_query;
+    rayQueryInitialize(&still, tlas, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
+    rayQueryProceed(&still);
+    var hit = rayQueryGetCommittedIntersection(&still);
+    var moving: ray_query;
+    rayQueryInitialize(&moving, tlas_moving, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
+    rayQueryProceed(&moving);
+    let other = rayQueryGetCommittedIntersection(&moving);
+    let none = hit.kind == RAY_QUERY_INTERSECTION_NONE;
+    if other.kind != RAY_QUERY_INTERSECTION_NONE && (none || other.t < hit.t) {
+        hit = other;
+    }
+    if hit.kind == RAY_QUERY_INTERSECTION_NONE || hit.front_face {
+        return light;
+    }
+    return light_past(origin, dir, max(t_max - hit.t * 1.001 - 1e-3, 0.002));
+}

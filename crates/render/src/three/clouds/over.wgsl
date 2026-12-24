@@ -54,6 +54,6 @@ fn fs_over(in: OverOut) -> Veil {
     let clear = haze(c.distance, rd);
     let air = clear_air(rd, nature.sun.xyz);
     let covered = 1.0 - c.transmit;
-    let color = c.color * clear + air * (1.0 - clear) * covered;
+    let color = (c.color + c.flash) * clear + air * (1.0 - clear) * covered;
     return Veil(vec4<f32>(color, covered), vec4<f32>(covered), vec4<f32>(covered));
 }
