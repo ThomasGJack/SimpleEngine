@@ -5,11 +5,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+
+## [0.2.2] - 2026-12-25
+
+Notes courtes, en français et en anglais : [`docs/versions/0.2.2.md`](docs/versions/0.2.2.md).
+
 - **Un accueil au lancement de SimpleEngine.** La première page dit si le moteur est à jour ou si une nouvelle version est sortie, et l'installe en un clic si vous le voulez. « Ouvrir SimpleEngine » lance l'éditeur tout de suite, même sans Internet, et vos projets récents sont à côté.
 - **Un seul raccourci.** Celui de SimpleEngine ouvre l'accueil ; « SimpleEngine Setup » disparaît du menu Démarrer. Les installations existantes sont reprises toutes seules. « Versions et réparation », en bas de l'accueil, remplace l'ancienne fenêtre.
 - **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
-
 - **Deux démos techniques dans le dépôt, dossier `demos/`.** « Dernier Virage » (course en ligne, puis une carte libre avec ses zones de feu, d'eau, d'électricité, de saisons, d'avions et de bateaux) et « Maison électrique » (un cordon trop court fait sauter le disjoncteur du salon). L'installeur ne les contient pas.
 - **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
 

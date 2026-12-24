@@ -57,4 +57,4 @@ Avant la sortie, lis [Plateformes](Plateformes), puis [Publier et vendre son jeu
 Tu peux [contribuer](Contribuer) sans écrire de code. Des [tâches faciles](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) sont réservées aux nouveaux venus.
 
 > [!NOTE]
-> Le projet est jeune : la version 0.2.1 date du 24 décembre 2026. Ce wiki suit la branche `main`, qui peut avoir un peu d'avance sur elle. [Installer SimpleEngine](Installer-SimpleEngine) t'aide à choisir entre les deux.
+> Le projet est jeune : la version 0.2.2 date du 25 décembre 2026. Ce wiki suit la branche `main`, qui peut avoir un peu d'avance sur elle. [Installer SimpleEngine](Installer-SimpleEngine) t'aide à choisir entre les deux.
