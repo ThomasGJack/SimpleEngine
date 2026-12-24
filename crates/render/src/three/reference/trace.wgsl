@@ -1526,31 +1526,51 @@ fn is_sky(p: vec2<u32>) -> bool {
 const LIST_HEAD: u32 = 4u;
 const LIST_ROWS: u32 = 8u;
 
-fn list_pixel(p: vec2<u32>) {
-    let i = atomicAdd(&reservoirs[3], 1u);
-    atomicStore(&reservoirs[LIST_HEAD + i], p.x | (p.y << 16u));
-    atomicMax(&reservoirs[0], i / (32u * LIST_ROWS) + 1u);
+// Pixels à éclairer d'un carré de 8 × 8, et leur place dans la liste.
+var<workgroup> listed: atomic<u32>;
+var<workgroup> list_start: u32;
+
+// Range les pixels d'un même carré côte à côte : dispersés, leurs rayons partaient en désordre et
+// coûtaient jusqu'à un cinquième de plus.
+fn list_pixels(p: vec2<u32>, lighted: bool, lane: u32) {
+    var slot = 0u;
+    if lighted {
+        slot = atomicAdd(&listed, 1u);
+    }
+    workgroupBarrier();
+    if lane == 0u {
+        let count = atomicLoad(&listed);
+        if count > 0u {
+            list_start = atomicAdd(&reservoirs[3], count);
+            atomicMax(&reservoirs[0], (list_start + count - 1u) / (32u * LIST_ROWS) + 1u);
+        }
+    }
+    workgroupBarrier();
+    if lighted {
+        atomicStore(&reservoirs[LIST_HEAD + list_start + slot], p.x | (p.y << 16u));
+    }
 }
 
 // Pixels laissés de côté par `cs_plan` : leur surface seulement, pour retrouver la lumière des
 // images précédentes. À part de `cs_light`, dont le programme est si gros que ces pixels coûtaient
 // 4 ms à eux seuls sur une RTX 5070 Ti en 1080p.
 @compute @workgroup_size(8, 8)
-fn cs_surface(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= params.size.x || id.y >= params.size.y {
-        return;
-    }
+fn cs_surface(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+) {
+    let inside = id.x < params.size.x && id.y < params.size.y;
     let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(params.size.xy);
     let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
     let dir = normalize(far.xyz / far.w - params.camera.xyz);
-    let sky_only = is_sky(id.xy);
+    let sky_only = inside && is_sky(id.xy);
     // Dans le ciel, seulement ce qui est transparent : du verre, s'il y en a.
-    var lighted = turn_of(id.xy) != 0u;
+    var lighted = inside && turn_of(id.xy) != 0u;
     if sky_only {
         lighted = params.scene.w == 1u && trace_ray(params.camera.xyz, dir, FAR, MASK_TRANSPARENT).found;
     }
-    if lighted {
-        list_pixel(id.xy);
+    list_pixels(id.xy, lighted, lane);
+    if lighted || !inside {
         return;
     }
     let p = vec2<i32>(id.xy);
