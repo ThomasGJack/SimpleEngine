@@ -292,7 +292,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
-    if params.pace.y == 0u || count < 64.0 {
+    if count < 24.0 {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
     return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
