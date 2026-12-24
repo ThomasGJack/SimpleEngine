@@ -134,6 +134,9 @@ impl Fixture {
         let mut player = se_script_api::creator::PlayerData::default();
         player.set_dir(assets.join("parties"));
         engine.world.insert_resource(player);
+        engine
+            .world
+            .insert_resource(se_core::MousePoint(Some([2.0, 1.0])));
         se_script::install_matter(&mut engine.world, assets).unwrap();
         se_brain::install_brains(&mut engine, assets.join("resources")).unwrap();
         se_brain::living::install_living(&mut engine).unwrap();

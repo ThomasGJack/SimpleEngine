@@ -1,5 +1,5 @@
 {
-  "mesure_le": "2026-12-22",
+  "mesure_le": "2026-12-23",
   "machines": [
     {
       "id": "pc",
@@ -10,6 +10,70 @@
     }
   ],
   "mesures": [
+    {
+      "titre": "Ouverture d'un jeu 3D, premier lancement",
+      "machine": "pc",
+      "valeur": 23,
+      "unite": "s",
+      "avant": 42,
+      "sens": "bas",
+      "phrase": "Temps jusqu'à la première image. Les shaders se préparent pendant la lecture des modèles, et la fenêtre ne se fige plus.",
+      "techno": "Démarrage",
+      "reglage": "Premier lancement, qualité haute, 1600 × 900",
+      "decimales": 0,
+      "titre_en": "Opening a 3D game, first launch",
+      "phrase_en": "Time until the first image. Shaders are prepared while the models load, and the window no longer freezes.",
+      "techno_en": "Startup",
+      "reglage_en": "First launch, high quality, 1600 × 900"
+    },
+    {
+      "titre": "Cinq liquides versés à la fois",
+      "machine": "pc",
+      "valeur": 60,
+      "unite": "images/s",
+      "sens": "haut",
+      "phrase": "Cinq liquides coulent ensemble, calculés en entier pendant le jeu : pression, viscosité, adhérence aux parois. La cadence reste à 60 images/s, à quelques images près.",
+      "techno": "Fluides",
+      "reglage": "Qualité haute, 720p",
+      "decimales": 0,
+      "titre_en": "Five liquids poured at once",
+      "phrase_en": "Five liquids flow together, fully simulated during play: pressure, viscosity, adhesion to walls. The frame rate stays at 60 FPS, give or take a few frames.",
+      "unite_en": "FPS",
+      "techno_en": "Fluids",
+      "reglage_en": "High quality, 720p"
+    },
+    {
+      "titre": "Ville de nuit, des milliers de lampes",
+      "machine": "pc",
+      "valeur": 74,
+      "unite": "images/s",
+      "sens": "haut",
+      "phrase": "Chaque lampadaire éclaire vraiment la rue, au milieu des voitures et des passants.",
+      "techno": "Lueur et Myriade",
+      "reglage": "Qualité moyenne, 1080p",
+      "decimales": 0,
+      "titre_en": "City at night, thousands of lamps",
+      "phrase_en": "Every streetlight really lights the street, among the cars and passers-by.",
+      "unite_en": "FPS",
+      "techno_en": "Lueur and Myriade",
+      "reglage_en": "Medium quality, 1080p"
+    },
+    {
+      "titre": "Ville de nuit, des milliers de lampes",
+      "machine": "pc",
+      "valeur": 30,
+      "unite": "images/s",
+      "sens": "haut",
+      "phrase": "La même ville, avec ombres et reflets en ray tracing.",
+      "techno": "Lueur et Myriade",
+      "reglage": "Qualité haute, 1080p",
+      "decimales": 0,
+      "titre_en": "City at night, thousands of lamps",
+      "phrase_en": "The same city, with ray-traced shadows and reflections.",
+      "unite_en": "FPS",
+      "techno_en": "Lueur and Myriade",
+      "reglage_en": "High quality, 1080p"
+    },
     {
       "titre": "Tick serveur, 1 000 joueurs",
       "machine": "pc",
@@ -373,5 +437,6 @@
       "unite_en": "trades",
       "techno_en": "Inventory"
     }
-  ]
+  ],
+  "mesure_du": "2026-12-22"
 }

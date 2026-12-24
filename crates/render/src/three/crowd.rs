@@ -98,6 +98,28 @@ pub fn pack_look_color(rgb: [f32; 3]) -> u32 {
     q(rgb[0]) | (q(rgb[1]) << 8) | (q(rgb[2]) << 16) | (255 << 24)
 }
 
+impl ModelData {
+    /// Donne à chaque pièce la couleur de son emplacement (0 = celle du modèle), comme le fait la
+    /// foule sur le GPU : un personnage qui la quitte garde ainsi sa tenue.
+    pub fn recolor(&mut self, colors: [u32; 4]) {
+        for material in &mut self.materials {
+            let slot = look_slot_of(&material.name) as usize;
+            let Some(color) = slot.checked_sub(1).and_then(|i| colors.get(i)) else {
+                continue;
+            };
+            let [r, g, b, set] = color.to_le_bytes();
+            if set == 0 {
+                continue;
+            }
+            // Même courbe que `look_color` dans `crowd_common.wgsl`.
+            let linear = |c: u8| (f32::from(c) / 255.0).powf(2.2);
+            let alpha = material.base_color[3];
+            material.base_color = [linear(r), linear(g), linear(b), alpha];
+            material.base_color_texture = None;
+        }
+    }
+}
+
 impl CrowdAgent {
     /// Agent en pose de repos, sans teinte ni priorité.
     #[must_use]
@@ -669,13 +691,19 @@ impl ModelData {
         Ok(merged)
     }
 
+    /// Triangles gardés au moins par [`Self::simplified`] : un corps fait de boîtes en a 192.
+    pub const FEWEST_TRIANGLES: usize = 256;
+
     /// Version simplifiée (regroupement de sommets sur une grille) visant `ratio` × le
     /// nombre de triangles. Les sommets ne sont regroupés qu'à l'intérieur d'un même maillage
     /// et d'un même os dominant : les membres ne se soudent pas entre eux. Sert de secours
     /// quand les LOD n'ont pas été générés avec Blender (`tools/blender/foule.py`).
+    ///
+    /// Jamais moins de [`Self::FEWEST_TRIANGLES`] : en dessous, un personnage perd ses membres.
     #[must_use]
     pub fn simplified(&self, ratio: f32) -> ModelData {
-        let target = ((self.triangle_count() as f32 * ratio.clamp(0.01, 1.0)) as usize).max(1);
+        let target = ((self.triangle_count() as f32 * ratio.clamp(0.01, 1.0)) as usize)
+            .max(Self::FEWEST_TRIANGLES);
         let Some((min, max)) = self.bounds() else {
             return self.clone();
         };
@@ -756,6 +784,18 @@ mod tests {
     use crate::{AnimChannel, AnimProperty, AnimationClip, Camera3d, Interpolation, NodeData};
     use crate::{CrowdAgent, SkinData};
     use glam::Quat;
+
+    #[test]
+    fn a_body_made_of_boxes_keeps_its_limbs() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/models/personnage.glb"
+        );
+        let body = ModelData::from_glb_file(path).unwrap();
+        for ratio in [0.3, 0.08] {
+            assert_eq!(body.simplified(ratio).triangle_count(), 192);
+        }
+    }
 
     fn arm() -> Skeleton {
         Skeleton {

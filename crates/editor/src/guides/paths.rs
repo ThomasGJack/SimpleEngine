@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use se_command::EntityId;
+use se_race::{Phase, RaceState};
 use serde_json::{Value, json};
 
 use crate::state::{EditorState, PlayMode, Severity};
@@ -560,6 +561,13 @@ impl EditorState {
             return;
         };
         if self.guide_goal_reached(step.goal) {
+            // Un point de circuit choisi dans la liste n'a pas d'image : la vue va le chercher.
+            if matches!(step.goal, Goal::Select(_))
+                && let Some(id) = self.selected
+                && self.component_value(id, "TrackPoint").is_some()
+            {
+                self.focus_request = Some(Some(id));
+            }
             self.say(
                 Severity::Info,
                 format!("parcours : « {} » fait", step.title),
@@ -572,10 +580,16 @@ impl EditorState {
         let mode = self.mode();
         if let Goal::Play(ticks) = goal {
             let tick = self.engine.tick_count();
+            // Dans le menu ou le compte à rebours d'une course, la partie n'a pas commencé.
+            let world = &mut self.engine.world;
+            let waiting = world
+                .query::<&RaceState>()
+                .iter(world)
+                .any(|race| matches!(race.phase, Phase::Menu | Phase::Countdown));
             let Some(run) = &mut self.guide else {
                 return false;
             };
-            if mode != PlayMode::Playing {
+            if mode != PlayMode::Playing || waiting {
                 run.played_from = None;
                 return false;
             }

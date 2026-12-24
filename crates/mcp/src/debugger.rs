@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Définitions des outils du débogueur.
 #[must_use]
@@ -23,6 +23,7 @@ pub(crate) fn debugger_tool_defs() -> Vec<ToolDef> {
             description: "Lignes d'un script Luau où un point d'arrêt est possible (instructions).",
             schema: object(json!({ "path": path }), &["path"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "debug_set_breakpoint",
@@ -32,6 +33,7 @@ pub(crate) fn debugger_tool_defs() -> Vec<ToolDef> {
                 &["path", "line"],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "debug_clear_breakpoint",
@@ -41,24 +43,28 @@ pub(crate) fn debugger_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "debug_state",
             description: "État du débogueur : points d'arrêt, et si un script est arrêté : fichier, ligne, raison (breakpoint/step), entité, pile d'appels.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "debug_continue",
             description: "Reprend le script arrêté au prochain tick, jusqu'au prochain point d'arrêt.",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "debug_step",
             description: "Pas à pas : exécute jusqu'à la prochaine ligne d'un script en mode débogage (entre dans les fonctions).",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "debug_eval",
@@ -68,6 +74,7 @@ pub(crate) fn debugger_tool_defs() -> Vec<ToolDef> {
                 &["expression"],
             ),
             permission: Scripts,
+            hints: ToolHints::DESTROY,
         },
     ]
 }

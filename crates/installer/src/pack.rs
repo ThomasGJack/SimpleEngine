@@ -136,6 +136,12 @@ pub fn build_manifest(dist: &Path, version: &str, target: &str) -> Result<Payloa
     })
 }
 
+/// Programme Linux (`bin/editor`, `bin/runtime/client`) ou script `.sh`.
+fn is_program(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.ends_with(".sh") || (path.starts_with("bin/") && !name.contains('.'))
+}
+
 /// Écrit l'archive de charge utile.
 pub fn write_payload_zip(dist: &Path, manifest: &PayloadManifest, out: &Path) -> Result<()> {
     let file = std::fs::File::create(out).map_err(|e| SetupError::io(out, e))?;
@@ -155,6 +161,9 @@ pub fn write_payload_zip(dist: &Path, manifest: &PayloadManifest, out: &Path) ->
     zip.write_all(&text).map_err(|e| SetupError::io(out, e))?;
     let mut buf = vec![0u8; 256 * 1024];
     for f in &manifest.files {
+        // Dézippée à la main, la version Linux doit se lancer sans `chmod`.
+        let mode = if is_program(&f.path) { 0o755 } else { 0o644 };
+        let opts = opts.unix_permissions(mode);
         zip.start_file(format!("{FILES_PREFIX}{}", f.path), opts)
             .map_err(zerr)?;
         let src = dist.join(&f.path);
@@ -213,7 +222,7 @@ pub fn copy_program(setup_exe: &Path, out: &Path) -> Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Ok(());
     }
-    std::fs::rename(&tmp, out).map_err(|e| SetupError::io(out, e))
+    se_starter::replace_program(&tmp, out).map_err(|e| SetupError::io(out, e))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -251,4 +260,24 @@ pub fn pack(req: &PackRequest) -> Result<PackOutput> {
         setup,
         manifest,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_program;
+
+    #[test]
+    fn linux_programs_are_executable_once_unzipped() {
+        for path in [
+            "bin/editor",
+            "bin/server",
+            "bin/runtime/client",
+            "tools/lancer.sh",
+        ] {
+            assert!(is_program(path), "{path}");
+        }
+        for path in ["bin/editor.exe", "LICENSE", "assets/scenes/ville.sescene"] {
+            assert!(!is_program(path), "{path}");
+        }
+    }
 }

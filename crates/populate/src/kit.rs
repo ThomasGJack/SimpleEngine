@@ -289,7 +289,8 @@ fn wall(m: &mut MeshPart, opening: Option<(f32, f32, f32)>) {
         let corners = [(ax, ay, -z), (bx, by, -z), (bx, by, z), (ax, ay, z)];
         m.polygon(&corners.map(Vec3::from), out);
     };
-    let (x, y, z) = (X - TONGUE, Y - TONGUE, Z - TONGUE);
+    // Loin sous les languettes : à 50 m, la profondeur ne sépare plus deux faces à 2 mm.
+    let (x, y, z) = (X - TONGUE, Y - TONGUE, Z - 0.03);
     edge((-x, TONGUE), (-x, y), z, Vec3::NEG_X);
     edge((x, TONGUE), (x, y), z, Vec3::X);
     edge((-x, y), (x, y), z, Vec3::Y);

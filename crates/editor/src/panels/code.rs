@@ -16,7 +16,7 @@ use se_script::{Completion, SyntaxError, TestReport, check_source, complete, run
 use se_vcs::{Repo, RepoStatus};
 
 use super::{Tab, Viewer};
-use crate::state::Severity;
+use crate::state::{EditorState, Severity};
 use crate::theme::{self, color};
 
 /// Couleurs de la coloration Luau, selon le thème.
@@ -61,7 +61,7 @@ pub struct GitPanel {
 
 const KEYWORDS: &[&str] = se_script::KEYWORDS;
 
-fn scripts_root(state: &crate::state::EditorState) -> PathBuf {
+fn scripts_root(state: &EditorState) -> PathBuf {
     state
         .engine
         .world
@@ -74,7 +74,7 @@ fn scripts_root(state: &crate::state::EditorState) -> PathBuf {
 
 /// Fichier d'un script : relatif au dossier des scripts, ou à celui des assets après `../`
 /// (scripts des ressources).
-fn script_path(state: &crate::state::EditorState, rel: &str) -> PathBuf {
+fn script_path(state: &EditorState, rel: &str) -> PathBuf {
     match rel.strip_prefix("../") {
         Some(rel) => state.assets_root.join(rel),
         None => scripts_root(state).join(rel),
@@ -195,6 +195,58 @@ impl CodePanel {
     pub fn is_dirty(&self) -> bool {
         self.open.is_some() && self.buffer != self.saved
     }
+
+    /// Enregistre le script ouvert (annulable, comme tout changement).
+    pub(super) fn save(&mut self, state: &mut EditorState) {
+        let Some(rel) = self.open.clone() else {
+            return;
+        };
+        let command = Command::WriteFile {
+            path: script_path(state, &rel).display().to_string(),
+            contents: Some(self.buffer.clone().into_bytes()),
+        };
+        if state.execute(command).is_some() {
+            self.saved.clone_from(&self.buffer);
+            state.say(Severity::Info, format!("code : « {rel} » enregistré"));
+        }
+    }
+
+    /// Enregistre le script ouvert s'il a changé, avant de jouer ou d'exporter : le jeu lit
+    /// les scripts sur le disque. Un fichier modifié entre-temps ailleurs (par une IA, un
+    /// autre éditeur) n'est pas écrasé : un message le dit et rien n'est écrit.
+    pub fn save_if_dirty(&mut self, state: &mut EditorState) {
+        if !self.is_dirty() {
+            return;
+        }
+        let rel = self.open.clone().unwrap_or_default();
+        match std::fs::read_to_string(script_path(state, &rel)) {
+            Ok(disk) if disk != self.saved => state.say(
+                Severity::Warn,
+                format!(
+                    "code : « {rel} » a aussi changé en dehors de l'onglet Code ; tes \
+                     modifications ne sont pas utilisées. « Enregistrer le script » garde les \
+                     tiennes"
+                ),
+            ),
+            _ => self.save(state),
+        }
+    }
+
+    /// Relit le script ouvert s'il a changé sur le disque (écrit par une IA, annulé par
+    /// Ctrl+Z…) et que l'onglet n'a rien à enregistrer.
+    fn follow_disk(&mut self, state: &EditorState) {
+        let Some(rel) = self.open.as_deref().filter(|_| !self.is_dirty()) else {
+            return;
+        };
+        if let Ok(text) = std::fs::read_to_string(script_path(state, rel))
+            && text != self.saved
+        {
+            self.buffer.clone_from(&text);
+            self.saved = text;
+            self.checked = None;
+            self.completions.clear();
+        }
+    }
 }
 
 impl Viewer<'_> {
@@ -212,6 +264,7 @@ impl Viewer<'_> {
             resources.sort();
             files.extend(resources.into_iter().map(|f| format!("../{f}")));
             self.ui_state.code.files = files;
+            self.ui_state.code.follow_disk(self.state);
             self.ui_state.code.scanned = Some(std::time::Instant::now());
         }
         self.ui_state.code.files.clone()
@@ -251,20 +304,7 @@ impl Viewer<'_> {
     }
 
     pub(super) fn code_save(&mut self) {
-        let Some(rel) = self.ui_state.code.open.clone() else {
-            return;
-        };
-        let path = script_path(self.state, &rel);
-        let text = self.ui_state.code.buffer.clone();
-        let command = Command::WriteFile {
-            path: path.display().to_string(),
-            contents: Some(text.clone().into_bytes()),
-        };
-        if self.state.execute(command).is_some() {
-            self.ui_state.code.saved = text;
-            self.state
-                .say(Severity::Info, format!("code : « {rel} » enregistré"));
-        }
+        self.ui_state.code.save(self.state);
     }
 
     /// Clic dans la gouttière : pose ou retire un point d'arrêt du débogueur Luau
@@ -872,5 +912,61 @@ impl Viewer<'_> {
                     .color(color::text()),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::super::EditorUi;
+    use super::*;
+    use crate::state::ObjectKind;
+
+    /// Un script tapé mais pas enregistré est celui que « Jouer », « Enregistrer » et
+    /// « Exporter » utilisent ; un fichier changé ailleurs entre-temps n'est jamais écrasé.
+    #[test]
+    fn playing_uses_the_script_on_screen() {
+        let dir = std::env::temp_dir().join(format!("se_code_jouer_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("assets/scripts")).unwrap();
+        let mut state = EditorState::new(dir.join("assets"), dir.join("mcp.toml")).unwrap();
+        let file = script_path(&state, "panier.luau");
+        std::fs::write(&file, "-- vieux").unwrap();
+        let mut ui = EditorUi::default();
+        let edit = |ui: &mut EditorUi, saved: &str, text: &str| {
+            ui.code.open = Some("panier.luau".to_owned());
+            saved.clone_into(&mut ui.code.saved);
+            text.clone_into(&mut ui.code.buffer);
+        };
+        let disk = || std::fs::read_to_string(&file).unwrap();
+
+        edit(&mut ui, "-- vieux", "-- joué");
+        ui.play(&mut state);
+        assert_eq!(disk(), "-- joué");
+        assert!(!ui.code.is_dirty());
+        state.stop();
+
+        // L'export prend aussi la scène telle qu'elle est à l'écran.
+        edit(&mut ui, "-- joué", "-- exporté");
+        state.create_object(ObjectKind::Square, glam::DVec3::ZERO);
+        assert!(state.has_unsaved_changes());
+        ui.export(&mut state, |state| {
+            assert!(!state.has_unsaved_changes());
+            assert!(state.scene_path.as_ref().unwrap().is_file());
+        });
+        assert_eq!(disk(), "-- exporté");
+
+        // Changé par une IA pendant que l'onglet a des modifications : rien n'est perdu.
+        std::fs::write(&file, "-- IA").unwrap();
+        edit(&mut ui, "-- exporté", "-- moi");
+        ui.play(&mut state);
+        assert_eq!(disk(), "-- IA");
+        assert_eq!(ui.code.buffer, "-- moi");
+        // Sans modification en attente, l'onglet montre le nouveau contenu.
+        edit(&mut ui, "-- exporté", "-- exporté");
+        ui.code.follow_disk(&state);
+        assert_eq!(ui.code.buffer, "-- IA");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

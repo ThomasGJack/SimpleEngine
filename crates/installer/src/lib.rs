@@ -54,9 +54,5 @@ pub fn current_target() -> &'static str {
 
 /// Nom du binaire de l'installeur une fois copié dans le dossier d'installation.
 pub fn setup_exe_name() -> &'static str {
-    if cfg!(windows) {
-        "SimpleEngine Setup.exe"
-    } else {
-        "simpleengine-setup"
-    }
+    se_starter::INSTALLED_HUB
 }

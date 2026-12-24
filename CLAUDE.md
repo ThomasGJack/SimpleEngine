@@ -133,7 +133,7 @@ Le handshake réseau porte une **version de protocole** : un client trop ancien 
 ## 9. MCP
 
 - Écoute sur `127.0.0.1` uniquement, jamais `0.0.0.0`. Token obligatoire.
-- Un outil = une action simple, un résultat structuré et une erreur explicite.
+- Un outil = une action simple, un résultat structuré et une erreur explicite. Son champ `hints` (`ToolHints`) dit ce que son code fait vraiment ; en cas de doute, le plus risqué.
 - Toute nouveauté (phases 110 et suivantes) se crée, se règle et se teste par MCP dès sa sortie, avec des réglages par défaut qui marchent pour un débutant.
 - Chaque appel est enregistré dans le journal IA et passe par `Command` (annulable).
 - Permissions par client : `read`, `scenes`, `scripts`, `run`. Confirmation avant suppression ou écrasement.

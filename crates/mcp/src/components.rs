@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Composants dont on a besoin pour un premier jeu, avec leur rôle.
 const USUAL: &[(&str, &str)] = &[
@@ -232,6 +232,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         description: "Explique un composant `name` : rôle, champs acceptés et valeur de départ à donner à create_entity ou set_component. Sans `name` : les composants courants avec leur rôle, puis la liste de tous les autres.",
         schema: object(json!({ "name": { "type": "string" } }), &[]),
         permission: Permission::Read,
+        hints: ToolHints::READ,
     }]
 }
 

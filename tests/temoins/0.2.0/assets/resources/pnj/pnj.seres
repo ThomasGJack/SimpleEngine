@@ -1,0 +1,5 @@
+version = 1
+name = "pnj"
+description = "Ressource officielle (phase 54) : PNJ à cerveaux (arbre de comportement, utility AI, GOAP), routines, niveau de détail d'IA, mémoire pour PNJ conversationnels, directeur d'évènements. Actions dans le moteur (se_gameplay) : npc.*, director.*"
+resource_version = "1.0.0"
+dependencies = []

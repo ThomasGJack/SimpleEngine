@@ -43,8 +43,13 @@ fn run(cmd: &mut Command, what: &str) -> Result<String> {
     }
 }
 
+/// Sans cela, PowerShell répond dans le jeu de caractères de la console : un « é » lu en UTF-8
+/// devenait illisible.
+const PS_UTF8: &str = "try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}\n";
+
 /// Lance un script PowerShell avec des variables d'environnement.
 fn powershell(script: &str, env: &[(&str, String)], what: &str) -> Result<String> {
+    let script = format!("{PS_UTF8}{script}");
     let mut cmd = Command::new("powershell.exe");
     cmd.args([
         "-NoProfile",
@@ -52,7 +57,7 @@ fn powershell(script: &str, env: &[(&str, String)], what: &str) -> Result<String
         "-ExecutionPolicy",
         "Bypass",
         "-Command",
-        script,
+        &script,
     ]);
     for (k, v) in env {
         cmd.env(k, v);
@@ -67,16 +72,22 @@ function Lnk($path, $target, $arguments, $dir) {
   New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
   $s = $sh.CreateShortcut($path); $s.TargetPath = $target; $s.Arguments = $arguments
   $s.WorkingDirectory = $dir; $s.IconLocation = "$($env:SE_ICON),0"; $s.Save()
+  if (-not (Test-Path -LiteralPath $path)) { throw "$path : absent après sa création" }
 }
+# Un raccourci refusé (dossier protégé, antivirus) n'empêche ni l'autre, ni le registre.
+$bad = @()
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
-if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
-if (Test-Path $desk) { Remove-Item -Force $desk }
-if ($env:SE_MENU -eq '1') {
-  Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_EXE '' $env:SE_EXEDIR
-  Lnk (Join-Path $menu 'SimpleEngine Setup.lnk') $env:SE_SETUP '' $env:SE_ROOT
-}
-if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
+try {
+  if ($env:SE_MENU -eq '1') {
+    Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_EXE '' $env:SE_EXEDIR
+    Lnk (Join-Path $menu 'SimpleEngine Setup.lnk') $env:SE_SETUP '' $env:SE_ROOT
+  } elseif (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
+} catch { $bad += "menu Démarrer : $($_.Exception.Message)" }
+try {
+  if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
+  elseif (Test-Path $desk) { Remove-Item -Force $desk }
+} catch { $bad += "bureau : $($_.Exception.Message)" }
 $k = 'HKCU:\' + $env:SE_KEY
 New-Item -Force -Path $k | Out-Null
 $v = @{ DisplayName='SimpleEngine'; DisplayVersion=$env:SE_VERSION; Publisher='SimpleGames';
@@ -96,9 +107,21 @@ if ($env:SE_ASSOC -eq '1') {
 } elseif (Test-Path "$c\$($env:SE_PROGID)") {
   Remove-Item -Recurse -Force "$c\$($env:SE_PROGID)"
 }
+if ($bad.Count) { [Console]::Error.WriteLine($bad -join ' ; '); exit 1 }
+"#;
+
+/// Écrit « 1 » pour chaque raccourci présent : menu Démarrer, puis bureau.
+const PS_SHORTCUTS: &str = r#"
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine\SimpleEngine.lnk'
+$desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
+"$([int](Test-Path $menu)) $([int](Test-Path $desk))"
 "#;
 
 const PS_UNINTEGRATE: &str = r#"
+# Raccourcis et registre sont uniques : s'ils appartiennent à une installation d'un autre dossier,
+# ils restent.
+$owner = (Get-ItemProperty -ErrorAction SilentlyContinue ('HKCU:\' + $env:SE_KEY)).InstallLocation
+if ($owner -and $owner.TrimEnd('\') -ne $env:SE_ROOT.TrimEnd('\')) { exit 0 }
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
 if (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
@@ -146,15 +169,79 @@ fn desktop_entry(name: &str, exec: &Path, workdir: &Path, comment: &str, icon: &
     )
 }
 
+/// Type des fichiers `.seproj` sous Linux.
+const MIME_TYPE: &str = "application/x-simpleengine-project";
+const MIME_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-simpleengine-project">
+    <comment>Projet SimpleEngine</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.seproj"/>
+  </mime-type>
+</mime-info>
+"#;
+
+/// Linux : un double-clic sur un `.seproj` lance `setup --open`. `None` retire l'association.
+fn associate_projects(open_with: Option<(&Path, &Path, &Path)>) -> Result<()> {
+    let Some(apps) = applications_dir() else {
+        return Ok(());
+    };
+    let mime = apps.with_file_name("mime");
+    let types = mime.join("packages/simpleengine.xml");
+    let opener = apps.join("simpleengine-projet.desktop");
+    if let Some((setup, root, icon)) = open_with {
+        for (file, text) in [
+            (&types, MIME_XML.to_owned()),
+            (
+                &opener,
+                format!(
+                    "[Desktop Entry]\nType=Application\nVersion=1.0\nName={}\nExec=\"{}\" --open %f\n\
+                     Path={}\nIcon={}\nTerminal=false\nNoDisplay=true\nMimeType={MIME_TYPE};\n",
+                    crate::PRODUCT,
+                    setup.display(),
+                    root.display(),
+                    icon.display()
+                ),
+            ),
+        ] {
+            if let Some(dir) = file.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| SetupError::io(dir, e))?;
+            }
+            std::fs::write(file, text).map_err(|e| SetupError::io(file, e))?;
+        }
+    } else if types.is_file() || opener.is_file() {
+        let _ = std::fs::remove_file(&types);
+        let _ = std::fs::remove_file(&opener);
+    } else {
+        return Ok(());
+    }
+    // Absents d'un système minimal : l'association se fait alors à la prochaine session.
+    let _ = Command::new("update-mime-database").arg(&mime).output();
+    let _ = Command::new("update-desktop-database").arg(&apps).output();
+    if open_with.is_some() {
+        let _ = Command::new("xdg-mime")
+            .args(["default", "simpleengine-projet.desktop", MIME_TYPE])
+            .output();
+    }
+    Ok(())
+}
+
+/// Icône des raccourcis, posée à la racine de l'installation.
+pub const ICON_FILE: &str = if cfg!(windows) {
+    "simpleengine.ico"
+} else {
+    "simpleengine.png"
+};
+
 /// Écrit l'icône officielle dans le dossier d'installation (`.ico` sous Windows, `.png`
 /// ailleurs) pour les raccourcis, et renvoie son chemin.
 fn write_icon(root: &Path) -> Result<PathBuf> {
-    let (name, bytes) = if cfg!(windows) {
-        ("simpleengine.ico", crate::ICON_ICO)
+    let bytes = if cfg!(windows) {
+        crate::ICON_ICO
     } else {
-        ("simpleengine.png", crate::ICON_PNG)
+        crate::ICON_PNG
     };
-    let path = root.join(name);
+    let path = root.join(ICON_FILE);
     std::fs::write(&path, bytes).map_err(|e| SetupError::io(&path, e))?;
     Ok(path)
 }
@@ -195,6 +282,12 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
         )?;
         return Ok(());
     }
+    associate_projects(
+        state
+            .system
+            .file_association
+            .then_some((&setup, root, &icon)),
+    )?;
     if let Some(apps) = applications_dir() {
         let main = apps.join("simpleengine.desktop");
         let hub = apps.join("simpleengine-setup.desktop");
@@ -226,6 +319,14 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
         if state.system.desktop_shortcut && desk.is_dir() {
             let entry = desktop_entry(crate::PRODUCT, &exe, &exe_dir, "SimpleEngine", &icon);
             std::fs::write(&link, entry).map_err(|e| SetupError::io(&link, e))?;
+            // Sans le droit d'exécution, plusieurs bureaux (Cinnamon, XFCE) refusent d'ouvrir
+            // un raccourci posé sur le bureau.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755))
+                    .map_err(|e| SetupError::io(&link, e))?;
+            }
         } else {
             let _ = std::fs::remove_file(&link);
         }
@@ -233,19 +334,34 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
     Ok(())
 }
 
+/// Vrai s'il manque le raccourci du menu Démarrer ou celui du bureau.
+pub fn shortcuts_missing() -> Result<bool> {
+    if cfg!(windows) {
+        let found = powershell(PS_SHORTCUTS, &[], "recherche des raccourcis")?;
+        return Ok(found != "1 1");
+    }
+    let menu = applications_dir().is_none_or(|d| d.join("simpleengine.desktop").is_file());
+    // Sans dossier « Bureau », aucun raccourci n'y est possible.
+    let desk =
+        desktop_dir().is_none_or(|d| !d.is_dir() || d.join("simpleengine.desktop").is_file());
+    Ok(!(menu && desk))
+}
+
 /// Retire raccourcis, entrée de désinstallation et association de fichiers.
-pub fn unintegrate() -> Result<()> {
+pub fn unintegrate(root: &Path) -> Result<()> {
     if cfg!(windows) {
         powershell(
             PS_UNINTEGRATE,
             &[
                 ("SE_KEY", UNINSTALL_KEY.to_string()),
                 ("SE_PROGID", PROG_ID.to_string()),
+                ("SE_ROOT", root.display().to_string()),
             ],
             "suppression des raccourcis",
         )?;
         return Ok(());
     }
+    associate_projects(None)?;
     if let Some(apps) = applications_dir() {
         let _ = std::fs::remove_file(apps.join("simpleengine.desktop"));
         let _ = std::fs::remove_file(apps.join("simpleengine-setup.desktop"));
@@ -277,7 +393,7 @@ pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Resu
     };
     let version = state.version_for(&engine).ok_or_else(|| {
         SetupError::System(format!(
-            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}) : installer la {engine} depuis « SimpleEngine Setup »",
+            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}). Installe la {engine} avec « SimpleEngine Setup », puis ouvre à nouveau le projet",
             state.installed_list()
         ))
     })?;
@@ -358,35 +474,6 @@ pub fn schedule_self_delete(root: &Path) -> Result<()> {
         .spawn()
         .map(|_| ())
         .map_err(|e| SetupError::System(format!("suppression différée impossible : {e}")))
-}
-
-/// Ouvre le sélecteur de dossier natif. `Ok(None)` si l'utilisateur annule ou s'il n'y en
-/// a pas (Linux sans `zenity`).
-pub fn pick_folder(start: &Path) -> Result<Option<PathBuf>> {
-    let out = if cfg!(windows) {
-        powershell(
-            "Add-Type -AssemblyName System.Windows.Forms; \
-             $f = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $f.Description = 'Dossier d''installation de SimpleEngine'; \
-             $f.SelectedPath = $env:SE_START; $f.ShowNewFolderButton = $true; \
-             if ($f.ShowDialog() -eq 'OK') { $f.SelectedPath }",
-            &[("SE_START", start.display().to_string())],
-            "sélecteur de dossier",
-        )
-    } else {
-        run(
-            Command::new("zenity").args([
-                "--file-selection",
-                "--directory",
-                "--title=Dossier d'installation de SimpleEngine",
-            ]),
-            "zenity",
-        )
-    };
-    match out {
-        Ok(s) if !s.is_empty() => Ok(Some(PathBuf::from(s))),
-        _ => Ok(None),
-    }
 }
 
 /// Texte du presse-papiers (pour coller un chemin), si disponible.

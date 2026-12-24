@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 fn path_prop() -> Value {
     json!({ "type": "string", "description": "Chemin du .sesprite relatif au dossier assets, ex. sprites/piece.sesprite" })
@@ -42,6 +42,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "sprite_draw",
@@ -59,6 +60,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path", "ops"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "sprite_recolor",
@@ -74,6 +76,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path", "from", "to"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "sprite_preview",
@@ -88,6 +91,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "anim_add_frame",
@@ -102,6 +106,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "anim_set_timing",
@@ -116,6 +121,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "anim_generate",
@@ -128,6 +134,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "sprite_add_layer",
@@ -137,6 +144,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "sprite_set_layer",
@@ -152,6 +160,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path", "layer"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "sprite_remove_layer",
@@ -165,6 +174,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path", "layer"],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "anim_remove_frame",
@@ -178,6 +188,7 @@ pub(crate) fn pixel_tool_defs() -> Vec<ToolDef> {
                 &["path", "frame"],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
     ]
 }

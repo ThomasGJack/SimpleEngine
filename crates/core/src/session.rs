@@ -30,7 +30,7 @@ use se_ecs::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{CoreError, Engine, PressedKeys, SceneOrder, Tick, scene_entities};
+use crate::{CoreError, Engine, MousePoint, PressedKeys, SceneOrder, Tick, scene_entities};
 
 /// Version du format `.sesession`.
 pub const SESSION_VERSION: u32 = 1;
@@ -216,7 +216,7 @@ impl std::fmt::Debug for SessionHooks {
 }
 
 impl SessionHooks {
-    /// Canaux de base : touches enfoncées.
+    /// Canaux de base : touches enfoncées, point visé à la souris, pause.
     #[must_use]
     pub(crate) fn base() -> Self {
         let mut hooks = Self::default();
@@ -230,6 +230,18 @@ impl SessionHooks {
                 let keys = Option::<std::collections::BTreeSet<String>>::deserialize(value)
                     .map_err(|e| e.to_string())?;
                 world.insert_resource(PressedKeys(keys.unwrap_or_default()));
+                Ok(())
+            },
+        );
+        hooks.channel(
+            "mouse",
+            |world| {
+                let point = world.get_resource::<MousePoint>()?.0?;
+                Some(Value::from(point.to_vec()))
+            },
+            |world, value| {
+                let point = Option::<[f32; 2]>::deserialize(value).map_err(|e| e.to_string())?;
+                world.insert_resource(MousePoint(point));
                 Ok(())
             },
         );

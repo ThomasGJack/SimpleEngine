@@ -976,11 +976,23 @@ impl UiFlow {
         Ok(event)
     }
 
-    /// Comme [`Self::set_value`], sans événement : le changement ne vient pas du joueur.
+    /// Donne une valeur sans événement : le changement ne vient pas du joueur. Le widget peut
+    /// être sur n'importe quel écran ouvert (un HUD sous un menu), ou sur un écran encore fermé,
+    /// qui la montrera en s'ouvrant.
     ///
     /// # Errors
-    /// [`UiError::UnknownKey`], [`UiError::BadValue`].
+    /// [`UiError::UnknownKey`], [`UiError::UnknownWidget`], [`UiError::BadValue`].
     pub fn set_value_quietly(&mut self, key: &str, value: UiValue) -> Result<(), UiError> {
+        let on_top = self.top().is_some_and(|ui| ui.find(key).is_some());
+        let below = !on_top && self.layers.iter().any(|l| l.ui.find(key).is_some());
+        if below {
+            self.remember(key, value);
+            return Ok(());
+        }
+        if !on_top && self.docs.values().any(|(doc, _)| doc.node(key).is_some()) {
+            self.values.insert(key.to_owned(), value);
+            return Ok(());
+        }
         let waiting = self.pending.len();
         let done = self.set_value(key, value);
         self.pending.truncate(waiting);

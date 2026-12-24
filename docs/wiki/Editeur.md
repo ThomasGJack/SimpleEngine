@@ -11,7 +11,7 @@ L'éditeur est la fenêtre où tu construis ton jeu : tu poses des objets, tu le
 Sans projet, l'éditeur s'ouvre sur l'écran d'accueil. On y revient par **Fichier > Nouveau projet ou ouvrir…**.
 
 - **Nouveau projet** : un nom, un dossier et un modèle. Il y en a cinq : jeu de plateforme 2D, aventure 3D, jeu de voiture, arène multijoueur, et projet vide. Les quatre premiers sont de petits jeux complets, à lancer puis à modifier.
-- **Commencer le tutoriel** : une visite guidée d'environ 15 minutes, du premier objet au jeu compilé. Si tu l'as quittée, **Reprendre le tutoriel** te ramène à la même étape.
+- **Faire mon premier jeu** : le tutoriel, une visite guidée d'environ 15 minutes, du premier objet au jeu exporté. Si tu l'as quittée, **Reprendre le tutoriel** te ramène à la même étape.
 - **Projets récents** : un clic rouvre le projet sur sa scène de départ.
 - **Ouvrir un exemple** : l'exemple est copié dans tes projets, l'original reste intact.
 
@@ -87,7 +87,7 @@ Les objets s'alignent sur une grille de 0,25 m et tournent par pas de 15°. Le m
 L'inspecteur montre d'abord le nom de l'objet, puis des sections prêtes à l'emploi selon ce qu'il est : **Matière réelle**, **Casse et corps mous**, **Liquide réel**, **Vent**. Viennent ensuite ses composants. Un nombre se change en glissant ou d'un double-clic, une couleur d'un clic.
 D'autres sections apparaissent selon l'objet : **Chaleur et feu**, **Électricité**, **Gaz**, **Structure porteuse**, et **Ciel et météo** ou **Saisons** sur l'environnement.
 
-Le composant **Data** contient les réglages propres à ton jeu, comme la vitesse ou les points de vie. Les composants sans formulaire se modifient en JSON, un format texte, puis se valident avec **Appliquer**.
+Le composant **Réglages du jeu** (`Data`) contient les réglages propres à ton jeu, comme la vitesse ou les points de vie. Les composants sans formulaire se modifient en JSON, un format texte, puis se valident avec **Appliquer**.
 
 - **Ajouter un script** crée un script de départ et l'ouvre dans l'onglet Code.
 - **+ Ajouter un composant** ouvre une liste où tu peux chercher par nom.

@@ -1,0 +1,6 @@
+version = 1
+name = "mini-vie"
+description = "Ressource officielle (phase 69) : des PNJ « mini vie » qui ont des besoins (faim, énergie, social), apprennent leur routine (cerveau .sebrain entraîné), se déplacent sur le navmesh et parlent (modèle de dialogue maison, micro ou petit selon la machine, sinon répliques écrites). Actions dans le moteur (se_brain) : living.*, brain.reload, talk.*"
+resource_version = "1.0.0"
+dependencies = []
+server_scripts = ["server/main.luau"]

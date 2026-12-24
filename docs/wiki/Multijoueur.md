@@ -7,7 +7,7 @@
 
 ## Essayer tout de suite
 
-1. Sur l'écran d'accueil, choisis **Arène multijoueur**, puis **Créer le projet**.
+1. Sur l'écran d'accueil, clique sur **Nouveau jeu**, choisis **Arène multijoueur**, puis **Créer le projet**.
 2. Clique sur **Jouer à plusieurs**. L'éditeur lance un serveur local et deux fenêtres de jeu.
 3. **Arrêter la partie** ferme tout.
 
@@ -78,6 +78,32 @@ Donne un graphe d'animation aux joueurs (`AnimGraph`) : le serveur remplit les p
 | `drive.steer` | volant, de -1 (gauche) à 1 (droite) |
 
 En 2D, `view = "side"` donne un jeu de plateforme et `view = "top_down"` une vue de dessus.
+
+## Un menu pour héberger et rejoindre
+
+Avec `menu = true` dans la section `[multiplayer]` du `.seproj`, le jeu compilé s'ouvre sur ta scène de départ, et le joueur choisit : jouer chez lui avec ses amis, ou rejoindre quelqu'un. Il n'y a rien à programmer : donne ces identifiants et ces actions aux widgets de ton écran d'accueil.
+
+| Identifiant (`id`) | Widget | Rôle |
+|---|---|---|
+| `player.name` | champ de saisie | Pseudo du joueur, gardé d'une fois sur l'autre |
+| `online.address` | champ de saisie | Adresse d'un ami, ex. `192.168.1.20` |
+| `online.status` | texte | Ce qui se passe, ou pourquoi la partie n'a pas démarré |
+| `online.lan` | texte | Adresse à donner aux amis du même réseau (dans la partie, pour l'hôte) |
+
+| Action d'un bouton | Effet |
+|---|---|
+| `host` | Lance le serveur sur cet ordinateur et rejoint la partie ; il s'arrête quand l'hôte quitte |
+| `online` | Rejoint `online.address`, ou le serveur du projet si le champ est vide |
+| `menu` | Pendant la partie : revient à l'accueil |
+| `quit` | Ferme le jeu |
+
+Pour des amis hors de chez toi, ouvre le port UDP du `.seserver` sur ta box.
+
+## Les scripts du joueur
+
+Les scripts `client/` d'une ressource tournent chez chaque joueur. Ils lisent ses commandes (`input.pressed("lancer")`, d'après `assets/input.toml`), jouent les sons (`audio.play`) et demandent les actions au serveur (`net.to_server`). Le serveur décide. Pour les scores et les jauges, voir [Interface en jeu](Interface-en-jeu).
+
+Les erreurs des scripts du serveur et `log.info` s'affichent dans la console du serveur, et dans celle de l'éditeur avec **Jouer à plusieurs**. Une erreur chez un joueur y arrive aussi, avec son nom.
 
 ## Choisir ce que chacun reçoit
 

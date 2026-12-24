@@ -11,6 +11,7 @@ use client::net_game::{NetOptions, NetSession};
 use glam::Vec3;
 use se_ecs::Transform3d;
 use se_net::{MoveInput, ServerConfig};
+use se_render::Camera2d;
 use se_ui::UiFlow;
 use serde_json::{Value, json};
 use server::GameServer;
@@ -98,7 +99,14 @@ impl Table {
     fn names(&mut self, player: usize) -> Vec<String> {
         let p = &mut self.players[player];
         let mut names = NameTags::new(PathBuf::from("assets"));
-        names.update(&mut p.engine.world, &p.net, &p.roster, SIZE, true);
+        names.update(
+            &mut p.engine.world,
+            &p.net,
+            &p.roster,
+            SIZE,
+            &Camera2d::default(),
+            true,
+        );
         names.tags().iter().map(|t| t.name.clone()).collect()
     }
 
@@ -250,4 +258,74 @@ fn the_speedometer_shows_only_at_the_wheel() {
     assert_eq!(table.read(0, "in_vehicle"), json!(true));
     assert!(flow(&mut table) > 10, "au volant, le compteur");
     table.picture(0, "compteur_au_volant.png");
+}
+
+/// Dans un jeu 2D aussi, on lit le nom des autres joueurs au-dessus d'eux, jamais le sien.
+#[test]
+fn flat_games_show_the_names_too() {
+    let root = std::env::temp_dir().join(format!("se_noms_2d_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let project = se_starter::create_project("Arène", &root, "arene-multijoueur").unwrap();
+    let assets = project.dir.join("assets");
+    let mut config = ServerConfig::load(assets.join("serveur.seserver")).unwrap();
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    let resources = assets.join("resources");
+    let setup = server::ServerSetup {
+        resources: Some(&resources),
+        ..server::ServerSetup::default()
+    };
+    let mut game = GameServer::with_setup(&config, setup).unwrap();
+    let address = game.net.local_addr().unwrap().to_string();
+    let mut players = ["Ana", "Bob"].map(|name| {
+        let cache = root.join(name);
+        let args = [
+            "--connect",
+            &address,
+            "--name",
+            name,
+            "--headless",
+            "--assets",
+            assets.to_str().unwrap(),
+            "--resource-cache",
+            cache.to_str().unwrap(),
+        ]
+        .map(str::to_owned);
+        NetSession::new(NetOptions::parse(args).unwrap()).unwrap()
+    });
+    let mut names = NameTags::new(assets.clone());
+    let begin = Instant::now();
+    loop {
+        game.poll();
+        for player in &mut players {
+            player.frame(Duration::from_millis(5), MoveInput::default());
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        let ana = &mut players[0];
+        let camera = Camera2d::new(ana.player_position().unwrap_or_default(), 200.0);
+        names.update(
+            &mut ana.engine.world,
+            &ana.net,
+            &ana.roster,
+            SIZE,
+            &camera,
+            true,
+        );
+        if let [tag] = names.tags() {
+            assert_eq!(tag.name, "Bob");
+            break;
+        }
+        assert!(
+            begin.elapsed() < Duration::from_secs(15),
+            "{:?}",
+            names.tags()
+        );
+    }
+    if let Ok(dir) = std::env::var("SE_INTERFACE_PNG") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = Path::new(&dir).join("noms_2d.png");
+        players[0].screenshot(&file).unwrap();
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }

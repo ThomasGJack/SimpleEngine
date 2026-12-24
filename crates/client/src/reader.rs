@@ -72,7 +72,7 @@ pub struct ScreenReader {
 
 impl ScreenReader {
     /// À créer avant de montrer la fenêtre (`with_visible(false)`) : le système lit son contenu
-    /// dès qu'elle apparaît. Montre ensuite la fenêtre.
+    /// dès qu'elle apparaît.
     #[must_use]
     pub fn attach(event_loop: &ActiveEventLoop, window: &Window) -> Self {
         let handler = Handler::default();
@@ -83,7 +83,6 @@ impl ScreenReader {
             handler.clone(),
             handler.clone(),
         );
-        window.set_visible(true);
         Self {
             adapter,
             handler,

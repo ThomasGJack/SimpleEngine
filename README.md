@@ -9,6 +9,7 @@
   <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="Licence GPL v3 avec exception pour les jeux" src="https://img.shields.io/badge/licence-GPL%20v3%20%2B%20exception%20jeux-f08a3c?style=flat-square"></a>
   <a href="https://discord.gg/WWAdCtxHwz"><img alt="Discord" src="https://img.shields.io/badge/Discord-rejoindre-5865f2?style=flat-square&logo=discord&logoColor=white"></a>
+  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="Note M8ven" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
 </p>
 
 <p align="center">
@@ -29,7 +30,7 @@
 </p>
 
 > [!NOTE]
-> Le projet est jeune et avance vite. La [version 0.1.0](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 20 décembre 2026 ; cette page décrit la branche `main`, bien plus complète, à [compiler soi-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources) en attendant la suivante. Les API et les formats peuvent encore changer.
+> Le projet est jeune et avance vite. La [version 0.2.1](https://github.com/ThomasGJack/SimpleEngine/releases/latest) à télécharger date du 24 décembre 2026 ; cette page décrit la branche `main`, qui peut avoir un peu d'avance et que tu peux [compiler toi-même](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). Les API et les formats peuvent encore changer.
 
 ## Ce qu'on peut faire avec
 

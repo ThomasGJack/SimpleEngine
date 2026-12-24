@@ -1,0 +1,1109 @@
+objet,k_inertie,t_s,distance_pente_m,v_m_s,angle_rad
+Cube sans frottement,0.0,0.0,0.0,0.0,0.0
+Cube sans frottement,0.0,0.01667,0.00024,0.02839,0.0
+Cube sans frottement,0.0,0.03333,0.00095,0.05678,0.0
+Cube sans frottement,0.0,0.05,0.00213,0.08517,0.0
+Cube sans frottement,0.0,0.06667,0.00379,0.11357,0.0
+Cube sans frottement,0.0,0.08333,0.00591,0.14196,0.0
+Cube sans frottement,0.0,0.1,0.00852,0.17035,0.0
+Cube sans frottement,0.0,0.11667,0.01159,0.19874,0.0
+Cube sans frottement,0.0,0.13333,0.01514,0.22713,0.0
+Cube sans frottement,0.0,0.15,0.01916,0.25552,0.0
+Cube sans frottement,0.0,0.16667,0.02366,0.28391,0.0
+Cube sans frottement,0.0,0.18333,0.02863,0.31231,0.0
+Cube sans frottement,0.0,0.2,0.03407,0.3407,0.0
+Cube sans frottement,0.0,0.21667,0.03998,0.36909,0.0
+Cube sans frottement,0.0,0.23333,0.04637,0.39748,0.0
+Cube sans frottement,0.0,0.25,0.05323,0.42587,0.0
+Cube sans frottement,0.0,0.26667,0.06057,0.45426,0.0
+Cube sans frottement,0.0,0.28333,0.06838,0.48266,0.0
+Cube sans frottement,0.0,0.3,0.07666,0.51105,0.0
+Cube sans frottement,0.0,0.31667,0.08541,0.53944,0.0
+Cube sans frottement,0.0,0.33333,0.09464,0.56783,0.0
+Cube sans frottement,0.0,0.35,0.10434,0.59622,0.0
+Cube sans frottement,0.0,0.36667,0.11451,0.62461,0.0
+Cube sans frottement,0.0,0.38333,0.12516,0.653,0.0
+Cube sans frottement,0.0,0.4,0.13628,0.6814,0.0
+Cube sans frottement,0.0,0.41667,0.14787,0.70979,0.0
+Cube sans frottement,0.0,0.43333,0.15994,0.73818,0.0
+Cube sans frottement,0.0,0.45,0.17248,0.76657,0.0
+Cube sans frottement,0.0,0.46667,0.18549,0.79496,0.0
+Cube sans frottement,0.0,0.48333,0.19898,0.82335,0.0
+Cube sans frottement,0.0,0.5,0.21294,0.85174,0.0
+Cube sans frottement,0.0,0.51667,0.22737,0.88014,0.0
+Cube sans frottement,0.0,0.53333,0.24227,0.90853,0.0
+Cube sans frottement,0.0,0.55,0.25765,0.93692,0.0
+Cube sans frottement,0.0,0.56667,0.2735,0.96531,0.0
+Cube sans frottement,0.0,0.58333,0.28983,0.9937,0.0
+Cube sans frottement,0.0,0.6,0.30663,1.02209,0.0
+Cube sans frottement,0.0,0.61667,0.3239,1.05048,0.0
+Cube sans frottement,0.0,0.63333,0.34164,1.07888,0.0
+Cube sans frottement,0.0,0.65,0.35986,1.10727,0.0
+Cube sans frottement,0.0,0.66667,0.37855,1.13566,0.0
+Cube sans frottement,0.0,0.68333,0.39772,1.16405,0.0
+Cube sans frottement,0.0,0.7,0.41735,1.19244,0.0
+Cube sans frottement,0.0,0.71667,0.43747,1.22083,0.0
+Cube sans frottement,0.0,0.73333,0.45805,1.24922,0.0
+Cube sans frottement,0.0,0.75,0.47911,1.27762,0.0
+Cube sans frottement,0.0,0.76667,0.50064,1.30601,0.0
+Cube sans frottement,0.0,0.78333,0.52264,1.3344,0.0
+Cube sans frottement,0.0,0.8,0.54512,1.36279,0.0
+Cube sans frottement,0.0,0.81667,0.56807,1.39118,0.0
+Cube sans frottement,0.0,0.83333,0.59149,1.41957,0.0
+Cube sans frottement,0.0,0.85,0.61539,1.44797,0.0
+Cube sans frottement,0.0,0.86667,0.63975,1.47636,0.0
+Cube sans frottement,0.0,0.88333,0.6646,1.50475,0.0
+Cube sans frottement,0.0,0.9,0.68991,1.53314,0.0
+Cube sans frottement,0.0,0.91667,0.7157,1.56153,0.0
+Cube sans frottement,0.0,0.93333,0.74196,1.58992,0.0
+Cube sans frottement,0.0,0.95,0.7687,1.61831,0.0
+Cube sans frottement,0.0,0.96667,0.79591,1.64671,0.0
+Cube sans frottement,0.0,0.98333,0.82359,1.6751,0.0
+Cube sans frottement,0.0,1.0,0.85174,1.70349,0.0
+Cube sans frottement,0.0,1.01667,0.88037,1.73188,0.0
+Cube sans frottement,0.0,1.03333,0.90947,1.76027,0.0
+Cube sans frottement,0.0,1.05,0.93905,1.78866,0.0
+Cube sans frottement,0.0,1.06667,0.9691,1.81705,0.0
+Cube sans frottement,0.0,1.08333,0.99962,1.84545,0.0
+Cube sans frottement,0.0,1.1,1.03061,1.87384,0.0
+Cube sans frottement,0.0,1.11667,1.06208,1.90223,0.0
+Cube sans frottement,0.0,1.13333,1.09402,1.93062,0.0
+Cube sans frottement,0.0,1.15,1.12643,1.95901,0.0
+Cube sans frottement,0.0,1.16667,1.15932,1.9874,0.0
+Cube sans frottement,0.0,1.18333,1.19268,2.01579,0.0
+Cube sans frottement,0.0,1.2,1.22651,2.04419,0.0
+Cube sans frottement,0.0,1.21667,1.26082,2.07258,0.0
+Cube sans frottement,0.0,1.23333,1.2956,2.10097,0.0
+Cube sans frottement,0.0,1.25,1.33085,2.12936,0.0
+Cube sans frottement,0.0,1.26667,1.36658,2.15775,0.0
+Cube sans frottement,0.0,1.28333,1.40278,2.18614,0.0
+Cube sans frottement,0.0,1.3,1.43945,2.21454,0.0
+Cube sans frottement,0.0,1.31667,1.47659,2.24293,0.0
+Cube sans frottement,0.0,1.33333,1.51421,2.27132,0.0
+Cube sans frottement,0.0,1.35,1.5523,2.29971,0.0
+Cube sans frottement,0.0,1.36667,1.59087,2.3281,0.0
+Cube sans frottement,0.0,1.38333,1.62991,2.35649,0.0
+Cube sans frottement,0.0,1.4,1.66942,2.38488,0.0
+Cube sans frottement,0.0,1.41667,1.7094,2.41328,0.0
+Cube sans frottement,0.0,1.43333,1.74986,2.44167,0.0
+Cube sans frottement,0.0,1.45,1.79079,2.47006,0.0
+Cube sans frottement,0.0,1.46667,1.8322,2.49845,0.0
+Cube sans frottement,0.0,1.48333,1.87407,2.52684,0.0
+Cube sans frottement,0.0,1.5,1.91642,2.55523,0.0
+Cube sans frottement,0.0,1.51667,1.95925,2.58362,0.0
+Cube sans frottement,0.0,1.53333,2.00255,2.61202,0.0
+Cube sans frottement,0.0,1.55,2.04632,2.64041,0.0
+Cube sans frottement,0.0,1.56667,2.09056,2.6688,0.0
+Cube sans frottement,0.0,1.58333,2.13528,2.69719,0.0
+Cube sans frottement,0.0,1.6,2.18047,2.72558,0.0
+Cube sans frottement,0.0,1.61667,2.22613,2.75397,0.0
+Cube sans frottement,0.0,1.63333,2.27226,2.78236,0.0
+Cube sans frottement,0.0,1.65,2.31887,2.81076,0.0
+Cube sans frottement,0.0,1.66667,2.36596,2.83915,0.0
+Cube sans frottement,0.0,1.68333,2.41351,2.86754,0.0
+Cube sans frottement,0.0,1.7,2.46154,2.89593,0.0
+Cube sans frottement,0.0,1.71667,2.51004,2.92432,0.0
+Cube sans frottement,0.0,1.73333,2.55902,2.95271,0.0
+Cube sans frottement,0.0,1.75,2.60847,2.98111,0.0
+Cube sans frottement,0.0,1.76667,2.65839,3.0095,0.0
+Cube sans frottement,0.0,1.78333,2.70878,3.03789,0.0
+Cube sans frottement,0.0,1.8,2.75965,3.06628,0.0
+Cube sans frottement,0.0,1.81667,2.81099,3.09467,0.0
+Cube sans frottement,0.0,1.83333,2.86281,3.12306,0.0
+Cube sans frottement,0.0,1.85,2.91509,3.15145,0.0
+Cube sans frottement,0.0,1.86667,2.96786,3.17985,0.0
+Cube sans frottement,0.0,1.88333,3.02109,3.20824,0.0
+Cube sans frottement,0.0,1.9,3.0748,3.23663,0.0
+Cube sans frottement,0.0,1.91667,3.12898,3.26502,0.0
+Cube sans frottement,0.0,1.93333,3.18363,3.29341,0.0
+Cube sans frottement,0.0,1.95,3.23876,3.3218,0.0
+Cube sans frottement,0.0,1.96667,3.29436,3.35019,0.0
+Cube sans frottement,0.0,1.98333,3.35043,3.37859,0.0
+Cube sans frottement,0.0,2.0,3.40698,3.40698,0.0
+Cube sans frottement,0.0,2.01667,3.464,3.43537,0.0
+Cube sans frottement,0.0,2.03333,3.52149,3.46376,0.0
+Cube sans frottement,0.0,2.05,3.57946,3.49215,0.0
+Cube sans frottement,0.0,2.06667,3.63789,3.52054,0.0
+Cube sans frottement,0.0,2.08333,3.69681,3.54893,0.0
+Cube sans frottement,0.0,2.1,3.75619,3.57733,0.0
+Cube sans frottement,0.0,2.11667,3.81605,3.60572,0.0
+Cube sans frottement,0.0,2.13333,3.87638,3.63411,0.0
+Cube sans frottement,0.0,2.15,3.93719,3.6625,0.0
+Cube sans frottement,0.0,2.16667,3.99847,3.69089,0.0
+Cube sans frottement,0.0,2.18333,4.06022,3.71928,0.0
+Cube sans frottement,0.0,2.2,4.12244,3.74767,0.0
+Cube sans frottement,0.0,2.21667,4.18514,3.77607,0.0
+Cube sans frottement,0.0,2.23333,4.24831,3.80446,0.0
+Cube sans frottement,0.0,2.25,4.31196,3.83285,0.0
+Cube sans frottement,0.0,2.26667,4.37607,3.86124,0.0
+Cube sans frottement,0.0,2.28333,4.44066,3.88963,0.0
+Cube sans frottement,0.0,2.3,4.50573,3.91802,0.0
+Cube sans frottement,0.0,2.31667,4.57126,3.94642,0.0
+Cube sans frottement,0.0,2.33333,4.63727,3.97481,0.0
+Cube sans frottement,0.0,2.35,4.70376,4.0032,0.0
+Cube sans frottement,0.0,2.36667,4.77071,4.03159,0.0
+Cube sans frottement,0.0,2.38333,4.83814,4.05998,0.0
+Cube sans frottement,0.0,2.4,4.90605,4.08837,0.0
+Cube sans frottement,0.0,2.41667,4.97442,4.11676,0.0
+Cube sans frottement,0.0,2.43333,5.04327,4.14516,0.0
+Cube sans frottement,0.0,2.45,5.1126,4.17355,0.0
+Cube sans frottement,0.0,2.46667,5.18239,4.20194,0.0
+Cube sans frottement,0.0,2.48333,5.25266,4.23033,0.0
+Cube sans frottement,0.0,2.5,5.3234,4.25872,0.0
+Cube sans frottement,0.0,2.51667,5.39462,4.28711,0.0
+Cube sans frottement,0.0,2.53333,5.46631,4.3155,0.0
+Cube sans frottement,0.0,2.55,5.53847,4.3439,0.0
+Cube sans frottement,0.0,2.56667,5.6111,4.37229,0.0
+Cube sans frottement,0.0,2.58333,5.68421,4.40068,0.0
+Cube sans frottement,0.0,2.6,5.75779,4.42907,0.0
+Cube sans frottement,0.0,2.61667,5.83185,4.45746,0.0
+Cube sans frottement,0.0,2.63333,5.90637,4.48585,0.0
+Cube sans frottement,0.0,2.65,5.98137,4.51424,0.0
+Cube sans frottement,0.0,2.66667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.68333,6.0,0.0,0.0
+Cube sans frottement,0.0,2.7,6.0,0.0,0.0
+Cube sans frottement,0.0,2.71667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.73333,6.0,0.0,0.0
+Cube sans frottement,0.0,2.75,6.0,0.0,0.0
+Cube sans frottement,0.0,2.76667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.78333,6.0,0.0,0.0
+Cube sans frottement,0.0,2.8,6.0,0.0,0.0
+Cube sans frottement,0.0,2.81667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.83333,6.0,0.0,0.0
+Cube sans frottement,0.0,2.85,6.0,0.0,0.0
+Cube sans frottement,0.0,2.86667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.88333,6.0,0.0,0.0
+Cube sans frottement,0.0,2.9,6.0,0.0,0.0
+Cube sans frottement,0.0,2.91667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.93333,6.0,0.0,0.0
+Cube sans frottement,0.0,2.95,6.0,0.0,0.0
+Cube sans frottement,0.0,2.96667,6.0,0.0,0.0
+Cube sans frottement,0.0,2.98333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.0,6.0,0.0,0.0
+Cube sans frottement,0.0,3.01667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.03333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.05,6.0,0.0,0.0
+Cube sans frottement,0.0,3.06667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.08333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.1,6.0,0.0,0.0
+Cube sans frottement,0.0,3.11667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.13333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.15,6.0,0.0,0.0
+Cube sans frottement,0.0,3.16667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.18333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.2,6.0,0.0,0.0
+Cube sans frottement,0.0,3.21667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.23333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.25,6.0,0.0,0.0
+Cube sans frottement,0.0,3.26667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.28333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.3,6.0,0.0,0.0
+Cube sans frottement,0.0,3.31667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.33333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.35,6.0,0.0,0.0
+Cube sans frottement,0.0,3.36667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.38333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.4,6.0,0.0,0.0
+Cube sans frottement,0.0,3.41667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.43333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.45,6.0,0.0,0.0
+Cube sans frottement,0.0,3.46667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.48333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.5,6.0,0.0,0.0
+Cube sans frottement,0.0,3.51667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.53333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.55,6.0,0.0,0.0
+Cube sans frottement,0.0,3.56667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.58333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.6,6.0,0.0,0.0
+Cube sans frottement,0.0,3.61667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.63333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.65,6.0,0.0,0.0
+Cube sans frottement,0.0,3.66667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.68333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.7,6.0,0.0,0.0
+Cube sans frottement,0.0,3.71667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.73333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.75,6.0,0.0,0.0
+Cube sans frottement,0.0,3.76667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.78333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.8,6.0,0.0,0.0
+Cube sans frottement,0.0,3.81667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.83333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.85,6.0,0.0,0.0
+Cube sans frottement,0.0,3.86667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.88333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.9,6.0,0.0,0.0
+Cube sans frottement,0.0,3.91667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.93333,6.0,0.0,0.0
+Cube sans frottement,0.0,3.95,6.0,0.0,0.0
+Cube sans frottement,0.0,3.96667,6.0,0.0,0.0
+Cube sans frottement,0.0,3.98333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.0,6.0,0.0,0.0
+Cube sans frottement,0.0,4.01667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.03333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.05,6.0,0.0,0.0
+Cube sans frottement,0.0,4.06667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.08333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.1,6.0,0.0,0.0
+Cube sans frottement,0.0,4.11667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.13333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.15,6.0,0.0,0.0
+Cube sans frottement,0.0,4.16667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.18333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.2,6.0,0.0,0.0
+Cube sans frottement,0.0,4.21667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.23333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.25,6.0,0.0,0.0
+Cube sans frottement,0.0,4.26667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.28333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.3,6.0,0.0,0.0
+Cube sans frottement,0.0,4.31667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.33333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.35,6.0,0.0,0.0
+Cube sans frottement,0.0,4.36667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.38333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.4,6.0,0.0,0.0
+Cube sans frottement,0.0,4.41667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.43333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.45,6.0,0.0,0.0
+Cube sans frottement,0.0,4.46667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.48333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.5,6.0,0.0,0.0
+Cube sans frottement,0.0,4.51667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.53333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.55,6.0,0.0,0.0
+Cube sans frottement,0.0,4.56667,6.0,0.0,0.0
+Cube sans frottement,0.0,4.58333,6.0,0.0,0.0
+Cube sans frottement,0.0,4.6,6.0,0.0,0.0
+Boule pleine,0.4,0.0,0.0,0.0,-0.0
+Boule pleine,0.4,0.01667,0.00017,0.02028,-0.00113
+Boule pleine,0.4,0.03333,0.00068,0.04056,-0.00451
+Boule pleine,0.4,0.05,0.00152,0.06084,-0.01014
+Boule pleine,0.4,0.06667,0.0027,0.08112,-0.01803
+Boule pleine,0.4,0.08333,0.00422,0.1014,-0.02817
+Boule pleine,0.4,0.1,0.00608,0.12168,-0.04056
+Boule pleine,0.4,0.11667,0.00828,0.14196,-0.05521
+Boule pleine,0.4,0.13333,0.01082,0.16224,-0.07211
+Boule pleine,0.4,0.15,0.01369,0.18252,-0.09126
+Boule pleine,0.4,0.16667,0.0169,0.2028,-0.11266
+Boule pleine,0.4,0.18333,0.02045,0.22308,-0.13632
+Boule pleine,0.4,0.2,0.02434,0.24336,-0.16224
+Boule pleine,0.4,0.21667,0.02856,0.26364,-0.1904
+Boule pleine,0.4,0.23333,0.03312,0.28391,-0.22082
+Boule pleine,0.4,0.25,0.03802,0.30419,-0.2535
+Boule pleine,0.4,0.26667,0.04326,0.32447,-0.28842
+Boule pleine,0.4,0.28333,0.04884,0.34475,-0.3256
+Boule pleine,0.4,0.3,0.05475,0.36503,-0.36503
+Boule pleine,0.4,0.31667,0.06101,0.38531,-0.40672
+Boule pleine,0.4,0.33333,0.0676,0.40559,-0.45066
+Boule pleine,0.4,0.35,0.07453,0.42587,-0.49685
+Boule pleine,0.4,0.36667,0.08179,0.44615,-0.5453
+Boule pleine,0.4,0.38333,0.0894,0.46643,-0.596
+Boule pleine,0.4,0.4,0.09734,0.48671,-0.64895
+Boule pleine,0.4,0.41667,0.10562,0.50699,-0.70415
+Boule pleine,0.4,0.43333,0.11424,0.52727,-0.76161
+Boule pleine,0.4,0.45,0.1232,0.54755,-0.82132
+Boule pleine,0.4,0.46667,0.13249,0.56783,-0.88329
+Boule pleine,0.4,0.48333,0.14213,0.58811,-0.94751
+Boule pleine,0.4,0.5,0.1521,0.60839,-1.01398
+Boule pleine,0.4,0.51667,0.16241,0.62867,-1.08271
+Boule pleine,0.4,0.53333,0.17305,0.64895,-1.15369
+Boule pleine,0.4,0.55,0.18404,0.66923,-1.22692
+Boule pleine,0.4,0.56667,0.19536,0.68951,-1.3024
+Boule pleine,0.4,0.58333,0.20702,0.70979,-1.38014
+Boule pleine,0.4,0.6,0.21902,0.73007,-1.46013
+Boule pleine,0.4,0.61667,0.23136,0.75035,-1.54238
+Boule pleine,0.4,0.63333,0.24403,0.77063,-1.62688
+Boule pleine,0.4,0.65,0.25704,0.79091,-1.71363
+Boule pleine,0.4,0.66667,0.2704,0.81119,-1.80263
+Boule pleine,0.4,0.68333,0.28408,0.83146,-1.89389
+Boule pleine,0.4,0.7,0.29811,0.85174,-1.9874
+Boule pleine,0.4,0.71667,0.31248,0.87202,-2.08317
+Boule pleine,0.4,0.73333,0.32718,0.8923,-2.18119
+Boule pleine,0.4,0.75,0.34222,0.91258,-2.28146
+Boule pleine,0.4,0.76667,0.3576,0.93286,-2.38398
+Boule pleine,0.4,0.78333,0.37331,0.95314,-2.48876
+Boule pleine,0.4,0.8,0.38937,0.97342,-2.59579
+Boule pleine,0.4,0.81667,0.40576,0.9937,-2.70508
+Boule pleine,0.4,0.83333,0.42249,1.01398,-2.81661
+Boule pleine,0.4,0.85,0.43956,1.03426,-2.93041
+Boule pleine,0.4,0.86667,0.45697,1.05454,-3.04645
+Boule pleine,0.4,0.88333,0.47471,1.07482,-3.16475
+Boule pleine,0.4,0.9,0.49279,1.0951,-3.2853
+Boule pleine,0.4,0.91667,0.51122,1.11538,-3.4081
+Boule pleine,0.4,0.93333,0.52997,1.13566,-3.53316
+Boule pleine,0.4,0.95,0.54907,1.15594,-3.66047
+Boule pleine,0.4,0.96667,0.56851,1.17622,-3.79004
+Boule pleine,0.4,0.98333,0.58828,1.1965,-3.92185
+Boule pleine,0.4,1.0,0.60839,1.21678,-4.05593
+Boule pleine,0.4,1.01667,0.62884,1.23706,-4.19225
+Boule pleine,0.4,1.03333,0.64962,1.25734,-4.33083
+Boule pleine,0.4,1.05,0.67075,1.27762,-4.47166
+Boule pleine,0.4,1.06667,0.69221,1.2979,-4.61474
+Boule pleine,0.4,1.08333,0.71401,1.31818,-4.76008
+Boule pleine,0.4,1.1,0.73615,1.33846,-4.90767
+Boule pleine,0.4,1.11667,0.75863,1.35873,-5.05751
+Boule pleine,0.4,1.13333,0.78144,1.37901,-5.20961
+Boule pleine,0.4,1.15,0.80459,1.39929,-5.36396
+Boule pleine,0.4,1.16667,0.82808,1.41957,-5.52056
+Boule pleine,0.4,1.18333,0.85191,1.43985,-5.67942
+Boule pleine,0.4,1.2,0.87608,1.46013,-5.84053
+Boule pleine,0.4,1.21667,0.90058,1.48041,-6.0039
+Boule pleine,0.4,1.23333,0.92543,1.50069,-6.16951
+Boule pleine,0.4,1.25,0.95061,1.52097,-6.33738
+Boule pleine,0.4,1.26667,0.97613,1.54125,-6.50751
+Boule pleine,0.4,1.28333,1.00198,1.56153,-6.67988
+Boule pleine,0.4,1.3,1.02818,1.58181,-6.85451
+Boule pleine,0.4,1.31667,1.05471,1.60209,-7.0314
+Boule pleine,0.4,1.33333,1.08158,1.62237,-7.21053
+Boule pleine,0.4,1.35,1.10879,1.64265,-7.39192
+Boule pleine,0.4,1.36667,1.13634,1.66293,-7.57557
+Boule pleine,0.4,1.38333,1.16422,1.68321,-7.76146
+Boule pleine,0.4,1.4,1.19244,1.70349,-7.94961
+Boule pleine,0.4,1.41667,1.221,1.72377,-8.14002
+Boule pleine,0.4,1.43333,1.2499,1.74405,-8.33267
+Boule pleine,0.4,1.45,1.27914,1.76433,-8.52758
+Boule pleine,0.4,1.46667,1.30871,1.78461,-8.72475
+Boule pleine,0.4,1.48333,1.33862,1.80489,-8.92416
+Boule pleine,0.4,1.5,1.36887,1.82517,-9.12583
+Boule pleine,0.4,1.51667,1.39946,1.84545,-9.32975
+Boule pleine,0.4,1.53333,1.43039,1.86573,-9.53593
+Boule pleine,0.4,1.55,1.46165,1.88601,-9.74436
+Boule pleine,0.4,1.56667,1.49326,1.90628,-9.95504
+Boule pleine,0.4,1.58333,1.5252,1.92656,-10.16798
+Boule pleine,0.4,1.6,1.55748,1.94684,-10.38317
+Boule pleine,0.4,1.61667,1.59009,1.96712,-10.60061
+Boule pleine,0.4,1.63333,1.62305,1.9874,-10.82031
+Boule pleine,0.4,1.65,1.65634,2.00768,-11.04226
+Boule pleine,0.4,1.66667,1.68997,2.02796,-11.26646
+Boule pleine,0.4,1.68333,1.72394,2.04824,-11.49291
+Boule pleine,0.4,1.7,1.75824,2.06852,-11.72162
+Boule pleine,0.4,1.71667,1.79289,2.0888,-11.95259
+Boule pleine,0.4,1.73333,1.82787,2.10908,-12.1858
+Boule pleine,0.4,1.75,1.86319,2.12936,-12.42127
+Boule pleine,0.4,1.76667,1.89885,2.14964,-12.65899
+Boule pleine,0.4,1.78333,1.93485,2.16992,-12.89897
+Boule pleine,0.4,1.8,1.97118,2.1902,-13.1412
+Boule pleine,0.4,1.81667,2.00785,2.21048,-13.38568
+Boule pleine,0.4,1.83333,2.04486,2.23076,-13.63242
+Boule pleine,0.4,1.85,2.08221,2.25104,-13.8814
+Boule pleine,0.4,1.86667,2.1199,2.27132,-14.13265
+Boule pleine,0.4,1.88333,2.15792,2.2916,-14.38614
+Boule pleine,0.4,1.9,2.19628,2.31188,-14.64189
+Boule pleine,0.4,1.91667,2.23498,2.33216,-14.89989
+Boule pleine,0.4,1.93333,2.27402,2.35244,-15.16015
+Boule pleine,0.4,1.95,2.3134,2.37272,-15.42266
+Boule pleine,0.4,1.96667,2.35311,2.393,-15.68742
+Boule pleine,0.4,1.98333,2.39316,2.41328,-15.95443
+Boule pleine,0.4,2.0,2.43356,2.43356,-16.2237
+Boule pleine,0.4,2.01667,2.47428,2.45383,-16.49522
+Boule pleine,0.4,2.03333,2.51535,2.47411,-16.769
+Boule pleine,0.4,2.05,2.55675,2.49439,-17.04503
+Boule pleine,0.4,2.06667,2.5985,2.51467,-17.32331
+Boule pleine,0.4,2.08333,2.64058,2.53495,-17.60384
+Boule pleine,0.4,2.1,2.68299,2.55523,-17.88663
+Boule pleine,0.4,2.11667,2.72575,2.57551,-18.17167
+Boule pleine,0.4,2.13333,2.76884,2.59579,-18.45897
+Boule pleine,0.4,2.15,2.81228,2.61607,-18.74851
+Boule pleine,0.4,2.16667,2.85605,2.63635,-19.04032
+Boule pleine,0.4,2.18333,2.90016,2.65663,-19.33437
+Boule pleine,0.4,2.2,2.9446,2.67691,-19.63068
+Boule pleine,0.4,2.21667,2.98939,2.69719,-19.92924
+Boule pleine,0.4,2.23333,3.03451,2.71747,-20.23005
+Boule pleine,0.4,2.25,3.07997,2.73775,-20.53312
+Boule pleine,0.4,2.26667,3.12577,2.75803,-20.83844
+Boule pleine,0.4,2.28333,3.1719,2.77831,-21.14602
+Boule pleine,0.4,2.3,3.21838,2.79859,-21.45584
+Boule pleine,0.4,2.31667,3.26519,2.81887,-21.76793
+Boule pleine,0.4,2.33333,3.31234,2.83915,-22.08226
+Boule pleine,0.4,2.35,3.35983,2.85943,-22.39885
+Boule pleine,0.4,2.36667,3.40765,2.87971,-22.71769
+Boule pleine,0.4,2.38333,3.45582,2.89999,-23.03878
+Boule pleine,0.4,2.4,3.50432,2.92027,-23.36213
+Boule pleine,0.4,2.41667,3.55316,2.94055,-23.68773
+Boule pleine,0.4,2.43333,3.60234,2.96083,-24.01558
+Boule pleine,0.4,2.45,3.65185,2.98111,-24.34569
+Boule pleine,0.4,2.46667,3.70171,3.00138,-24.67805
+Boule pleine,0.4,2.48333,3.7519,3.02166,-25.01267
+Boule pleine,0.4,2.5,3.80243,3.04194,-25.34953
+Boule pleine,0.4,2.51667,3.8533,3.06222,-25.68865
+Boule pleine,0.4,2.53333,3.9045,3.0825,-26.03003
+Boule pleine,0.4,2.55,3.95605,3.10278,-26.37365
+Boule pleine,0.4,2.56667,4.00793,3.12306,-26.71953
+Boule pleine,0.4,2.58333,4.06015,3.14334,-27.06767
+Boule pleine,0.4,2.6,4.11271,3.16362,-27.41805
+Boule pleine,0.4,2.61667,4.1656,3.1839,-27.7707
+Boule pleine,0.4,2.63333,4.21884,3.20418,-28.12559
+Boule pleine,0.4,2.65,4.27241,3.22446,-28.48274
+Boule pleine,0.4,2.66667,4.32632,3.24474,-28.84214
+Boule pleine,0.4,2.68333,4.38057,3.26502,-29.20379
+Boule pleine,0.4,2.7,4.43515,3.2853,-29.5677
+Boule pleine,0.4,2.71667,4.49008,3.30558,-29.93386
+Boule pleine,0.4,2.73333,4.54534,3.32586,-30.30227
+Boule pleine,0.4,2.75,4.60094,3.34614,-30.67294
+Boule pleine,0.4,2.76667,4.65688,3.36642,-31.04585
+Boule pleine,0.4,2.78333,4.71315,3.3867,-31.42103
+Boule pleine,0.4,2.8,4.76977,3.40698,-31.79845
+Boule pleine,0.4,2.81667,4.82672,3.42726,-32.17813
+Boule pleine,0.4,2.83333,4.88401,3.44754,-32.56007
+Boule pleine,0.4,2.85,4.94164,3.46782,-32.94425
+Boule pleine,0.4,2.86667,4.9996,3.4881,-33.33069
+Boule pleine,0.4,2.88333,5.05791,3.50838,-33.71939
+Boule pleine,0.4,2.9,5.11655,3.52866,-34.11033
+Boule pleine,0.4,2.91667,5.17553,3.54893,-34.50353
+Boule pleine,0.4,2.93333,5.23485,3.56921,-34.89898
+Boule pleine,0.4,2.95,5.2945,3.58949,-35.29669
+Boule pleine,0.4,2.96667,5.3545,3.60977,-35.69665
+Boule pleine,0.4,2.98333,5.41483,3.63005,-36.09886
+Boule pleine,0.4,3.0,5.4755,3.65033,-36.50333
+Boule pleine,0.4,3.01667,5.53651,3.67061,-36.91005
+Boule pleine,0.4,3.03333,5.59785,3.69089,-37.31902
+Boule pleine,0.4,3.05,5.65954,3.71117,-37.73025
+Boule pleine,0.4,3.06667,5.72156,3.73145,-38.14372
+Boule pleine,0.4,3.08333,5.78392,3.75173,-38.55946
+Boule pleine,0.4,3.1,5.84662,3.77201,-38.97744
+Boule pleine,0.4,3.11667,5.90965,3.79229,-39.39768
+Boule pleine,0.4,3.13333,5.97303,3.81257,-39.82017
+Boule pleine,0.4,3.15,6.0,0.0,-40.0
+Boule pleine,0.4,3.16667,6.0,0.0,-40.0
+Boule pleine,0.4,3.18333,6.0,0.0,-40.0
+Boule pleine,0.4,3.2,6.0,0.0,-40.0
+Boule pleine,0.4,3.21667,6.0,0.0,-40.0
+Boule pleine,0.4,3.23333,6.0,0.0,-40.0
+Boule pleine,0.4,3.25,6.0,0.0,-40.0
+Boule pleine,0.4,3.26667,6.0,0.0,-40.0
+Boule pleine,0.4,3.28333,6.0,0.0,-40.0
+Boule pleine,0.4,3.3,6.0,0.0,-40.0
+Boule pleine,0.4,3.31667,6.0,0.0,-40.0
+Boule pleine,0.4,3.33333,6.0,0.0,-40.0
+Boule pleine,0.4,3.35,6.0,0.0,-40.0
+Boule pleine,0.4,3.36667,6.0,0.0,-40.0
+Boule pleine,0.4,3.38333,6.0,0.0,-40.0
+Boule pleine,0.4,3.4,6.0,0.0,-40.0
+Boule pleine,0.4,3.41667,6.0,0.0,-40.0
+Boule pleine,0.4,3.43333,6.0,0.0,-40.0
+Boule pleine,0.4,3.45,6.0,0.0,-40.0
+Boule pleine,0.4,3.46667,6.0,0.0,-40.0
+Boule pleine,0.4,3.48333,6.0,0.0,-40.0
+Boule pleine,0.4,3.5,6.0,0.0,-40.0
+Boule pleine,0.4,3.51667,6.0,0.0,-40.0
+Boule pleine,0.4,3.53333,6.0,0.0,-40.0
+Boule pleine,0.4,3.55,6.0,0.0,-40.0
+Boule pleine,0.4,3.56667,6.0,0.0,-40.0
+Boule pleine,0.4,3.58333,6.0,0.0,-40.0
+Boule pleine,0.4,3.6,6.0,0.0,-40.0
+Boule pleine,0.4,3.61667,6.0,0.0,-40.0
+Boule pleine,0.4,3.63333,6.0,0.0,-40.0
+Boule pleine,0.4,3.65,6.0,0.0,-40.0
+Boule pleine,0.4,3.66667,6.0,0.0,-40.0
+Boule pleine,0.4,3.68333,6.0,0.0,-40.0
+Boule pleine,0.4,3.7,6.0,0.0,-40.0
+Boule pleine,0.4,3.71667,6.0,0.0,-40.0
+Boule pleine,0.4,3.73333,6.0,0.0,-40.0
+Boule pleine,0.4,3.75,6.0,0.0,-40.0
+Boule pleine,0.4,3.76667,6.0,0.0,-40.0
+Boule pleine,0.4,3.78333,6.0,0.0,-40.0
+Boule pleine,0.4,3.8,6.0,0.0,-40.0
+Boule pleine,0.4,3.81667,6.0,0.0,-40.0
+Boule pleine,0.4,3.83333,6.0,0.0,-40.0
+Boule pleine,0.4,3.85,6.0,0.0,-40.0
+Boule pleine,0.4,3.86667,6.0,0.0,-40.0
+Boule pleine,0.4,3.88333,6.0,0.0,-40.0
+Boule pleine,0.4,3.9,6.0,0.0,-40.0
+Boule pleine,0.4,3.91667,6.0,0.0,-40.0
+Boule pleine,0.4,3.93333,6.0,0.0,-40.0
+Boule pleine,0.4,3.95,6.0,0.0,-40.0
+Boule pleine,0.4,3.96667,6.0,0.0,-40.0
+Boule pleine,0.4,3.98333,6.0,0.0,-40.0
+Boule pleine,0.4,4.0,6.0,0.0,-40.0
+Boule pleine,0.4,4.01667,6.0,0.0,-40.0
+Boule pleine,0.4,4.03333,6.0,0.0,-40.0
+Boule pleine,0.4,4.05,6.0,0.0,-40.0
+Boule pleine,0.4,4.06667,6.0,0.0,-40.0
+Boule pleine,0.4,4.08333,6.0,0.0,-40.0
+Boule pleine,0.4,4.1,6.0,0.0,-40.0
+Boule pleine,0.4,4.11667,6.0,0.0,-40.0
+Boule pleine,0.4,4.13333,6.0,0.0,-40.0
+Boule pleine,0.4,4.15,6.0,0.0,-40.0
+Boule pleine,0.4,4.16667,6.0,0.0,-40.0
+Boule pleine,0.4,4.18333,6.0,0.0,-40.0
+Boule pleine,0.4,4.2,6.0,0.0,-40.0
+Boule pleine,0.4,4.21667,6.0,0.0,-40.0
+Boule pleine,0.4,4.23333,6.0,0.0,-40.0
+Boule pleine,0.4,4.25,6.0,0.0,-40.0
+Boule pleine,0.4,4.26667,6.0,0.0,-40.0
+Boule pleine,0.4,4.28333,6.0,0.0,-40.0
+Boule pleine,0.4,4.3,6.0,0.0,-40.0
+Boule pleine,0.4,4.31667,6.0,0.0,-40.0
+Boule pleine,0.4,4.33333,6.0,0.0,-40.0
+Boule pleine,0.4,4.35,6.0,0.0,-40.0
+Boule pleine,0.4,4.36667,6.0,0.0,-40.0
+Boule pleine,0.4,4.38333,6.0,0.0,-40.0
+Boule pleine,0.4,4.4,6.0,0.0,-40.0
+Boule pleine,0.4,4.41667,6.0,0.0,-40.0
+Boule pleine,0.4,4.43333,6.0,0.0,-40.0
+Boule pleine,0.4,4.45,6.0,0.0,-40.0
+Boule pleine,0.4,4.46667,6.0,0.0,-40.0
+Boule pleine,0.4,4.48333,6.0,0.0,-40.0
+Boule pleine,0.4,4.5,6.0,0.0,-40.0
+Boule pleine,0.4,4.51667,6.0,0.0,-40.0
+Boule pleine,0.4,4.53333,6.0,0.0,-40.0
+Boule pleine,0.4,4.55,6.0,0.0,-40.0
+Boule pleine,0.4,4.56667,6.0,0.0,-40.0
+Boule pleine,0.4,4.58333,6.0,0.0,-40.0
+Boule pleine,0.4,4.6,6.0,0.0,-40.0
+Cylindre plein,0.5,0.0,0.0,0.0,-0.0
+Cylindre plein,0.5,0.01667,0.00016,0.01893,-0.00105
+Cylindre plein,0.5,0.03333,0.00063,0.03786,-0.00421
+Cylindre plein,0.5,0.05,0.00142,0.05678,-0.00946
+Cylindre plein,0.5,0.06667,0.00252,0.07571,-0.01682
+Cylindre plein,0.5,0.08333,0.00394,0.09464,-0.02629
+Cylindre plein,0.5,0.1,0.00568,0.11357,-0.03786
+Cylindre plein,0.5,0.11667,0.00773,0.13249,-0.05153
+Cylindre plein,0.5,0.13333,0.01009,0.15142,-0.0673
+Cylindre plein,0.5,0.15,0.01278,0.17035,-0.08517
+Cylindre plein,0.5,0.16667,0.01577,0.18928,-0.10515
+Cylindre plein,0.5,0.18333,0.01909,0.2082,-0.12724
+Cylindre plein,0.5,0.2,0.02271,0.22713,-0.15142
+Cylindre plein,0.5,0.21667,0.02666,0.24606,-0.17771
+Cylindre plein,0.5,0.23333,0.03092,0.26499,-0.2061
+Cylindre plein,0.5,0.25,0.03549,0.28391,-0.2366
+Cylindre plein,0.5,0.26667,0.04038,0.30284,-0.26919
+Cylindre plein,0.5,0.28333,0.04558,0.32177,-0.30389
+Cylindre plein,0.5,0.3,0.0511,0.3407,-0.3407
+Cylindre plein,0.5,0.31667,0.05694,0.35963,-0.3796
+Cylindre plein,0.5,0.33333,0.06309,0.37855,-0.42061
+Cylindre plein,0.5,0.35,0.06956,0.39748,-0.46373
+Cylindre plein,0.5,0.36667,0.07634,0.41641,-0.50894
+Cylindre plein,0.5,0.38333,0.08344,0.43534,-0.55626
+Cylindre plein,0.5,0.4,0.09085,0.45426,-0.60568
+Cylindre plein,0.5,0.41667,0.09858,0.47319,-0.65721
+Cylindre plein,0.5,0.43333,0.10663,0.49212,-0.71084
+Cylindre plein,0.5,0.45,0.11499,0.51105,-0.76657
+Cylindre plein,0.5,0.46667,0.12366,0.52997,-0.8244
+Cylindre plein,0.5,0.48333,0.13265,0.5489,-0.88434
+Cylindre plein,0.5,0.5,0.14196,0.56783,-0.94638
+Cylindre plein,0.5,0.51667,0.15158,0.58676,-1.01053
+Cylindre plein,0.5,0.53333,0.16152,0.60568,-1.07677
+Cylindre plein,0.5,0.55,0.17177,0.62461,-1.14512
+Cylindre plein,0.5,0.56667,0.18234,0.64354,-1.21558
+Cylindre plein,0.5,0.58333,0.19322,0.66247,-1.28813
+Cylindre plein,0.5,0.6,0.20442,0.6814,-1.36279
+Cylindre plein,0.5,0.61667,0.21593,0.70032,-1.43955
+Cylindre plein,0.5,0.63333,0.22776,0.71925,-1.51842
+Cylindre plein,0.5,0.65,0.23991,0.73818,-1.59939
+Cylindre plein,0.5,0.66667,0.25237,0.75711,-1.68246
+Cylindre plein,0.5,0.68333,0.26514,0.77603,-1.76763
+Cylindre plein,0.5,0.7,0.27824,0.79496,-1.85491
+Cylindre plein,0.5,0.71667,0.29164,0.81389,-1.94429
+Cylindre plein,0.5,0.73333,0.30537,0.83282,-2.03577
+Cylindre plein,0.5,0.75,0.3194,0.85174,-2.12936
+Cylindre plein,0.5,0.76667,0.33376,0.87067,-2.22505
+Cylindre plein,0.5,0.78333,0.34843,0.8896,-2.32284
+Cylindre plein,0.5,0.8,0.36341,0.90853,-2.42274
+Cylindre plein,0.5,0.81667,0.37871,0.92745,-2.52474
+Cylindre plein,0.5,0.83333,0.39433,0.94638,-2.62884
+Cylindre plein,0.5,0.85,0.41026,0.96531,-2.73505
+Cylindre plein,0.5,0.86667,0.4265,0.98424,-2.84335
+Cylindre plein,0.5,0.88333,0.44306,1.00317,-2.95377
+Cylindre plein,0.5,0.9,0.45994,1.02209,-3.06628
+Cylindre plein,0.5,0.91667,0.47713,1.04102,-3.1809
+Cylindre plein,0.5,0.93333,0.49464,1.05995,-3.29762
+Cylindre plein,0.5,0.95,0.51247,1.07888,-3.41644
+Cylindre plein,0.5,0.96667,0.53061,1.0978,-3.53737
+Cylindre plein,0.5,0.98333,0.54906,1.11673,-3.6604
+Cylindre plein,0.5,1.0,0.56783,1.13566,-3.78553
+Cylindre plein,0.5,1.01667,0.58691,1.15459,-3.91277
+Cylindre plein,0.5,1.03333,0.60632,1.17351,-4.04211
+Cylindre plein,0.5,1.05,0.62603,1.19244,-4.17355
+Cylindre plein,0.5,1.06667,0.64606,1.21137,-4.30709
+Cylindre plein,0.5,1.08333,0.66641,1.2303,-4.44274
+Cylindre plein,0.5,1.1,0.68707,1.24922,-4.58049
+Cylindre plein,0.5,1.11667,0.70805,1.26815,-4.72035
+Cylindre plein,0.5,1.13333,0.72935,1.28708,-4.8623
+Cylindre plein,0.5,1.15,0.75095,1.30601,-5.00636
+Cylindre plein,0.5,1.16667,0.77288,1.32494,-5.15253
+Cylindre plein,0.5,1.18333,0.79512,1.34386,-5.30079
+Cylindre plein,0.5,1.2,0.81767,1.36279,-5.45116
+Cylindre plein,0.5,1.21667,0.84055,1.38172,-5.60364
+Cylindre plein,0.5,1.23333,0.86373,1.40065,-5.75821
+Cylindre plein,0.5,1.25,0.88723,1.41957,-5.91489
+Cylindre plein,0.5,1.26667,0.91105,1.4385,-6.07367
+Cylindre plein,0.5,1.28333,0.93518,1.45743,-6.23456
+Cylindre plein,0.5,1.3,0.95963,1.47636,-6.39755
+Cylindre plein,0.5,1.31667,0.9844,1.49528,-6.56264
+Cylindre plein,0.5,1.33333,1.00947,1.51421,-6.72983
+Cylindre plein,0.5,1.35,1.03487,1.53314,-6.89913
+Cylindre plein,0.5,1.36667,1.06058,1.55207,-7.07053
+Cylindre plein,0.5,1.38333,1.0866,1.571,-7.24403
+Cylindre plein,0.5,1.4,1.11295,1.58992,-7.41964
+Cylindre plein,0.5,1.41667,1.1396,1.60885,-7.59735
+Cylindre plein,0.5,1.43333,1.16657,1.62778,-7.77716
+Cylindre plein,0.5,1.45,1.19386,1.64671,-7.95908
+Cylindre plein,0.5,1.46667,1.22146,1.66563,-8.1431
+Cylindre plein,0.5,1.48333,1.24938,1.68456,-8.32922
+Cylindre plein,0.5,1.5,1.27762,1.70349,-8.51744
+Cylindre plein,0.5,1.51667,1.30617,1.72242,-8.70777
+Cylindre plein,0.5,1.53333,1.33503,1.74134,-8.9002
+Cylindre plein,0.5,1.55,1.36421,1.76027,-9.09474
+Cylindre plein,0.5,1.56667,1.39371,1.7792,-9.29137
+Cylindre plein,0.5,1.58333,1.42352,1.79813,-9.49011
+Cylindre plein,0.5,1.6,1.45364,1.81705,-9.69096
+Cylindre plein,0.5,1.61667,1.48409,1.83598,-9.8939
+Cylindre plein,0.5,1.63333,1.51484,1.85491,-10.09895
+Cylindre plein,0.5,1.65,1.54592,1.87384,-10.30611
+Cylindre plein,0.5,1.66667,1.5773,1.89277,-10.51536
+Cylindre plein,0.5,1.68333,1.60901,1.91169,-10.72672
+Cylindre plein,0.5,1.7,1.64103,1.93062,-10.94018
+Cylindre plein,0.5,1.71667,1.67336,1.94955,-11.15575
+Cylindre plein,0.5,1.73333,1.70601,1.96848,-11.37342
+Cylindre plein,0.5,1.75,1.73898,1.9874,-11.59319
+Cylindre plein,0.5,1.76667,1.77226,2.00633,-11.81506
+Cylindre plein,0.5,1.78333,1.80586,2.02526,-12.03904
+Cylindre plein,0.5,1.8,1.83977,2.04419,-12.26512
+Cylindre plein,0.5,1.81667,1.874,2.06311,-12.4933
+Cylindre plein,0.5,1.83333,1.90854,2.08204,-12.72359
+Cylindre plein,0.5,1.85,1.9434,2.10097,-12.95598
+Cylindre plein,0.5,1.86667,1.97857,2.1199,-13.19047
+Cylindre plein,0.5,1.88333,2.01406,2.13882,-13.42707
+Cylindre plein,0.5,1.9,2.04986,2.15775,-13.66576
+Cylindre plein,0.5,1.91667,2.08598,2.17668,-13.90657
+Cylindre plein,0.5,1.93333,2.12242,2.19561,-14.14947
+Cylindre plein,0.5,1.95,2.15917,2.21454,-14.39448
+Cylindre plein,0.5,1.96667,2.19624,2.23346,-14.64159
+Cylindre plein,0.5,1.98333,2.23362,2.25239,-14.8908
+Cylindre plein,0.5,2.0,2.27132,2.27132,-15.14212
+Cylindre plein,0.5,2.01667,2.30933,2.29025,-15.39554
+Cylindre plein,0.5,2.03333,2.34766,2.30917,-15.65106
+Cylindre plein,0.5,2.05,2.3863,2.3281,-15.90869
+Cylindre plein,0.5,2.06667,2.42526,2.34703,-16.16842
+Cylindre plein,0.5,2.08333,2.46454,2.36596,-16.43025
+Cylindre plein,0.5,2.1,2.50413,2.38488,-16.69419
+Cylindre plein,0.5,2.11667,2.54403,2.40381,-16.96023
+Cylindre plein,0.5,2.13333,2.58426,2.42274,-17.22837
+Cylindre plein,0.5,2.15,2.62479,2.44167,-17.49861
+Cylindre plein,0.5,2.16667,2.66564,2.46059,-17.77096
+Cylindre plein,0.5,2.18333,2.70681,2.47952,-18.04541
+Cylindre plein,0.5,2.2,2.74829,2.49845,-18.32197
+Cylindre plein,0.5,2.21667,2.79009,2.51738,-18.60062
+Cylindre plein,0.5,2.23333,2.83221,2.53631,-18.88138
+Cylindre plein,0.5,2.25,2.87464,2.55523,-19.16425
+Cylindre plein,0.5,2.26667,2.91738,2.57416,-19.44921
+Cylindre plein,0.5,2.28333,2.96044,2.59309,-19.73628
+Cylindre plein,0.5,2.3,3.00382,2.61202,-20.02546
+Cylindre plein,0.5,2.31667,3.04751,2.63094,-20.31673
+Cylindre plein,0.5,2.33333,3.09152,2.64987,-20.61011
+Cylindre plein,0.5,2.35,3.13584,2.6688,-20.90559
+Cylindre plein,0.5,2.36667,3.18048,2.68773,-21.20318
+Cylindre plein,0.5,2.38333,3.22543,2.70665,-21.50286
+Cylindre plein,0.5,2.4,3.2707,2.72558,-21.80465
+Cylindre plein,0.5,2.41667,3.31628,2.74451,-22.10855
+Cylindre plein,0.5,2.43333,3.36218,2.76344,-22.41455
+Cylindre plein,0.5,2.45,3.4084,2.78236,-22.72265
+Cylindre plein,0.5,2.46667,3.45493,2.80129,-23.03285
+Cylindre plein,0.5,2.48333,3.50177,2.82022,-23.34515
+Cylindre plein,0.5,2.5,3.54893,2.83915,-23.65956
+Cylindre plein,0.5,2.51667,3.59641,2.85808,-23.97608
+Cylindre plein,0.5,2.53333,3.6442,2.877,-24.29469
+Cylindre plein,0.5,2.55,3.69231,2.89593,-24.61541
+Cylindre plein,0.5,2.56667,3.74073,2.91486,-24.93823
+Cylindre plein,0.5,2.58333,3.78947,2.93379,-25.26316
+Cylindre plein,0.5,2.6,3.83853,2.95271,-25.59018
+Cylindre plein,0.5,2.61667,3.8879,2.97164,-25.91932
+Cylindre plein,0.5,2.63333,3.93758,2.99057,-26.25055
+Cylindre plein,0.5,2.65,3.98758,3.0095,-26.58389
+Cylindre plein,0.5,2.66667,4.0379,3.02842,-26.91933
+Cylindre plein,0.5,2.68333,4.08853,3.04735,-27.25687
+Cylindre plein,0.5,2.7,4.13948,3.06628,-27.59652
+Cylindre plein,0.5,2.71667,4.19074,3.08521,-27.93826
+Cylindre plein,0.5,2.73333,4.24232,3.10413,-28.28212
+Cylindre plein,0.5,2.75,4.29421,3.12306,-28.62807
+Cylindre plein,0.5,2.76667,4.34642,3.14199,-28.97613
+Cylindre plein,0.5,2.78333,4.39894,3.16092,-29.32629
+Cylindre plein,0.5,2.8,4.45178,3.17985,-29.67856
+Cylindre plein,0.5,2.81667,4.50494,3.19877,-30.03293
+Cylindre plein,0.5,2.83333,4.55841,3.2177,-30.3894
+Cylindre plein,0.5,2.85,4.6122,3.23663,-30.74797
+Cylindre plein,0.5,2.86667,4.6663,3.25556,-31.10865
+Cylindre plein,0.5,2.88333,4.72071,3.27448,-31.47143
+Cylindre plein,0.5,2.9,4.77545,3.29341,-31.83631
+Cylindre plein,0.5,2.91667,4.83049,3.31234,-32.2033
+Cylindre plein,0.5,2.93333,4.88586,3.33127,-32.57238
+Cylindre plein,0.5,2.95,4.94154,3.35019,-32.94358
+Cylindre plein,0.5,2.96667,4.99753,3.36912,-33.31687
+Cylindre plein,0.5,2.98333,5.05384,3.38805,-33.69227
+Cylindre plein,0.5,3.0,5.11047,3.40698,-34.06977
+Cylindre plein,0.5,3.01667,5.16741,3.4259,-34.44938
+Cylindre plein,0.5,3.03333,5.22466,3.44483,-34.83108
+Cylindre plein,0.5,3.05,5.28223,3.46376,-35.2149
+Cylindre plein,0.5,3.06667,5.34012,3.48269,-35.60081
+Cylindre plein,0.5,3.08333,5.39832,3.50162,-35.98883
+Cylindre plein,0.5,3.1,5.45684,3.52054,-36.37895
+Cylindre plein,0.5,3.11667,5.51568,3.53947,-36.77117
+Cylindre plein,0.5,3.13333,5.57482,3.5584,-37.16549
+Cylindre plein,0.5,3.15,5.63429,3.57733,-37.56192
+Cylindre plein,0.5,3.16667,5.69407,3.59625,-37.96046
+Cylindre plein,0.5,3.18333,5.75416,3.61518,-38.36109
+Cylindre plein,0.5,3.2,5.81457,3.63411,-38.76383
+Cylindre plein,0.5,3.21667,5.8753,3.65304,-39.16867
+Cylindre plein,0.5,3.23333,5.93634,3.67196,-39.57562
+Cylindre plein,0.5,3.25,5.9977,3.69089,-39.98466
+Cylindre plein,0.5,3.26667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.28333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.3,6.0,0.0,-40.0
+Cylindre plein,0.5,3.31667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.33333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.35,6.0,0.0,-40.0
+Cylindre plein,0.5,3.36667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.38333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.4,6.0,0.0,-40.0
+Cylindre plein,0.5,3.41667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.43333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.45,6.0,0.0,-40.0
+Cylindre plein,0.5,3.46667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.48333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.5,6.0,0.0,-40.0
+Cylindre plein,0.5,3.51667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.53333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.55,6.0,0.0,-40.0
+Cylindre plein,0.5,3.56667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.58333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.6,6.0,0.0,-40.0
+Cylindre plein,0.5,3.61667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.63333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.65,6.0,0.0,-40.0
+Cylindre plein,0.5,3.66667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.68333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.7,6.0,0.0,-40.0
+Cylindre plein,0.5,3.71667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.73333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.75,6.0,0.0,-40.0
+Cylindre plein,0.5,3.76667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.78333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.8,6.0,0.0,-40.0
+Cylindre plein,0.5,3.81667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.83333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.85,6.0,0.0,-40.0
+Cylindre plein,0.5,3.86667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.88333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.9,6.0,0.0,-40.0
+Cylindre plein,0.5,3.91667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.93333,6.0,0.0,-40.0
+Cylindre plein,0.5,3.95,6.0,0.0,-40.0
+Cylindre plein,0.5,3.96667,6.0,0.0,-40.0
+Cylindre plein,0.5,3.98333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.0,6.0,0.0,-40.0
+Cylindre plein,0.5,4.01667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.03333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.05,6.0,0.0,-40.0
+Cylindre plein,0.5,4.06667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.08333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.1,6.0,0.0,-40.0
+Cylindre plein,0.5,4.11667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.13333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.15,6.0,0.0,-40.0
+Cylindre plein,0.5,4.16667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.18333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.2,6.0,0.0,-40.0
+Cylindre plein,0.5,4.21667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.23333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.25,6.0,0.0,-40.0
+Cylindre plein,0.5,4.26667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.28333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.3,6.0,0.0,-40.0
+Cylindre plein,0.5,4.31667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.33333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.35,6.0,0.0,-40.0
+Cylindre plein,0.5,4.36667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.38333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.4,6.0,0.0,-40.0
+Cylindre plein,0.5,4.41667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.43333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.45,6.0,0.0,-40.0
+Cylindre plein,0.5,4.46667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.48333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.5,6.0,0.0,-40.0
+Cylindre plein,0.5,4.51667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.53333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.55,6.0,0.0,-40.0
+Cylindre plein,0.5,4.56667,6.0,0.0,-40.0
+Cylindre plein,0.5,4.58333,6.0,0.0,-40.0
+Cylindre plein,0.5,4.6,6.0,0.0,-40.0
+Anneau creux,1.0,0.0,0.0,0.0,-0.0
+Anneau creux,1.0,0.01667,0.00012,0.0142,-0.00079
+Anneau creux,1.0,0.03333,0.00047,0.02839,-0.00315
+Anneau creux,1.0,0.05,0.00106,0.04259,-0.0071
+Anneau creux,1.0,0.06667,0.00189,0.05678,-0.01262
+Anneau creux,1.0,0.08333,0.00296,0.07098,-0.01972
+Anneau creux,1.0,0.1,0.00426,0.08517,-0.02839
+Anneau creux,1.0,0.11667,0.0058,0.09937,-0.03864
+Anneau creux,1.0,0.13333,0.00757,0.11357,-0.05047
+Anneau creux,1.0,0.15,0.00958,0.12776,-0.06388
+Anneau creux,1.0,0.16667,0.01183,0.14196,-0.07887
+Anneau creux,1.0,0.18333,0.01431,0.15615,-0.09543
+Anneau creux,1.0,0.2,0.01703,0.17035,-0.11357
+Anneau creux,1.0,0.21667,0.01999,0.18454,-0.13328
+Anneau creux,1.0,0.23333,0.02319,0.19874,-0.15458
+Anneau creux,1.0,0.25,0.02662,0.21294,-0.17745
+Anneau creux,1.0,0.26667,0.03028,0.22713,-0.20189
+Anneau creux,1.0,0.28333,0.03419,0.24133,-0.22792
+Anneau creux,1.0,0.3,0.03833,0.25552,-0.25552
+Anneau creux,1.0,0.31667,0.04271,0.26972,-0.2847
+Anneau creux,1.0,0.33333,0.04732,0.28391,-0.31546
+Anneau creux,1.0,0.35,0.05217,0.29811,-0.3478
+Anneau creux,1.0,0.36667,0.05726,0.31231,-0.38171
+Anneau creux,1.0,0.38333,0.06258,0.3265,-0.4172
+Anneau creux,1.0,0.4,0.06814,0.3407,-0.45426
+Anneau creux,1.0,0.41667,0.07394,0.35489,-0.49291
+Anneau creux,1.0,0.43333,0.07997,0.36909,-0.53313
+Anneau creux,1.0,0.45,0.08624,0.38328,-0.57493
+Anneau creux,1.0,0.46667,0.09275,0.39748,-0.6183
+Anneau creux,1.0,0.48333,0.09949,0.41168,-0.66326
+Anneau creux,1.0,0.5,0.10647,0.42587,-0.70979
+Anneau creux,1.0,0.51667,0.11368,0.44007,-0.75789
+Anneau creux,1.0,0.53333,0.12114,0.45426,-0.80758
+Anneau creux,1.0,0.55,0.12883,0.46846,-0.85884
+Anneau creux,1.0,0.56667,0.13675,0.48266,-0.91168
+Anneau creux,1.0,0.58333,0.14491,0.49685,-0.9661
+Anneau creux,1.0,0.6,0.15331,0.51105,-1.02209
+Anneau creux,1.0,0.61667,0.16195,0.52524,-1.07966
+Anneau creux,1.0,0.63333,0.17082,0.53944,-1.13881
+Anneau creux,1.0,0.65,0.17993,0.55363,-1.19954
+Anneau creux,1.0,0.66667,0.18928,0.56783,-1.26184
+Anneau creux,1.0,0.68333,0.19886,0.58203,-1.32572
+Anneau creux,1.0,0.7,0.20868,0.59622,-1.39118
+Anneau creux,1.0,0.71667,0.21873,0.61042,-1.45822
+Anneau creux,1.0,0.73333,0.22902,0.62461,-1.52683
+Anneau creux,1.0,0.75,0.23955,0.63881,-1.59702
+Anneau creux,1.0,0.76667,0.25032,0.653,-1.66879
+Anneau creux,1.0,0.78333,0.26132,0.6672,-1.74213
+Anneau creux,1.0,0.8,0.27256,0.6814,-1.81705
+Anneau creux,1.0,0.81667,0.28403,0.69559,-1.89355
+Anneau creux,1.0,0.83333,0.29574,0.70979,-1.97163
+Anneau creux,1.0,0.85,0.30769,0.72398,-2.05128
+Anneau creux,1.0,0.86667,0.31988,0.73818,-2.13252
+Anneau creux,1.0,0.88333,0.3323,0.75237,-2.21532
+Anneau creux,1.0,0.9,0.34496,0.76657,-2.29971
+Anneau creux,1.0,0.91667,0.35785,0.78077,-2.38567
+Anneau creux,1.0,0.93333,0.37098,0.79496,-2.47321
+Anneau creux,1.0,0.95,0.38435,0.80916,-2.56233
+Anneau creux,1.0,0.96667,0.39795,0.82335,-2.65303
+Anneau creux,1.0,0.98333,0.41179,0.83755,-2.7453
+Anneau creux,1.0,1.0,0.42587,0.85174,-2.83915
+Anneau creux,1.0,1.01667,0.44019,0.86594,-2.93457
+Anneau creux,1.0,1.03333,0.45474,0.88014,-3.03158
+Anneau creux,1.0,1.05,0.46952,0.89433,-3.13016
+Anneau creux,1.0,1.06667,0.48455,0.90853,-3.23032
+Anneau creux,1.0,1.08333,0.49981,0.92272,-3.33206
+Anneau creux,1.0,1.1,0.51531,0.93692,-3.43537
+Anneau creux,1.0,1.11667,0.53104,0.95111,-3.54026
+Anneau creux,1.0,1.13333,0.54701,0.96531,-3.64673
+Anneau creux,1.0,1.15,0.56322,0.97951,-3.75477
+Anneau creux,1.0,1.16667,0.57966,0.9937,-3.8644
+Anneau creux,1.0,1.18333,0.59634,1.0079,-3.9756
+Anneau creux,1.0,1.2,0.61326,1.02209,-4.08837
+Anneau creux,1.0,1.21667,0.63041,1.03629,-4.20273
+Anneau creux,1.0,1.23333,0.6478,1.05048,-4.31866
+Anneau creux,1.0,1.25,0.66543,1.06468,-4.43617
+Anneau creux,1.0,1.26667,0.68329,1.07888,-4.55525
+Anneau creux,1.0,1.28333,0.70139,1.09307,-4.67592
+Anneau creux,1.0,1.3,0.71972,1.10727,-4.79816
+Anneau creux,1.0,1.31667,0.7383,1.12146,-4.92198
+Anneau creux,1.0,1.33333,0.75711,1.13566,-5.04737
+Anneau creux,1.0,1.35,0.77615,1.14985,-5.17435
+Anneau creux,1.0,1.36667,0.79543,1.16405,-5.3029
+Anneau creux,1.0,1.38333,0.81495,1.17825,-5.43302
+Anneau creux,1.0,1.4,0.83471,1.19244,-5.56473
+Anneau creux,1.0,1.41667,0.8547,1.20664,-5.69801
+Anneau creux,1.0,1.43333,0.87493,1.22083,-5.83287
+Anneau creux,1.0,1.45,0.8954,1.23503,-5.96931
+Anneau creux,1.0,1.46667,0.9161,1.24922,-6.10732
+Anneau creux,1.0,1.48333,0.93704,1.26342,-6.24691
+Anneau creux,1.0,1.5,0.95821,1.27762,-6.38808
+Anneau creux,1.0,1.51667,0.97962,1.29181,-6.53083
+Anneau creux,1.0,1.53333,1.00127,1.30601,-6.67515
+Anneau creux,1.0,1.55,1.02316,1.3202,-6.82105
+Anneau creux,1.0,1.56667,1.04528,1.3344,-6.96853
+Anneau creux,1.0,1.58333,1.06764,1.3486,-7.11759
+Anneau creux,1.0,1.6,1.09023,1.36279,-7.26822
+Anneau creux,1.0,1.61667,1.11306,1.37699,-7.42043
+Anneau creux,1.0,1.63333,1.13613,1.39118,-7.57422
+Anneau creux,1.0,1.65,1.15944,1.40538,-7.72958
+Anneau creux,1.0,1.66667,1.18298,1.41957,-7.88652
+Anneau creux,1.0,1.68333,1.20676,1.43377,-8.04504
+Anneau creux,1.0,1.7,1.23077,1.44797,-8.20514
+Anneau creux,1.0,1.71667,1.25502,1.46216,-8.36681
+Anneau creux,1.0,1.73333,1.27951,1.47636,-8.53006
+Anneau creux,1.0,1.75,1.30423,1.49055,-8.69489
+Anneau creux,1.0,1.76667,1.32919,1.50475,-8.8613
+Anneau creux,1.0,1.78333,1.35439,1.51894,-9.02928
+Anneau creux,1.0,1.8,1.37983,1.53314,-9.19884
+Anneau creux,1.0,1.81667,1.4055,1.54734,-9.36998
+Anneau creux,1.0,1.83333,1.4314,1.56153,-9.54269
+Anneau creux,1.0,1.85,1.45755,1.57573,-9.71698
+Anneau creux,1.0,1.86667,1.48393,1.58992,-9.89285
+Anneau creux,1.0,1.88333,1.51054,1.60412,-10.0703
+Anneau creux,1.0,1.9,1.5374,1.61831,-10.24932
+Anneau creux,1.0,1.91667,1.56449,1.63251,-10.42992
+Anneau creux,1.0,1.93333,1.59182,1.64671,-10.6121
+Anneau creux,1.0,1.95,1.61938,1.6609,-10.79586
+Anneau creux,1.0,1.96667,1.64718,1.6751,-10.98119
+Anneau creux,1.0,1.98333,1.67522,1.68929,-11.1681
+Anneau creux,1.0,2.0,1.70349,1.70349,-11.35659
+Anneau creux,1.0,2.01667,1.732,1.71768,-11.54666
+Anneau creux,1.0,2.03333,1.76074,1.73188,-11.7383
+Anneau creux,1.0,2.05,1.78973,1.74608,-11.93152
+Anneau creux,1.0,2.06667,1.81895,1.76027,-12.12632
+Anneau creux,1.0,2.08333,1.8484,1.77447,-12.32269
+Anneau creux,1.0,2.1,1.8781,1.78866,-12.52064
+Anneau creux,1.0,2.11667,1.90803,1.80286,-12.72017
+Anneau creux,1.0,2.13333,1.93819,1.81705,-12.92128
+Anneau creux,1.0,2.15,1.96859,1.83125,-13.12396
+Anneau creux,1.0,2.16667,1.99923,1.84545,-13.32822
+Anneau creux,1.0,2.18333,2.03011,1.85964,-13.53406
+Anneau creux,1.0,2.2,2.06122,1.87384,-13.74147
+Anneau creux,1.0,2.21667,2.09257,1.88803,-13.95047
+Anneau creux,1.0,2.23333,2.12416,1.90223,-14.16104
+Anneau creux,1.0,2.25,2.15598,1.91642,-14.37319
+Anneau creux,1.0,2.26667,2.18804,1.93062,-14.58691
+Anneau creux,1.0,2.28333,2.22033,1.94482,-14.80221
+Anneau creux,1.0,2.3,2.25286,1.95901,-15.01909
+Anneau creux,1.0,2.31667,2.28563,1.97321,-15.23755
+Anneau creux,1.0,2.33333,2.31864,1.9874,-15.45758
+Anneau creux,1.0,2.35,2.35188,2.0016,-15.67919
+Anneau creux,1.0,2.36667,2.38536,2.01579,-15.90238
+Anneau creux,1.0,2.38333,2.41907,2.02999,-16.12715
+Anneau creux,1.0,2.4,2.45302,2.04419,-16.35349
+Anneau creux,1.0,2.41667,2.48721,2.05838,-16.58141
+Anneau creux,1.0,2.43333,2.52164,2.07258,-16.81091
+Anneau creux,1.0,2.45,2.5563,2.08677,-17.04198
+Anneau creux,1.0,2.46667,2.5912,2.10097,-17.27464
+Anneau creux,1.0,2.48333,2.62633,2.11517,-17.50887
+Anneau creux,1.0,2.5,2.6617,2.12936,-17.74467
+Anneau creux,1.0,2.51667,2.69731,2.14356,-17.98206
+Anneau creux,1.0,2.53333,2.73315,2.15775,-18.22102
+Anneau creux,1.0,2.55,2.76923,2.17195,-18.46156
+Anneau creux,1.0,2.56667,2.80555,2.18614,-18.70367
+Anneau creux,1.0,2.58333,2.84211,2.20034,-18.94737
+Anneau creux,1.0,2.6,2.8789,2.21454,-19.19264
+Anneau creux,1.0,2.61667,2.91592,2.22873,-19.43949
+Anneau creux,1.0,2.63333,2.95319,2.24293,-19.68791
+Anneau creux,1.0,2.65,2.99069,2.25712,-19.93791
+Anneau creux,1.0,2.66667,3.02842,2.27132,-20.18949
+Anneau creux,1.0,2.68333,3.0664,2.28551,-20.44265
+Anneau creux,1.0,2.7,3.10461,2.29971,-20.69739
+Anneau creux,1.0,2.71667,3.14305,2.31391,-20.9537
+Anneau creux,1.0,2.73333,3.18174,2.3281,-21.21159
+Anneau creux,1.0,2.75,3.22066,2.3423,-21.47105
+Anneau creux,1.0,2.76667,3.25981,2.35649,-21.7321
+Anneau creux,1.0,2.78333,3.29921,2.37069,-21.99472
+Anneau creux,1.0,2.8,3.33884,2.38488,-22.25892
+Anneau creux,1.0,2.81667,3.3787,2.39908,-22.52469
+Anneau creux,1.0,2.83333,3.41881,2.41328,-22.79205
+Anneau creux,1.0,2.85,3.45915,2.42747,-23.06098
+Anneau creux,1.0,2.86667,3.49972,2.44167,-23.33148
+Anneau creux,1.0,2.88333,3.54054,2.45586,-23.60357
+Anneau creux,1.0,2.9,3.58158,2.47006,-23.87723
+Anneau creux,1.0,2.91667,3.62287,2.48425,-24.15247
+Anneau creux,1.0,2.93333,3.66439,2.49845,-24.42929
+Anneau creux,1.0,2.95,3.70615,2.51265,-24.70768
+Anneau creux,1.0,2.96667,3.74815,2.52684,-24.98765
+Anneau creux,1.0,2.98333,3.79038,2.54104,-25.2692
+Anneau creux,1.0,3.0,3.83285,2.55523,-25.55233
+Anneau creux,1.0,3.01667,3.87555,2.56943,-25.83703
+Anneau creux,1.0,3.03333,3.9185,2.58362,-26.12331
+Anneau creux,1.0,3.05,3.96168,2.59782,-26.41117
+Anneau creux,1.0,3.06667,4.00509,2.61202,-26.70061
+Anneau creux,1.0,3.08333,4.04874,2.62621,-26.99162
+Anneau creux,1.0,3.1,4.09263,2.64041,-27.28421
+Anneau creux,1.0,3.11667,4.13676,2.6546,-27.57838
+Anneau creux,1.0,3.13333,4.18112,2.6688,-27.87412
+Anneau creux,1.0,3.15,4.22572,2.68299,-28.17144
+Anneau creux,1.0,3.16667,4.27055,2.69719,-28.47034
+Anneau creux,1.0,3.18333,4.31562,2.71139,-28.77082
+Anneau creux,1.0,3.2,4.36093,2.72558,-29.07287
+Anneau creux,1.0,3.21667,4.40648,2.73978,-29.3765
+Anneau creux,1.0,3.23333,4.45226,2.75397,-29.68171
+Anneau creux,1.0,3.25,4.49827,2.76817,-29.9885
+Anneau creux,1.0,3.26667,4.54453,2.78236,-30.29686
+Anneau creux,1.0,3.28333,4.59102,2.79656,-30.6068
+Anneau creux,1.0,3.3,4.63775,2.81076,-30.91832
+Anneau creux,1.0,3.31667,4.68471,2.82495,-31.23141
+Anneau creux,1.0,3.33333,4.73191,2.83915,-31.54609
+Anneau creux,1.0,3.35,4.77935,2.85334,-31.86234
+Anneau creux,1.0,3.36667,4.82702,2.86754,-32.18016
+Anneau creux,1.0,3.38333,4.87493,2.88173,-32.49957
+Anneau creux,1.0,3.4,4.92308,2.89593,-32.82055
+Anneau creux,1.0,3.41667,4.97147,2.91013,-33.14311
+Anneau creux,1.0,3.43333,5.02009,2.92432,-33.46724
+Anneau creux,1.0,3.45,5.06894,2.93852,-33.79296
+Anneau creux,1.0,3.46667,5.11804,2.95271,-34.12025
+Anneau creux,1.0,3.48333,5.16737,2.96691,-34.44911
+Anneau creux,1.0,3.5,5.21693,2.98111,-34.77956
+Anneau creux,1.0,3.51667,5.26674,2.9953,-35.11158
+Anneau creux,1.0,3.53333,5.31678,3.0095,-35.44518
+Anneau creux,1.0,3.55,5.36705,3.02369,-35.78036
+Anneau creux,1.0,3.56667,5.41757,3.03789,-36.11711
+Anneau creux,1.0,3.58333,5.46832,3.05208,-36.45545
+Anneau creux,1.0,3.6,5.5193,3.06628,-36.79535
+Anneau creux,1.0,3.61667,5.57053,3.08048,-37.13684
+Anneau creux,1.0,3.63333,5.62199,3.09467,-37.4799
+Anneau creux,1.0,3.65,5.67368,3.10887,-37.82455
+Anneau creux,1.0,3.66667,5.72561,3.12306,-38.17076
+Anneau creux,1.0,3.68333,5.77778,3.13726,-38.51856
+Anneau creux,1.0,3.7,5.83019,3.15145,-38.86793
+Anneau creux,1.0,3.71667,5.88283,3.16565,-39.21888
+Anneau creux,1.0,3.73333,5.93571,3.17985,-39.57141
+Anneau creux,1.0,3.75,5.98883,3.19404,-39.92551
+Anneau creux,1.0,3.76667,6.0,0.0,-40.0
+Anneau creux,1.0,3.78333,6.0,0.0,-40.0
+Anneau creux,1.0,3.8,6.0,0.0,-40.0
+Anneau creux,1.0,3.81667,6.0,0.0,-40.0
+Anneau creux,1.0,3.83333,6.0,0.0,-40.0
+Anneau creux,1.0,3.85,6.0,0.0,-40.0
+Anneau creux,1.0,3.86667,6.0,0.0,-40.0
+Anneau creux,1.0,3.88333,6.0,0.0,-40.0
+Anneau creux,1.0,3.9,6.0,0.0,-40.0
+Anneau creux,1.0,3.91667,6.0,0.0,-40.0
+Anneau creux,1.0,3.93333,6.0,0.0,-40.0
+Anneau creux,1.0,3.95,6.0,0.0,-40.0
+Anneau creux,1.0,3.96667,6.0,0.0,-40.0
+Anneau creux,1.0,3.98333,6.0,0.0,-40.0
+Anneau creux,1.0,4.0,6.0,0.0,-40.0
+Anneau creux,1.0,4.01667,6.0,0.0,-40.0
+Anneau creux,1.0,4.03333,6.0,0.0,-40.0
+Anneau creux,1.0,4.05,6.0,0.0,-40.0
+Anneau creux,1.0,4.06667,6.0,0.0,-40.0
+Anneau creux,1.0,4.08333,6.0,0.0,-40.0
+Anneau creux,1.0,4.1,6.0,0.0,-40.0
+Anneau creux,1.0,4.11667,6.0,0.0,-40.0
+Anneau creux,1.0,4.13333,6.0,0.0,-40.0
+Anneau creux,1.0,4.15,6.0,0.0,-40.0
+Anneau creux,1.0,4.16667,6.0,0.0,-40.0
+Anneau creux,1.0,4.18333,6.0,0.0,-40.0
+Anneau creux,1.0,4.2,6.0,0.0,-40.0
+Anneau creux,1.0,4.21667,6.0,0.0,-40.0
+Anneau creux,1.0,4.23333,6.0,0.0,-40.0
+Anneau creux,1.0,4.25,6.0,0.0,-40.0
+Anneau creux,1.0,4.26667,6.0,0.0,-40.0
+Anneau creux,1.0,4.28333,6.0,0.0,-40.0
+Anneau creux,1.0,4.3,6.0,0.0,-40.0
+Anneau creux,1.0,4.31667,6.0,0.0,-40.0
+Anneau creux,1.0,4.33333,6.0,0.0,-40.0
+Anneau creux,1.0,4.35,6.0,0.0,-40.0
+Anneau creux,1.0,4.36667,6.0,0.0,-40.0
+Anneau creux,1.0,4.38333,6.0,0.0,-40.0
+Anneau creux,1.0,4.4,6.0,0.0,-40.0
+Anneau creux,1.0,4.41667,6.0,0.0,-40.0
+Anneau creux,1.0,4.43333,6.0,0.0,-40.0
+Anneau creux,1.0,4.45,6.0,0.0,-40.0
+Anneau creux,1.0,4.46667,6.0,0.0,-40.0
+Anneau creux,1.0,4.48333,6.0,0.0,-40.0
+Anneau creux,1.0,4.5,6.0,0.0,-40.0
+Anneau creux,1.0,4.51667,6.0,0.0,-40.0
+Anneau creux,1.0,4.53333,6.0,0.0,-40.0
+Anneau creux,1.0,4.55,6.0,0.0,-40.0
+Anneau creux,1.0,4.56667,6.0,0.0,-40.0
+Anneau creux,1.0,4.58333,6.0,0.0,-40.0
+Anneau creux,1.0,4.6,6.0,0.0,-40.0

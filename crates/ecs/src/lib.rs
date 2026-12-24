@@ -59,6 +59,7 @@ mod player_camera;
 mod player_view;
 mod real_material;
 mod registry;
+mod removals;
 mod render_settings;
 mod scatter;
 mod seasons;
@@ -134,6 +135,7 @@ pub use player_camera::{CameraBlur, DriveView, FootView, PlayerCamera};
 pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
+pub use removals::{RemovalsForgotten, forget_removals};
 pub use render_settings::{
     AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,

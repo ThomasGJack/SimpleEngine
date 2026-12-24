@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::Permission;
+use crate::{Permission, ToolHints};
 
 /// Définition d'un outil.
 #[derive(Debug, Clone)]
@@ -17,6 +17,8 @@ pub struct ToolDef {
     pub schema: Value,
     /// Permission nécessaire.
     pub permission: Permission,
+    /// Ce que l'outil change : annotations MCP.
+    pub hints: ToolHints,
 }
 
 pub(crate) fn object(properties: Value, required: &[&str]) -> Value {
@@ -41,6 +43,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "delete_entity",
@@ -50,6 +53,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "attach_entity",
@@ -59,18 +63,21 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["id", "parent"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "detach_entity",
             description: "Détache une entité de son parent ; elle reste où elle est dans le monde. Annulable.",
             schema: object(json!({ "id": id_prop() }), &["id"]),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "get_hierarchy",
             description: "Arbre des objets attachés : pour chaque entité, son ID, son nom, sa place dans le repère du parent (`local`) et ses `children`. `id` : seulement cette entité et ses enfants ; sans `id` : toutes les entités qui ont des enfants (200 racines au plus).",
             schema: object(json!({ "id": id_prop() }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_component",
@@ -80,6 +87,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["id", "name", "value"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "get_component",
@@ -89,6 +97,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "query_entities",
@@ -103,12 +112,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "load_scene",
             description: "Remplace la scène par un fichier .sescene (chemin relatif au dossier assets, ex. scenes/demo.sescene). Annulable d'un bloc.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "save_scene",
@@ -118,30 +129,35 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "undo",
             description: "Annule la dernière commande (de l'IA ou de l'éditeur).",
             schema: object(json!({}), &[]),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "redo",
             description: "Rétablit la dernière commande annulée.",
             schema: object(json!({}), &[]),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "run",
             description: "Lance la simulation (logique à pas fixe, scripts).",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "pause",
             description: "Met la simulation en pause.",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "step",
@@ -151,6 +167,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "screenshot",
@@ -168,6 +185,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_logs",
@@ -177,12 +195,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_tick_profile",
             description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "sim_lod_config",
@@ -203,22 +223,25 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "get_memory_report",
             description: "Mémoire de l'ECS (phase 101) : octets occupés par chaque type de composant (entités × taille), du plus gros au plus petit, nombre d'entités, d'archétypes et de ressources ; plus les allocations du dernier tick quand un allocateur compteur est branché. `top` : ne garder que les N composants les plus gourmands. Lecture seule ; pour voir ce qui remplit la mémoire avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "script_budget",
             description: "Phase 102 : temps des scripts Luau — par fichier : appels au dernier tick, µs du dernier tick, moyenne, pire appel, ticks au-dessus du budget (2 ms par fichier, 5 ms pour tous par défaut) ; compilation native active ou non ; compteurs du cache de bytecode.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "write_script",
-            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` et, s'il en a besoin, `on_start(self)`, `on_enter(self, other)` / `on_exit(self, other)` (composant Zone : {\"size\": [4, 3, 4]}), `on_contact(self, other)` / `on_contact_end(self, other)` (colliders), `on_click(self, button, by)`, `on_player_join(self, player, name)` / `on_player_leave(self, player, name)`. Attendre : timer.after(secondes, \"fonction\", donnée?), timer.every, timer.cancel ; parler à un autre script : message.on(nom, \"fonction\"), message.send(id, nom, donnée?), message.broadcast(nom, donnée?) ; zone.inside(id)/count(id). La fonction est désignée par son nom (globale, sans `local`) : tout survit au rechargement. API : entity.get/set/patch/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action, joueur?) (actions d'input.toml, clavier, souris et manette), input.motion(négatif, positif) (visée en degrés), input.set_context(nom) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui, voice, ambience, radio, ou un bus créé avec set_audio_bus)/set_mix(mixage) (game, menu, pause, cinematic…), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
+            description: "Écrit un script Luau (chemin relatif au dossier scripts, extension .luau), vérifie sa syntaxe puis le recharge à chaud. Écraser un script existant demande `confirm: true`. Un script attaché à une entité par le composant {\"Script\": {\"path\": \"x.luau\"}} définit `function on_tick(self: number, dt: number)` et, s'il en a besoin, `on_start(self)`, `on_enter(self, other)` / `on_exit(self, other)` (composant Zone : {\"size\": [4, 3, 4]}), `on_contact(self, other)` / `on_contact_end(self, other)` (colliders), `on_click(self, button, by)`, `on_player_join(self, player, name)` / `on_player_leave(self, player, name)`. Attendre : timer.after(secondes, \"fonction\", donnée?), timer.every, timer.cancel ; parler à un autre script : message.on(nom, \"fonction\"), message.send(id, nom, donnée?), message.broadcast(nom, donnée?) ; zone.inside(id)/count(id). La fonction est désignée par son nom (globale, sans `local`) : tout survit au rechargement. API : entity.get/set/patch/create/delete/exists, world.query/tick, input.pressed/just_pressed/just_released/value/axis(action, joueur?) (actions d'input.toml, clavier, souris et manette), input.motion(négatif, positif) (visée en degrés), input.mouse_position() (point du monde 2D sous la souris, ou nil), input.set_context(nom) et input.key_down(touche), audio.play(bus, chemin)/music(chemin)/stop_music()/set_volume(bus, v) (bus : music, effects, ui, voice, ambience, radio, ou un bus créé avec set_audio_bus)/set_mix(mixage) (game, menu, pause, cinematic…), i18n.t(clé, {arguments})/language()/set_language(code), log.info/warn/error.",
             schema: object(
                 json!({
                     "path": { "type": "string" },
@@ -228,24 +251,28 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["path", "source"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "reload_script",
             description: "Recharge un script depuis le disque.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "push_assets",
             description: "Publie les assets modifiés (PNG, OGG…) vers les clients connectés : recalcule le manifeste (hash par fichier) du dossier assets, et les clients téléchargent en arrière-plan ce qui a changé puis l'affichent sans redémarrer. Renvoie la révision et les fichiers ajoutés / modifiés / supprimés.",
             schema: object(json!({}), &[]),
             permission: Scenes,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "inspect_model",
             description: "Décrit un modèle 3D .glb (chemin relatif au dossier assets) : taille en mètres, maillages, matériaux (`material_details` : cartes affichées parmi couleur, relief, rugosité et métal, occlusion, émission ; vernis, transmission, découpe), couleurs de sommets, os et animations (noms et durées, à utiliser dans le composant Animator). `warnings` dit ce que le fichier contient et que le moteur n'affiche pas : à lire après chaque export depuis Blender.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "build_game",
@@ -264,18 +291,21 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "build_status",
             description: "État du build lancé par build_game : idle, running (secondes écoulées), done (dossier du jeu, exécutable, taille et empreinte du .sepak, fichiers Steam) ou failed (erreur détaillée).",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "list_resources",
             description: "Liste les ressources du jeu (façon FiveM : dossier resources/<nom>/ avec <nom>.seres, server/, client/, shared/) : état (started, stopped, broken), version, dépendances, scripts globaux et scripts d'entité, nombre de redémarrages, dernière erreur.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "create_resource",
@@ -292,24 +322,28 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scripts,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "start_resource",
             description: "Démarre une ressource et ses dépendances arrêtées. Renvoie les scripts chargés et les erreurs (fichier + ligne).",
             schema: object(json!({ "name": { "type": "string" } }), &["name"]),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "stop_resource",
             description: "Arrête une ressource (et celles qui en dépendent) : ses scripts sont déchargés. Le monde ECS n'est pas modifié.",
             schema: object(json!({ "name": { "type": "string" } }), &["name"]),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "restart_resource",
             description: "Recharge une ressource à chaud (niveau 1) : relit son manifeste, recompile ses scripts serveur/partagés, rappelle on_start() des scripts globaux et envoie ses scripts client/partagés aux clients connectés, sans déconnexion ni perte d'état (l'état vit dans l'ECS). Démarre la ressource si elle est arrêtée.",
             schema: object(json!({ "name": { "type": "string" } }), &["name"]),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
     ];
     // Phase 7 : actions d'entrée, traductions, sons.

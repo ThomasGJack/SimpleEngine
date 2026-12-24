@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, json_text};
 use crate::inputs::INPUT_FILE;
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ScreenshotRequest, ToolContext};
+use crate::{Permission, ScreenshotRequest, ToolContext, ToolHints};
 
 /// Durée la plus longue d'une recherche de flashs (s).
 const MAX_SECONDS: f64 = 30.0;
@@ -27,6 +27,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Vérifie l'accessibilité de tout le projet et liste ses défauts, du plus grave au plus léger, avec leur correction : textes trop peu contrastés ou trop petits, écrans impossibles à parcourir ou illisibles au lecteur d'écran, texte agrandi qui déborde, actions sans touche ou sans bouton de manette, sons sans légende, options d'accessibilité absentes. À relancer après chaque correction. Pour les flashs dangereux : check_flashes.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "check_flashes",
@@ -38,6 +39,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "read_screen_aloud",
@@ -49,18 +51,21 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_visible_sounds",
             description: "Sons montrés en ce moment à un joueur sourd (option « Sons montrés à l'écran ») : texte, direction en degrés (0 devant, 90 à droite, -90 à gauche, 180 derrière), distance et volume. Le texte vient de `caption` dans AudioEmitter, sinon de la clé de traduction sound.<fichier>, sinon du nom du fichier ; caption vide cache le son.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_input_assist",
             description: "Commandes adaptées par défaut du projet ([assist] d'input.toml), et ce que devient la carte des touches pour une seule main : premier et second jeu de commandes, touche qui passe de l'un à l'autre, actions sans place.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_input_assist",
@@ -72,6 +77,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["values"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

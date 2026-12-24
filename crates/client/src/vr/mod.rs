@@ -337,7 +337,8 @@ impl VrDisplay {
         let event_loop = if options.no_mirror {
             None
         } else {
-            match EventLoop::new() {
+            let libraries = se_starter::check_window_libraries().map_err(anyhow::Error::from);
+            match libraries.and_then(|()| Ok(EventLoop::new()?)) {
                 Ok(event_loop) => Some(event_loop),
                 Err(e) => {
                     eprintln!("VR : pas de fenêtre miroir ({e})");

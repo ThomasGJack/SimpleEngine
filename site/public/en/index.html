@@ -361,6 +361,50 @@ cargo run -p editor</code></pre>
       <p class="petit">Requirements: Rust 1.100 (installed automatically by rustup) and a GPU that supports Vulkan or DirectX 12. See the <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine" rel="noopener">wiki</a> (in French).</p>
     </div>
   </div>
+  <div class="dl dl--demo" id="demo">
+    <div class="dl__principal">
+      <div class="dl__entete">
+        <h3>Ville RP, the online demo</h3>
+        <span class="badge">Public server</span>
+      </div>
+      <p>A city 600 metres across, shared by every player: 1,500 pedestrians, 400 cars in traffic and 40 parked, 8 planes, 40 shops and a forest of 300,000 trees. Walk around, go shopping, or get behind the wheel of a parked car.</p>
+      <div class="dl__boutons">
+        <a class="bouton bouton--plein" href="/demo/VilleRP-windows-x64.zip" download>Download the demo for Windows</a>
+      </div>
+      <p class="petit">Unzip the archive and run <code>VilleRP.exe</code>: the game joins the server with no account and nothing to install. Windows 10 or 11, a Vulkan or DirectX 12 graphics card, up to 64 players. <a href="/demo/VilleRP-windows-x64.zip.sha256">SHA-256 checksum</a>.</p>
+      <div class="note"><b>Windows SmartScreen warning.</b> The game is not digitally signed yet. If Windows shows "Windows protected your PC", choose <em>More info</em>, then <em>Run anyway</em>.</div>
+    </div>
+    <div class="dl__cote">
+      <img src="/img/ville_rp_en_ligne.jpg" alt="A street in Ville RP with its pedestrians and cars" loading="lazy" width="1280" height="720">
+      <h4>Controls</h4>
+      <p class="petit">WASD to walk and drive, Q and E to turn the camera, F to get into or out of a parked car, Space for the handbrake. 1, 2 and 3 to buy in front of a shop, Enter to chat, M for the map, H for help, Esc to quit. On a French keyboard, use ZQSD and A/E.</p>
+    </div>
+  </div>
+
+  <div class="dl dl--demo" id="boules-de-neige">
+    <div class="dl__principal">
+      <div class="dl__entete">
+        <h3>Boules de neige, a small snowball game for friends</h3>
+        <span class="badge">1 to 8 players</span>
+      </div>
+      <p>A 2D snowball fight, alone against bots or with your friends. Three hits turn your opponent into a snowman and score you a point. A hot chocolate restores all your health, and a round lasts two minutes. The game's menus are in French.</p>
+      <div class="dl__boutons">
+        <a class="bouton bouton--plein" href="/demo/BoulesDeNeige-windows.zip" download>Download for Windows</a>
+        <a class="bouton" href="/demo/BoulesDeNeige-linux.zip" download>Download for Linux</a>
+        <a class="bouton" href="/demo/projet-boules-de-neige.zip" download>Download the project for editor 0.2.0</a>
+      </div>
+      <p class="petit">Unzip the archive, keep the <code>game</code> and <code>serveur</code> folders together, then run <code>BoulesDeNeige</code> in <code>game</code>. About 105&nbsp;MB. The game has been tried on Windows; on Linux, it has only had our own test. SHA-256 checksums: <a href="/demo/BoulesDeNeige-windows.zip.sha256">Windows</a>, <a href="/demo/BoulesDeNeige-linux.zip.sha256">Linux</a>, <a href="/demo/projet-boules-de-neige.zip.sha256">project</a>.</p>
+      <p class="petit">The project (under 1&nbsp;MB) contains the game's scenes, images and scripts. Unzip it, then open <code>Boules de neige.seproj</code> in the editor.</p>
+      <div class="note"><b>Windows SmartScreen warning.</b> The game is not digitally signed yet. If Windows shows "Windows protected your PC", choose <em>More info</em>, then <em>Run anyway</em>.</div>
+    </div>
+    <div class="dl__cote">
+      <img src="/img/boules_de_neige.jpg" alt="A Boules de neige match: characters in woolly hats among snowy fir trees" loading="lazy" width="1280" height="720">
+      <h4>Playing together</h4>
+      <p class="petit">There is no public server: one player hosts the game by choosing "Jouer" (Play) in the menu. Friends on the same network type the address shown in the host's Esc menu, then choose "Rejoindre un ami" (Join a friend). Over the Internet, the host has to open UDP port 5000 on their router.</p>
+      <h4>Controls</h4>
+      <p class="petit">Arrow keys or WASD (ZQSD on a French keyboard) to walk, Space to throw, Esc for the menu.</p>
+    </div>
+  </div>
 </section>
 
 <section class="section section--sombre" id="wiki">

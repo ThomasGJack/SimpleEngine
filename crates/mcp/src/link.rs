@@ -28,7 +28,9 @@ use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::{ClientEntry, McpConfig, Permission, ToolContent, ToolDef, generate_token, tool_defs};
+use crate::{
+    ClientEntry, McpConfig, Permission, ToolContent, ToolDef, ToolHints, generate_token, tool_defs,
+};
 
 /// Fichier des clients autorisés, dans le dossier de liaison.
 pub const CONFIG_FILE: &str = "mcp.toml";
@@ -395,6 +397,7 @@ fn short_tools() -> [ToolDef; 2] {
                 "name": { "type": "string" }
             }, "required": ["name"] }),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "use_tool",
@@ -404,16 +407,17 @@ fn short_tools() -> [ToolDef; 2] {
                 "args": { "type": "object" }
             }, "required": ["name"] }),
             permission: Permission::Read,
+            hints: ToolHints::DESTROY.online(),
         },
     ]
 }
 
-fn as_tool(def: ToolDef) -> Tool {
+pub(crate) fn as_tool(def: ToolDef) -> Tool {
     let schema = match def.schema {
         Value::Object(map) => map,
         _ => Map::new(),
     };
-    Tool::new(def.name, def.description, Arc::new(schema))
+    Tool::new(def.name, def.description, Arc::new(schema)).with_annotations(def.hints.annotations())
 }
 
 impl LinkServer {
@@ -443,6 +447,7 @@ impl LinkServer {
             "name": tool.name,
             "description": tool.description,
             "arguments": tool.schema,
+            "annotations": tool.hints.annotations(),
         }))
         .map_err(|e| e.to_string())
     }
@@ -688,7 +693,30 @@ mod tests {
         }
         let mut args = Map::new();
         args.insert("name".into(), json!("physics_raycast"));
-        assert!(server.help(&args).unwrap().contains("arguments"));
+        let help = server.help(&args).unwrap();
+        assert!(
+            help.contains("arguments") && help.contains("\"readOnlyHint\": true"),
+            "{help}"
+        );
+        // Les quatre annotations partent toujours, écrites en toutes lettres.
+        for tool in shown
+            .into_iter()
+            .chain(tool_defs().into_iter().map(as_tool))
+        {
+            let sent = serde_json::to_value(&tool).unwrap();
+            for hint in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    sent["annotations"][hint].is_boolean(),
+                    "{} : {hint}",
+                    tool.name
+                );
+            }
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 }

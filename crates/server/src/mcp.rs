@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use se_command::CommandHistory;
 use se_mcp::{
     McpLog, McpRequest, McpServer, Permission, RunState, ToolContent, ToolContext, ToolDef,
-    handle_request,
+    ToolHints, handle_request,
 };
 use serde_json::{Map, Value, json};
 
@@ -31,12 +31,14 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
             description: "Liste les joueurs connectés et les bots : nom, ID réseau (`id`), ID d'entité stable (`entity_id`, pour set_component et les outils anim_*), bot ou non, position (m), débit envoyé (octets/s), entités visibles (zone d'intérêt), RTT (ms, vrais joueurs). `bots: false` masque les bots ; 200 lignes au plus.",
             schema: object(json!({ "bots": { "type": "boolean" } }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "server_metrics",
             description: "Mesures du serveur : fréquence visée et tenue, durée moyenne et maximale d'un tick (ms, sur les 100 derniers), joueurs, bots, entités, débit moyen et maximal par client (Ko/s), débit total. `within_targets` = tick moyen < 25 ms et < 20 Ko/s par client.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "spawn_bots",
@@ -46,6 +48,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &["n"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "spawn_builders",
@@ -55,12 +58,14 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &["n"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "kick_bots",
             description: "Retire des bots : les `n` plus récents, ou tous si `n` est absent. Les vrais joueurs ne sont jamais touchés.",
             schema: object(json!({ "n": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "bandwidth_report",
@@ -70,6 +75,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_bandwidth_budget",
@@ -79,6 +85,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &["bytes_per_sec"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "combat_stats",
@@ -88,6 +95,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "combat_fire",
@@ -101,6 +109,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &["shooter", "aim"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "bot_goto",
@@ -113,6 +122,7 @@ pub fn server_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
     ];
     // Phase 141 : portes, objets, corps touchable, essai à latence donnée.

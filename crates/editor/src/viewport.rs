@@ -517,7 +517,9 @@ impl Viewport {
     }
 
     /// Cadre la vue 3D sur les objets que `wanted` choisit.
-    pub fn frame_3d(&mut self, wanted: impl Fn(EntityId) -> bool) {
+    ///
+    /// Un objet sans modèle (point d'un circuit, repère) est montré par sa place `point`.
+    pub fn frame_3d(&mut self, wanted: impl Fn(EntityId) -> bool, point: Option<glam::DVec3>) {
         let mut bounds: Option<(Vec3, Vec3)> = None;
         for corner in self
             .last_models
@@ -527,6 +529,13 @@ impl Viewport {
         {
             let (min, max) = bounds.unwrap_or((corner, corner));
             bounds = Some((min.min(corner), max.max(corner)));
+        }
+        if let (None, Some(point), Some(orbit)) = (bounds, point, &mut self.orbit) {
+            let center = (point - self.origin).as_vec3();
+            let around = Vec3::splat(POINT_FRAME);
+            orbit.frame(center - around, center + around, self.origin);
+            // D'assez haut pour passer au-dessus du relief voisin.
+            orbit.pitch = orbit.pitch.max(POINT_PITCH);
         }
         if let (Some((min, max)), Some(orbit)) = (bounds, &mut self.orbit) {
             orbit.frame(min, max, self.origin);
@@ -592,10 +601,22 @@ impl Viewport {
         };
         if let Some((min, max)) = all {
             let extent = (max - min).max(Vec2::splat(1.0));
-            self.camera = Camera2d::new((min + max) * 0.5, extent.y.max(extent.x / aspect) * 1.2);
+            // Jamais plus près que la vue par défaut d'un jeu : un premier carré d'un mètre
+            // remplissait l'écran.
+            let height = (extent.y.max(extent.x / aspect) * 1.2).max(MIN_FRAME_HEIGHT);
+            self.camera = Camera2d::new((min + max) * 0.5, height);
         }
     }
 }
+
+/// Ce qu'on montre autour d'un objet sans modèle en 3D, en mètres.
+const POINT_FRAME: f32 = 20.0;
+
+/// Hauteur minimale de l'œil au-dessus d'un tel objet, en radians.
+const POINT_PITCH: f32 = 0.8;
+
+/// Hauteur minimale de la vue « tout voir » en 2D, en mètres.
+const MIN_FRAME_HEIGHT: f32 = 10.0;
 
 fn aspect(rect: Rect) -> f32 {
     rect.width().max(1.0) / rect.height().max(1.0)

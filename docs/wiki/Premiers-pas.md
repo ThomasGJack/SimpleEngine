@@ -3,11 +3,11 @@
 Le tutoriel intégré à l'éditeur te fait jouer, créer un objet, écrire un script et fabriquer un petit jeu à partager. Il ne demande aucune connaissance et dure environ 15 minutes.
 
 > [!NOTE]
-> Il te faut l'éditeur de la branche `main` : la version 0.1.0 n'a pas ce tutoriel. Voir [Installer SimpleEngine](Installer-SimpleEngine).
+> Il te faut la version 0.2.0 ou plus récente : la 0.1.0 n'a pas ce tutoriel. Voir [Installer SimpleEngine](Installer-SimpleEngine).
 
 ## 1. Commencer le tutoriel
 
-Lance l'éditeur. L'écran d'accueil propose des modèles de jeu à gauche. À droite, sous « Première fois ? », clique sur **Commencer le tutoriel**.
+Lance l'éditeur. Sur l'écran d'accueil, clique sur **Faire mon premier jeu**.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/editeur-accueil.jpg" alt="L'écran d'accueil : quatre modèles de jeu à gauche, le tutoriel et les exemples à droite" width="760"></p>
 
@@ -19,12 +19,12 @@ L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEn
 | 2. Reviens à l'édition | Clique sur **Arrêter**. La scène revient comme avant **Jouer** |
 | 3. Crée ton premier objet | Clique sur **Ajouter**, à gauche. Un carré blanc apparaît |
 | 4. Place l'objet | Fais glisser le carré dans le niveau |
-| 5. Choisis sa couleur | À droite, dans « Sprite », clique sur le carré de couleur |
+| 5. Choisis sa couleur | À droite, dans « Image », clique sur le carré de couleur |
 | 6. Ajoute ton premier script | En bas de l'inspecteur, clique sur **Ajouter un script** |
-| 7. Modifie le script | Dans l'onglet **Code**, trouve `local DISTANCE`, remplace 1 par 3, puis clique sur **Enregistrer le script** |
+| 7. Modifie le script | Dans l'onglet **Code**, trouve `local DISTANCE`, remplace 1 par 3, puis clique sur **Enregistrer le script** (**Jouer** l'enregistre aussi) |
 | 8. Regarde le résultat | **Jouer** : ton carré va et vient. Puis **Arrêter** |
 | 9. Enregistre | Menu **Fichier**, **Enregistrer**, ou Ctrl+S |
-| 10. Compile ton jeu | Clique sur **Exporter → Jeu pour ordinateur** et attends la fin |
+| 10. Exporte ton jeu | Clique sur **Exporter → Jeu pour ordinateur** et attends la fin |
 
 À la dernière étape, le premier **Exporter → Jeu pour ordinateur** est long si tu as compilé l'éditeur toi-même, car il prépare aussi le programme qui fait tourner les jeux.
 
@@ -32,6 +32,8 @@ L'éditeur crée un projet nommé « Mon premier jeu » dans `Documents/SimpleEn
 <p align="center"><em>Le jeu obtenu à la fin. Le carré turquoise est l'objet créé pendant le tutoriel.</em></p>
 
 **Lancer le jeu compilé** ouvre ton jeu. **Ouvrir le dossier du jeu** montre ses fichiers : copie le dossier entier sur un autre ordinateur du même système, il se lance sans SimpleEngine.
+
+Si l'objet à régler n'est plus sélectionné, le panneau propose un bouton **Choisir** ; si tu l'as supprimé, il t'en fait créer un autre.
 
 **Passer cette étape** avance sans faire l'action. **Quitter le tutoriel** garde ton avancement : pour continuer plus tard, ouvre le menu **Aide** et clique sur **Reprendre le tutoriel**.
 
@@ -59,6 +61,7 @@ Dans le menu **Fichier**, clique sur **Nouveau projet ou ouvrir…** pour reveni
 | [Aventure 3D](Tutoriel-aventure-3D) | Un personnage animé, une caméra, des objets à pousser |
 | [Arène multijoueur](Tutoriel-arene-multijoueur) | Un serveur et plusieurs joueurs |
 | [Jeu de voiture](Tutoriel-jeu-de-voiture) | Une course complète, à modifier avec une IA |
+| Projet vide | Une caméra et les touches habituelles, pour partir de ta propre idée |
 
 L'écran d'accueil propose aussi des exemples. L'éditeur en ouvre une copie : tu peux tout y changer.
 

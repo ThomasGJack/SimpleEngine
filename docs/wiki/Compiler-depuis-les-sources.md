@@ -47,7 +47,7 @@ cargo run --release -p editor
 
 La même commande relance l'éditeur les fois suivantes. Tu peux aussi ouvrir directement `target\release\editor.exe` (`target/release/editor` sous Linux) et en faire un raccourci. Laisse ce fichier à sa place : l'éditeur retrouve les exemples et le code du moteur à partir de son dossier.
 
-Clique sur **Commencer le tutoriel** et passe à [Premiers pas](Premiers-pas).
+Clique sur **Faire mon premier jeu** et passe à [Premiers pas](Premiers-pas).
 
 > [!NOTE]
 > Le premier clic sur **Exporter → Jeu pour ordinateur**, le bouton qui fabrique ton jeu, compile aussi le programme qui fait tourner les jeux. Attends la fin du message « Préparation du jeu… » du tutoriel : cette étape est longue une seule fois.

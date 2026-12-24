@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::populate::arg_f32;
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Position `[x, z]` ou `[x, y, z]`.
 pub(crate) fn position_schema() -> Value {
@@ -63,6 +63,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "nav_link_add",
@@ -80,6 +81,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["kind", "from", "to"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "nav_door_add",
@@ -97,6 +99,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["position"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "nav_door_set",
@@ -111,6 +114,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "nav_elevator_add",
@@ -128,6 +132,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["position", "stops"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "crowd_goto",
@@ -142,6 +147,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["destination"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

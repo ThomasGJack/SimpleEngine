@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use bevy_ecs::world::World;
 use glam::Vec2;
 use se_chat::{ChatChannel, ChatConfig, ChatFilter, ChatHub, VoiceAction};
-use se_mcp::{Permission, ToolContent, ToolDef};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::NetServer;
 use se_voice::{
     Attenuation, BITRATE, FRAME_MS, SAMPLE_RATE, UpFrame, VoiceConfig, VoiceRouter, parse_frequency,
@@ -350,6 +350,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
         },
         ToolDef {
             name: "chat_history",
@@ -359,6 +360,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "set_chat_filter",
@@ -371,6 +373,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &["words"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "chat_pending_translations",
@@ -380,6 +383,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "chat_submit_translation",
@@ -389,6 +393,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &["job", "text"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
         },
         ToolDef {
             name: "chat_set_member",
@@ -398,18 +403,21 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "voice_stats",
             description: "Mesures de la voix : codec, rayon et courbe d'atténuation, orateurs et trames du dernier tick, voix écartées par la limite par auditeur, coût du routage (µs, dernier / moyen / max), coût total chat + voix par tick, débit voix par auditeur (octets/s moyen / max), bots qui parlent, statistiques du chat, gain à 0, 5, 10, 15, 20, 25 m.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "voice_codec_check",
             description: "Compare le codec de la voix (Opus) à l'ancien (ADPCM) sur la même voix de synthèse : débit (kbit/s), écart entendu avec l'original (0 = identique, distorsion spectrale de Bark) sur toute la bande et sur celle du téléphone, écart quand une trame sur dix se perd. `ok` : Opus consomme moins à qualité au moins égale.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "voice_bots_talk",
@@ -419,6 +427,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "set_voice_range",
@@ -433,6 +442,7 @@ pub fn social_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
     ]
 }

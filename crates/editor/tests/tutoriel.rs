@@ -74,6 +74,25 @@ fn a_beginner_follows_every_step() {
     );
     assert_eq!(step(&mut b), "add_script");
 
+    // Un clic dans le vide vide l'Inspecteur : l'étape dit quel objet reprendre.
+    assert_eq!(b.state.step_selection(), None);
+    b.state.select(None);
+    assert_eq!(b.state.step_selection().map(|i| i.0), Some(id));
+    b.state.select([se_command::EntityId(id)]);
+    // Objet supprimé : retour à sa création, puis Ctrl+Z reprend où l'on en était.
+    call(
+        &mut b,
+        "delete_entity",
+        json!({ "id": id, "confirm": true }),
+    )
+    .unwrap();
+    assert_eq!(step(&mut b), "create");
+    call(&mut b, "undo", json!({})).unwrap();
+    assert_eq!(step(&mut b), "move");
+    set(&mut b, "Transform", json!({ "translation": [3, 1] }));
+    assert_eq!(step(&mut b), "color");
+    assert_eq!(step(&mut b), "add_script");
+
     let script = call(&mut b, "add_script", json!({ "id": id })).unwrap();
     assert_eq!(script, "carre.luau");
     assert_eq!(step(&mut b), "edit_script");

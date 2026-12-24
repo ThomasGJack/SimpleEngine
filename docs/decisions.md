@@ -724,6 +724,11 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Décor | Les réglages `LivingCity` voyagent (message `extension` du serveur, `PROTOCOL_VERSION` 16), le client régénère bâtiments, forêt et avions | Des dizaines de milliers de pièces statiques sans un octet de réplication |
 | Murs | Une fonction pure partagée (`WalkRule`, `Ground::push_out`) rejouée par la prédiction, au lieu de corps `rapier3d` par bâtiment | Pas de correction le long des murs, coût constant grâce à une grille |
 | Traversées | Les piétons passent au rouge des voitures, sur les passages seulement ; une voiture reste à la ligne si la sortie du carrefour est pleine | Sans règle de priorité, piétons et voitures finissaient par s'attendre tous (test `traffic_and_walkers_never_jam`) |
+| Foule aux coins de rue | Un piéton qui marche 4 s sans faire 2 m ignore les corps des autres jusqu'à en être sorti ; après 10 s contre une voiture garée, il coupe au travers | Ceux qui attendent au feu ne s'écartent pas : 154 piétons sur 1 500 finissaient figés en 82 min. Une seconde de chevauchement se voit moins qu'une foule arrêtée |
+| Tenue d'un personnage posé os par os | Une copie du modèle par tenue, 256 au plus | Les couleurs par pièce n'existent que dans la foule ; les ajouter à tous les modèles coûterait à chaque objet dessiné |
+| Touche M en ligne | Suivie d'après la lettre écrite, pas d'après sa place | L'écran annonce « M : carte » et un clavier français place M ailleurs ; ZQSD reste suivi par sa place |
+| Niveaux de détail calculés d'un personnage | Jamais moins de 256 triangles | Sous ce nombre, un corps perd ses membres, et l'économie est nulle : les quelques personnages sans niveaux fournis sont surtout des joueurs |
+| Archive Windows de la démo | Construite à la main par `release-windows.yml` (option `ville_rp`), sur une machine de GitHub ; artefact gardé 7 jours, rien n'est publié | Même script et mêmes contrôles que sur un PC, sans immobiliser celui du mainteneur |
 | Rayons | Deux TLAS (décor, objets mobiles), interrogées par chaque rayon ; un modèle est mobile dès que ses instances changent à nombre égal, puis redevient décor après 600 images sans mouvement | Refaire la TLAS de 34 000 instances coûtait 10 ms par image sur le PC fixe ; image identique, testée au bit près |
 | Instantané `--restore` | Les entités de la ville sont recréées à chaque démarrage, seul le composant `LivingCity` compte | Une ville corrigée ou agrandie s'applique au redémarrage |
 | Refus de version | « Installe la dernière version. » au lieu de « Mets à jour via Steam. » | Les jeux du moteur ne sont pas tous sur Steam |
@@ -1987,6 +1992,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Cache de pipelines sur disque | Non : `create_pipeline_cache` est `unsafe` dans wgpu, et le pilote garde déjà les siens | L'interdiction d'`unsafe` vaut plus que ce gain |
 | Barre d'attente | Aussi sur ordinateur (elle était réservée aux téléphones) | Une fenêtre figée passe pour un jeu planté |
 | Marge des ombres du soleil | Chaque échantillon est comparé au plan de la surface ; il ne reste que 1 cm de marge, plus un décalage qui suit l'inclinaison | L'ancienne marge, en texels, décollait l'ombre des pieds. Le plan ne sert que du côté qui remonte vers le soleil : prolongé de l'autre côté, il passait sous le sol et noircissait le bas des murs |
+| Tranches des murs du kit de ville | 3 cm derrière la façade, sous les languettes qui ferment la jointure | À 2 mm, la profondeur ne les séparait plus de la façade à 50 m |
 | Modèles du kit de ville déjà écrits dans un projet | Gardés tels quels ; les supprimer pour recevoir les nouveaux murs | Un créateur a pu les retoucher |
 
 ## Effondrement et fracture réels (phase 160) — 2026-12-22
@@ -2454,9 +2460,91 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Modèles d'un jeu dans une fenêtre | Lus et préparés sur d'autres fils, un quart des cœurs pendant la partie ; l'objet apparaît quand son modèle est prêt | Figée plus de 3 s, la fenêtre perdait sa connexion et recevait tout le monde à nouveau. Une capture attend toujours tout |
 | Images lointaines des personnages de foule | Un seul moteur 3D les photographie toutes, sur un autre fil ; en attendant, le personnage passe par le rendu ordinaire | Deux moteurs complets étaient créés par modèle. Images identiques à l'octet (essai) |
 | Shaders | L'écran d'attente compile ensemble ce que la scène montre ; les autres variantes des matières se créent pendant le jeu, sur un quart des cœurs. Un objet qui en demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui manque ses couches ou son style, il se montre d'abord sans eux. Au téléphone et hors écran, tout est compilé d'abord | Une cinquantaine de variantes du même shader faisaient 85 % des 290 s de calcul, pour quelques-unes montrées. Le cache du pilote ne suffit pas : sur le PC de mesure (NVIDIA, cache d'un gibioctet plein), rien n'était repris au deuxième lancement |
+| Tracés des reflets et des vitres | Compilés à côté dès que le moteur 3D est créé, pendant la lecture des modèles ; seulement en réserve si la qualité s'en passe. Demandés en jeu avant d'être prêts, l'image se dessine sans eux | Créés l'un après l'autre avec le moteur, ils prenaient environ 6 s et 3,5 s sur 10 s de création (RTX, pilote sans cache) |
+| Liquides | L'écran d'attente ne compile que ceux que la scène montre ; un liquide apparu avant l'heure se montre quand il est prêt | Eau, écoulement et cuves prennent 5 à 7 s chacun (RTX, pilote sans cache). Mesuré ensuite : l'attente ne raccourcit pas |
 | Changement de qualité avant la fin | L'ancien réglage d'ombres par rayons et de MSAA reste jusqu'à ce que les pipelines du nouveau sachent dessiner le décor | Sinon l'image s'arrêterait plusieurs secondes |
 | Shaders et modèles | La compilation commence dès que les réglages de la scène sont là (1 s d'attente au plus), sur la moitié des cœurs, pendant que les modèles se lisent | L'une attendait l'autre sans raison |
 | Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
 | Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
 | Fusion du décor lointain (HLOD) | Une fenêtre n'attend jamais une fusion ; un rendu hors écran l'attend au bout de 8 images | L'attente figeait l'image jusqu'à 1,6 s sur un petit processeur. Les objets séparés restent affichés en attendant |
 | Cache de shaders du moteur (`PipelineCache`) | Pas ajouté | Vulkan seulement et une fonction `unsafe`. Les pilotes ont le leur, qui peut être plein : à revoir si l'ouverture reste trop longue |
+
+## Dix essais de physique de référence (phase 179) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place dans la feuille de route | Phase 179, feuille de route 3, à part de la phase 174 | Demande du mainteneur. Le banc sert au solveur actuel comme au futur, et ne doit pas attendre celui-ci |
+| Fichiers de référence | Dans le dépôt, `docs/reference-physique/` : README du mainteneur inchangé, dix CSV et dix vidéos (environ 9 Mo) | Les tests ont besoin des CSV, et un contributeur doit pouvoir comparer à l'œil sans demander les vidéos |
+| Ce qui fait foi | Les CSV ; les vidéos ne servent qu'au contrôle visuel | Écrit dans le README fourni |
+| Air et ailes | Paramètres imposés pendant l'essai seulement ; les lois du moteur ne changent pas | La référence prend un coefficient fixe et 1,225 kg/m³. Le moteur calcule la traînée d'une boule selon sa vitesse, avec l'air à 20 °C |
+| Décollage (09) | On juge la vitesse à laquelle les roues quittent le sol | Dans le CSV, l'avion quitte le sol à 30,0 m/s, mais la portance seule ne dépasse le poids qu'à 30,7 m/s : la traction, inclinée, porte le reste |
+| Flottaison (08) | On laisse l'objet se calmer au-delà de la fin du CSV avant de juger la part immergée | À la dernière image, la glace oscille encore (88 % immergés pour 92 % au repos) |
+
+## Écrans de chargement (phase 180) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Format | Un écran `.seui` ordinaire, relié à l'avancement réel | Thèmes, traductions, éditeur et outils `ui_*` existent déjà ; aucun nouveau format |
+| Part de chaque étape dans la barre | Durées mesurées au lancement précédent sur la même machine | Le nombre de fichiers ou de shaders ne dit rien du temps : au PC de mesure, un seul shader de reflets prenait 6 s |
+| Attente ajoutée exprès | Possible, coupée par défaut | Elle sert à laisser lire une astuce, mais le joueur ne doit pas attendre sans que le créateur l'ait voulu |
+
+## Corps et voiture de référence (phases 181 à 183) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Découpage | Trois phases : corps (181), comportement de la voiture (182), mécanique visible (183) | Une phase est une tâche. Le banc de la voiture ne doit pas attendre les pièces du moteur |
+| Vidéos | Copies allégées dans `docs/reference-corps-voiture/` (720p, sans son, environ 13 Mo) ; les originaux restent hors du dépôt | Les originaux pèsent plus de 100 Mo, et ces vidéos ne servent qu'à l'œil |
+| Doublons | Les douze séquences de la voiture sont dans la vidéo longue, seule gardée. La vidéo de physique reprend les dix essais de la phase 179 : rien d'ajouté | Vérifié sur les durées et les images |
+| Valeurs | Lues sur les panneaux affichés et mises en tableau dans le README | Aucun fichier de mesures n'accompagne ces vidéos |
+| Tolérances | 15 % sur les charges de la voiture, 30 % sur la force d'une chute | Les charges affichées ne donnent pas toutes le même centre de gravité ; un maximum lu sur des images espacées peut être trop bas |
+| Son du moteur | Pas de référence sonore | Le son de la vidéo n'a pas pu être écouté. La phase 183 compare la fréquence calculée à celle des combustions |
+| Chair | De l'image, calculée par chaque client ; la chute reste au serveur | Le résultat du jeu ne doit pas dépendre d'un détail visuel, et le réseau n'y gagne rien |
+
+## Simulation à détail variable (phases 184 et 185) — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| But des phases 181 à 185 | Coller au vrai comportement, avec un coût en millisecondes à tenir dans chaque critère | Demande du mainteneur : le plus réaliste possible, et très optimisé par nos propres techniques |
+| Socle commun | Une phase à part (184), faite avant les corps, la voiture et les liquides | Sinon chaque système réinvente ses niveaux de détail et se dispute le temps de calcul |
+| Ce qui règle le détail | L'erreur commise, à l'écran pour l'image et en unités physiques pour ce qui touche | La seule distance laisse un choc lointain faux et un détail caché trop cher |
+| Serveur | Seuils physiques seulement, jamais la caméra ni la puissance d'une machine | Le résultat doit rester le même pour tous, et déterministe |
+| Rapport avec la phase 99 | Elle reste : fréquence par objet entier. La 184 agit à l'intérieur d'un objet | Les deux gains s'ajoutent |
+| Budgets chiffrés | Objectifs, pas mesures ; les coûts actuels des liquides viennent du PC fixe, le 2026-12-23 | À confirmer au début de chaque phase, dans la même séance que la mesure de départ |
+| Origine des techniques | Les nôtres ou des articles cités, aucun code repris | Règle du mainteneur |
+
+## Scripts en ligne — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Actions d'`input.toml` en ligne | Lues dans tous les jeux, plus seulement les courses | Un clic ou une manette ne faisait rien dans un jeu en ligne fait par un débutant |
+| Sons demandés par un script de joueur | Joués par le moteur audio de la partie en ligne | Ils restaient en file sans que personne les lise |
+| Journal des scripts du serveur | Écrit dans la console : 20 lignes par seconde au plus, une même erreur une fois par minute | Une erreur à chaque tick était invisible, et ne doit pas devenir illisible |
+| `ui.set` | Vaut pour tous les écrans ouverts, et pour ceux qui ne le sont pas encore | Un score sous un menu perdait ses valeurs |
+| Souris dans un script 2D | Un point du monde, `nil` en 3D ; `MousePoint` entre dans les parties rejouables | Un pixel ne sert à rien sans la caméra. En 3D, `on_click` et la visée au centre suffisent |
+| Noms en 2D | Affichés d'office comme en 3D, au-dessus de l'image quelle que soit l'unité du jeu ; joueurs seulement, pas les robots | Le serveur ne connaît le nom que des joueurs ; `names = false` les retire |
+| `xkbcommon-dl` dans `se_starter` (Linux) | Cherche la bibliothèque de clavier avant `winit` | `winit` panique sans elle ; la dépendance est déjà dans l'arbre par lui |
+| Lignes du chat | Effacées après 15 secondes, de retour pendant la saisie | Elles cachaient le bas de l'écran toute la partie |
+
+## Parcours d'un débutant pour la 0.2.1 — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Jouer, Exporter et le script ouvert | Enregistrés d'office avant de lancer, sans question | Le moteur lit les fichiers : un débutant voyait son ancien script tourner sans explication |
+| Script changé ailleurs pendant qu'on le modifie | Rien n'est écrasé, un message le dit | L'IA et l'utilisateur peuvent écrire le même fichier |
+| Version dont l'éditeur est ouvert | Renommée avant d'être remplacée ou retirée ; refus si le système l'interdit | Windows garde les programmes ouverts : l'effacement s'arrêtait au milieu |
+| Raccourci refusé par le système | Un avertissement, pas un échec | Le moteur est installé et se lance |
+| Raccourci absent | Le hub propose de le recréer, sans le faire d'office | Il a pu être retiré exprès |
+| Mise à jour du hub | Livré dans `bin/` de chaque version ; posé par la mise à jour, ou par l'éditeur à son lancement | Les hubs déjà installés ne savent pas se remplacer : seul l'éditeur neuf peut le faire |
+| Désinstaller une copie d'un autre dossier | Raccourcis et registre laissés à l'installation qui les possède | Ils sont uniques pour toute la session Windows |
+| Association `.seproj` sous Linux | Par `shared-mime-info` et `xdg-mime`, pour l'utilisateur seulement | Même geste que sous Windows, sans droit administrateur |
+| « Tout voir » en 2D | Au moins 10 m de haut, comme la vue d'un jeu sans caméra | Un premier carré de 1 m remplissait l'écran |
+
+## Annotations des outils MCP — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elles sont écrites | Champ obligatoire `hints` à côté de chaque outil ; table `WRITES` pour les services de gameplay | Un outil sans annotations ne compile pas, ou fait échouer un test |
+| « Destructif » | Supprime ou écrase un contenu entier, même annulable, ou agit sans retour. Ajouter ou régler une valeur ne compte pas | Si tout était destructif, l'IA demanderait confirmation à chaque geste et l'annotation ne dirait plus rien |
+| Outil à plusieurs modes | Le mode le plus risqué compte ; `use_tool` porte donc le pire cas | Le logiciel d'IA décide avant de voir les arguments |
+| « Tourné vers l'extérieur » | Internet, Steam, serveur distant, joueurs connectés et textes qu'ils écrivent | Ce qui en revient n'est pas sûr, ce qui y part ne se reprend pas |
+| Permissions | Inchangées | Les annotations informent, les permissions bloquent |

@@ -244,7 +244,9 @@ fn guide_panel(ui: &mut Ui, state: &mut EditorState) {
         ui.add_space(8.0);
         ui.label(RichText::new(title).size(20.0).strong());
         ui.add_space(6.0);
-        ui.label(RichText::new(tutorial::unbroken(text)).size(14.0));
+        if !tutorial::select_first(ui, state) {
+            ui.label(RichText::new(tutorial::unbroken(text)).size(14.0));
+        }
         ui.add_space(12.0);
         if step.is_some_and(|s| s.goal == Goal::AiUsed) {
             card(ui, |ui| {

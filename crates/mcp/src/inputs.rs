@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolContext, ToolDef};
+use crate::{Permission, ToolContext, ToolDef, ToolHints};
 
 /// Fichier des actions du jeu, relatif aux assets.
 pub(crate) const INPUT_FILE: &str = "input.toml";
@@ -112,6 +112,7 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Liste les actions d'un fichier d'entrées (défaut : input.toml du projet, sinon pong/input.toml) et leurs liaisons, les contextes, les réglages, les joueurs présents en jeu, plus les noms de touches, boutons et axes acceptés. Le jeu lit des actions (ex. « jump »), jamais des touches.",
             schema: object(json!({ "file": file }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_input_action",
@@ -126,6 +127,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["action", "bindings"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "apply_input_preset",
@@ -135,6 +137,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["preset"],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_input_context",
@@ -148,6 +151,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_input_settings",
@@ -161,6 +165,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "setup_local_players",
@@ -174,6 +179,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["players"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

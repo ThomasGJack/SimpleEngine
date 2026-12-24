@@ -36,6 +36,8 @@ struct Arena {
     shooter: NetClient,
     target: NetClient,
     events: BTreeMap<u32, CombatEvent>,
+    /// Plus long arrêt entre deux tours de boucle.
+    longest: Duration,
 }
 
 impl Arena {
@@ -54,6 +56,7 @@ impl Arena {
             self.game.poll();
             let now = Instant::now();
             let dt = now - last;
+            self.longest = self.longest.max(dt);
             last = now;
             let t = (now - start).as_secs_f32();
             let (a, b) = inputs(t);
@@ -84,6 +87,21 @@ fn still(_: f32) -> (MoveInput, MoveInput) {
 
 #[test]
 fn fair_combat_at_150_ms() {
+    // Un serveur figé perd du temps : le tireur vise alors un instant que le serveur n'a pas
+    // encore joué. La scène est rejouée, et la dernière fois rien n'est excusé. Le retour rapide de
+    // l'écran après un gel est vérifié dans se_net (`the_screen_catches_up_after_a_reset…`).
+    for _ in 0..2 {
+        match fair_combat(Duration::from_millis(100)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant le combat : on recommence"),
+        }
+    }
+    assert_eq!(fair_combat(Duration::MAX), None);
+}
+
+/// Joue et vérifie la scène ; renvoie l'arrêt, sans juger les tirs, si la machine s'est figée plus
+/// de `frozen` entre deux tours de boucle.
+fn fair_combat(frozen: Duration) -> Option<Duration> {
     let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut config = ServerConfig::load(assets.join("server.seserver")).unwrap();
     config.bind = [127, 0, 0, 1].into();
@@ -105,6 +123,7 @@ fn fair_combat_at_150_ms() {
         shooter,
         target,
         events: BTreeMap::new(),
+        longest: Duration::ZERO,
     };
 
     // Le tireur s'éloigne de 10 m vers la gauche ; la cible reste au point d'apparition.
@@ -125,6 +144,7 @@ fn fair_combat_at_150_ms() {
     assert_eq!(arena.target.state(), &ClientState::Connected);
     let target_id = arena.target.player().unwrap();
     let shooter_id = arena.shooter.player().unwrap();
+    arena.longest = Duration::ZERO; // la connexion peut prendre son temps
     // Santé énorme : la cible ne meurt pas pendant la mesure.
     arena.set_target_health(target_id, 1.0e6);
 
@@ -242,6 +262,11 @@ fn fair_combat_at_150_ms() {
         without as f64 / recent.len().max(1) as f64 * 100.0
     );
     println!("tirs à côté : {off_hits}/{} touches", off.len());
+    for seq in honest.iter().chain(&off) {
+        if let Some(reason) = arena.events.get(seq).and_then(|e| e.reason.as_ref()) {
+            println!("tir {seq} : {reason}");
+        }
+    }
     for (kind, seq) in &cheats {
         let e = &arena.events[seq];
         println!(
@@ -262,6 +287,9 @@ fn fair_combat_at_150_ms() {
         std::fs::write(format!("{dir}/combat.json"), report.to_string()).unwrap();
     }
 
+    if arena.longest > frozen {
+        return Some(arena.longest);
+    }
     assert!(honest.len() >= 40, "{}", honest.len());
     assert_eq!(
         answered,
@@ -317,4 +345,5 @@ fn fair_combat_at_150_ms() {
         (1.0e6 - health - all_hits * 25.0).abs() < 1.0,
         "santé {health}"
     );
+    None
 }

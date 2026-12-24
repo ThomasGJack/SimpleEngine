@@ -88,7 +88,8 @@ impl ClientCharacters {
     }
 
     /// Recopie les colliders de `world` dans ses mondes physiques (créés au besoin), après la
-    /// recopie des entités reçues.
+    /// recopie des entités reçues. Une fois par image : ce monde n'a pas de tick, les retraits
+    /// déjà lus sont oubliés ici.
     pub fn mirror(world: &mut World) {
         let mut three = world.remove_resource::<Physics3d>().unwrap_or_default();
         three.mirror(world);
@@ -96,6 +97,7 @@ impl ClientCharacters {
         let mut two = world.remove_resource::<Physics>().unwrap_or_default();
         two.mirror(world);
         world.insert_resource(two);
+        se_ecs::forget_removals(world);
     }
 }
 

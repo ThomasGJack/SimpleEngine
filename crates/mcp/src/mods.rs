@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use se_build::{ModdableKind, ModsSettings, ProjectFile};
 use serde_json::{Map, Value, json};
 
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
@@ -30,6 +30,7 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Ce que le créateur du jeu ouvre aux mods (section [mods] du .seproj) : enabled, composants, prefabs, données, assets remplaçables, hooks, conversions totales. Les mods sont désactivés par défaut.",
             schema: object(json!({ "project": project }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "mod_set_moddable",
@@ -46,6 +47,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

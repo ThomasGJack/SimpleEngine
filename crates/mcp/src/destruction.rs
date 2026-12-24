@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &[
@@ -50,6 +50,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "destruction_hit",
@@ -68,6 +69,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "soft_body",
@@ -92,12 +94,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "destruction_state",
             description: "Mesure la destruction au dernier tick : pour chaque objet cassable, la charge qu'il porte et la vitesse qui le casse ; pour chaque objet brisé, ses morceaux en place, détachés, en mouvement et retirés ; pour chaque corps mou, sa taille, son volume et son repos ; les dernières cassures (cause, force, énergie) et les problèmes avec leur remède. `id` : un seul objet.",
             schema: object(json!({ "id": id }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "destruction_settings",
@@ -111,6 +115,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

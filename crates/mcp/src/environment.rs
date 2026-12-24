@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « environnement » du catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -30,6 +30,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Lit l'environnement : heure (0-24), durée d'une journée, météo, saison, vent, neige accumulée, hauteur du soleil. Renvoie aussi les météos et saisons possibles.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_weather",
@@ -39,6 +40,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["weather"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_time_of_day",
@@ -51,6 +53,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["hour"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_season",
@@ -60,6 +63,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["season"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

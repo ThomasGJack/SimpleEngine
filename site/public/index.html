@@ -361,6 +361,50 @@ cargo run -p editor</code></pre>
       <p class="petit">Prérequis : Rust 1.100 (installé automatiquement par rustup) et un GPU compatible Vulkan ou DirectX 12. Voir le <a href="https://github.com/ThomasGJack/SimpleEngine/wiki/Installer-SimpleEngine" rel="noopener">wiki</a>.</p>
     </div>
   </div>
+  <div class="dl dl--demo" id="demo">
+    <div class="dl__principal">
+      <div class="dl__entete">
+        <h3>Ville RP, la démo en ligne</h3>
+        <span class="badge">Serveur public</span>
+      </div>
+      <p>Une ville de 600 mètres de côté, partagée par tous les joueurs : 1500 piétons, 400 voitures en circulation et 40 garées, 8 avions, 40 commerces et une forêt de 300&nbsp;000 arbres. Marchez, achetez, prenez le volant d'une voiture garée.</p>
+      <div class="dl__boutons">
+        <a class="bouton bouton--plein" href="/demo/VilleRP-windows-x64.zip" download>Télécharger la démo pour Windows</a>
+      </div>
+      <p class="petit">Décompressez l'archive puis lancez <code>VilleRP.exe</code> : le jeu rejoint le serveur sans compte ni installation. Windows 10 ou 11, carte graphique Vulkan ou DirectX 12, 64 joueurs au maximum. <a href="/demo/VilleRP-windows-x64.zip.sha256">Empreinte SHA-256</a>.</p>
+      <div class="note"><b>Avertissement Windows SmartScreen.</b> Le jeu n'est pas encore signé numériquement. Si Windows affiche « Windows a protégé votre ordinateur », choisissez <em>Informations complémentaires</em> puis <em>Exécuter quand même</em>.</div>
+    </div>
+    <div class="dl__cote">
+      <img src="/img/ville_rp_en_ligne.jpg" alt="Une rue de la Ville RP avec ses piétons et ses voitures" loading="lazy" width="1280" height="720">
+      <h4>Commandes</h4>
+      <p class="petit">ZQSD pour marcher et conduire, A et E pour tourner la caméra, F pour monter dans une voiture garée ou en descendre, Espace pour le frein à main. 1, 2 et 3 pour acheter devant un commerce, Entrée pour discuter, M pour la carte, H pour l'aide, Échap pour quitter.</p>
+    </div>
+  </div>
+
+  <div class="dl dl--demo" id="boules-de-neige">
+    <div class="dl__principal">
+      <div class="dl__entete">
+        <h3>Boules de neige, le petit jeu entre amis</h3>
+        <span class="badge">1 à 8 joueurs</span>
+      </div>
+      <p>Une bataille de boules de neige en 2D, seul contre des robots ou avec vos amis. Trois touches et l'adversaire devient un bonhomme de neige : un point pour vous. Un chocolat chaud rend toute la vie, et une manche dure deux minutes.</p>
+      <div class="dl__boutons">
+        <a class="bouton bouton--plein" href="/demo/BoulesDeNeige-windows.zip" download>Télécharger pour Windows</a>
+        <a class="bouton" href="/demo/BoulesDeNeige-linux.zip" download>Télécharger pour Linux</a>
+        <a class="bouton" href="/demo/projet-boules-de-neige.zip" download>Télécharger le projet pour l'éditeur 0.2.0</a>
+      </div>
+      <p class="petit">Décompressez l'archive en gardant les dossiers <code>game</code> et <code>serveur</code> ensemble, puis lancez <code>BoulesDeNeige</code> dans <code>game</code>. Environ 105&nbsp;Mo. Le jeu a été essayé sous Windows ; sous Linux, il n'a eu que notre propre essai. Empreintes SHA-256 : <a href="/demo/BoulesDeNeige-windows.zip.sha256">Windows</a>, <a href="/demo/BoulesDeNeige-linux.zip.sha256">Linux</a>, <a href="/demo/projet-boules-de-neige.zip.sha256">projet</a>.</p>
+      <p class="petit">Le projet (moins de 1&nbsp;Mo) contient les scènes, les images et les scripts du jeu. Décompressez-le, puis ouvrez <code>Boules de neige.seproj</code> dans l'éditeur.</p>
+      <div class="note"><b>Avertissement Windows SmartScreen.</b> Le jeu n'est pas encore signé numériquement. Si Windows affiche « Windows a protégé votre ordinateur », choisissez <em>Informations complémentaires</em> puis <em>Exécuter quand même</em>.</div>
+    </div>
+    <div class="dl__cote">
+      <img src="/img/boules_de_neige.jpg" alt="Une partie de Boules de neige : des personnages en bonnet entre les sapins enneigés" loading="lazy" width="1280" height="720">
+      <h4>Jouer à plusieurs</h4>
+      <p class="petit">Il n'y a pas de serveur public : un joueur héberge la partie en choisissant « Jouer » dans le menu. Ses amis du même réseau tapent l'adresse affichée dans son menu Échap, puis « Rejoindre un ami ». Par Internet, celui qui héberge doit ouvrir le port UDP 5000 sur sa box.</p>
+      <h4>Commandes</h4>
+      <p class="petit">Flèches ou ZQSD pour marcher, Espace pour lancer, Échap pour le menu.</p>
+    </div>
+  </div>
 </section>
 
 <section class="section section--sombre" id="wiki">

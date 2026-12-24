@@ -1089,8 +1089,12 @@ impl NetSession {
             eprintln!("jeu de voiture : {e:#}");
         }
         // Même monde physique que le serveur (phase 114) : décor, terrain, obstacles reçus.
-        let ground = self.vehicles.ground(&self.net, &self.engine.world);
-        self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        if self.race.building() {
+            self.vehicles.pause();
+        } else {
+            let ground = self.vehicles.ground(&self.net, &self.engine.world);
+            self.vehicles.update(&self.net, &ground, dt.as_secs_f32());
+        }
         self.keep_time();
         self.net
             .sync_world(&mut self.engine.world, &self.engine.registry);
@@ -1193,10 +1197,10 @@ impl NetSession {
         let world = &mut self.engine.world;
         se_vehicle::update_vehicle_sounds(world, dt.as_secs_f32(), own);
         let spatial = crate::game_io::has_spatial_audio(world) || self.spatial.has_voices();
-        if voice.is_empty() && !spatial {
-            return;
-        }
         if audio.is_none() {
+            if voice.is_empty() && !spatial {
+                return;
+            }
             *audio = se_audio::AudioEngine::new_or_silent().ok();
         }
         let Some(audio) = audio else {
@@ -1206,13 +1210,17 @@ impl NetSession {
             // Carte son saturée : le bloc de voix est perdu, le suivant repart.
             let _ = audio.stream_pcm(se_audio::Bus::Voice, &voice, se_voice::SAMPLE_RATE);
         }
-        if spatial {
-            let step = dt.as_secs_f32().min(0.25);
-            let report = self.spatial.sync(world, audio, &self.options.assets, step);
-            for warning in report.warnings {
-                if self.audio_warnings.insert(warning.clone()) {
-                    eprintln!("son : {warning}");
-                }
+        let step = dt.as_secs_f32().min(0.25);
+        let warnings = if spatial {
+            let assets = &self.options.assets;
+            self.spatial.sync(world, audio, assets, step).warnings
+        } else {
+            // Mixage et musique demandés par un script, dans une scène sans source sonore.
+            self.spatial.sync_mix(world, audio, step)
+        };
+        for warning in warnings {
+            if self.audio_warnings.insert(warning.clone()) {
+                eprintln!("son : {warning}");
             }
         }
     }
@@ -1570,11 +1578,14 @@ impl NetSession {
             0.0,
         ));
         let mut names = NameTags::new(self.options.assets.clone());
+        let center = self.player_position().unwrap_or_default();
+        let camera = Camera2d::new(center, self.options.view_height);
         names.update(
             &mut self.engine.world,
             &self.net,
             &self.roster,
             self.options.size,
+            &camera,
             true,
         );
         capturer.set_names(names);
@@ -1703,8 +1714,8 @@ struct NetApp {
     hud: Hud,
     camera: Camera2d,
     pressed: HashSet<KeyCode>,
-    /// Phase 171 : commandes et sons d'un jeu de voiture.
-    race_io: Option<GameIo>,
+    /// Actions d'`input.toml`, traductions et sons demandés par les scripts du joueur.
+    io: Option<GameIo>,
     /// Écrans du jeu : course, ville, panneaux posés dans la scène, accord du joueur.
     game_ui: Option<GameUi>,
     /// Lecteur d'écran du système (phase 165).
@@ -1814,7 +1825,7 @@ fn display_position(epoch: Instant, at: Instant, lag: Duration) -> f64 {
 impl NetApp {
     /// Doigts qui comptent en ce moment : ceux du jeu de voiture, ou ceux de la partie.
     fn touch(&mut self) -> &mut TouchInput {
-        match &mut self.race_io {
+        match &mut self.io {
             Some(io) if self.session.race.active() => &mut io.touch,
             _ => &mut self.touch.input,
         }
@@ -1896,6 +1907,20 @@ impl NetApp {
         self.cursor_moved = true;
     }
 
+    fn mouse_button(&mut self, button: MouseButton, state: ElementState) {
+        let pressed = state == ElementState::Pressed;
+        // Un clic dans un menu ouvert ou sur un bouton de l'affichage n'est pas un tir.
+        let size = self.renderer.as_ref().map(WindowRenderer::size);
+        let for_screen =
+            pressed && GameUi::takes_click(&self.session.engine.world, self.cursor, size);
+        if !for_screen && let Some(io) = &mut self.io {
+            io.handle_mouse_button(button, state);
+        }
+        if button == MouseButton::Left {
+            self.left_button(pressed);
+        }
+    }
+
     fn left_button(&mut self, pressed: bool) {
         self.trigger = pressed;
         self.click |= pressed;
@@ -1914,11 +1939,11 @@ impl NetApp {
         self.touch_overlay.sprites(shapes, renderer, camera, size)
     }
 
-    /// Phase 171 : commandes du jeu de voiture (`input.toml` : clavier et manette) ; `keys`
-    /// reste utilisé si le jeu n'en a pas.
-    fn race_input(&mut self, keys: MoveInput, dt: Duration) -> MoveInput {
+    /// Clavier, souris et manettes → actions d'`input.toml`, que les scripts du joueur lisent
+    /// (`input.pressed`) et le jeu de voiture aussi.
+    fn read_actions(&mut self, dt: Duration) {
         let world = &mut self.session.engine.world;
-        let io = self.race_io.get_or_insert_with(|| {
+        let io = self.io.get_or_insert_with(|| {
             let mut io = GameIo::load(world, &self.session.options.assets);
             if let Some(dir) = &self.user_dir {
                 io.set_user_dir(world, dir.clone());
@@ -1929,6 +1954,12 @@ impl NetApp {
         for message in io.messages.drain(..) {
             println!("{message}");
         }
+    }
+
+    /// Phase 171 : commandes du jeu de voiture (`input.toml` : clavier et manette) ; `keys`
+    /// reste utilisé si le jeu n'en a pas.
+    fn race_input(&mut self, keys: MoveInput, dt: Duration) -> MoveInput {
+        let world = &self.session.engine.world;
         let Some(actions) = world
             .get_resource::<se_script::ScriptActions>()
             .filter(|a| a.contains("race_throttle"))
@@ -2020,7 +2051,7 @@ impl NetApp {
         for message in crate::race_view::ensure_ui(&mut self.game_ui, world, &assets) {
             println!("{message}");
         }
-        if let Some(io) = &mut self.race_io {
+        if let Some(io) = &mut self.io {
             io.after_ticks(world);
         }
         let ui = self.game_ui.as_mut()?;
@@ -2186,6 +2217,9 @@ impl NetApp {
         );
         self.reader = Some(crate::reader::ScreenReader::attach(event_loop, &window));
         let mut renderer = WindowRenderer::new(window.clone())?;
+        // Montrée une fois la carte graphique ouverte (plus d'une seconde parfois) : jusque-là,
+        // elle resterait blanche et ne répondrait pas.
+        window.set_visible(true);
         renderer.set_vsync(self.session.options.vsync);
         renderer
             .sprites_mut()
@@ -2311,7 +2345,7 @@ impl NetApp {
         self.touch.input.release_all();
         self.pad.release_all();
         self.trigger = false;
-        if let Some(io) = &mut self.race_io {
+        if let Some(io) = &mut self.io {
             io.release_all(&mut self.session.engine.world);
         }
         if let Some(ui) = &mut self.game_ui {
@@ -2337,7 +2371,7 @@ impl NetApp {
         if let Some(audio) = &mut self.audio {
             audio.set_suspended(suspended);
         }
-        if let Some(io) = &mut self.race_io {
+        if let Some(io) = &mut self.io {
             io.set_suspended(suspended);
         }
     }
@@ -2451,6 +2485,12 @@ impl NetApp {
         let pad_plays = !racing && !screen && !self.session.chat.typing();
         self.pad
             .play(&mut self.session, pad_plays, dt.as_secs_f32());
+        let world = &mut self.session.engine.world;
+        crate::pick::aim(world, &self.camera, self.cursor, Some(size));
+        // Pendant la saisie du chat, tout est relâché : rien à lire.
+        if !self.session.chat.typing() {
+            self.read_actions(dt);
+        }
         self.play_screens(racing);
         let keys = if self.session.chat.typing() || screen {
             MoveInput::default()
@@ -2482,6 +2522,9 @@ impl NetApp {
         self.session.follow_player(&[]);
         self.session.play_audio(&mut self.audio, dt);
         self.session.play_wind(&mut self.audio);
+        if !racing && let Some(io) = &mut self.io {
+            io.play_scripts(&mut self.session.engine.world, &mut self.audio);
+        }
         if let Some(audio) = &mut self.audio {
             let world = &self.session.engine.world;
             crate::player_options::apply_volumes(world, audio, &mut self.volumes);
@@ -2594,6 +2637,7 @@ impl NetApp {
                 &session.net,
                 &session.roster,
                 size,
+                &camera,
                 self.screens.names(),
             );
             let mut sprites = self.names.sprites(renderer, &camera, size)?;
@@ -2645,7 +2689,16 @@ impl NetApp {
         }
         renderer.sprites_mut().color_matrix =
             crate::accessibility::color_matrix(&self.session.engine.world);
-        let mut sprites = self.hud.sprites(&labels, renderer, &self.camera, size)?;
+        self.names.update(
+            &mut self.session.engine.world,
+            &self.session.net,
+            &self.session.roster,
+            size,
+            &self.camera,
+            self.screens.names(),
+        );
+        let mut sprites = self.names.sprites(renderer, &self.camera, size)?;
+        sprites.extend(self.hud.sprites(&labels, renderer, &self.camera, size)?);
         sprites.extend(touch);
         sprites.extend(self.net_graph.sprites(
             self.session.net.monitor(),
@@ -2670,7 +2723,13 @@ impl NetApp {
             size,
         )?);
         let net = &self.session.net;
-        let position_of = |id: u32| net.display_transform(id).map(|t| t.translation);
+        // La bulle se pose au-dessus du nom ; la sienne, au-dessus de soi.
+        let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
+        let position_of = |id: u32| {
+            self.names
+                .bubble_at(id, &self.camera, aspect)
+                .or_else(|| net.display_transform(id).map(|t| t.translation))
+        };
         sprites.extend(
             self.session
                 .chat
@@ -2883,11 +2942,14 @@ impl ApplicationHandler for NetApp {
         {
             crate::key_labels::learn(&mut self.session.engine.world, event);
             // `input.key_down` des scripts du joueur ; un écran ouvert garde les appuis.
-            if event.state == ElementState::Released || !self.screen_open() {
+            let menu = self.screen_open();
+            if event.state == ElementState::Released || !menu {
                 crate::keys::apply_event(&mut self.session.engine.world, event);
             }
             self.on_pad = false;
-            if let Some(io) = &mut self.race_io {
+            if let Some(io) = &mut self.io
+                && (event.state == ElementState::Released || !menu || self.session.race.active())
+            {
                 io.handle_key_event(event);
             }
             if let Some(ui) = &mut self.game_ui {
@@ -2932,7 +2994,11 @@ impl ApplicationHandler for NetApp {
                                 }
                             } else {
                                 self.pressed.clear();
-                                crate::keys::release_all(&mut self.session.engine.world);
+                                let world = &mut self.session.engine.world;
+                                crate::keys::release_all(world);
+                                if let Some(io) = &mut self.io {
+                                    io.release_all(world);
+                                }
                                 self.session.chat.start_typing();
                             }
                         }
@@ -2945,6 +3011,7 @@ impl ApplicationHandler for NetApp {
                 event:
                     KeyEvent {
                         physical_key: PhysicalKey::Code(code),
+                        logical_key,
                         state,
                         ..
                     },
@@ -2966,22 +3033,25 @@ impl ApplicationHandler for NetApp {
                     }
                 }
                 ElementState::Pressed => {
+                    let code = crate::keys::game_key(code, &logical_key);
                     if !self.admin_panel.key(code, &mut self.session.net) {
                         self.press(code);
                     }
                 }
                 ElementState::Released => {
+                    let code = crate::keys::game_key(code, &logical_key);
                     self.pressed.remove(&code);
                 }
             },
             WindowEvent::CursorMoved { position, .. } => {
                 self.move_cursor(Vec2::new(position.x as f32, position.y as f32));
             }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => self.left_button(state == ElementState::Pressed),
+            WindowEvent::MouseInput { state, button, .. } => self.mouse_button(button, state),
+            WindowEvent::MouseWheel { delta, .. } if !self.screen_open() => {
+                if let Some(io) = &mut self.io {
+                    io.handle_scroll(delta);
+                }
+            }
             WindowEvent::Touch(touch) => self.on_touch(&touch),
             WindowEvent::Focused(false) => {
                 crate::player_options::set_background(&mut self.session.engine.world, true);
@@ -3000,10 +3070,16 @@ impl ApplicationHandler for NetApp {
 
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
         // Mouvement brut : le regard continue même quand le curseur est bloqué.
-        if let DeviceEvent::MouseMotion { delta: (x, y) } = event
-            && self.mouse_captured
-        {
+        let DeviceEvent::MouseMotion { delta: (x, y) } = event else {
+            return;
+        };
+        if self.mouse_captured {
             self.session.view.move_mouse(x as f32, y as f32);
+        }
+        if self.window.as_ref().is_some_and(|w| w.has_focus())
+            && let Some(io) = &mut self.io
+        {
+            io.move_mouse(x as f32, y as f32);
         }
     }
 
@@ -3035,6 +3111,7 @@ impl ApplicationHandler for NetApp {
 }
 
 fn run_window(options: NetOptions) -> Result<()> {
+    se_starter::check_window_libraries()?;
     let session = NetSession::new(options)?;
     let mut event_loop =
         EventLoop::new().context("création de la boucle d'événements impossible")?;
@@ -3106,7 +3183,7 @@ pub fn run_session(
         models: SceneModels::beside_game(assets.clone()),
         camera: Camera2d::new(Vec2::ZERO, VIEW_HEIGHT),
         pressed: HashSet::new(),
-        race_io: None,
+        io: None,
         game_ui: None,
         reader: None,
         ui_failed: None,

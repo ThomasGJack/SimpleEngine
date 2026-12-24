@@ -9,6 +9,7 @@
   <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="GPL v3 license with the Free games exception" src="https://img.shields.io/badge/license-GPL%20v3%20%2B%20games%20exception-f08a3c?style=flat-square"></a>
   <a href="https://discord.gg/WWAdCtxHwz"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865f2?style=flat-square&logo=discord&logoColor=white"></a>
+  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="M8ven Score" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
 </p>
 
 <p align="center">
@@ -29,7 +30,7 @@
 </p>
 
 > [!NOTE]
-> The project is young and moving fast. [Version 0.1.0](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 20, 2026. This page describes the `main` branch, which does much more and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources) until the next release. APIs and file formats may still change.
+> The project is young and moving fast. [Version 0.2.1](https://github.com/ThomasGJack/SimpleEngine/releases/latest), the one you can download, dates from December 24, 2026. This page describes the `main` branch, which may be slightly ahead and which you can [build yourself](https://github.com/ThomasGJack/SimpleEngine/wiki/Compiler-depuis-les-sources). APIs and file formats may still change.
 
 > [!IMPORTANT]
 > SimpleEngine is developed in French. For now, the editor, the roadmap, almost all of the wiki and the other documents linked from this page are only available in French. Names in the code are in English, and questions, issues and pull requests in English are welcome.

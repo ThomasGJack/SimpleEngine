@@ -18,6 +18,7 @@ use se_command::{Command, EntityId, entity_by_id};
 use serde_json::{Map, Value, json};
 
 use crate::ToolContent;
+use crate::ToolHints;
 use crate::config::Permission;
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
@@ -71,6 +72,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "model", "duration"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_inspect",
@@ -80,6 +82,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "pantin_set_key",
@@ -92,6 +95,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "bone", "t"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "pantin_remove_key",
@@ -102,6 +106,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "bone", "t"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_set_ik",
@@ -114,6 +119,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "end", "t", "target"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "pantin_layer",
@@ -127,6 +133,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_mirror",
@@ -136,6 +143,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "pantin_pose",
@@ -147,6 +155,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "action"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_retarget",
@@ -157,6 +166,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "model", "out"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_import",
@@ -169,6 +179,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["model", "clip", "out"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_from_text",
@@ -180,6 +191,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "model", "text"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_event",
@@ -191,6 +203,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "action"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "pantin_root_motion",
@@ -205,6 +218,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "pantin_play",
@@ -215,6 +229,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id", "path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "pantin_to_cine",
@@ -226,6 +241,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["cine", "path", "target"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "pantin_export",
@@ -236,6 +252,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["path", "out"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

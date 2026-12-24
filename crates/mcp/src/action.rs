@@ -12,7 +12,7 @@ use crate::dispatch::{Out, ToolContext};
 use crate::nav_levels::{box_entity, create, cube_if_missing, position_schema, reply, text_arg};
 use crate::populate::arg_f32;
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     vec![ToolDef {
@@ -33,6 +33,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             &["position"],
         ),
         permission: Permission::Scenes,
+        hints: ToolHints::CHANGE,
     }]
 }
 

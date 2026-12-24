@@ -119,6 +119,20 @@ impl Options {
     }
 }
 
+/// Mise à jour lancée par un hub trop ancien pour se remplacer lui-même : l'éditeur le fait.
+fn refresh_hub() {
+    let root = std::env::current_exe()
+        .ok()
+        .and_then(|exe| se_starter::installation_of(&exe));
+    if let Some(root) = root {
+        match se_starter::refresh_hub(&root) {
+            Ok(true) => println!("SimpleEngine Setup mis à jour"),
+            Ok(false) => {}
+            Err(e) => eprintln!("SimpleEngine Setup garde son ancienne version : {e}"),
+        }
+    }
+}
+
 /// Dossier d'assets d'un projet sans `.seproj`.
 fn assets_of(project: &Path) -> PathBuf {
     let assets = project.join("assets");
@@ -739,6 +753,7 @@ fn main() -> Result<()> {
         .map_err(|e| anyhow::anyhow!(e));
     }
     let options = Options::parse()?;
+    refresh_hub();
     // Lancement chronométré : c'est un essai automatique, personne ne fermerait la fenêtre.
     let automatic = options.seconds.is_some();
     let result = run(options);
@@ -768,6 +783,7 @@ fn run(options: Options) -> Result<()> {
             );
         }
     }
+    se_starter::check_window_libraries()?;
     let event_loop = EventLoop::new().context("boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
@@ -840,6 +856,16 @@ mod tests {
             assert!(!welcome);
             assert_eq!(state.mcp_config, home.mcp_config, "{}", path.display());
         }
+        // Dossier sans `.seproj` : l'éditeur dit quelle scène ouvrir.
+        std::fs::remove_file(game.join("jeu.seproj")).unwrap();
+        let (state, _) = open(options(Some(game.clone()), None));
+        assert!(
+            state
+                .console
+                .iter()
+                .any(|m| m.text.contains("depart.sescene")),
+            "la scène du dossier doit être annoncée"
+        );
         let other = root.join("autre.toml");
         let (state, _) = open(options(Some(game), Some(other.clone())));
         assert_eq!(state.mcp_config_path, other);

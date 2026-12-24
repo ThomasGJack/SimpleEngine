@@ -114,6 +114,19 @@ Deux réglages changent le rôle d'un écran :
 
 Un script l'affiche au départ avec `ui.open("hud")`.
 
+### Dans un jeu en ligne
+
+Le composant `Data` reste sur le serveur : `"bind": "@joueur.Data.vie"` reste vide chez le joueur. Un script du serveur lui envoie ce que son écran doit montrer, par l'identifiant (`id`) du widget :
+
+```lua
+-- server/main.luau
+function on_player_join(player: EntityId, name: string)
+    ui.set("hud.vie", 100, player)
+end
+```
+
+La valeur arrive même si l'écran est sous un menu, ou pas encore ouvert. N'envoie que ce qui change : c'est moins de réseau.
+
 ## Des écrans d'options tout faits
 
 « Ajoute un menu d'options » importe des écrans prêts à l'emploi pour les graphismes, le son, les commandes et l'accessibilité (`ui_import_template options`). L'écran des commandes reçoit une ligne par action de ton jeu, neuf au plus.

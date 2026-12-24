@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "name": "chat",
+  "focus": "chat.input",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "children": [
+      {
+        "type": "panel",
+        "background": "bg@0.92",
+        "radius": 16,
+        "border": "border",
+        "absolute": true,
+        "left": 20,
+        "bottom": 96,
+        "width": 520,
+        "padding": 14,
+        "gap": 8,
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 6,
+            "children": [
+              {
+                "type": "button",
+                "id": "chat.tab.all",
+                "text": "Tout",
+                "variant": "tab",
+                "active": true
+              },
+              {
+                "type": "button",
+                "id": "chat.tab.local",
+                "text": "Proximité",
+                "variant": "tab"
+              },
+              {
+                "type": "button",
+                "id": "chat.tab.trade",
+                "text": "Commerce",
+                "variant": "tab"
+              },
+              {
+                "type": "button",
+                "id": "chat.tab.system",
+                "text": "Système",
+                "variant": "tab"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "Système : Redémarrage du serveur à 20 h 00.",
+            "size": 14,
+            "color": "warn"
+          },
+          {
+            "type": "text",
+            "text": "Léa : quelqu'un vend du bois au port ?",
+            "size": 14
+          },
+          {
+            "type": "text",
+            "text": "Marc : oui, 12 pièces le lot",
+            "size": 14
+          },
+          {
+            "type": "text",
+            "text": "* Tom ouvre la porte du garage",
+            "size": 14,
+            "color": "#c58af9"
+          },
+          {
+            "type": "text",
+            "text": "(MP) Inès : rendez-vous au phare ?",
+            "size": 14,
+            "color": "info"
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "gap": 8,
+            "children": [
+              {
+                "type": "input",
+                "id": "chat.input",
+                "text": "Écris un message…  (/ pour une commande)",
+                "action": "send",
+                "width": 380
+              },
+              {
+                "type": "button",
+                "id": "chat.send",
+                "text": "Envoyer",
+                "action": "send",
+                "variant": "primary"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

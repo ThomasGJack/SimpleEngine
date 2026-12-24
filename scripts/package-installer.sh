@@ -25,6 +25,8 @@ rm -rf "$stage"
 mkdir -p "$stage/bin/runtime" "$stage/tools"
 for b in editor client server; do cp "target/release/$b" "$stage/bin/$b"; done
 cp target/dist/client "$stage/bin/runtime/client"
+# Le hub, pour qu'une mise à jour remplace aussi celui déjà installé.
+cp target/release/simpleengine-setup "$stage/bin/"
 # Runtime Android (phase 147), fabriqué avant par « sebuild --android-runtime target/android-runtime »
 # sur une machine qui a le NDK. Sans lui, l'éditeur installé ne construit pas de jeu Android.
 if [ -d target/android-runtime ]; then

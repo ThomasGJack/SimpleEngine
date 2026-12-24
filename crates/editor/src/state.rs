@@ -494,7 +494,15 @@ impl EditorState {
         }
     }
 
+    /// Place de l'objet `id` dans la scène 3D.
+    pub(crate) fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
+        let entity = self.entity(id)?;
+        let place = self.engine.world.get::<se_ecs::Transform3d>(entity)?;
+        Some(place.position())
+    }
+
     /// Entité ECS de `id`, si elle existe.
+    #[must_use]
     pub fn entity(&mut self, id: EntityId) -> Option<Entity> {
         entity_by_id(&mut self.engine.world, id).ok()
     }
@@ -778,6 +786,29 @@ impl EditorState {
         self.new_scene();
         let path = self.autosave_path();
         self.autosave_offer = path.exists().then_some(path);
+        self.announce_scenes();
+    }
+
+    /// Un dossier sans `.seproj` n'a pas de scène de départ : dire où sont les siennes, sinon
+    /// la vue vide laisse croire que le jeu est perdu.
+    fn announce_scenes(&mut self) {
+        let scenes: Vec<String> = crate::panels::list_files(&self.assets_root)
+            .iter()
+            .filter(|p| p.extension().is_some_and(|e| e == "sescene"))
+            .filter_map(|p| p.strip_prefix(&self.assets_root).ok())
+            .map(|p| p.display().to_string())
+            .collect();
+        let what = match scenes.as_slice() {
+            [] => return,
+            [one] => format!("une scène : {one}"),
+            [first, ..] => format!("{} scènes, dont {first}", scenes.len()),
+        };
+        self.say(
+            Severity::Info,
+            format!(
+                "Ce dossier contient {what}. Double-clique dessus dans Fichiers pour l'ouvrir."
+            ),
+        );
     }
 
     /// Oublie les annulations et les changements de scène qui en dépendent.
@@ -1177,6 +1208,7 @@ impl EditorState {
         if let Some(mut keys) = world.get_resource_mut::<se_core::PressedKeys>() {
             keys.0.clear();
         }
+        world.insert_resource(se_core::MousePoint::default());
         se_script_api::stop_scenes(&mut self.engine.world);
         self.game_io.stop(&mut self.engine.world);
         for message in errors {
@@ -1256,6 +1288,17 @@ impl EditorState {
             };
             self.say(severity, status.summary());
         }
+    }
+
+    /// Enregistre la scène avant un export, qui lit les fichiers du projet : sans cela, le jeu
+    /// exporté serait l'ancien. Une partie en cours est arrêtée d'abord. `false` si la scène
+    /// n'a pas pu être enregistrée (la raison est dans les messages).
+    pub fn save_before_export(&mut self) -> bool {
+        if self.has_unsaved_changes() {
+            self.stop();
+            self.save_scene();
+        }
+        !self.has_unsaved_changes()
     }
 
     /// Bouton « Build » : build de distribution en arrière-plan (même chemin que l'outil MCP

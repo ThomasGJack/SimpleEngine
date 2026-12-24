@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Le commit de fusion HEAD contient-il exactement ce que la CI de sa PR d'intégration a testé ?
+# Le commit de fusion HEAD contient-il exactement ce que la CI de sa PR d'intégration ou de version a testé ?
 # Écrit `oui=true` dans $GITHUB_OUTPUT si c'est sûr, rien sinon : la CI complète tourne alors.
 # Appelé par le job « Contenu déjà testé » de .github/workflows/ci.yml.
 set -euo pipefail
@@ -26,9 +26,9 @@ runs="$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=p
   --jq "[.workflow_runs[]
          | select(.conclusion == \"success\"
                   and .head_repository.full_name == \"$repo\"
-                  and (.head_branch | startswith(\"chore/integration-lot-\")))] | length")" ||
+                  and (.head_branch | startswith(\"chore/integration-lot-\") or startswith(\"chore/version-\")))] | length")" ||
   full "la liste des CI n'a pas pu être lue."
-[ "$runs" -ge 1 ] 2>/dev/null || full "aucune CI réussie d'une PR d'intégration sur $head."
+[ "$runs" -ge 1 ] 2>/dev/null || full "aucune CI réussie d'une PR d'intégration ou de version sur $head."
 
 echo "Contenu déjà testé par la CI de la PR d'intégration ($head) : tests non refaits."
 echo "oui=true" >>"${GITHUB_OUTPUT:-/dev/stdout}"

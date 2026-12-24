@@ -60,6 +60,7 @@ pub enum Action {
     CancelConfirm,
     SetChannel(Channel),
     RetryFetch,
+    CreateShortcuts,
     ShowProjects,
     ShowHub,
     FocusField(Field),
@@ -126,6 +127,37 @@ impl Work {
         }
     }
 
+    /// Téléchargement de l'archive `file` : une seule ligne, puis l'installation prend la suite.
+    pub fn download(version: &str, file: String) -> Self {
+        let mut work = Self::new(format!("Téléchargement de {version}"), version);
+        work.rows = vec![ComponentRow {
+            id: "download".into(),
+            name: "Archive de SimpleEngine".into(),
+            done: 0,
+            total: 0,
+            state: RowState::Running,
+        }];
+        work.log = VecDeque::from([file, "Connexion à GitHub…".to_string()]);
+        work
+    }
+
+    /// Avancement du téléchargement, en octets.
+    pub fn downloaded(&mut self, done: u64, total: u64) {
+        self.done = done;
+        self.total = total;
+        if let Some(r) = self.rows.first_mut() {
+            r.done = done;
+            r.total = total;
+        }
+        if let Some(line) = self.log.get_mut(1) {
+            *line = if done < total {
+                format!("reçu     {}", sizes(done, total))
+            } else {
+                "sha256   vérifié à la réception".into()
+            };
+        }
+    }
+
     /// Fraction terminée (0 → 1).
     pub fn fraction(&self) -> f32 {
         if self.total == 0 {
@@ -169,16 +201,19 @@ impl Work {
             Progress::Start {
                 total_bytes,
                 components,
+                sizes,
             } => {
+                self.log.clear();
                 self.total = *total_bytes;
                 self.done = 0;
                 self.rows = components
                     .iter()
-                    .map(|id| ComponentRow {
+                    .zip(sizes)
+                    .map(|(id, size)| ComponentRow {
                         id: id.clone(),
                         name: name_of(id),
                         done: 0,
-                        total: 0,
+                        total: *size,
                         state: RowState::Waiting,
                     })
                     .collect();
@@ -196,8 +231,15 @@ impl Work {
                 file_size,
             } => {
                 self.done = *done_bytes;
+                // Les composants se suivent : ce qui précède celui-ci est déjà écrit.
+                let before: u64 = self
+                    .rows
+                    .iter()
+                    .take_while(|r| &r.id != component)
+                    .map(|r| r.total)
+                    .sum();
                 if let Some(r) = self.rows.iter_mut().find(|r| &r.id == component) {
-                    r.done = r.done.max(*file_done);
+                    r.done = done_bytes.saturating_sub(before);
                 }
                 let line = format!("extrait  {path}  {}", sizes(*file_done, *file_size));
                 match self.log.back_mut() {
@@ -237,7 +279,24 @@ fn sizes(done: u64, total: u64) -> String {
 pub struct Confirm {
     pub title: String,
     pub body: String,
+    /// Vide : simple message, avec le seul bouton « Compris ».
     pub confirm_label: String,
+}
+
+impl Confirm {
+    /// Message à lire, sans choix. Le texte d'une erreur devient une phrase.
+    pub fn message(title: impl Into<String>, body: impl Into<String>) -> Self {
+        let body: String = body.into();
+        let mut chars = body.chars();
+        let body = chars.next().map_or_else(String::new, |c| {
+            c.to_uppercase().chain(chars).collect::<String>()
+        });
+        Self {
+            title: title.into(),
+            body,
+            confirm_label: String::new(),
+        }
+    }
 }
 
 /// Tout l'état de l'interface.
@@ -262,6 +321,8 @@ pub struct Model {
     pub confirm: Option<Confirm>,
     /// Message en bas du hub (« Réparation terminée : 2 fichiers réécrits »).
     pub notice: Option<String>,
+    /// Il manque un raccourci : le hub propose de le recréer.
+    pub shortcuts_missing: bool,
     /// Écran Projets.
     pub projects: ProjectsForm,
     /// Temps total en secondes (animations).
@@ -304,6 +365,7 @@ impl Model {
             channel,
             confirm: None,
             notice: None,
+            shortcuts_missing: false,
             projects: ProjectsForm::default(),
             time: 0.0,
         }

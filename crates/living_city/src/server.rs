@@ -11,7 +11,7 @@ use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
-use se_ecs::{Animator, Environment, Model3d, Name, Transform3d};
+use se_ecs::{Animator, CrowdLook, Environment, Model3d, Name, Transform3d};
 use se_gameplay::{Inventory, Shop, ShopEntry, Wallet};
 use se_nav::{
     CrowdSettings, EXTERNAL_OBSTACLE_BIT, Footprint, NavAgent, NavConfig, NavGroundSource, NavMesh,
@@ -59,6 +59,11 @@ const WALKER_TINTS: [[f32; 4]; 6] = [
     [1.0, 0.92, 0.65, 1.0],
     [0.75, 0.72, 0.80, 1.0],
 ];
+
+/// Dessous du toit et coussins de `car.glb`, depuis son origine (m).
+const CAR_ROOF: f32 = 0.68;
+/// Voir [`CAR_ROOF`].
+const CAR_CUSHION: f32 = -0.24;
 
 /// Entité créée par la ville : reconstruite à chaque démarrage, même après la restauration
 /// d'un instantané du monde.
@@ -127,12 +132,29 @@ fn city_step(world: &mut World) {
     restock(world, dt);
 }
 
-/// Piéton arrêté devant une voiture : sa vitesse de marche, et depuis combien de temps.
+/// Piéton arrêté devant une voiture ou au feu : sa vitesse de marche, depuis combien de temps,
+/// et vers où il regarde (degrés ; la foule le pousse sans le faire changer de trottoir).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 struct Waiting {
     speed: f32,
     since: f32,
+    facing: f32,
 }
+
+/// Avancée d'un piéton : d'où il est parti, et temps de marche depuis, sans s'en éloigner.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+struct Headway {
+    from: Vec2,
+    walked: f32,
+}
+
+/// Un piéton qui marche depuis ce temps (s) sans s'éloigner de [`STRIDE`] mètres est pris dans
+/// une foule arrêtée à un coin de rue : il se faufile, puis reprend ses distances.
+const SQUEEZE_AFTER: f32 = 4.0;
+/// Coincé depuis ce temps (s) entre une voiture garée et un mur, il coupe au travers.
+const CUT_THROUGH_AFTER: f32 = 10.0;
+/// Voir [`SQUEEZE_AFTER`].
+const STRIDE: f32 = 2.0;
 
 /// Piéton qui contourne une voiture : sens de rotation gardé autour d'elle (il n'hésite pas
 /// entre les deux côtés), et temps depuis le dernier contact.
@@ -236,12 +258,38 @@ fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
         &mut Animator,
         Option<&mut Waiting>,
         Option<&mut Detour>,
+        Option<&mut Headway>,
     ), With<LivingPart>>();
-    for (entity, mut t, mut agent, mut animator, waiting, detour) in walkers.iter_mut(world) {
+    for (entity, mut t, mut agent, mut animator, waiting, detour, headway) in
+        walkers.iter_mut(world)
+    {
         let p = Vec2::new(t.translation.x, t.translation.z);
+        if let Some(w) = waiting.as_ref().filter(|_| agent.speed == 0.0)
+            && t.rotation.y != w.facing
+        {
+            t.rotation.y = w.facing;
+        }
+        let mut cut_through = false;
+        if let Some(mut way) = headway {
+            if p.distance(way.from) > STRIDE {
+                *way = Headway {
+                    from: p,
+                    walked: 0.0,
+                };
+                if agent.separation == 0.0 {
+                    agent.separation = NavAgent::default().separation;
+                }
+            } else if agent.speed > 0.0 {
+                way.walked += dt;
+                cut_through = way.walked > CUT_THROUGH_AFTER;
+                if way.walked > SQUEEZE_AFTER && agent.separation != 0.0 {
+                    agent.separation = 0.0;
+                }
+            }
+        }
         let heading = ahead(t.rotation.y);
         // Au contact d'une voiture garée : il la longe au lieu de la traverser.
-        let touching = car_at(p);
+        let touching = car_at(p).filter(|_| !cut_through);
         if let Some((at, forward, true)) = touching {
             let sense = detour.as_ref().map(|d| d.sense);
             let (to, sense) = slide_around((at, forward), p, heading, agent.speed * dt, sense);
@@ -272,6 +320,7 @@ fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
                     Waiting {
                         speed: agent.speed,
                         since: 0.0,
+                        facing: t.rotation.y,
                     },
                 ));
                 agent.speed = 0.0;
@@ -281,6 +330,7 @@ fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
                 // Au feu, le temps d'attente devant une voiture ne court pas.
                 w.since = if red_man { 0.0 } else { w.since + dt };
                 if red_man && agent.speed != 0.0 {
+                    w.facing = t.rotation.y;
                     agent.speed = 0.0;
                     "repos".clone_into(&mut animator.clip);
                 }
@@ -542,6 +592,10 @@ fn spawn_walkers(
                 ..NavWander::default()
             },
             SimLod::with_phase(made as u64 + 1),
+            Headway {
+                from: p,
+                walked: 0.0,
+            },
             LivingPart {},
             Replicated,
         ));
@@ -555,7 +609,15 @@ fn spawn_parked(world: &mut World, plan: &LivingPlan, ground: &Arc<CityGround>) 
     let kind = VehicleKind::Car;
     let shared = SharedGround(ground.clone());
     for (k, spot) in plan.parked.iter().enumerate() {
-        let vehicle = Vehicle::new(kind);
+        let mut vehicle = Vehicle::new(kind);
+        // Le toit de ce modèle est bas : assis plus bas, le conducteur tient dessous.
+        vehicle.cabin.roof = Some(CAR_ROOF);
+        vehicle.cabin.cushions = (0..vehicle.seat_count())
+            .map(|seat| {
+                let at = se_vehicle::seat_offset(&vehicle.params, seat);
+                [at.x, CAR_CUSHION, at.z]
+            })
+            .collect();
         let home =
             se_vehicle::initial_state(&vehicle.params, &shared, spot.position, None, spot.yaw);
         let model = Model3d {
@@ -640,6 +702,16 @@ impl CityServer {
                     coins: self.plan.settings.coins,
                 });
             }
+            // Sa couleur va sur sa chemise, pas sur son visage.
+            if let Some(mut model) = e.get_mut::<Model3d>() {
+                let [r, g, b, _] = std::mem::replace(&mut model.tint, [1.0; 4]);
+                e.insert(CrowdLook {
+                    top: Some([r, g, b]),
+                    height: 1.0,
+                    build: 1.0,
+                    ..CrowdLook::generate(u64::from(*net_id))
+                });
+            }
             if !e.contains::<Inventory>() {
                 e.insert(Inventory::default());
             }
@@ -693,7 +765,7 @@ impl CityServer {
         let cost = done.get("cost").and_then(Value::as_i64).unwrap_or(0);
         let left = world.get::<Wallet>(buyer).map_or(0, |w| w.coins);
         Ok(format!(
-            "{} : {item} acheté pour {cost} pièces. Il te reste {left} pièces.",
+            "{} : achat de « {item} » pour {cost} pièces. Il te reste {left} pièces.",
             spot.name
         ))
     }
@@ -785,6 +857,36 @@ mod tests {
         assert!(speed(&world) > 0.0, "jamais bloqué pour toujours");
         hold_walkers(&mut world, 0.05);
         assert!(speed(&world) > 0.0);
+    }
+
+    #[test]
+    fn a_walker_caught_in_a_crowd_squeezes_through() {
+        let mut world = World::new();
+        let walker = world
+            .spawn((
+                Transform3d::from_xyz(0.0, 0.0, 0.0),
+                NavAgent::default(),
+                Animator {
+                    clip: "marche".to_owned(),
+                    time: 0.0,
+                    speed: 1.0,
+                    looping: true,
+                },
+                Headway {
+                    from: Vec2::ZERO,
+                    walked: 0.0,
+                },
+                LivingPart {},
+            ))
+            .id();
+        let separation = |world: &World| world.get::<NavAgent>(walker).unwrap().separation;
+        hold_walkers(&mut world, SQUEEZE_AFTER - 0.5);
+        assert!(separation(&world) > 0.0, "il garde ses distances");
+        hold_walkers(&mut world, 1.0);
+        assert_eq!(separation(&world), 0.0, "il se faufile");
+        world.get_mut::<Transform3d>(walker).unwrap().translation.x = STRIDE + 0.1;
+        hold_walkers(&mut world, 0.05);
+        assert_eq!(separation(&world), NavAgent::default().separation);
     }
 
     #[test]

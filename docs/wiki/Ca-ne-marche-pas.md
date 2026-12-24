@@ -6,7 +6,7 @@ Cherche ton problème dans la liste, fais les étapes dans l'ordre et arrête-to
 - [L'éditeur ou le jeu ne s'ouvre pas](#léditeur-ou-le-jeu-ne-souvre-pas)
 - [Dans l'éditeur](#dans-léditeur)
 - [L'assistant IA](#lassistant-ia)
-- [Le build](#le-build)
+- [L'export](#lexport)
 - [Le jeu en ligne](#le-jeu-en-ligne)
 
 ## L'installation
@@ -32,12 +32,12 @@ Ne désactive pas ton antivirus.
 ### L'installation s'arrête
 
 - **Pas assez de place** : libère au moins 500 Mo.
-- **Fichier utilisé** : ferme l'éditeur et les jeux ouverts, puis recommence.
+- **« SimpleEngine est ouvert »** ou fichier utilisé : ferme l'éditeur et les jeux ouverts, puis recommence. Rien n'a été modifié.
 - **Téléchargement coupé** : relance l'opération.
 
 ### Je ne trouve ni le tutoriel ni les modèles
 
-La version 0.1.0 ne les contient pas. Voir [Quelle version choisir](Installer-SimpleEngine#quelle-version-choisir-).
+La version 0.1.0 ne les contient pas. Ouvre **SimpleEngine Setup** et clique sur **Mettre à jour**.
 
 ### La compilation des sources échoue
 
@@ -55,6 +55,10 @@ SimpleEngine a besoin de **DirectX 12** ou de **Vulkan**, deux systèmes qui per
 
 Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est souvent pas disponible.
 
+### Mon projet vient d'une version plus récente
+
+Un projet enregistré avec une version récente ne s'ouvre pas dans une plus ancienne. Ouvre **SimpleEngine Setup** et clique sur **Mettre à jour**.
+
 ### Rien ne se passe au double-clic
 
 1. Si tu as utilisé l'installeur, ouvre **SimpleEngine Setup** et clique sur **Réparer**.
@@ -63,30 +67,38 @@ Dans une machine virtuelle ou par bureau à distance, la carte graphique n'est s
    - pour un jeu, le fichier `last_error.txt` ou le dossier `crashes` dans `%LOCALAPPDATA%\SimpleEngine\`, sous le nom du jeu.
 3. Joins ce fichier à une [demande d'aide](https://github.com/ThomasGJack/SimpleEngine/issues/new/choose).
 
+### Sous Linux, « il manque la bibliothèque système »
+
+Le message nomme la bibliothèque et donne la commande à taper dans un terminal. Sur Ubuntu, Debian ou Mint, pour `libxkbcommon-x11.so.0` :
+
+```
+sudo apt install libxkbcommon-x11-0
+```
+
 ### C'est lent
 
 - Ferme les autres jeux et le navigateur, et branche le portable sur secteur.
 - Si tu as compilé les sources, lance l'éditeur avec `cargo run --release -p editor`. Sans `--release`, il est nettement plus lent.
-- Dans une scène 3D, sélectionne un objet, clique sur **+ Ajouter un composant** et choisis **RenderSettings**. Écris `{ "quality": "low" }`, puis clique sur **Appliquer**. Un seul objet de la scène doit porter ce réglage.
+- Dans une scène 3D, sélectionne un objet, clique sur **+ Ajouter un composant** et choisis **Qualité de l'image** (`RenderSettings`). Mets la qualité à `low`. Un seul objet de la scène doit porter ce réglage.
 
 ## Dans l'éditeur
 
-### Mon objet ne bouge pas quand je clique sur Play
+### Mon objet ne bouge pas quand je clique sur Jouer
 
 1. Regarde le panneau **Messages** : une erreur de script y apparaît en rouge, avec le fichier et la ligne.
 2. Sélectionne l'objet : a-t-il un composant **Script** ? Le fichier indiqué existe-t-il dans `assets/scripts` ?
-3. As-tu enregistré le script ? Le bouton **Enregistrer le script** est gris quand tout est enregistré.
+3. As-tu enregistré le script ? **Jouer** s'en charge à partir de la 0.2.1. Avant, clique d'abord sur **Enregistrer le script**.
 
 ### Les touches ne répondent pas
 
-- Place la souris sur la vue du jeu. La barre du bas affiche alors « clavier → jeu ».
+- Place la souris sur la vue du jeu. La barre du bas affiche alors « le clavier va au jeu ».
 - Si le script utilise une action, comme `jump`, vérifie qu'elle est dans `assets/input.toml`.
 
 ### « attempt to index nil »
 
-Le script lit quelque chose qui n'existe pas : un objet qui porte un autre nom, ou un composant absent. Vérifie le nom dans le panneau **Objets**, accents compris, puis la ligne indiquée par la console.
+Le script lit quelque chose qui n'existe pas : un objet qui porte un autre nom, ou un composant absent. Vérifie le nom dans le panneau **Objets**, accents compris, puis la ligne indiquée dans **Messages**.
 
-### Mes changements ont disparu après Stop
+### Mes changements ont disparu après Arrêter
 
 C'est normal : **Arrêter** remet la scène d'avant **Jouer**. Fais tes changements quand le jeu est arrêté.
 
@@ -118,7 +130,7 @@ Un autre programme utilise déjà le port de l'éditeur, le plus souvent un deux
 
 Le détail pour chaque assistant est dans [Connecter une IA](Connecter-une-IA).
 
-## Le build
+## L'export
 
 Le résultat de **Exporter → Jeu pour ordinateur** s'affiche dans le panneau **Messages**.
 
@@ -127,9 +139,9 @@ Le résultat de **Exporter → Jeu pour ordinateur** s'affiche dans le panneau *
 | « scène de départ introuvable » | Ouvre la bonne scène, puis menu **Fichier**, **Définir comme scène de départ** |
 | « runtime du jeu introuvable » | Ouvre **SimpleEngine Setup** et clique sur **Réparer** |
 | Accès refusé, ou fichier utilisé | Ferme le jeu compilé, puis relance **Exporter → Jeu pour ordinateur** |
-| « lancement de cargo impossible » | L'éditeur a besoin de Rust pour fabriquer le jeu. Installe les outils de [Compiler depuis les sources](Compiler-depuis-les-sources). La version 0.1.0 installée ne sait pas encore s'en passer |
+| « lancement de cargo impossible » | L'éditeur a besoin de Rust pour fabriquer le jeu. Installe les outils de [Compiler depuis les sources](Compiler-depuis-les-sources). À partir de la 0.2.0, un éditeur installé s'en passe : mets-le à jour |
 
-Avec un éditeur compilé depuis les sources, le premier build est long : le bouton affiche « Build… » tant qu'il travaille.
+Avec un éditeur compilé depuis les sources, le premier export est long : le bouton affiche « Export en cours… » tant qu'il travaille.
 
 ## Le jeu en ligne
 

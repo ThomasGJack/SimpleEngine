@@ -16,7 +16,7 @@ use se_input::{Binding, InputMap};
 use se_platform::{DeviceProfile, Platform, PlatformConfig};
 use serde_json::{Map, Value, json};
 
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
@@ -34,12 +34,14 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Appareil détecté (système, Steam Deck, SteamOS, raison), profil conseillé (fenêtre 1280×800 et plein écran sur Deck, échelle minimale du texte, manette d'abord, préréglage de rendu, limite d'i/s), état Steam (actif ou raison du mode local) et plateformes de build (windows, linux, macos, steamdeck, android ; iOS et consoles non pris en charge). Simuler un Deck : lancer le client avec --deck ou SE_DEVICE=steam_deck.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "deck_check",
             description: "Vérifie qu'un jeu est jouable au Steam Deck (manette seule) : chaque action d'input.toml doit avoir une liaison manette (Pad: ou PadAxis:), les actions de menu (ui_*) et pause sont attendues. Rend ok, les actions sans manette avec leurs touches, et le profil Deck à respecter (1280×800, texte ≥ 1,25×). `input` : fichier relatif aux assets (défaut input.toml).",
             schema: object(json!({ "input": { "type": "string" } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "steam_set_presence",
@@ -49,6 +51,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["key"],
             ),
             permission: Run,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "steam_set_stat",
@@ -58,6 +61,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE.online(),
         },
         ToolDef {
             name: "steam_submit_score",
@@ -67,6 +71,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["board", "score"],
             ),
             permission: Run,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "steam_leaderboard",
@@ -76,12 +81,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ.online(),
         },
         ToolDef {
             name: "steam_friends",
             description: "Amis Steam : pseudo, identifiant, état (online, away…), joue à ce jeu ou non. Liste vide en mode local (sans Steam), avec la raison.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ.online(),
         },
     ]
 }

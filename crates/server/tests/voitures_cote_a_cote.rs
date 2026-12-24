@@ -47,11 +47,12 @@ fn a_freeze_does_not_leave_the_players_late() {
 const FRAME: Duration = Duration::from_millis(16);
 
 /// Un gel de la machine en pleine mesure retarde les commandes d'un joueur le temps que le serveur
-/// les rattrape (deux à trois secondes) : l'écart est alors normal. La scène est rejouée, et la
-/// dernière fois rien n'est excusé.
+/// les rattrape (deux à trois secondes) : l'écart est alors normal. Un gel de 80 ms suffit pour
+/// 0,9 m, un gel de 60 ms ne se voit pas. La scène est rejouée, et la dernière fois rien n'est
+/// excusé.
 fn side_by_side(uneven: bool, freeze: bool) {
     for _ in 0..2 {
-        match race(uneven, freeze, Duration::from_millis(100)) {
+        match race(uneven, freeze, Duration::from_millis(70)) {
             None => return,
             Some(gap) => eprintln!("machine figée {gap:?} pendant la route : on recommence"),
         }

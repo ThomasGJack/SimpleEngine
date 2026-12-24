@@ -16,7 +16,7 @@ use se_store::{
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
-use crate::{Permission, ToolContent, ToolContext, ToolDef};
+use crate::{Permission, ToolContent, ToolContext, ToolDef, ToolHints};
 
 /// Catalogue par défaut (relatif aux assets).
 const DEFAULT_STORE: &str = "store.sestore";
@@ -36,6 +36,7 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Liste la boutique en jeu : monnaie virtuelle, catégories, objets (prix, offres limitées, produits en argent réel). Les paiements en argent réel sont désactivés (real_money_enabled = false).",
             schema: object(json!({ "file": file }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "store_add_item",
@@ -45,6 +46,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["item"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "store_purchase",
@@ -54,6 +56,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id", "item"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "post_news",
@@ -63,6 +66,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["title", "body"],
             ),
             permission: Scripts,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

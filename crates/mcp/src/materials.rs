@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « matériaux et effets » du catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -60,6 +60,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["style"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "layered_material_from_text",
@@ -72,6 +73,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "set_material_layers",
@@ -95,6 +97,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "layers"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "material_from_text",
@@ -107,6 +110,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "effect_from_text",
@@ -120,12 +124,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "check_shader",
             description: "Vérifie un shader de surface WGSL sans GPU. Le code doit définir `fn surface(s: Surface) -> Surface` (champs de Surface : base_color, emissive, metallic, roughness, opacity, normal, world_pos, uv, time ; aides se_noise, se_fbm, se_hash). Renvoie ok ou l'erreur avec ligne et colonne, et un exemple.",
             schema: object(json!({ "source": { "type": "string" } }), &["source"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "write_shader",
@@ -139,6 +145,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path", "source"],
             ),
             permission: Permission::Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_render_style",
@@ -154,6 +161,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["style"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

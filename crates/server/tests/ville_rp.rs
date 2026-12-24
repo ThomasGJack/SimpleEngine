@@ -321,13 +321,16 @@ fn a_player_walks_buys_and_drives_in_the_shared_city() {
 
     // À pied, on bute contre une voiture garée, sans correction de la prédiction.
     let spot = plan.parked[0];
-    let to_car = spot.position - plan.spawn_point();
+    // Sur le trottoir, à côté de la voiture garée la plus centrale.
+    let inward = if spot.yaw == 0.0 { -Vec2::X } else { -Vec2::Y };
+    let beside = spot.position + inward * 1.8;
+    let to_car = spot.position - beside;
     let toward = if to_car.x.abs() > to_car.y.abs() {
         MoveInput::new(to_car.x.signum() as i8, 0)
     } else {
         MoveInput::new(0, -to_car.y.signum() as i8)
     };
-    play.teleport(plan.spawn_point());
+    play.teleport(beside);
     play.run(0.6, MoveInput::default(), |_| {});
     let before = play.session.net.stats().corrections;
     play.run(2.0, toward, |play| {
@@ -342,7 +345,7 @@ fn a_player_walks_buys_and_drives_in_the_shared_city() {
     );
 
     // Conduite à la manette : à côté d'une voiture garée, Y puis la gâchette droite.
-    play.teleport(plan.spawn_point());
+    play.teleport(beside);
     play.run(0.3, MoveInput::default(), |_| {});
     let mut pad = NetPad::new().unwrap();
     let mut press = |play: &mut Play, button: Option<Button>| {
@@ -382,8 +385,8 @@ fn public_city_tick_time() {
     println!("{}", play.session.status());
 }
 
-/// Vingt minutes de ville sans attendre : aucune voiture ne reste bloquée, et les piétons
-/// continuent de circuler (feux, passages piétons, voitures garées).
+/// Vingt minutes de ville sans attendre (`SE_VILLE_MINUTES` pour une autre durée) : aucune
+/// voiture ne reste bloquée, et les piétons continuent de circuler (feux, passages piétons, voitures garées).
 #[test]
 #[ignore = "long, à lancer en release"]
 fn traffic_and_walkers_never_jam() {
@@ -393,7 +396,8 @@ fn traffic_and_walkers_never_jam() {
     let mut game = start(None, "");
     let mut still: Vec<f32> = Vec::new();
     let mut before: HashMap<Entity, Vec3> = HashMap::new();
-    for tick in 1..=(20 * 60 * 20) {
+    let minutes = std::env::var("SE_VILLE_MINUTES").map_or(20, |m| m.parse().unwrap());
+    for tick in 1..=(minutes * 60 * 20) {
         game.engine.tick();
         let sim = game.engine.world.resource::<TrafficSim>();
         still.resize(sim.cars.len(), 0.0);
@@ -422,7 +426,7 @@ fn traffic_and_walkers_never_jam() {
             );
             assert!(stats.mean_speed > 2.5, "{stats:?}");
             assert!(
-                idle * 10 < now.len(),
+                idle * 25 < now.len(),
                 "{idle} piétons bloqués sur {}",
                 now.len()
             );

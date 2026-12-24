@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_id, arg_str, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « lumières » du catalogue).
 pub(crate) const TOOLS: &[&str] = &["light_list", "light_add", "light_set", "material_set"];
@@ -165,6 +165,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Liste les lumières de la scène : soleil (DirectionalLight), lampes 3D (PointLight : ampoules, projecteurs, panneaux, tubes) et lumières 2D (Light2d). Pour chacune : id, nom, type, position et réglages.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "light_add",
@@ -191,6 +192,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["kind"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "light_set",
@@ -200,6 +202,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "values"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "material_set",
@@ -209,6 +212,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "values"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

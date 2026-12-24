@@ -645,7 +645,7 @@ impl EditorUi {
         if self.welcome.open {
             self.welcome_ui(ui, state);
             self.ai_link_window(ui.ctx(), state);
-            self.unsaved_windows(ui.ctx(), state, viewport);
+            self.unsaved_windows(ui.ctx(), state);
             if self.show_display {
                 self.display_window(ui.ctx(), state);
             }
@@ -726,7 +726,7 @@ impl EditorUi {
         }
         self.compat_window(ui.ctx(), state);
         self.new_scene_window(ui.ctx(), state);
-        self.unsaved_windows(ui.ctx(), state, viewport);
+        self.unsaved_windows(ui.ctx(), state);
         if self.palette.open {
             let source = (state.outline().revision(), self.assets_cache.len());
             if self.palette_source != Some(source) {
@@ -841,7 +841,7 @@ impl EditorUi {
             PaletteAction::MakeMultiplayer => self.make_multiplayer(state),
             PaletteAction::PlayMultiplayer => self.play_multiplayer(state),
             PaletteAction::NewScene => self.request_discard(DiscardAction::NewScene, state),
-            PaletteAction::Save => state.save_scene(),
+            PaletteAction::Save => self.save(state),
             PaletteAction::Undo => state.undo(),
             PaletteAction::Redo => state.redo(),
             PaletteAction::Delete => state.delete_selected(),
@@ -899,9 +899,9 @@ impl EditorUi {
             }
             PaletteAction::Play => self.play(state),
             PaletteAction::Pause => state.pause(),
-            PaletteAction::Step => state.step(1),
+            PaletteAction::Step => self.step(state),
             PaletteAction::Stop => state.stop(),
-            PaletteAction::Build => state.build(),
+            PaletteAction::Build => self.export(state, EditorState::build),
             PaletteAction::Settings => self.show_settings = true,
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
@@ -1113,7 +1113,8 @@ impl EditorUi {
         for action in actions {
             self.run(action, state);
         }
-        if escape {
+        // Échap ferme d'abord le sélecteur de couleur ou le menu ouvert : l'objet reste choisi.
+        if escape && !egui::Popup::is_any_open(ui.ctx()) {
             state.selected = None;
         }
         if cycle != 0 {
@@ -1178,11 +1179,33 @@ impl EditorUi {
 
     /// Lance le jeu et montre la vue, même depuis l'onglet Code.
     fn play(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
         state.play();
         self.focus_tab(Tab::Viewport);
     }
 
+    fn step(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
+        state.step(1);
+    }
+
+    /// « Enregistrer » : la scène et le script ouvert.
+    fn save(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
+        state.save_scene();
+    }
+
+    /// Exporte le jeu tel qu'il est à l'écran : le script et la scène ouverts sont enregistrés
+    /// d'abord, car l'export lit les fichiers du projet.
+    fn export(&mut self, state: &mut EditorState, build: fn(&mut EditorState)) {
+        self.code.save_if_dirty(state);
+        if state.save_before_export() {
+            build(state);
+        }
+    }
+
     fn make_multiplayer(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
         match state.make_multiplayer(None, false) {
             Ok(message) => state.say(Severity::Info, message),
             Err(e) => state.say(Severity::Error, e),
@@ -1191,6 +1214,7 @@ impl EditorUi {
     }
 
     fn play_multiplayer(&mut self, state: &mut EditorState) {
+        self.code.save_if_dirty(state);
         match state.play_multiplayer(crate::multiplayer::DEFAULT_PLAYERS) {
             Ok(message) => state.say(Severity::Info, message),
             Err(e) => {
@@ -1525,6 +1549,12 @@ impl Viewer<'_> {
             self.ui_state.panning = false;
         }
 
+        // Le point visé, pour les scripts (`input.mouse_position`).
+        if playing && let Some(pos) = response.hover_pos() {
+            let point = self.viewport.screen_to_world(rect, pos).to_array();
+            let world = &mut self.state.engine.world;
+            world.insert_resource(se_core::MousePoint(Some(point)));
+        }
         // Phase 135 : pendant le jeu, un clic va aux scripts (`on_click`).
         if playing && let Some(pos) = response.interact_pointer_pos() {
             for (button, name) in [
@@ -1598,7 +1628,7 @@ impl Viewer<'_> {
         }
         let empty = self.state.known_outline().rows().is_empty();
         let text = if empty {
-            "La scène est vide : glissez un modèle depuis Fichiers, ou cliquez sur « Ajouter »"
+            "La scène est vide : glisse un modèle depuis Fichiers, ou clique sur « Ajouter »"
         } else if self.viewport.is_3d {
             "Clic droit : tourner autour · Clic milieu : déplacer · Molette : zoomer · F : tout voir"
         } else {
@@ -1693,7 +1723,7 @@ impl Viewer<'_> {
             let (title, text) = if filter.is_empty() {
                 (
                     "Aucun objet",
-                    "Cliquez sur « Ajouter », ou glissez un modèle depuis Fichiers vers la scène.",
+                    "Clique sur « Ajouter », ou glisse un modèle depuis Fichiers vers la scène.",
                 )
             } else {
                 ("Aucun résultat", "Aucun objet ne porte ce nom.")
@@ -1892,8 +1922,8 @@ impl Viewer<'_> {
             fx::empty_state(
                 ui,
                 Icon::Select,
-                "Choisissez un objet",
-                "Cliquez sur un objet dans la scène ou dans la liste : ses réglages s'affichent ici.",
+                "Choisis un objet",
+                "Clique sur un objet dans la scène ou dans la liste : ses réglages s'affichent ici.",
             );
             return;
         };
@@ -2794,6 +2824,7 @@ fn commit_component(state: &mut EditorState, id: EntityId, component: &str, orig
     state.execute_all("régler", commands);
 }
 
+/// Fichiers d'un projet, sans ce qui est caché (`.simpleengine`) ni les fiches `.semeta`.
 pub(crate) fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -2802,6 +2833,9 @@ pub(crate) fn list_files(root: &std::path::Path) -> Vec<PathBuf> {
             continue;
         };
         for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
             let path = entry.path();
             if path.is_dir() {
                 stack.push(path);
@@ -2825,6 +2859,17 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn internal_files_are_not_listed() {
+        let root = std::env::temp_dir().join(format!("se_liste_{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".simpleengine")).unwrap();
+        for file in [".simpleengine/asset_hashes.json", "a.png", "a.png.semeta"] {
+            std::fs::write(root.join(file), "{}").unwrap();
+        }
+        assert_eq!(list_files(&root), [root.join("a.png")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// Tout composant proposé par « + Ajouter un composant » s'ajoute vraiment.
     #[test]

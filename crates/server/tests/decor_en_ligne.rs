@@ -238,10 +238,11 @@ fn a_big_ground_and_the_sun_stay_when_the_player_walks_away() {
 /// chose que le serveur, avec le léger retard d'affichage habituel.
 #[test]
 fn a_tipping_crate_and_a_growing_ball_are_seen_as_they_are() {
-    // Une machine figée saute des ticks et prive l'affichage de positions : l'écart est alors
-    // normal. La scène est rejouée, et la dernière fois rien n'est excusé.
+    // Une machine figée prive l'affichage de positions : l'écart est alors normal. À 9° par tick,
+    // un tick en retard de 50 ms suffit pour 4,5°. La scène est rejouée, et la dernière fois rien
+    // n'est excusé.
     for _ in 0..2 {
-        match tip_and_grow(Duration::from_millis(60)) {
+        match tip_and_grow(Duration::from_millis(30)) {
             None => return,
             Some(gap) => eprintln!("machine figée {gap:?} pendant la bascule : on recommence"),
         }

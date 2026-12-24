@@ -181,6 +181,12 @@ impl RaceView {
         self.course.is_some()
     }
 
+    /// La route est encore en construction : le sol d'ici n'est pas celui du serveur.
+    #[must_use]
+    pub fn building(&self) -> bool {
+        self.preparing.is_some()
+    }
+
     /// Dernier état de la partie reçu du serveur.
     #[must_use]
     pub fn state(&self) -> Option<&StateMessage> {

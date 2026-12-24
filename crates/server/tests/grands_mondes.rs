@@ -224,7 +224,9 @@ fn live(origin: DVec3) -> (Played, Vec<Value>) {
     follow("bouteille percée", tank);
     for (name, kind, place, bot) in [
         ("bateau", "boat", at(320.0, 0.0, 10.0), true),
-        ("avion", "plane", at(0.0, 80.0, 60.0), true),
+        // Sans pilote : le robot tire le manche par à-coups, et 0,1 mrad au bord de son seuil
+        // avance ou retarde un coup d'un tick, soit 13 cm. Le vol lui-même se compare au millimètre.
+        ("avion", "plane", at(0.0, 80.0, 60.0), false),
         ("moto", "moto", at(30.0, 0.0, 30.0), true),
     ] {
         let v = ai.call(
@@ -232,6 +234,10 @@ fn live(origin: DVec3) -> (Played, Vec<Value>) {
             json!({ "kind": kind, "position": place, "name": name, "bot": bot }),
         );
         let id = v["id"].as_u64().unwrap();
+        follow(name, id);
+        if !bot {
+            continue;
+        }
         // Un robot tire ses points au hasard selon l'endroit où il naît : ici, le même but.
         let goal = |x: f64, z: f64| json!([origin.x + x, origin.z + z]);
         ai.call(
@@ -241,7 +247,6 @@ fn live(origin: DVec3) -> (Played, Vec<Value>) {
                 "target": goal(-60.0, -70.0), "cruise_altitude": 100.0
             } }),
         );
-        follow(name, id);
     }
     let pane = ai.call(
         "destruction_object",

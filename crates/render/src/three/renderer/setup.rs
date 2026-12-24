@@ -672,12 +672,21 @@ impl Renderer3d {
     }
 
     /// Commence [`Self::prepare_pipelines`] sans attendre, pendant que les modèles se chargent :
-    /// l'image de préparation ([`Self::warm_up`]) finit ce qui reste.
-    pub fn begin_pipelines(&mut self, gpu: &GpuContext, settings: &PostSettings) {
+    /// l'image de préparation ([`Self::warm_up`]) finit ce qui reste. `liquids` : ceux de la
+    /// scène.
+    pub fn begin_pipelines(
+        &mut self,
+        gpu: &GpuContext,
+        settings: &PostSettings,
+        liquids: LiquidKinds,
+    ) {
         self.plan_pipelines(gpu, settings);
         // Aucune image n'attend ces pipelines : ils ne comptent pas comme créés en jeu.
         crate::three::pipelines::take();
-        let common = self.common_material_jobs(settings);
+        let mut common = self.common_material_jobs(settings);
+        if let Some(liquid) = &self.liquid {
+            liquid.plan_kinds(self.post.msaa_for(settings.msaa), liquids, &mut common);
+        }
         self.background.run(common, true);
         self.start_background(true);
     }
@@ -751,9 +760,6 @@ impl Renderer3d {
         if let Some(crowd) = &self.crowd {
             crowd.plan(&mut jobs);
         }
-        if let Some(liquid) = &self.liquid {
-            liquid.plan(&mut jobs);
-        }
         self.background.run(jobs, hurry);
     }
 
@@ -774,6 +780,13 @@ impl Renderer3d {
             if variant.samples == 1 || Some(variant.samples) == self.prepared_msaa {
                 set.plan(&mut jobs);
             }
+        }
+        // Coupés au départ, le joueur peut les demander dans les options.
+        if let Some(rt) = &self.rt {
+            rt.hybrid.plan(&mut jobs);
+        }
+        if let Some(liquid) = &self.liquid {
+            liquid.plan(&mut jobs);
         }
         self.spare.run(jobs, false);
     }
@@ -817,7 +830,10 @@ impl Renderer3d {
         let start = crate::clock::Instant::now();
         if frame.continuous {
             self.plan_pipelines(gpu, &frame.post);
-            let shown = self.material_jobs(gpu, frame);
+            let mut shown = Vec::new();
+            self.trace_jobs(&frame.post.sanitized(), &mut shown);
+            shown.extend(self.material_jobs(gpu, frame));
+            self.liquid_jobs(frame, &mut shown);
             self.background.first(shown);
             self.start_background(false);
             self.background.finish();

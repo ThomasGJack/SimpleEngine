@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, arg_str, json_text};
 use crate::tools::{ToolDef, object};
 use crate::ui::UI_DIR;
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Coins d'une minimap.
 const CORNERS: [&str; 4] = ["top_right", "top_left", "bottom_right", "bottom_left"];
@@ -42,6 +42,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Thème des écrans du jeu : base, couleurs changées, rayons, thèmes livrés (forge, light, midnight, parchment, arcade), noms des couleurs, et textes trop peu lisibles sur leur fond.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "ui_set_theme",
@@ -56,6 +57,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "ui_set_transition",
@@ -69,6 +71,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["screen", "kind"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "ui_add_minimap",
@@ -87,6 +90,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "add_map_marker",
@@ -104,6 +108,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "add_world_panel",
@@ -123,12 +128,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "get_map_view",
             description: "Ce que montrent la minimap et les cartes de l'écran ouvert : point au centre, cap, portée en mètres et repères avec leur position. Sert à vérifier que la minimap suit le joueur (la vue est remise à jour à chaque image ou capture).",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "show_subtitle",
@@ -143,6 +150,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use se_command::{EntityId, entity_by_id};
-use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
+use se_mcp::{McpRequest, Permission, ToolContent, ToolDef, ToolHints};
 use serde_json::{Map, Value, json};
 
 use crate::journey::{BUILTIN, Journey, Step};
@@ -31,18 +31,21 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             description: "Arrête la simulation et restaure la scène d'avant Play/run (IDs compris), comme le bouton Arrêter de l'éditeur.",
             schema: object(json!({})),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "select_entity",
             description: "Sélectionne une entité dans l'éditeur (hiérarchie + inspecteur), pour montrer à l'utilisateur de quoi on parle. `id` absent ou null : désélectionne.",
             schema: object(json!({ "id": { "type": ["integer", "null"], "minimum": 1 } })),
             permission: Permission::Read,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "focus_view",
             description: "Cadre la vue de l'éditeur sur une entité (`id`, qui est aussi sélectionnée) ou sur toute la scène (sans `id`), comme Affichage > Cadrer la scène.",
             schema: object(json!({ "id": { "type": ["integer", "null"], "minimum": 1 } })),
             permission: Permission::Read,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "collab_host",
@@ -53,6 +56,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "name": { "type": "string" }
             })),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
         },
         ToolDef {
             name: "collab_join",
@@ -64,36 +68,42 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "kind": { "type": "string", "enum": ["human", "ai"] }
             }, "required": ["address", "token"] }),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE.online(),
         },
         ToolDef {
             name: "collab_status",
             description: "État de la session d'édition à plusieurs : hôte ou invité, adresse, jeton (hôte), éditeurs présents (nom, humain/IA, entité sélectionnée, nombre de modifications).",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "collab_leave",
             description: "Quitte la session d'édition à plusieurs (l'hôte la ferme pour tous). La scène reste telle quelle.",
             schema: object(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "restore_autosave",
             description: "Recharge la sauvegarde automatique de la scène ouverte (`<scène>.autosave`, écrite toutes les 2 min ou laissée par un plantage) à la place de la scène. La scène reste « non enregistrée » jusqu'à save_scene. Erreur si aucune sauvegarde automatique n'existe.",
             schema: object(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "discard_autosave",
             description: "Supprime la sauvegarde automatique de la scène ouverte (`<scène>.autosave`). Ne touche pas à la scène elle-même.",
             schema: object(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "list_project_templates",
             description: "Modèles de jeu disponibles pour create_project : `id`, titre, description, scène de départ, fichiers. Chacun est un petit jeu complet et jouable (2D, 3D, multijoueur).",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "create_project",
@@ -105,12 +115,14 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "discard": { "type": "boolean" }
             }, "required": ["name"] }),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "list_projects",
             description: "Projet ouvert (nom, dossier, scène de départ, multijoueur ou non) et projets récents (nom, dossier).",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "open_project",
@@ -120,12 +132,14 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "discard": { "type": "boolean" }
             }, "required": ["path"] }),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "list_examples",
             description: "Exemples livrés avec le moteur, à ouvrir avec open_example : `id`, nom, description.",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "open_example",
@@ -136,6 +150,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "discard": { "type": "boolean" }
             }, "required": ["id"] }),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "create_scene",
@@ -146,18 +161,21 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "discard": { "type": "boolean" }
             }, "required": ["name"] }),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "set_start_scene",
             description: "Choisit la scène sur laquelle le jeu démarre (ligne start_scene du .seproj). `scene` : chemin relatif aux assets, ex. scenes/niveau-2.sescene (défaut : la scène ouverte). Annulable.",
             schema: object(json!({ "scene": { "type": "string" } })),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "run_built_game",
             description: "Lance sur cet ordinateur le jeu produit par le dernier build_game réussi de la session. Suivre le build avec build_status.",
             schema: object(json!({})),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "add_script",
@@ -166,6 +184,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "id": { "type": "integer", "minimum": 1 }
             }, "required": ["id"] }),
             permission: Permission::Scripts,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "tutorial_start",
@@ -177,30 +196,35 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "discard": { "type": "boolean" }
             })),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "tutorial_status",
             description: "Étape en cours du tutoriel : numéro, titre, consigne, projet ; ou s'il peut être repris.",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "tutorial_skip",
             description: "Passe l'étape en cours du tutoriel sans la faire.",
             schema: object(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "tutorial_stop",
             description: "Quitte le tutoriel. L'avancement est gardé : tutorial_start avec `resume` = true pour reprendre.",
             schema: object(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "search_help",
             description: "Cherche dans l'aide de l'éditeur, avec des mots simples (« éclairer », « jouer à plusieurs »). Renvoie des explications courtes à donner à un débutant, et la page du wiki. Sans `query` : tous les articles.",
             schema: object(json!({ "query": { "type": "string" } })),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "make_multiplayer",
@@ -210,30 +234,35 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "keep_solo": { "type": "boolean" },
             })),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "play_multiplayer",
             description: "Essaie un jeu en ligne sur cet ordinateur : enregistre la scène, lance le serveur du projet (127.0.0.1 seulement) et ouvre `players` fenêtres de jeu (1 à 4, défaut 2). Les messages du serveur et des joueurs arrivent dans la console de l'éditeur. Un jeu solo se prépare d'abord avec make_multiplayer.",
             schema: object(json!({ "players": { "type": "integer", "minimum": 1, "maximum": 4 } })),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "stop_multiplayer",
             description: "Ferme les fenêtres de jeu et le serveur lancés par play_multiplayer.",
             schema: object(json!({})),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "read_console",
             description: "Dernières lignes de la console de l'éditeur (moteur, scripts, build, serveur et joueurs de play_multiplayer). `limit` : 1 à 200, défaut 50.",
             schema: object(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 200 } })),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "list_journeys",
             description: "Liste les parcours d'éditeur fournis (créer, annuler, jouer, sauver, builder…) : `id`, `description`, nombre d'étapes. run_journey les rejoue.",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "run_journey",
@@ -247,24 +276,28 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "screenshot": { "type": "boolean" }
             })),
             permission: Permission::Run,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "select_entities",
             description: "Sélectionne plusieurs objets dans l'éditeur (`ids`, le premier est l'objet principal de l'inspecteur ; liste vide : rien). L'utilisateur les voit entourés.",
             schema: ids_schema(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "get_selection",
             description: "Objets sélectionnés par l'utilisateur dans l'éditeur (ID et nom), l'objet principal en premier : pour agir sur « ceux-là ».",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "search_assets",
             description: "Cherche de quoi poser dans la scène : modèles intégrés (murs, portes, fenêtres, meubles, lampes, arbres…) et fichiers du projet (.glb, .png, .seprefab, .ogg, .luau). `query` : mots, sans accents ni majuscules obligatoires (vide : tout) ; `kind` : pièce, meuble, décoration, forme, nature, modèle, image, prefab, son, script. Renvoie `asset` (à donner à place_assets), `label`, `kind` et, pour un modèle, `size` en mètres [largeur, hauteur, profondeur]. 100 réponses au plus.",
             schema: object(json!({ "query": { "type": "string" }, "kind": { "type": "string" } })),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "place_assets",
@@ -297,6 +330,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "required": ["items"]
             }),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "duplicate_entities",
@@ -306,6 +340,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "offset": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 }
             })),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "move_entities",
@@ -316,24 +351,28 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "scale": { "type": "number", "exclusiveMinimum": 0 }
             })),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "drop_entities",
             description: "Fait descendre des objets 3D jusqu'à ce qui se trouve dessous (sol, table), comme la touche Fin. Remonte ceux qui sont un peu enfoncés. Annulable.",
             schema: ids_schema(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "group_entities",
             description: "Réunit des objets sous un nouvel objet vide (`name`, défaut « groupe ») placé en leur centre : le déplacer les déplace tous. Annulable. Renvoie son ID.",
             schema: ids_schema(json!({ "name": { "type": "string" } })),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ungroup_entities",
             description: "Détache tout ce que contiennent ces groupes et supprime les groupes vides ; les objets restent en place. Annulable.",
             schema: ids_schema(json!({})),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_snap",
@@ -345,12 +384,14 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
                 "surfaces": { "type": "boolean" }
             })),
             permission: Permission::Read,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "clear_console",
             description: "Vide la console de l'éditeur (les logs restent lisibles par get_logs).",
             schema: object(json!({})),
             permission: Permission::Read,
+            hints: ToolHints::SET,
         },
     ]
 }
