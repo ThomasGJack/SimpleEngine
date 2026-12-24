@@ -2626,7 +2626,9 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième. Une vue rapprochée d'une boule chromée reste plus lente (9,3 → 11,6 ms) : accepté pour le gain de 21 % en moyenne |
 | Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un cinquième de temps en moins |
 | Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
-| Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit fois plus larges, sans l'éclairage direct (`CACHE_WIDE`) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
+| Pixels par exécution dans la liste | Deux, comme sans liste | Avec un seul, une vue où 90 % des pixels sont à éclairer coûtait un tiers de rayons en plus. À confirmer sur la RTX |
+| Bord où le rayon et la scène tramée ne voient pas le même objet | Le rayon l'emporte si les deux objets sont connus des deux côtés dans les pixels voisins (`shared_edge`) | La scène tramée y restait et laissait des points clairs. Un objet absent des rayons (personnage, herbe) la garde |
+| Reflet net sur une petite surface courbe | Mémoire de lumière à cases huit puis trente-deux fois plus larges, sans l'éclairage direct (`CACHE_WIDE`, `CACHE_WIDER`) ; une case plus fine n'est lue qu'après 256 tirages | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
 
 ## Démos techniques dans le dépôt — 2026-12-24
 
