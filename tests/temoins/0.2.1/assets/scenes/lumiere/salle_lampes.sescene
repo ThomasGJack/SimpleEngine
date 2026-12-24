@@ -1,0 +1,443 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "réglages de rendu",
+        "RenderSettings": {
+          "quality": "high"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.4,
+            -1,
+            -0.35
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "scale": [
+            4.4,
+            0.2,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.35,
+            0.24,
+            0.16,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.35
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "plafond",
+        "Transform3d": {
+          "translation": [
+            0,
+            3.1,
+            0
+          ],
+          "scale": [
+            4.4,
+            0.2,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.8,
+            0.8,
+            0.8,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur gauche",
+        "Transform3d": {
+          "translation": [
+            -2.1,
+            1.5,
+            0
+          ],
+          "scale": [
+            0.2,
+            3,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.6,
+            0.56,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur droit",
+        "Transform3d": {
+          "translation": [
+            2.1,
+            1.5,
+            0
+          ],
+          "scale": [
+            0.2,
+            3,
+            5.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.6,
+            0.56,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur du fond",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            -2.6
+          ],
+          "scale": [
+            4,
+            3,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.6,
+            0.56,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur derrière la caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            2.6
+          ],
+          "scale": [
+            4,
+            3,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.62,
+            0.6,
+            0.56,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse",
+        "Transform3d": {
+          "translation": [
+            -1.0,
+            0.45,
+            -1.3
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ],
+          "rotation": [
+            0,
+            25,
+            0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.7,
+            0.7,
+            0.7,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "boule de laiton",
+        "Transform3d": {
+          "translation": [
+            0.95,
+            0.45,
+            -1.0
+          ],
+          "scale": [
+            0.9,
+            0.9,
+            0.9
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0.9,
+            0.65,
+            0.3,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.3
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "boule mate",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.3,
+            -0.2
+          ],
+          "scale": [
+            0.6,
+            0.6,
+            0.6
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0.3,
+            0.45,
+            0.75,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.7
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "dalle du plafond",
+        "Transform3d": {
+          "translation": [
+            -0.4,
+            2.95,
+            0.4
+          ],
+          "rotation": [
+            -90.0,
+            0,
+            0
+          ]
+        },
+        "PointLight": {
+          "kind": "panel",
+          "size": [
+            1.2,
+            0.3
+          ],
+          "lumens": 1600,
+          "color": [
+            1,
+            0.95,
+            0.85
+          ],
+          "range": 30,
+          "intensity": 8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "néon",
+        "Transform3d": {
+          "translation": [
+            -1.93,
+            1.9,
+            -1.2
+          ],
+          "rotation": [
+            0,
+            -90.0,
+            0.0
+          ]
+        },
+        "PointLight": {
+          "kind": "tube",
+          "size": [
+            1.2,
+            0.03
+          ],
+          "lumens": 500,
+          "color": [
+            1,
+            0.18,
+            0.45
+          ],
+          "range": 20,
+          "intensity": 8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "projecteur",
+        "Transform3d": {
+          "translation": [
+            1.7,
+            2.7,
+            1.2
+          ],
+          "rotation": [
+            -44.069,
+            18.825,
+            0
+          ]
+        },
+        "PointLight": {
+          "kind": "spot",
+          "angle": 32,
+          "blend": 0.3,
+          "lumens": 700,
+          "color": [
+            0.75,
+            0.87,
+            1
+          ],
+          "range": 20,
+          "intensity": 8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "applique",
+        "Transform3d": {
+          "translation": [
+            0.2,
+            2.2,
+            -2.38
+          ],
+          "rotation": [
+            -90.0,
+            0,
+            0
+          ]
+        },
+        "PointLight": {
+          "ies": "lights/applique.ies",
+          "lumens": 900,
+          "color": [
+            1,
+            0.8,
+            0.55
+          ],
+          "range": 20,
+          "intensity": 8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            2.35
+          ]
+        },
+        "Camera3d": {
+          "fov": 60,
+          "target": [
+            0,
+            1.3,
+            -1
+          ]
+        }
+      }
+    }
+  ]
+}
