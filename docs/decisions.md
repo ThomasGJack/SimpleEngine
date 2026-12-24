@@ -2563,3 +2563,29 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Raccourcis retirés par l'utilisateur | Pas recréés à la reprise | C'était son choix ; un lien de la page des versions les remet |
 | Fermeture de l'accueil | Au signal de l'éditeur après sa première image (`SE_READY_FILE`) | L'écran ne reste jamais vide, et un éditeur qui plante est signalé |
 | Animations | Rendu logiciel, sans dépendance nouvelle ; un interrupteur les coupe | Marche sans pilote graphique ; certaines personnes ne les supportent pas |
+
+## Références calculées de la feuille de route 3 — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elles vont | Phases 186 à 191, et critères ajoutés aux phases 182 et 183. Les phases 121, 176 et 177 ne changent pas | Le mainteneur les réserve à la feuille de route 3 |
+| Fichiers du dépôt | Fiches, CSV utiles aux critères et réglages JSON. Vidéos, images EXR, sons et scènes dans la bibliothèque du projet | Le dépôt est public et doit rester léger à cloner |
+| Valeur qui fait foi | La mesure ou la loi publiée, puis le CSV, puis la vidéo | Plusieurs calculs sont moins justes que les mesures : voiture trop molle, tas de sable à 30° au lieu de 34° |
+| Tissu | Cibles gardées, avec des tolérances larges et la mention « sans mesure en face » | Aucun essai réel ne correspond à ce drapeau ni à ce vêtement |
+| Liquides | La phase 185 ne change pas | Aucune vidéo de liquide dans ce lot |
+| But de la feuille de route 3 | Fidélité aux références, coût presque nul et bon résultat sans réglage : trois critères par phase, tenus ensemble | Demande du mainteneur : du réalisme pour les débutants, dans un moteur fidèle et fiable |
+
+## Feuille de route 3, phases 192 à 218 — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Vingt-quatre idées validées | Vingt-deux phases, 196 à 217. Le budget commun complète la phase 184, les orages rejoignent la pluie en phase 194 | La phase 184 avait déjà un budget partagé, et `se_sky` a déjà éclairs et tonnerre : pas de doublon |
+| Pneus | Phase 207 à part, et non dans la 182 | La 182 juge la voiture roue par roue ; chaleur, usure et éclatement demandent un banc de pneu seul |
+| Premier travail | Phase 192, puis 184 | Sans tableau, une optimisation peut abîmer le réalisme sans qu'on le voie |
+| Petite IA | Trois essais seulement : chair, plis, lumière. Les autres candidats attendent une feuille de route 3.1 ou 3.2 | Choix du mainteneur, selon les résultats des essais |
+| Ce que la petite IA ne fait jamais | Rien qui décide du jeu, aucune loi simple | Même résultat pour tous les joueurs, et la formule est déjà exacte |
+| Valeurs sans source confirmée | Écrites « à relever », sans nombre | Une cible inventée tromperait le tableau de fidélité |
+| Coûts et tolérances | Choix de départ, à revoir après la première mesure sur le PC fixe | Aucun de ces systèmes n'existe encore |
+| Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
+| Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique `se_ecs`, puis notre copie améliorée dans `vendor/`. Pas d'ECS écrit de zéro. README, wiki et site changent quand la copie est en place ; la licence et les auteurs de Bevy restent cités | Choix du mainteneur : l'indépendance avant la vitesse, sans récrire la partie la plus délicate du moteur |
+| Dérivations | Les nôtres, dès l'étape 1 | Celles de Bevy cherchent `bevy_ecs` dans les dépendances de chaque crate : réexporter ne suffit pas |

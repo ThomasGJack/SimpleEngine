@@ -14,6 +14,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
 - **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
 
+### Documentation
+
+- **Feuille de route 3, phase 218 : notre propre ECS, à partir de Bevy.** Une seule porte, `se_ecs`, un banc qui mesure le vrai coût, puis notre copie améliorée de `bevy_ecs`, et des documents mis à jour quand elle sera en place. Rien n'est encore codé.
+- **Feuille de route 3, phases 192 à 217 :** un tableau de fidélité d'abord, puis peau, pluie, sons, nature, personnages, matières, machines, caméra, ciel, une petite IA essayée sur trois calculs lourds, et quatre phases pour les débutants (publier, jouer entre amis, photo en objet, testeur IA). La phase 184 reçoit le budget commun à tout le moteur. Un ordre conseillé, la liste des références encore utiles et les pistes d'une feuille de route 3.1 ferment le document. Rien n'est encore codé.
+- **Feuille de route 3, phases 186 à 191 :** pièce éclairée de référence, choc de voiture comparé à de vrais essais, sable, neige et boue, tissu vivant, marche et course, feu. Les phases 182 et 183 reçoivent les valeurs d'un moteur calculé. Fiches et tableaux dans `docs/references-calculees/`. Chaque phase de cette feuille de route a maintenant trois critères : fidélité, coût maximal et bon résultat pour un débutant sans réglage.
+
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.

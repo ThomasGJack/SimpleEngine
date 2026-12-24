@@ -1,0 +1,1067 @@
+{
+ "sujet": "17 son de moteur",
+ "unites": "SI sauf mention dans le nom",
+ "graine": 17,
+ "a_lire_d_abord": "viser seulement ce qui est dans « cibles ». « reperes_a_ne_pas_viser » dit ce qu'aucune mesure ne valide. Le reste du fichier (mesures_stabilisees, 17a, 17b, passage_R51) décrit ce calcul, sans être une cible. Explications : docs/17_moteur.md",
+ "cibles": {
+  "combustions_par_seconde": {
+   "valeur": "régime / 30",
+   "tolerance": "0,5 %, ou 0,4 Hz si on lit check_engine_sound (pas de 0,73 Hz)",
+   "unite": "Hz",
+   "condition": "moteur allumé"
+  },
+  "ralenti": {
+   "valeur": 860.9178612716762,
+   "tolerance": "20",
+   "unite": "tr/min"
+  },
+  "demarreur": {
+   "valeur": 213.66309523809528,
+   "tolerance": "rester entre 150 et 250",
+   "unite": "tr/min"
+  },
+  "coups_de_gaz": {
+   "valeur": [
+    3540.63,
+    4215.48,
+    5887.44
+   ],
+   "tolerance": "5 %",
+   "unite": "tr/min",
+   "condition": "en rejouant la pédale du CSV de 17a"
+  },
+  "retour_sous_950_tr_min": {
+   "valeur": [
+    1.8499999999999996,
+    2.033332999999999,
+    2.483333000000002
+   ],
+   "tolerance": "0,5",
+   "unite": "s"
+  },
+  "acceleration_max_1re_2e_3e": {
+   "valeur": [
+    0.5258919469928643,
+    0.3182466870540265,
+    0.20448521916411821
+   ],
+   "tolerance": "5 %",
+   "unite": "g",
+   "condition": "à fond, embrayage fermé"
+  },
+  "acceleration_moyenne_1re_a_4e": {
+   "valeur": [
+    0.49464893211991695,
+    0.3094464991914437,
+    0.18784105206123553,
+    0.11402185567228111
+   ],
+   "tolerance": "5 %",
+   "unite": "g",
+   "regimes_tr_min": [
+    [
+     3414.46,
+     6083.28
+    ],
+    [
+     4004.18,
+     6093.84
+    ],
+    [
+     4503.33,
+     6097.9
+    ],
+    [
+     4500.68,
+     4940.2
+    ]
+   ],
+   "condition": "à fond"
+  },
+  "vitesse_des_passages": {
+   "valeur": [
+    57,
+    97,
+    141
+   ],
+   "tolerance": "3 %",
+   "unite": "km/h"
+  },
+  "duree_sans_couple": {
+   "valeur": [
+    0.483333,
+    0.466666,
+    0.46666700000000105
+   ],
+   "tolerance": "0,05",
+   "unite": "s"
+  },
+  "regime_avant_passage": {
+   "valeur": [
+    6385.0,
+    6337.98,
+    6319.03
+   ],
+   "tolerance": "5 %",
+   "unite": "tr/min"
+  },
+  "regime_apres_passage": {
+   "valeur": [
+    3723.71,
+    4251.06,
+    4495.11
+   ],
+   "tolerance": "5 %",
+   "unite": "tr/min"
+  },
+  "regime_a_32_km_h_en_1re": {
+   "valeur": 3571.731343283582,
+   "tolerance": "2 %",
+   "unite": "tr/min",
+   "condition": "embrayage fermé"
+  },
+  "zero_a_cent_km_h": {
+   "valeur": 7.991249825,
+   "tolerance": "0,3",
+   "unite": "s",
+   "condition": "depuis le premier mouvement"
+  },
+  "echappement_pied_leve": {
+   "valeur": "nettement plus bas qu'à pleine charge au même régime",
+   "tolerance": "le sens seulement",
+   "unite": ""
+  }
+ },
+ "reperes_a_ne_pas_viser": {
+  "niveaux_echappement": "tous les dB(A) et la montée du niveau avec le régime : ligne d'échappement inventée, 0,6 à 6,7 dB sous des voitures réelles à l'arrêt",
+  "pied_leve_contre_pleine_charge": "7 à 13 dB(A) de moins ici ; seul le sens est connu",
+  "ordres_irregularite_clarte": "dépendent des longueurs de conduits choisies ; les cycles du calcul sont trop réguliers",
+  "compartiment_et_habitacle": "tous les niveaux : bruit de bloc calé sur une loi générale, habitacle estimé",
+  "bascule_du_bloc": "supports choisis à la main. Viser la vidéo du mainteneur : 0,1 à 0,2° au ralenti, 2,6 à 2,9° plein gaz",
+  "detail_du_demarrage_et_creux_apres_les_coups_de_gaz": "démarreur et régulateur de ralenti écrits à la main",
+  "frein_moteur": "-0,11 g en 4e : plausible, sans mesure",
+  "gaz_a_la_sortie": "920 K à 4 500 tr/min paraît chaud ; la vidéo du mainteneur affiche environ 200 °C"
+ },
+ "moteur": {
+  "alesage_m": 0.086,
+  "course_m": 0.086,
+  "bielle_m": 0.1455,
+  "cylindree_m3": 0.001998228856871709,
+  "compression": 10.3,
+  "ordre": [
+   1,
+   3,
+   4,
+   2
+  ],
+  "IVO": 350.0,
+  "IVC": 594.0,
+  "EVO": 128.0,
+  "EVC": 372.0,
+  "soupape_adm_m": 0.033,
+  "soupape_ech_m": 0.0285,
+  "levee_adm_m": 0.0095,
+  "levee_ech_m": 0.009,
+  "boite": [
+   3.5,
+   2.0,
+   1.37,
+   1.0,
+   0.82
+  ],
+  "pont": 3.8461538461538463,
+  "rayon_roue_m": 0.32,
+  "masse_kg": 1250.0,
+  "inertie_moteur_kg_m2": 0.145,
+  "masse_alternative_kg": 0.62,
+  "ralenti_tr_min": 850,
+  "regime_max_tr_min": 6700,
+  "passage_tr_min": 6200,
+  "SCx_m2": 0.62,
+  "roulement": 0.012,
+  "soupapes": 16,
+  "implantation": "longitudinal, propulsion"
+ },
+ "voiture": {
+  "a_lire_d_abord": "la voiture pèse 1 250 kg, mais 1 287 kg résistent à l'accélération, car les quatre roues tournent aussi ; embrayage fermé, le moteur s'y ajoute",
+  "masse_kg": 1250.0,
+  "rayon_roue_m": 0.32,
+  "inertie_une_roue_kg_m2": 0.95,
+  "inertie_une_roue_note": "estimée, sans source ouverte",
+  "masse_equivalente_des_quatre_roues_kg": 37.109375,
+  "masse_resistante_sans_moteur_kg": 1287.109375,
+  "masse_resistante_embrayage_ferme_kg": {
+   "1re": 1543.1198325583346,
+   "2e": 1371.8254149997267,
+   "3e": 1327.7435752520078,
+   "4e": 1309.5365358875056,
+   "5e": 1302.734590288451
+  },
+  "inertie_vilebrequin_volant_pistons_kg_m2": 0.14734513550464678,
+  "inertie_arbre_entree_kg_m2": 0.007,
+  "inertie_arbre_sortie_kg_m2": 0.012,
+  "SCx_m2": 0.62,
+  "roulement": 0.012,
+  "masse_volumique_air_kg_m3": 1.2043280930847857,
+  "rendement_boite": 0.97,
+  "rendement_pont": 0.96,
+  "frottement_arbre_entree_Nm": 1.2,
+  "puissance_alternateur_W": 580.0,
+  "embrayage_max_Nm": 300.0,
+  "embrayage_max_au_depart_Nm": 178.0,
+  "raideur_transmission_Nm_rad": 7500.0,
+  "amortissement_transmission_Nm_s_rad": 120.0,
+  "couple_synchro_Nm": 60.0,
+  "formule": {
+   "acceleration": "a = (F_moteur - F_air - F_roulement) / M",
+   "F_moteur": "(C - 1,2) x R x 0,931, avec R = rapport de boîte x 50/13 / 0,32 ; pied levé (C négatif), diviser par 0,931 au lieu de multiplier",
+   "C": "colonne couple_moteur_Nm : frottements du moteur et alternateur (580 W) déjà retirés, ne pas les retirer une deuxième fois",
+   "F_air": "0,5 x 1,204 x 0,62 x v²",
+   "F_roulement": "0,012 x 1 250 x 9,81 = 147 N",
+   "M": "1 250 + 4 x 0,95 / 0,32² + 0,931 x 0,154 x R² + 1,7, soit 1 287 + 0,144 x R² + 1,7 ; au point mort ou débrayé : 1 287"
+  },
+  "formule_contre_17b": {
+   "1re": {
+    "images": 74,
+    "acceleration_csv_g": 0.49884563462545106,
+    "acceleration_formule_g": 0.49795760958875646,
+    "ecart_pourcent": -0.17801599834813553,
+    "ecart_sans_les_roues_pourcent": 2.2816823516666807
+   },
+   "2e": {
+    "images": 175,
+    "acceleration_csv_g": 0.30236318625309455,
+    "acceleration_formule_g": 0.3026162424629541,
+    "ecart_pourcent": 0.08369279772295624,
+    "ecart_sans_les_roues_pourcent": 2.8663395750976095
+   },
+   "3e": {
+    "images": 362,
+    "acceleration_csv_g": 0.18650801696318445,
+    "acceleration_formule_g": 0.18662268376260485,
+    "ecart_pourcent": 0.06148089572097781,
+    "ecart_sans_les_roues_pourcent": 2.9385308118704323
+   },
+   "4e": {
+    "images": 170,
+    "acceleration_csv_g": 0.11323259579060982,
+    "acceleration_formule_g": 0.1133524784974319,
+    "ecart_pourcent": 0.10587296527562184,
+    "ecart_sans_les_roues_pourcent": 3.0253849764619423
+   },
+   "4e, pied levé": {
+    "images": 221,
+    "acceleration_csv_g": -0.10808760107195076,
+    "acceleration_formule_g": -0.10792025301471798,
+    "ecart_pourcent": -0.15482632195840118
+   }
+  },
+  "reglages_RealCarParams": {
+   "note": "noms lus dans crates/vehicle/src/real/ (origin/main, 23 décembre 2026), non essayés dans le moteur. Ce modèle fait déjà tourner les roues et le moteur : laisser la vraie masse, ne jamais y mettre 1 287. Son champ mass est sans le carburant : mass + 0,745 x fuel_capacity = 1 250",
+   "masse_avec_carburant": 1250.0,
+   "wheel_radius": 0.32,
+   "wheel_inertia": 0.95,
+   "engine_inertia": 0.144,
+   "engine_inertia_note": "0,154 x 0,931 : ce modèle n'applique pas le rendement à l'inertie du moteur",
+   "driveline_efficiency": 0.931,
+   "final_drive": 3.846,
+   "rolling_resistance": 0.012,
+   "drag_area": 0.61,
+   "drag_area_note": "0,62 x 1,204 / 1,225 : ce modèle compte l'air à 1,225 kg/m³",
+   "front_drive": 0.0,
+   "front_drive_note": "propulsion ; 1 par défaut",
+   "gear_1": 3.5,
+   "gear_2": 2.0,
+   "gear_3": 1.37,
+   "gear_4": 1.0,
+   "gear_5": 0.82,
+   "gear_6": 0.0,
+   "gear_6_note": "pas de 6e ; 0,68 par défaut",
+   "shift_time": 0.47,
+   "clutch_torque": 300.0,
+   "idle_rpm": 850.0,
+   "redline_rpm": 6500.0,
+   "torque_nm": 202.0,
+   "torque_rpm": 4500.0,
+   "power_kw": 117.0,
+   "power_rpm": 6000.0,
+   "torque_note": "la courbe du moteur de jeu passe par ces deux points, mais donne 10 à 15 % de moins que 17_pleine_charge.csv de 2 000 à 3 000 tr/min",
+   "engine_brake": 74.0,
+   "engine_brake_note": "pour -0,11 g pied levé en 4e ; valeur plausible, sans mesure ; 45 par défaut",
+   "depart_note": "à fond en 1re, ce modèle tient 4 135 tr/min tant que l'embrayage patine, jusqu'à 37 km/h : comparer embrayage fermé"
+  }
+ },
+ "conduits": [
+  {
+   "nom": "bouche",
+   "longueur_m": 0.42,
+   "diametre_m": 0.058,
+   "aire_m2": 0.0026420794216690164,
+   "de": "AIR",
+   "vers": "boite_e"
+  },
+  {
+   "nom": "boite_air",
+   "longueur_m": 0.24,
+   "diametre_m": 0.2,
+   "aire_m2": 0.032,
+   "de": "boite_e",
+   "vers": "boite_s"
+  },
+  {
+   "nom": "tuyau_adm",
+   "longueur_m": 0.36,
+   "diametre_m": 0.062,
+   "aire_m2": 0.003019070540099791,
+   "de": "boite_s",
+   "vers": "plenum1"
+  },
+  {
+   "nom": "plenum12",
+   "longueur_m": 0.075,
+   "diametre_m": 0.07,
+   "aire_m2": 0.003848451000647497,
+   "de": "plenum1",
+   "vers": "plenum2"
+  },
+  {
+   "nom": "plenum23",
+   "longueur_m": 0.075,
+   "diametre_m": 0.07,
+   "aire_m2": 0.003848451000647497,
+   "de": "plenum2",
+   "vers": "plenum3"
+  },
+  {
+   "nom": "plenum34",
+   "longueur_m": 0.075,
+   "diametre_m": 0.07,
+   "aire_m2": 0.003848451000647497,
+   "de": "plenum3",
+   "vers": "plenum4"
+  },
+  {
+   "nom": "adm1",
+   "longueur_m": 0.4,
+   "diametre_m": 0.04,
+   "aire_m2": 0.0012566370614359172,
+   "de": "plenum1",
+   "vers": "SA1"
+  },
+  {
+   "nom": "adm2",
+   "longueur_m": 0.4,
+   "diametre_m": 0.04,
+   "aire_m2": 0.0012566370614359172,
+   "de": "plenum2",
+   "vers": "SA2"
+  },
+  {
+   "nom": "adm3",
+   "longueur_m": 0.4,
+   "diametre_m": 0.04,
+   "aire_m2": 0.0012566370614359172,
+   "de": "plenum3",
+   "vers": "SA3"
+  },
+  {
+   "nom": "adm4",
+   "longueur_m": 0.4,
+   "diametre_m": 0.04,
+   "aire_m2": 0.0012566370614359172,
+   "de": "plenum4",
+   "vers": "SA4"
+  },
+  {
+   "nom": "ech1",
+   "longueur_m": 0.4,
+   "diametre_m": 0.038,
+   "aire_m2": 0.0011341149479459152,
+   "de": "SE1",
+   "vers": "y14"
+  },
+  {
+   "nom": "ech2",
+   "longueur_m": 0.385,
+   "diametre_m": 0.038,
+   "aire_m2": 0.0011341149479459152,
+   "de": "SE2",
+   "vers": "y23"
+  },
+  {
+   "nom": "ech3",
+   "longueur_m": 0.385,
+   "diametre_m": 0.038,
+   "aire_m2": 0.0011341149479459152,
+   "de": "SE3",
+   "vers": "y23"
+  },
+  {
+   "nom": "ech4",
+   "longueur_m": 0.4,
+   "diametre_m": 0.038,
+   "aire_m2": 0.0011341149479459152,
+   "de": "SE4",
+   "vers": "y14"
+  },
+  {
+   "nom": "sec14",
+   "longueur_m": 0.42,
+   "diametre_m": 0.043,
+   "aire_m2": 0.0014522012041218817,
+   "de": "y14",
+   "vers": "y"
+  },
+  {
+   "nom": "sec23",
+   "longueur_m": 0.42,
+   "diametre_m": 0.043,
+   "aire_m2": 0.0014522012041218817,
+   "de": "y23",
+   "vers": "y"
+  },
+  {
+   "nom": "descente",
+   "longueur_m": 0.32,
+   "diametre_m": 0.054,
+   "aire_m2": 0.002290221044466959,
+   "de": "y",
+   "vers": "cat_e"
+  },
+  {
+   "nom": "catalyseur",
+   "longueur_m": 0.13,
+   "diametre_m": 0.0011,
+   "aire_m2": 0.0075,
+   "de": "cat_e",
+   "vers": "cat_s"
+  },
+  {
+   "nom": "ligne",
+   "longueur_m": 3.13,
+   "diametre_m": 0.051,
+   "aire_m2": 0.0020428206229967626,
+   "de": "cat_s",
+   "vers": "AIR"
+  }
+ ],
+ "volumes_m3": {
+  "plenum1": 0.00042,
+  "plenum2": 0.00042,
+  "plenum3": 0.00042,
+  "plenum4": 0.00042,
+  "boite_e": 0.0006,
+  "boite_s": 0.0006,
+  "y14": 0.00012,
+  "y23": 0.00012,
+  "y": 0.00018,
+  "cat_e": 0.0003,
+  "cat_s": 0.0003
+ },
+ "ligne_echappement": {
+  "note": "du catalyseur à l'air libre, un seul tube ; dans le résonateur et le silencieux il est percé et entouré de laine",
+  "diametre_m": 0.051,
+  "parties": [
+   {
+    "nom": "liaison1",
+    "debut_m": 0.0,
+    "fin_m": 0.78,
+    "aire_laine_m2": 0.0,
+    "volume_boite_m3": 0.0
+   },
+   {
+    "nom": "resonateur",
+    "debut_m": 0.78,
+    "fin_m": 1.1800000000000002,
+    "aire_laine_m2": 0.010229025680088367,
+    "volume_boite_m3": 0.0049087385212340535
+   },
+   {
+    "nom": "liaison2",
+    "debut_m": 1.1800000000000002,
+    "fin_m": 2.17,
+    "aire_laine_m2": 0.0,
+    "volume_boite_m3": 0.0
+   },
+   {
+    "nom": "silencieux",
+    "debut_m": 2.17,
+    "fin_m": 2.67,
+    "aire_laine_m2": 0.034713813424003814,
+    "volume_boite_m3": 0.01837831702350029
+   },
+   {
+    "nom": "sortie",
+    "debut_m": 2.67,
+    "fin_m": 3.13,
+    "aire_laine_m2": 0.0,
+    "volume_boite_m3": 0.0
+   }
+  ],
+  "part_percee": 0.257,
+  "trou_m": 0.00249,
+  "epaisseur_m": 0.0009,
+  "resistance_laine_Pa_s_m2_a_20C": 4896.0
+ },
+ "longueur_echappement_m": 4.4,
+ "engine_sound_propose": {
+  "cylinders": 4,
+  "layout": "en_ligne",
+  "cross_plane": false,
+  "displacement": 2.0,
+  "idle_rpm": 850.0,
+  "redline_rpm": 6500.0,
+  "exhaust_length": 4.4,
+  "muffler": 0.7,
+  "intake": 0.35,
+  "mechanical": 0.4,
+  "roughness": 0.15,
+  "turbo": 0.0,
+  "crackle": 0.0,
+  "gear_whine": 0.08,
+  "diesel": 0.0,
+  "gears": 5,
+  "volume": 1.0
+ },
+ "engine_sound_note": "exhaust_length est mesuré ici de la soupape à la sortie. muffler, intake, mechanical, roughness et gear_whine sont choisis à la main : les régler à l'oreille ou sur un vrai enregistrement, pas sur les niveaux de ce fichier, car la ligne d'échappement est inventée. Seule la raie d'allumage (régime / 30) est une cible du son",
+ "micros": {
+  "echappement": "1 m de la sortie, à 45°, à 0,30 m du sol ; pleine échelle du WAV = 20 Pa",
+  "compartiment": "0,5 m au-dessus du moteur, capot ouvert ; pleine échelle = 20 Pa",
+  "habitacle": "oreille du conducteur ; pleine échelle = 5 Pa"
+ },
+ "niveaux_dBA": {
+  "clips": "colonnes dBA_* de 17a et 17b : pondération A, réponse rapide (moyenne exponentielle de 125 ms), valeur à l'instant de l'image",
+  "regimes_tenus": "17_pleine_charge.csv, 17_ordres_stabilises.csv et mesures_stabilisees : pondération A, moyenne sur 0,7 à 7,6 s"
+ },
+ "mesures_stabilisees": {
+  "850_ralenti": {
+   "regime_tr_min": 852.6676291658342,
+   "couple_Nm": 1.154630437945895,
+   "remplissage": 0.1404318237631276,
+   "echappement": {
+    "allumage_attendu_Hz": 28.068781077451096,
+    "allumage_mesure_Hz": 28.076824228460534,
+    "ecart_pourcent": 0.028655148890299742,
+    "irregularite_dB": -30.045257902159022,
+    "niveau_dB": 91.66804747375777,
+    "niveau_dBA": 54.81474179325579,
+    "clarte_Hz": 29.005318271673183
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 28.068781077451096,
+    "allumage_mesure_Hz": 28.075996175207557,
+    "ecart_pourcent": 0.025705062633640807,
+    "irregularite_dB": -29.49979864599855,
+    "niveau_dB": 68.57295709458049,
+    "niveau_dBA": 56.38011781900714,
+    "clarte_Hz": 120.19902572076784
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 28.068781077451096,
+    "allumage_mesure_Hz": 28.076784812808004,
+    "ecart_pourcent": 0.028514723652661722,
+    "irregularite_dB": -30.30546642908206,
+    "niveau_dB": 62.24130241953023,
+    "niveau_dBA": 37.79209858198351,
+    "clarte_Hz": 38.23247785005076
+   }
+  },
+  "2000_pleine": {
+   "regime_tr_min": 1999.663300008232,
+   "couple_Nm": 172.9924362683414,
+   "remplissage": 0.8476302493148694,
+   "echappement": {
+    "allumage_attendu_Hz": 66.66886029076467,
+    "allumage_mesure_Hz": 66.67046566394392,
+    "ecart_pourcent": 0.0024079805358123707,
+    "irregularite_dB": -30.95325952081739,
+    "niveau_dB": 102.20356048076283,
+    "niveau_dBA": 79.56643601086057,
+    "clarte_Hz": 72.3990936914249
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 66.66886029076467,
+    "allumage_mesure_Hz": 66.67011706505203,
+    "ecart_pourcent": 0.0018850994030428225,
+    "irregularite_dB": -14.148359725600416,
+    "niveau_dB": 98.77725300156118,
+    "niveau_dBA": 83.94927876124841,
+    "clarte_Hz": 96.59344450744922
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 66.66886029076467,
+    "allumage_mesure_Hz": 66.67029449866455,
+    "ecart_pourcent": 0.0021512410645962987,
+    "irregularite_dB": -17.998474857452237,
+    "niveau_dB": 78.33961639737134,
+    "niveau_dBA": 61.20648423228951,
+    "clarte_Hz": 102.5245008643398
+   }
+  },
+  "3500_pleine": {
+   "regime_tr_min": 3500.0022511826915,
+   "couple_Nm": 184.22787407306197,
+   "remplissage": 0.9154046727908175,
+   "echappement": {
+    "allumage_attendu_Hz": 116.66973935704615,
+    "allumage_mesure_Hz": 116.68179321222924,
+    "ecart_pourcent": 0.010331603764179853,
+    "irregularite_dB": -20.008520509604473,
+    "niveau_dB": 98.16750755969139,
+    "niveau_dBA": 85.28450515172963,
+    "clarte_Hz": 151.22988584201465
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 116.66973935704615,
+    "allumage_mesure_Hz": 116.68106282764744,
+    "ecart_pourcent": 0.009705576324825493,
+    "irregularite_dB": 0.9653581448522135,
+    "niveau_dB": 96.11739784386432,
+    "niveau_dBA": 90.44485558430117,
+    "clarte_Hz": 369.32493897451184
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 116.66973935704615,
+    "allumage_mesure_Hz": 116.68200114365442,
+    "ecart_pourcent": 0.010509826006166456,
+    "irregularite_dB": -13.45184975235296,
+    "niveau_dB": 80.4812192913515,
+    "niveau_dBA": 70.21939132965255,
+    "clarte_Hz": 197.3823791243948
+   }
+  },
+  "5000_pleine": {
+   "regime_tr_min": 5000.049926663266,
+   "couple_Nm": 198.65030246908398,
+   "remplissage": 1.0366085710565718,
+   "echappement": {
+    "allumage_attendu_Hz": 166.6695919563781,
+    "allumage_mesure_Hz": 166.6621420723017,
+    "ecart_pourcent": -0.0044698519921726465,
+    "irregularite_dB": -19.707935300640404,
+    "niveau_dB": 102.10065038296476,
+    "niveau_dBA": 92.44055376763184,
+    "clarte_Hz": 218.45966308498646
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 166.6695919563781,
+    "allumage_mesure_Hz": 166.66303794758295,
+    "ecart_pourcent": -0.003932336257750357,
+    "irregularite_dB": 3.0633765694819655,
+    "niveau_dB": 102.51539816550272,
+    "niveau_dBA": 100.33696472739683,
+    "clarte_Hz": 698.4207338106002
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 166.6695919563781,
+    "allumage_mesure_Hz": 166.66362453405534,
+    "ecart_pourcent": -0.003580390551571888,
+    "irregularite_dB": -16.84937436967951,
+    "niveau_dB": 87.09180541727524,
+    "niveau_dBA": 78.13101317033086,
+    "clarte_Hz": 232.72370580086255
+   }
+  },
+  "6000_pleine": {
+   "regime_tr_min": 5999.969221654812,
+   "couple_Nm": 186.52152303824303,
+   "remplissage": 1.0528033202195233,
+   "echappement": {
+    "allumage_attendu_Hz": 199.998923075622,
+    "allumage_mesure_Hz": 200.01020379608525,
+    "ecart_pourcent": 0.005640390603001144,
+    "irregularite_dB": -14.798369866529477,
+    "niveau_dB": 100.70388129114723,
+    "niveau_dBA": 95.26400883417926,
+    "clarte_Hz": 404.9316260157373
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 199.998923075622,
+    "allumage_mesure_Hz": 200.0040632739914,
+    "ecart_pourcent": 0.002570113023780962,
+    "irregularite_dB": -1.021374753181096,
+    "niveau_dB": 103.14400887102737,
+    "niveau_dBA": 101.71055527678311,
+    "clarte_Hz": 874.0913187543505
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 199.998923075622,
+    "allumage_mesure_Hz": 200.00831729977764,
+    "ecart_pourcent": 0.004697137370124338,
+    "irregularite_dB": -10.621654059748035,
+    "niveau_dB": 92.05537662586059,
+    "niveau_dBA": 81.37152457182795,
+    "clarte_Hz": 201.18293696706505
+   }
+  },
+  "2000_partielle": {
+   "regime_tr_min": 2000.8353968974818,
+   "couple_Nm": 62.45386027123937,
+   "remplissage": 0.38893044907362717,
+   "echappement": {
+    "allumage_attendu_Hz": 66.67912290766382,
+    "allumage_mesure_Hz": 66.68263175676306,
+    "ecart_pourcent": 0.005262290423480032,
+    "irregularite_dB": -28.969567998618405,
+    "niveau_dB": 93.50412189412899,
+    "niveau_dBA": 69.07447504934595,
+    "clarte_Hz": 68.02557634861336
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 66.67912290766382,
+    "allumage_mesure_Hz": 66.68300410826129,
+    "ecart_pourcent": 0.005820713333082317,
+    "irregularite_dB": -24.226707065510137,
+    "niveau_dB": 75.13156822997283,
+    "niveau_dBA": 73.64084816531721,
+    "clarte_Hz": 950.4378496245035
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 66.67912290766382,
+    "allumage_mesure_Hz": 66.68121776348892,
+    "ecart_pourcent": 0.0031416967316566513,
+    "irregularite_dB": -28.968288830299834,
+    "niveau_dB": 64.50604998559545,
+    "niveau_dBA": 48.1934955669884,
+    "clarte_Hz": 109.27704964502826
+   }
+  },
+  "3500_partielle": {
+   "regime_tr_min": 3499.9847658984163,
+   "couple_Nm": 53.79597265522774,
+   "remplissage": 0.381042776978933,
+   "echappement": {
+    "allumage_attendu_Hz": 116.66740731268754,
+    "allumage_mesure_Hz": 116.67761519508414,
+    "ecart_pourcent": 0.008749557937148822,
+    "irregularite_dB": -13.025553136382175,
+    "niveau_dB": 81.55602345635626,
+    "niveau_dBA": 69.6836206761732,
+    "clarte_Hz": 166.55010313030124
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 116.66740731268754,
+    "allumage_mesure_Hz": 116.65952590924822,
+    "ecart_pourcent": -0.006755445776041036,
+    "irregularite_dB": -3.6752575284181503,
+    "niveau_dB": 83.87517108703057,
+    "niveau_dBA": 84.12997789444188,
+    "clarte_Hz": 1373.5728482746174
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 116.66740731268754,
+    "allumage_mesure_Hz": 116.67909956984981,
+    "ecart_pourcent": 0.010021871087717571,
+    "irregularite_dB": -29.422403243353934,
+    "niveau_dB": 70.25969062855714,
+    "niveau_dBA": 55.509363549366995,
+    "clarte_Hz": 132.92855413656622
+   }
+  },
+  "5000_partielle": {
+   "regime_tr_min": 4999.9077130178275,
+   "couple_Nm": 57.410255704854144,
+   "remplissage": 0.4405042633270276,
+   "echappement": {
+    "allumage_attendu_Hz": 166.66434888234605,
+    "allumage_mesure_Hz": 166.65817632527427,
+    "ecart_pourcent": -0.003703585747749649,
+    "irregularite_dB": -15.10018411889645,
+    "niveau_dB": 89.5008760309107,
+    "niveau_dBA": 78.87086085603308,
+    "clarte_Hz": 198.1113283831131
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 166.66434888234605,
+    "allumage_mesure_Hz": 166.6623754411722,
+    "ecart_pourcent": -0.0011840811709795673,
+    "irregularite_dB": -8.970860736012444,
+    "niveau_dB": 93.52066038974014,
+    "niveau_dBA": 93.65144621138919,
+    "clarte_Hz": 1231.767859669876
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 166.66434888234605,
+    "allumage_mesure_Hz": 166.6584305197878,
+    "ecart_pourcent": -0.0035510669185945254,
+    "irregularite_dB": -35.259857710925935,
+    "niveau_dB": 87.51057430204489,
+    "niveau_dBA": 74.7993972450866,
+    "clarte_Hz": 167.50464235245565
+   }
+  },
+  "6000_partielle": {
+   "regime_tr_min": 5999.973884397285,
+   "couple_Nm": 63.60637578409699,
+   "remplissage": 0.5049513510894313,
+   "echappement": {
+    "allumage_attendu_Hz": 199.99960480710104,
+    "allumage_mesure_Hz": 200.00508440872912,
+    "ecart_pourcent": 0.002739806227802788,
+    "irregularite_dB": -14.276007622152513,
+    "niveau_dB": 89.73184547272707,
+    "niveau_dBA": 82.03634922307856,
+    "clarte_Hz": 279.6031775293565
+   },
+   "compartiment": {
+    "allumage_attendu_Hz": 199.99960480710104,
+    "allumage_mesure_Hz": 200.00720041709621,
+    "ecart_pourcent": 0.0037978125019266784,
+    "irregularite_dB": -12.10809784897547,
+    "niveau_dB": 97.63711329304216,
+    "niveau_dBA": 97.97031779312265,
+    "clarte_Hz": 1287.3399548028924
+   },
+   "habitacle": {
+    "allumage_attendu_Hz": 199.99960480710104,
+    "allumage_mesure_Hz": 200.00390828730008,
+    "ecart_pourcent": 0.002151744351297502,
+    "irregularite_dB": -37.26083370527713,
+    "niveau_dB": 91.90434722034122,
+    "niveau_dBA": 81.06746937754207,
+    "clarte_Hz": 200.1662143367006
+   }
+  }
+ },
+ "17a": {
+  "demarreur_moyen_tr_min": 213.66309523809528,
+  "demarreur_seul_moyen_tr_min": 208.67966666666663,
+  "demarreur_seul_mini_apres_0_15_s": 111.86,
+  "demarreur_seul_maxi": 340.65,
+  "demarreur_seul_s": [
+   0.25,
+   0.733333
+  ],
+  "demarreur_s": [
+   0.25,
+   0.933333
+  ],
+  "duree_demarreur_s": 0.7,
+  "premier_pic_tr_min": 1678.12,
+  "ralenti_moyen": 860.9178612716762,
+  "ralenti_ecart_type": 7.258571217497478,
+  "bascule_ralenti_max_deg": 0.0524,
+  "coups_de_gaz": [
+   {
+    "t_pic_s": 7.1,
+    "pic_tr_min": 3540.63,
+    "retour_sous_950_s": 1.8499999999999996,
+    "creux_tr_min": 794.25,
+    "creux_t_s": 9.416667,
+    "bascule_max_deg": 2.3299,
+    "dBA_max_echappement": 74.023
+   },
+   {
+    "t_pic_s": 9.9,
+    "pic_tr_min": 4215.48,
+    "retour_sous_950_s": 2.033332999999999,
+    "creux_tr_min": 729.24,
+    "creux_t_s": 12.65,
+    "bascule_max_deg": 2.377,
+    "dBA_max_echappement": 76.093
+   },
+   {
+    "t_pic_s": 13.616667,
+    "pic_tr_min": 5887.44,
+    "retour_sous_950_s": 2.483333000000002,
+    "creux_tr_min": 715.7,
+    "creux_t_s": 16.65,
+    "bascule_max_deg": 3.1687,
+    "dBA_max_echappement": 83.123
+   }
+  ],
+  "regime_tenu": {
+   "moyen": 3217.8687850467286,
+   "dBA_echappement": 63.100336448598135
+  },
+  "essai_a_l_arret_R51": {
+   "note": "calcul à part, hors clip : point mort, 3 750 tr/min tenus puis relâchés, micro à 45° ; plus haut niveau, constante rapide",
+   "0,5 m": {
+    "palier_moyen": 71.08173982333444,
+    "palier_max": 71.44783067762279,
+    "descente_max": 74.62155573621745,
+    "a_tr_min": 1805.2738037109375,
+    "resultat": 74.62155573621745
+   },
+   "1 m": {
+    "palier_moyen": 69.71295365390225,
+    "palier_max": 70.17705880489979,
+    "descente_max": 69.93625441083364,
+    "a_tr_min": 1805.2738037109375,
+    "resultat": 70.17705880489979
+   },
+   "regime_tenu": [
+    3769.79443359375,
+    3848.72119140625
+   ]
+  }
+ },
+ "17b": {
+  "rapport_1": {
+   "acceleration_g": 0.49464893211991695,
+   "g_min": 0.4530071355759429,
+   "g_max": 0.5258919469928643,
+   "regimes": [
+    3414.46,
+    6083.28
+   ],
+   "vitesse_km_h": [
+    30.684,
+    54.572
+   ],
+   "g_max_prise_ferme": 0.5258919469928643
+  },
+  "rapport_2": {
+   "acceleration_g": 0.3094464991914437,
+   "g_min": 0.26564729867482156,
+   "g_max": 0.5153924566768603,
+   "regimes": [
+    4004.18,
+    6093.84
+   ],
+   "vitesse_km_h": [
+    58.37,
+    95.408
+   ],
+   "g_max_prise_ferme": 0.3182466870540265
+  },
+  "rapport_3": {
+   "acceleration_g": 0.18784105206123553,
+   "g_min": 0.16044852191641182,
+   "g_max": 0.3302752293577982,
+   "regimes": [
+    4503.33,
+    6097.9
+   ],
+   "vitesse_km_h": [
+    98.258,
+    139.291
+   ],
+   "g_max_prise_ferme": 0.20448521916411821
+  },
+  "rapport_4": {
+   "acceleration_g": 0.11402185567228111,
+   "g_min": 0.09745158002038735,
+   "g_max": 0.1871559633027523,
+   "regimes": [
+    4500.68,
+    4940.2
+   ],
+   "vitesse_km_h": [
+    141.603,
+    154.526
+   ],
+   "g_max_prise_ferme": 0.12110091743119265
+  },
+  "depart": {
+   "couple_embrayage_max_Nm": 178.0,
+   "g_max": 0.536085626911315
+  },
+  "regime_a_32_km_h_en_1re": 3571.731343283582,
+  "passages": [
+   {
+    "t_s": 4.916667,
+    "de": 1,
+    "vers": 2,
+    "regime_avant": 6385.0,
+    "regime_apres": 3723.71,
+    "duree_sans_couple_s": 0.483333
+   },
+   {
+    "t_s": 8.933333,
+    "de": 2,
+    "vers": 3,
+    "regime_avant": 6337.98,
+    "regime_apres": 4251.06,
+    "duree_sans_couple_s": 0.466666
+   },
+   {
+    "t_s": 15.866667,
+    "de": 3,
+    "vers": 4,
+    "regime_avant": 6319.03,
+    "regime_apres": 4495.11,
+    "duree_sans_couple_s": 0.46666700000000105
+   }
+  ],
+  "frein_moteur": {
+   "rapport": 4,
+   "deceleration_g": 0.10808760107195077,
+   "couple_Nm": -48.0202669683258,
+   "vitesse_km_h": [
+    154.526,
+    136.562
+   ],
+   "dBA_echappement_avant": 88.856,
+   "dBA_echappement_apres": 78.13266968325792
+  },
+  "pleine_charge_contre_pied_leve": [
+   {
+    "regime": 4500,
+    "dBA_pleine": 84.934875,
+    "dBA_leve": 77.99086274509804,
+    "ordre_2_pleine_dB": 97.73750000000001,
+    "ordre_2_leve_dB": 91.39607843137253
+   },
+   {
+    "regime": 4600,
+    "dBA_pleine": 87.00191304347825,
+    "dBA_leve": 78.07970000000002,
+    "ordre_2_pleine_dB": 98.18478260869561,
+    "ordre_2_leve_dB": 91.34799999999997
+   },
+   {
+    "regime": 4700,
+    "dBA_pleine": 87.82608695652173,
+    "dBA_leve": 78.16797959183673,
+    "ordre_2_pleine_dB": 98.50434782608697,
+    "ordre_2_leve_dB": 91.18979591836734
+   },
+   {
+    "regime": 4800,
+    "dBA_pleine": 88.26448979591837,
+    "dBA_leve": 78.29454347826086,
+    "ordre_2_pleine_dB": 98.68571428571427,
+    "ordre_2_leve_dB": 90.93260869565219
+   },
+   {
+    "regime": 4900,
+    "dBA_pleine": 88.64186666666667,
+    "dBA_leve": 78.47757142857142,
+    "ordre_2_pleine_dB": 98.75777777777776,
+    "ordre_2_leve_dB": 90.77142857142856
+   }
+  ],
+  "regime_max_tr_min": 6385.0,
+  "0_100_km_h_s": 7.991249825
+ },
+ "passage_R51_echappement_seul": {
+  "note": "échappement seul, sans bloc, admission ni pneus ; limite de la voiture entière : 74 dB(A) jusqu'en 2016",
+  "essais": {
+   "2e": {
+    "dBA_max": 70.2286820629508,
+    "regimes": [
+     3188.1999818088007,
+     4201.366853170157
+    ]
+   },
+   "3e": {
+    "dBA_max": 65.53395345547648,
+    "regimes": [
+     2183.916987539029,
+     2669.9934705579276
+    ]
+   }
+  },
+  "moyenne_dBA": 67.88131775921363
+ },
+ "pont_deduit": {
+  "par_rapport": {
+   "1re": 3.823767058369291,
+   "2e": 3.8438310114510412,
+   "3e": 3.8804479838476427
+  },
+  "moyenne": 3.8493486845559914,
+  "retenu": 3.8461538461538463
+ }
+}

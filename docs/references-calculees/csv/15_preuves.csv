@@ -1,0 +1,71 @@
+essai,attendu,obtenu,ecart,dans_la_tolerance,nature,source
+15a marche : cadence (pas/min),"60 à 132, moyenne 117 à 1,54 m/s",102.1,"-13 % sur la moyenne, marche plus lente",oui,comparaison,"D. Thompson, Univ. of Oklahoma HSC, pages « terms » et « stride », ouvert (Murray 1964)"
+15a marche : longueur de pas / cadence (m par pas/min),0.0065,0.00640,-2 %,oui,comparaison,"Sekiya et Nagasaki 1998 ; Rota et al. ; résumé lu dans un résultat de recherche, article non ouvert"
+15a marche : vitesse = foulée / durée du cycle (m/s),1.113,1.111,-0.2 %,oui,contrôle du calcul,cohérence interne
+15a marche : appui (% du cycle),60 (plus long si la marche est lente),63.1,+3.1 points,oui,comparaison,"D. Thompson, Univ. of Oklahoma HSC, pages « terms » et « stride », ouvert ; AAPM&R, Biomechanics of normal gait, tableaux 1 et 2 (d'après Perry et Burnfield 2010), ouvert"
+15a marche : double appui (% du cycle),20 à 24,28.7,+4.7 points,oui,comparaison,"D. Thompson, Univ. of Oklahoma HSC, pages « terms » et « stride », ouvert"
+15a marche : flexion maximale du genou en vol (°),60 à 65,67.8,+5.3,oui,comparaison,"AAPM&R, Biomechanics of normal gait, tableaux 1 et 2 (d'après Perry et Burnfield 2010), ouvert"
+15a marche : flexion du genou à la mise en charge (°),15 à 18,24.0,+7.5,non,comparaison,"AAPM&R, Biomechanics of normal gait, tableaux 1 et 2 (d'après Perry et Burnfield 2010), ouvert"
+15a marche : amplitude de la hanche (°),40 (30 de flexion à 10 d'extension),51.7,+11.7,non,comparaison,"AAPM&R, Biomechanics of normal gait, tableaux 1 et 2 (d'après Perry et Burnfield 2010), ouvert"
+"15a marche : amplitude de la hanche dans la capture, avant report (°)",40 (30 de flexion à 10 d'extension),46.5,+6.5,non,comparaison,"AAPM&R, Biomechanics of normal gait, tableaux 1 et 2 (d'après Perry et Burnfield 2010), ouvert"
+"15a marche : genou en appui, corps moins capture (°), moyenne ; plus grand écart",0,-6.6 ; 12,,non,contrôle du calcul,"report sur un autre squelette, semelle posée"
+15a marche : amplitude de la cheville (°),30 (10 dorsale à 20 plantaire),26.8,-3.2,oui,comparaison,"AAPM&R, Biomechanics of normal gait, tableaux 1 et 2 (d'après Perry et Burnfield 2010), ouvert"
+15a marche : montée et descente du centre de masse (cm),environ 5 à vitesse naturelle,3.1,-1.9,oui,comparaison,"revue Physical Therapy 90(2), 2010 ; résumé lu dans un résultat de recherche, article non ouvert"
+15a marche : nombre de Froude v²/(g L),"moins de 0,5 (marche)",0.14,,oui,comparaison,"Wikipedia, Transition from walking to running (Hreljac 1995 ; Kram 1997), ouvert"
+15a marche : foulée prévue par la similitude dynamique (m),1.17,1.31,+12 %,oui,comparaison,"Alexander, foulée/L = 2,3 Fr^0,3 : de mémoire, à vérifier"
+15a marche : force verticale moyenne sur un cycle / poids,1,1.0002,+0.02 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+15a marche : pic de force verticale estimée / poids,"1,0 à 1,5 entre 1 et 3 m/s",1.28,,oui,comparaison,"Nilsson et Thorstensson 1989 ; résumé lu dans un résultat de recherche, article non ouvert"
+15b course : appui (% du cycle),31 (entre 62 en marche et 22 en sprint),31.0,+0.0 points,oui,comparaison,"Mann et Hagy 1980 ; résumé lu dans un résultat de recherche, article non ouvert"
+15b course : nombre de Froude v²/(g L),"plus de 0,5 (course)",0.83,,oui,comparaison,"Wikipedia, Transition from walking to running (Hreljac 1995 ; Kram 1997), ouvert"
+15b course : foulée prévue par la similitude dynamique (m),2.01,2.26,+12 %,oui,comparaison,"Alexander, foulée/L = 2,3 Fr^0,3 : de mémoire, à vérifier"
+"15b course : force verticale moyenne sur un pas / poids, colonne livrée du CSV, de 0,35 à 0,75 s",0.996 (1 + variation de vitesse verticale / (g x durée)),0.9816,-1.4 %,oui,contrôle du calcul,loi de Newton ; vrai par réglage : l'impulsion du vol est rendue aux appuis
+"15b course : même essai, les 37 fenêtres de 0,40 s sans trou, plus grand écart (à 0.47 s)",1.012,0.9733,-3.8 % ; moyenne des écarts -0.1 %,oui,contrôle du calcul,loi de Newton ; une fenêtre qui coupe un vol voit la chute trop lente du centre de masse calculé
+15b course : pic de force verticale estimée / poids,"2,0 à 2,9 entre 1,5 et 6 m/s",2.67 ; 2.47 ; 2.40,,oui,comparaison,"Nilsson et Thorstensson 1989 ; résumé lu dans un résultat de recherche, article non ouvert"
+"15b course : pic de m (a + g) / poids, avant la mise à 0 en vol, moyenne des appuis, contre celui déduit des durées seules (pi/2 x durée du pas / durée d'appui)",2.55,2.56,+1 %,oui,comparaison,"poids x durée du pas = impulsion d'un appui, supposé en demi-sinus"
+"15b course : pic de force livrée / poids, moyenne des appuis, contre le même pic déduit des durées",2.55,2.51,-1 %,oui,contrôle du calcul,l'impulsion d'un appui est réglée : ne juge que la forme de la force
+15b course : flexion maximale du genou en vol (°),90,96.6,+6.6,oui,comparaison,"Grimshaw et al., Instant Notes, chap. E2 ; résumé lu dans un résultat de recherche, article non ouvert"
+15b course : flexion du genou au milieu de l'appui (°),40,43.2,+3.2,oui,comparaison,"Grimshaw et al., Instant Notes, chap. E2 ; résumé lu dans un résultat de recherche, article non ouvert"
+15b course : accélération verticale du centre de masse en vol (m/s²),-9.81,-8.50 ; -8.86 ; -8.42,-12 %,non,comparaison,chute libre
+"force connue (demi-sinus, 2,75 m/s), centre de masse exact : pic livré / poids",2.52,2.52,+0 % ; pic de m (a + g) : 2.51 ; moyenne livrée 1.000,oui,contrôle du calcul,essai du calcul de la force sur une réponse connue
+"force connue (demi-sinus, 2,75 m/s), centre de masse qui oscille 20 % trop peu, comme en 15b : pic livré / poids",2.52,2.39,-5 % ; pic de m (a + g) : 2.21 ; moyenne livrée 1.000,oui,contrôle du calcul,essai du calcul de la force sur une réponse connue
+"force connue (deux bosses, 2,75 m/s), centre de masse exact : pic livré / poids",2.26,2.24,-1 % ; pic de m (a + g) : 2.22 ; moyenne livrée 1.000,oui,contrôle du calcul,essai du calcul de la force sur une réponse connue
+"force connue (deux bosses, 2,75 m/s), centre de masse qui oscille 20 % trop peu, comme en 15b : pic livré / poids",2.26,2.16,-5 % ; pic de m (a + g) : 1.97 ; moyenne livrée 1.000,oui,contrôle du calcul,essai du calcul de la force sur une réponse connue
+15a : impulsion de m (a + g) = variation de quantité de mouvement,0 % du poids,0.000 %,0.000 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+"15a : m (a + g) vertical moyen / poids, tout le clip",1,1.0000,+0.00 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+15b : impulsion de m (a + g) (avant la mise à 0 en vol) = variation de quantité de mouvement,0 % du poids,0.000 %,0.000 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+"15b : m (a + g) vertical moyen / poids (avant la mise à 0 en vol), tout le clip",1,1.0157,+1.57 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+15c : impulsion de m (a + g) = variation de quantité de mouvement,0 % du poids,0.000 %,0.000 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+"15c : m (a + g) vertical moyen / poids, tout le clip",1,0.9979,-0.21 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+15d : impulsion de m (a + g) = variation de quantité de mouvement,0 % du poids,0.000 %,0.000 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+"15d : m (a + g) vertical moyen / poids, tout le clip",1,1.0000,-0.00 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+15d : montée du centre de masse entre le sol et le palier (m),0.618,0.624,+6 mm,oui,contrôle du calcul,hauteur du palier déduite des chevilles
+"15d : règle de Blondel, 2 hauteurs + giron (m)","0,60 à 0,64",0.65 ; 0.62 ; 0.69,+3 cm,non,comparaison,"Blondel, escaliers : de mémoire, à vérifier"
+"15d : part de la semelle posée sur les marches 1 et 2, en montée (%)","64,5 à 70,9, écart type 10,4 (hauteur 20 cm, giron 25 cm)",33 ; 38,-32 points,non,comparaison,"Francksen et al. 2020, Applied Ergonomics 87, 103131, tableau S1, jeunes adultes ; version acceptée ouverte (Liverpool John Moores University, dépôt 13279)"
+"15d : part de la semelle posée sur les marches 1 et 2, en descente (%)","79,3 à 82,5, écart type 7,2 (hauteur 20 cm, giron 25 cm)",62 ; 44,-28 points,non,comparaison,"Francksen et al. 2020, Applied Ergonomics 87, 103131, tableau S1, jeunes adultes ; version acceptée ouverte (Liverpool John Moores University, dépôt 13279)"
+"15a : plus forte flexion du genou en vol, corps moins capture (°), plus grand écart de 7 vols",0,-5.0,à un autre moment du vol : jusqu'à 21,non,contrôle du calcul,report sur un autre squelette
+"15a : genou en appui, corps contre capture (°), écart moyen en valeur absolue, gauche ; droite",0,7.5 ; 5.7,,non,contrôle du calcul,"report sur un autre squelette, semelle posée"
+"15b : plus forte flexion du genou en vol, corps moins capture (°), plus grand écart de 4 vols",0,-1.8,à un autre moment du vol : jusqu'à 13,oui,contrôle du calcul,report sur un autre squelette
+"15b : genou en appui, corps contre capture (°), écart moyen en valeur absolue, gauche ; droite",0,4.4 ; 4.4,,oui,contrôle du calcul,"report sur un autre squelette, semelle posée"
+"15c : plus forte flexion du genou en vol, corps moins capture (°), plus grand écart de 7 vols",0,-3.9,à un autre moment du vol : jusqu'à 11,oui,contrôle du calcul,report sur un autre squelette
+"15c : genou en appui, corps contre capture (°), écart moyen en valeur absolue, gauche ; droite",0,7.9 ; 6.6,,non,contrôle du calcul,"report sur un autre squelette, semelle posée"
+"15d : plus forte flexion du genou en vol, corps moins capture (°), plus grand écart de 11 vols",0,-4.1,à un autre moment du vol : jusqu'à 26,oui,contrôle du calcul,report sur un autre squelette
+"15d : genou en appui, corps contre capture (°), écart moyen en valeur absolue, gauche ; droite",0,6.0 ; 2.7,,non,contrôle du calcul,"report sur un autre squelette, semelle posée"
+boucle course (commun/humain) : force verticale moyenne / poids,1,1.0000,+0.00 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+boucle course (commun/humain) : pic de force verticale estimée / poids,2.0 à 2.9,2.56,,oui,comparaison,"Nilsson et Thorstensson 1989 ; résumé lu dans un résultat de recherche, article non ouvert"
+boucle marche (commun/humain) : force verticale moyenne / poids,1,1.0000,-0.00 %,oui,contrôle du calcul,"vrai par construction, F = m (a + g) : vérifie le calcul, pas la force"
+boucle marche (commun/humain) : pic de force verticale estimée / poids,1.0 à 1.5,1.31,,oui,comparaison,"Nilsson et Thorstensson 1989 ; résumé lu dans un résultat de recherche, article non ouvert"
+"15b : pic de force livrée, pas de temps doublé (60 au lieu de 120 Hz)",2.473,2.461,-0.5 %,oui,contrôle du calcul,convergence en temps
+"15b : pic de force livrée, filtre à 6 Hz au lieu de 10 Hz",2.473,2.502,+1.2 %,oui,contrôle du calcul,"sensibilité au filtre (le pic dépend du filtre, pas la moyenne)"
+"15b : pic de force livrée, filtre à 8 Hz au lieu de 10 Hz",2.473,2.468,-0.2 %,oui,contrôle du calcul,"sensibilité au filtre (le pic dépend du filtre, pas la moyenne)"
+"15b : pic de force livrée, filtre à 12 Hz au lieu de 10 Hz",2.473,2.638,+6.7 %,oui,contrôle du calcul,"sensibilité au filtre (le pic dépend du filtre, pas la moyenne)"
+"15b : pic de force livrée, filtre à 15 Hz au lieu de 10 Hz",2.473,3.065,+23.9 %,oui,contrôle du calcul,"sensibilité au filtre (le pic dépend du filtre, pas la moyenne)"
+"15b : m (a + g) moyen en vol / poids, filtre à 10 Hz, avant la mise à 0",0,0.194,,non,contrôle du calcul,chute libre ; le reste ne vient pas du filtre mais du centre de masse calculé
+"15b : m (a + g) moyen en vol / poids, filtre à 30 Hz, avant la mise à 0",0,0.180,,non,contrôle du calcul,chute libre ; le reste ne vient pas du filtre mais du centre de masse calculé
+"15a : glissement de la semelle en appui (mm/s), moyenne / 95 % / maximum",0,1.6 / 8.7 / 25.7,"capture brute : 89 en moyenne, 912 au plus",oui,contrôle du calcul,pied immobile en appui
+15a : point le plus bas de la semelle en appui (mm),0,-0.0,capture brute : -23,oui,contrôle du calcul,le pied ne rentre pas dans le sol
+"15b : glissement de la semelle en appui (mm/s), moyenne / 95 % / maximum",0,2.7 / 16.2 / 38.0,"capture brute : 142 en moyenne, 1109 au plus",oui,contrôle du calcul,pied immobile en appui
+15b : point le plus bas de la semelle en appui (mm),0,-0.0,capture brute : -17,oui,contrôle du calcul,le pied ne rentre pas dans le sol
+"15c : glissement de la semelle en appui (mm/s), moyenne / 95 % / maximum",0,2.8 / 14.8 / 25.4,"capture brute : 107 en moyenne, 903 au plus",oui,contrôle du calcul,pied immobile en appui
+15c : point le plus bas de la semelle en appui (mm),0,-0.0,capture brute : -18,oui,contrôle du calcul,le pied ne rentre pas dans le sol
+"15d : glissement de la semelle en appui (mm/s), moyenne / 95 % / maximum",0,1.9 / 9.2 / 42.4,"capture brute : 73 en moyenne, 659 au plus",oui,contrôle du calcul,pied immobile en appui
+15d : point le plus bas de la semelle en appui (mm),0,-0.0,capture brute : -24,oui,contrôle du calcul,le pied ne rentre pas dans le sol
