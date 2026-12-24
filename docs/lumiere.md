@@ -166,7 +166,15 @@ Les mêmes corrections sur RTX 5070 Ti, 1920 × 1080, référence de 4 096 rayon
 | Salle des lampes | 0,111 → 0,055 | 0,070 → 0,060 |
 | Rue mouillée de nuit | 0,061 → 0,042 | 0,116 → 0,115 |
 
-La salle des lampes et la pièce à la fenêtre restent au-dessus de l'objectif de 0,05. Ce qui reste est surtout du grain large sur les murs, et le bord des lampes plus fines qu'un pixel.
+La salle des lampes et la pièce à la fenêtre restent au-dessus de l'objectif de 0,05. Trois causes trouvées ensuite, en comparant à une référence de 8 192 rayons par pixel, et corrigées :
+
+| Cause | Correction | Effet (conteneur) |
+|---|---|---|
+| La moyenne des images est rangée sur 16 bits et arrondie toujours dans le même sens : l'image s'assombrissait quand rien ne bougeait | Arrondi au hasard, juste en moyenne (`round_fairly`) | Salle des lampes après 128 images : 0,072 → 0,057 |
+| Une case du cache de lumière oublie d'où elle est regardée. Le soleil renvoyé par le sol dépend de l'angle : un mur était jusqu'à 15 % trop clair, un autre 10 % trop sombre | Lampes et soleil calculés au point exact, cache lu à partir du deuxième rebond | Pièce à la fenêtre stabilisée : 0,070 → 0,051 |
+| Le lissage s'arrêtait dès le deuxième passage et laissait des taches larges | Tolérance de quatre fois le grain, au lieu de deux | Pièce à la fenêtre après 32 images : 0,071 → 0,066 ; en mouvement : 0,082 → 0,079 |
+
+La référence a aussi son grain : deux images de référence de la même pièce, à 2 048 et 8 192 rayons par pixel, s'écartent déjà de 0,028.
 
 Pour refaire le tableau :
 
