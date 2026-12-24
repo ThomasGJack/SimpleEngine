@@ -8,7 +8,7 @@
 //!     [--references dossier]
 //! ```
 //!
-//! Pour chaque scène de `assets/scenes/lumiere` :
+//! Pour chaque scène de `assets/scenes/lumiere`, ou chaque fichier `.sescene` donné par son chemin :
 //!
 //! - **immobile** : écart après 32 images continues (ce que voit un joueur arrêté) ;
 //! - **mouvement** : la caméra avance de côté et tourne pendant 32 images, puis l'image est
@@ -121,10 +121,30 @@ fn args() -> Result<Args> {
             ),
         }
     }
-    if let Some(s) = out.scenes.iter().find(|s| !SCENES.contains(&s.as_str())) {
-        bail!("scène inconnue « {s} » ; scènes : {}", SCENES.join(", "));
+    let known = |s: &str| SCENES.contains(&s) || s.ends_with(".sescene");
+    if let Some(s) = out.scenes.iter().find(|s| !known(s)) {
+        bail!(
+            "scène inconnue « {s} » ; scènes : {}, ou un fichier .sescene",
+            SCENES.join(", ")
+        );
     }
     Ok(out)
+}
+
+/// Fichier d'une scène donnée par son nom, ou par son chemin s'il finit par `.sescene`.
+fn scene_file(root: &Path, scene: &str) -> PathBuf {
+    if scene.ends_with(".sescene") {
+        PathBuf::from(scene)
+    } else {
+        root.join(format!("scenes/lumiere/{scene}.sescene"))
+    }
+}
+
+/// Nom d'une scène dans le tableau et dans les images.
+fn scene_name(scene: &str) -> String {
+    Path::new(scene)
+        .file_stem()
+        .map_or_else(|| scene.to_owned(), |s| s.to_string_lossy().into_owned())
 }
 
 /// Remplace dans `base` les champs présents dans `patch`.
@@ -329,9 +349,10 @@ fn main() -> Result<()> {
     let mut rows = Vec::new();
     println!("| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |");
     println!("|---|---|---|---|---|---|");
-    for name in &args.scenes {
+    for scene in &args.scenes {
+        let name = &scene_name(scene);
         let mut engine = Engine::new(20.0)?;
-        engine.load_scene(root.join(format!("scenes/lumiere/{name}.sescene")))?;
+        engine.load_scene(scene_file(&root, scene))?;
         let world = &mut engine.world;
         for mut s in world.query::<&mut RenderSettings>().iter_mut(world) {
             s.quality = Some(args.quality);
