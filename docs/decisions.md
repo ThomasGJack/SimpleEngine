@@ -2610,3 +2610,10 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 |---|---|---|
 | Lampe placée dans un objet opaque | Une coque qui l'entoure à moins de 30 cm ne l'arrête pas, en ultra et dans l'image de référence | Un débutant met une boule brillante autour de sa lampe ; les cartes d'ombre faisaient déjà ainsi. Une caisse plus grande garde la lumière |
 | Lumière ultra pas encore compilée | La partie commence avec la lumière de la haute qualité, puis passe en ultra toute seule | Au tout premier lancement, le pilote y passe plus d'une minute sur un seul cœur ; une image juste mais plus simple vaut mieux qu'une attente |
+
+### Reflets en mouvement, ultra (24 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Suivre un reflet d'une image à l'autre | Par la profondeur de l'image reflétée : distance pesée par la lumière, rapprochée par la courbure de la surface (mesurée sur les normales voisines), jusqu'à une rugosité de 0,8 | Suivi comme un dessin posé sur la surface, un reflet s'étale. La correction de profondeur selon la rugosité a été essayée et retirée : elle décalait les reflets de 1,5 pixel sur un sol, où l'éclat reste dans le plan de l'œil et de la lampe |
+| Points très clairs dans l'anticrénelage temporel | Aucun rabais quand la lumière vient des rayons | Le rabais retirait 15 à 30 % du halo des lampes dès que la vue bougeait, et l'image changeait à l'arrêt. Le grain mesuré baisse aussi |

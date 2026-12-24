@@ -454,3 +454,97 @@ fn ultra_light_follows_a_moving_object() {
         "ombres qui bavent : {good:.2} contre {bad:.2}"
     );
 }
+
+/// Phase 121 : en « ultra », un reflet garde sa forme quand la caméra marche de côté, sur un sol
+/// mouillé comme sur une boule de métal. Le débruitage le suivait comme un dessin posé sur la
+/// surface : il s'étalait sur le chemin de la caméra.
+#[test]
+fn ultra_reflections_stay_sharp_when_the_camera_walks() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut ball = ModelData::sphere(1.6, [0.9, 0.9, 0.9, 1.0]);
+    ball.materials[0].metallic = 1.0;
+    ball.materials[0].roughness = 0.2;
+    let ball = r.load_model(&ball).unwrap();
+    let mut wet = ModelData::builtin("@cube").unwrap();
+    wet.materials[0].roughness = 0.2;
+    let wet = r.load_model(&wet).unwrap();
+    let mut lamp = ModelData::builtin("@cube").unwrap();
+    lamp.materials[0].emissive = [8.0, 7.0, 5.0];
+    let lamp = r.load_model(&lamp).unwrap();
+    let mut scene = vec![
+        block(
+            wet,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(60.0, 0.1, 30.0),
+            [0.05, 0.05, 0.06, 1.0],
+        ),
+        block(
+            cube,
+            Vec3::new(0.0, 3.0, -6.0),
+            Vec3::new(40.0, 6.0, 0.2),
+            [0.3, 0.3, 0.3, 1.0],
+        ),
+        ModelInstance::new(ball, Mat4::from_translation(Vec3::new(1.2, 0.8, 1.0))),
+    ];
+    // Panneaux lumineux dressés, devant le mur et derrière la caméra.
+    for i in -4..4 {
+        for z in [-5.0, 12.0] {
+            scene.push(block(
+                lamp,
+                Vec3::new(i as f32 * 2.0 + 1.0, 2.0, z),
+                Vec3::new(0.4, 2.0, 0.1),
+                [1.0, 1.0, 1.0, 1.0],
+            ));
+        }
+    }
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    let mut run = |step: f32| {
+        let frames = 24;
+        let mut image = None;
+        for i in 0..frames {
+            let aside = Vec3::X * (i - frames + 1) as f32 * step;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    light: DirectionalLight {
+                        intensity: 0.0,
+                        ..DirectionalLight::default()
+                    },
+                    camera: Camera3d::look_at(
+                        Vec3::new(0.0, 1.6, 7.0) + aside,
+                        Vec3::new(0.0, 0.8, 0.0) + aside,
+                    ),
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        image.unwrap()
+    };
+    let still = run(0.0);
+    let walked = run(0.04);
+    if !r.renderer_3d().unwrap().ray_tracing_stats().supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    save("reflets_arret", &still);
+    save("reflets_marche", &walked);
+    let mean = |(x0, y0): (u32, u32), (x1, y1): (u32, u32)| {
+        let sum: i32 = (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+            .map(|(x, y)| diff(&still, &walked, x, y))
+            .sum();
+        sum as f32 / ((x1 - x0) * (y1 - y0)) as f32
+    };
+    let (floor, metal) = (mean((60, 230), (330, 350)), mean((385, 130), (445, 220)));
+    println!("ultra : reflets en marchant, écart {floor:.2} au sol, {metal:.2} sur la boule");
+    // 4,0 et 27,1 quand le reflet était suivi comme un dessin posé sur la surface.
+    assert!(floor < 3.7, "reflets étalés au sol : {floor:.2}");
+    assert!(metal < 8.0, "reflets étalés sur le métal : {metal:.2}");
+}

@@ -364,13 +364,6 @@ fn round_fairly(v: vec4<f32>, p: vec2<i32>, salt: u32) -> vec4<f32> {
 // Rugosité à partir de laquelle un reflet suit la surface, et non ce qu'elle reflète.
 const ROUGH_IMAGE: f32 = 0.8;
 
-// Profondeur de l'image reflétée, en part de la distance du point reflété : tout entière pour un
-// miroir, de moins en moins à mesure que le reflet s'étale sur la surface (Lagarde 2014).
-fn image_depth(roughness: f32) -> f32 {
-    let smooth_part = 1.0 - roughness;
-    return smooth_part * (sqrt(smooth_part) + roughness);
-}
-
 // Force du miroir (1/m) au pixel `p`, dans la direction `slide` de l'écran : 0 pour un plan, positive
 // pour une boule, qui rapproche l'image de sa surface, négative pour un creux. Mesurée sur les
 // normales de deux pixels voisins : ce qu'elles changent à un même regard, par mètre de travers.
@@ -486,7 +479,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     let slide = shift(params.camera.xyz + dir * (g.t + state.z)) - shift(world);
                     let bend = bending(p, g, dir, world, slide);
                     let depth_behind = state.z / max(1.0 + state.z * bend, 0.1);
-                    let image = params.camera.xyz + dir * (g.t + depth_behind * image_depth(g.roughness));
+                    let image = params.camera.xyz + dir * (g.t + depth_behind);
                     seen = recall(uv + shift(image) + moved, g, t);
                     if seen.specular_weight > 0.0 && seen.state.z > 0.0 {
                         state.z = reach_of(seen, reflected, luminance(specular.rgb), drawn_now);

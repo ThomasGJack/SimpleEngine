@@ -11,6 +11,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
 
 ### Corrigé
+- **Lumière ultra : les reflets gardent leur forme quand la caméra bouge.** Ils s'étalaient sur les boules de métal et sur la route mouillée, et ne redevenaient nets qu'à l'arrêt.
+- **Lumière ultra : le halo des lampes ne s'assombrit plus dès que la caméra bouge** (15 à 30 % de lumière perdue autour des lampadaires).
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
 - **Orage : l'image ne ralentit plus à chaque éclair.** Tout le ciel était recalculé pendant l'éclair. Sa lumière s'ajoute maintenant à part, dans le ciel comme dans ses reflets sur l'eau.
 - **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
