@@ -991,8 +991,6 @@ const CACHE_ENOUGH: f32 = 24.0;
 const CACHE_REFRESH: f32 = 0.125;
 // Rugosité à partir de laquelle la lumière qui repart ne dépend presque plus du regard.
 const CACHE_ROUGHNESS: f32 = 0.5;
-// La même, pour un point vu dans un reflet net : un parquet y reste presque mat.
-const CACHE_ROUGHNESS_SEEN: f32 = 0.3;
 
 fn cache_size(p: vec3<f32>) -> f32 {
     return exp2(ceil(log2(max(distance(p, params.camera.xyz), 0.5) * params.cache.y)));
@@ -1271,8 +1269,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
         }
         let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
-        if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS_SEEN && s.metallic < 0.5 {
-            let in_mirror = through_mirror && bounce == 1u;
+        if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
             let size = cache_size(s.position);
             let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
             let gain = through * albedo;
@@ -1281,14 +1278,14 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
             // Vu dans un reflet net, un point est lu dans le cache : le suivre rendait un miroir
             // granuleux.
-            if (in_mirror || (bounce > 1u && s.roughness >= CACHE_ROUGHNESS)) && distance(s.position, from_point) > size * 1.5 {
+            if (bounce > 1u || through_mirror) && distance(s.position, from_point) > size * 1.5 {
                 // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                 let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                 let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
                 let at = cache_find(cache_place(near, s.geometric, size), false);
                 if at != CACHE_NONE {
                     let known = cache_read(at);
-                    if known.w >= CACHE_ENOUGH && (rand() >= CACHE_REFRESH || in_mirror) {
+                    if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
                         radiance += gain * known.rgb;
                         break;
                     }

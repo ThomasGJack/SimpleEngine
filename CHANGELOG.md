@@ -9,7 +9,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
 - **Temps clair : le soleil garde toute sa force.** La lumière était baissée de 4 % pour des nuages qu'on ne voyait pas ; elle suit maintenant ce que le ciel montre.
-- **Lumière ultra : moins de grain sur le chrome et au pied des murs.** Un reflet encore granuleux est un peu lissé le temps de se préciser, sans étaler les petits éclats, et presque tous les points clairs disparaissent des bords fins. Un miroir ou du chrome est recalculé à chaque image tant que son grain se voit.
+- **Lumière ultra : moins de grain sur le chrome et au pied des murs.** Un reflet encore granuleux est un peu lissé le temps de se préciser, sans étaler les petits éclats, et presque tous les points clairs disparaissent des bords fins.
 
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
