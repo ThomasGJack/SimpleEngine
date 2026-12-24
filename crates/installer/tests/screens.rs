@@ -2,7 +2,8 @@
 #![allow(clippy::unwrap_used)]
 
 use installer::ui::demo;
-use installer::ui::model::{Action, SysToggle};
+use installer::ui::fx::Fx;
+use installer::ui::model::{Action, Fetch, Model, Screen, SysToggle, UpdateStatus};
 use installer::ui::paint::{Fonts, Painter};
 use installer::ui::screens::{self, Frame, Pointer, Slides};
 use installer::ui::{HEIGHT, WIDTH};
@@ -131,4 +132,92 @@ fn the_download_screen_says_what_it_does() {
 #[test]
 fn the_hub_offers_missing_shortcuts() {
     assert_eq!(click("hub", 750.0, 163.0), vec![Action::CreateShortcuts]);
+}
+
+#[test]
+fn the_home_page_opens_the_engine_whatever_the_network_says() {
+    for name in ["accueil", "hors-ligne"] {
+        assert_eq!(click(name, 200.0, 320.0), vec![Action::Launch], "{name}");
+    }
+    // Une nouvelle version : la prendre, ou ouvrir l'ancienne.
+    assert_eq!(
+        click("nouvelle-version", 150.0, 398.0),
+        vec![Action::Update("0.2.0".into())]
+    );
+    assert_eq!(
+        click("nouvelle-version", 300.0, 398.0),
+        vec![Action::Launch]
+    );
+    assert!(matches!(
+        click("accueil", 700.0, 130.0)[..],
+        [Action::OpenProject(_)]
+    ));
+    assert_eq!(click("accueil", 700.0, 452.0), vec![Action::ShowProjects]);
+    assert_eq!(click("accueil", 800.0, 536.0), vec![Action::ShowHub]);
+    // L'éditeur démarre : plus rien à cliquer deux fois.
+    assert!(click("ouverture", 200.0, 320.0).is_empty());
+}
+
+#[test]
+fn an_installed_engine_starts_on_the_home_page() {
+    let m = demo::model("accueil").unwrap();
+    let mut state = m.state.clone().unwrap();
+    let start = |s| Model::new(None, m.root.clone(), s);
+    let first = start(Some(state.clone()));
+    assert_eq!(first.screen, Screen::Home);
+    assert_eq!(first.update_status(), UpdateStatus::Checking);
+    assert_eq!(start(None).screen, Screen::Hub);
+    // Toutes les versions retirées : rien à ouvrir, donc la liste des versions.
+    state.versions.clear();
+    assert_eq!(start(Some(state)).screen, Screen::Hub);
+
+    let mut m = first;
+    m.releases = Fetch::Ready(demo::releases());
+    assert!(matches!(m.update_status(), UpdateStatus::Available(r) if r.version() == "0.2.0"));
+    m.releases = Fetch::Ready(Vec::new());
+    assert_eq!(m.update_status(), UpdateStatus::UpToDate);
+    m.releases = Fetch::Failed("hors ligne".into());
+    assert_eq!(m.update_status(), UpdateStatus::Unknown);
+}
+
+/// Dessine `seconds` d'un écran et rend la dernière image.
+fn play(fx: &mut Fx, m: &mut Model, from: f32, seconds: f32, pointer: Pointer) -> Vec<u8> {
+    let fonts = Fonts::load().unwrap();
+    let slides = Slides::load().unwrap();
+    for i in 1..=(seconds * 30.0) as usize {
+        m.time = from + i as f32 / 30.0;
+        screens::animate(fx, m, &fonts, &slides, 1.0, pointer).unwrap();
+    }
+    fx.shown().unwrap().data().to_vec()
+}
+
+#[test]
+fn animations_end_in_place_and_can_be_cut() {
+    let mut m = demo::model("accueil").unwrap();
+    let mut fx = Fx::moving();
+    let early = play(&mut fx, &mut m, 0.0, 0.2, Pointer::default());
+    assert!(fx.busy());
+    let late = play(&mut fx, &mut m, 0.2, 3.5, Pointer::default());
+    assert!(early != late, "l'arrivée de la page est animée");
+    assert!(!fx.busy(), "seules les braises continuent");
+
+    // Un clic pendant l'arrivée compte déjà.
+    let fonts = Fonts::load().unwrap();
+    let slides = Slides::load().unwrap();
+    let press = Pointer {
+        pos: Some((200.0, 320.0)),
+        clicked: true,
+    };
+    let mut fresh = Fx::moving();
+    m.time = 0.0;
+    let (actions, _) = screens::animate(&mut fresh, &m, &fonts, &slides, 1.0, press).unwrap();
+    assert_eq!(actions, vec![Action::Launch]);
+
+    // Animations coupées : l'image ne bouge plus et vaut celle d'une capture.
+    if let Some(s) = &mut m.state {
+        s.animations = false;
+    }
+    let a = play(&mut fx, &mut m, 4.0, 0.1, Pointer::default());
+    let b = play(&mut fx, &mut m, 5.0, 1.0, Pointer::default());
+    assert!(a == b, "animations coupées");
 }

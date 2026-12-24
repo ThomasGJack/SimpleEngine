@@ -1,4 +1,4 @@
-//! Les trois écrans (maquettes « Installeur SimpleEngine — propositions », choix B + C + D) :
+//! Les écrans d'installation et de versions (maquettes « Installeur SimpleEngine — propositions », choix B + C + D) :
 //! **Braise**, **Atelier** et **Hub**, plus les options avancées et les confirmations.
 //!
 //! Mode immédiat : chaque image redessine tout ; un bouton renvoie son action s'il vient
@@ -6,7 +6,9 @@
 
 use tiny_skia::{Color, PathBuilder, Pixmap};
 
-use super::model::{Action, Fetch, Model, RowState, Screen, SysToggle};
+use super::fx::{Fx, ease};
+use super::home::{forged_logo, forged_wordmark, molten, spinner};
+use super::model::{Action, Fetch, Model, RowState, Screen, SysToggle, UpdateStatus};
 use super::paint::{Painter, R, Weight};
 use super::theme::*;
 use super::{HEIGHT, WIDTH};
@@ -22,20 +24,20 @@ impl Slides {
     pub fn load() -> crate::Result<Self> {
         let raw: [(&[u8], &'static str); 4] = [
             (
-                include_bytes!("../../assets/rendu_couchant.jpg"),
-                "Rendu temps réel : le village au couchant.",
+                include_bytes!("../../assets/course_montagne.jpg"),
+                "Des voitures simulées roue par roue.",
             ),
             (
-                include_bytes!("../../assets/rendu_foret.jpg"),
-                "Un million d'arbres, générés par l'IA via MCP.",
+                include_bytes!("../../assets/mer_sillage.jpg"),
+                "Une mer qui garde le sillage des bateaux.",
             ),
             (
-                include_bytes!("../../assets/monde_ville.jpg"),
-                "Une ville entière, peuplée et navigable.",
+                include_bytes!("../../assets/course_nuit.jpg"),
+                "La nuit, éclairée par de vraies lampes.",
             ),
             (
-                include_bytes!("../../assets/perso_foule.jpg"),
-                "Des foules animées, pensées pour 1000 joueurs.",
+                include_bytes!("../../assets/orbite_station.jpg"),
+                "Décoller, se mettre en orbite, s'amarrer.",
             ),
         ];
         let mut images = Vec::new();
@@ -61,6 +63,7 @@ pub struct Frame<'p, 'f> {
     pub actions: Vec<Action>,
     /// Zones interactives dessinées (la barre de titre ne glisse pas dessus).
     pub hits: Vec<R>,
+    pub fx: Fx,
     /// Une boîte modale est ouverte : seuls ses boutons répondent.
     modal_depth: u32,
     modal_open: bool,
@@ -76,15 +79,49 @@ pub enum Kind {
 }
 
 impl<'p, 'f> Frame<'p, 'f> {
+    /// Image sans animation : tout est à sa place.
     pub fn new(p: &'p mut Painter<'f>, pointer: Pointer) -> Self {
+        Self::animated(p, pointer, Fx::still())
+    }
+
+    pub fn animated(p: &'p mut Painter<'f>, pointer: Pointer, fx: Fx) -> Self {
         Self {
             p,
             pointer,
             actions: Vec::new(),
             hits: Vec::new(),
+            fx,
             modal_depth: 0,
             modal_open: false,
         }
+    }
+
+    /// Décor de la forge et braises (`rate` par seconde).
+    pub(super) fn scenery(&mut self, rate: f32) {
+        self.fx.forge(self.p);
+        self.fx.embers(rate);
+        self.fx.draw_sparks(self.p, true);
+    }
+
+    /// Dessine un groupe qui monte à sa place à l'arrivée de l'écran, après les `order` précédents.
+    pub(super) fn rise(&mut self, order: f32, draw: impl FnOnce(&mut Self)) {
+        let t = self.fx.enter(order);
+        self.shift(t, 18.0, draw);
+    }
+
+    /// Dessine un groupe qui monte à sa place quand `name` apparaît, même en cours d'écran.
+    pub(super) fn appear(&mut self, name: &str, draw: impl FnOnce(&mut Self)) {
+        let t = ease(self.fx.since(name, 0.45));
+        self.shift(t, 22.0, draw);
+    }
+
+    /// Les zones cliquables sont déjà à leur place finale : un clic pendant l'entrée compte.
+    fn shift(&mut self, t: f32, by: f32, draw: impl FnOnce(&mut Self)) {
+        let before = (self.p.alpha, self.p.offset);
+        self.p.alpha *= t;
+        self.p.offset.1 += (1.0 - t) * by;
+        draw(self);
+        (self.p.alpha, self.p.offset) = before;
     }
 
     fn active(&self) -> bool {
@@ -112,42 +149,107 @@ impl<'p, 'f> Frame<'p, 'f> {
 
     /// Bouton texte.
     pub fn button(&mut self, r: R, label: &str, kind: Kind, enabled: bool, action: Action) {
-        let hov = enabled && self.hover(r);
-        let (bg, border, fg, weight) = match kind {
-            Kind::Primary => (
-                if hov { accent_hover() } else { accent() },
-                if hov { accent_hover() } else { accent() },
-                on_accent(),
-                Weight::Bold,
-            ),
+        self.any_button(r, None, label, kind, enabled, action);
+    }
+
+    /// Grand bouton principal, avec une icône.
+    pub(super) fn big_button(
+        &mut self,
+        r: R,
+        icon: Icon,
+        label: &str,
+        enabled: bool,
+        action: Action,
+    ) {
+        self.any_button(r, Some(icon), label, Kind::Primary, enabled, action);
+    }
+
+    fn any_button(
+        &mut self,
+        r: R,
+        icon: Option<Icon>,
+        label: &str,
+        kind: Kind,
+        enabled: bool,
+        action: Action,
+    ) {
+        let on = enabled && self.hover(r);
+        let t = self.fx.hover(r, on);
+        let (fill, line, fg, weight) = match kind {
+            Kind::Primary => {
+                let c = mix(accent(), accent_hover(), t);
+                (c, c, on_accent(), Weight::Bold)
+            }
             Kind::Secondary => (
-                if hov { rgb(0x34363c) } else { panel_header() },
-                border(),
+                mix(panel_header(), rgb(0x34363c), t),
+                mix(border(), border_strong(), t),
                 text(),
                 Weight::SemiBold,
             ),
             Kind::Ghost => (
-                if hov { rgb(0x2a2b30) } else { rgba(0, 0.0) },
+                with_alpha(rgb(0x2a2b30), t),
                 rgba(0, 0.0),
-                if hov { text() } else { muted() },
+                mix(muted(), text(), t),
                 Weight::SemiBold,
             ),
             Kind::Danger => (
-                if hov { rgb(0xff958e) } else { error() },
+                mix(error(), rgb(0xff958e), t),
                 error(),
                 on_accent(),
                 Weight::Bold,
             ),
         };
-        let rad = if r.h >= 50.0 { 14.0 } else { 8.0 };
-        self.p.fill_rrect(r, rad, border);
-        self.p.fill_rrect(r.inset(1.0), rad - 1.0, bg);
-        let size = if r.h >= 50.0 { 18.0 } else { 14.0 };
-        let fg = if enabled { fg } else { with_alpha(fg, 0.45) };
-        self.p
-            .text_centered(r.cx(), r.cy() - size * 0.625, label, weight, size, fg);
-        if enabled {
-            self.hit(r, action);
+        let big = r.h >= 50.0;
+        // Enfoncé sous le doigt, sinon un peu soulevé au survol.
+        let press = on && self.fx.down && self.fx.motion();
+        let lift = if press { 1.5 } else { -1.5 * t };
+        let before = self.p.offset;
+        if self.fx.motion() {
+            self.p.offset.1 += lift;
+        }
+        let rad = if big { 14.0 } else { 8.0 };
+        let (fill, line, fg) = if enabled {
+            (fill, line, fg)
+        } else if kind == Kind::Primary {
+            (rgb(0x6b4a30), rgb(0x6b4a30), with_alpha(fg, 0.6))
+        } else {
+            (fill, line, with_alpha(fg, 0.45))
+        };
+        if enabled && kind == Kind::Primary {
+            let idle = if big {
+                0.16 + 0.08 * self.fx.breath(3.0)
+            } else {
+                0.04
+            };
+            self.p.light(
+                (r.cx(), r.cy() + 4.0),
+                (r.w * 0.68, r.h * 1.35),
+                [1.0, 0.48, 0.18],
+                idle + 0.26 * t,
+            );
+        }
+        self.p.fill_rrect(r, rad, line);
+        self.p.fill_rrect(r.inset(1.0), rad - 1.0, fill);
+        if enabled && big {
+            let at = self.fx.sweep(4.5, 0.9);
+            self.p.sheen(r, rad, at, 0.38);
+        }
+        let size = if big { 18.0 } else { 14.0 };
+        let weight = if big { Weight::ExtraBold } else { weight };
+        let y = r.cy() - size * 0.625;
+        if let Some(icon) = icon {
+            let (side, gap) = if big { (20.0, 32.0) } else { (14.0, 20.0) };
+            let w = self.p.measure(label, weight, size) + gap;
+            let x = r.cx() - w / 2.0;
+            draw_icon(self.p, icon, x + side / 2.0, r.cy(), side, fg);
+            self.p.text(x + gap, y, label, weight, size, fg);
+        } else {
+            self.p.text_centered(r.cx(), y, label, weight, size, fg);
+        }
+        self.p.offset = before;
+        if enabled && self.hit(r, action) && kind == Kind::Primary {
+            let at = self.pointer.pos.unwrap_or((r.cx(), r.cy()));
+            self.fx.burst(at, 34, 240.0);
         }
     }
 
@@ -233,6 +335,19 @@ impl<'p, 'f> Frame<'p, 'f> {
     fn end_modal(&mut self) {
         self.modal_depth = self.modal_depth.saturating_sub(1);
     }
+}
+
+/// Couleur entre `a` et `b`.
+pub(super) fn mix(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    let m = |a: f32, b: f32| a + (b - a) * t;
+    Color::from_rgba(
+        m(a.red(), b.red()),
+        m(a.green(), b.green()),
+        m(a.blue(), b.blue()),
+        m(a.alpha(), b.alpha()),
+    )
+    .unwrap_or(b)
 }
 
 fn with_alpha(mut c: Color, a: f32) -> Color {
@@ -328,11 +443,11 @@ fn draw_check(p: &mut Painter<'_>, x: f32, y: f32, on: bool, locked: bool, hov: 
     }
 }
 
-fn section_label(p: &mut Painter<'_>, x: f32, y: f32, text: &str) {
+pub(super) fn section_label(p: &mut Painter<'_>, x: f32, y: f32, text: &str) {
     p.text(x, y, &text.to_uppercase(), Weight::SemiBold, 11.0, muted());
 }
 
-fn made_by(p: &mut Painter<'_>, x: f32, y: f32) {
+pub(super) fn made_by(p: &mut Painter<'_>, x: f32, y: f32) {
     let w = p.text(x, y, "made by ", Weight::Regular, 12.0, muted());
     p.text(x + w, y, crate::PUBLISHER, Weight::Bold, 12.0, text());
 }
@@ -351,7 +466,11 @@ fn target_label(t: &str) -> String {
 /// Dessine l'écran courant et renvoie les actions de l'image.
 pub fn draw(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
     f.modal_open = m.confirm.is_some() || (m.screen == Screen::Braise && m.show_options);
+    if let Some(what) = &m.opening {
+        return super::home::opening(f, what);
+    }
     match m.screen {
+        Screen::Home => super::home::home(f, m),
         Screen::Braise => braise(f, m),
         Screen::Atelier => atelier(f, m, slides),
         Screen::Hub => hub(f, m),
@@ -365,6 +484,45 @@ pub fn draw(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
     }
 }
 
+/// Dessine l'image suivante d'une fenêtre animée : fondu si l'écran a changé, puis étincelles par
+/// dessus. Renvoie les actions demandées et les zones cliquables ; l'image est dans [`Fx::shown`].
+///
+/// # Errors
+/// Image impossible à créer (taille nulle).
+pub fn animate(
+    fx: &mut Fx,
+    m: &Model,
+    fonts: &super::paint::Fonts,
+    slides: &Slides,
+    scale: f32,
+    pointer: Pointer,
+) -> crate::Result<(Vec<Action>, Vec<R>)> {
+    fx.set_motion(m.motion());
+    let status = std::mem::discriminant(&m.update_status());
+    let confirm = m.confirm.as_ref().map(|c| &c.title);
+    let screen = (m.screen, &m.opening);
+    let failed = m.work.error.is_some();
+    fx.begin(
+        m.time,
+        screen,
+        (screen, confirm, m.show_options, failed, status, &m.notice),
+    );
+    let size = |v: f32| (v * scale).round().max(1.0) as u32;
+    let (w, h) = (size(WIDTH), size(HEIGHT));
+    let image = fx
+        .blank(w, h)
+        .ok_or_else(|| crate::SetupError::System(format!("image {w}×{h} impossible à créer")))?;
+    let mut p = Painter::on(image, scale, fonts);
+    let mut f = Frame::animated(&mut p, pointer, std::mem::take(fx));
+    draw(&mut f, m, slides);
+    let out = (std::mem::take(&mut f.actions), std::mem::take(&mut f.hits));
+    *fx = f.fx;
+    fx.cross_fade(&mut p);
+    fx.draw_sparks(&mut p, false);
+    fx.keep(p.pixmap);
+    Ok(out)
+}
+
 /// Vrai si un appui en `pos` doit déplacer la fenêtre (barre de titre hors boutons).
 pub fn is_drag_zone(hits: &[R], pos: (f32, f32)) -> bool {
     pos.1 < 40.0 && !hits.iter().any(|h| h.contains(pos))
@@ -373,27 +531,28 @@ pub fn is_drag_zone(hits: &[R], pos: (f32, f32)) -> bool {
 // ---------------------------------------------------------------- Braise
 
 fn braise(f: &mut Frame<'_, '_>, m: &Model) {
-    f.p.clear(bg_deep());
-    f.p.glow(WIDTH / 2.0, 190.0, 240.0, rgba(0xf08a3c, 0.13));
+    f.scenery(9.0);
     f.window_buttons();
-
     let Some(payload) = &m.payload else {
         return;
     };
     let cx = WIDTH / 2.0;
     let mut y = 70.0;
-    // Logo et ombre orangée.
-    f.p.shadow(
-        R::new(cx - 42.0, y + 10.0, 84.0, 84.0),
-        24.0,
-        22.0,
-        rgba(0xf08a3c, 0.22),
-    );
-    draw_logo(f.p, cx - 42.0, y, 84.0);
+    forged_logo(f, cx - 42.0, y, 84.0);
     y += 84.0 + 22.0;
     let ww = wordmark_width(f.p, 44.0);
-    draw_wordmark(f.p, cx - ww / 2.0, y, 44.0);
+    forged_wordmark(f, cx - ww / 2.0, y, 44.0);
     y += 58.0;
+    f.rise(5.0, |f| braise_details(f, m, payload, y));
+}
+
+fn braise_details(
+    f: &mut Frame<'_, '_>,
+    m: &Model,
+    payload: &crate::payload::PayloadManifest,
+    mut y: f32,
+) {
+    let cx = WIDTH / 2.0;
     f.p.text_centered(
         cx,
         y,
@@ -426,44 +585,13 @@ fn braise(f: &mut Frame<'_, '_>, m: &Model) {
 
     // Gros bouton Installer.
     let btn = R::new(cx - 140.0, y, 280.0, 56.0);
-    let enabled = m.license_ok;
-    let hov = enabled && f.hover(btn);
-    let bg = if !enabled {
-        rgb(0x6b4a30)
-    } else if hov {
-        accent_hover()
-    } else {
-        accent()
-    };
-    if enabled {
-        f.p.shadow(
-            btn,
-            14.0,
-            14.0,
-            rgba(0xf08a3c, if hov { 0.30 } else { 0.18 }),
-        );
-    }
-    f.p.fill_rrect(btn, 14.0, bg);
-    let label = "Installer";
-    let lw = f.p.measure(label, Weight::ExtraBold, 18.0);
-    let gx = btn.cx() - (lw + 30.0) / 2.0;
-    let fg = if enabled {
-        on_accent()
-    } else {
-        with_alpha(on_accent(), 0.6)
-    };
-    draw_icon(f.p, Icon::Download, gx + 10.0, btn.cy(), 20.0, fg);
-    f.p.text(
-        gx + 30.0,
-        btn.cy() - 11.5,
-        label,
-        Weight::ExtraBold,
-        18.0,
-        fg,
+    f.big_button(
+        btn,
+        Icon::Download,
+        "Installer",
+        m.license_ok,
+        Action::Install,
     );
-    if enabled {
-        f.hit(btn, Action::Install);
-    }
     y += 56.0 + 16.0;
 
     // Dossier + Modifier.
@@ -524,6 +652,11 @@ fn braise(f: &mut Frame<'_, '_>, m: &Model) {
 fn options_sheet(f: &mut Frame<'_, '_>, m: &Model) {
     f.p.fill_rect(R::new(0.0, 0.0, WIDTH, HEIGHT), rgba(0x0c0d0f, 0.62));
     f.begin_modal();
+    f.appear("options", |f| options_box(f, m));
+    f.end_modal();
+}
+
+fn options_box(f: &mut Frame<'_, '_>, m: &Model) {
     let s = R::new(140.0, 70.0, 600.0, 420.0);
     f.p.shadow(s, 14.0, 24.0, rgba(0, 0.35));
     f.p.panel(s, 14.0, panel(), border());
@@ -650,7 +783,6 @@ fn options_sheet(f: &mut Frame<'_, '_>, m: &Model) {
         true,
         Action::ToggleOptions,
     );
-    f.end_modal();
 }
 
 // ---------------------------------------------------------------- Atelier
@@ -663,14 +795,30 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
     let period = 6.0;
     let idx = ((m.time / period) as usize) % n;
     let t = (m.time % period) / period;
-    if let Some((img, _)) = slides.images.get(idx) {
-        f.p.image(img, left, 1.0);
-    }
+    // Lent travelling, dans un sens différent pour chaque image.
+    let travel = |f: &mut Frame<'_, '_>, i: usize, age: f32, opacity: f32| {
+        if let Some((img, _)) = slides.images.get(i) {
+            let k = if f.fx.motion() {
+                age / (period * 1.12)
+            } else {
+                0.0
+            };
+            let x = if i.is_multiple_of(2) { k } else { 1.0 - k };
+            f.p.cover(img, left, 1.04 + 0.10 * k, (x, 0.5), opacity);
+        }
+    };
+    let age = m.time % period;
     let fade = ((t - 0.88) / 0.12).clamp(0.0, 1.0);
-    if fade > 0.0
-        && let Some((img, _)) = slides.images.get((idx + 1) % n)
-    {
-        f.p.image(img, left, fade);
+    // L'image arrivée pendant le fondu continue sur sa lancée.
+    let before = 0.12 * period;
+    travel(
+        f,
+        idx,
+        if m.time < period { age } else { age + before },
+        1.0,
+    );
+    if fade > 0.0 {
+        travel(f, (idx + 1) % n, age - 0.88 * period, fade);
     }
     f.p.fill_rect(left, rgba(0x15161a, 0.22));
     f.p.vgradient(
@@ -773,7 +921,9 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
 
     f.p.text(x, 54.0, &w.title, Weight::ExtraBold, 22.0, text());
     f.p.text(x, 84.0, &w.remaining_text(), Weight::Regular, 13.0, muted());
-    let pct = (w.fraction() * 100.0).floor() as u32;
+    // La barre glisse d'une valeur à l'autre ; une nouvelle étape repart de zéro.
+    let shown = f.fx.glide(("avancement", &w.title), w.fraction(), 9.0);
+    let pct = (shown * 100.0 + 0.01).floor() as u32;
     let pct_t = format!("{pct}");
     let sw = f.p.measure("%", Weight::ExtraBold, 24.0);
     let nw = f.p.measure(&pct_t, Weight::ExtraBold, 48.0);
@@ -789,12 +939,10 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
 
     let bar = R::new(x, 122.0, right - x, 8.0);
     f.p.fill_rrect(bar, 4.0, panel_header());
-    if w.fraction() > 0.0 {
-        f.p.fill_rrect(
-            R::new(bar.x, bar.y, (bar.w * w.fraction()).max(8.0), 8.0),
-            4.0,
-            accent(),
-        );
+    if shown > 0.0 {
+        let run = R::new(bar.x, bar.y, (bar.w * shown).max(8.0), 8.0);
+        molten(f, run, bar);
+        f.fx.trickle((run.right(), run.cy()), 26.0, 130.0);
     }
 
     let list = R::new(
@@ -814,8 +962,11 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
         let cy = r.cy();
         match row.state {
             RowState::Verified => {
-                f.p.fill_circle(r.x + 19.0, cy, 9.0, ok());
-                draw_icon(f.p, Icon::Check, r.x + 19.0, cy, 11.0, on_accent());
+                let t = f.fx.since(("vérifié", &row.id), 0.45);
+                let s = super::fx::spring(t);
+                f.p.fill_rrect(r, 8.0, rgba(0x7bd88f, 0.16 * (1.0 - t)));
+                f.p.fill_circle(r.x + 19.0, cy, 9.0 * s, ok());
+                draw_icon(f.p, Icon::Check, r.x + 19.0, cy, 11.0 * s, on_accent());
                 f.p.text(
                     r.x + 40.0,
                     cy - 9.0,
@@ -835,8 +986,7 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
             }
             RowState::Running => {
                 f.p.fill_rrect(r, 8.0, rgba(0xf08a3c, 0.12));
-                let a = m.time * 6.0;
-                f.p.arc(r.x + 19.0, cy, 8.0, (a, a + 4.4), 2.0, accent());
+                spinner(f, m, r.x + 19.0, cy);
                 f.p.text(r.x + 40.0, cy - 9.0, &row.name, Weight::Bold, 14.0, text());
                 let frac = if row.total > 0 {
                     (row.done as f64 / row.total as f64).clamp(0.0, 1.0) as f32
@@ -947,6 +1097,12 @@ pub fn wrap(p: &Painter<'_>, text: &str, weight: Weight, size: f32, max_w: f32) 
 
 // ---------------------------------------------------------------- Hub
 
+pub(super) fn current_installed(m: &Model) -> bool {
+    m.state
+        .as_ref()
+        .is_some_and(|s| s.current_version().is_some())
+}
+
 fn hub(f: &mut Frame<'_, '_>, m: &Model) {
     f.p.clear(bg());
     // Barre de titre.
@@ -955,12 +1111,21 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
     f.p.text(
         52.0 + ww + 6.0,
         14.0,
-        "Setup",
+        "Versions",
         Weight::SemiBold,
         15.0,
         muted(),
     );
     f.p.fill_rect(R::new(0.0, 47.0, WIDTH, 1.0), panel_header());
+    if current_installed(m) {
+        f.button(
+            R::new(WIDTH - 96.0 - 160.0 - 10.0 - 92.0, 9.0, 92.0, 32.0),
+            "Accueil",
+            Kind::Secondary,
+            true,
+            Action::ShowHome,
+        );
+    }
     // Canal Stable / Préversion.
     let seg = R::new(WIDTH - 96.0 - 160.0, 9.0, 160.0, 32.0);
     f.p.panel(seg, 8.0, panel(), border());
@@ -1010,11 +1175,8 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
     };
 
     // Bandeau de mise à jour.
-    let update = current.as_deref().and_then(|cur| match &m.releases {
-        Fetch::Ready(list) => crate::releases::update_for(list, m.channel, cur).cloned(),
-        _ => None,
-    });
-    if let Some(up) = &update {
+    let status = m.update_status();
+    if let UpdateStatus::Available(up) = &status {
         let b = R::new(x, y, right - x, 74.0);
         f.p.panel(b, 12.0, rgb(0x2a2016), rgb(0x6b4426));
         f.p.fill_rrect(
@@ -1121,18 +1283,14 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
         let mut bx = card.right() - 18.0;
         bx -= 104.0;
         let lr = R::new(bx, by, 104.0, 36.0);
-        let hov = f.hover(lr);
-        f.p.fill_rrect(lr, 8.0, if hov { accent_hover() } else { accent() });
-        draw_icon(f.p, Icon::Play, lr.x + 28.0, lr.cy(), 14.0, on_accent());
-        f.p.text(
-            lr.x + 42.0,
-            lr.cy() - 8.5,
+        f.any_button(
+            lr,
+            Some(Icon::Play),
             "Lancer",
-            Weight::Bold,
-            14.0,
-            on_accent(),
+            Kind::Primary,
+            true,
+            Action::Launch,
         );
-        f.hit(lr, Action::Launch);
         bx -= 10.0 + 92.0;
         f.button(
             R::new(bx, by, 92.0, 36.0),
@@ -1186,15 +1344,7 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
     let row_h = 48.0;
     match &m.releases {
         Fetch::Loading => {
-            let a = m.time * 6.0;
-            f.p.arc(
-                list.x + 30.0,
-                list.y + 24.0,
-                8.0,
-                (a, a + 4.4),
-                2.0,
-                accent(),
-            );
+            spinner(f, m, list.x + 30.0, list.y + 24.0);
             f.p.text(
                 list.x + 50.0,
                 list.y + 15.0,
@@ -1338,6 +1488,11 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
 fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
     f.p.fill_rect(R::new(0.0, 0.0, WIDTH, HEIGHT), rgba(0x0c0d0f, 0.62));
     f.begin_modal();
+    f.appear(&c.title, |f| confirm_box(f, c));
+    f.end_modal();
+}
+
+fn confirm_box(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
     let lines = wrap(f.p, &c.body, Weight::Regular, 14.0, 440.0 - 48.0);
     let shown = lines.len().clamp(3, 14);
     let h = 137.0 + shown as f32 * 21.0;
@@ -1368,7 +1523,6 @@ fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
             true,
             Action::CancelConfirm,
         );
-        f.end_modal();
         return;
     }
     let cw = f.p.measure(&c.confirm_label, Weight::Bold, 14.0) + 40.0;
@@ -1386,7 +1540,6 @@ fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
         true,
         Action::CancelConfirm,
     );
-    f.end_modal();
 }
 
 /// Rend un écran du modèle en image RGBA (tests, captures `--screenshot`).

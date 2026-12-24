@@ -130,6 +130,16 @@ fn refresh_hub() {
             Ok(false) => {}
             Err(e) => eprintln!("SimpleEngine Setup garde son ancienne version : {e}"),
         }
+        // L'ancien hub a laissé deux raccourcis : le nouveau n'en garde qu'un, vers l'accueil.
+        if se_starter::has_old_shortcuts(&root) {
+            let hub = root.join(se_starter::INSTALLED_HUB);
+            if let Err(e) = std::process::Command::new(&hub)
+                .arg(se_starter::ONE_SHORTCUT_ARG)
+                .spawn()
+            {
+                eprintln!("{} ne démarre pas : {e}", hub.display());
+            }
+        }
     }
 }
 
@@ -218,6 +228,8 @@ struct App {
     detached: Vec<Detached>,
     last: Instant,
     started: Instant,
+    /// Première image affichée : l'accueil peut se fermer.
+    shown: bool,
     error: Option<anyhow::Error>,
     /// Fichiers déplacés ou modifiés hors de l'éditeur (phase 133).
     assets: AssetWatch,
@@ -534,6 +546,10 @@ impl App {
             self.handle_window_requests();
         }
         profiler.end_frame();
+        if !self.shown {
+            self.shown = true;
+            se_starter::signal_ready();
+        }
         if self.ui.exit_requested {
             event_loop.exit();
         }
@@ -802,6 +818,7 @@ fn run(options: Options) -> Result<()> {
         detached: Vec::new(),
         last: now,
         started: now,
+        shown: false,
         error: None,
         assets: AssetWatch::default(),
     };

@@ -1272,8 +1272,10 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             let size = cache_size(s.position);
             let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
             let gain = through * albedo;
-            // Un point trop proche du précédent verrait le grain des cases.
-            if distance(s.position, from_point) > size * 1.5 {
+            // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
+            // éclaire directement ce qu'on voit, suit toujours son chemin : lu dans le cache, il
+            // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
+            if bounce > 1u && distance(s.position, from_point) > size * 1.5 {
                 // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                 let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                 let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;

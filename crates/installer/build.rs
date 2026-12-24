@@ -1,5 +1,5 @@
 //! Sous Windows : icône, manifeste (pas de demande d'administrateur, DPI par écran) et
-//! propriétés du binaire (« SimpleGames », « SimpleEngine Setup », version).
+//! propriétés du binaire (« SimpleGames », « SimpleEngine », version).
 
 fn main() {
     println!("cargo:rerun-if-changed=windows/setup.rc.in");

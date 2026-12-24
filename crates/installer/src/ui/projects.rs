@@ -123,10 +123,10 @@ pub(super) fn projects(f: &mut Frame<'_, '_>, m: &Model) {
     f.window_buttons();
     f.button(
         R::new(WIDTH - 200.0, 8.0, 104.0, 30.0),
-        "Versions",
+        "Accueil",
         Kind::Secondary,
         true,
-        Action::ShowHub,
+        Action::ShowHome,
     );
 
     // Nouveau projet, à gauche.

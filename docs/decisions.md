@@ -14,7 +14,7 @@ Version détaillée (options écartées, avantages/inconvénients) : guide « Mo
 | Cible | 1000 joueurs par serveur |
 | Genres | Tous genres ; optimisations poussées pour le rythme lent en ligne : MMO, survie, RP, Life, type Sims |
 | Plateforme | Windows (client), cible Steam ; serveur Windows + Linux |
-| Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
+| Distribution du moteur | Installeur maison **SimpleEngine Setup** (Rust, made by SimpleGames, écrans Braise + Atelier + Hub retenus le 2026-12-20, accueil animé au lancement depuis le 2026-12-24) ; releases GitHub par tag `vX.Y.Z` avec installeur, version portable, zip des sources et `SHA256SUMS.txt` |
 | Dépôt | `main` protégée, fusion par pull request uniquement, seuls le mainteneur et son assistant IA fusionnent, via le contournement administrateur ; les autres PR exigent son approbation (2026-12-20) |
 | Signature de code | Aucune pour l'instant (2026-12-20) : certificat jugé trop cher (100 à 300 € par an). L'avertissement SmartScreen est documenté (README, wiki) et chaque release publie `SHA256SUMS.txt` |
 
@@ -2548,3 +2548,18 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Outil à plusieurs modes | Le mode le plus risqué compte ; `use_tool` porte donc le pire cas | Le logiciel d'IA décide avant de voir les arguments |
 | « Tourné vers l'extérieur » | Internet, Steam, serveur distant, joueurs connectés et textes qu'ils écrivent | Ce qui en revient n'est pas sûr, ce qui y part ne se reprend pas |
 | Permissions | Inchangées | Les annotations informent, les permissions bloquent |
+
+## Accueil au lancement — 2026-12-24
+
+Demande de Thomas : un installeur animé qui soit la première page au lancement du moteur, dise s'il y a une mise à jour, et évite d'avoir deux raccourcis.
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Programme | Le même binaire installe, puis sert d'accueil | Un seul raccourci, un seul programme à tenir à jour |
+| Mise à jour | Proposée, jamais installée toute seule ; l'ancienne version reste | Un projet en cours ne change pas de moteur sans qu'on l'ait choisi |
+| Vérification | À chaque lancement, dix secondes au plus, sans bloquer « Ouvrir » | Le moteur s'ouvre aussi vite sans Internet |
+| Double-clic sur un `.seproj` | Va droit à l'éditeur | On a déjà choisi quoi ouvrir |
+| Nom du fichier | Reste `SimpleEngine Setup.exe` | Les versions 0.2.x, le registre et l'association `.seproj` le cherchent sous ce nom |
+| Raccourcis retirés par l'utilisateur | Pas recréés à la reprise | C'était son choix ; un lien de la page des versions les remet |
+| Fermeture de l'accueil | Au signal de l'éditeur après sa première image (`SE_READY_FILE`) | L'écran ne reste jamais vide, et un éditeur qui plante est signalé |
+| Animations | Rendu logiciel, sans dépendance nouvelle ; un interrupteur les coupe | Marche sans pilote graphique ; certaines personnes ne les supportent pas |
