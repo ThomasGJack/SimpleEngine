@@ -2560,7 +2560,7 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Liquides | La phase 185 ne change pas | Aucune vidéo de liquide dans ce lot |
 | But de la feuille de route 3 | Fidélité aux références, coût presque nul et bon résultat sans réglage : trois critères par phase, tenus ensemble | Demande du mainteneur : du réalisme pour les débutants, dans un moteur fidèle et fiable |
 
-## Feuille de route 3, phases 192 à 217 — 2026-12-24
+## Feuille de route 3, phases 192 à 218 — 2026-12-24
 
 | Sujet | Décision | Raison |
 |---|---|---|
@@ -2572,3 +2572,5 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Valeurs sans source confirmée | Écrites « à relever », sans nombre | Une cible inventée tromperait le tableau de fidélité |
 | Coûts et tolérances | Choix de départ, à revoir après la première mesure sur le PC fixe | Aucun de ces systèmes n'existe encore |
 | Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
+| Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique et mesures d'abord ; copie dans `vendor/` par défaut ; ECS maison seulement si le banc le justifie. `bevy_ecs` reste la brique en place d'ici là | Le mainteneur veut l'indépendance avant la vitesse ; une copie la donne sans récrire la partie la plus délicate du moteur |
+| Dérivations | Les nôtres, dès l'étape 1 | Celles de Bevy cherchent `bevy_ecs` dans les dépendances de chaque crate : réexporter ne suffit pas |

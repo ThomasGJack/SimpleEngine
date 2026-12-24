@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 218**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 219**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -33,7 +33,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
-| Feuille de route 3 (pas commencée) | 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217 |
+| Feuille de route 3 (pas commencée) | 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218 |
 
 ## Bloc P — Premier jeu
 
@@ -993,7 +993,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AV — Juger et compléter le réalisme
 
-*Règles communes aux phases 192 à 217 : chaque nombre attendu porte sa source ; quand aucune mesure publiée n'a été confirmée, la phase le dit et commence par en trouver une. Les coûts en millisecondes et les tolérances sont des choix de départ, pas des mesures. Un jeu de données n'entre dans le dépôt qu'après vérification de sa licence ; sinon, on garde le lien.*
+*Règles communes aux phases 192 à 218 : chaque nombre attendu porte sa source ; quand aucune mesure publiée n'a été confirmée, la phase le dit et commence par en trouver une. Les coûts en millisecondes et les tolérances sont des choix de départ, pas des mesures. Un jeu de données n'entre dans le dépôt qu'après vérification de sa licence ; sinon, on garde le lien.*
 
 ### [ ] Phase 192 — Tableau de fidélité
 - **Vague :** feuille de route 3 (la première : avant toutes les autres phases de réalisme)
@@ -1710,13 +1710,41 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un clic, puis une liste en français simple, du plus grave au moins grave, avec « me montrer » et « corriger » ;
   - par MCP, « joue à mon jeu et dis-moi ce qui ne va pas » rend le rapport, les preuves et la carte.
 
+## Bloc BD — Un cœur à nous
+
+### [ ] Phase 218 — Ne plus dépendre de Bevy
+- **Vague :** feuille de route 3 (étapes 1 et 2 tôt, entre deux lots ; étape 3 après leurs mesures)
+- **Pourquoi :** tous les objets d'un jeu vivent dans `bevy_ecs`, une brique que nous ne maîtrisons pas. Le mainteneur veut l'indépendance d'abord, et craint qu'elle freine le moteur un jour. Rien ne l'a encore mesuré : `banc_cpu` donne le temps de chaque étape du tick, pas la part de l'ECS.
+- **Référence :** `bevy_ecs` 0.20.1 tel qu'il est aujourd'hui : même résultat, et sa vitesse comme plancher. Licence MIT ou Apache 2.0, qui permet une copie modifiée.
+- **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
+- **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
+- **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
+- **Livrables :** un moteur dont l'ECS est à nous, en trois étapes utiles chacune seule.
+  - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans un seul crate ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
+  - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;
+  - **3. décider sur les chiffres :** par défaut, une copie dans `vendor/`, réduite à ce que SE utilise et améliorée là où le banc montre une perte ; un ECS maison seulement si l'ECS prend plus de 20 % du tick et qu'un prototype va au moins 1,5 fois plus vite que la copie améliorée. Ces deux seuils sont des choix de départ.
+- **À respecter :**
+  - l'étape 1 ne change aucun comportement ; elle se fait d'un bloc, entre deux lots, pour ne pas gêner les autres travaux ;
+  - une copie se maintient : `LISEZ-MOI.md` liste chaque écart, et les corrections utiles de la version d'origine sont relues à chaque nouvelle version ;
+  - un ECS rapide demande du code `unsafe`, interdit chez nous sauf exception. Une version maison n'est lancée qu'avec l'accord du mainteneur, avec ce code réuni dans un seul crate et vérifié par des outils ;
+  - licence et auteurs de Bevy restent cités dans la copie.
+- **Références que le mainteneur peut fournir :** aucune ; seulement du temps calme sur le PC fixe pour les mesures.
+- **Validé si :**
+  - hors du crate qui sert de porte, une recherche de `bevy` dans le code et les `Cargo.toml` ne trouve rien, et le test refuse un ajout fait exprès ;
+  - **fidélité :** les parties enregistrées avant la phase se rejouent avec la même empreinte à chaque tick, de 1 à 16 fils, sous Windows et sous Linux ;
+  - les scènes, prefabs, sauvegardes et projets d'exemple d'avant s'ouvrent sans conversion, et un client dialogue avec le serveur sans changer de version de protocole ;
+  - **coût :** aucune ligne du banc ni de `banc_cpu` n'est plus lente de plus de 2 % qu'avant, mesuré dans la même séance sur le PC fixe ; la compilation complète ne s'allonge pas de plus de 5 % ;
+  - le choix de l'étape 3 est écrit dans `docs/decisions.md` avec ses mesures, même si la réponse est « la copie suffit » ;
+  - **débutant :** rien ne change pour lui : mêmes scripts Luau, mêmes noms de composants, mêmes messages d'erreur, sans le mot « bevy » ;
+  - par MCP, les outils d'entités et de composants rendent les mêmes réponses qu'avant, et un outil rend la part de l'ECS dans le tick.
+
 ## Ordre conseillé
 
 *Ordre proposé pour la feuille de route 3 entière. Les phases 121, 124, 173, 174, 176 et 177, citées comme dépendances, viennent des vagues précédentes.*
 
 | Vague | Phases | Pourquoi là |
 |---|---|---|
-| A. Mesurer et partager le temps | 192, puis 184 et 179 | Le tableau de fidélité montre chaque écart ; le socle 184, avec son budget commun, rend les suivantes presque gratuites |
+| A. Mesurer et partager le temps | 192, puis 218 (étapes 1 et 2), 184 et 179 | Le tableau de fidélité montre chaque écart ; la porte unique de la 218 passe avant que d'autres phases citent encore `bevy_ecs` ; le socle 184, avec son budget commun, rend les suivantes presque gratuites. L'étape 3 de la 218 attend ses mesures |
 | B. Bases du réalisme | 186, 181, 185, 182, 190, 204, 211 | Lumière, corps, liquides, voiture, marche et matières servent à presque tout le reste |
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
 | D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 |
