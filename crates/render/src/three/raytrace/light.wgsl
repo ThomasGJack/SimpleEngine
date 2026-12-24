@@ -200,6 +200,8 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.6;
+// Le même, pour un miroir ou du chrome.
+const MIRROR_GRAIN: f32 = 0.05;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
 const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
@@ -248,7 +250,9 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     let s = textureLoad(past_specular, q, 0);
     let l = vec2<f32>(luminance(d.rgb), luminance(s.rgb));
     let spread = sqrt(max(vec2<f32>(d.a, s.a) - l * l, vec2<f32>(0.0)) / state.xy);
-    if spread.x + spread.y > CALM_GRAIN * (l.x + l.y) + 1e-4 {
+    // Rien ne lisse un reflet net : son grain se voit tel quel.
+    let calm = mix(MIRROR_GRAIN, CALM_GRAIN, smoothstep(0.1, 0.35, old.roughness));
+    if spread.x + spread.y > calm * (l.x + l.y) + 1e-4 {
         return ALWAYS;
     }
     let turn = params.pace.x;
