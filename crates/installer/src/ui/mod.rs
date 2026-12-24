@@ -3,6 +3,8 @@
 //! - [`paint`] : peintre `tiny-skia` (formes arrondies, texte `ab_glyph`, images) ;
 //! - [`theme`] : couleurs et constantes du thème ;
 //! - [`model`] : état de l'interface et actions (sans effet de bord) ;
+//! - [`fx`] : animations (entrées, survols, fondus, étincelles) ;
+//! - [`home`] : l'**Accueil**, première page du moteur (mise à jour, ouvrir, projets récents) ;
 //! - [`screens`] : les écrans **Braise** (installation en un clic), **Atelier** (vitrine
 //!   pendant la copie) et **Hub** (versions, mises à jour, réparation, désinstallation) ;
 //! - [`projects`] : nouveau projet et projets récents ;
@@ -12,6 +14,8 @@
 
 pub mod app;
 pub mod demo;
+pub mod fx;
+mod home;
 pub mod model;
 pub mod paint;
 pub mod projects;

@@ -11,7 +11,11 @@ use crate::releases::{Asset, Release};
 use crate::state::{InstallState, InstalledVersion, SystemOptions};
 
 /// Écrans disponibles pour `--screenshot`.
-pub const SCREENS: [&str; 9] = [
+pub const SCREENS: [&str; 13] = [
+    "accueil",
+    "nouvelle-version",
+    "hors-ligne",
+    "ouverture",
     "braise",
     "options",
     "atelier",
@@ -68,11 +72,39 @@ fn release(tag: &str, name: &str, date: &str, pre: bool) -> Release {
             crate::GITHUB_REPO
         ),
         assets: vec![Asset {
-            name: format!("SimpleEngine-{v}-windows-x64.zip"),
+            name: format!("SimpleEngine-{v}-{}.zip", crate::current_target()),
             browser_download_url: String::new(),
             size: 96 * MB,
         }],
     }
+}
+
+/// Versions publiées, de la plus récente à la plus ancienne.
+pub fn releases() -> Vec<Release> {
+    vec![
+        release(
+            "v0.2.0",
+            "SimpleEngine 0.2.0 — Ombres en cascades, GI par sondes",
+            "2027-01-15",
+            false,
+        ),
+        release(
+            "v0.1.0",
+            "SimpleEngine 0.1.0 — Première version publique",
+            "2026-12-20",
+            false,
+        ),
+    ]
+}
+
+fn recent() -> Vec<se_starter::RecentProject> {
+    ["Mon jeu", "L'île", "Pong"]
+        .map(|name| se_starter::RecentProject {
+            name: name.into(),
+            path: PathBuf::from(format!(r"C:\Users\joueur\Documents\SimpleEngine\{name}")),
+            opened: 0,
+        })
+        .to_vec()
 }
 
 /// Un modèle prêt à dessiner pour l'écran `name` (voir [`SCREENS`]).
@@ -97,9 +129,8 @@ pub fn model(name: &str) -> Option<Model> {
     };
     let mut m = match name {
         "braise" | "options" | "atelier" | "erreur" => Model::new(Some(manifest()), root(), None),
-        "hub" | "confirm" | "message" | "projets" | "mise-a-jour" => {
-            Model::new(None, root(), Some(state))
-        }
+        "accueil" | "nouvelle-version" | "hors-ligne" | "ouverture" | "hub" | "confirm"
+        | "message" | "projets" | "mise-a-jour" => Model::new(None, root(), Some(state)),
         _ => return None,
     };
     match name {
@@ -151,29 +182,22 @@ pub fn model(name: &str) -> Option<Model> {
         }
         "projets" => {
             m.screen = Screen::Projects;
-            m.projects.recent = [("Mon jeu", "Mon jeu"), ("L'île", "L'île"), ("Pong", "Pong")]
-                .map(|(name, dir)| se_starter::RecentProject {
-                    name: name.into(),
-                    path: PathBuf::from(r"C:\Users\joueur\Documents\SimpleEngine").join(dir),
-                    opened: 0,
-                })
-                .to_vec();
+            m.projects.recent = recent();
+        }
+        "accueil" | "nouvelle-version" | "hors-ligne" | "ouverture" => {
+            m.screen = Screen::Home;
+            m.projects.recent = recent();
+            m.time = 2.0;
+            m.releases = match name {
+                "nouvelle-version" => Fetch::Ready(releases()),
+                "hors-ligne" => Fetch::Failed("connexion impossible".into()),
+                _ => Fetch::Ready(releases().split_off(1)),
+            };
+            m.opening = (name == "ouverture").then(|| "« L'île »".into());
         }
         "hub" | "confirm" | "message" => {
-            m.releases = Fetch::Ready(vec![
-                release(
-                    "v0.2.0",
-                    "SimpleEngine 0.2.0 — Ombres en cascades, GI par sondes",
-                    "2027-01-15",
-                    false,
-                ),
-                release(
-                    "v0.1.0",
-                    "SimpleEngine 0.1.0 — Première version publique",
-                    "2026-12-20",
-                    false,
-                ),
-            ]);
+            m.screen = Screen::Hub;
+            m.releases = Fetch::Ready(releases());
             m.shortcuts_missing = name == "hub";
             if name == "confirm" {
                 m.confirm = Some(super::app::uninstall_confirm());

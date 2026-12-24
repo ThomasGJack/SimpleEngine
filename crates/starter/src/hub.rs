@@ -76,6 +76,30 @@ pub fn refresh_hub(root: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// Variable d'environnement donnée à l'éditeur par l'accueil : le fichier à créer une fois affiché.
+pub const READY_ENV: &str = "SE_READY_FILE";
+
+/// Dit à l'accueil que la fenêtre de l'éditeur est affichée : il peut se fermer. Sans effet si
+/// l'éditeur a été lancé autrement.
+pub fn signal_ready() {
+    if let Some(file) = std::env::var_os(READY_ENV) {
+        // Sans ce fichier, l'accueil se ferme au bout de quelques secondes.
+        let _ = std::fs::write(file, "prêt");
+    }
+}
+
+/// Vrai si les raccourcis de l'installation `root` datent d'avant l'accueil : une mise à jour faite
+/// par un ancien SimpleEngine Setup vient de les recréer, l'un vers l'éditeur, l'autre vers lui.
+pub fn has_old_shortcuts(root: &Path) -> bool {
+    std::fs::read_to_string(root.join("install.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .is_some_and(|s| s["current"].is_string() && s["one_shortcut"] != true)
+}
+
+/// Option de SimpleEngine Setup qui ramène les raccourcis existants à un seul, vers l'accueil.
+pub const ONE_SHORTCUT_ARG: &str = "--one-shortcut";
+
 /// Dossier d'installation d'un éditeur installé par SimpleEngine Setup
 /// (`<racine>/versions/<version>/bin/editor`), `None` pour une version portable ou compilée.
 pub fn installation_of(editor: &Path) -> Option<PathBuf> {
@@ -115,6 +139,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&hub).unwrap(), "hub 0.2.1");
         assert!(!replaced_program(&hub).exists());
         assert!(!refresh_hub(&root).unwrap(), "déjà à jour");
+        assert!(has_old_shortcuts(&root));
+        let state = root.join("install.json");
+        let text = std::fs::read_to_string(&state).unwrap();
+        std::fs::write(&state, text.replacen('{', r#"{"one_shortcut":true,"#, 1)).unwrap();
+        assert!(!has_old_shortcuts(&root));
         let editor = root.join("versions/0.2.1/bin/editor");
         assert_eq!(installation_of(&editor), Some(root.clone()));
         assert_eq!(installation_of(Path::new("/opt/x/bin/editor")), None);

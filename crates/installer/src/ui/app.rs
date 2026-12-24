@@ -16,9 +16,10 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Icon, Window, WindowId};
 
+use super::fx::Fx;
 use super::model::{Action, Confirm, Fetch, Model, Screen, SysToggle, Work};
 use super::paint::{Fonts, Painter, R};
-use super::screens::{self, Frame, Pointer, Slides};
+use super::screens::{self, Pointer, Slides};
 use super::{HEIGHT, WIDTH};
 use crate::error::{Result, SetupError};
 use crate::install::{self, InstallRequest, Progress};
@@ -31,14 +32,26 @@ use crate::system;
 #[derive(Debug)]
 pub enum Msg {
     Progress(Progress),
-    Download { done: u64, total: u64 },
+    Download {
+        done: u64,
+        total: u64,
+    },
     WorkDone(std::result::Result<Installed, String>),
     Releases(std::result::Result<Vec<Release>, String>),
     Picked(Option<PathBuf>),
     ProjectsFolder(Option<PathBuf>),
     Notice(String, Option<InstallState>),
     ShortcutsMissing(bool),
+    /// Les raccourcis d'une ancienne version viennent d'être ramenés à un seul.
+    OneShortcut,
 }
+
+/// Pendant un mouvement : 60 images par seconde.
+const FAST: Duration = Duration::from_micros(16_667);
+/// Braises seules, curseur de saisie : la moitié suffit et ménage le processeur.
+const CALM: Duration = Duration::from_millis(33);
+/// Sans un geste pendant ce temps, le décor s'arrête.
+const REST: Duration = Duration::from_secs(30);
 
 /// Fin d'une installation : état, phrase de succès, et ce qui n'a pas pu se faire.
 type Installed = (InstallState, String, Option<String>);
@@ -52,6 +65,14 @@ struct App {
     window: Option<Rc<Window>>,
     surface: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
     pointer: Pointer,
+    fx: Fx,
+    /// Éditeur en cours de démarrage.
+    launched: Option<system::Launched>,
+    /// Fenêtre au premier plan, et heure du dernier geste : sinon, les braises se reposent.
+    focused: bool,
+    touched: Instant,
+    /// Heure de l'image suivante.
+    next: Instant,
     hits: Vec<R>,
     modifiers: ModifiersState,
     proxy: EventLoopProxy<Msg>,
@@ -67,15 +88,25 @@ struct App {
 /// Ouvre la fenêtre de SimpleEngine Setup et rend la main à la fermeture.
 ///
 /// `ask` : question ou message à montrer d'abord, sur le hub.
-pub fn run(exe: PathBuf, root: Option<PathBuf>, ask: Option<Confirm>) -> Result<()> {
+///
+/// `versions` : ouvre la page des versions au lieu de l'accueil.
+pub fn run(
+    exe: PathBuf,
+    root: Option<PathBuf>,
+    ask: Option<Confirm>,
+    versions: bool,
+) -> Result<()> {
     let payload = Payload::from_exe(&exe).ok().map(|p| p.manifest);
     let root = root.unwrap_or_else(crate::state::detect_root);
     let state = InstallState::load(&root)?;
     let mut model = Model::new(payload, root, state);
-    if ask.is_some() && model.state.is_some() {
+    if (ask.is_some() || versions) && model.state.is_some() {
         model.screen = Screen::Hub;
         model.confirm = ask;
     }
+    model
+        .projects
+        .refresh(&se_starter::RecentProjects::default_file());
     se_starter::check_window_libraries().map_err(|e| SetupError::System(e.to_string()))?;
     let event_loop = EventLoop::<Msg>::with_user_event()
         .build()
@@ -88,6 +119,11 @@ pub fn run(exe: PathBuf, root: Option<PathBuf>, ask: Option<Confirm>) -> Result<
         window: None,
         surface: None,
         pointer: Pointer::default(),
+        fx: Fx::moving(),
+        launched: None,
+        focused: true,
+        touched: Instant::now(),
+        next: Instant::now(),
         hits: Vec::new(),
         modifiers: ModifiersState::empty(),
         proxy: event_loop.create_proxy(),
@@ -98,8 +134,9 @@ pub fn run(exe: PathBuf, root: Option<PathBuf>, ask: Option<Confirm>) -> Result<
         step: Instant::now(),
         error: None,
     };
-    if app.model.screen == Screen::Hub {
+    if matches!(app.model.screen, Screen::Hub | Screen::Home) {
         app.fetch_releases();
+        app.keep_one_shortcut();
         app.look_for_shortcuts();
     }
     event_loop
@@ -136,6 +173,51 @@ impl App {
         });
     }
 
+    /// Installation mise à jour par la 0.2.1 ou avant : un seul raccourci, vers cette page.
+    fn keep_one_shortcut(&self) {
+        if self.model.state.as_ref().is_none_or(|s| s.one_shortcut) {
+            return;
+        }
+        let root = self.model.root.clone();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || match system::keep_one_shortcut(&root) {
+            Ok(true) => {
+                let _ = proxy.send_event(Msg::OneShortcut);
+            }
+            Ok(false) => {}
+            // Nouvel essai au prochain lancement.
+            Err(e) => eprintln!("SimpleEngine : {e}"),
+        });
+    }
+
+    /// L'éditeur démarre : la page le dit, et se ferme quand il est affiché.
+    fn opening(&mut self, what: String, launched: Result<system::Launched>) {
+        match launched {
+            Ok(l) => {
+                self.launched = Some(l);
+                self.model.opening = Some(what);
+                self.touched = Instant::now();
+            }
+            Err(e) => self.model.confirm = Some(failure("SimpleEngine ne démarre pas", &e)),
+        }
+    }
+
+    /// L'éditeur est-il affiché ?
+    fn watch_editor(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(launched) = &mut self.launched else {
+            return;
+        };
+        match launched.poll() {
+            Ok(false) => {}
+            Ok(true) => event_loop.exit(),
+            Err(e) => {
+                self.launched = None;
+                self.model.opening = None;
+                self.model.confirm = Some(failure("SimpleEngine ne démarre pas", &e));
+            }
+        }
+    }
+
     /// Recrée les raccourcis, même écartés à l'installation.
     fn create_shortcuts(&mut self) {
         let Some(mut state) = self.model.state.clone() else {
@@ -147,6 +229,7 @@ impl App {
         std::thread::spawn(move || {
             state.system.desktop_shortcut = true;
             state.system.start_menu = true;
+            state.one_shortcut = true;
             let done = state
                 .save(&root)
                 .and_then(|_| system::integrate(&root, &state));
@@ -174,12 +257,14 @@ impl App {
         };
         self.model.time = self.started.elapsed().as_secs_f32();
         let scale = size.width as f32 / WIDTH;
-        let mut painter = Painter::new(WIDTH, HEIGHT, scale, &self.fonts)?;
-        let (actions, hits) = {
-            let mut f = Frame::new(&mut painter, self.pointer);
-            screens::draw(&mut f, &self.model, &self.slides);
-            (std::mem::take(&mut f.actions), std::mem::take(&mut f.hits))
-        };
+        let (actions, hits) = screens::animate(
+            &mut self.fx,
+            &self.model,
+            &self.fonts,
+            &self.slides,
+            scale,
+            self.pointer,
+        )?;
         self.hits = hits;
         self.pointer.clicked = false;
         surface
@@ -188,15 +273,13 @@ impl App {
         let mut buf = surface
             .buffer_mut()
             .map_err(|e| SetupError::System(format!("affichage : {e}")))?;
-        let pw = painter.pixmap.width() as usize;
-        let ph = painter.pixmap.height() as usize;
-        let src = painter.pixmap.pixels();
-        let (bw, bh) = (w.get() as usize, h.get() as usize);
-        for y in 0..bh.min(ph) {
-            for x in 0..bw.min(pw) {
-                let p = src[y * pw + x];
-                buf[y * bw + x] =
-                    (u32::from(p.red()) << 16) | (u32::from(p.green()) << 8) | u32::from(p.blue());
+        if let Some(image) = self.fx.shown() {
+            let line = image.width() as usize * 4;
+            let rows = image.data().chunks_exact(line);
+            for (to, from) in buf.chunks_exact_mut(w.get() as usize).zip(rows) {
+                for (d, s) in to.iter_mut().zip(from.as_chunks::<4>().0) {
+                    *d = (u32::from(s[0]) << 16) | (u32::from(s[1]) << 8) | u32::from(s[2]);
+                }
             }
         }
         buf.present()
@@ -250,7 +333,8 @@ impl App {
             return;
         };
         let root = self.model.root.clone();
-        self.model.back_to = Screen::Hub;
+        self.model.back_to = self.model.screen;
+        self.model.notice = None;
         self.model.screen = Screen::Atelier;
         self.model.work = Work::download(&version, release.portable_name(crate::current_target()));
         let components = self.components_for_update();
@@ -374,14 +458,20 @@ impl App {
         });
     }
 
-    /// Ouvre un projet dans l'éditeur de la version qui l'a enregistré, puis ferme le hub.
-    fn open_project(&mut self, event_loop: &ActiveEventLoop, dir: &Path) {
-        let m = &mut self.model;
+    /// Ouvre un projet dans l'éditeur de la version qui l'a enregistré.
+    fn open_project(&mut self, dir: &Path) {
+        let m = &self.model;
         let Some(state) = &m.state else { return };
-        match system::launch_project(&m.root, state, dir) {
-            Ok(()) => event_loop.exit(),
-            Err(e) => m.projects.error = Some(e.to_string()),
-        }
+        let launched = system::launch_project(&m.root, state, dir);
+        let name = m
+            .projects
+            .recent
+            .iter()
+            .find(|p| p.path == dir)
+            .map(|p| p.name.clone())
+            .or_else(|| dir.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        self.opening(format!("« {name} »"), launched);
     }
 
     fn act(&mut self, event_loop: &ActiveEventLoop, action: Action) {
@@ -456,10 +546,8 @@ impl App {
             }
             Action::Launch => {
                 if let Some(state) = &m.state {
-                    match system::launch(&m.root, state, &[]) {
-                        Ok(()) => event_loop.exit(),
-                        Err(e) => m.confirm = Some(failure("SimpleEngine ne démarre pas", &e)),
-                    }
+                    let launched = system::launch(&m.root, state, &[]);
+                    self.opening(crate::PRODUCT.into(), launched);
                 }
             }
             Action::ShowProjects => {
@@ -467,7 +555,17 @@ impl App {
                     .refresh(&se_starter::RecentProjects::default_file());
                 m.screen = Screen::Projects;
             }
-            Action::ShowHub => m.screen = Screen::Hub,
+            Action::ShowHub => {
+                m.screen = Screen::Hub;
+                self.look_for_shortcuts();
+            }
+            Action::ShowHome => m.screen = Screen::Home,
+            Action::ToggleMotion => {
+                if let Some(state) = &mut m.state {
+                    state.animations = !state.animations;
+                    let _ = state.save(&m.root);
+                }
+            }
             Action::FocusField(field) => m.projects.focus = Some(field),
             Action::PickTemplate(i) => m.projects.template = i,
             Action::BrowseProjects => {
@@ -479,10 +577,10 @@ impl App {
                 });
             }
             Action::CreateProject => match m.projects.create() {
-                Ok(dir) => self.open_project(event_loop, &dir),
+                Ok(dir) => self.open_project(&dir),
                 Err(e) => m.projects.error = Some(e),
             },
-            Action::OpenProject(dir) => self.open_project(event_loop, &dir),
+            Action::OpenProject(dir) => self.open_project(&dir),
             Action::Repair => self.repair(),
             Action::Update(v) => self.start_download(v, true),
             Action::InstallSide(v) => self.start_download(v, false),
@@ -563,6 +661,8 @@ fn finish_install(
 ) -> Result<(InstallState, Option<String>)> {
     crate::pack::copy_program(exe, &root.join(crate::setup_exe_name()))?;
     state.system = system_opts;
+    // Une version ajoutée à côté ne refait pas les raccourcis.
+    state.one_shortcut |= integrate;
     state.save(root)?;
     // La version téléchargée apporte son hub. Au pire, l'ancien reste.
     let _ = se_starter::refresh_hub(root);
@@ -602,7 +702,7 @@ impl ApplicationHandler<Msg> for App {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("SimpleEngine Setup")
+            .with_title(crate::PRODUCT)
             .with_inner_size(LogicalSize::new(WIDTH as f64, HEIGHT as f64))
             .with_resizable(false)
             .with_decorations(false)
@@ -638,7 +738,7 @@ impl ApplicationHandler<Msg> for App {
                     None => crate::pack::standard_components(),
                 };
                 if let Progress::Start { .. } = p {
-                    m.work.title = if m.back_to == Screen::Hub {
+                    m.work.title = if m.back_to != Screen::Braise {
                         format!("Installation de {}", m.work.version)
                     } else {
                         "Installation en cours".into()
@@ -658,7 +758,12 @@ impl ApplicationHandler<Msg> for App {
                         m.state = Some(state);
                         m.confirm = warning.map(|w| Confirm::message(notice.clone(), w));
                         m.notice = Some(notice);
-                        m.screen = Screen::Hub;
+                        // Une version ajoutée à côté se retrouve dans la liste des versions.
+                        m.screen = match m.back_to {
+                            Screen::Hub => Screen::Hub,
+                            _ => Screen::Home,
+                        };
+                        self.fx.strike();
                         self.look_for_shortcuts();
                         let m = &self.model;
                         if !matches!(m.releases, Fetch::Ready(_)) {
@@ -706,12 +811,30 @@ impl ApplicationHandler<Msg> for App {
                 self.look_for_shortcuts();
             }
             Msg::ShortcutsMissing(missing) => m.shortcuts_missing = missing,
+            Msg::OneShortcut => {
+                if let Some(state) = &mut m.state {
+                    state.one_shortcut = true;
+                }
+            }
         }
         self.redraw();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if matches!(
+            event,
+            WindowEvent::CursorMoved { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::KeyboardInput { .. }
+        ) {
+            self.touched = Instant::now();
+        }
         match event {
+            WindowEvent::Focused(on) => {
+                self.focused = on;
+                self.touched = Instant::now();
+                self.redraw();
+            }
             WindowEvent::CloseRequested => self.act(event_loop, Action::Close),
             WindowEvent::RedrawRequested => {
                 let dt_work = self.model.screen == Screen::Atelier;
@@ -747,6 +870,8 @@ impl ApplicationHandler<Msg> for App {
                 ..
             } => match state {
                 ElementState::Pressed => {
+                    self.fx.down = true;
+                    self.redraw();
                     if let Some(pos) = self.pointer.pos {
                         if screens::is_drag_zone(&self.hits, pos) {
                             self.act(event_loop, Action::Drag);
@@ -756,6 +881,7 @@ impl ApplicationHandler<Msg> for App {
                     }
                 }
                 ElementState::Released => {
+                    self.fx.down = false;
                     self.pointer.clicked = true;
                     self.redraw();
                 }
@@ -798,13 +924,22 @@ impl ApplicationHandler<Msg> for App {
                         m.confirm = None;
                     } else if m.show_options {
                         m.show_options = false;
+                    } else if matches!(m.screen, Screen::Hub | Screen::Projects)
+                        && screens::current_installed(m)
+                    {
+                        m.screen = Screen::Home;
                     }
                 } else if event.logical_key == Key::Named(NamedKey::Enter)
-                    && m.screen == Screen::Braise
-                    && !m.show_options
-                    && m.license_ok
+                    && !event.repeat
+                    && m.opening.is_none()
                 {
-                    self.act(event_loop, Action::Install);
+                    if m.confirm.is_some() {
+                        // Une question attend une réponse choisie, pas une touche au hasard.
+                    } else if m.screen == Screen::Home {
+                        self.act(event_loop, Action::Launch);
+                    } else if m.screen == Screen::Braise && !m.show_options && m.license_ok {
+                        self.act(event_loop, Action::Install);
+                    }
                 }
                 self.redraw();
             }
@@ -813,14 +948,30 @@ impl ApplicationHandler<Msg> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.model.animating() || self.model.path_focused || self.model.projects.focus.is_some()
-        {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(
-                Instant::now() + Duration::from_millis(33),
-            ));
-            self.redraw();
+        self.watch_editor(event_loop);
+        let m = &self.model;
+        let working = m.animating() || m.path_focused || m.projects.focus.is_some();
+        let resting = !self.focused || self.touched.elapsed() > REST;
+        let scenery = matches!(m.screen, Screen::Home | Screen::Braise);
+        let pace = if self.fx.busy() || (self.fx.motion() && m.animating()) {
+            Some(FAST)
+        } else if working || (scenery && self.fx.motion() && !resting) {
+            Some(CALM)
         } else {
+            None
+        };
+        let Some(pace) = pace else {
             event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        };
+        let now = Instant::now();
+        if now >= self.next {
+            // Cadence fixe : une image lente n'en retarde pas dix autres.
+            self.next = (self.next + pace).max(now);
+            self.redraw();
         }
+        let wake = self.next.min(now + pace);
+        self.next = wake;
+        event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
     }
 }

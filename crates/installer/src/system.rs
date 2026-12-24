@@ -7,7 +7,8 @@
 //! `.desktop` (freedesktop).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
 
 use crate::error::{Result, SetupError};
 use crate::state::{InstallState, total_size};
@@ -69,6 +70,7 @@ const PS_INTEGRATE: &str = r#"
 $ErrorActionPreference = 'Stop'
 $sh = New-Object -ComObject WScript.Shell
 function Lnk($path, $target, $arguments, $dir) {
+  if ($env:SE_KEEP -eq '1' -and -not (Test-Path -LiteralPath $path)) { return }
   New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
   $s = $sh.CreateShortcut($path); $s.TargetPath = $target; $s.Arguments = $arguments
   $s.WorkingDirectory = $dir; $s.IconLocation = "$($env:SE_ICON),0"; $s.Save()
@@ -80,19 +82,21 @@ $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'SimpleEngine'
 $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'SimpleEngine.lnk'
 try {
   if ($env:SE_MENU -eq '1') {
-    Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_EXE '' $env:SE_EXEDIR
-    Lnk (Join-Path $menu 'SimpleEngine Setup.lnk') $env:SE_SETUP '' $env:SE_ROOT
+    Lnk (Join-Path $menu 'SimpleEngine.lnk') $env:SE_SETUP '' $env:SE_ROOT
+    # Jusqu'à la 0.2.1, SimpleEngine Setup avait le sien.
+    $old = Join-Path $menu 'SimpleEngine Setup.lnk'
+    if (Test-Path -LiteralPath $old) { Remove-Item -Force -LiteralPath $old }
   } elseif (Test-Path $menu) { Remove-Item -Recurse -Force $menu }
 } catch { $bad += "menu Démarrer : $($_.Exception.Message)" }
 try {
-  if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_EXE '' $env:SE_EXEDIR }
+  if ($env:SE_DESK -eq '1') { Lnk $desk $env:SE_SETUP '' $env:SE_ROOT }
   elseif (Test-Path $desk) { Remove-Item -Force $desk }
 } catch { $bad += "bureau : $($_.Exception.Message)" }
 $k = 'HKCU:\' + $env:SE_KEY
 New-Item -Force -Path $k | Out-Null
 $v = @{ DisplayName='SimpleEngine'; DisplayVersion=$env:SE_VERSION; Publisher='SimpleGames';
   DisplayIcon=$env:SE_ICON; InstallLocation=$env:SE_ROOT;
-  UninstallString=('"' + $env:SE_SETUP + '" --uninstall'); ModifyPath=('"' + $env:SE_SETUP + '"');
+  UninstallString=('"' + $env:SE_SETUP + '" --uninstall'); ModifyPath=('"' + $env:SE_SETUP + '" --versions');
   URLInfoAbout='https://github.com/ThomasGJack/SimpleEngine'; HelpLink='https://github.com/ThomasGJack/SimpleEngine/wiki' }
 foreach ($n in $v.Keys) { New-ItemProperty -Force -Path $k -Name $n -Value $v[$n] -PropertyType String | Out-Null }
 New-ItemProperty -Force -Path $k -Name EstimatedSize -Value ([int]$env:SE_SIZEKB) -PropertyType DWord | Out-Null
@@ -246,17 +250,34 @@ fn write_icon(root: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Crée ou met à jour raccourcis, entrée de désinstallation et association de fichiers
-/// pour la version courante de `state`.
+/// Crée ou met à jour le raccourci (bureau, menu Démarrer), l'entrée de désinstallation et
+/// l'association de fichiers. Le raccourci ouvre l'accueil, qui ouvre la version courante.
 pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
-    let exe = state
-        .current_exe(root)
-        .ok_or_else(|| SetupError::System("aucune version courante à raccourcir".into()))?;
-    let exe_dir = exe
-        .parent()
-        .and_then(Path::parent)
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| root.to_path_buf());
+    apply_shortcuts(root, state, false)
+}
+
+/// Installation faite par la 0.2.1 ou avant : ses deux raccourcis deviennent un seul, vers
+/// l'accueil. Un raccourci retiré par l'utilisateur ne revient pas. Rend vrai si c'était à faire.
+pub fn keep_one_shortcut(root: &Path) -> Result<bool> {
+    let Some(mut state) = InstallState::load(root)? else {
+        return Ok(false);
+    };
+    if state.one_shortcut || state.current_version().is_none() {
+        return Ok(false);
+    }
+    apply_shortcuts(root, &state, true)?;
+    state.one_shortcut = true;
+    state.save(root)?;
+    Ok(true)
+}
+
+/// `keep` : ne touche qu'aux raccourcis déjà présents.
+fn apply_shortcuts(root: &Path, state: &InstallState, keep: bool) -> Result<()> {
+    if state.current_version().is_none() {
+        return Err(SetupError::System(
+            "aucune version courante à raccourcir".into(),
+        ));
+    }
     let setup = root.join(crate::setup_exe_name());
     let version = state.current.clone().unwrap_or_default();
     let icon = write_icon(root)?;
@@ -265,8 +286,6 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
         powershell(
             PS_INTEGRATE,
             &[
-                ("SE_EXE", exe.display().to_string()),
-                ("SE_EXEDIR", exe_dir.display().to_string()),
                 ("SE_SETUP", setup.display().to_string()),
                 ("SE_ICON", icon.display().to_string()),
                 ("SE_ROOT", root.display().to_string()),
@@ -274,6 +293,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
                 ("SE_KEY", UNINSTALL_KEY.to_string()),
                 ("SE_PROGID", PROG_ID.to_string()),
                 ("SE_SIZEKB", (total_size(state) / 1024).to_string()),
+                ("SE_KEEP", b(keep)),
                 ("SE_MENU", b(state.system.start_menu)),
                 ("SE_DESK", b(state.system.desktop_shortcut)),
                 ("SE_ASSOC", b(state.system.file_association)),
@@ -291,33 +311,28 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
     if let Some(apps) = applications_dir() {
         let main = apps.join("simpleengine.desktop");
         let hub = apps.join("simpleengine-setup.desktop");
+        // Jusqu'à la 0.2.1, SimpleEngine Setup avait son propre raccourci.
+        let _ = std::fs::remove_file(&hub);
         if state.system.start_menu {
             std::fs::create_dir_all(&apps).map_err(|e| SetupError::io(&apps, e))?;
             let entry = desktop_entry(
                 crate::PRODUCT,
-                &exe,
-                &exe_dir,
+                &setup,
+                root,
                 "Le moteur de jeu piloté par l'IA",
                 &icon,
             );
-            std::fs::write(&main, entry).map_err(|e| SetupError::io(&main, e))?;
-            let entry = desktop_entry(
-                "SimpleEngine Setup",
-                &setup,
-                root,
-                "Mettre à jour ou désinstaller SimpleEngine",
-                &icon,
-            );
-            std::fs::write(&hub, entry).map_err(|e| SetupError::io(&hub, e))?;
+            if !keep || main.is_file() {
+                std::fs::write(&main, entry).map_err(|e| SetupError::io(&main, e))?;
+            }
         } else {
             let _ = std::fs::remove_file(&main);
-            let _ = std::fs::remove_file(&hub);
         }
     }
     if let Some(desk) = desktop_dir() {
         let link = desk.join("simpleengine.desktop");
-        if state.system.desktop_shortcut && desk.is_dir() {
-            let entry = desktop_entry(crate::PRODUCT, &exe, &exe_dir, "SimpleEngine", &icon);
+        if state.system.desktop_shortcut && desk.is_dir() && (!keep || link.is_file()) {
+            let entry = desktop_entry(crate::PRODUCT, &setup, root, "SimpleEngine", &icon);
             std::fs::write(&link, entry).map_err(|e| SetupError::io(&link, e))?;
             // Sans le droit d'exécution, plusieurs bureaux (Cinnamon, XFCE) refusent d'ouvrir
             // un raccourci posé sur le bureau.
@@ -327,7 +342,7 @@ pub fn integrate(root: &Path, state: &InstallState) -> Result<()> {
                 std::fs::set_permissions(&link, std::fs::Permissions::from_mode(0o755))
                     .map_err(|e| SetupError::io(&link, e))?;
             }
-        } else {
+        } else if !keep {
             let _ = std::fs::remove_file(&link);
         }
     }
@@ -372,8 +387,47 @@ pub fn unintegrate(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Au-delà, l'accueil se ferme même si l'éditeur ne s'est pas annoncé.
+const OPENING_LIMIT: Duration = Duration::from_secs(45);
+/// Même chose pour une version d'avant l'accueil, qui ne s'annonce jamais.
+const OPENING_LIMIT_OLD: Duration = Duration::from_secs(5);
+
+/// Un éditeur qui démarre.
+#[derive(Debug)]
+pub struct Launched {
+    child: Child,
+    ready: PathBuf,
+    since: Instant,
+    limit: Duration,
+}
+
+impl Launched {
+    /// `Ok(true)` : sa fenêtre est affichée, ou il est temps de lui laisser la place.
+    ///
+    /// # Errors
+    /// L'éditeur s'est arrêté avant de s'afficher.
+    pub fn poll(&mut self) -> Result<bool> {
+        if self.ready.is_file() {
+            return Ok(true);
+        }
+        match self.child.try_wait() {
+            Ok(Some(status)) if !status.success() => Err(SetupError::System(format!(
+                "l'éditeur s'est arrêté avant de s'afficher ({status}). « Versions et réparation », puis « Réparer », remet ses fichiers en état."
+            ))),
+            Ok(Some(_)) => Ok(true),
+            _ => Ok(self.since.elapsed() >= self.limit),
+        }
+    }
+}
+
+impl Drop for Launched {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.ready);
+    }
+}
+
 /// Lance l'éditeur de la version courante (dossier de travail = dossier de la version).
-pub fn launch(root: &Path, state: &InstallState, args: &[String]) -> Result<()> {
+pub fn launch(root: &Path, state: &InstallState, args: &[String]) -> Result<Launched> {
     let exe = state
         .current_exe(root)
         .ok_or_else(|| SetupError::NotInstalled {
@@ -385,7 +439,7 @@ pub fn launch(root: &Path, state: &InstallState, args: &[String]) -> Result<()> 
 
 /// Ouvre un projet (dossier ou `.seproj`) avec la version qui l'a enregistré (phase 157), ou
 /// avec la version courante s'il n'en indique aucune.
-pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Result<()> {
+pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Result<Launched> {
     let dir = project_dir_for(project);
     let args = ["--project".to_owned(), dir.display().to_string()];
     let Some(engine) = project_engine(project) else {
@@ -393,7 +447,7 @@ pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Resu
     };
     let version = state.version_for(&engine).ok_or_else(|| {
         SetupError::System(format!(
-            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}). Installe la {engine} avec « SimpleEngine Setup », puis ouvre à nouveau le projet",
+            "ce projet vient de SimpleEngine {engine}, plus récent que les versions installées ({}). Mets SimpleEngine à jour, puis ouvre à nouveau le projet",
             state.installed_list()
         ))
     })?;
@@ -404,18 +458,37 @@ pub fn launch_project(root: &Path, state: &InstallState, project: &Path) -> Resu
     )
 }
 
-fn launch_exe(root: &Path, exe: &Path, args: &[String]) -> Result<()> {
+/// Vrai si l'exécutable est celui d'une version qui annonce sa fenêtre (après la 0.2.1).
+fn announces(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|v| crate::version::is_newer(v, "0.2.1"))
+}
+
+fn launch_exe(root: &Path, exe: &Path, args: &[String]) -> Result<Launched> {
     let dir = exe
         .parent()
         .and_then(Path::parent)
         .map(Path::to_path_buf)
         .unwrap_or_else(|| root.to_path_buf());
-    Command::new(exe)
+    let ready = std::env::temp_dir().join(format!("simpleengine-ouvert-{}", std::process::id()));
+    let _ = std::fs::remove_file(&ready);
+    let child = Command::new(exe)
         .args(args)
-        .current_dir(dir)
+        .env(se_starter::READY_ENV, &ready)
+        .current_dir(&dir)
         .spawn()
-        .map(|_| ())
-        .map_err(|e| SetupError::io(exe, e))
+        .map_err(|e| SetupError::io(exe, e))?;
+    Ok(Launched {
+        child,
+        ready,
+        since: Instant::now(),
+        limit: if announces(&dir) {
+            OPENING_LIMIT
+        } else {
+            OPENING_LIMIT_OLD
+        },
+    })
 }
 
 /// Ouvre une adresse web dans le navigateur par défaut.
