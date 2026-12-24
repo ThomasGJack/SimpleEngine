@@ -166,15 +166,26 @@ Les mêmes corrections sur RTX 5070 Ti, 1920 × 1080, référence de 4 096 rayon
 | Salle des lampes | 0,111 → 0,055 | 0,070 → 0,060 |
 | Rue mouillée de nuit | 0,061 → 0,042 | 0,116 → 0,115 |
 
-La salle des lampes et la pièce à la fenêtre restent au-dessus de l'objectif de 0,05. Trois causes trouvées ensuite, en comparant à une référence de 8 192 rayons par pixel, et corrigées :
+La salle des lampes et la pièce à la fenêtre restaient au-dessus de l'objectif de 0,05. Trois causes trouvées ensuite, en comparant à une référence de 8 192 rayons par pixel, et corrigées :
 
 | Cause | Correction | Effet (conteneur) |
 |---|---|---|
 | La moyenne des images est rangée sur 16 bits et arrondie toujours dans le même sens : l'image s'assombrissait quand rien ne bougeait | Arrondi au hasard, juste en moyenne (`round_fairly`) | Salle des lampes après 128 images : 0,072 → 0,057 |
-| Une case du cache de lumière oublie d'où elle est regardée. Le soleil renvoyé par le sol dépend de l'angle : un mur était jusqu'à 15 % trop clair, un autre 10 % trop sombre | Lampes et soleil calculés au point exact, cache lu à partir du deuxième rebond | Pièce à la fenêtre stabilisée : 0,070 → 0,051 |
+| Une case du cache de lumière oublie d'où elle est regardée. Le soleil renvoyé par le sol dépend de l'angle : un mur était jusqu'à 15 % trop clair, un autre 10 % trop sombre | Cache lu à partir du deuxième rebond | Pièce à la fenêtre stabilisée : 0,070 → 0,058 |
 | Le lissage s'arrêtait dès le deuxième passage et laissait des taches larges | Tolérance de quatre fois le grain, au lieu de deux | Pièce à la fenêtre après 32 images : 0,071 → 0,066 ; en mouvement : 0,082 → 0,079 |
 
 La référence a aussi son grain : deux images de référence de la même pièce, à 2 048 et 8 192 rayons par pixel, s'écartent déjà de 0,028.
+
+Résultat sur RTX 5070 Ti, 1920 × 1080, référence de 4 096 rayons et 32 rebonds (24 décembre 2026, version 0.2.1 → avec ces corrections) :
+
+| Scène | Immobile, 32 images | Immobile, 128 images | En mouvement | Image (ms) |
+|---|---|---|---|---|
+| Pièce fermée | 0,040 → 0,038 | 0,048 → 0,035 | 0,049 → 0,042 | 19,3 → 22,8 |
+| Pièce à la fenêtre | 0,069 → 0,055 | 0,062 → 0,048 | 0,074 → 0,064 | 15,8 → 17,1 |
+| Salle des lampes | 0,055 → 0,053 | 0,070 → 0,052 | 0,060 → 0,057 | 26,6 → 31,3 |
+| Rue mouillée de nuit | 0,042 → 0,039 | 0,042 → 0,036 | 0,115 → 0,113 | 27,9 → 30,6 |
+
+La salle des lampes reste au-dessus de 0,05, comme la pièce à la fenêtre pendant la première demi-seconde. Le grain entre deux passages monte un peu dans les trois pièces (0,046 → 0,050 dans la salle des lampes). Calculer aussi la lumière directe au point exact à chaque rebond donnait 0,046 au lieu de 0,048 dans la pièce à la fenêtre après 128 images, pour jusqu'à 7 % de temps en plus : écarté.
 
 Pour refaire le tableau :
 

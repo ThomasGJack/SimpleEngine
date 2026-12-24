@@ -1,0 +1,6 @@
+HRTF Measurements of a KEMAR Dummy-Head Microphone
+Bill Gardner and Keith Martin, MIT Media Lab Perceptual Computing, 1994
+Copyright 1994 by the MIT Media Laboratory
+https://sound.media.mit.edu/resources/KEMAR.html
+
+Usage libre, sans restriction, à condition de citer les auteurs.

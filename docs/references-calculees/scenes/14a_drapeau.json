@@ -1,0 +1,176 @@
+{
+ "drapeau": {
+  "longueur_m": 1.5,
+  "hauteur_m": 1.0,
+  "bas_au_dessus_du_sol_m": 4.6,
+  "ourlet_m": 0.02,
+  "gaine_m": 0.04
+ },
+ "etoffe": {
+  "nom": "polyester tissé 110 g/m²",
+  "masse_kg_m2": 0.11,
+  "C11_chaine_N_m": 15000.0,
+  "C22_trame_N_m": 15000.0,
+  "C12_N_m": 2250.0,
+  "C33_cisaillement_N_m": 56.0,
+  "B1_chaine_N_m": 8e-06,
+  "B2_trame_N_m": 6e-06,
+  "B33_torsion_N_m": 1.4e-06
+ },
+ "air": {
+  "masse_volumique_kg_m3": 1.225,
+  "viscosite_m2_s": 1.5e-05
+ },
+ "vent": {
+  "intensite_turbulence_visee": 0.209,
+  "echelle_m": 48.4,
+  "spectre": "von Karman",
+  "source": "EN 1991-1-4, terrain II, z = 6 m",
+  "avertissement": "les rafales plus lentes que 8 s sont coupées : la turbulence du clip est celle de turbulence_obtenue_pct (écart type sur 8 s, en % du vent, x dans le vent, y vers le haut, z de côté)"
+ },
+ "calculs": {
+  "faible": {
+   "cas": "faible",
+   "vent_m_s": 3.0,
+   "turbulent": true,
+   "dx": 0.02,
+   "maille": 0.016666666666666666,
+   "mise": 7.0,
+   "duree": 8.0,
+   "ips": 240,
+   "pas_air": 0.00034722222222222224,
+   "pas_tissu": 1.240079365079365e-05,
+   "mailles_air": [
+    251,
+    211,
+    141
+   ],
+   "masse_kg": 0.18128611111111112,
+   "masse_libre_kg": 0.17853611111111112,
+   "graine": 3,
+   "cs": 0.12,
+   "glisse": true,
+   "turbulence_obtenue_pct": {
+    "x": 5.9,
+    "y": 12.1,
+    "z": 16.1
+   },
+   "vent_moteur_a_10_m_m_s": 3.4328
+  },
+  "moyen": {
+   "cas": "moyen",
+   "vent_m_s": 7.0,
+   "turbulent": true,
+   "dx": 0.02,
+   "maille": 0.016666666666666666,
+   "mise": 5.0,
+   "duree": 8.0,
+   "ips": 240,
+   "pas_air": 0.00016025641025641026,
+   "pas_tissu": 1.232741617357002e-05,
+   "mailles_air": [
+    251,
+    166,
+    141
+   ],
+   "masse_kg": 0.18128611111111112,
+   "masse_libre_kg": 0.17853611111111112,
+   "graine": 3,
+   "cs": 0.12,
+   "glisse": true,
+   "turbulence_obtenue_pct": {
+    "x": 9.4,
+    "y": 14.3,
+    "z": 14.5
+   },
+   "vent_moteur_a_10_m_m_s": 8.0098
+  },
+  "fort": {
+   "cas": "fort",
+   "vent_m_s": 14.0,
+   "turbulent": true,
+   "dx": 0.02,
+   "maille": 0.016666666666666666,
+   "mise": 4.0,
+   "duree": 8.0,
+   "ips": 240,
+   "pas_air": 8.333333333333333e-05,
+   "pas_tissu": 1.1904761904761905e-05,
+   "mailles_air": [
+    251,
+    166,
+    141
+   ],
+   "masse_kg": 0.18128611111111112,
+   "masse_libre_kg": 0.17853611111111112,
+   "graine": 3,
+   "cs": 0.12,
+   "glisse": true,
+   "turbulence_obtenue_pct": {
+    "x": 10.0,
+    "y": 17.3,
+    "z": 18.6
+   },
+   "vent_moteur_a_10_m_m_s": 16.0195
+  }
+ },
+ "composant_windcloth": {
+  "size": [
+   1.5,
+   1.0
+  ],
+  "pins": "side",
+  "density": 0.1207,
+  "color": [
+   0.8,
+   0.8,
+   0.78
+  ],
+  "stripes": [
+   [
+    0.8,
+    0.25,
+    0.05
+   ],
+   [
+    0.8,
+    0.8,
+    0.78
+   ],
+   [
+    0.8,
+    0.25,
+    0.05
+   ],
+   [
+    0.8,
+    0.8,
+    0.78
+   ],
+   [
+    0.8,
+    0.25,
+    0.05
+   ]
+  ]
+ },
+ "environment": {
+  "roughness": 0.05,
+  "gusts": 1.0,
+  "hauteur_du_vent_voulu_m": 5.1,
+  "formule": "wind = U ln((10 + z0) / z0) / ln((h + z0) / z0)"
+ },
+ "camera": {
+  "position": [
+   5.9,
+   2.3,
+   15.5
+  ],
+  "cible": [
+   3.22,
+   4.78,
+   0.0
+  ],
+  "fov_vertical_deg": 14.8
+ }
+}

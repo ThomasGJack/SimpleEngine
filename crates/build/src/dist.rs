@@ -23,7 +23,7 @@ use std::process::Command;
 
 use crate::BuildError;
 use crate::android::{self, Abi, ApkContent, SigningKey};
-use crate::licences::write_licences;
+use crate::licences::{Program, write_licences};
 use crate::pak::{PakCompression, PakReport, write_pak, write_pak_with};
 use crate::platforms::{DistPlatform, finish_platform};
 use crate::private_paths::PrivatePaths;
@@ -384,12 +384,16 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         &pak_path,
         &options.workspace,
     )?;
-    write_licences(&project_dir, &game_dir)?;
+    let program = Program::Game {
+        platform,
+        steam: options.steam,
+    };
+    write_licences(&project_dir, &game_dir, program)?;
     if platform == DistPlatform::MacOs
         && let Some(contents) = executable.parent().and_then(Path::parent)
     {
         // Le paquet `.app` circule souvent sans son dossier.
-        write_licences(&project_dir, &contents.join("Resources"))?;
+        write_licences(&project_dir, &contents.join("Resources"), program)?;
     }
     // Phase 108 : le jeu en ligne rejoint son serveur, livré à côté.
     let (launch_file, server_dir) = match &project.multiplayer {
@@ -408,7 +412,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, BuildError> {
         None => (None, None),
     };
     if let Some(dir) = &server_dir {
-        write_licences(&project_dir, dir)?;
+        write_licences(&project_dir, dir, Program::Server(platform))?;
     }
     let steam_files = match project.steam {
         Some(steam) => write_steam_scripts(&project, steam, platform, &options.out)?,
@@ -534,7 +538,13 @@ fn build_android(
         pak: &pak_path,
         pak_hash: &pak.hash,
         icon: &icon,
-        licences: &crate::licences_text(&project_dir(&options.project))?,
+        licences: &crate::licences_text(
+            &project_dir(&options.project),
+            Program::Game {
+                platform: DistPlatform::Android,
+                steam: false,
+            },
+        )?,
     };
     android::write_apk(&content, &key, &apk)?;
     // L'archive est dans l'APK.

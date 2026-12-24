@@ -17,6 +17,7 @@ wasm-bindgen --target web --no-typescript --remove-name-section --remove-produce
 cp crates/demos/page/*.{html,css,js} "$out/"
 cp crates/demos/page/images/*.jpg "$out/images/" 2>/dev/null || true
 cp assets/models/personnage_lod{0,1,2}.glb "$out/"
+cargo run -p se_build --bin sebuild -- --licences demos "$out/licences.txt"
 
 # Tailles lues par la barre de chargement : octets décompressés, et compressés sur le réseau.
 {

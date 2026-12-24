@@ -193,6 +193,11 @@ pre code { background: none; padding: 0; }
 .dl__autres ul { list-style: none; padding: 0; margin: 10px 0 0; }
 .dl__autres li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--bord); font-size: .9rem; }
 .dl__autres li span { color: var(--texte-3); white-space: nowrap; }
+.dl__nouveautes { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--bord); }
+.dl__nouveautes h4 { margin: 0 0 6px; }
+.dl__nouveautes ul { margin: 10px 0; padding-left: 1.1em; }
+.dl__nouveautes li { margin: 6px 0; font-size: .92rem; color: var(--texte-2); }
+.dl__nouveautes li b { color: var(--texte); }
 .note { margin-top: 18px; background: var(--bg-2); border: 1px solid var(--bord); border-left: 3px solid var(--warn); border-radius: 8px; padding: 12px 14px; font-size: .88rem; color: var(--texte-2); }
 .note b { color: var(--texte); }
 .dl__cote img { border-radius: 10px; border: 1px solid var(--bord); margin-bottom: 18px; }

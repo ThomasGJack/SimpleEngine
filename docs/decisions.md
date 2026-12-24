@@ -959,7 +959,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Où il tourne | Clients et solo, dès la qualité moyenne ; serveur, tests et qualité basse gardent les gouttes | Le serveur décide seulement où le liquide arrive ; l'image demande le détail. Un fil à part calcule le tick suivant : l'image a un tick de retard, jamais d'attente si le calcul tient dans le tick |
 | Finesse | Trois cellules dans le rayon du filet ; au-delà du budget de la qualité (6 000, 16 000 ou 40 000 cellules pour la scène), les cellules grossissent | Le coût reste borné quand la flaque grandit |
 | Viscosité et température | Loi d'Arrhenius autour de la mesure, énergie `viscosity_activation` dans la bibliothèque | Une seule valeur par liquide, vérifiable ; assez juste entre 0 et 60 °C |
-| Écoulement complet et temps réel | Un versement qui dépasse 70 % du tick six fois de suite passe à des cellules deux fois plus grosses ; un calcul en retard laisse la dernière image du liquide au lieu de retenir le jeu (il coule alors un peu moins vite), six ticks au plus | Mesuré sur Ryzen 7 9800X3D et RTX 5070 Ti : à 1280×720, qualité haute : miel 7 ms par image, eau 9 à 11 ms, miel et eau 11 à 12 ms (une image en retard sur 300) ; ultra et cinq liquides à la fois : 14 à 17 ms, à la limite |
+| Écoulement complet et temps réel | Un versement qui dépasse 70 % du tick six fois de suite passe à des cellules deux fois plus grosses ; un calcul en retard laisse la dernière image du liquide au lieu de retenir le jeu (il coule alors un peu moins vite), six ticks au plus | Mesuré sur Ryzen 7 9800X3D et RTX 5070 Ti : à 1280×720, qualité haute : miel 7 ms par image, eau 9 à 11 ms, miel et eau 8,4 à 9,1 ms (aucune image en retard sur 240). Cinq liquides à la fois : 11,6 à 13,4 ms (2 à 8 images en retard sur 240, avec peu de marge). Miel et eau en ultra : 13,5 à 13,8 ms (2 images en retard sur 240). Les essais du miel seul et de l'eau seule datent d'avant le dernier allègement du dessin |
 | Goutte qui retombe sur le liquide | Elle avance pas à pas jusqu'à lui et en prend la vitesse | Lue au point milieu, sa vitesse montait à 11 m/s sans qu'elle bouge, et le calcul se coupait en 12 pas par image au lieu de 2 : l'eau est 4,7 fois plus rapide à calculer, avec les mêmes écarts aux lois |
 | Liquide épais (miel, boue, lave) | Pression et tension de surface d'abord, viscosité ensuite, puis une seconde pression | Ajoutée après la viscosité, la tension agitait le bord d'une lave et en faisait sauter des éclats à 0,6 m/s ; coût : environ un quart de calcul en plus pour le miel |
 | Image d'un filet transparent | Un seul rayon suivi, dévié deux fois | Un second suivi dans `fs_water` faisait perdre la carte graphique (RTX 5070 Ti, pilote 621.40), même sans aucun filet à l'image |
@@ -1701,6 +1701,8 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 |---|---|---|
 | Types de lampes | Un seul composant `PointLight` avec `kind` (point, projecteur, panneau, tube), au lieu d'un composant par type | Les scènes, scripts et outils existants marchent sans changement ; changer de type garde les réglages |
 | Unités | `lumens` pour les lampes, `lux` pour le soleil, en option. 1 unité d'intensité = 100 candelas ; soleil d'intensité 3,4 = 100 000 lux | Les valeurs lues sur un emballage ou une fiche marchent. Deux échelles, car l'exposition est fixe : avec une seule, une ampoule serait invisible en plein jour et le soleil éblouirait |
+| Nuages par temps clair | Ciel simple : sous 0,5 de couverture, la lumière suit la part de ciel vraiment voilée par les nuages dessinés (0,2 % à 0,15, la valeur du temps clair) | Le soleil perdait 4 % et le ciel grisait de 15 % sans un nuage visible. À partir de 0,5, rien ne change |
+| Grain des reflets en « ultra » | Lissé tant qu'il est fort, sur 6 pixels au plus ; très peu pour un miroir | Un lissage large changeait les petits éclats en étoiles. Écarté : recalculer les miroirs à chaque image (RTX 5070 Ti, 1080p : rien de visible à l'arrêt, 1,6 ms de plus dans la rue mouillée, jusqu'à 3,5 ms devant les boules de métal, mesure peu stable). Reste à faire : une boule chromée dans une pièce éclairée par le jour est encore granuleuse |
 | Panneaux et tubes | Cosinus transformés linéairement (Heitz et al., 2016), table calculée par nos soins à partir de notre propre matériau | Reflet juste pour toute rugosité, sans grain ; aucune donnée reprise |
 | Profils IES | Tableau de 16 × 64 valeurs par profil, 32 profils au plus par image | Couvre les luminaires courants pour 4 Ko chacun |
 | Émission | Un objet lumineux éclaire vraiment son entourage (Lueur, reflets, ultra) ; la surface d'une lampe est vue mais ne compte pas deux fois | Un néon ou une fenêtre éclaire sans réglage |
@@ -1926,7 +1928,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Images de référence | 4096 tirages au moins | Avec 1024, le grain de la référence cache des écarts de 0,002 |
 | Éclairage ordinaire en ultra | Coupé quand les rayons connaissent toute la scène, remis dès qu'un personnage, de l'herbe, de l'eau ou une particule apparaît | Chacun de ses pixels serait remplacé |
 | Tirages | Suite de Sobol mélangée par arbre (Owen, Burley 2020), un rang par pixel et par tirage réellement fait | Sans ce rang, un pixel éclairé une image sur deux ne verrait que la moitié des directions |
-| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du premier rebond, sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
+| Cache de lumière | Table de hachage du monde (Binder 2019, Gautron 2020), lue à partir du deuxième rebond (le premier, lu dans le cache, faussait les murs : une case oublie d'où elle est regardée), sur les surfaces rugueuses non métalliques et loin du point précédent ; un chemin sur huit continue pour la tenir à jour ; un quart de la table est rangé à chaque image | Un chemin s'arrête sur une moyenne déjà connue : moins de rayons et moins de grain |
 | Pixels à tour de rôle | Un pixel n'est sauté que si sa moyenne a au moins 8 tirages et un grain relatif sous 60 % | Sauter la moitié des pixels sans condition augmentait l'écart en mouvement ; un seuil de 12 % ne saute presque rien et rendait la rue de nuit deux fois plus lente |
 | Ombre d'un objet qui bouge | Quand un objet bouge, la moyenne gardée est ramenée dans ce que permettent les 25 tirages voisins de l'image, puis pèse 6 tirages au plus | Le sol, lui, ne bouge pas : l'ombre y restait plusieurs images. Rien à payer dans une scène immobile |
 | Historique en mouvement | Relu avec les poids de Catmull-Rom, borné aux quatre pixels voisins | La moyenne simple de quatre pixels floutait un peu plus ombres et reflets à chaque image |
@@ -2563,3 +2565,40 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Raccourcis retirés par l'utilisateur | Pas recréés à la reprise | C'était son choix ; un lien de la page des versions les remet |
 | Fermeture de l'accueil | Au signal de l'éditeur après sa première image (`SE_READY_FILE`) | L'écran ne reste jamais vide, et un éditeur qui plante est signalé |
 | Animations | Rendu logiciel, sans dépendance nouvelle ; un interrupteur les coupe | Marche sans pilote graphique ; certaines personnes ne les supportent pas |
+
+## Références calculées de la feuille de route 3 — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elles vont | Phases 186 à 191, et critères ajoutés aux phases 182 et 183. Les phases 121, 176 et 177 ne changent pas | Le mainteneur les réserve à la feuille de route 3 |
+| Fichiers du dépôt | Fiches, CSV utiles aux critères et réglages JSON. Vidéos, images EXR, sons et scènes dans la bibliothèque du projet | Le dépôt est public et doit rester léger à cloner |
+| Valeur qui fait foi | La mesure ou la loi publiée, puis le CSV, puis la vidéo | Plusieurs calculs sont moins justes que les mesures : voiture trop molle, tas de sable à 30° au lieu de 34° |
+| Tissu | Cibles gardées, avec des tolérances larges et la mention « sans mesure en face » | Aucun essai réel ne correspond à ce drapeau ni à ce vêtement |
+| Liquides | La phase 185 ne change pas | Aucune vidéo de liquide dans ce lot |
+| But de la feuille de route 3 | Fidélité aux références, coût presque nul et bon résultat sans réglage : trois critères par phase, tenus ensemble | Demande du mainteneur : du réalisme pour les débutants, dans un moteur fidèle et fiable |
+
+## Feuille de route 3, phases 192 à 218 — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Vingt-quatre idées validées | Vingt-deux phases, 196 à 217. Le budget commun complète la phase 184, les orages rejoignent la pluie en phase 194 | La phase 184 avait déjà un budget partagé, et `se_sky` a déjà éclairs et tonnerre : pas de doublon |
+| Pneus | Phase 207 à part, et non dans la 182 | La 182 juge la voiture roue par roue ; chaleur, usure et éclatement demandent un banc de pneu seul |
+| Premier travail | Phase 192, puis 184 | Sans tableau, une optimisation peut abîmer le réalisme sans qu'on le voie |
+| Petite IA | Trois essais seulement : chair, plis, lumière. Les autres candidats attendent une feuille de route 3.1 ou 3.2 | Choix du mainteneur, selon les résultats des essais |
+| Ce que la petite IA ne fait jamais | Rien qui décide du jeu, aucune loi simple | Même résultat pour tous les joueurs, et la formule est déjà exacte |
+| Valeurs sans source confirmée | Écrites « à relever », sans nombre | Une cible inventée tromperait le tableau de fidélité |
+| Coûts et tolérances | Choix de départ, à revoir après la première mesure sur le PC fixe | Aucun de ces systèmes n'existe encore |
+| Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
+| Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique `se_ecs`, puis notre copie améliorée dans `vendor/`. Pas d'ECS écrit de zéro. README, wiki et site changent quand la copie est en place ; la licence et les auteurs de Bevy restent cités | Choix du mainteneur : l'indépendance avant la vitesse, sans récrire la partie la plus délicate du moteur |
+| Dérivations | Les nôtres, dès l'étape 1 | Celles de Bevy cherchent `bevy_ecs` dans les dépendances de chaque crate : réexporter ne suffit pas |
+
+## Licences des briques embarquées — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Contenu de `LICENCES.txt` | Toutes les briques du programme livré, avec leurs textes, et une liste par programme et par système | MIT, Apache, BSD et les autres demandent de joindre leur mention à chaque copie, donc à chaque jeu vendu |
+| D'où vient la liste | `cargo tree` par programme, dans un test, sans `cargo-about` ; liste générée versionnée dans le dépôt | Aucun outil de plus, et l'éditeur installé construit un jeu sans les sources |
+| Licence au choix | La première acceptée dont le texte est fourni, MIT d'abord | Moins de texte à livrer, et les auteurs restent nommés |
+| Licences acceptées | Celles qui vont avec la GPL v3 et avec un jeu fermé et payant ; la MPL 2.0 en fait partie, avec l'adresse des sources | Un créateur ne doit jamais découvrir une obligation cachée |
+| Protocoles Wayland de KDE | Gardés et cités : leurs fichiers sont en LGPL 2.1, mais seules leurs interfaces entrent dans le programme Linux | La LGPL permet cet usage ; rien à changer pour le jeu |
+| Valeurs des matériaux | Sources citées une à une dans `LICENCES.txt` | Certaines tables demandent de nommer leurs auteurs |

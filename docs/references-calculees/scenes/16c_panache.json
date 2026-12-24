@@ -1,0 +1,87 @@
+{
+ "sujet": "16c_panache",
+ "unites": "SI, Y vers le haut",
+ "chaleur_kw": 60.0,
+ "combustible": {
+  "nom": "bois",
+  "oxygene_kg_kg": 1.322,
+  "chaleur_j_kg": 17318200.0,
+  "part_rayonnee": 0.32,
+  "temperature_sortie_k": 650.0
+ },
+ "debit_gaz_kg_s": 0.003464563291797069,
+ "maille_m": 0.02,
+ "grille": [
+  320,
+  560,
+  224
+ ],
+ "coin_m": [
+  -1.2,
+  0.0,
+  -2.24
+ ],
+ "taille_m": [
+  6.4,
+  11.2,
+  4.48
+ ],
+ "vent": {
+  "u1": 0.4,
+  "z0": 0.01,
+  "intensite": 0.25,
+  "taille": 1.5
+ },
+ "camera": {
+  "pos": [
+   1.0,
+   1.6,
+   13.0
+  ],
+  "cible": [
+   1.0,
+   4.55,
+   0.0
+  ],
+  "fov": 51.0
+ },
+ "images_par_seconde": 60,
+ "images": 480,
+ "air": {
+  "temperature_k": 293.15,
+  "masse_volumique": 1.204
+ },
+ "foyer": "16_foyer.json",
+ "plaques_flux_m": [
+  1.0,
+  2.0
+ ],
+ "hauteur_plaques_m": 0.5,
+ "prise_de_vue": {
+  "luminance_rendue_blanche_cd_m2": 21.0,
+  "balance_des_blancs_k": 4600.0,
+  "ciel_lux": 6.0,
+  "lampe": {
+   "pos": [
+    -14.0,
+    0.5,
+    -3.0
+   ],
+   "cible": [
+    1.5,
+    6.8,
+    0.0
+   ],
+   "demi_angles": [
+    12.0,
+    19.0
+   ],
+   "intensite_cd": 30000.0,
+   "couleur_k": 5000.0,
+   "note": "lumière d'appoint choisie : n'éclaire que la fumée ; pas posée dans la .sescene (un projecteur du moteur, PointLight de sorte spot, éclairerait aussi le décor)"
+  }
+ },
+ "suie_vitesse_formation_reglee": 22000000.0,
+ "goudrons_kg_kg": 0.0173,
+ "temps_de_melange": "0,4 maille / racine(2/3 k)"
+}

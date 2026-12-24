@@ -81,6 +81,7 @@ Branches : `feat/<sujet>`, `fix/<sujet>` ou `docs/<sujet>`. Pour ta première pu
 - Pas de `unwrap()` / `expect()` hors tests : `anyhow` dans les binaires, `thiserror` dans les bibliothèques.
 - Les erreurs doivent dire ce qui manque et ce qui existe (ex. « entité 42 introuvable, IDs existants : 1, 2, 7 »).
 - Toute nouvelle dépendance doit être signalée et justifiée dans la PR.
+- Après un changement de dépendance, refaire la liste des licences livrée avec les jeux : `SE_UPDATE_LICENCES=1 cargo test -p se_build --test licences`.
 - Ne jamais committer de secret (clé d'API, jeton, mot de passe, fichier `.env`).
 
 La branche `main` est protégée : la CI doit être verte et seul le propriétaire du projet peut fusionner. Il relit chaque PR et décide de la fusion. Une PR peut être refusée ou demander des changements, ce n'est rien de personnel.
