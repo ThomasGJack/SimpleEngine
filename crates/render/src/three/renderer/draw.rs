@@ -81,7 +81,7 @@ impl Renderer3d {
         };
         apply_level(&mut settings, budget_level);
         self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
-        self.keep_ready_source(frame, &mut settings);
+        self.keep_ready_source(gpu, frame, &mut settings);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
         // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
         // reste un seul lot, déterministe).
@@ -111,7 +111,8 @@ impl Renderer3d {
             && settings.ray_tracing.path_skip_covered
             && frame.continuous
             && self.path_covers
-            && self.only_known_surfaces(frame);
+            && self.only_known_surfaces(frame)
+            && self.ready_without_rays(gpu, frame);
         if covered {
             settings.lueur.enabled = false;
             settings.gi.enabled = false;
@@ -159,7 +160,9 @@ impl Renderer3d {
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
             self.start_background(false);
-            if !self.warming {
+            // Hors écran, une image attend ce qui lui manque : autant tout préparer. En jeu, la
+            // suite ne prépare que ce que les réglages utilisent (`shown_now`).
+            if !self.warming && self.patient {
                 self.start_spare();
             }
             self.plan_pipelines(gpu, &settings);

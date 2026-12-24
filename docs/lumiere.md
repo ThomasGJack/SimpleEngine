@@ -261,7 +261,7 @@ Coût sur RTX 5070 Ti, 1920 × 1080, autres réglages en « moyen », 2026-12-24
 | 16 | 159 images/s | 4,85 ms | 299 images/s | 2,42 ms |
 | 32 | 124 images/s | 6,64 ms | 239 images/s | 3,21 ms |
 
-La différence se voit peu à l'œil : « moyen » garde donc l'estimation seule. Défaut connu : une image de 53 à 62 ms, une seule fois, environ 5 s après l'ouverture quand les rebonds sont actifs. Cause probable, corrigée depuis : à chaque image, le moteur ajoutait des fils pour compiler les shaders en attente, jusqu'à prendre tous les cœurs. À remesurer sur le PC fixe.
+La différence se voit peu à l'œil : « moyen » garde donc l'estimation seule. Une image de 38 à 41 ms revenait quelques secondes après l'ouverture quand les rebonds étaient actifs : à chaque image, le moteur ajoutait des fils pour compiler les shaders en attente, jusqu'à prendre tous les cœurs. Corrigé, et mesuré sur le PC fixe (RTX 5070 Ti, « haut ») : 19 à 31 ms. Le reste ne vient pas des nuages (30 à 33 ms en « moyen ») : voir « Ouverture d'un jeu 3D » dans `docs/decisions.md`.
 
 Mêmes vues une fois la correction installée (environ 1 000 rayons par point), et 256 rayons par pixel pour la référence :
 
