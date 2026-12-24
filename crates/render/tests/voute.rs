@@ -628,7 +628,7 @@ fn bounces_change_the_light_without_a_jump() {
     };
     let without = run(plain());
     let with = run(SkyVault {
-        bounces: 16,
+        bounces: SkyVault::MOST_BOUNCES,
         ..plain()
     });
     // Les premières images découvrent le ciel.

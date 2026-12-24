@@ -13,8 +13,12 @@ use crate::three::pipelines::{Job, Later, RenderPipeline};
 /// Points par côté de la carte des directions : 1,6° chacun.
 const SIDE: u32 = 128;
 const SUMS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+/// Trajets en cours, repris à l'image suivante.
+const PATHS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
 /// Rayons retenus par point : environ une minute de mesure en « moyen ».
 const WINDOW: f32 = 1024.0;
+/// Lectures du nuage par point mesuré et par image : un trajet entier en demande environ 300.
+const BUDGET: f32 = 48.0;
 /// Distance (m) entre la caméra et l'ancre au-delà de laquelle la carte est redressée.
 const DRIFT: f32 = 60.0;
 /// Rotation du soleil (radians) qui efface la moitié de la mesure.
@@ -54,6 +58,16 @@ impl BouncePipelines {
                     count: None,
                 },
                 super::texture_entry(1, false),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let own = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -75,8 +89,8 @@ impl BouncePipelines {
                     ),
                 ),
             );
-            [("fs_bounce", SUMS), ("fs_ratio", COLOR)]
-                .map(|(entry, format)| full_screen(&device, &own, (&shader, entry), &[format]))
+            [("fs_bounce", &[SUMS, PATHS][..]), ("fs_ratio", &[COLOR])]
+                .map(|(entry, formats)| full_screen(&device, &own, (&shader, entry), formats))
         });
         Self { layout, both }
     }
@@ -102,7 +116,8 @@ impl BouncePipelines {
 pub(super) struct Bounces {
     uniform: wgpu::Buffer,
     sums: [wgpu::TextureView; 2],
-    /// Groupes qui lisent chaque carte cumulée.
+    paths: [wgpu::TextureView; 2],
+    /// Groupes qui lisent chaque carte cumulée et ses trajets en cours.
     groups: [wgpu::BindGroup; 2],
     /// Rapport à appliquer, lu par la Voûte.
     pub(super) ratio: wgpu::TextureView,
@@ -125,6 +140,8 @@ impl Bounces {
         });
         let sums =
             [(); 2].map(|()| target(device, "se_render.vault_bounce_sums", (SIDE, SIDE), SUMS));
+        let paths =
+            [(); 2].map(|()| target(device, "se_render.vault_bounce_paths", (SIDE, SIDE), PATHS));
         let groups = [0, 1].map(|k: usize| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("se_render.vault_bounce"),
@@ -138,12 +155,17 @@ impl Bounces {
                         binding: 1,
                         resource: wgpu::BindingResource::TextureView(&sums[k]),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&paths[k]),
+                    },
                 ],
             })
         });
         Self {
             uniform,
             sums,
+            paths,
             groups,
             ratio: target(device, "se_render.vault_bounced", (SIDE, SIDE), COLOR),
             current: 0,
@@ -176,18 +198,24 @@ impl Bounces {
     }
 
     /// Tire les rayons de l'image et met le rapport à jour. `vault` : groupe de la Voûte, sans la
-    /// carte des rapports. `squares` : carrés de la carte mesurés à cette image, sur 16.
+    /// carte des rapports. `effort` : carrés de la
+    /// carte mesurés à cette image, sur 16 ; au-delà de 16, les trajets avancent d'autant plus.
     pub(super) fn measure(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (pipelines, shared, vault): (&BouncePipelines, SkyGroups<'_>, &wgpu::BindGroup),
-        (squares, mirror): (u32, bool),
+        (effort, mirror): (u32, bool),
     ) {
         let uniform = BounceUniform {
             moved: self.moved.map_or([0.0; 4], |m| m.extend(1.0).to_array()),
-            count: [self.keep, WINDOW, squares as f32, self.count as f32],
-            show: [f32::from(u8::from(mirror)), 0.0, 0.0, 0.0],
+            count: [self.keep, WINDOW, effort.min(16) as f32, self.count as f32],
+            show: [
+                f32::from(u8::from(mirror)),
+                BUDGET * effort.max(16) as f32 / 16.0,
+                0.0,
+                0.0,
+            ],
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -207,7 +235,7 @@ impl Bounces {
         let new = pass(
             encoder,
             "se_render.vault_bounce",
-            [&self.sums[self.current]],
+            [&self.sums[self.current], &self.paths[self.current]],
         );
         draw(new, measure, &self.groups[old]);
         let shown = pass(encoder, "se_render.vault_bounced", [&self.ratio]);

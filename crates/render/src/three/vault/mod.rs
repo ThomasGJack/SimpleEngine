@@ -823,7 +823,10 @@ impl Vault {
                 gpu,
                 encoder,
                 (pipelines, shared, &view.plain),
-                (input.settings.bounces.min(16), input.mirror),
+                (
+                    input.settings.bounces.min(SkyVault::MOST_BOUNCES),
+                    input.mirror,
+                ),
             );
         }
         let layer = &view.layers[view.current];

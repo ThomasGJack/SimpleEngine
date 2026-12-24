@@ -248,7 +248,9 @@ En « medium » (72 pas), l'écart du modèle est de 8,5 à 12,1 %, et la lumiè
 
 En jeu, la Voûte ne s'arrête plus à cette estimation. À chaque image, quelques rayons traversent les nuages de goutte en goutte, comme dans la référence, et leur écart avec le modèle est cumulé dans une carte de toutes les directions (128 × 128, 1,6° par point), ancrée à l'air qui dérive. Chaque nuage est corrigé du rapport lu dans la carte. Une image isolée (capture) ne l'a pas : elle garde l'estimation.
 
-Pour que le jeu reste fluide, la carte est découpée en carrés de 8 × 8 points, dont une partie seulement est mesurée à chaque image, à raison d'un rayon par point (quatre à moins de 12° du soleil, là où l'éclat change le plus vite). Réglage : `bounces` de l'effet `sky`, part mesurée à chaque image en seizièmes (0 en « bas », 4 en « moyen » et « haut », 8 en « ultra »). La correction s'installe donc sans à-coup, en une minute environ à 60 images par seconde en « moyen ».
+Un rayon peut rebondir cent fois, et une carte graphique attend toujours le plus long. Chaque trajet avance donc d'un petit nombre de pas par image, puis reprend à l'image suivante là où il en était ; le découper ne change pas le résultat, car le tirage de chaque pas ne dépend pas des précédents. La carte est aussi découpée en carrés de 8 × 8 points, mesurés à tour de rôle. À moins de 12° du soleil, là où l'éclat change le plus vite, les trajets avancent quatre fois plus.
+
+Réglage : `bounces` de l'effet `sky`, travail de chaque image (0 à 64 ; 0 en « bas », 8 en « moyen », 16 en « haut », 32 en « ultra »). La précision finale est la même, seule l'attente change : sans à-coup, la correction s'installe en 3 à 4 minutes à 60 images par seconde en « moyen », moins de 2 en « haut », moins d'une en « ultra ».
 
 Mêmes vues avec 960 rayons par point, ce qu'un jeu atteint après environ une minute en « moyen », et 256 rayons par pixel pour la référence :
 
