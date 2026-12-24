@@ -1,0 +1,591 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "éclairage",
+        "Lighting2d": {
+          "ambient": [
+            0.55,
+            0.55,
+            0.7
+          ],
+          "shadows": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "ciel",
+        "Transform": {
+          "translation": [
+            0,
+            7
+          ]
+        },
+        "Sprite": {
+          "image": "2d/ciel.png",
+          "size": [
+            32,
+            16
+          ],
+          "filter": "nearest"
+        },
+        "ParallaxLayer": {
+          "factor": [
+            0.0,
+            0.0
+          ],
+          "repeat_x": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "montagnes",
+        "Transform": {
+          "translation": [
+            0,
+            5
+          ]
+        },
+        "Sprite": {
+          "image": "2d/montagnes.png",
+          "size": [
+            24,
+            12
+          ]
+        },
+        "ParallaxLayer": {
+          "factor": [
+            0.2,
+            0.1
+          ],
+          "repeat_x": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "collines",
+        "Transform": {
+          "translation": [
+            0,
+            4
+          ]
+        },
+        "Sprite": {
+          "image": "2d/collines.png",
+          "size": [
+            16,
+            8
+          ]
+        },
+        "ParallaxLayer": {
+          "factor": [
+            0.5,
+            0.3
+          ],
+          "repeat_x": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform": {
+          "translation": [
+            -20,
+            -7
+          ]
+        },
+        "Tilemap": {
+          "width": 40,
+          "height": 9,
+          "tileset": "2d/donjon_tiles.png",
+          "columns": 8,
+          "tiles": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "héros rouge",
+        "Transform": {
+          "translation": [
+            -3,
+            2.5
+          ]
+        },
+        "Sprite": {
+          "image": "2d/heros.png",
+          "size": [
+            1.5,
+            1.5
+          ]
+        },
+        "PixelStyle": {
+          "outline": "#101018"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "héros bleu (palette swap)",
+        "Transform": {
+          "translation": [
+            -1,
+            2.5
+          ]
+        },
+        "Sprite": {
+          "image": "2d/heros.png",
+          "size": [
+            1.5,
+            1.5
+          ]
+        },
+        "PixelStyle": {
+          "palette_swap": {
+            "#c82832": "#2850c8"
+          },
+          "outline": "#101018"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse RotSprite",
+        "Transform": {
+          "translation": [
+            2,
+            2.6
+          ],
+          "rotation": 0.5236
+        },
+        "Sprite": {
+          "image": "2d/caisse.png",
+          "size": [
+            1.5,
+            1.5
+          ]
+        },
+        "PixelStyle": {
+          "rotsprite": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse tournée sans RotSprite",
+        "Transform": {
+          "translation": [
+            4.5,
+            2.6
+          ],
+          "rotation": 0.5236
+        },
+        "Sprite": {
+          "image": "2d/caisse.png",
+          "size": [
+            1.5,
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "lampe",
+        "Transform": {
+          "translation": [
+            0.5,
+            5
+          ]
+        },
+        "Light2d": {
+          "color": [
+            1.0,
+            0.85,
+            0.5
+          ],
+          "radius": 6,
+          "intensity": 0.8,
+          "shadows": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "pluie",
+        "Weather2d": {
+          "kind": "rain",
+          "intensity": 0.6,
+          "wind": 3.0,
+          "seed": 4
+        }
+      }
+    }
+  ]
+}
