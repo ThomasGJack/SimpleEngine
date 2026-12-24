@@ -346,6 +346,17 @@
         <summary>All files in this version</summary>
         <ul></ul>
       </details>
+      <div class="dl__nouveautes">
+        <h4>What's new in 0.2.1</h4>
+        <p class="petit">A maintenance release: the whole beginner's path was reviewed again, from installation to the exported game. Projects made with 0.2.0 open as they are.</p>
+        <ul>
+          <li><b>Install</b>: folders with accented letters are accepted, repairing or uninstalling while the editor is open no longer damages anything, and a lost shortcut can be recreated in one click. On Linux, double-clicking a <code>.seproj</code> file opens the project.</li>
+          <li><b>Create</b>: <i>Jouer</i> (play) and <i>Exporter</i> (export) save the script and the scene first, the tutorial no longer gets stuck, and 2D games can aim with the mouse using <code>input.mouse_position()</code>.</li>
+          <li><b>Play online</b>: script sounds, mouse and gamepad in every game, player names in 2D, no more jumping back when the server is busy, and a server left running for a long time no longer uses more and more memory.</li>
+          <li><b>Rendering</b>: a 3D game shows its first image in about 16 seconds on the first start on our test PC, down from 22.7.</li>
+        </ul>
+        <p class="petit">Online games need the same version for every player and on the server. <a href="https://github.com/ThomasGJack/SimpleEngine/blob/v0.2.1/CHANGELOG.md" rel="noopener">Full list of changes</a> (in French).</p>
+      </div>
       <div class="note">
         <b>Windows SmartScreen warning.</b> The installer is not digitally signed yet. If the warning appears, choose <i>More info</i>, then <i>Run anyway</i>. You can check the file's integrity with <code>SHA256SUMS.txt</code> and the command <code>Get-FileHash .\SimpleEngine-Setup-*.exe</code>.
       </div>
