@@ -418,10 +418,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** tirs, portes et objets prédits puis confirmés par le serveur ; touches par partie du corps en 3D, rembobinées.
 - **Validé si :** à 150 ms de latence, un tir et une porte réagissent dès l'image suivante ; les triches de la phase 41 restent détectées.
 
-### [ ] Phase 142 — Endurance
+### [x] Phase 142 — Endurance
 - **Vague :** 4
 - **Livrables :** test de 24 h, coupures provoquées de la base, du serveur et du réseau, rapport automatique.
 - **Validé si :** 1000 bots pendant 24 h : mémoire stable, aucune perte d'inventaire, tick sous 50 ms.
+- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. L'essai de 24 h, commencé le même jour sur le serveur OVH, dira si cette montée s'arrête ; son résultat sera ajouté ici.
 
 ## Bloc AK — Interface en jeu
 
