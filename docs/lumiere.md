@@ -282,20 +282,28 @@ Une image où tout change d'un coup (éclair, téléportation, saut de l'heure) 
 
 ### Phase 151 : ultra optimisé
 
-RTX 5070 Ti, 1920 × 1080, ultra, `banc_ecart_lumiere`. « Avant » est la fin de la phase 121. Écart moyen à la référence, image fixe puis caméra en mouvement (0 : identique).
+RTX 5070 Ti, 1920 × 1080, ultra, `banc_ecart_lumiere`, 4096 tirages par image de référence, moyenne de deux passages (24 décembre 2026, commit `e567e7564`). « Sans » et « avec » sont le même programme, les cinq techniques de la phase coupées puis actives. Écart moyen à la référence, image fixe puis caméra en mouvement (0 : identique).
 
-| Scène | Lumière avant | Lumière après | Gain | Écart fixe | Écart en mouvement |
+| Scène | Lumière sans | Lumière avec | Gain | Écart fixe | Écart en mouvement |
 |---|---|---|---|---|---|
-| Salle des lampes | 46,8 ms | 13,6 ms | ÷3,4 | 0,114 → 0,113 | 0,068 → 0,065 |
-| Pièce fermée | 35,0 ms | 9,8 ms | ÷3,6 | 0,054 → 0,058 | 0,044 → 0,041 |
-| Pièce noire | 13,7 ms | 4,1 ms | ÷3,3 | 0 → 0 | 0 → 0 |
-| Miroir | 13,1 ms | 5,5 ms | ÷2,4 | 0,028 → 0,027 | 0,033 → 0,034 |
-| Métal rugueux | 13,3 ms | 6,2 ms | ÷2,1 | 0,035 → 0,036 | 0,056 → 0,059 |
-| Verre | 20,4 ms | 10,5 ms | ÷1,96 | 0,029 → 0,029 | 0,058 → 0,059 |
-| Rue mouillée de nuit | 26,5 ms | 14,9 ms | ÷1,8 | 0,063 → 0,060 | 0,108 → 0,115 |
-| Extérieur | 7,6 ms | 4,3 ms | ÷1,8 | 0,031 → 0,032 | 0,040 → 0,043 |
+| Pièce fermée | 56,4 ms | 14,0 ms | ÷4,0 | 0,037 → 0,038 | 0,043 → 0,042 |
+| Salle des lampes | 66,2 ms | 19,4 ms | ÷3,4 | 0,052 → 0,053 | 0,061 → 0,057 |
+| Pièce avec fenêtre | 29,6 ms | 10,0 ms | ÷3,0 | 0,053 → 0,057 | 0,065 → 0,065 |
+| Pièce noire | 19,8 ms | 7,8 ms | ÷2,6 | 0 → 0 | 0 → 0 |
+| Miroir | 14,0 ms | 7,9 ms | ÷1,8 | 0,016 → 0,017 | 0,034 → 0,037 |
+| Rue mouillée de nuit | 30,2 ms | 18,1 ms | ÷1,7 | 0,038 → 0,039 | 0,105 → 0,113 |
+| Verre | 20,4 ms | 12,8 ms | ÷1,6 | 0,030 → 0,031 | 0,061 → 0,061 |
+| Métal rugueux | 14,3 ms | 9,0 ms | ÷1,6 | 0,034 → 0,035 | 0,057 → 0,061 |
+| Extérieur | 10,5 ms | 7,4 ms | ÷1,4 | 0,038 → 0,039 | 0,057 → 0,059 |
 
-Le critère de la phase (÷2 partout, aucun écart en hausse) n'est pas encore rempli : trois scènes sont sous ÷2, l'écart en mouvement monte un peu sur cinq scènes, et l'écart fixe sur trois (pièce fermée surtout).
+Les deux passages donnent les mêmes écarts et des temps à 2 % près, sauf le métal rugueux (9,6 puis 8,4 ms).
+
+**Le critère de la phase n'est pas rempli.** Il manque :
+
+- **Le temps :** cinq scènes sur neuf restent sous ÷2 (extérieur, verre, métal rugueux, rue, miroir). Presque tout le temps restant y est dans les rayons : 16,1 ms sur 18,1 dans la rue, 10,8 sur 12,8 dans le verre, 5,9 sur 7,4 dehors.
+- **L'écart :** il monte de 0,001 à 0,004 à l'arrêt, et de 0,002 à 0,008 en mouvement dans quatre scènes (surtout la rue).
+
+Le critère compare à la fin de la phase 121. Mesurée le 22 décembre, elle demandait 46,8 ms (salle des lampes), 35,0 (pièce fermée), 26,5 (rue), 20,4 (verre), 13,7 (pièce noire), 13,3 (métal), 13,1 (miroir) et 7,6 (extérieur) : le gain est alors plus faible, de ÷1,03 dehors à ÷2,5 dans la pièce fermée. Les corrections de justesse faites depuis (cache lu à partir du deuxième rebond, moyenne qui ne dérive plus, lissage plus large) ont allongé l'image de 9 à 18 % ; le reste de la différence n'a pas été cherché. Les écarts de ces deux dates ne se comparent pas : les images de référence ont été refaites.
 
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references

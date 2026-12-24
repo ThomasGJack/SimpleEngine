@@ -281,6 +281,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
+- **État (2026-12-24) :** en cours. Sur le PC fixe, les techniques de la phase divisent le temps de la lumière par 1,4 à 4,0 selon la scène, mais cinq scènes sur neuf restent sous ÷2 (extérieur, verre, métal rugueux, rue, miroir) et l'écart en mouvement monte dans quatre (rue : 0,105 → 0,113). Par rapport à la fin de la phase 121, le gain est plus faible encore, en partie à cause des corrections de justesse faites depuis. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
