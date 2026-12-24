@@ -234,7 +234,7 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let p = vec2<i32>(id.xy);
-    textureStore(state_out, p, vec4<f32>(turn_of(p), 0.0, 0.0));
+    let tt = turn_of(p); textureStore(state_out, p, vec4<f32>(0.0 * tt.x, tt.y, 0.0, 0.0));
 }
 
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
