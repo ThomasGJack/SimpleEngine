@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
+
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.
@@ -28,7 +31,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Linux : le raccourci du bureau s'ouvre** sous Cinnamon et XFCE, et « Jouer à plusieurs » ne remplit plus les messages sur un ordinateur sans carte son.
 - Wiki : les pages pour débuter reprennent les noms affichés par l'éditeur.
 - **La mémoire du serveur ne grandit plus avec le temps.** Le moteur gardait une trace de chaque composant retiré, des dizaines par tick, sans jamais les effacer : environ 20 Mo de plus par heure, même sans joueur. Elles sont maintenant oubliées au tick suivant, sur le serveur, en solo et chez les joueurs en ligne.
-- **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
 - **Jeu de course en ligne : la voiture attend sa route.** Pendant que la route se construisait chez un joueur, sa voiture tombait à travers le sol, puis remontait d'un coup.
 - **En ligne, plus de sauts sous un serveur débordé.** Quand le serveur prenait plus de trois secondes de retard, le jeu oubliait les commandes les plus anciennes et le joueur, ou sa voiture, revenait en arrière à chaque réponse. Il attend maintenant le serveur, puis repart d'où il est.
 - **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.
