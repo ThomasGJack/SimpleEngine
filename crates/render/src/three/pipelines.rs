@@ -117,7 +117,7 @@ mod native {
     use std::cell::Cell;
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
     use std::thread::JoinHandle;
 
     use super::{CREATED, Instant, Job};
@@ -187,17 +187,54 @@ mod native {
         }
     }
 
-    type Queue = Arc<Mutex<VecDeque<Job>>>;
+    #[derive(Default)]
+    struct Waiting {
+        jobs: VecDeque<Job>,
+        /// Fils qui prendront encore un travail. Compté sous le même verrou que la file : un
+        /// travail ajouté ne compte jamais sur un fil qui s'en va.
+        workers: usize,
+    }
+
+    type Queue = Arc<Mutex<Waiting>>;
+
+    fn lock(queue: &Queue) -> MutexGuard<'_, Waiting> {
+        queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
     /// Exécute les travaux en attente jusqu'au dernier, ou jusqu'à `stop`.
     fn work(queue: &Queue, stop: &AtomicBool) {
         while !stop.load(Ordering::Relaxed) {
-            let next = queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .pop_front();
+            let next = lock(queue).jobs.pop_front();
             let Some(job) = next else { break };
             job();
+        }
+    }
+
+    /// Fil compté dans [`Waiting::workers`] ; un travail qui échoue le décompte aussi.
+    struct Hired(Option<Queue>);
+
+    impl Hired {
+        fn work(mut self, stop: &AtomicBool) {
+            while let Some(queue) = &self.0 {
+                let mut waiting = lock(queue);
+                let next = waiting.jobs.pop_front();
+                let Some(job) = next.filter(|_| !stop.load(Ordering::Relaxed)) else {
+                    waiting.workers -= 1;
+                    drop(waiting);
+                    self.0 = None;
+                    return;
+                };
+                drop(waiting);
+                job();
+            }
+        }
+    }
+
+    impl Drop for Hired {
+        fn drop(&mut self) {
+            if let Some(queue) = &self.0 {
+                lock(queue).workers -= 1;
+            }
         }
     }
 
@@ -219,16 +256,25 @@ mod native {
             } else {
                 spare_cores()
             };
-            let mut queue = self.lock();
-            queue.extend(jobs);
-            let count = threads.min(queue.len());
-            drop(queue);
+            // Le moteur peut appeler à chaque image : les fils déjà au travail comptent. Sinon,
+            // autant de fils que de shaders en attente se disputeraient les cœurs du jeu.
+            let count = {
+                let mut waiting = lock(&self.queue);
+                waiting.jobs.extend(jobs);
+                let count = threads
+                    .saturating_sub(waiting.workers)
+                    .min(waiting.jobs.len());
+                waiting.workers += count;
+                count
+            };
+            self.threads.retain(|t| !t.is_finished());
             for _ in 0..count {
-                let (queue, stop) = (Arc::clone(&self.queue), Arc::clone(&self.stop));
+                let hired = Hired(Some(Arc::clone(&self.queue)));
+                let stop = Arc::clone(&self.stop);
                 // Sans fil disponible, chaque pipeline attendra sa première utilisation.
                 if let Ok(thread) = std::thread::Builder::new()
                     .name("shaders".to_owned())
-                    .spawn(move || work(&queue, &stop))
+                    .spawn(move || hired.work(&stop))
                 {
                     self.threads.push(thread);
                 }
@@ -240,25 +286,23 @@ mod native {
             if jobs.is_empty() {
                 return;
             }
-            let mut queue = self.lock();
-            let waiting = std::mem::take(&mut *queue);
-            queue.extend(jobs);
-            queue.extend(waiting);
-            drop(queue);
-            self.threads.retain(|t| !t.is_finished());
-            if self.threads.is_empty() {
-                self.run(Vec::new(), false);
+            {
+                let mut waiting = lock(&self.queue);
+                let after = std::mem::replace(&mut waiting.jobs, jobs.into());
+                waiting.jobs.extend(after);
             }
+            self.run(Vec::new(), false);
         }
 
         /// Plus rien en attente ni en cours.
         pub(crate) fn is_done(&mut self) -> bool {
             self.threads.retain(|t| !t.is_finished());
-            self.threads.is_empty() && self.lock().is_empty()
+            self.threads.is_empty() && lock(&self.queue).jobs.is_empty()
         }
 
-        fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Job>> {
-            self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+        #[cfg(test)]
+        pub(crate) fn threads_are_idle(&self) -> bool {
+            lock(&self.queue).workers == 0
         }
 
         /// Termine les travaux lancés, sur tous les cœurs : ici, rien d'autre ne presse.
@@ -554,6 +598,48 @@ mod tests {
         });
         background.finish();
         assert_eq!(made.load(Ordering::Relaxed), 20);
+    }
+
+    /// Le moteur peut relancer la file à chaque image : les shaders n'occupent pas plus de cœurs.
+    #[test]
+    fn asking_again_every_frame_takes_no_more_threads() {
+        let (busy, most) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let jobs = (0..40).map(|_| {
+            let (busy, most) = (Arc::clone(&busy), Arc::clone(&most));
+            Box::new(move || {
+                most.fetch_max(busy.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(5));
+                busy.fetch_sub(1, Ordering::SeqCst);
+            }) as super::Job
+        });
+        let mut background = BackgroundWork::default();
+        background.run(jobs.collect(), false);
+        while !background.is_done() {
+            background.run(Vec::new(), false);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let most = most.load(Ordering::SeqCst) as usize;
+        assert!(
+            most <= super::native::spare_cores(),
+            "{most} shaders à la fois"
+        );
+    }
+
+    /// Un travail ajouté au moment où le dernier fil s'arrête est fait quand même.
+    #[test]
+    fn a_job_added_as_the_last_thread_leaves_is_not_forgotten() {
+        let done = Arc::new(AtomicU32::new(0));
+        let mut background = BackgroundWork::default();
+        for _ in 0..2000 {
+            let done = Arc::clone(&done);
+            background.first(vec![Box::new(move || {
+                done.fetch_add(1, Ordering::Relaxed);
+            })]);
+        }
+        while !background.threads_are_idle() {
+            std::thread::yield_now();
+        }
+        assert_eq!(done.load(Ordering::Relaxed), 2000);
     }
 
     #[test]
