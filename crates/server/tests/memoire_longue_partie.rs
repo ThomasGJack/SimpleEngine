@@ -22,10 +22,12 @@ static GLOBAL: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INST
 /// Mise en route : réserves et historiques courts se remplissent (ticks).
 const WARM_UP: u64 = 6_000;
 /// Hausse tolérée par tick (octets). Une seule ressource sortie du monde à chaque tick et jamais
-/// oubliée en prend 16 ; les 30 du serveur en prenaient 278.
-const PER_TICK: f64 = 10.0;
+/// oubliée en prend 16 ; les 30 du serveur en prenaient 278. Sans fuite, les réserves des bots
+/// finissent de se remplir : jusqu'à 8 au début, plus rien après 45 000 ticks.
+const PER_TICK: f64 = 12.0;
 /// Morceaux de la mesure : chacun compte par son plus bas niveau, sans les tampons du moment.
-const PARTS: u64 = 8;
+/// Une fuite monte dans les deux moitiés ; un tampon qui prend sa taille, une seule fois.
+const PARTS: usize = 8;
 
 const RESOURCE: &str = r#"version = 1
 name = "longue"
@@ -113,30 +115,30 @@ fn memory_in_use_does_not_grow_with_time() {
     for _ in 0..WARM_UP {
         play(&mut game);
     }
+    let part_ticks = ticks / PARTS as u64;
     let mut lows = Vec::new();
-    for part in 1..=PARTS {
+    for part in 1..=PARTS as u64 {
         let mut low = i64::MAX;
-        for _ in 0..ticks / PARTS {
+        for _ in 0..part_ticks {
             play(&mut game);
             low = low.min(live_bytes());
         }
         lows.push(low);
         println!(
             "{} ticks : {:.2} Mo utilisés, {:.0} s",
-            ticks / PARTS * part,
+            part_ticks * part,
             low as f64 / 1e6,
             start.elapsed().as_secs_f64()
         );
     }
-    let growth = (lows[lows.len() - 1] - lows[0]) as f64;
-    let measured = (ticks / PARTS * (PARTS - 1)) as f64;
+    let measured = part_ticks * (PARTS as u64 / 2 - 1);
+    let [first, second] = [&lows[..PARTS / 2], &lows[PARTS / 2..]]
+        .map(|half| (half[half.len() - 1] - half[0]) as f64 / measured as f64);
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(game.net.player_count(), 1, "Ana est partie pendant l'essai");
     assert!(
-        growth <= measured * PER_TICK,
-        "la mémoire utilisée grandit de {:.0} octets par tick ({:.1} Mo en {measured} ticks) : \
-         quelque chose s'accumule",
-        growth / measured,
-        growth / 1e6
+        first.min(second) <= PER_TICK,
+        "la mémoire utilisée grandit sans arrêt, de {first:.0} puis {second:.0} octets par tick : \
+         quelque chose s'accumule"
     );
 }
