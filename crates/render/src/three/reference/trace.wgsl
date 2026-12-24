@@ -34,7 +34,8 @@ struct Params {
     steady_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
     prev_camera: vec4<f32>,
-    // x : 1 si des objets bougent (`tlas_moving` n'est pas vide).
+    // x : 1 si des objets bougent (`tlas_moving` n'est pas vide) ; y : 1 si `cs_surface` s'occupe des
+    // pixels qui ne sont pas éclairés à cette image.
     rays: vec4<u32>,
     brdf_table: array<vec4<u32>, 264>,
 };
@@ -1505,8 +1506,73 @@ fn is_sky(p: vec2<u32>) -> bool {
     return textureDimensions(plan_tex).x > 1u && textureLoad(plan_tex, vec2<i32>(p), 0).y == 2.0;
 }
 
+// Vrai si `cs_surface` écrit ce pixel : pas éclairé à cette image, ou ciel sans rien de transparent.
+fn left_out(p: vec2<u32>, turn: u32) -> bool {
+    return params.rays.y == 1u && (turn == 0u || (params.scene.w == 0u && is_sky(p)));
+}
+
+// Pixels laissés de côté par `cs_plan` : leur surface seulement, pour retrouver la lumière des
+// images précédentes. À part de `cs_light`, dont le programme est si gros que ces pixels coûtaient
+// 4 ms à eux seuls sur une RTX 5070 Ti en 1080p.
+@compute @workgroup_size(8, 8)
+fn cs_surface(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= params.size.x || id.y >= params.size.y || !left_out(id.xy, turn_of(id.xy)) {
+        return;
+    }
+    let p = vec2<i32>(id.xy);
+    var guide = vec4<u32>(0u);
+    var direct = vec4<f32>(0.0);
+    var lit = vec4<f32>(0.0);
+    if !is_sky(id.xy) {
+        seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z)));
+        let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(params.size.xy);
+        let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+        let dir = normalize(far.xyz / far.w - params.camera.xyz);
+        var origin = params.camera.xyz;
+        for (var crossings = 0u; crossings <= MAX_CROSSINGS; crossings++) {
+            let hit = trace_ray(origin, dir, FAR, MASK_ALL);
+            if !hit.found {
+                break;
+            }
+            var s = surface_point(hit.instance, hit.triangle, hit.barycentrics, dir);
+            let flags = instances[hit.instance].mesh.w;
+            // Mêmes surfaces traversées que dans `path`.
+            if (s.shading != 4u && (flags & 17u) == 1u) || (s.alpha < 1.0 && rand() >= s.alpha) {
+                origin = leave(s.position, -s.geometric);
+                continue;
+            }
+            let facing = dot(s.normal, -dir);
+            if facing < 1e-3 {
+                s.normal = normalize(s.normal - dir * (1e-3 - facing));
+            }
+            let glass = s.shading == 4u;
+            var diffuse_albedo = vec3<f32>(0.0);
+            var specular_albedo = vec3<f32>(f32(glass));
+            if !glass {
+                let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, -dir));
+                diffuse_albedo = m.diffuse_albedo;
+                specular_albedo = m.specular_albedo;
+            }
+            let approximate = !glass && (flags & 36u) != 0u;
+            guide = vec4<u32>(
+                octahedral(s.normal) | (u32(s.roughness * 255.0 + 0.5) << 24u),
+                bitcast<u32>(distance(s.position, params.camera.xyz)),
+                packed_color(diffuse_albedo) | (select(1u, 3u, approximate) << 30u),
+                packed_color(specular_albedo) | (select(0u, 1u, glass) << 30u),
+            );
+            direct = vec4<f32>(finite_or_zero(s.emission), 0.99);
+            lit.a = -1.0;
+            break;
+        }
+    }
+    textureStore(guide_out, p, guide);
+    textureStore(diffuse_out, p, lit);
+    textureStore(specular_out, p, vec4<f32>(0.0));
+    textureStore(direct_out, p, direct);
+}
+
 fn light_pixel(id: vec2<u32>, turn: u32) {
-    if id.x >= params.size.x || id.y >= params.size.y {
+    if id.x >= params.size.x || id.y >= params.size.y || left_out(id, turn) {
         return;
     }
     skip_alpha = true;

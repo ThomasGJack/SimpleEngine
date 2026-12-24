@@ -459,6 +459,8 @@ pub(crate) struct TracePrograms {
     light_layout: wgpu::BindGroupLayout,
     /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
     light: [Later<ComputePipeline>; 2],
+    /// Surface des pixels laissés de côté (`cs_surface`).
+    surface: Later<ComputePipeline>,
     /// Copie des textures, rangement du cache de lumière.
     texels: Later<Small>,
     cache: Later<Small>,
@@ -557,6 +559,12 @@ impl TracePrograms {
                     reuse,
                 )
             }),
+            surface: later(
+                "se_render.reference_surface",
+                &light_layout,
+                "cs_surface",
+                false,
+            ),
             layout,
             light_layout,
             texels: small(texel_copy),
@@ -571,6 +579,7 @@ impl TracePrograms {
     /// L'éclairage par pixel de l'ultra est compilé.
     pub(crate) fn light_ready(&self, reuse: bool) -> bool {
         self.light[usize::from(reuse)].ready()
+            && self.surface.ready()
             && self.texels.ready()
             && self.cache.ready()
             && self.filters.ready()
@@ -579,6 +588,7 @@ impl TracePrograms {
     /// Ajoute à `jobs` l'éclairage par pixel de l'ultra.
     pub(crate) fn plan_light(&self, reuse: bool, jobs: &mut Vec<Job>) {
         self.light[usize::from(reuse)].plan(jobs);
+        self.surface.plan(jobs);
         self.texels.plan(jobs);
         self.cache.plan(jobs);
         self.filters.plan(jobs);
@@ -774,7 +784,7 @@ impl ReferenceTracer {
         (accum_in, accum_out): (&wgpu::TextureView, &wgpu::TextureView),
     ) {
         let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
-        let pass = (&self.programs.layout, self.programs.trace.get());
+        let pass = (&self.programs.layout, self.programs.trace.get(), None);
         self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
     }
 
@@ -804,6 +814,9 @@ impl ReferenceTracer {
         let pass = (
             &self.programs.light_layout,
             self.programs.light[usize::from(request.reuse.is_some())].get(),
+            // Avec le réemploi, un pixel laissé de côté garde aussi son réservoir ; et `spread` vise
+            // plusieurs points du pixel : `cs_light` s'en occupe.
+            (request.reuse.is_none() && !spread).then(|| self.programs.surface.get()),
         );
         self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
     }
@@ -816,7 +829,11 @@ impl ReferenceTracer {
         tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
-        (layout, pipeline): (&wgpu::BindGroupLayout, &ComputePipeline),
+        (layout, pipeline, surface): (
+            &wgpu::BindGroupLayout,
+            &ComputePipeline,
+            Option<&ComputePipeline>,
+        ),
         outputs: &[wgpu::BindGroupEntry<'_>],
     ) {
         let (Some(scene), Some(pool)) = (self.scene.as_ref(), self.pool.as_ref()) else {
@@ -839,6 +856,7 @@ impl ReferenceTracer {
             [params.cache[2], params.cache[3]] = scene.trees;
         }
         params.rays[0] = u32::from(tlas.any_moving);
+        params.rays[1] = u32::from(surface.is_some());
         params.prev_camera = [0.0; 4];
         if let Some(reuse) = &request.reuse {
             params.steady_view_proj = reuse.steady_view_proj.to_cols_array_2d();
@@ -874,9 +892,11 @@ impl ReferenceTracer {
             label: Some("se_render.reference_trace"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(request.size.0.div_ceil(8), request.size.1.div_ceil(8), 1);
+        for pipeline in surface.into_iter().chain([pipeline]) {
+            pass.set_pipeline(pipeline);
+            pass.dispatch_workgroups(request.size.0.div_ceil(8), request.size.1.div_ceil(8), 1);
+        }
     }
 
     /// Rassemble maillages et textures dans deux tampons, si la liste a changé.
