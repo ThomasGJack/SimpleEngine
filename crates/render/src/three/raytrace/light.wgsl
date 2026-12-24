@@ -438,13 +438,15 @@ fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbou
 
 // Élargissement du lobe pour un reflet qui n'est que du grain (`doubt` = 1). Il se referme à mesure
 // que les tirages s'accumulent : un miroir est flou un instant au lieu d'être granuleux.
-const LOBE_DOUBT: f32 = 0.5;
+// Presque rien pour un miroir (un petit éclat s'étalerait), bien plus pour une surface satinée.
+const LOBE_DOUBT: vec2<f32> = vec2<f32>(0.05, 2.0);
 
 // Ressemblance des reflets de deux points : leurs directions doivent rester dans le lobe du
 // matériau. `away` : distance entre eux (m) ; `turn` : 1 − cosinus entre leurs normales ;
 // `doubt` : grain du plus bruité des deux, en part de sa lumière.
 fn lobe_weight(g: Guide, reflected: f32, away: f32, turn: f32, doubt: f32) -> f32 {
-    let alpha = g.roughness * g.roughness + LOBE_DOUBT * min(doubt, 1.0);
+    let own = g.roughness * g.roughness;
+    let alpha = own + (LOBE_DOUBT.x + LOBE_DOUBT.y * own) * min(doubt, 1.0);
     // Le regard et le point reflété tournent tous deux quand on se déplace sur la surface.
     let angle = away * (1.0 / max(g.t, 0.05) + 1.0 / max(reflected, 0.05));
     return exp(-(2.0 * angle * angle + 4.0 * turn) / max(alpha * alpha, 1e-7));
@@ -584,7 +586,9 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et
             // laissait des taches larges sur les murs peu éclairés.
             let spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
-            let doubt = max(grain.y, sqrt(sq.a)) / max(max(l.y, lq.y), 1e-4);
+            // Aux deux premiers passages seulement : les suivants sautent des pixels, et un éclat y
+            // laisserait une grille de points.
+            let doubt = f32(wide) * max(grain.y, sqrt(sq.a)) / max(max(l.y, lq.y), 1e-4);
             let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away, q.turn, doubt));
             sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
             sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
