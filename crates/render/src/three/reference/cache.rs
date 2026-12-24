@@ -4,8 +4,8 @@
 //! centimètres (plus grandes au loin) rangées dans une table de hachage du GPU. Un chemin qui
 //! arrive sur une case bien connue s'y arrête au lieu de poursuivre ses rebonds ; un sur huit
 //! continue et tient la case à jour. Une case oublie d'où elle est regardée : le premier rebond,
-//! qui éclaire directement ce qu'on voit, est donc toujours calculé sans elle. Technique : « path space filtering » (Binder et al. 2019)
-//! avec la table de Gautron 2020.
+//! qui éclaire directement ce qu'on voit, est donc toujours calculé sans elle. Technique : « path
+//! space filtering » (Binder et al. 2019) avec la table de Gautron 2020.
 
 use super::{bind, buffer_type, layout_entry, pipeline};
 use crate::GpuContext;
