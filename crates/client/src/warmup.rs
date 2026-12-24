@@ -6,7 +6,11 @@
 //! puis dessine une première image hors écran, sur un autre fil ; pendant ce temps la fenêtre
 //! montre une barre d'attente et répond. L'attente dure aussi le temps de lire les modèles déjà
 //! demandés par la scène ([`PATIENCE`] au plus) : ils n'arrivent pas en pleine partie.
+//!
+//! La barre et l'image hors écran passent dans la même file du GPU. Sur un téléphone lent, cette
+//! image dure plusieurs secondes : la barre s'arrête alors ([`GpuTaken`]), et la fenêtre répond.
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -36,6 +40,10 @@ pub fn like_a_phone() -> bool {
 
 /// Moteur 3D prêt, et temps passé à compiler ses shaders avant de dessiner.
 type Job = JoinHandle<Result<(Renderer3d, Duration)>>;
+
+/// `true` tant que l'image hors écran occupe le GPU. Le verrou est tenu le temps de dessiner la
+/// barre : aucune ne part juste après cette image, pour attendre derrière elle.
+type GpuTaken = Arc<Mutex<bool>>;
 
 /// Où passe le temps de l'écran d'attente.
 #[derive(Default)]
@@ -84,6 +92,7 @@ pub struct Warmup {
     turns: f32,
     /// La compilation des shaders est lancée.
     compiling: bool,
+    gpu_taken: GpuTaken,
     spent: Spent,
 }
 
@@ -134,12 +143,13 @@ impl Warmup {
                         self.drawn = content;
                         let frame =
                             view3d::extract_window(renderer, world, registry, 1.0, models, 0.0)?;
-                        hidden_frame(renderer, frame)?
+                        hidden_frame(renderer, frame, &self.gpu_taken)?
                     }
                 }
             }
             Step::Drawing(job, since) if job.is_finished() => {
                 let (three, compiling) = finish(job)?;
+                self.gpu_taken = GpuTaken::default();
                 renderer.set_3d(three);
                 self.spent.shaders += compiling;
                 self.spent.drawing += since.elapsed().saturating_sub(compiling);
@@ -169,6 +179,11 @@ impl Warmup {
     /// # Errors
     /// Erreur GPU.
     fn draw_waiting(&mut self, renderer: &mut WindowRenderer, dt: f32) -> Result<FrameStatus> {
+        let gpu_taken = Arc::clone(&self.gpu_taken);
+        let taken = gpu_taken.lock().unwrap_or_else(PoisonError::into_inner);
+        if *taken {
+            return Ok(FrameStatus::Skipped);
+        }
         let white = match self.white {
             Some(id) => id,
             None => {
@@ -181,16 +196,24 @@ impl Warmup {
     }
 }
 
-/// Dessine `frame` hors écran sur un autre fil, avec le moteur 3D de `renderer`.
-fn hidden_frame(renderer: &mut WindowRenderer, frame: WindowFrame) -> Result<Step> {
+/// Dessine `frame` hors écran sur un autre fil, avec le moteur 3D de `renderer`. Sur un téléphone,
+/// `gpu_taken` passe à `true` une fois les shaders prêts.
+fn hidden_frame(
+    renderer: &mut WindowRenderer,
+    frame: WindowFrame,
+    gpu_taken: &GpuTaken,
+) -> Result<Step> {
     let mut three = renderer
         .take_3d()
         .context("moteur 3D absent pendant sa préparation")?;
     let gpu: GpuContext = renderer.gpu().clone();
     let size = renderer.size();
+    let gpu_taken = Arc::clone(gpu_taken);
     let draw = move || {
         // Un téléphone a trop peu de cœurs pour compiler le reste pendant le jeu.
-        let compiling = frame.warm_up(&gpu, &mut three, size, like_a_phone())?;
+        let phone = like_a_phone();
+        let ready = || *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
+        let compiling = frame.warm_up(&gpu, &mut three, size, phone, ready)?;
         Ok((three, compiling))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
