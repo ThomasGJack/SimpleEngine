@@ -104,6 +104,7 @@ pub(super) struct RtState {
     pub(super) pipelines: PbrSets,
     /// Phase 149 : path tracer de référence, créé à la première demande.
     pub(super) reference: Option<ReferenceTracer>,
+    pub(super) programs: TracePrograms,
     /// Ciel vu par les rayons (référence et reflets).
     pub(super) sky: SkyTable,
     /// Phase 104 : reflets, AO, path tracing temps réel et débruitage.

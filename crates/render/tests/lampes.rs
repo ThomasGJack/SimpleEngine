@@ -423,8 +423,8 @@ fn a_bulb_does_not_block_its_own_lamp() {
             Mat4::from_translation(lamp.position) * Mat4::from_scale(Vec3::splat(size)),
         )
     };
-    let bare = [floor.clone()];
-    let bulb = [floor.clone(), around(ball, 0.16)];
+    let bare = [floor];
+    let bulb = [floor, around(ball, 0.16)];
     let crate_ = [floor, around(cube, 1.6)];
     // Le sol seul : ni l'ampoule ni la caisse ne sont dans l'image.
     let camera = Camera3d::look_at(Vec3::new(0.0, 1.5, 3.5), Vec3::new(0.0, 0.0, 1.5));

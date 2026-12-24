@@ -341,6 +341,7 @@ impl Renderer3d {
                     pipelines: Vec::new(),
                     scene_layout: rt_scene,
                     reference: None,
+                    programs: TracePrograms::new(device),
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     light: None,

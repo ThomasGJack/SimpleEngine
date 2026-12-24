@@ -14,7 +14,7 @@ pub(crate) mod cache;
 mod sky;
 mod tree;
 
-use crate::three::pipelines::ComputePipeline;
+use crate::three::pipelines::{ComputePipeline, Job, Later};
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -322,11 +322,7 @@ struct Scene {
 
 /// Path tracer de référence.
 pub(crate) struct ReferenceTracer {
-    layout: wgpu::BindGroupLayout,
-    trace: ComputePipeline,
-    /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
-    light_layout: wgpu::BindGroupLayout,
-    light: ComputePipeline,
+    programs: TracePrograms,
     texel_layout: wgpu::BindGroupLayout,
     texel_copy: ComputePipeline,
     params: wgpu::Buffer,
@@ -337,7 +333,7 @@ pub(crate) struct ReferenceTracer {
 }
 
 /// Source du path tracer avec les formules communes au rendu temps réel.
-fn trace_source() -> String {
+fn trace_source(reuse: bool) -> String {
     se_shader::compose(include_str!("trace.wgsl"), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
@@ -345,6 +341,7 @@ fn trace_source() -> String {
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
         .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
+        .replacen("//#kept", &format!("const REUSE: bool = {reuse};"), 1)
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
 }
 
@@ -433,10 +430,21 @@ fn luminance(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
-impl ReferenceTracer {
-    pub(crate) fn new(gpu: &GpuContext) -> Self {
+/// Les deux tracés, compilés à part : le pilote y passe des dizaines de secondes au tout premier
+/// lancement, et le jeu n'attend pas.
+#[derive(Clone)]
+pub(crate) struct TracePrograms {
+    layout: wgpu::BindGroupLayout,
+    trace: Later<ComputePipeline>,
+    /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
+    light_layout: wgpu::BindGroupLayout,
+    /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
+    light: [Later<ComputePipeline>; 2],
+}
+
+impl TracePrograms {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
         use wgpu::BufferBindingType::{Storage, Uniform};
-        let device = &gpu.device;
         let read = buffer_type(Storage { read_only: true });
         let write = buffer_type(Storage { read_only: false });
         let scene = [
@@ -504,6 +512,42 @@ impl ReferenceTracer {
                 layout_entry(19, write),
             ],
         );
+        let later =
+            |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str, reuse| {
+                let (device, layout) = (device.clone(), layout.clone());
+                Later::new(move || pipeline(&device, label, &layout, trace_source(reuse), entry))
+            };
+        Self {
+            trace: later("se_render.reference_trace", &layout, "cs_trace", false),
+            light: [false, true].map(|reuse| {
+                later(
+                    "se_render.reference_light",
+                    &light_layout,
+                    "cs_light",
+                    reuse,
+                )
+            }),
+            layout,
+            light_layout,
+        }
+    }
+
+    /// L'éclairage par pixel de l'ultra est compilé.
+    pub(crate) fn light_ready(&self, reuse: bool) -> bool {
+        self.light[usize::from(reuse)].ready()
+    }
+
+    /// Ajoute à `jobs` l'éclairage par pixel de l'ultra.
+    pub(crate) fn plan_light(&self, reuse: bool, jobs: &mut Vec<Job>) {
+        self.light[usize::from(reuse)].plan(jobs);
+    }
+}
+
+impl ReferenceTracer {
+    pub(crate) fn new(gpu: &GpuContext, programs: TracePrograms) -> Self {
+        use wgpu::BufferBindingType::{Storage, Uniform};
+        let device = &gpu.device;
+        let write = buffer_type(Storage { read_only: false });
         let texel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.reference_texels_layout"),
             entries: &[
@@ -513,21 +557,7 @@ impl ReferenceTracer {
             ],
         });
         Self {
-            trace: pipeline(
-                device,
-                "se_render.reference_trace",
-                &layout,
-                trace_source(),
-                "cs_trace",
-            ),
-            light: pipeline(
-                device,
-                "se_render.reference_light",
-                &light_layout,
-                trace_source(),
-                "cs_light",
-            ),
-            light_layout,
+            programs,
             texel_copy: pipeline(
                 device,
                 "se_render.reference_texels",
@@ -535,7 +565,6 @@ impl ReferenceTracer {
                 include_str!("texels.wgsl").to_owned(),
                 "cs_texels",
             ),
-            layout,
             texel_layout,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.reference_params"),
@@ -721,7 +750,7 @@ impl ReferenceTracer {
         (accum_in, accum_out): (&wgpu::TextureView, &wgpu::TextureView),
     ) {
         let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
-        let pass = (&self.layout, &self.trace);
+        let pass = (&self.programs.layout, self.programs.trace.get());
         self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
     }
 
@@ -748,7 +777,10 @@ impl ReferenceTracer {
             bind(18, targets.reservoirs[0]),
             bind(19, targets.reservoirs[1]),
         ];
-        let pass = (&self.light_layout, &self.light);
+        let pass = (
+            &self.programs.light_layout,
+            self.programs.light[usize::from(request.reuse.is_some())].get(),
+        );
         self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
     }
 
@@ -1064,7 +1096,8 @@ mod tests {
 
     #[test]
     fn shaders_are_valid_wgsl() {
-        validate(&trace_source());
+        validate(&trace_source(false));
+        validate(&trace_source(true));
         validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
         validate(include_str!("cache.wgsl"));

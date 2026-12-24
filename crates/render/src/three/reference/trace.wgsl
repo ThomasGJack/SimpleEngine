@@ -93,6 +93,9 @@ struct Instance {
 @group(0) @binding(18) var<storage, read> past_reservoirs: array<u32>;
 @group(0) @binding(19) var<storage, read_write> reservoirs: array<u32>;
 
+// Réemploi des tirages compilé ou non (`trace_source`).
+//#kept
+
 const PI: f32 = 3.14159265;
 const FAR: f32 = 100000.0;
 const MASK_OPAQUE: u32 = 1u;
@@ -1146,7 +1149,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             first.reflected_t = select(FAR * 0.5, hit.t, hit.found);
         }
         if !hit.found {
-            if awaiting {
+            if REUSE && awaiting {
                 found.usable = true;
                 found.sample.sky = true;
                 found.sample.at = dir;
@@ -1185,7 +1188,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             radiance += through * s.emission * weight;
         }
-        if awaiting {
+        if REUSE && awaiting {
             awaiting = false;
             if s.shading < 4u && s.roughness >= REUSE_ROUGHNESS {
                 found.usable = true;
@@ -1353,7 +1356,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             before = radiance;
             leaving = reflected;
             through_mirror = through_mirror && reflected;
-            if reusing && m.roughness >= REUSE_ROUGHNESS {
+            if REUSE && reusing && m.roughness >= REUSE_ROUGHNESS {
                 awaiting = true;
                 found.asked = true;
                 found.surface = s;
@@ -1467,8 +1470,11 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let pair = array<vec2<u32>, 2>(vec2<u32>(id.x * 2u, id.y), vec2<u32>(id.x * 2u + 1u, id.y));
     let turns = vec2<u32>(turn_of(pair[0]), turn_of(pair[1]));
     let swap = u32(turns.x == 0u && turns.y != 0u);
-    light_pixel(pair[swap], turns[swap]);
-    light_pixel(pair[1u - swap], turns[1u - swap]);
+    // Une boucle, et non deux appels : le pilote recopiait tout le calcul deux fois, et mettait
+    // deux fois plus de temps à le compiler.
+    for (var k = 0u; k < 2u; k++) {
+        light_pixel(pair[k ^ swap], turns[k ^ swap]);
+    }
 }
 
 // Tous les combien d'images le pixel est éclairé ; 0 : pas à celle-ci.
@@ -1498,7 +1504,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     surface_only = !lit;
     sight = select(MASK_ALL, MASK_TRANSPARENT, is_sky(id));
     cached = params.cache.x > 0.5;
-    reusing = params.prev_camera.w > 0.5;
+    reusing = REUSE && params.prev_camera.w > 0.5;
     let fresh = reusing && is_fresh(id);
     let count = max(params.size.w, 1u);
     var center: First;
@@ -1524,7 +1530,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
         let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
         let dir = normalize(far.xyz / far.w - params.camera.xyz);
         let all_light = path(params.camera.xyz, dir);
-        if reusing {
+        if REUSE && reusing {
             reuse_light(vec2<i32>(id), uv, dir, lit, fresh);
         }
         if !center.seen && first.seen {

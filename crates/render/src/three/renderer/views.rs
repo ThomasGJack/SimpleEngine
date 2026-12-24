@@ -277,15 +277,16 @@ pub(super) fn groups_of(
                 g.opaque &= opaque;
             }
             _ => {
-                let (transparent, layers_and_style, shader, outline, model, lamp) =
-                    draw_key(instance);
+                let (transparent, _, shader, outline, model, lamp) = draw_key(instance);
                 groups.push(DrawGroup {
                     model,
                     shader,
                     transparent,
                     outline,
                     lamp,
-                    layers_and_style,
+                    // Celle de la clé : un objet dont les couches se compilent encore se dessine
+                    // sans elles, au lieu d'arrêter le jeu pour les attendre.
+                    layers_and_style: key_layers_and_style(key),
                     opaque,
                     lod,
                     range: index..index + 1,

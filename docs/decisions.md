@@ -2608,3 +2608,4 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Sujet | Décision | Raison |
 |---|---|---|
 | Lampe placée dans un objet opaque | Une coque qui l'entoure à moins de 30 cm ne l'arrête pas, en ultra et dans l'image de référence | Un débutant met une boule brillante autour de sa lampe ; les cartes d'ombre faisaient déjà ainsi. Une caisse plus grande garde la lumière |
+| Lumière ultra pas encore compilée | La partie commence avec la lumière de la haute qualité, puis passe en ultra toute seule | Au tout premier lancement, le pilote y passe plus d'une minute sur un seul cœur ; une image juste mais plus simple vaut mieux qu'une attente |
