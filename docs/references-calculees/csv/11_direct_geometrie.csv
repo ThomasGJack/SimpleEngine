@@ -1,0 +1,149 @@
+source,point,geometrie_lux,cycles_0_rebond_lux,cycles_erreur_type_lux,ecart_pct
+soleil,feuille_centre,0.0,0.0,0.0,
+ciel uniforme,feuille_centre,256.6088,257.1904,0.0313,0.2267
+lampe 1,feuille_centre,131.5697,131.5798,0.0006,0.0077
+lampe 2,feuille_centre,4.7256,4.7244,0.0005,-0.0258
+soleil,charte_grise_centre,0.0,0.0,0.0,
+ciel uniforme,charte_grise_centre,170.664,170.8414,0.0282,0.1039
+lampe 1,charte_grise_centre,149.602,149.6187,0.0011,0.0111
+lampe 2,charte_grise_centre,5.4674,5.466,0.001,-0.0264
+soleil,cube_terre_cuite_dessus,0.0,0.0,0.0,
+ciel uniforme,cube_terre_cuite_dessus,265.4944,265.4625,0.0154,-0.012
+lampe 1,cube_terre_cuite_dessus,113.2454,113.248,0.0008,0.0023
+lampe 2,cube_terre_cuite_dessus,3.8616,3.8605,0.0008,-0.031
+soleil,plateau_libre,0.0,0.0,0.0,
+ciel uniforme,plateau_libre,326.0081,325.7616,0.0133,-0.0756
+lampe 1,plateau_libre,87.7491,87.7508,0.0005,0.0019
+lampe 2,plateau_libre,3.4411,3.4402,0.0005,-0.026
+soleil,sous_la_table_sol,0.0,0.0,0.0,
+ciel uniforme,sous_la_table_sol,481.3521,481.1802,0.0264,-0.0357
+lampe 1,sous_la_table_sol,0.0,0.0,0.0,
+lampe 2,sous_la_table_sol,2.8154,2.8192,0.0021,0.133
+soleil,sous_le_plateau,0.0,0.0,0.0,
+ciel uniforme,sous_le_plateau,0.0,0.0,0.0,
+lampe 1,sous_le_plateau,0.0,0.0,0.0,
+lampe 2,sous_le_plateau,0.0,0.0,0.0,
+soleil,sol_tache_photo,53781.012,53781.4131,0.0019,0.0007
+ciel uniforme,sol_tache_photo,823.7525,823.8257,0.0441,0.0089
+lampe 1,sol_tache_photo,139.8354,139.8648,0.0008,0.021
+lampe 2,sol_tache_photo,16.9673,16.9705,0.0009,0.0185
+soleil,tapis_tache_photo,53781.012,53781.4157,0.0019,0.0008
+ciel uniforme,tapis_tache_photo,1368.5292,1368.5205,0.091,-0.0006
+lampe 1,tapis_tache_photo,153.2747,153.3106,0.0008,0.0235
+lampe 2,tapis_tache_photo,16.0169,16.0185,0.001,0.0099
+soleil,tapis_ombre_montant_photo,0.0,0.0,0.0,
+ciel uniforme,tapis_ombre_montant_photo,1236.0118,1236.3132,0.0587,0.0244
+lampe 1,tapis_ombre_montant_photo,156.1663,156.2037,0.0009,0.024
+lampe 2,tapis_ombre_montant_photo,18.8566,18.8592,0.001,0.0138
+soleil,tapis_tache_midi,0.0,0.0,0.0,
+ciel uniforme,tapis_tache_midi,1351.2177,1352.5153,0.1068,0.096
+lampe 1,tapis_tache_midi,122.3087,122.3314,0.0003,0.0185
+lampe 2,tapis_tache_midi,10.7122,10.7123,0.0003,0.0009
+soleil,sol_ouest,0.0,0.0,0.0,
+ciel uniforme,sol_ouest,734.5906,734.158,0.0514,-0.0589
+lampe 1,sol_ouest,59.5591,59.5625,0.0003,0.0058
+lampe 2,sol_ouest,5.5333,5.5329,0.0004,-0.0066
+soleil,sol_est,0.0,0.0,0.0,
+ciel uniforme,sol_est,515.3624,514.5749,0.0379,-0.1528
+lampe 1,sol_est,102.261,102.2763,0.0003,0.0149
+lampe 2,sol_est,14.6474,14.6527,0.0004,0.0362
+soleil,sol_sous_fenetre,0.0,0.0,0.0,
+ciel uniforme,sol_sous_fenetre,176.4856,176.6772,0.1314,0.1086
+lampe 1,sol_sous_fenetre,89.1494,89.1597,0.0006,0.0116
+lampe 2,sol_sous_fenetre,15.7053,15.7061,0.0006,0.0051
+soleil,sol_coin_nord_ouest,0.0,0.0,0.0,
+ciel uniforme,sol_coin_nord_ouest,221.8326,221.2742,0.0102,-0.2517
+lampe 1,sol_coin_nord_ouest,20.6744,20.6721,0.0001,-0.0111
+lampe 2,sol_coin_nord_ouest,2.0583,2.058,0.0001,-0.0138
+soleil,sol_coin_sud_est,0.0,0.0,0.0,
+ciel uniforme,sol_coin_sud_est,0.0,0.0,0.0,
+lampe 1,sol_coin_sud_est,47.8396,47.8392,0.0003,-0.0007
+lampe 2,sol_coin_sud_est,2.5898,2.5909,0.0001,0.0435
+soleil,plafond_centre,0.0,0.0,0.0,
+ciel uniforme,plafond_centre,0.0,0.0,0.0,
+lampe 1,plafond_centre,0.0,0.0,0.0,
+lampe 2,plafond_centre,9.5615,9.5591,0.0001,-0.0257
+soleil,plafond_pres_fenetre,0.0,0.0,0.0,
+ciel uniforme,plafond_pres_fenetre,0.0,0.0,0.0,
+lampe 1,plafond_pres_fenetre,0.0,0.0,0.0,
+lampe 2,plafond_pres_fenetre,14.2687,14.2656,0.0001,-0.0217
+soleil,plafond_coin_nord_ouest,0.0,0.0,0.0,
+ciel uniforme,plafond_coin_nord_ouest,0.0,0.0,0.0,
+lampe 1,plafond_coin_nord_ouest,0.0,0.0,0.0,
+lampe 2,plafond_coin_nord_ouest,1.2723,1.2719,0.0,-0.0347
+soleil,plafond_coin_nord_est,0.0,0.0,0.0,
+ciel uniforme,plafond_coin_nord_est,0.0,0.0,0.0,
+lampe 1,plafond_coin_nord_est,0.0,0.0,0.0,
+lampe 2,plafond_coin_nord_est,0.1636,0.1636,0.0,
+soleil,mur_nord_centre,0.0,0.0,0.0,
+ciel uniforme,mur_nord_centre,644.969,645.5572,0.0624,0.0912
+lampe 1,mur_nord_centre,71.4238,71.4455,0.0005,0.0304
+lampe 2,mur_nord_centre,9.1384,9.1397,0.0004,0.0143
+soleil,mur_nord_haut_est,0.0,0.0,0.0,
+ciel uniforme,mur_nord_haut_est,0.0,0.0008,0.0008,
+lampe 1,mur_nord_haut_est,12.1796,12.1695,0.0004,-0.083
+lampe 2,mur_nord_haut_est,5.1752,5.1766,0.0001,0.027
+soleil,mur_nord_bas_ouest,0.0,0.0,0.0,
+ciel uniforme,mur_nord_bas_ouest,727.3902,728.4886,0.0404,0.151
+lampe 1,mur_nord_bas_ouest,23.4797,23.4799,0.0002,0.0007
+lampe 2,mur_nord_bas_ouest,0.1421,0.1447,0.0006,
+soleil,mur_ouest_centre,0.0,0.0,0.0,
+ciel uniforme,mur_ouest_centre,571.1269,571.3968,0.045,0.0473
+lampe 1,mur_ouest_centre,37.3936,37.4018,0.0003,0.0219
+lampe 2,mur_ouest_centre,11.193,11.1935,0.0002,0.0049
+soleil,mur_ouest_pres_fenetre,0.0,0.0,0.0,
+ciel uniforme,mur_ouest_pres_fenetre,0.0,0.0,0.0,
+lampe 1,mur_ouest_pres_fenetre,26.2578,26.2621,0.0002,0.0164
+lampe 2,mur_ouest_pres_fenetre,12.4558,12.4573,0.0002,0.0123
+soleil,mur_est_centre,0.0,0.0,0.0,
+ciel uniforme,mur_est_centre,732.599,732.1026,0.0417,-0.0678
+lampe 1,mur_est_centre,88.0996,88.1154,0.0005,0.018
+lampe 2,mur_est_centre,0.0,0.0,0.0,
+soleil,mur_est_haut,0.0,0.0,0.0,
+ciel uniforme,mur_est_haut,0.0,0.0,0.0,
+lampe 1,mur_est_haut,48.4748,48.3602,0.0016,-0.2364
+lampe 2,mur_est_haut,0.0,0.0,0.0,
+soleil,mur_est_pres_fenetre,0.0,0.0,0.0,
+ciel uniforme,mur_est_pres_fenetre,0.0,0.0,0.0,
+lampe 1,mur_est_pres_fenetre,51.4479,51.4533,0.0004,0.0104
+lampe 2,mur_est_pres_fenetre,0.0,0.0,0.0,
+soleil,mur_sud_ouest_de_fenetre,0.0,0.0,0.0,
+ciel uniforme,mur_sud_ouest_de_fenetre,0.0,0.0,0.0,
+lampe 1,mur_sud_ouest_de_fenetre,22.288,22.289,0.0001,0.0048
+lampe 2,mur_sud_ouest_de_fenetre,0.7804,0.7964,0.0006,
+soleil,mur_sud_est_de_fenetre,0.0,0.0,0.0,
+ciel uniforme,mur_sud_est_de_fenetre,0.0,0.0,0.0,
+lampe 1,mur_sud_est_de_fenetre,67.8009,67.8159,0.0007,0.0221
+lampe 2,mur_sud_est_de_fenetre,147.4721,147.5401,0.0009,0.0461
+soleil,mur_sud_sous_fenetre,0.0,0.0228,0.0228,
+ciel uniforme,mur_sud_sous_fenetre,0.0,0.0043,0.0043,
+lampe 1,mur_sud_sous_fenetre,0.0235,0.0073,0.0003,
+lampe 2,mur_sud_sous_fenetre,0.0,0.0,0.0,
+soleil,tablette_fenetre,53781.012,53781.4145,0.0019,0.0007
+ciel uniforme,tablette_fenetre,11450.2675,11462.9157,0.9685,0.1105
+lampe 1,tablette_fenetre,69.9346,69.9298,0.0005,-0.0069
+lampe 2,tablette_fenetre,8.3797,8.377,0.0005,-0.0322
+soleil,etagere_dessus,0.0,0.0,0.0,
+ciel uniforme,etagere_dessus,65.7225,66.0167,0.0072,0.4477
+lampe 1,etagere_dessus,49.9997,49.9862,0.0004,-0.0268
+lampe 2,etagere_dessus,0.3769,0.3764,0.0003,
+soleil,etagere_interieur,0.0,0.0,0.0,
+ciel uniforme,etagere_interieur,295.0618,294.2716,0.0178,-0.2678
+lampe 1,etagere_interieur,61.6686,61.672,0.0003,0.0054
+lampe 2,etagere_interieur,0.0,0.0,0.0,
+soleil,mire_bande_blanche_0_1dm,0.0,0.0,0.0,
+ciel uniforme,mire_bande_blanche_0_1dm,530.0695,529.4999,0.0282,-0.1075
+lampe 1,mire_bande_blanche_0_1dm,50.037,50.0365,0.0001,-0.001
+lampe 2,mire_bande_blanche_0_1dm,0.0,0.0,0.0,
+soleil,mire_bande_blanche_8_9dm,0.0,0.0,0.0,
+ciel uniforme,mire_bande_blanche_8_9dm,775.9544,775.4763,0.0368,-0.0616
+lampe 1,mire_bande_blanche_8_9dm,92.7805,92.7924,0.0002,0.0128
+lampe 2,mire_bande_blanche_8_9dm,0.0,0.0,0.0,
+soleil,chaise_assise,0.0,0.0,0.0,
+ciel uniforme,chaise_assise,670.7065,670.5652,0.0399,-0.0211
+lampe 1,chaise_assise,37.9106,38.0599,0.0061,0.3939
+lampe 2,chaise_assise,1.6229,1.616,0.0043,-0.4257
+soleil,dehors_sol_soleil,53781.012,53781.4155,0.002,0.0008
+ciel uniforme,dehors_sol_soleil,39259.7671,39259.7517,0.4691,-0.0
+lampe 1,dehors_sol_soleil,0.0,0.0,0.0,
+lampe 2,dehors_sol_soleil,0.0,0.0,0.0,

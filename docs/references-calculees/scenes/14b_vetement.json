@@ -1,0 +1,131 @@
+{
+ "corps": "commun/humain (course, capture CMU 16_36), 1,755 m, 80 kg",
+ "calcul": {
+  "vent_m_s": 2.69905424118042,
+  "periode_s": 0.7833333333333333,
+  "cycles": 5,
+  "t_debut_corps_s": 3.8166666666666664,
+  "ips": 240,
+  "dx": 0.02,
+  "maille": 0.0085,
+  "pas_air": 0.0002314814814814815,
+  "pas_tissu": 1.4467592592592593e-05,
+  "mailles_air": [
+   261,
+   191,
+   221
+  ],
+  "sommets": 22998,
+  "triangles": 45432,
+  "ecart_m": 0.003,
+  "tau": [
+   1.5e-05,
+   1e-06,
+   0.006
+  ],
+  "cs": 0.12,
+  "soufflerie_grande": true,
+  "recul_mailles": 0.6,
+  "plancher_flexion": 0.25
+ },
+ "tshirt": {
+  "etoffe": {
+   "nom": "jersey de coton 170 g/m²",
+   "masse_kg_m2": 0.17,
+   "C11_chaine_N_m": 250.0,
+   "C22_trame_N_m": 125.0,
+   "C12_N_m": 60.0,
+   "C33_cisaillement_N_m": 39.0,
+   "B1_chaine_N_m": 4.4e-06,
+   "B2_trame_N_m": 2.6e-06,
+   "B33_torsion_N_m": 7e-07
+  },
+  "tour_m": 1.2,
+  "longueur_m": 0.71,
+  "manche_m": 0.235,
+  "masse_kg": 0.1684
+ },
+ "short": {
+  "etoffe": {
+   "nom": "toile de polyester 120 g/m²",
+   "masse_kg_m2": 0.12,
+   "C11_chaine_N_m": 1500.0,
+   "C22_trame_N_m": 1500.0,
+   "C12_N_m": 225.0,
+   "C33_cisaillement_N_m": 45.0,
+   "B1_chaine_N_m": 5e-06,
+   "B2_trame_N_m": 4e-06,
+   "B33_torsion_N_m": 9e-07
+  },
+  "longueur_m": 0.42,
+  "tour_ceinture_repos_m": 0.74,
+  "raideur_elastique_N_m": 1200.0,
+  "masse_kg": 0.0688
+ },
+ "frottement": {
+  "tissu_corps": 0.4,
+  "tissu_tissu": 0.3
+ },
+ "distance_tissu_corps_m": 0.003,
+ "composant_cloth": {
+  "tshirt": {
+   "composant": {
+    "garment": "haut",
+    "solver": "classique",
+    "iterations": 16,
+    "density": 0.17,
+    "stretch": 62.0,
+    "bend": 0.000202,
+    "friction": 0.05
+   },
+   "bend_pour_des_mailles_de_m": 0.02,
+   "perte": {
+    "cisaillement_trop_raide_fois": 1.6,
+    "cisaillement_vrai_N_m": 39.0,
+    "traction_chaine_moteur_sur_calcul": 0.75,
+    "traction_trame_moteur_sur_calcul": 1.49
+   },
+   "note": "garment : nom de l'emplacement dans Character, à adapter ; friction : frottement de l'air le long de l'étoffe, deux faces comprises (valeur du moteur pour une étoffe) ; le frottement sur la peau (0,4) n'est pas réglable"
+  },
+  "short": {
+   "composant": {
+    "garment": "bas",
+    "solver": "classique",
+    "iterations": 16,
+    "density": 0.12,
+    "stretch": 550.0,
+    "bend": 0.00026,
+    "friction": 0.05
+   },
+   "bend_pour_des_mailles_de_m": 0.02,
+   "perte": {
+    "cisaillement_trop_raide_fois": 12.2,
+    "cisaillement_vrai_N_m": 45.0,
+    "traction_chaine_moteur_sur_calcul": 1.0,
+    "traction_trame_moteur_sur_calcul": 1.0
+   },
+   "note": "garment : nom de l'emplacement dans Character, à adapter ; friction : frottement de l'air le long de l'étoffe, deux faces comprises (valeur du moteur pour une étoffe) ; le frottement sur la peau (0,4) n'est pas réglable"
+  }
+ },
+ "vent_scene": {
+  "vent_relatif_m_s": 2.69905424118042,
+  "hauteur_m": 1.1,
+  "roughness": 0.0001,
+  "gusts": 0.0,
+  "vent_a_10_m_m_s": 3.3392,
+  "regle": "coureur sur place : ce vent ; coureur qui avance à 2,699 m/s : wind = [0, 0.01], jamais les deux ; à 0 tout juste, le moteur du 22 décembre 2026 laisse les vêtements sans air"
+ },
+ "camera": {
+  "position": [
+   -7.2,
+   1.21,
+   -0.06
+  ],
+  "cible": [
+   0.0,
+   1.12,
+   -0.06
+  ],
+  "fov_vertical_deg": 20.6
+ }
+}

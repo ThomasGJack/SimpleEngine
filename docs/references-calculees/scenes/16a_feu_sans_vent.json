@@ -1,0 +1,63 @@
+{
+ "sujet": "16a_feu_sans_vent",
+ "unites": "SI, Y vers le haut",
+ "chaleur_kw": 60.0,
+ "combustible": {
+  "nom": "bois",
+  "oxygene_kg_kg": 1.322,
+  "chaleur_j_kg": 17318200.0,
+  "part_rayonnee": 0.32,
+  "temperature_sortie_k": 650.0
+ },
+ "debit_gaz_kg_s": 0.003464563291797069,
+ "maille_m": 0.00625,
+ "grille": [
+  256,
+  320,
+  256
+ ],
+ "coin_m": [
+  -0.8,
+  0.0,
+  -0.8
+ ],
+ "taille_m": [
+  1.6,
+  2.0,
+  1.6
+ ],
+ "vent": null,
+ "camera": {
+  "pos": [
+   0.3,
+   0.74,
+   2.75
+  ],
+  "cible": [
+   0.0,
+   0.6,
+   0.0
+  ],
+  "fov": 32.0
+ },
+ "images_par_seconde": 60,
+ "images": 600,
+ "air": {
+  "temperature_k": 293.15,
+  "masse_volumique": 1.204
+ },
+ "foyer": "16_foyer.json",
+ "plaques_flux_m": [
+  1.0,
+  2.0
+ ],
+ "hauteur_plaques_m": 0.5,
+ "prise_de_vue": {
+  "luminance_rendue_blanche_cd_m2": 180.0,
+  "balance_des_blancs_k": 4500.0,
+  "ciel_lux": 6.0
+ },
+ "suie_vitesse_formation_reglee": 12000000.0,
+ "goudrons_kg_kg": 0.003,
+ "temps_de_melange": "0,4 maille / racine(2/3 k)"
+}

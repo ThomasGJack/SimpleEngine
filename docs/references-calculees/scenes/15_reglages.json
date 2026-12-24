@@ -1,0 +1,150 @@
+{
+  "personnage": "15_personnage.glb",
+  "unites": "mètre, Y vers le haut, regard -Z au repos (sens du moteur), gauche du personnage = -X",
+  "images_par_s": 60,
+  "sens": {
+    "note": "comme les modèles du moteur : avant = -Z. Clips longs : l'entité porte la rotation [0, lacet_de_l_entite_deg, 0] pour suivre le chemin de la vidéo et des CSV",
+    "noms_d_os": "15 os portent les noms du moteur, où « .G » est le côté +X, donc la DROITE du personnage : sa jambe gauche est cuisse.D. Dans les CSV, G et D sont la vraie gauche et la vraie droite",
+    "noeud_du_glb_par_os_du_csv": {
+      "Hips": "bassin",
+      "Spine2": "torse",
+      "Head": "tete",
+      "RightArm": "bras.G",
+      "RightForeArm": "avant-bras.G",
+      "RightHand": "main.G",
+      "RightUpLeg": "cuisse.G",
+      "RightLeg": "tibia.G",
+      "RightFoot": "pied.G",
+      "LeftArm": "bras.D",
+      "LeftForeArm": "avant-bras.D",
+      "LeftHand": "main.D",
+      "LeftUpLeg": "cuisse.D",
+      "LeftLeg": "tibia.D",
+      "LeftFoot": "pied.D"
+    },
+    "autres_os": "nom du CSV précédé de mixamorig:",
+    "repos_des_noeuds": "debout, bras le long du corps : première image du clip repos. La pose de liaison de la peau (bras en A) est dans inverseBindMatrices ; les quaternions des CSV partent d'elle"
+  },
+  "taille_m": 1.755,
+  "masse_supposee_kg": 80,
+  "clips": {
+    "course": {
+      "boucle": true,
+      "duree_s": 0.7833333333333333,
+      "vitesse_du_sol_m_s": 2.6990543287735655,
+      "foulee_m": 2.1142592242059597,
+      "cadence_pas_min": 153.19148936170214,
+      "capture_cmu": "16_36"
+    },
+    "marche": {
+      "boucle": true,
+      "duree_s": 1.1666666666666667,
+      "vitesse_du_sol_m_s": 1.1104512044426371,
+      "foulee_m": 1.2955264051830766,
+      "cadence_pas_min": 102.85714285714285,
+      "capture_cmu": "16_15"
+    },
+    "repos": {
+      "boucle": true,
+      "duree_s": 1.0,
+      "capture_cmu": null,
+      "genou_deg": 3.0,
+      "note": "pose fabriquée, immobile : jambes presque droites, haut du corps de 16_34 ; pas une mesure"
+    },
+    "depart_marche_arret": {
+      "boucle": false,
+      "duree_s": 6.733333333333333,
+      "video": "15a",
+      "captures_cmu": [
+        "13_36",
+        "16_15",
+        "16_34"
+      ],
+      "raccords_s": [
+        [
+          0.875,
+          1.483
+        ],
+        [
+          4.258,
+          4.717
+        ]
+      ],
+      "deplacement": "porté par l'os bassin, départ vers -Z",
+      "lacet_de_l_entite_deg": -90
+    },
+    "course_arret": {
+      "boucle": false,
+      "duree_s": 3.7666666666666666,
+      "video": "15b",
+      "captures_cmu": [
+        "16_35",
+        "16_36",
+        "16_57"
+      ],
+      "raccords_s": [
+        [
+          0.933,
+          1.142
+        ],
+        [
+          1.758,
+          1.967
+        ]
+      ],
+      "deplacement": "porté par l'os bassin, départ vers -Z",
+      "lacet_de_l_entite_deg": -90
+    },
+    "virage_gauche": {
+      "boucle": false,
+      "duree_s": 4.1,
+      "video": "15c",
+      "captures_cmu": [
+        "16_17"
+      ],
+      "raccords_s": [],
+      "deplacement": "porté par l'os bassin, départ vers -Z",
+      "lacet_de_l_entite_deg": 90
+    },
+    "escalier": {
+      "boucle": false,
+      "duree_s": 10.133333333333333,
+      "video": "15d",
+      "captures_cmu": [
+        "14_21"
+      ],
+      "raccords_s": [],
+      "deplacement": "porté par l'os bassin, départ vers -Z",
+      "lacet_de_l_entite_deg": -90
+    }
+  },
+  "escalier": {
+    "nez_x_m": [
+      0.276,
+      0.518,
+      0.76
+    ],
+    "hauteurs_m": [
+      0.204,
+      0.395,
+      0.618
+    ],
+    "giron_m": 0.242,
+    "marches_m": [
+      0.204,
+      0.191,
+      0.223
+    ],
+    "largeur_m": 1.2,
+    "palier_m": 1.2,
+    "incertitude_hauteur_m": 0.01,
+    "incertitude_giron_m": 0.03,
+    "deplacement_possible_premier_nez_m": [
+      -0.043,
+      0.023
+    ],
+    "note": "place des marches déduite de la capture, pas mesurée ; premier nez : -0,043 (vers le départ) à +0,023 m ; pieds peu engagés sur les marches, voir la fiche"
+  },
+  "escalier_glb": "15d_escalier.glb",
+  "credit": "Mouvements : mocap.cs.cmu.edu, base créée avec le financement NSF EIA-0196217. Corps et vêtements : MakeHuman / MPFB, CC0."
+}

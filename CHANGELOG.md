@@ -6,6 +6,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Documentation
+
+- **Feuille de route 3, phases 186 à 191 :** pièce éclairée de référence, choc de voiture comparé à de vrais essais, sable, neige et boue, tissu vivant, marche et course, feu. Les phases 182 et 183 reçoivent les valeurs d'un moteur calculé. Fiches et tableaux dans `docs/references-calculees/`.
+
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.

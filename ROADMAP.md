@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 186**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 192**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -33,7 +33,7 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
-| Feuille de route 3 (pas commencée) | 178, 179, 180, 181, 182, 183, 184, 185 |
+| Feuille de route 3 (pas commencée) | 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191 |
 
 ## Bloc P — Premier jeu
 
@@ -657,7 +657,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 ### [ ] Phase 182 — Voiture comparée à une référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** le banc des voitures vérifie l'arrêt et l'adhérence, mais pas ce que fait chaque roue. Une charge fausse sur un pneu ou une suspension trop raide passe inaperçue.
-- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 02 à 05 et 11.
+- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 02 à 05 et 11 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md) pour l'accélération et la boîte.
 - **Déjà là, à réutiliser :** la voiture réaliste (`crates/vehicle/src/real/`, phase 118) avec transfert de charge, pneus, braquage d'Ackermann, boîte et suspension ; l'outil MCP `vehicle_bench`, qui mesure déjà l'accélération, le freinage, le virage, la plongée et le roulis.
 - **Ce qui manque :** la charge, le débattement et la dérive de chaque roue ne sortent pas du calcul ; aucun essai de braquage à l'arrêt, de changement de rapport ni de dos-d'âne ; aucune berline de référence.
 - **Livrables :** la berline de la vidéo en préréglage et cinq essais mesurés roue par roue : accélération avec changements de rapport, freinage jusqu'à l'arrêt, braquage, virages à 54 km/h, dos-d'âne et obstacle sous une seule roue.
@@ -668,6 +668,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **À respecter :**
   - aucune loi n'est ajustée pour coller à un chiffre : seuls les réglages de cette berline changent (masse, ressorts, amortisseurs, pneus) ;
   - la somme des charges égale le poids sur sol plat, à tout instant où la caisse est stable ;
+  - 1 287 kg résistent à l'accélération, pas 1 250 : les roues qui tournent comptent, et le moteur s'y ajoute quand l'embrayage est fermé. La fiche donne la formule et les réglages `RealCarParams` conseillés ;
   - la vitesse de passage des obstacles n'est pas connue : elle est cherchée une fois, puis notée avec l'essai.
 - **Validé si :**
 
@@ -676,6 +677,9 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 | Arrêt | 3 300 N par roue avant, 2 850 N par roue arrière | 3 % |
 | Accélération, 1re / 2e / 3e | 0,52 / 0,31 / 0,20 g ; tangage de 1,5° en 1re | 10 % ; 0,3° |
 | Régime | 3 550 tr/min à 32 km/h en 1re, 3 250 à 51 en 2e, 2 600 à 59 en 3e | 5 % |
+| 0 à 100 km/h, depuis le premier mouvement | 8,0 s | 0,3 s |
+| Passages de rapport | à 57, 97 et 141 km/h, 0,47 s sans couple | 3 % ; 0,05 s |
+| Régime avant et après chaque passage | 6 385 à 3 724, 6 338 à 4 251, 6 319 à 4 495 tr/min | 5 % |
 | Freinage | 1,00 g, plongée de 2,7°, un seul rebond à l'arrêt | 5 % ; 0,4° |
 | Braquage | 34,4° et 26,2°, rayon de 4,5 m, un seul centre pour les quatre roues | 0,5° ; 0,1 m |
 | Virage à 54 km/h | 0,81 g : roulis de 4,3°, dérive de 5,4° | 0,5° ; 1° |
@@ -690,7 +694,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 ### [ ] Phase 183 — Mécanique visible
 - **Vague :** feuille de route 3
 - **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
-- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12.
+- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md), cycle complet d'un 4 cylindres de 2,0 L. Le niveau et le timbre de ses sons ne sont pas des cibles.
 - **Déjà là, à réutiliser :** l'atelier de véhicules et ses pièces (phase 166) ; le son moteur calculé cylindre par cylindre (`crates/audio/src/motor/`) ; la boîte, l'embrayage et le différentiel de `crates/vehicle/src/real/` ; `se_heat` et `se_gas` pour l'échappement ; les capots et portes qui s'ouvrent et les dégâts (phase 118 et voitures déformables).
 - **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni vue transparente, ni coupe, ni vue éclatée.
 - **Livrables :** une voiture dont on ouvre le capot, qu'on voit en transparence ou en pièces détachées, et dont chaque pièce bouge selon le vrai calcul du véhicule.
@@ -712,6 +716,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - sur le 4 cylindres de référence, l'allumage suit 1-3-4-2 tous les 180°, les cames sont à la moitié du vilebrequin à 0,1° près et la fréquence du son est celle des combustions à 1 % près ;
   - les dents donnent les rapports 3,50, 2,00, 1,37, 1,00 et 0,82 à 1 % près, et la vitesse des roues est celle du vilebrequin divisée par le rapport total, embrayage fermé ;
   - en virage, la moyenne des deux roues motrices égale la vitesse de la couronne ; en ligne droite, les satellites ne tournent pas sur leur axe ; cage et billes du roulement tournent à 0,41 et 2,75 fois le moyeu ;
+  - le moteur de référence tient son ralenti à 861 tr/min à 20 près ; avec la pédale du CSV, ses coups de gaz montent à 3 540, 4 215 et 5 890 tr/min à 5 % près et il repasse sous 950 tr/min en 1,85, 2,03 et 2,48 s, à 0,5 s près ; pied levé, l'échappement est nettement plus discret qu'à pleine charge au même régime ;
   - au ralenti, le bloc bouge de moins de 0,3° ; au coup de gaz il bascule de 2,5 à 3°, et le retour au ralenti prend 1,5 à 2 s ;
   - **coût :** sur le PC fixe, la vue transparente avec toutes les pièces ajoute moins de 1,5 ms par image, dix capots ouverts moins de 2 ms, et cent voitures capot fermé coûtent autant qu'avant, à 2 % près ;
   - par MCP, « montre le moteur de cette voiture en vue éclatée, puis passe la troisième au ralenti » donne la scène, vérifiée par captures ; en ligne, deux joueurs voient le même rapport et la même panne.
@@ -766,6 +771,198 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - une scène suit l'eau d'un barrage à une cascade, une rivière, un seau puis un verre, sans couture visible, à 60 images par seconde en « haute » 1080p ;
   - l'image allégée, comparée côte à côte au calcul complet, garde la même forme de filet, de plis et d'éclaboussures ; captures et vidéo jointes ;
   - par MCP, « verse du miel sur la table puis inonde la rue » donne la scène et son coût par image ; en ligne, deux joueurs voient les mêmes niveaux d'eau.
+
+## Bloc AU — Comparer au réel
+
+*Six sujets de [`docs/references-calculees/`](docs/references-calculees/README.md), à lire avant toute phase de ce bloc. Règles communes : la valeur publiée passe avant le CSV, et le CSV avant la vidéo ; ce que la fiche marque « ne pas viser » n'est jamais une cible ; aucun paramètre physique ne change pour cacher un écart, qui se note dans `docs/decisions.md` ; tout est calculé en direct dans le jeu. Chaque phase commence par ouvrir ses scènes, qui n'ont jamais tourné dans le moteur, et ajoute ses essais à l'outil MCP `physics_reference` ou, pour l'image, à `compare_with_reference`.*
+
+### [ ] Phase 186 — Pièce de référence, jour et nuit
+- **Vague :** feuille de route 3 (après la phase 121)
+- **Pourquoi :** les scènes de la phase 149 comparent le moteur à son propre traceur. Une pièce calculée par un autre logiciel, en lux et en candelas, montre aussi les erreurs que les deux partageraient.
+- **Référence :** fiche [`11_lumiere.md`](docs/references-calculees/docs/11_lumiere.md) : pièce de 4,50 × 3,60 × 2,50 m, une fenêtre, trois scènes cibles (`11a_jour_ciel_uniforme`, `11b_nuit_lampe1`, `11b_nuit_deux_lampes`).
+- **Déjà là, à réutiliser :** traceur de référence et outil `compare_with_reference` (phase 149), lampes en lumens (phase 121), ciel vivant (phase 159).
+- **Ce qui manque, d'après la fiche (à confirmer) :** l'image de référence garde le vignettage, qui donne à lui seul un FLIP de 0,107 à 0,146 ; la météo « clear » garde 15 % de nuages et ôte 4,4 % au soleil ; soleil et lampes n'ont pas la même échelle (29 412 cd/m² par unité contre 100), donc une lampe est 294 fois trop forte à côté du soleil ; l'exposition automatique ne remonte que d'un cran quand cette pièce en demande plus de cinq.
+- **Livrables :** la même pièce, éclairée le jour par sa fenêtre et la nuit par ses lampes, rendue par le moteur et comparée en lux, en candelas et en image à un calcul indépendant.
+  - **une seule échelle de lumière** pour le soleil, le ciel, les lampes et les écrans, sans que les projets existants changent d'allure ;
+  - **luxmètre et luminancemètre** dans l'éditeur, par MCP et en Luau : viser un point donne son éclairement, la part directe et celle des rebonds ;
+  - **ciel vraiment dégagé**, et exposition automatique qui s'adapte à une pièce sombre comme un œil ;
+  - **comparaison propre :** tous les effets d'affichage coupés d'un seul réglage, carte des écarts par zone.
+- **À respecter :**
+  - les scènes à ciel physique et `11a_journee` servent à l'allure et aux bords de la tache de soleil, jamais à régler la lumière ;
+  - on règle d'abord sur les 576 zones, le FLIP vient en dernier ; les zones blanches sont écartées.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Éclairement direct en 37 points | géométrie pure (`11_direct_geometrie.csv`) | 1 % |
+| Feuille sur la table, jour | 1 756 lux, 429 cd/m² | 5 % |
+| Feuille, nuit, une lampe puis deux | 189,7 puis 211,7 lux | 3 % |
+| Part reçue après 1, 2, 4 et 8 rebonds, jour | 38, 65, 87 et 98 % | 1 point |
+| 576 zones de l'image (`11_zones_32x18.csv`) | valeurs du CSV | 5 % en médiane, 10 % au pire |
+| Bords de la tache de soleil | de z = 0,78 à −0,16 m | 2 cm |
+| Image entière en « ultra » | photo de référence | FLIP de 0,05 |
+
+  - **coût :** en « haute » 1080p sur le PC fixe, la pièce tient 60 images par seconde avec les 576 zones à 10 % en médiane ; la mesure d'un point ne coûte rien quand elle est fermée ;
+  - par MCP, « éclaire cette pièce comme en plein jour et donne-moi les lux sur la table » rend la valeur et une capture.
+
+### [ ] Phase 187 — Choc de voiture comparé à de vrais essais
+- **Vague :** feuille de route 3 (après les phases 182 et 184)
+- **Pourquoi :** les voitures se plient déjà, mais rien ne dit si elles freinent, rebondissent et s'écrasent comme de vraies voitures.
+- **Référence :** fiche [`12_choc.md`](docs/references-calculees/docs/12_choc.md). Seule la partie « Mesuré sur de vraies voitures » est une cible.
+- **Déjà là, à réutiliser :** tôle qui se plie, pièces qui se décrochent, vitres et choc (`crates/vehicle/src/damage/`), voiture réaliste (phase 118).
+- **Ce qui manque :** une force d'écrasement tirée d'essais réels, l'enregistrement du choc et la comparaison aux mesures.
+- **Livrables :** trois chocs normalisés (mur à 50 km/h, poteau de face à 40, poteau de côté à 32) rejoués par le moteur, avec la force, le rebond et la tôle enfoncée de vraies voitures.
+  - **force selon l'écrasement :** la structure résiste par tranches de profondeur, d'abord tendre puis plus dure quand le bloc moteur touche ; un poteau n'engage que la tôle qu'il rencontre ;
+  - **presque aucun rebond :** l'énergie part dans la tôle ;
+  - **la déformation reste où elle doit :** l'avant s'écrase, l'habitacle tient, l'arrière reste droit derrière le montant milieu ;
+  - **boîte noire :** décélération, vitesse, force et enfoncement de chaque choc, lisibles en jeu, par MCP et en Luau, avec ralenti et courbes ;
+  - **réglage par type de véhicule :** citadine, berline, utilitaire, à partir de la masse et de la longueur de l'avant.
+- **À respecter :**
+  - la voiture calculée des vidéos est trop molle (26,7 g contre 38 g mesurés) : ni ses courbes, ni son pli arrière, ni ses vitres latérales en miettes ne se copient ;
+  - le poteau de face n'a aucun essai réel comparable : il se juge à l'œil ;
+  - le serveur décide du choc et envoie les bosses ; chaque client construit la tôle.
+- **Validé si :**
+
+| Choc | Résultat attendu | Tolérance |
+|---|---|---|
+| Mur, 48 à 50 km/h, pic de décélération (CFC 60) | 38 g à 51 ms | 28 à 48 g ; 40 à 62 ms |
+| Mur, durée de l'impulsion (CFC 18, 5 % du pic) | 98 ms | 83 à 113 ms |
+| Mur, 50 km/h, variation de vitesse, rebond compris | 56,5 km/h | 10 % |
+| Mur, rebond sur arrivée | 0,12 | 0,10 à 0,22 |
+| Mur, 56 km/h, enfoncement en six points | 0,37, 0,47, 0,45, 0,44, 0,42 et 0,34 m (Ford Focus 2012) | 20 % |
+| Mur, longueurs derrière le montant milieu | inchangées | 10 mm |
+| Poteau de côté, porte à 221, 493, 594 et 895 mm du sol, puis en haut de la vitre | 305, 318, 330, 293 et 101 mm (Volkswagen Jetta 2012) | 20 % |
+| Poteau de côté, pic au bas de caisse opposé | 17,5 g à 34 ms | 25 % |
+
+  - l'énergie perdue par la voiture égale celle prise par la tôle, les pièces et le sol, à 5 % près ;
+  - **coût :** un choc prend moins de 1 ms par tick sur un fil du PC fixe, un carambolage de vingt voitures moins de 4 ms, et une voiture intacte ne coûte rien de plus ;
+  - par MCP, « lance cette voiture contre un mur à 50 km/h » rend le tableau et une capture ; en ligne, deux joueurs voient les mêmes bosses.
+
+### [ ] Phase 188 — Sable, neige et boue comparés aux mesures
+- **Vague :** feuille de route 3 (après la phase 176, qui crée la matière)
+- **Pourquoi :** la phase 176 vérifie l'angle d'un tas et la masse. Un pas, une roue et une coulée de boue demandent aussi des forces et des vitesses justes.
+- **Référence :** fiche [`13_sable_neige_boue.md`](docs/references-calculees/docs/13_sable_neige_boue.md).
+- **Déjà là, à réutiliser :** les grains de la phase 176, les matériaux réels (phase 152), l'écoulement épais de `se_liquid` pour comparer la boue.
+- **Livrables :** un banc de trois matières (tas qui s'écroule, pas dans une couche de 10 cm, coulée sur une pente) qui compare les grains du moteur à des lois et à des mesures publiées.
+  - **trois scènes prêtes :** trois cylindres lâchés ensemble, le pas d'une personne de 80 kg, une roue de 64 cm chargée de 3 300 N ;
+  - **mesures :** hauteur, rayon, force du sol sur un objet, enfoncement et vitesse de surface, lisibles dans l'éditeur, par MCP et en Luau ;
+  - **empreintes utiles au jeu :** la force que rend le sol freine le pied et la roue, selon la matière.
+- **À respecter :**
+  - le frottement du sable reste à 34° : il ne monte pas à 38 ou 42° pour rattraper la forme du tas ;
+  - ne pas viser le tas à 30° du calcul, la boue des trois clips, ni l'enfoncement du pied et de la roue.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Couche de sable sur une pente | immobile à 33,5°, coule à 34,5° | comportement |
+| Tas de sable | 34° | 2° |
+| Cylindre de sable de 20 × 20 cm lâché | rayon de 29,3 cm (32,6 par la loi publiée), hauteur de 8,5 cm | 15 % ; 25 % |
+| Cylindre de neige | tient debout, 20 cm | 5 % |
+| Pas dans le sable, puis dans la neige : pic, creux, pic | 819, 580, 651 N ; 770, 582, 675 N | 15 %, avec la même jambe |
+| Boue de 38 Pa et 2,1 Pa·s, pente de 10°, 5 cm | 0,845 m/s en surface | 5 % |
+| Boue de 200 Pa et 15 Pa·s^0,35, pente de 15°, 7 cm | 0,754 m/s après 20 s | 10 % |
+| Cylindre de boue de 10 cm, 200 Pa | s'affaisse de 40 % | 10 % |
+
+  - la masse est conservée à 0,1 % près dans chaque essai ;
+  - **coût :** le banc tient dans le budget de la phase 176, moins de 4 ms par image pour 200 000 grains ;
+  - par MCP, « fais marcher ce personnage dans la neige et donne la force du sol » rend les valeurs et une capture.
+
+### [ ] Phase 189 — Tissu vivant, drapeaux et vêtements
+- **Vague :** feuille de route 3 (après la phase 184)
+- **Pourquoi :** un drapeau et un t-shirt bougent déjà, mais un coureur par temps calme ne sent pas l'air, et un personnage ne porte qu'un vêtement simulé.
+- **Référence :** fiche [`14_tissu.md`](docs/references-calculees/docs/14_tissu.md) : drapeau de 1,5 × 1 m à 3, 7 et 14 m/s, t-shirt et short sur un coureur à 2,70 m/s. Ce sont des calculs sans mesure en face : ils donnent une allure et un ordre de grandeur, pas une vérité.
+- **Déjà là, à réutiliser :** solveur `se_cloth` et sa version graphique, composants `Cloth` et `WindCloth`, vent réel (phase 158), personnages Figure (phase 77).
+- **Ce qui manque :** l'air vu par le vêtement est coupé quand le vent du monde est nul ; le vent est lu en un seul point par tissu, donc le dos n'est pas à l'abri du corps ; d'après la fiche, raideur et pliage de `WindCloth` sont fixes, le corps se réduit à neuf capsules, et il n'y a ni frottement sur la peau, ni contact du tissu avec lui-même ou avec un autre vêtement.
+- **Livrables :** des drapeaux et des vêtements qui suivent l'air, le corps et leur matière, avec plusieurs vêtements par personnage.
+  - **air relatif :** la vitesse du tissu suffit à le pousser, même sans vent. Le vent se lit en plusieurs points, et le corps abrite ce qui est derrière lui ;
+  - **matières :** jersey, toile, polyester, laine, cuir ou soie, avec masse, étirement et pliage réels, réglables ;
+  - **contact :** le tissu suit la vraie forme du corps, frotte sur la peau, ne se traverse pas et se superpose (t-shirt sous une veste) ;
+  - **détail variable (socle de la phase 184) :** calcul fin là où le tissu plie et se voit, vêtement collé au corps au loin, sommeil quand rien ne bouge ;
+  - **pour le créer :** outils MCP (habiller, choisir la matière, régler le vent), fonctions Luau et panneau de l'éditeur avec aperçu en marche et en course.
+- **À respecter :**
+  - la force de l'air existe déjà : on la corrige, on n'en ajoute pas une seconde ;
+  - ne pas viser la traînée, la tension ni les fréquences du drapeau, ses valeurs à 3 m/s, ni la force de l'air sur le vêtement ;
+  - les mesures durent au moins deux minutes, car le mouvement est chaotique.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Drapeau à 7 m/s : hauteur et portée du bout | 0,43 m et 1,40 m | 0,35 à 0,48 m ; 0,05 m |
+| Drapeau à 14 m/s : hauteur et portée du bout | 0,48 m et 1,41 m | 0,05 m |
+| Débattement de côté à 7 et 14 m/s, avec les rafales de la fiche | 0,60 et 0,73 m | 30 % |
+| Ourlet du dos en course | 88,6 cm de haut, 12,1 cm de va-et-vient deux fois par foulée | 2 cm |
+| Ourlet de devant | 85,4 cm et 11,9 cm | 2 cm |
+| Dos du t-shirt, écart moyen au corps | 3,3 cm, le ventre reste au contact | 1 cm |
+| Passage à travers le corps | aucun | 2 mm |
+
+  - un coureur par temps calme a le même vêtement qu'un personnage immobile dans un vent de 2,70 m/s, à 2 cm près ;
+  - **coût :** sur le PC fixe, dix personnages habillés de deux vêtements vus de près prennent moins de 2 ms par image, cent moins de 4 ms, et un tissu au repos ne coûte rien ;
+  - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
+
+### [ ] Phase 190 — Marcher et courir comme une personne
+- **Vague :** feuille de route 3 (après la phase 181)
+- **Pourquoi :** les personnages marchent, tournent et montent des marches, mais rien ne compare leur vitesse, leurs appuis et leur poids au sol à ceux d'une vraie personne.
+- **Référence :** fiche [`15_marche.md`](docs/references-calculees/docs/15_marche.md), mouvements captés d'une personne de 1,755 m et 80 kg.
+- **Déjà là, à réutiliser :** Allure et ses transitions, pose des pieds (`foot_ik`), limites des articulations et équilibre (phases 125 à 127), créatures de la phase 177.
+- **Ce qui manque :** une analyse de la marche réunie en un tableau ; d'après la fiche, la pose des pieds lit la direction et la hauteur de l'entité, ce qui gêne un virage et un escalier ; des mouvements captés dépassent les limites d'articulation du moteur (pied tourné de 12 à 44° alors que 0° est permis).
+- **Livrables :** une marche, une course, un virage serré, un arrêt et un escalier jugés sur la vitesse, la cadence, les appuis, le glissement et la force au sol, pour tout personnage du moteur.
+  - **analyse de la marche :** vitesse, cadence, foulée, part d'appui, angles, glissement et force au sol de n'importe quel personnage, animé ou physique, dans l'éditeur, par MCP et en Luau ;
+  - **pieds justes :** posés sans glisser en virage, à l'arrêt, sur une pente et dans un escalier, montée et descente ;
+  - **poids visible :** ralentir avant de tourner, se pencher, amortir la réception, s'arrêter en plusieurs pas ;
+  - **limites d'articulation revues** avec des sources anatomiques, là où elles coupent un mouvement humain normal ;
+  - **toutes les tailles :** foulée et cadence s'adaptent à la longueur des jambes, sans animation nouvelle.
+- **À respecter :**
+  - la gravité reste à 9,81 m/s², même si la capture en vol en donne moins ;
+  - ne pas viser la force d'un seul pied au double appui, la place des pieds sur les marches, la cheville, le genou en appui ni le clip `repos` ;
+  - le serveur décide du déplacement ; la réponse aux touches ne s'allonge pas, et le créateur choisit entre réaliste et nerveux.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Marche | 1,11 m/s, 102 pas par minute, foulée de 1,31 m | 3 % |
+| Marche, appui et double appui | 63 % et 29 % du cycle | 5 points |
+| Course | 2,75 m/s, 149 pas par minute, foulée de 2,26 m, appui de 31 % | 3 % ; 3 points |
+| Course, pic de force au sol | 2,4 à 2,7 fois le poids | 0,3 |
+| Course, temps en l'air | 0,15 à 0,16 s | 0,02 s |
+| Genou en vol | 60 à 72° en marche, 90 à 106° en course | plage |
+| Arrêt de course | de 2,64 à 0,2 m/s en 1,25 s et 1,60 m | 5 % |
+| Virage de 91° | ralentit à 0,55 m/s, tourne à 200° par seconde au plus | 10 % |
+| Escalier | 0,31 m/s en montée, 0,30 en descente ; réception à 1,57 fois le poids | 5 % ; 0,3 |
+| Pied en appui, partout | ne glisse pas | 1 cm par appui |
+| Force verticale moyenne sur un cycle régulier | le poids | 3 % |
+
+  - **coût :** l'analyse fermée ne coûte rien ; la pose des pieds de cent personnages proches prend moins de 0,5 ms par image sur le PC fixe ;
+  - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
+
+### [ ] Phase 191 — Feu comparé aux lois publiées
+- **Vague :** feuille de route 3 (après la phase 184)
+- **Pourquoi :** le moteur vérifie la chaleur dégagée et compare la hauteur de ses flammes à une loi, mais avec une autre définition de cette hauteur. La température, la vitesse et le battement de la flamme ne sont pas comparés aux mesures publiées.
+- **Référence :** fiche [`16_feu.md`](docs/references-calculees/docs/16_feu.md) : feu de bois de 60 kW sur 0,40 m et feu de 300 kW sur 0,80 m, lois de Heskestad et de McCaffrey.
+- **Déjà là, à réutiliser :** `SmokeFire` et son calcul de gaz (phase 123), `se_heat` (phase 154), vent (phase 158).
+- **Ce qui manque :** la hauteur mesurée est celle qui contient 90 % de la chaleur, lue par tranches épaisses (0,5 m d'après la fiche) ; la loi, elle, donne la hauteur moyenne des flammes visibles. D'après la fiche, le vent d'un feu est le même à toutes les hauteurs.
+- **Livrables :** un feu dont la hauteur, la chaleur, la vitesse et le battement suivent les lois publiées, du feu de camp au feu de 300 kW.
+  - **mesure juste :** hauteur des flammes visibles, présentes une image sur deux, lue tous les 5 cm ; température et vitesse moyennes sur l'axe ; nombre de battements par seconde ;
+  - **profils dans l'éditeur, par MCP et en Luau :** courbe du feu à côté de la loi ;
+  - **vent selon la hauteur**, presque nul au ras du sol, et flamme qui se couche en conséquence ;
+  - **détail variable (socle de la phase 184) :** maille fine dans la flamme, grosse dans la fumée ; un feu lointain garde sa hauteur, sa lumière et sa chaleur.
+- **À respecter :**
+  - ne pas viser les températures calculées au-dessus de 0,7 m (jusqu'à 56 % de trop), la suie, le rayonnement ni l'inclinaison sous le vent ;
+  - la comparaison porte sur des moyennes d'au moins 30 s ;
+  - la chaleur reste celle de `se_heat`, décidée par le serveur ; la flamme est de l'image.
+- **Validé si :**
+
+| Feu | Résultat attendu | Tolérance |
+|---|---|---|
+| 60 kW, hauteur | 0,80 m | 15 % |
+| 60 kW, axe à 0,3 et 0,6 m | 873 et 591 °C | −30 à +40 % |
+| 60 kW, axe à 0,9, 1,2 et 1,5 m | 401, 272 et 194 °C | 20 % |
+| 60 kW, vitesse à 0,3, 0,6, 0,9, 1,2 et 1,5 m | 3,7, 4,3, 4,3, 4,1 et 3,8 m/s | 15 % |
+| 60 kW, battement | 2,4 par seconde | 25 % |
+| 300 kW, hauteur et battement | 1,49 m et 1,7 par seconde | 15 % ; 25 % |
+
+  - **coût :** sur le PC fixe, un feu de camp proche prend moins de 1 ms par image et dix feux moins de 3 ms, avec les mêmes tolérances en « haute » ;
+  - les essais des phases 123 et 154 passent toujours ;
+  - par MCP, « allume un feu de camp et vérifie-le » rend le tableau et une capture, de jour et de nuit.
 
 # Repères
 

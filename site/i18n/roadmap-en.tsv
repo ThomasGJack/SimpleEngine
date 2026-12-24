@@ -246,3 +246,10 @@ P	183	Visible mechanics	A car whose bonnet opens, seen through its body or in ex
 B	AT	Simulating the way we draw
 P	184	Simulation with variable detail	A shared foundation that spends the computation of flesh, wheels and liquids where it shows or changes the outcome, as Maille does for triangles.
 P	185	Liquids with variable detail	Liquids whose fineness follows what is visible, from a thread of honey to a lake, in one continuous computation.
+B	AU	Checked against reality
+P	186	Reference room, day and night	The same room, lit by its window by day and by its lamps at night, rendered by the engine and compared in lux, in candelas and as an image with an independent computation.
+P	187	Car crashes checked against real tests	Three standard crashes (wall at 50 km/h, pole head-on at 40, pole from the side at 32) replayed by the engine, with the force, rebound and crushed metal of real cars.
+P	188	Sand, snow and mud checked against measurements	A bench of three materials (collapsing pile, footstep in a 10 cm layer, flow down a slope) that compares the engine's grains with published laws and measurements.
+P	189	Living cloth, flags and clothes	Flags and clothes that follow the air, the body and their fabric, with several garments per character.
+P	190	Walking and running like a person	A walk, a run, a sharp turn, a stop and a staircase judged on speed, cadence, foot contacts, sliding and ground force, for any character in the engine.
+P	191	Fire checked against published laws	A fire whose height, heat, speed and flicker follow the published laws, from a campfire to a 300 kW blaze.

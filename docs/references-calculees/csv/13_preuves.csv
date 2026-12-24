@@ -1,0 +1,231 @@
+essai,cas,grandeur,unite,attendu_min,attendu_max,obtenu,ecart_pour_cent,lecture,source
+colonne ronde,"sable à 34°, a=0.5, maille 5 mm",étalement (R-R0)/R0 à 1 mm d'épaisseur,1,0.62,0.62,0.548184,-11.58,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=0.5, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,0.62,0.62,0.491639,-20.7,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=0.5, maille 5 mm",hauteur finale H/R0,1,0.5,0.5,0.501581,0.32,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"sable à 34°, a=1, maille 5 mm",étalement (R-R0)/R0 à 1 mm d'épaisseur,1,1.24,1.24,1.10572,-10.83,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=1, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,1.24,1.24,1.049026,-15.4,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=1, maille 5 mm",hauteur finale H/R0,1,0.79,0.79,0.694929,-12.03,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"sable à 34°, a=2, maille 5 mm",étalement (R-R0)/R0 à 1 mm d'épaisseur,1,2.262742,2.262742,2.098937,-7.24,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=2, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,2.262742,2.262742,1.944075,-14.08,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=2, maille 5 mm",hauteur finale H/R0,1,0.79,0.79,0.830533,5.13,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"sable à 34°, a=3, maille 5 mm",étalement (R-R0)/R0 à 1 mm d'épaisseur,1,2.771281,2.771281,2.875288,3.75,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=3, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,2.771281,2.771281,2.648523,-4.43,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=3, maille 5 mm",hauteur finale H/R0,1,0.79,0.79,0.91625,15.98,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"sable à 34°, a=2, maille 10 mm",étalement (R-R0)/R0 à 1 mm d'épaisseur,1,2.262742,2.262742,1.879026,-16.96,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=2, maille 10 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,2.262742,2.262742,1.809641,-20.02,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=2, maille 10 mm",hauteur finale H/R0,1,0.79,0.79,0.758238,-4.02,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"sable à 34°, a=2, maille 4 mm",étalement (R-R0)/R0 à 1 mm d'épaisseur,1,2.262742,2.262742,2.165903,-4.28,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=2, maille 4 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,2.262742,2.262742,1.946258,-13.99,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+colonne ronde,"sable à 34°, a=2, maille 4 mm",hauteur finale H/R0,1,0.79,0.79,0.851561,7.79,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"matière à 23,9° comme les billes, a=1, maille 5 mm",hauteur finale H/R0,1,0.79,0.79,0.510214,-35.42,preuve,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"matière à 23,9° comme les billes, a=1, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,1.4,1.4,1.542612,10.19,preuve,"même article, 2,4 racine(a) - 1"
+colonne ronde,"matière à 23,9° comme les billes, a=2, maille 5 mm",hauteur finale H/R0,1,0.79,0.79,0.582779,-26.23,preuve,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"matière à 23,9° comme les billes, a=2, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,2.394113,2.394113,2.816942,17.66,preuve,"même article, 2,4 racine(a) - 1"
+colonne ronde,"matière à 23,9° comme les billes, a=3, maille 5 mm",hauteur finale H/R0,1,0.79,0.79,0.616248,-21.99,preuve,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"matière à 23,9° comme les billes, a=3, maille 5 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,3.156922,3.156922,3.915254,24.02,preuve,"même article, 2,4 racine(a) - 1"
+colonne ronde,"matière à 23,9° comme les billes, a=2, maille 10 mm",hauteur finale H/R0,1,0.79,0.79,0.550307,-30.34,preuve,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+colonne ronde,"matière à 23,9° comme les billes, a=2, maille 10 mm",étalement (R-R0)/R0 à 3 mm d'épaisseur,1,2.394113,2.394113,2.788061,16.45,preuve,"même article, 2,4 racine(a) - 1"
+effondrement plan de sable,a=1 maille 4 mm,étalement (L-L0)/L0,1,1.2,1.2,1.18,-1.67,preuve,"1,2 a puis 1,9 a^(2/3), attribué à Lube par Staron et Hinch, arXiv physics/0501022"
+effondrement plan de sable,a=2 maille 4 mm,étalement (L-L0)/L0,1,2.4,2.4,2.66,10.83,preuve,"1,2 a puis 1,9 a^(2/3), attribué à Lube par Staron et Hinch, arXiv physics/0501022"
+effondrement plan de sable,a=4 maille 4 mm,étalement (L-L0)/L0,1,4.7877,4.7877,4.5,-6.01,preuve,"1,2 a puis 1,9 a^(2/3), attribué à Lube par Staron et Hinch, arXiv physics/0501022"
+effondrement plan de sable,a=2 maille 8 mm,étalement (L-L0)/L0,1,2.4,2.4,2.4,0.0,preuve,"1,2 a puis 1,9 a^(2/3), attribué à Lube par Staron et Hinch, arXiv physics/0501022"
+effondrement plan de sable,a=2 maille 2 mm,étalement (L-L0)/L0,1,2.4,2.4,2.53,5.42,preuve,"1,2 a puis 1,9 a^(2/3), attribué à Lube par Staron et Hinch, arXiv physics/0501022"
+talus après retrait lent d'une paroi,frottement interne 34° maille 8 mm,angle du tas au repos,deg,34.0,34.0,29.85607,-12.19,preuve,"sable sec 34°, Wikipédia Angle of repose"
+talus après retrait lent d'une paroi,frottement interne 34° maille 5 mm,angle du tas au repos,deg,34.0,34.0,29.990161,-11.79,preuve,"sable sec 34°, Wikipédia Angle of repose"
+talus après retrait lent d'une paroi,frottement interne 38° maille 8 mm,angle du tas au repos,deg,,,31.872701,,sensibilité,essai de sensibilité ; ce n'est pas un réglage conseillé au moteur
+talus après retrait lent d'une paroi,frottement interne 42° maille 8 mm,angle du tas au repos,deg,,,34.406247,,sensibilité,essai de sensibilité ; ce n'est pas un réglage conseillé au moteur
+talus après retrait lent d'une paroi,frottement interne 42° maille 5 mm,angle du tas au repos,deg,,,35.111721,,sensibilité,essai de sensibilité ; ce n'est pas un réglage conseillé au moteur
+couche de sable sur pente,32°,accélération,m/s2,0.0,0.0,-5.4e-05,,preuve,"g (sin a - tan 34° cos a), solution exacte"
+couche de sable sur pente,33°,accélération,m/s2,0.0,0.0,-0.00018,,preuve,"g (sin a - tan 34° cos a), solution exacte"
+couche de sable sur pente,33.5°,accélération,m/s2,0.0,0.0,-0.000296,,preuve,"g (sin a - tan 34° cos a), solution exacte"
+couche de sable sur pente,34.5°,accélération,m/s2,0.103261,0.103261,0.054264,-47.45,preuve,"g (sin a - tan 34° cos a), solution exacte"
+couche de sable sur pente,35°,accélération,m/s2,0.206514,0.206514,0.112357,-45.59,preuve,"g (sin a - tan 34° cos a), solution exacte"
+couche de sable sur pente,36°,accélération,m/s2,0.412966,0.412966,0.239955,-41.89,preuve,"g (sin a - tan 34° cos a), solution exacte"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, raideur x1, z 1 cm",pression,kPa,9.66879,9.66879,26.191796,170.89,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, z 1 cm",pression,kPa,25.686246,25.686246,26.191796,1.97,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, raideur x1, z 2 cm",pression,kPa,20.725506,20.725506,38.365583,85.11,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, z 2 cm",pression,kPa,30.59592,30.59592,38.365583,25.39,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, raideur x1, z 4 cm",pression,kPa,44.426094,44.426094,61.479944,38.39,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, z 4 cm",pression,kPa,40.415268,40.415268,61.479944,52.12,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, raideur x1, z 5.5 cm",pression,kPa,63.062488,63.062488,78.222544,24.04,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 5 mm, z 5.5 cm",pression,kPa,47.779779,47.779779,78.222544,63.71,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 20 cm, maille 10 mm, raideur x1, z 1 cm",pression,kPa,9.640397,9.640397,27.39592,184.18,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 20 cm, maille 10 mm, raideur x1, z 2 cm",pression,kPa,20.664644,20.664644,45.960899,122.41,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 20 cm, maille 10 mm, raideur x1, z 4 cm",pression,kPa,44.295634,44.295634,69.707312,57.37,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 20 cm, maille 10 mm, raideur x1, z 5.5 cm",pression,kPa,62.877301,62.877301,92.13143,46.53,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x1, z 1 cm",pression,kPa,9.66879,9.66879,18.251416,88.77,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x1, z 2 cm",pression,kPa,20.725506,20.725506,26.756863,29.1,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x1, z 4 cm",pression,kPa,44.426094,44.426094,44.874039,1.01,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x1, z 5.5 cm",pression,kPa,63.062488,63.062488,70.108634,11.17,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x3, z 1 cm",pression,kPa,9.66879,9.66879,25.086173,159.46,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x3, z 2 cm",pression,kPa,20.725506,20.725506,34.695482,67.4,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x3, z 4 cm",pression,kPa,44.426094,44.426094,53.269174,19.91,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"sable des clips (34°, sans cohésion), côté 10 cm, maille 10 mm, raideur x3, z 5.5 cm",pression,kPa,63.062488,63.062488,77.752428,23.29,autre matière,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4) ; ce sable a environ 28 à 30° et 1 kPa de cohésion"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 10 mm, z 1 cm",pression,kPa,9.66879,9.66879,14.964133,54.77,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 10 mm, z 2 cm",pression,kPa,20.725506,20.725506,34.801503,67.92,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 10 mm, z 4 cm",pression,kPa,44.426094,44.426094,52.846549,18.95,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 10 mm, z 5.5 cm",pression,kPa,63.062488,63.062488,79.423822,25.94,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 5 mm, z 1 cm",pression,kPa,9.66879,9.66879,45.329589,368.82,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"30° et 1 kPa, côté 10 cm, maille 5 mm, z 1 cm",pression,kPa,52.702108,52.702108,45.329589,-13.99,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 5 mm, z 2 cm",pression,kPa,20.725506,20.725506,59.140391,185.35,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"30° et 1 kPa, côté 10 cm, maille 5 mm, z 2 cm",pression,kPa,55.770863,55.770863,59.140391,6.04,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 5 mm, z 4 cm",pression,kPa,44.426094,44.426094,75.650997,70.29,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"30° et 1 kPa, côté 10 cm, maille 5 mm, z 4 cm",pression,kPa,61.908373,61.908373,75.650997,22.2,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+plaque carrée dans le sable,"matière de la source (30°, 1 kPa), côté 10 cm, maille 5 mm, z 5.5 cm",pression,kPa,63.062488,63.062488,87.828351,39.27,preuve,"Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+plaque carrée dans le sable,"30° et 1 kPa, côté 10 cm, maille 5 mm, z 5.5 cm",pression,kPa,66.511506,66.511506,87.828351,32.05,preuve,"capacité portante d'une semelle carrée, Terzaghi avec les facteurs de Meyerhof (Wikipédia, Bearing capacity) : sable compact"
+écoulement sur plan incliné,"boue 38 Pa, 2,1 Pa.s, pente 10°, 5 cm, maille 5 mm, après 3 s",vitesse de surface,m/s,0.829256,0.829256,0.761684,-8.15,preuve,"solution au même instant, départ au repos (couche_boue.py) ; vitesse établie : 0,845 m/s"
+écoulement sur plan incliné,"boue 38 Pa, 2,1 Pa.s, pente 10°, 5 cm, maille 5 mm, après 3 s",débit par mètre de large,m2/s,0.031551,0.031551,0.028015,-11.21,preuve,même calcul exact
+écoulement sur plan incliné,"boue 38 Pa, 2,1 Pa.s, pente 10°, 5 cm, maille 2.5 mm, après 3 s",vitesse de surface,m/s,0.829256,0.829256,0.800479,-3.47,preuve,"solution au même instant, départ au repos (couche_boue.py) ; vitesse établie : 0,845 m/s"
+écoulement sur plan incliné,"boue 38 Pa, 2,1 Pa.s, pente 10°, 5 cm, maille 2.5 mm, après 3 s",débit par mètre de large,m2/s,0.031551,0.031551,0.03019,-4.31,preuve,même calcul exact
+écoulement sur plan incliné,"boue 200 Pa, 15 Pa.s^0,35, pente 15°, 7 cm, maille 5 mm, après 2 s",vitesse de surface,m/s,0.428134,0.428134,0.299037,-30.15,preuve,"solution au même instant, départ au repos (couche_boue.py) ; vitesse établie : 0,754 m/s"
+écoulement sur plan incliné,"boue 200 Pa, 15 Pa.s^0,35, pente 15°, 7 cm, maille 5 mm, après 2 s",débit par mètre de large,m2/s,0.028353,0.028353,0.018851,-33.51,preuve,même calcul exact
+écoulement sur plan incliné,"boue 200 Pa, 15 Pa.s^0,35, pente 15°, 7 cm, maille 2.5 mm, après 2 s",vitesse de surface,m/s,0.428134,0.428134,0.38667,-9.68,preuve,"solution au même instant, départ au repos (couche_boue.py) ; vitesse établie : 0,754 m/s"
+écoulement sur plan incliné,"boue 200 Pa, 15 Pa.s^0,35, pente 15°, 7 cm, maille 2.5 mm, après 2 s",débit par mètre de large,m2/s,0.028353,0.028353,0.025123,-11.39,preuve,même calcul exact
+écoulement sur plan incliné,"boue des clips, 15°, 5 mm, 2 s, transfert 0,99 par pas (clips), pas de temps x1",vitesse de surface,m/s,0.428134,0.428134,0.299037,-30.15,sensibilité,même solution au même instant
+écoulement sur plan incliné,"boue des clips, 15°, 5 mm, 2 s, transfert 0,99 par pas (clips), pas de temps x0.5",vitesse de surface,m/s,0.428134,0.428134,0.239683,-44.02,sensibilité,même solution au même instant
+écoulement sur plan incliné,"boue des clips, 15°, 5 mm, 2 s, transfert APIC, pas de temps x1",vitesse de surface,m/s,0.428134,0.428134,0.075675,-82.32,sensibilité,même solution au même instant
+écoulement sur plan incliné,"boue des clips, 15°, 5 mm, 2 s, transfert FLIP pur, pas de temps x1",vitesse de surface,m/s,0.428134,0.428134,0.58438,36.49,sensibilité,même solution au même instant
+écoulement sur plan incliné,"boue des clips, 15°, 5 mm, 2 s, transfert 3,3 ms, pas de temps x1",vitesse de surface,m/s,0.428134,0.428134,0.297582,-30.49,sensibilité,même solution au même instant
+écoulement sur plan incliné,"boue des clips, 15°, 5 mm, 2 s, transfert 3,3 ms, pas de temps x0.5",vitesse de surface,m/s,0.428134,0.428134,0.28371,-33.73,sensibilité,même solution au même instant
+cylindre de boue démoulé,"seuil 100 Pa, H 10 cm, maille 4 mm, lent (600 Pa.s)",affaissement / H,1,0.610223,0.610223,0.603409,-1.12,preuve,"Pashias, Boger, Summers et Glenister 1996"
+cylindre de boue démoulé,"seuil 200 Pa, H 10 cm, maille 4 mm, lent (600 Pa.s)",affaissement / H,1,0.396978,0.396978,0.510372,28.56,preuve,"Pashias, Boger, Summers et Glenister 1996"
+cylindre de boue démoulé,"seuil 300 Pa, H 10 cm, maille 4 mm, lent (600 Pa.s)",affaissement / H,1,0.250365,0.250365,0.322058,28.64,preuve,"Pashias, Boger, Summers et Glenister 1996"
+cylindre de boue démoulé,"seuil 200 Pa, H 10 cm, maille 2.5 mm, lent (600 Pa.s)",affaissement / H,1,0.396978,0.396978,0.459627,15.78,preuve,"Pashias, Boger, Summers et Glenister 1996"
+cylindre de boue démoulé,"seuil 200 Pa, H 10 cm, maille 4 mm, vraie viscosité, lâcher brusque",affaissement / H,1,0.396978,0.396978,0.624777,57.38,preuve,"Pashias, Boger, Summers et Glenister 1996"
+semelle filante sur la boue,maille 10 mm,facteur de portance Nc,1,5.14,5.14,6.193689,20.5,preuve,"Prandtl, 2 + pi"
+semelle filante sur la boue,maille 5 mm,facteur de portance Nc,1,5.14,5.14,6.112226,18.91,preuve,"Prandtl, 2 + pi"
+neige tassée confinée,"435 kg/m3 (densité lue sur les particules), maille 5 mm",pression,Pa,70000.0,70000.0,104807.559033,49.73,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"461 kg/m3 (densité lue sur les particules), maille 5 mm",pression,Pa,140000.0,140000.0,131399.988744,-6.14,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"570 kg/m3 (densité lue sur les particules), maille 5 mm",pression,Pa,280000.0,280000.0,284236.745259,1.51,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"581 kg/m3 (densité lue sur les particules), maille 5 mm",pression,Pa,700000.0,700000.0,300926.355277,-57.01,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"435 kg/m3 (densité lue sur les particules), maille 2.5 mm",pression,Pa,70000.0,70000.0,105400.74904,50.57,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"461 kg/m3 (densité lue sur les particules), maille 2.5 mm",pression,Pa,140000.0,140000.0,133494.325495,-4.65,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"570 kg/m3 (densité lue sur les particules), maille 2.5 mm",pression,Pa,280000.0,280000.0,287746.286288,2.77,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"581 kg/m3 (densité lue sur les particules), maille 2.5 mm",pression,Pa,700000.0,700000.0,306040.662884,-56.28,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"649 kg/m3 (densité lue sur les particules), maille 2.5 mm",pression,Pa,1400000.0,1400000.0,431160.3483,-69.2,preuve,"Abele et Gow 1975, repris par Johnson et al., CRREL"
+neige tassée confinée,"435 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,70000.0,70000.0,106968.307605,52.81,preuve,Abele et Gow 1975
+neige tassée confinée,"435 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,70000.0,70000.0,156818.910989,124.03,sensibilité,Abele et Gow 1975
+neige tassée confinée,"461 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,140000.0,140000.0,135387.507722,-3.29,preuve,Abele et Gow 1975
+neige tassée confinée,"461 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,140000.0,140000.0,213274.514966,52.34,sensibilité,Abele et Gow 1975
+neige tassée confinée,"570 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,280000.0,280000.0,292458.517368,4.45,preuve,Abele et Gow 1975
+neige tassée confinée,"570 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,280000.0,280000.0,633297.58877,126.18,sensibilité,Abele et Gow 1975
+neige tassée confinée,"581 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,700000.0,700000.0,311355.430879,-55.52,preuve,Abele et Gow 1975
+neige tassée confinée,"581 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,700000.0,700000.0,695974.683993,-0.58,sensibilité,Abele et Gow 1975
+neige tassée confinée,"649 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,1400000.0,1400000.0,438566.050254,-68.67,preuve,Abele et Gow 1975
+neige tassée confinée,"649 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,1400000.0,1400000.0,1183332.349234,-15.48,sensibilité,Abele et Gow 1975
+neige tassée confinée,"680 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,2100000.0,2100000.0,501877.632791,-76.1,preuve,Abele et Gow 1975
+neige tassée confinée,"680 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,2100000.0,2100000.0,1466781.204156,-30.15,sensibilité,Abele et Gow 1975
+neige tassée confinée,"719 kg/m3, loi seule sans grille, raideur 1 MPa (clips)",pression,Pa,2880000.0,2880000.0,585635.484278,-79.67,preuve,Abele et Gow 1975
+neige tassée confinée,"719 kg/m3, loi seule sans grille, raideur 13,8 MPa",pression,Pa,2880000.0,2880000.0,1881093.683338,-34.68,sensibilité,Abele et Gow 1975
+"plaque ronde de 230 mm dans 0,5 m de neige",enfoncement 5.0 cm,pression,kPa,1.944922,2.216973,6.817305,207.51,fourchette,"trois neiges mesurées (deux des États-Unis, une de Suède), NASA/TM-20250006958 tableau 1 ; densités inconnues"
+"plaque ronde de 230 mm dans 0,5 m de neige",enfoncement 10.0 cm,pression,kPa,5.730066,6.720607,10.26921,52.8,fourchette,"trois neiges mesurées (deux des États-Unis, une de Suède), NASA/TM-20250006958 tableau 1 ; densités inconnues"
+"plaque ronde de 230 mm dans 0,5 m de neige",enfoncement 15.0 cm,pression,kPa,10.273799,12.85744,12.946184,0.69,fourchette,"trois neiges mesurées (deux des États-Unis, une de Suède), NASA/TM-20250006958 tableau 1 ; densités inconnues"
+"plaque ronde de 230 mm dans 0,5 m de neige",enfoncement 19.5 cm,pression,kPa,14.990271,19.56428,15.383266,0.0,fourchette,"trois neiges mesurées (deux des États-Unis, une de Suède), NASA/TM-20250006958 tableau 1 ; densités inconnues"
+13a masse,sable,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13a énergie,sable,"Ec + Ep + travail interne, fin / début",1,1.0,1.0,0.987919,-1.21,bilan,bilan ; l'écart est le frottement sur le fond et la perte du calcul
+13a masse,neige,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13a énergie,neige,"Ec + Ep + travail interne, fin / début",1,1.0,1.0,1.000265,0.03,bilan,bilan ; l'écart est le frottement sur le fond et la perte du calcul
+13a masse,boue,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13a énergie,boue,"Ec + Ep + travail interne, fin / début",1,1.0,1.0,0.883047,-11.7,bilan,bilan ; l'écart est le frottement sur le fond et la perte du calcul
+13a tas de sable,a=2,étalement (R-R0)/R0 à 3 mm,1,2.262742,2.262742,1.92701,-14.84,preuve,"Lube et al. 2004, cité par Staron et Hinch, arXiv physics/0501022 ; loi donnée pour plusieurs grains"
+13a tas de sable,a=2,hauteur finale H/R0,1,0.79,0.79,0.84662,7.17,autre matière,"Le Pivert-Jolivet et al. 2026, arXiv 2611.41275 : billes de verre à 23,9° ; H/R0 = a puis plateau 0,79 +/- 0,08"
+13a boue,"seuil 200 Pa, lâcher brusque",affaissement / H,1,0.610223,0.610223,0.75298,23.39,autre matière,"Pashias et al. 1996, affaissement lent : ici l'élan étale plus"
+13b masse,sable,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13b impulsion verticale,sable,"sol sur pied, intégrée sur l'appui",N.s,338.722453,338.722453,339.123371,0.12,garanti,charge de la jambe moins l'amortissement (1 000 N.s/m x enfoncement gagné) : la loi du mouvement de la jambe l'impose
+13b impulsion verticale,sable,part portée par le fond dur du bac,1,,,0.0,,bilan,0 si la matière porte tout
+13b masse,neige,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13b impulsion verticale,neige,"sol sur pied, intégrée sur l'appui",N.s,298.284453,298.284453,298.856023,0.19,garanti,charge de la jambe moins l'amortissement (1 000 N.s/m x enfoncement gagné) : la loi du mouvement de la jambe l'impose
+13b impulsion verticale,neige,part portée par le fond dur du bac,1,,,0.0,,bilan,0 si la matière porte tout
+13b masse,boue,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13b impulsion verticale,boue,"sol sur pied, intégrée sur l'appui",N.s,272.260453,272.260453,272.487401,0.08,garanti,charge de la jambe moins l'amortissement (1 000 N.s/m x enfoncement gagné) : la loi du mouvement de la jambe l'impose
+13b impulsion verticale,boue,part portée par le fond dur du bac,1,,,0.90111,,bilan,0 si la matière porte tout
+13b creux du pied dans la boue,"à 1.1 s, maille 5 mm",profondeur sous le niveau de départ,m,0.048977,0.070745,0.071943,1.69,fourchette,"hauteur tenue par un talus de seuil 200 Pa : Ns 0,26 pour une paroi droite, 0,18 jusqu'à 55° de pente ; coefficients de Taylor cités par H. Y. Ng, An Overview of Slope Stability, STRUCTURE Magazine"
+13b creux du pied dans la boue,"à 2.1 s, maille 5 mm",profondeur sous le niveau de départ,m,0.048977,0.070745,0.074336,5.08,fourchette,"hauteur tenue par un talus de seuil 200 Pa : Ns 0,26 pour une paroi droite, 0,18 jusqu'à 55° de pente ; coefficients de Taylor cités par H. Y. Ng, An Overview of Slope Stability, STRUCTURE Magazine"
+13c masse,sable,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13c charge portée,sable,"force verticale moyenne, x 0,6 à 1,1 m",N,3300.0,3300.0,3309.74517,0.3,garanti,charge appliquée : la loi du mouvement de la roue l'impose
+13c charge portée,sable,part portée par le fond dur du bac,1,,,0.0,,bilan,0 si la matière porte tout
+13c roue,"sable des clips (34°, sans cohésion)","enfoncement moyen, x 0,6 à 1,1 m",m,0.088866,0.088866,0.067129,-24.46,autre matière,"Bekker, roue rigide, Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+13c roue,"sable des clips (34°, sans cohésion)",résistance à l'avancement moyenne,N,924.568709,924.568709,1136.288016,22.9,autre matière,"Bekker, compactage seul"
+13c roue,"matière de la source (30°, 1 kPa), maille 12 mm","enfoncement moyen, x 0,6 à 1,1 m",m,0.088866,0.088866,0.07838,-11.8,preuve,"Bekker, roue rigide, Bekker, « sable sec » n 1,1 kc 0,9 kphi 1523,4 (PMC12246062 table 4)"
+13c roue,"matière de la source (30°, 1 kPa), maille 12 mm",résistance à l'avancement moyenne,N,924.568709,924.568709,1251.834351,35.4,preuve,"Bekker, compactage seul"
+13c paroi du bout,"sable, bac de 1,5 m contre 2,0 m, maille 12 mm","enfoncement moyen, x 0,6 à 1,1 m",m,0.069144,0.069144,0.068798,-0.5,sensibilité,"bac de 2,0 m"
+13c paroi du bout,"sable, bac de 1,5 m contre 2,0 m, maille 12 mm","résistance moyenne, x 0,6 à 1,1 m",N,1089.65625,1089.65625,1104.259766,1.34,sensibilité,"bac de 2,0 m"
+13c masse,neige,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13c charge portée,neige,"force verticale moyenne, x 0,6 à 1,1 m",N,3300.0,3300.0,3254.209979,-1.39,garanti,charge appliquée : la loi du mouvement de la roue l'impose
+13c charge portée,neige,part portée par le fond dur du bac,1,,,0.0,,bilan,0 si la matière porte tout
+13c paroi du bout,"neige, bac de 1,5 m contre 2,0 m, maille 12 mm","enfoncement moyen, x 0,6 à 1,1 m",m,0.123685,0.123685,0.123673,-0.01,sensibilité,"bac de 2,0 m"
+13c paroi du bout,"neige, bac de 1,5 m contre 2,0 m, maille 12 mm","résistance moyenne, x 0,6 à 1,1 m",N,713.129028,713.129028,713.640381,0.07,sensibilité,"bac de 2,0 m"
+13c masse,boue,variation relative sur le clip,1,,,0.0,,garanti,conservation
+13c charge portée,boue,"force verticale moyenne, x 0,6 à 1,1 m",N,3300.0,3300.0,3210.786612,-2.7,garanti,charge appliquée : la loi du mouvement de la roue l'impose
+13c charge portée,boue,part portée par le fond dur du bac,1,,,0.279291,,bilan,0 si la matière porte tout
+13c paroi du bout,"boue, bac de 1,5 m contre 2,0 m, maille 12 mm","enfoncement moyen, x 0,6 à 1,1 m",m,0.15309,0.15309,0.153082,-0.01,sensibilité,"bac de 2,0 m"
+13c paroi du bout,"boue, bac de 1,5 m contre 2,0 m, maille 12 mm","résistance moyenne, x 0,6 à 1,1 m",N,331.506744,331.506744,359.585083,8.47,sensibilité,"bac de 2,0 m"
+convergence en maille,"13b sable, maille 8.0 contre 5.0 mm",enfoncement à t = 0.55 s,m,0.019875,0.019875,0.022692,14.17,sensibilité,calcul fin pris comme repère
+convergence en maille,"13b neige, maille 8.0 contre 5.0 mm",enfoncement à t = 0.55 s,m,0.069417,0.069417,0.07526,8.42,sensibilité,calcul fin pris comme repère
+convergence en maille,"13b boue, maille 8.0 contre 5.0 mm",enfoncement à t = 0.55 s,m,0.099625,0.099625,0.099627,0.0,sensibilité,calcul fin pris comme repère
+convergence en maille,"13c sable, maille 12.0 contre 7.5 mm",enfoncement à t = 1 s,m,0.067037,0.067037,0.068806,2.64,sensibilité,calcul fin pris comme repère
+convergence en maille,"13c neige, maille 12.0 contre 7.5 mm",enfoncement à t = 1 s,m,0.113964,0.113964,0.122915,7.85,sensibilité,calcul fin pris comme repère
+convergence en maille,"13c boue, maille 12.0 contre 7.5 mm, demi-roue contre roue entière",enfoncement à t = 1 s,m,0.155079,0.155079,0.15309,-1.28,sensibilité,calcul fin pris comme repère
+convergence en maille,"13a sable, maille 6.4 contre 4.0 mm",rayon final à 3 mm,m,0.292701,0.292701,0.286918,-1.98,sensibilité,calcul fin pris comme repère
+convergence en maille,"13a neige, maille 6.4 contre 4.0 mm",rayon final à 3 mm,m,0.104398,0.104398,0.106565,2.08,sensibilité,calcul fin pris comme repère
+convergence en maille,"13a boue, maille 6.4 contre 4.0 mm",rayon final à 3 mm,m,0.281923,0.281923,0.278337,-1.27,sensibilité,calcul fin pris comme repère
+13b énergie,sable,énergie gagnée par la matière contre travail fourni,J,19.178017,19.178017,17.385197,-9.35,bilan,le reste est réparti par poste dans les lignes « énergie par poste »
+13b énergie,neige,énergie gagnée par la matière contre travail fourni,J,21.893003,21.893003,20.779223,-5.09,bilan,le reste est réparti par poste dans les lignes « énergie par poste »
+13b énergie,boue,énergie gagnée par la matière contre travail fourni,J,16.725842,16.725842,9.890641,-40.87,bilan,le reste est réparti par poste dans les lignes « énergie par poste »
+13c énergie,sable,énergie gagnée par la matière contre travail fourni,J,1294.674927,1294.674927,1239.419235,-4.27,bilan,le reste est réparti par poste dans les lignes « énergie par poste »
+13c énergie,neige,énergie gagnée par la matière contre travail fourni,J,942.005249,942.005249,872.953886,-7.33,bilan,le reste est réparti par poste dans les lignes « énergie par poste »
+13c énergie,boue,énergie gagnée par la matière contre travail fourni,J,603.164307,603.164307,228.527763,-62.11,bilan,le reste est réparti par poste dans les lignes « énergie par poste »
+énergie par poste,"13b sable, maille 8 mm",travail reçu,J,,,20.41889,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","pris par la matière (contraintes), part du travail reçu",1,,,0.885733,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","hauteur, part du travail reçu",1,,,0.00792,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","élan, part du travail reçu",1,,,0.000729,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","frottement sur l'objet, part du travail reçu",1,,,0.04088,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","frottement sur le bac, part du travail reçu",1,,,0.000902,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","perte du calcul au contact (arrêt des noeuds), part du travail reçu",1,,,0.020473,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","perte du transfert grille-particules, part du travail reçu",1,,,0.046082,,bilan,bilan_energie.py
+énergie par poste,"13b sable, maille 8 mm","écart de fermeture du bilan, part du travail reçu",1,,,-0.002721,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm",travail reçu,J,,,23.830753,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","pris par la matière (contraintes), part du travail reçu",1,,,0.925969,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","hauteur, part du travail reçu",1,,,-0.003098,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","élan, part du travail reçu",1,,,0.000739,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","frottement sur l'objet, part du travail reçu",1,,,0.035371,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","frottement sur le bac, part du travail reçu",1,,,0.006817,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","perte du calcul au contact (arrêt des noeuds), part du travail reçu",1,,,0.008284,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","perte du transfert grille-particules, part du travail reçu",1,,,0.026159,,bilan,bilan_energie.py
+énergie par poste,"13b neige, maille 8 mm","écart de fermeture du bilan, part du travail reçu",1,,,-0.000242,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm",travail reçu,J,,,18.157253,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","pris par la matière (contraintes), part du travail reçu",1,,,0.407287,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","hauteur, part du travail reçu",1,,,0.082548,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","élan, part du travail reçu",1,,,0.046029,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","frottement sur l'objet, part du travail reçu",1,,,0.155124,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","frottement sur le bac, part du travail reçu",1,,,0.001921,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","perte du calcul au contact (arrêt des noeuds), part du travail reçu",1,,,0.056349,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","perte du transfert grille-particules, part du travail reçu",1,,,0.254396,,bilan,bilan_energie.py
+énergie par poste,"13b boue, maille 8 mm","écart de fermeture du bilan, part du travail reçu",1,,,-0.003654,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m",travail reçu,J,,,1154.057044,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","pris par la matière (contraintes), part du travail reçu",1,,,0.922094,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","hauteur, part du travail reçu",1,,,0.007469,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","élan, part du travail reçu",1,,,0.00055,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","frottement sur l'objet, part du travail reçu",1,,,0.039979,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","frottement sur le bac, part du travail reçu",1,,,0.003932,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","perte du calcul au contact (arrêt des noeuds), part du travail reçu",1,,,0.00846,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","perte du transfert grille-particules, part du travail reçu",1,,,0.018203,,bilan,bilan_energie.py
+énergie par poste,"13c sable, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","écart de fermeture du bilan, part du travail reçu",1,,,-0.000687,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m",travail reçu,J,,,915.967511,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","pris par la matière (contraintes), part du travail reçu",1,,,0.90168,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","hauteur, part du travail reçu",1,,,-0.002662,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","élan, part du travail reçu",1,,,5.9e-05,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","frottement sur l'objet, part du travail reçu",1,,,0.062215,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","frottement sur le bac, part du travail reçu",1,,,0.010811,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","perte du calcul au contact (arrêt des noeuds), part du travail reçu",1,,,0.006938,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","perte du transfert grille-particules, part du travail reçu",1,,,0.021049,,bilan,bilan_energie.py
+énergie par poste,"13c neige, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","écart de fermeture du bilan, part du travail reçu",1,,,-9e-05,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m",travail reçu,J,,,633.795601,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","pris par la matière (contraintes), part du travail reçu",1,,,0.246994,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","hauteur, part du travail reçu",1,,,0.061098,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","élan, part du travail reçu",1,,,0.013571,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","frottement sur l'objet, part du travail reçu",1,,,0.382487,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","frottement sur le bac, part du travail reçu",1,,,0.003671,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","perte du calcul au contact (arrêt des noeuds), part du travail reçu",1,,,0.081819,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","perte du transfert grille-particules, part du travail reçu",1,,,0.211855,,bilan,bilan_energie.py
+énergie par poste,"13c boue, maille 12 mm, bac de 2,0 m, jusqu'à x = 1,1 m","écart de fermeture du bilan, part du travail reçu",1,,,-0.001496,,bilan,bilan_energie.py

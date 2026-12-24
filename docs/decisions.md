@@ -2548,3 +2548,13 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Outil à plusieurs modes | Le mode le plus risqué compte ; `use_tool` porte donc le pire cas | Le logiciel d'IA décide avant de voir les arguments |
 | « Tourné vers l'extérieur » | Internet, Steam, serveur distant, joueurs connectés et textes qu'ils écrivent | Ce qui en revient n'est pas sûr, ce qui y part ne se reprend pas |
 | Permissions | Inchangées | Les annotations informent, les permissions bloquent |
+
+## Références calculées de la feuille de route 3 — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elles vont | Phases 186 à 191, et critères ajoutés aux phases 182 et 183. Les phases 121, 176 et 177 ne changent pas | Le mainteneur les réserve à la feuille de route 3 |
+| Fichiers du dépôt | Fiches, CSV utiles aux critères et réglages JSON. Vidéos, images EXR, sons et scènes dans la bibliothèque du projet | Le dépôt est public et doit rester léger à cloner |
+| Valeur qui fait foi | La mesure ou la loi publiée, puis le CSV, puis la vidéo | Plusieurs calculs sont moins justes que les mesures : voiture trop molle, tas de sable à 30° au lieu de 34° |
+| Tissu | Cibles gardées, avec des tolérances larges et la mention « sans mesure en face » | Aucun essai réel ne correspond à ce drapeau ni à ce vêtement |
+| Liquides | La phase 185 ne change pas | Aucune vidéo de liquide dans ce lot |

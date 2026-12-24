@@ -166,6 +166,7 @@ Format : une section par crate, un tableau par module.
 | `docs/lumiere.md` | Phase 149 : image de référence, comparaison avec le temps réel, preuves, écarts mesurés, défauts et leurs causes |
 | `docs/reference-physique/` | Phase 179 (à faire) : dix essais de physique de référence du mainteneur, `README.md` (résultats, tolérances, limites), `csv/` (fait foi, une ligne par objet et par image à 60 Hz), `videos/` (contrôle visuel) |
 | `docs/reference-corps-voiture/` | Phases 181 à 183 (à faire) : `README.md` (valeurs lues sur les vidéos du mainteneur, leurs limites), `videos/` (`corps.mp4`, `voiture.mp4`, copies allégées sans son) |
+| `docs/references-calculees/` | Phases 182, 183 et 186 à 191 (à faire) : `README.md` (sujets, règles d'emploi, ce qui a été relu), `LIRE_EN_PREMIER_CONSIGNES.md`, `docs/` (une fiche par sujet : cibles, tolérances, valeurs à ne pas viser), `csv/` et `scenes/` (valeurs et réglages utiles aux critères). Vidéos, sons et scènes : bibliothèque du projet |
 | `docs/briques-non-rust.toml` | Phase 148 : briques non Rust autorisées, avec leur raison ; vérifiée par `crates/build/tests/native_deps.rs` |
 | `docs/endurance.md` | Fiche de lancement de l'essai de 24 h (phase 142) sur un serveur partagé : limites, suivi, arrêt, nettoyage |
 | `docs/ci.md` | CI (nextest, runner interne `se-interne`, variable `SE_RUNNER`), temps de build (phase 103) |
