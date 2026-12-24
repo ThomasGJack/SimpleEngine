@@ -1,0 +1,582 @@
+{
+  "version": 1,
+  "name": "aide_touches",
+  "overlay": true,
+  "pause": true,
+  "focus": "aide.ok",
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "align": "center",
+    "justify": "center",
+    "background": "#0c0d10@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 30,
+        "gap": 10,
+        "width": 730,
+        "children": [
+          {
+            "type": "text",
+            "text": "Les touches",
+            "size": 24
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "start",
+            "gap": 10,
+            "visible_if": "Course.RaceHud.title",
+            "children": [
+              {
+                "type": "panel",
+                "gap": 8,
+                "width": 330,
+                "children": [
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_throttle"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Accélérer",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_brake"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Freiner, reculer",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_left"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Tourner à gauche",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_right"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Tourner à droite",
+                        "size": 14
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 8,
+                "width": 330,
+                "children": [
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_handbrake"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Frein à main",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_respawn"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Revenir sur la route",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.race_camera"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Changer de vue",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.pause"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Pause",
+                        "size": 14
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "start",
+            "gap": 10,
+            "visible_if": "!Course.RaceHud.title",
+            "children": [
+              {
+                "type": "panel",
+                "gap": 8,
+                "width": 330,
+                "children": [
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.move"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Marcher, conduire",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "Maj",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "visible_if": "Touches.device != gamepad"
+                          },
+                          {
+                            "type": "text",
+                            "text": "Stick enfoncé",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "visible_if": "Touches.device == gamepad"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Courir",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.jump"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Sauter, frein à main",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.vehicle"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Monter, descendre",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.interact"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Agir",
+                        "size": 14
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 8,
+                "width": 330,
+                "children": [
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "V",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "visible_if": "Touches.device != gamepad"
+                          },
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "visible_if": "Touches.device == gamepad"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Changer de vue",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "R tenue",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "visible_if": "Touches.device != gamepad"
+                          },
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "visible_if": "Touches.device == gamepad"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Redresser la voiture",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.chat"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Écrire aux autres",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.players"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Liste des joueurs",
+                        "size": 14
+                      }
+                    ]
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "align": "center",
+                    "gap": 8,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "width": 130,
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "",
+                            "size": 14,
+                            "color": "#ff9a4d",
+                            "bind": "Touches.pause"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "text": "Pause",
+                        "size": 14
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "Un clic n'importe où, Entrée ou Échap ferme cette aide.",
+            "size": 14,
+            "color": "text_muted"
+          },
+          {
+            "type": "button",
+            "id": "aide.ok",
+            "text": "J'ai compris",
+            "action": "back",
+            "width": 670,
+            "variant": "primary"
+          }
+        ]
+      }
+    ]
+  }
+}

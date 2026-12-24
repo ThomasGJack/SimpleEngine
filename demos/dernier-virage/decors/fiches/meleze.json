@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/meleze.glb",
+  "description": "Mélèze de 16 m, clair et aéré",
+  "taille": [5.005, 16.55, 4.284],
+  "bas": [-2.5681, -0.3, -2.2796],
+  "haut": [2.4368, 16.25, 2.0046],
+  "triangles": 1312,
+  "matieres": 2,
+  "ko": 797,
+  "controle": {"vide_max": 0.053, "vide_ou": [0.03, -0.12, 5.19], "traverse_max": 0.034, "traverse_ou": [-0.15, -0.15, 0.43]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.2259}}, "offset": [0.0003, 0.2, 0.0006]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.1771}}, "offset": [0.0003, 1.5, 0.0006]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.1495}}, "offset": [-0.0112, 3.9, -0.0214]}]}}, "friction": 0.7}
+}

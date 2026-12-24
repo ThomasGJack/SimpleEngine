@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/distributeur_glace.glb",
+  "description": "Bac à glaçons réfrigéré à deux portes, enseigne « GLACE »",
+  "taille": [1.5, 1.98, 0.858],
+  "bas": [-0.75, 0.0, -0.4675],
+  "haut": [0.75, 1.98, 0.39],
+  "triangles": 1204,
+  "matieres": 2,
+  "ko": 170,
+  "controle": {"vide_max": 0.031, "vide_ou": [-0.56, 0.41, 1.48], "traverse_max": 0.053, "traverse_ou": [-0.06, 0.47, 0.93]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.75, 0.67, 0.405]}}, "offset": [0.0, 0.81, -0.01]}, {"shape": {"box": {"half_extents": [0.75, 0.26, 0.37]}}, "offset": [0.0, 1.72, 0.02]}, {"shape": {"box": {"half_extents": [0.71, 0.1, 0.34]}}, "offset": [0.0, 0.1, -0.0]}]}}, "friction": 0.7}
+}

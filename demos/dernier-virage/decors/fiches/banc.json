@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/banc.glb",
+  "description": "Banc de bois gris à pieds de béton, assise à 45 cm",
+  "taille": [1.8, 0.858, 0.534],
+  "bas": [-0.9, 0.0, -0.219],
+  "haut": [0.9, 0.8581, 0.315],
+  "triangles": 764,
+  "matieres": 3,
+  "ko": 271,
+  "controle": {"vide_max": 0.02, "vide_ou": [-0.17, -0.28, 0.68], "traverse_max": 0.052, "traverse_ou": [-0.61, -0.26, 0.48]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.06, 0.2, 0.2]}}, "offset": [-0.62, 0.2, -0.0]}, {"shape": {"box": {"half_extents": [0.06, 0.2, 0.2]}}, "offset": [0.62, 0.2, -0.0]}, {"shape": {"box": {"half_extents": [0.9, 0.0225, 0.219]}}, "offset": [0.0, 0.4275, -0.0]}, {"shape": {"convex": {"points": [[-0.9, 0.5308, 0.2553], [-0.9, 0.8229, 0.2963], [-0.9, 0.5371, 0.2107], [-0.9, 0.8292, 0.2517], [0.9, 0.5308, 0.2553], [0.9, 0.8229, 0.2963], [0.9, 0.5371, 0.2107], [0.9, 0.8292, 0.2517]]}}, "offset": [0, 0, 0]}]}}, "friction": 0.7}
+}

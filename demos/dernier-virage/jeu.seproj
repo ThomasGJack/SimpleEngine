@@ -1,0 +1,17 @@
+version = 1
+name = "Dernier Virage"
+game_version = "0.1.0"
+executable = "DernierVirage"
+assets = "assets"
+start_scene = "scenes/course.sescene"
+filter = "linear"
+
+# Écrans et sons, lus par le moteur : gardés dans le jeu compilé.
+[pipeline]
+keep = ["ui", "audio/race"]
+
+# Partie en ligne, proposée par le menu du jeu : réglages du serveur et adresse.
+[multiplayer]
+server = "course.seserver"
+address = "127.0.0.1:5000"
+menu = true

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/tonneau.glb",
+  "description": "Tonneau de mélèze cerclé, debout",
+  "taille": [0.69, 0.9, 0.69],
+  "bas": [-0.345, 0.0, -0.345],
+  "haut": [0.345, 0.9, 0.345],
+  "triangles": 1590,
+  "matieres": 2,
+  "ko": 596,
+  "controle": {"vide_max": 0.033, "vide_ou": [0.04, -0.29, 0.7], "traverse_max": 0.028, "traverse_ou": [0.25, -0.2, 0.17]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.25, "radius": 0.335}}, "offset": [0.0, 0.45, -0.0]}, {"shape": {"cylinder": {"half_height": 0.45, "radius": 0.297}}, "offset": [0.0, 0.45, -0.0]}]}}, "friction": 0.7}
+}

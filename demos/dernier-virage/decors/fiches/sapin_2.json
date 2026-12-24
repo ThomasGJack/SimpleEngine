@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sapin_2.glb",
+  "description": "Épicéa fourni de 14 m, branches jusqu'au sol",
+  "taille": [5.585, 14.812, 5.605],
+  "bas": [-2.9238, -0.5624, -2.9523],
+  "haut": [2.6611, 14.25, 2.6529],
+  "triangles": 5104,
+  "matieres": 2,
+  "ko": 798,
+  "controle": {"vide_max": 0.04, "vide_ou": [-0.11, -0.06, 5.15], "traverse_max": 0.035, "traverse_ou": [-0.15, 0.15, 0.43]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.2256}}, "offset": [-0.0003, 0.2, 0.0002]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.1747}}, "offset": [-0.0001, 1.5, 0.0001]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.1432}}, "offset": [0.013, 3.9, -0.0103]}]}}, "friction": 0.7}
+}

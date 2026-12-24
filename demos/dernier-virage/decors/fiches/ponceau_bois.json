@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/ponceau_bois.glb",
+  "description": "Passerelle piétonne en bois de 8 m, garde-corps des deux côtés",
+  "taille": [1.74, 1.7, 8.74],
+  "bas": [-0.87, -0.17, -4.37],
+  "haut": [0.87, 1.53, 4.37],
+  "triangles": 4968,
+  "matieres": 4,
+  "ko": 665,
+  "controle": {"vide_max": 0.175, "vide_ou": [-0.84, 2.96, 1.31], "traverse_max": 0.12, "traverse_ou": [-0.87, 0.79, 0.25]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.065, 0.55, 3.85]}}, "offset": [-0.78, 0.97, -0.0]}, {"shape": {"box": {"half_extents": [0.065, 0.55, 3.85]}}, "offset": [0.78, 0.97, -0.0]}, {"shape": {"box": {"half_extents": [0.75, 0.1, 4.0]}}, "offset": [0.0, 0.32, -0.0]}, {"shape": {"box": {"half_extents": [0.85, 0.11, 0.275]}}, "offset": [0.0, 0.0, 3.72]}, {"shape": {"box": {"half_extents": [0.8, 0.21, 0.18]}}, "offset": [0.0, 0.04, 4.19]}, {"shape": {"box": {"half_extents": [0.85, 0.11, 0.275]}}, "offset": [0.0, 0.0, -3.72]}, {"shape": {"box": {"half_extents": [0.8, 0.21, 0.18]}}, "offset": [0.0, 0.04, -4.19]}]}}, "friction": 0.7}
+}

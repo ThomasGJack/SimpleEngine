@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "name": "en_ligne",
+  "focus": "online.host",
+  "root": {
+    "type": "panel",
+    "direction": "row",
+    "align": "stretch",
+    "gap": 0,
+    "width": "100%",
+    "height": "100%",
+    "children": [
+      {
+        "type": "panel",
+        "width": 488,
+        "height": "100%",
+        "justify": "center",
+        "padding": [
+          0,
+          0,
+          0,
+          48
+        ],
+        "gap": 11,
+        "background": "#0c0d10@0.95",
+        "children": [
+          {
+            "type": "text",
+            "text": "Jouer à plusieurs",
+            "size": 38
+          },
+          {
+            "type": "text",
+            "text": "Votre pseudo",
+            "size": 15,
+            "color": "#dfe3ea"
+          },
+          {
+            "type": "input",
+            "id": "player.name",
+            "text": "Joueur",
+            "max": 24,
+            "width": 392,
+            "height": 38
+          },
+          {
+            "type": "panel",
+            "height": 6
+          },
+          {
+            "type": "button",
+            "id": "online.host",
+            "text": "Héberger une partie",
+            "action": "host",
+            "width": 392,
+            "variant": "primary"
+          },
+          {
+            "type": "text",
+            "text": "Le serveur tourne sur ce PC et s'arrête quand vous partez.",
+            "size": 13,
+            "color": "#dfe3ea",
+            "wrap": true,
+            "width": 392
+          },
+          {
+            "type": "text",
+            "text": "Adresse à donner : {}",
+            "size": 15,
+            "color": "#ff9a4d",
+            "bind": "online.lan",
+            "wrap": true,
+            "width": 392
+          },
+          {
+            "type": "panel",
+            "height": 6
+          },
+          {
+            "type": "text",
+            "text": "Adresse d'un ami",
+            "size": 15,
+            "color": "#dfe3ea"
+          },
+          {
+            "type": "input",
+            "id": "online.address",
+            "text": "192.168.1.20",
+            "max": 60,
+            "width": 392,
+            "height": 38
+          },
+          {
+            "type": "button",
+            "id": "online.join",
+            "text": "Rejoindre",
+            "action": "online",
+            "width": 392
+          },
+          {
+            "type": "text",
+            "text": "",
+            "size": 14,
+            "color": "warn",
+            "id": "online.status",
+            "wrap": true,
+            "width": 392
+          },
+          {
+            "type": "button",
+            "id": "online.back",
+            "text": "Retour",
+            "action": "back",
+            "width": 392,
+            "variant": "ghost"
+          }
+        ]
+      }
+    ]
+  }
+}

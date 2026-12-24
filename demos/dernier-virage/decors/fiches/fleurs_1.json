@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/fleurs_1.glb",
+  "description": "Gentianes acaules, coussin bleu de 40 cm",
+  "taille": [0.439, 0.103, 0.429],
+  "bas": [-0.2225, -0.01, -0.2027],
+  "haut": [0.217, 0.0928, 0.2262],
+  "triangles": 176,
+  "matieres": 1,
+  "ko": 32,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

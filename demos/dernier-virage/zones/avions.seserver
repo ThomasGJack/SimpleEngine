@@ -1,0 +1,17 @@
+# Essai de l'aérodrome seul, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/avions.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, l'aérodrome"
+bind = "127.0.0.1"
+port = 5040
+slots = 16
+tick_rate = 20.0
+scene = "avions/avions.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+# Le plan du serveur est (X, −Z) : ce point est à z = −50, devant le club.
+spawn = [-8.0, 50.0]
+# Même réglage que la carte complète.
+aoi_cell_size = 120.0

@@ -1,0 +1,7 @@
+# �crit par HEBERGER.bat � chaque partie, avec son mot de passe.
+assets/partie.seserver
+# Circuit recalculé par le serveur quand le générateur du moteur change ; la scène cite celui du dépôt.
+assets/models/race/*_2fc26fef2044c0c2.glb
+assets/models/race/*_9cc266789fafadc4.glb
+# Voiture repeinte par le garage.
+assets/models/race/peinte_*.glb

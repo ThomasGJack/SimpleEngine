@@ -1,0 +1,314 @@
+{
+  "version": 1,
+  "name": "garage",
+  "focus": "race.car",
+  "root": {
+    "type": "panel",
+    "direction": "row",
+    "align": "stretch",
+    "gap": 0,
+    "width": "100%",
+    "height": "100%",
+    "children": [
+      {
+        "type": "panel",
+        "width": 488,
+        "height": "100%",
+        "justify": "center",
+        "padding": [
+          0,
+          0,
+          0,
+          48
+        ],
+        "gap": 11,
+        "background": "#0c0d10@0.95",
+        "children": [
+          {
+            "type": "text",
+            "text": "Ma voiture",
+            "size": 38
+          },
+          {
+            "type": "panel",
+            "height": 4
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "gap": 0,
+            "width": 392,
+            "children": [
+              {
+                "type": "panel",
+                "width": 142,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Modèle",
+                    "size": 16
+                  }
+                ]
+              },
+              {
+                "type": "choice",
+                "id": "race.car",
+                "options": [
+                  "Orvane",
+                  "Molosse",
+                  "Lisière"
+                ],
+                "value": "Orvane"
+              }
+            ]
+          },
+          {
+            "type": "text",
+            "text": "Orvane : Six cylindres à plat, précise en virage",
+            "size": 13,
+            "color": "#dfe3ea"
+          },
+          {
+            "type": "text",
+            "text": "Molosse : V8 de 6,2 litres, tout dans les lignes droites",
+            "size": 13,
+            "color": "#dfe3ea"
+          },
+          {
+            "type": "text",
+            "text": "Lisière : Quatre portes, stable et facile",
+            "size": 13,
+            "color": "#dfe3ea"
+          },
+          {
+            "type": "panel",
+            "height": 8
+          },
+          {
+            "type": "text",
+            "text": "Peinture",
+            "size": 16
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "gap": 8,
+            "children": [
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#c8161d",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.rouge",
+                    "text": "Rouge",
+                    "action": "race.color:#c8161d",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#e8641b",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.orange",
+                    "text": "Orange",
+                    "action": "race.color:#e8641b",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#e8b81b",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.jaune",
+                    "text": "Jaune",
+                    "action": "race.color:#e8b81b",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#1f7a45",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.vert",
+                    "text": "Vert",
+                    "action": "race.color:#1f7a45",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "gap": 8,
+            "children": [
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#1f5fd0",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.bleu",
+                    "text": "Bleu",
+                    "action": "race.color:#1f5fd0",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#6a35b0",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.violet",
+                    "text": "Violet",
+                    "action": "race.color:#6a35b0",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#e9ebee",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.blanc",
+                    "text": "Blanc",
+                    "action": "race.color:#e9ebee",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 4,
+                "children": [
+                  {
+                    "type": "panel",
+                    "height": 10,
+                    "width": 92,
+                    "radius": 4,
+                    "background": "#16181c",
+                    "border": "#ffffff@0.5"
+                  },
+                  {
+                    "type": "button",
+                    "id": "garage.noir",
+                    "text": "Noir",
+                    "action": "race.color:#16181c",
+                    "width": 92,
+                    "justify": "center"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "garage.origine",
+            "text": "Couleur d'origine",
+            "action": "race.color:origine",
+            "width": 392,
+            "variant": "ghost"
+          },
+          {
+            "type": "text",
+            "text": "",
+            "size": 13,
+            "color": "warn",
+            "id": "race.garage.status",
+            "wrap": true,
+            "width": 392
+          },
+          {
+            "type": "button",
+            "id": "garage.done",
+            "text": "C'est choisi",
+            "action": "back",
+            "width": 392,
+            "variant": "primary"
+          }
+        ]
+      }
+    ]
+  }
+}

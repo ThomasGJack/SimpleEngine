@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/epicea_adulte.glb",
+  "description": "Épicéa élancé de 18 m",
+  "taille": [4.828, 18.55, 4.626],
+  "bas": [-2.59, -0.3, -2.3485],
+  "haut": [2.2381, 18.25, 2.2771],
+  "triangles": 1790,
+  "matieres": 2,
+  "ko": 900,
+  "controle": {"vide_max": 0.032, "vide_ou": [0.04, -0.15, 5.19], "traverse_max": 0.035, "traverse_ou": [0.15, 0.16, 0.44]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.2388}}, "offset": [0.0001, 0.2, 0.0002]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.188}}, "offset": [0.0003, 1.5, 0.0007]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.1621}}, "offset": [-0.0029, 3.9, -0.0055]}]}}, "friction": 0.7}
+}

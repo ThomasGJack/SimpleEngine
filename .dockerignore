@@ -7,3 +7,6 @@ dist/
 **/*.rs.bk
 *.local.toml
 .env
+
+# Démos techniques : modèles et sons lourds, inutiles au serveur.
+demos/

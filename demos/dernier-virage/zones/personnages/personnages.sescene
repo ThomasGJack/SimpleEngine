@@ -1,0 +1,540 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "personnages/sol",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.5,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            120,
+            1,
+            120
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.23,
+            0.24,
+            0.25,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/pente",
+        "Transform3d": {
+          "translation": [
+            -8,
+            0.55,
+            -6
+          ],
+          "rotation": [
+            15,
+            0,
+            0
+          ],
+          "scale": [
+            3,
+            0.3,
+            7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.42,
+            0.42,
+            0.44,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/mur",
+        "Transform3d": {
+          "translation": [
+            12,
+            1,
+            -30
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            8,
+            2,
+            1
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.6,
+            0.12,
+            0.08,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/tour",
+        "Transform3d": {
+          "translation": [
+            -16,
+            3,
+            -6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            3,
+            6,
+            3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.42,
+            0.42,
+            0.44,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/ciel",
+        "Environment": {
+          "time_of_day": 16.0,
+          "day_length": 0.0,
+          "weather": "clear"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/soleil",
+        "DirectionalLight": {},
+        "Transform3d": {
+          "translation": [
+            0,
+            10,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/regles",
+        "Data": {
+          "arrivees": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_0",
+        "Transform3d": {
+          "translation": [
+            6,
+            0.09,
+            -4.0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_1",
+        "Transform3d": {
+          "translation": [
+            6,
+            0.27,
+            -4.3
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_2",
+        "Transform3d": {
+          "translation": [
+            6,
+            0.44999999999999996,
+            -4.6
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_3",
+        "Transform3d": {
+          "translation": [
+            6,
+            0.63,
+            -4.9
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_4",
+        "Transform3d": {
+          "translation": [
+            6,
+            0.8099999999999999,
+            -5.2
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_5",
+        "Transform3d": {
+          "translation": [
+            6,
+            0.9899999999999999,
+            -5.5
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_6",
+        "Transform3d": {
+          "translation": [
+            6,
+            1.1700000000000002,
+            -5.8
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "personnages/marche_7",
+        "Transform3d": {
+          "translation": [
+            6,
+            1.35,
+            -6.1
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            2.5,
+            0.18,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.3,
+            0.18,
+            1.0
+          ]
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [
+                0.5,
+                0.5,
+                0.5
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

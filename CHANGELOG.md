@@ -10,6 +10,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
 
+- **Deux démos techniques dans le dépôt, dossier `demos/`.** « Dernier Virage » (course en ligne, puis une carte libre avec ses zones de feu, d'eau, d'électricité, de saisons, d'avions et de bateaux) et « Maison électrique » (un cordon trop court fait sauter le disjoncteur du salon). L'installeur ne les contient pas.
+- **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
+
 ### Corrigé
 - **Lumière ultra : les reflets gardent leur forme quand la caméra bouge.** Ils s'étalaient sur les boules de métal et sur la route mouillée, et ne redevenaient nets qu'à l'arrêt.
 - **Lumière ultra : le halo des lampes ne s'assombrit plus dès que la caméra bouge** (15 à 30 % de lumière perdue autour des lampadaires).

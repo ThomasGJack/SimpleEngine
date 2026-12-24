@@ -1,0 +1,4483 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poutre_-2.5",
+        "Transform3d": {
+          "translation": [0.0, 3.08, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [10.4, 0.16, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.13, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.45,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poele",
+        "Transform3d": {
+          "translation": [0.0, 0.42, -5.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.1, 0.84, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.1, 0.03, 1.0],
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poele_porte_-0.3",
+        "Transform3d": {
+          "translation": [-0.3, 0.45, -5.39],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.45, 0.4, 0.03]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.1, 0.03, 1.0],
+          "metallic": 0.6,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poele_porte_0.3",
+        "Transform3d": {
+          "translation": [0.3, 0.45, -5.39],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.45, 0.4, 0.03]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "gaz/flamme",
+        "SmokeFire": {
+          "enabled": true,
+          "power": 5.0,
+          "burst": 0.0,
+          "soot": 0.02,
+          "smoke": 0.0,
+          "smoke_temperature": 60.0,
+          "smoke_color": [0.6, 0.6, 0.6],
+          "turbulence": 0.5,
+          "brightness": 0.0,
+          "on_ground": true,
+          "light": true,
+          "shadows": true,
+          "duration": 0.0,
+          "repeat": 0.0,
+          "seed": 0
+        },
+        "Transform3d": {
+          "translation": [0.0, 0.86, -5.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasVolume": {
+          "size": [10.0, 3.0, 7.0],
+          "shape": "box",
+          "contents": [
+            {
+              "gas": "air",
+              "mass": 252.97886780651766
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "glass",
+            "thickness": 0.045
+          },
+          "pressure": 101306.38100829085
+        },
+        "Name": "gaz/air",
+        "Transform3d": {
+          "translation": [0.0, 1.55, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1260,
+          "diameter": 0.8,
+          "length": 0.0,
+          "open": 1.0
+        },
+        "Name": "gaz/entree",
+        "Transform3d": {
+          "translation": [0.0, 1.5, -2.6],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 1,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 257.4881,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.42, 1.45, 0.42],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 30.000000000000004
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.003
+          },
+          "pressure": 839898.6782335253
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.75, 0.12, 0.05, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bouteille_1",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-4.45, 0.78, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 1.45, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/col_1",
+        "Transform3d": {
+          "translation": [-4.45, 1.58, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 0.18, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.4,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/tuyau_1",
+        "Transform3d": {
+          "translation": [-4.1, 1.62, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.7, 0.06, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.08, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/voyant_1",
+        "Transform3d": {
+          "translation": [-3.68, 2.0, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 0.24, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.08, 0.04, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/vanne_1",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.8, 0.525, -8.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1262,
+          "to": 1260,
+          "diameter": 0.008,
+          "length": 0.0,
+          "open": 0.0
+        },
+        "Name": "gaz/fuite_1",
+        "Parent": {
+          "id": 1,
+          "local": {
+            "translation": [1.6666663, 0.57931036, 0.119048074],
+            "rotation": [-8.2067, 56.458755, -4.411181],
+            "scale": [2.3809524, 0.6896551, 2.3809524]
+          }
+        },
+        "Transform3d": {
+          "translation": [-3.75, 1.62, -8.9],
+          "rotation": [-8.2067, 56.458755, -4.411181],
+          "scale": [0.99999994, 0.99999994, 0.99999994]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 257.4881,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.42, 1.45, 0.42],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 30.000000000000004
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.003
+          },
+          "pressure": 839898.6782335253
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.75, 0.12, 0.05, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bouteille_2",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-1.85, 0.78, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 1.45, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/col_2",
+        "Transform3d": {
+          "translation": [-1.85, 1.58, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 0.18, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.4,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/tuyau_2",
+        "Transform3d": {
+          "translation": [-1.5, 1.62, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.7, 0.06, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.08, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/voyant_2",
+        "Transform3d": {
+          "translation": [-1.08, 2.0, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 0.24, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.08, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/voyant_3",
+        "Transform3d": {
+          "translation": [1.92, 2.0, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 0.24, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.08, 0.04, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/vanne_2",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-1.2, 0.525, -8.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1268,
+          "to": 1260,
+          "diameter": 0.008,
+          "length": 0.0,
+          "open": 0.0
+        },
+        "Name": "gaz/fuite_2",
+        "Parent": {
+          "id": 2,
+          "local": {
+            "translation": [1.6666669, 0.57931036, 0.119048074],
+            "rotation": [-12.46922, 32.092594, -3.5994358],
+            "scale": [2.3809524, 0.6896551, 2.3809524]
+          }
+        },
+        "Transform3d": {
+          "translation": [-1.15, 1.62, -8.9],
+          "rotation": [-12.46922, 32.092594, -3.5994358],
+          "scale": [0.99999994, 0.99999994, 0.99999994]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 257.4881,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.42, 1.45, 0.42],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 30.000000000000004
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.003
+          },
+          "pressure": 839898.6782335253
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.75, 0.12, 0.05, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bouteille_3",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [1.15, 0.78, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 1.45, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/col_3",
+        "Transform3d": {
+          "translation": [1.15, 1.58, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 0.18, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.4,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/tuyau_3",
+        "Transform3d": {
+          "translation": [1.5, 1.62, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.7, 0.06, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.08, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/voyant_4",
+        "Transform3d": {
+          "translation": [4.52, 2.0, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 0.24, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.08, 0.04, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/vanne_3",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [1.8, 0.525, -8.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1274,
+          "to": 1260,
+          "diameter": 0.008,
+          "length": 0.0,
+          "open": 0.0
+        },
+        "Name": "gaz/fuite_3",
+        "Parent": {
+          "id": 3,
+          "local": {
+            "translation": [1.6666669, 0.57931036, 0.119048074],
+            "rotation": [-13.668511, -21.297352, 2.5818348],
+            "scale": [2.3809524, 0.6896551, 2.3809524]
+          }
+        },
+        "Transform3d": {
+          "translation": [1.85, 1.62, -8.9],
+          "rotation": [-13.668511, -21.297352, 2.5818348],
+          "scale": [0.99999994, 0.99999994, 0.99999994]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 257.4881,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.42, 1.45, 0.42],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 30.000000000000004
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.003
+          },
+          "pressure": 839898.6782335253
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.75, 0.12, 0.05, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bouteille_4",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [3.75, 0.78, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 1.45, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/col_4",
+        "Transform3d": {
+          "translation": [3.75, 1.58, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 0.18, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.4,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/tuyau_4",
+        "Transform3d": {
+          "translation": [4.1, 1.62, -8.95],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.7, 0.06, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1260,
+          "diameter": 0.9,
+          "length": 0.0,
+          "open": 0.0,
+          "pump": {
+            "flow": 3.5,
+            "max_pressure": 1000.0,
+            "on": false
+          }
+        },
+        "Name": "gaz/extraction_1",
+        "Transform3d": {
+          "translation": [-5.6, 2.3, -3.9],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.08, 0.04, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/vanne_4",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.4, 0.525, -8.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1280,
+          "to": 1260,
+          "diameter": 0.008,
+          "length": 0.0,
+          "open": 0.0
+        },
+        "Name": "gaz/fuite_4",
+        "Parent": {
+          "id": 4,
+          "local": {
+            "translation": [1.6666663, 0.57931036, 0.119048074],
+            "rotation": [-9.167504, -51.809048, 4.4596653],
+            "scale": [2.3809524, 0.6896551, 2.3809524]
+          }
+        },
+        "Transform3d": {
+          "translation": [4.45, 1.62, -8.9],
+          "rotation": [-9.167504, -51.809048, 4.4596653],
+          "scale": [0.99999994, 0.99999994, 0.99999994]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/caisson_1",
+        "Transform3d": {
+          "translation": [-5.35, 2.3, -3.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.1, 1.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.5,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/helice_1",
+        "Transform3d": {
+          "translation": [-5.17, 2.3, -3.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.05, 0.92, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.3, 0.75, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/ventilateur_1",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-4.5, 0.525, -3.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.1, 0.8, 0.2, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/jauge",
+        "Transform3d": {
+          "translation": [6.9, 0.1, -8.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.65, 0.1, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/caisson_2",
+        "Transform3d": {
+          "translation": [5.35, 2.3, -3.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.1, 1.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.5,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/helice_2",
+        "Transform3d": {
+          "translation": [5.17, 2.3, -3.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.05, 0.92, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.3, 0.75, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/ventilateur_2",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.5, 0.525, -3.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "GasLink": {
+          "from": 1260,
+          "diameter": 0.9,
+          "length": 0.0,
+          "open": 0.0,
+          "pump": {
+            "flow": 3.5,
+            "max_pressure": 1000.0,
+            "on": false
+          }
+        },
+        "Name": "gaz/extraction_2",
+        "Transform3d": {
+          "translation": [5.6, 2.3, -3.9],
+          "rotation": [-0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.09, 0.1, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/jauge_fond",
+        "Transform3d": {
+          "translation": [6.9, 1.9, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.95, 3.8, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.9, 0.05, 0.03, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/jauge_seuil",
+        "Transform3d": {
+          "translation": [6.9, 3.5, -8.78],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2, 0.07, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/pupitre",
+        "Transform3d": {
+          "translation": [0.0, 0.45, 1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.9, 0.9, 0.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.6, 0.03, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.3, 0.16, 1.0]
+        },
+        "Name": "gaz/depart",
+        "NavDoor": {
+          "half_extents": [0.15, 0.525, 0.03],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.6,
+          "hold_seconds": 1.5,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.75, 0.525, 1.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 1.05, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.13, 0.12, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/enseigne",
+        "Transform3d": {
+          "translation": [0.0, 3.62, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.8, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Panneau « ATELIER GAZ »",
+        "Transform3d": {
+          "translation": [0.0, 3.62, -9.52],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WorldPanel": {
+          "screen": "atelier_gaz",
+          "size": [4.6, 0.7],
+          "height": 90.0,
+          "billboard": false,
+          "range": 40.0,
+          "interactive": true,
+          "visible": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "gaz/lampe_-2.6",
+        "PointLight": {
+          "color": [1.0, 0.72, 0.42],
+          "intensity": 18.0,
+          "range": 9.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [-2.6, 2.8, -5.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "gaz/lampe_2.6",
+        "PointLight": {
+          "color": [1.0, 0.72, 0.42],
+          "intensity": 18.0,
+          "range": 9.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [2.6, 2.8, -5.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "gaz/lampe_depart",
+        "PointLight": {
+          "color": [1.0, 0.72, 0.42],
+          "intensity": 10.0,
+          "range": 7.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [0.0, 2.6, 3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DestructionSettings": {
+          "max_debris": 350,
+          "max_pieces": 200,
+          "network_kb": 8.0
+        },
+        "Name": "Réglages de destruction"
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poutre_-6.0",
+        "Transform3d": {
+          "translation": [0.0, 3.08, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [10.4, 0.16, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poutre_-9.6",
+        "Transform3d": {
+          "translation": [0.0, 3.08, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [10.4, 0.16, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/sabliere_5.1",
+        "Transform3d": {
+          "translation": [5.1, 3.05, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.18, 7.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_5.1_-2.5",
+        "Transform3d": {
+          "translation": [5.1, 1.5, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 3.0, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_5.1_-4.83",
+        "Transform3d": {
+          "translation": [5.1, 1.5, -4.83],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 3.0, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_5.1_-7.17",
+        "Transform3d": {
+          "translation": [5.1, 1.5, -7.17],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 3.0, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/sabliere_-5.1",
+        "Transform3d": {
+          "translation": [-5.1, 3.05, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.18, 7.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_-5.1_-2.5",
+        "Transform3d": {
+          "translation": [-5.1, 1.5, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 3.0, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_-5.1_-4.83",
+        "Transform3d": {
+          "translation": [-5.1, 1.5, -4.83],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 3.0, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_-5.1_-7.17",
+        "Transform3d": {
+          "translation": [-5.1, 1.5, -7.17],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 3.0, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_f_5.1",
+        "Transform3d": {
+          "translation": [5.1, 1.5, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 3.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_f_2.5",
+        "Transform3d": {
+          "translation": [2.5, 1.5, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 3.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_f_0",
+        "Transform3d": {
+          "translation": [0.0, 1.5, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 3.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_f_-2.5",
+        "Transform3d": {
+          "translation": [-2.5, 1.5, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 3.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.33, 0.36, 1.0],
+          "metallic": 0.7,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/poteau_f_-5.1",
+        "Transform3d": {
+          "translation": [-5.1, 1.5, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 3.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.18, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1239
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_droite_2_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [5.1, 2.12, -3.67],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.18, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.3, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1238
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_droite_2_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [5.1, 0.69, -3.67],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.3, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.18, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1237
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_droite_1_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [5.1, 2.12, -6.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.18, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.3, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1236
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_droite_1_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [5.1, 0.69, -6.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.3, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.18, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1235
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_droite_0_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [5.1, 2.12, -8.33],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.18, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.3, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1234
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_droite_0_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [5.1, 0.69, -8.33],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.3, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.18, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1233
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_gauche_2_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-5.1, 2.12, -3.67],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.18, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.3, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1232
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_gauche_2_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-5.1, 0.69, -3.67],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.3, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.18, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1231
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_gauche_1_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-5.1, 2.12, -6.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.18, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "zone": "gaz"
+        },
+        "Name": "gaz/origine",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "phase": "attente",
+          "time": 0,
+          "next": 0,
+          "events": 0,
+          "level": 0,
+          "score": 0,
+          "best": 0
+        },
+        "Name": "gaz/regles",
+        "Transform3d": {
+          "translation": [0.0, 1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Zone": {
+          "size": [34.0, 10.0, 34.0],
+          "offset": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 17.9,
+          "day_length": 0.0,
+          "weather": "clear",
+          "wind": [0.5, 0.2],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "essai/ciel"
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.18, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.95,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "essai/sol",
+        "Transform3d": {
+          "translation": [0.0, -0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [120.0, 0.5, 120.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 55.0,
+          "near": 0.1,
+          "far": 500.0,
+          "target": [0.0, 1.0, -5.0]
+        },
+        "Name": "essai/camera",
+        "Transform3d": {
+          "translation": [6.0, 7.0, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.34, 0.34, 0.33, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/dalle",
+        "Transform3d": {
+          "translation": [0.0, 0.02, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [11.6, 0.04, 10.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_-5",
+        "Transform3d": {
+          "translation": [-5.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.09, 0.1, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_-4",
+        "Transform3d": {
+          "translation": [-4.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_-3",
+        "Transform3d": {
+          "translation": [-3.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.09, 0.1, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_-2",
+        "Transform3d": {
+          "translation": [-2.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_-1",
+        "Transform3d": {
+          "translation": [-1.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.09, 0.1, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_0",
+        "Transform3d": {
+          "translation": [0.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_1",
+        "Transform3d": {
+          "translation": [1.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.09, 0.1, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_2",
+        "Transform3d": {
+          "translation": [2.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_3",
+        "Transform3d": {
+          "translation": [3.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.09, 0.1, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_4",
+        "Transform3d": {
+          "translation": [4.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.8, 0.55, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/bande_5",
+        "Transform3d": {
+          "translation": [5.0, 0.045, -2.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.01, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.48, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1220
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_0_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.75, 0.69, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.48, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.36, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1221
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_0_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.75, 2.12, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.36, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.48, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1222
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_1_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.25, 0.69, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.48, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.36, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1223
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_1_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.25, 2.12, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.36, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.48, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1224
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_2_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.25, 0.69, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.48, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.36, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1225
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_2_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.25, 2.12, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.36, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.48, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1226
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_3_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.75, 0.69, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.48, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.36, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1227
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_fond_3_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.75, 2.12, -9.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.36, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.3, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1228
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_gauche_0_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-5.1, 0.69, -8.33],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.3, 1.3, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.18, 1.4, 0.006],
+          "absorption": 0.969
+        },
+        "Breakable": {
+          "anchors": "edges",
+          "strength": 1.0,
+          "seed": 1229
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.95,
+          "restitution": 0.658,
+          "density": 2400.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "glass",
+          "base_color": [0.8691479, 0.9556514, 0.9480945, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.06,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.8691479, 0.9556514, 0.9480945],
+          "subsurface": 0.5,
+          "opacity": 0.15,
+          "ior": 1.523,
+          "pattern": "none",
+          "pattern_color": [0.39111653, 0.43004313, 0.4266425],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_gauche_0_vitre",
+        "RealMaterial": {
+          "material": "glass",
+          "finish": "polished",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-5.1, 2.12, -8.33],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.18, 1.4, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.3, 1.3, 0.16],
+          "absorption": 0.999
+        },
+        "Breakable": {
+          "pieces": 14,
+          "anchors": "bottom",
+          "strength": 1.0,
+          "joint": 0.4,
+          "seed": 1230
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1920.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.262, 0.095, 0.061, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.262, 0.095, 0.061],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.11789999, 0.042749997, 0.027449999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "gaz/mur_gauche_1_brique",
+        "RealMaterial": {
+          "material": "brick",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-5.1, 0.69, -6.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.3, 1.3, 0.16]
+        }
+      }
+    }
+  ]
+}

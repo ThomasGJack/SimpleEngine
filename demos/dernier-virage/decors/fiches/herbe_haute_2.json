@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/herbe_haute_2.glb",
+  "description": "Touffe d'herbe montée en épis, à demi sèche",
+  "taille": [0.922, 0.868, 0.963],
+  "bas": [-0.5463, -0.03, -0.4238],
+  "haut": [0.3754, 0.8378, 0.539],
+  "triangles": 232,
+  "matieres": 1,
+  "ko": 33,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

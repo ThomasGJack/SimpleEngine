@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/pierres.glb",
+  "description": "Poignée de cailloux au bord de la route, on roule dessus",
+  "taille": [1.449, 0.123, 1.206],
+  "bas": [-0.6728, -0.0578, -0.5841],
+  "haut": [0.7759, 0.0656, 0.6217],
+  "triangles": 752,
+  "matieres": 1,
+  "ko": 277,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/epicea_vieux.glb",
+  "description": "Vieil épicéa de 23 m, dégarni en bas",
+  "taille": [5.381, 23.55, 5.012],
+  "bas": [-2.2799, -0.3, -2.892],
+  "haut": [3.1007, 23.25, 2.1201],
+  "triangles": 1828,
+  "matieres": 2,
+  "ko": 902,
+  "controle": {"vide_max": 0.036, "vide_ou": [0.15, -0.33, 0.38], "traverse_max": 0.059, "traverse_ou": [0.01, -0.34, 0.5]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.3678}}, "offset": [0.0003, 0.2, -0.0003]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.2846}}, "offset": [0.0033, 1.5, -0.0027]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.2517}}, "offset": [0.0117, 3.9, -0.0096]}]}}, "friction": 0.7}
+}

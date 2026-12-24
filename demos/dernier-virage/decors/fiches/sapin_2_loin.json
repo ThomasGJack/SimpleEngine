@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sapin_2_loin.glb",
+  "description": "Épicéa fourni, version des lointains",
+  "taille": [5.41, 14.86, 5.236],
+  "bas": [-2.7667, -0.61, -2.6087],
+  "haut": [2.6437, 14.25, 2.6274],
+  "triangles": 340,
+  "matieres": 2,
+  "ko": 163,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

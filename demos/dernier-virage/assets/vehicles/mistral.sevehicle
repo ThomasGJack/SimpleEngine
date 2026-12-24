@@ -1,0 +1,133 @@
+version = 2
+name = "mistral"
+model = "models/port/mistral.glb"
+seats = 4
+
+[params.built]
+family = "boat"
+assist = 1.0
+wear = 1.0
+
+[[params.built.parts]]
+name = "coque"
+kind = "hull"
+position = [
+    0.0,
+    0.0,
+    0.0,
+]
+size = [
+    2.2,
+    0.9,
+    6.0,
+]
+mass = 620.0
+
+[params.built.parts.settings]
+drag = 0.09
+fullness = 0.5
+
+[[params.built.parts]]
+name = "pare-brise"
+kind = "body"
+position = [
+    0.0,
+    0.7,
+    -0.6,
+]
+size = [
+    1.6,
+    0.5,
+    0.5,
+]
+mass = 30.0
+
+[params.built.parts.settings]
+drag = 0.6
+
+[[params.built.parts]]
+name = "moteur hors-bord"
+kind = "engine"
+position = [
+    0.0,
+    0.35,
+    2.9,
+]
+size = [
+    0.5,
+    0.7,
+    0.6,
+]
+mass = 190.0
+
+[params.built.parts.settings]
+power_kw = 110.0
+
+[[params.built.parts]]
+name = "hélice"
+kind = "propeller"
+position = [
+    0.0,
+    -0.6,
+    3.1,
+]
+size = [
+    0.38,
+    0.38,
+    0.12,
+]
+mass = 5.0
+
+[params.built.parts.settings]
+efficiency = 0.7
+steer = 30.0
+
+[[params.built.parts]]
+name = "réservoir"
+kind = "tank"
+position = [
+    0.0,
+    -0.2,
+    0.5,
+]
+size = [
+    0.8,
+    0.25,
+    0.8,
+]
+mass = 15.0
+
+[params.built.parts.settings]
+capacity = 120.0
+
+[[params.built.parts]]
+name = "sièges avant"
+kind = "seat"
+position = [
+    0.5,
+    0.2,
+    0.1,
+]
+size = [
+    0.5,
+    0.9,
+    0.5,
+]
+mirror = true
+mass = 85.0
+
+[[params.built.parts]]
+name = "banquette"
+kind = "seat"
+position = [
+    0.45,
+    0.15,
+    2.0,
+]
+size = [
+    0.5,
+    0.9,
+    0.5,
+]
+mirror = true
+mass = 40.0

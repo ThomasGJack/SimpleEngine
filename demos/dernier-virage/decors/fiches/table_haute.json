@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/table_haute.glb",
+  "description": "Mange-debout rond en bois et acier, plateau à 1,10 m",
+  "taille": [0.72, 1.11, 0.72],
+  "bas": [-0.36, 0.0, -0.36],
+  "haut": [0.36, 1.11, 0.36],
+  "triangles": 856,
+  "matieres": 2,
+  "ko": 270,
+  "controle": {"vide_max": 0.016, "vide_ou": [0.01, -0.05, 0.9], "traverse_max": 0.128, "traverse_ou": [0.18, 0.0, 0.31]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.0225, "radius": 0.355}}, "offset": [0.0, 1.09, -0.0]}, {"shape": {"cylinder": {"half_height": 0.525, "radius": 0.05}}, "offset": [0.0, 0.55, -0.0]}, {"shape": {"cylinder": {"half_height": 0.015, "radius": 0.22}}, "offset": [0.0, 0.015, -0.0]}]}}, "friction": 0.7}
+}

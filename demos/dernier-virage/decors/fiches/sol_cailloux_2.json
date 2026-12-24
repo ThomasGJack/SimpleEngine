@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sol_cailloux_2.glb",
+  "description": "Pierres affleurantes entre des touffes",
+  "taille": [3.571, 0.377, 3.628],
+  "bas": [-2.13, -0.1019, -1.7497],
+  "haut": [1.4411, 0.2755, 1.8782],
+  "triangles": 1348,
+  "matieres": 2,
+  "ko": 884,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

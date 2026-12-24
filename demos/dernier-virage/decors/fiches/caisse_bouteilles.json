@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/caisse_bouteilles.glb",
+  "description": "Caisse de bois à douze bouteilles de limonade sans marque",
+  "taille": [0.42, 0.288, 0.303],
+  "bas": [-0.21, 0.007, -0.1515],
+  "haut": [0.21, 0.295, 0.1515],
+  "triangles": 2120,
+  "matieres": 3,
+  "ko": 319,
+  "controle": {"vide_max": 0.049, "vide_ou": [-0.09, -0.05, 0.29], "traverse_max": 0.005, "traverse_ou": [0.13, 0.09, 0.29]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.21, 0.12, 0.1515]}}, "offset": [0.0, 0.12, -0.0]}, {"shape": {"box": {"half_extents": [0.165, 0.04, 0.115]}}, "offset": [0.0, 0.25, -0.0]}]}}, "friction": 0.7}
+}

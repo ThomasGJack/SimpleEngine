@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouteilles_gaz.glb",
+  "description": "Casier grillagé de bouteilles de gaz",
+  "taille": [1.7, 1.786, 0.72],
+  "bas": [-0.85, 0.0, -0.3601],
+  "haut": [0.85, 1.786, 0.3601],
+  "triangles": 2200,
+  "matieres": 1,
+  "ko": 191,
+  "controle": {"vide_max": 0.059, "vide_ou": [0.8, -0.12, 1.22], "traverse_max": 0.062, "traverse_ou": [-0.85, 0.35, 1.72]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"box": {"half_extents": [0.8, 0.875, 0.31]}}, "offset": [0.0, 0.885, -0.0], "friction": 0.7}
+}

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sol_prairie.glb",
+  "description": "Habillage du sol naturel autour du parking : herbe rase, terre, gravier",
+  "taille": [242.0, 4.065, 174.0],
+  "bas": [-120.0, -1.1255, -84.0],
+  "haut": [122.0, 2.9394, 90.0],
+  "triangles": 90466,
+  "matieres": 3,
+  "ko": 13908,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

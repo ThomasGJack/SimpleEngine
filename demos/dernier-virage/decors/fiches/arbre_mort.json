@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/arbre_mort.glb",
+  "description": "Tronc gris cassé à 7 m, chicots",
+  "taille": [2.36, 7.359, 3.622],
+  "bas": [-0.7083, -0.3, -1.9762],
+  "haut": [1.6516, 7.0594, 1.6459],
+  "triangles": 427,
+  "matieres": 1,
+  "ko": 194,
+  "controle": {"vide_max": 0.053, "vide_ou": [0.04, -0.04, 4.19], "traverse_max": 0.085, "traverse_ou": [-0.05, -0.21, 0.44]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.175, "radius": 0.2434}}, "offset": [0.0052, 0.175, -0.0061]}, {"shape": {"cylinder": {"half_height": 0.925, "radius": 0.1775}}, "offset": [0.0287, 1.275, -0.0446]}, {"shape": {"cylinder": {"half_height": 1.0, "radius": 0.1521}}, "offset": [-0.0018, 3.2, -0.112]}, {"shape": {"cylinder": {"half_height": 0.975, "radius": 0.1274}}, "offset": [-0.0268, 5.175, -0.1811]}]}}, "friction": 0.7}
+}

@@ -1,0 +1,25 @@
+# Essai des personnages seuls, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/personnages.seserver --resources demos/dernier-virage/zones --assets …
+# Moteur : lot 8 avec feat/course-a-pied.
+version = 1
+name = "Dernier Virage, les personnages"
+bind = "127.0.0.1"
+port = 5040
+slots = 16
+tick_rate = 20.0
+scene = "personnages/personnages.sescene"
+# Marche ; la course (Maj) la multiplie par sprint_speed.
+player_speed = 1.9
+player_model = "models/personnages/malo_lod0.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [0.0, 0.0]
+aoi_cell_size = 60.0
+
+[character]
+height = 1.8
+sprint_speed = 2.7     # 5,1 m/s
+acceleration = 9.0
+braking = 12.0
+stamina = 15.0
+stamina_recovery = 10.0

@@ -1,0 +1,15 @@
+# Essai de le feu seule, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/feu.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, le feu"
+bind = "127.0.0.1"
+port = 5020
+slots = 16
+tick_rate = 20.0
+scene = "feu/feu.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [0.0, -9.4]
+aoi_cell_size = 60.0

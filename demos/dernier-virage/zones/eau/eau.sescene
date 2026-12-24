@@ -1,0 +1,8360 @@
+{
+ "version": 2,
+ "entities": [
+  {
+   "components": {
+    "Name": "eau/origine",
+    "Transform3d": {
+     "translation": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Data": {
+     "zone": "eau"
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/regles",
+    "Transform3d": {
+     "translation": [
+      0,
+      1,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Zone": {
+     "size": [
+      60.0,
+      14.0,
+      66.0
+     ],
+     "offset": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    },
+    "Data": {
+     "phase": "attente",
+     "time": 0,
+     "best": 0,
+     "saved": 0,
+     "houses": []
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/dalle",
+    "Transform3d": {
+     "translation": [
+      0,
+      -0.8,
+      -2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      54,
+      1.6,
+      52
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.3,
+      0.29,
+      0.28,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/parapet_o",
+    "Transform3d": {
+     "translation": [
+      -26.8,
+      0.55,
+      5.5
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.4,
+      1.1,
+      37
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/parapet_e",
+    "Transform3d": {
+     "translation": [
+      26.8,
+      0.55,
+      5.5
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.4,
+      1.1,
+      37
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/parapet_so",
+    "Transform3d": {
+     "translation": [
+      -15,
+      0.55,
+      23.8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      24,
+      1.1,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/parapet_se",
+    "Transform3d": {
+     "translation": [
+      15,
+      0.55,
+      23.8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      24,
+      1.1,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/parapet_no",
+    "Transform3d": {
+     "translation": [
+      -21.5,
+      0.55,
+      -12.8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      11,
+      1.1,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/parapet_ne",
+    "Transform3d": {
+     "translation": [
+      21.5,
+      0.55,
+      -12.8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      11,
+      1.1,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/rampe",
+    "Transform3d": {
+     "translation": [
+      0,
+      -0.93,
+      27.4
+     ],
+     "rotation": [
+      14.5,
+      0,
+      0
+     ],
+     "scale": [
+      6,
+      0.3,
+      6.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.3,
+      0.29,
+      0.28,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/allee",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.005,
+      5.5
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      36
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.42,
+      0.4,
+      0.36,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_0",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      -11
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_1",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      -7
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_2",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      -3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_3",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      1
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_4",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      5
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_5",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_6",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      13
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_7",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      17
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/joint_8",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.02,
+      21
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      5,
+      0.03,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.19,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/fontaine_socle",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.55,
+      -3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      4.4,
+      1.1,
+      4.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.7,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/fontaine_colonne",
+    "Transform3d": {
+     "translation": [
+      0,
+      1.6,
+      -3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1.3,
+      2.2,
+      1.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.5,
+      0.48,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.7,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/fontaine_vasque",
+    "Transform3d": {
+     "translation": [
+      0,
+      2.75,
+      -3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      2.4,
+      0.3,
+      2.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.7,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.6
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/seuil",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.2,
+      23.8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      6,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/seuil_bande",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.405,
+      23.8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      6,
+      0.012,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.85,
+      0.55,
+      0.05,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/seuil_marche_23.35",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.1,
+      23.35
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      6,
+      0.2,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/seuil_marche_24.25",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.1,
+      24.25
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      6,
+      0.2,
+      0.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/retenue_o",
+    "Transform3d": {
+     "translation": [
+      -15.3,
+      1.8,
+      -20.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      3.6,
+      14.8
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/retenue_e",
+    "Transform3d": {
+     "translation": [
+      15.3,
+      1.8,
+      -20.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      3.6,
+      14.8
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/retenue_n",
+    "Transform3d": {
+     "translation": [
+      0,
+      1.8,
+      -27.3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      30,
+      3.6,
+      0.6
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/aile_o",
+    "Transform3d": {
+     "translation": [
+      -9.65,
+      1.8,
+      -13
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      11.3,
+      3.6,
+      0.7
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/aile_e",
+    "Transform3d": {
+     "translation": [
+      9.65,
+      1.8,
+      -13
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      11.3,
+      3.6,
+      0.7
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.46,
+      0.46,
+      0.44,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/contrefort_-14",
+    "Transform3d": {
+     "translation": [
+      -14,
+      1.4,
+      -12.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      2.8,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.4,
+      0.4,
+      0.38,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/contrefort_-10.5",
+    "Transform3d": {
+     "translation": [
+      -10.5,
+      1.4,
+      -12.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      2.8,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.4,
+      0.4,
+      0.38,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/contrefort_-7",
+    "Transform3d": {
+     "translation": [
+      -7,
+      1.4,
+      -12.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      2.8,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.4,
+      0.4,
+      0.38,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/contrefort_7",
+    "Transform3d": {
+     "translation": [
+      7,
+      1.4,
+      -12.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      2.8,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.4,
+      0.4,
+      0.38,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/contrefort_10.5",
+    "Transform3d": {
+     "translation": [
+      10.5,
+      1.4,
+      -12.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      2.8,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.4,
+      0.4,
+      0.38,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/contrefort_14",
+    "Transform3d": {
+     "translation": [
+      14,
+      1.4,
+      -12.2
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      2.8,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.4,
+      0.4,
+      0.38,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/pile_o",
+    "Transform3d": {
+     "translation": [
+      -4.35,
+      2.1,
+      -13
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.8,
+      4.2,
+      1.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.38,
+      0.38,
+      0.37,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/bande_o",
+    "Transform3d": {
+     "translation": [
+      -4.35,
+      3.7,
+      -12.38
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.82,
+      0.5,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.85,
+      0.55,
+      0.05,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/pile_e",
+    "Transform3d": {
+     "translation": [
+      4.35,
+      2.1,
+      -13
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.8,
+      4.2,
+      1.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.38,
+      0.38,
+      0.37,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/bande_e",
+    "Transform3d": {
+     "translation": [
+      4.35,
+      3.7,
+      -12.38
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.82,
+      0.5,
+      0.04
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.85,
+      0.55,
+      0.05,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/barrage",
+    "Transform3d": {
+     "translation": [
+      0,
+      1.6,
+      -13
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      3.2,
+      0.55
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.5,
+      0.47,
+      0.42,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.6,
+     "density": 2300.0
+    },
+    "RealMaterial": {
+     "material": "concrete",
+     "finish": "raw",
+     "wet": false
+    },
+    "Breakable": {
+     "pieces": 34,
+     "anchors": "bottom",
+     "strength": 60.0,
+     "seed": 161
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/quai",
+    "Transform3d": {
+     "translation": [
+      -17,
+      3.45,
+      -22
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      2.8,
+      0.3,
+      9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/quai_pied_0",
+    "Transform3d": {
+     "translation": [
+      -18,
+      1.65,
+      -26
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      3.3,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/quai_pied_1",
+    "Transform3d": {
+     "translation": [
+      -18,
+      1.65,
+      -22
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      3.3,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/quai_pied_2",
+    "Transform3d": {
+     "translation": [
+      -18,
+      1.65,
+      -18
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      3.3,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/quai_rampe",
+    "Transform3d": {
+     "translation": [
+      -17,
+      1.72,
+      -14.4
+     ],
+     "rotation": [
+      27.5,
+      0,
+      0
+     ],
+     "scale": [
+      1.8,
+      0.2,
+      7.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_fond",
+    "Transform3d": {
+     "translation": [
+      -22.0,
+      1.45,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      6.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_nord",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      1.45,
+      -7.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_sud",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      1.45,
+      -1.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_facade_n",
+    "Transform3d": {
+     "translation": [
+      -15.0,
+      1.45,
+      -5.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_fenetre_-1",
+    "Transform3d": {
+     "translation": [
+      -14.86,
+      1.6,
+      -5.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_montant_-1",
+    "Transform3d": {
+     "translation": [
+      -14.85,
+      1.1,
+      -4.76
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_facade_s",
+    "Transform3d": {
+     "translation": [
+      -15.0,
+      1.45,
+      -2.1500000000000004
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_fenetre_1",
+    "Transform3d": {
+     "translation": [
+      -14.86,
+      1.6,
+      -2.1500000000000004
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_montant_1",
+    "Transform3d": {
+     "translation": [
+      -14.85,
+      1.1,
+      -3.24
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_linteau",
+    "Transform3d": {
+     "translation": [
+      -15.0,
+      2.55,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.6999999999999997,
+      1.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_toit_-1",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      3.75,
+      -5.72
+     ],
+     "rotation": [
+      -28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_toit_1",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      3.75,
+      -2.2800000000000002
+     ],
+     "rotation": [
+      28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_pignon_-1_0",
+    "Transform3d": {
+     "translation": [
+      -21.95,
+      3.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_pignon_-1_1",
+    "Transform3d": {
+     "translation": [
+      -21.95,
+      3.65,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_pignon_-1_2",
+    "Transform3d": {
+     "translation": [
+      -21.95,
+      4.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_pignon_1_0",
+    "Transform3d": {
+     "translation": [
+      -15.05,
+      3.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_pignon_1_1",
+    "Transform3d": {
+     "translation": [
+      -15.05,
+      3.65,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_pignon_1_2",
+    "Transform3d": {
+     "translation": [
+      -15.05,
+      4.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.16,
+      0.3,
+      0.52,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_tapis",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      0.02,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      3.2,
+      0.04,
+      2.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.08,
+      0.1,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_table",
+    "Transform3d": {
+     "translation": [
+      -20.3,
+      0.75,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1.0,
+      0.08,
+      1.8
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_table_pied_-0.4",
+    "Transform3d": {
+     "translation": [
+      -20.7,
+      0.36,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_table_pied_0.4",
+    "Transform3d": {
+     "translation": [
+      -19.900000000000002,
+      0.36,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_bleue_lampe",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      2.3,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.72,
+      0.42
+     ],
+     "intensity": 4.0,
+     "range": 7.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/porte_bleue",
+    "Transform3d": {
+     "translation": [
+      -14.58,
+      0,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Data": {
+     "label": "bleue",
+     "side": -1,
+     "door": [
+      -14.58,
+      -4
+     ],
+     "inside": [
+      -18.5,
+      -4
+     ],
+     "peak": 0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/temoin_bleue",
+    "Transform3d": {
+     "translation": [
+      -14.8,
+      2.5,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      0.28,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.5,
+      0.15,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_fond",
+    "Transform3d": {
+     "translation": [
+      22.0,
+      1.45,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      6.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_nord",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      1.45,
+      -7.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_sud",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      1.45,
+      -1.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_facade_n",
+    "Transform3d": {
+     "translation": [
+      15.0,
+      1.45,
+      -5.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_fenetre_-1",
+    "Transform3d": {
+     "translation": [
+      14.86,
+      1.6,
+      -5.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_montant_-1",
+    "Transform3d": {
+     "translation": [
+      14.85,
+      1.1,
+      -4.76
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_facade_s",
+    "Transform3d": {
+     "translation": [
+      15.0,
+      1.45,
+      -2.1500000000000004
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_fenetre_1",
+    "Transform3d": {
+     "translation": [
+      14.86,
+      1.6,
+      -2.1500000000000004
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_montant_1",
+    "Transform3d": {
+     "translation": [
+      14.85,
+      1.1,
+      -3.24
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_linteau",
+    "Transform3d": {
+     "translation": [
+      15.0,
+      2.55,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.6999999999999997,
+      1.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_toit_-1",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      3.75,
+      -5.72
+     ],
+     "rotation": [
+      -28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_toit_1",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      3.75,
+      -2.2800000000000002
+     ],
+     "rotation": [
+      28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_pignon_-1_0",
+    "Transform3d": {
+     "translation": [
+      15.05,
+      3.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_pignon_-1_1",
+    "Transform3d": {
+     "translation": [
+      15.05,
+      3.65,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_pignon_-1_2",
+    "Transform3d": {
+     "translation": [
+      15.05,
+      4.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_pignon_1_0",
+    "Transform3d": {
+     "translation": [
+      21.95,
+      3.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_pignon_1_1",
+    "Transform3d": {
+     "translation": [
+      21.95,
+      3.65,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_pignon_1_2",
+    "Transform3d": {
+     "translation": [
+      21.95,
+      4.15,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.52,
+      0.14,
+      0.11,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_tapis",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      0.02,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      3.2,
+      0.04,
+      2.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.08,
+      0.1,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_table",
+    "Transform3d": {
+     "translation": [
+      20.3,
+      0.75,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1.0,
+      0.08,
+      1.8
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_table_pied_-0.4",
+    "Transform3d": {
+     "translation": [
+      19.900000000000002,
+      0.36,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_table_pied_0.4",
+    "Transform3d": {
+     "translation": [
+      20.7,
+      0.36,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_rouge_lampe",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      2.3,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.72,
+      0.42
+     ],
+     "intensity": 4.0,
+     "range": 7.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/porte_rouge",
+    "Transform3d": {
+     "translation": [
+      14.58,
+      0,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Data": {
+     "label": "rouge",
+     "side": 1,
+     "door": [
+      14.58,
+      -4
+     ],
+     "inside": [
+      18.5,
+      -4
+     ],
+     "peak": 0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/temoin_rouge",
+    "Transform3d": {
+     "translation": [
+      14.8,
+      2.5,
+      -4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      0.28,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.5,
+      0.15,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_fond",
+    "Transform3d": {
+     "translation": [
+      -22.0,
+      1.45,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      6.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_nord",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      1.45,
+      6.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_sud",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      1.45,
+      12.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_facade_n",
+    "Transform3d": {
+     "translation": [
+      -15.0,
+      1.45,
+      7.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_fenetre_-1",
+    "Transform3d": {
+     "translation": [
+      -14.86,
+      1.6,
+      7.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_montant_-1",
+    "Transform3d": {
+     "translation": [
+      -14.85,
+      1.1,
+      8.24
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_facade_s",
+    "Transform3d": {
+     "translation": [
+      -15.0,
+      1.45,
+      10.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_fenetre_1",
+    "Transform3d": {
+     "translation": [
+      -14.86,
+      1.6,
+      10.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_montant_1",
+    "Transform3d": {
+     "translation": [
+      -14.85,
+      1.1,
+      9.76
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_linteau",
+    "Transform3d": {
+     "translation": [
+      -15.0,
+      2.55,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.6999999999999997,
+      1.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_toit_-1",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      3.75,
+      7.28
+     ],
+     "rotation": [
+      -28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_toit_1",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      3.75,
+      10.72
+     ],
+     "rotation": [
+      28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_pignon_-1_0",
+    "Transform3d": {
+     "translation": [
+      -21.95,
+      3.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_pignon_-1_1",
+    "Transform3d": {
+     "translation": [
+      -21.95,
+      3.65,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_pignon_-1_2",
+    "Transform3d": {
+     "translation": [
+      -21.95,
+      4.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_pignon_1_0",
+    "Transform3d": {
+     "translation": [
+      -15.05,
+      3.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_pignon_1_1",
+    "Transform3d": {
+     "translation": [
+      -15.05,
+      3.65,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_pignon_1_2",
+    "Transform3d": {
+     "translation": [
+      -15.05,
+      4.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.66,
+      0.48,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_tapis",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      0.02,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      3.2,
+      0.04,
+      2.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.08,
+      0.1,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_table",
+    "Transform3d": {
+     "translation": [
+      -20.3,
+      0.75,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1.0,
+      0.08,
+      1.8
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_table_pied_-0.4",
+    "Transform3d": {
+     "translation": [
+      -20.7,
+      0.36,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_table_pied_0.4",
+    "Transform3d": {
+     "translation": [
+      -19.900000000000002,
+      0.36,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_jaune_lampe",
+    "Transform3d": {
+     "translation": [
+      -18.5,
+      2.3,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.72,
+      0.42
+     ],
+     "intensity": 4.0,
+     "range": 7.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/porte_jaune",
+    "Transform3d": {
+     "translation": [
+      -14.58,
+      0,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Data": {
+     "label": "jaune",
+     "side": -1,
+     "door": [
+      -14.58,
+      9
+     ],
+     "inside": [
+      -18.5,
+      9
+     ],
+     "peak": 0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/temoin_jaune",
+    "Transform3d": {
+     "translation": [
+      -14.8,
+      2.5,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      0.28,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.5,
+      0.15,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_fond",
+    "Transform3d": {
+     "translation": [
+      22.0,
+      1.45,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      6.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_nord",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      1.45,
+      6.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_sud",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      1.45,
+      12.0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      7.0,
+      2.9,
+      0.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_facade_n",
+    "Transform3d": {
+     "translation": [
+      15.0,
+      1.45,
+      7.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_fenetre_-1",
+    "Transform3d": {
+     "translation": [
+      14.86,
+      1.6,
+      7.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_montant_-1",
+    "Transform3d": {
+     "translation": [
+      14.85,
+      1.1,
+      8.24
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_facade_s",
+    "Transform3d": {
+     "translation": [
+      15.0,
+      1.45,
+      10.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      2.9,
+      2.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_fenetre_1",
+    "Transform3d": {
+     "translation": [
+      14.86,
+      1.6,
+      10.85
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.04,
+      0.9,
+      1.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.9,
+      0.7,
+      0.4,
+      1.0
+     ],
+     "roughness": 0.2,
+     "metallic": 0.0,
+     "emissive": [
+      0.9,
+      0.55,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_montant_1",
+    "Transform3d": {
+     "translation": [
+      14.85,
+      1.1,
+      9.76
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      2.2,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.78,
+      0.72,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_linteau",
+    "Transform3d": {
+     "translation": [
+      15.0,
+      2.55,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.25,
+      0.6999999999999997,
+      1.4
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_toit_-1",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      3.75,
+      7.28
+     ],
+     "rotation": [
+      -28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_toit_1",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      3.75,
+      10.72
+     ],
+     "rotation": [
+      28,
+      0,
+      0
+     ],
+     "scale": [
+      7.9,
+      0.16,
+      4.0
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.24,
+      0.12,
+      0.09,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_pignon_-1_0",
+    "Transform3d": {
+     "translation": [
+      15.05,
+      3.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_pignon_-1_1",
+    "Transform3d": {
+     "translation": [
+      15.05,
+      3.65,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_pignon_-1_2",
+    "Transform3d": {
+     "translation": [
+      15.05,
+      4.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_pignon_1_0",
+    "Transform3d": {
+     "translation": [
+      21.95,
+      3.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      5.05
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_pignon_1_1",
+    "Transform3d": {
+     "translation": [
+      21.95,
+      3.65,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      3.1500000000000004
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_pignon_1_2",
+    "Transform3d": {
+     "translation": [
+      21.95,
+      4.15,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.2,
+      0.5,
+      1.25
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.17,
+      0.38,
+      0.2,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_tapis",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      0.02,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      3.2,
+      0.04,
+      2.2
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.08,
+      0.1,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_table",
+    "Transform3d": {
+     "translation": [
+      20.3,
+      0.75,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1.0,
+      0.08,
+      1.8
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_table_pied_-0.4",
+    "Transform3d": {
+     "translation": [
+      19.900000000000002,
+      0.36,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_table_pied_0.4",
+    "Transform3d": {
+     "translation": [
+      20.7,
+      0.36,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      1.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.36,
+      0.22,
+      0.12,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/maison_verte_lampe",
+    "Transform3d": {
+     "translation": [
+      18.5,
+      2.3,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.72,
+      0.42
+     ],
+     "intensity": 4.0,
+     "range": 7.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/porte_verte",
+    "Transform3d": {
+     "translation": [
+      14.58,
+      0,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Data": {
+     "label": "verte",
+     "side": 1,
+     "door": [
+      14.58,
+      9
+     ],
+     "inside": [
+      18.5,
+      9
+     ],
+     "peak": 0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/temoin_verte",
+    "Transform3d": {
+     "translation": [
+      14.8,
+      2.5,
+      9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.1,
+      0.28,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.5,
+      0.15,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_01",
+    "Transform3d": {
+     "translation": [
+      -1.35,
+      0.22,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.56,
+      0.45,
+      0.27,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_02",
+    "Transform3d": {
+     "translation": [
+      -0.45000000000000007,
+      0.22,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_03",
+    "Transform3d": {
+     "translation": [
+      0.44999999999999996,
+      0.22,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_04",
+    "Transform3d": {
+     "translation": [
+      1.35,
+      0.22,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.56,
+      0.45,
+      0.27,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_05",
+    "Transform3d": {
+     "translation": [
+      -1.35,
+      0.22,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_06",
+    "Transform3d": {
+     "translation": [
+      -0.45000000000000007,
+      0.22,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_07",
+    "Transform3d": {
+     "translation": [
+      0.44999999999999996,
+      0.22,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.56,
+      0.45,
+      0.27,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_08",
+    "Transform3d": {
+     "translation": [
+      1.35,
+      0.22,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_09",
+    "Transform3d": {
+     "translation": [
+      -1.35,
+      0.64,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_10",
+    "Transform3d": {
+     "translation": [
+      -0.45000000000000007,
+      0.64,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.56,
+      0.45,
+      0.27,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_11",
+    "Transform3d": {
+     "translation": [
+      0.44999999999999996,
+      0.64,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_12",
+    "Transform3d": {
+     "translation": [
+      1.35,
+      0.64,
+      15.4
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_13",
+    "Transform3d": {
+     "translation": [
+      -1.35,
+      0.64,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.56,
+      0.45,
+      0.27,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_14",
+    "Transform3d": {
+     "translation": [
+      -0.45000000000000007,
+      0.64,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_15",
+    "Transform3d": {
+     "translation": [
+      0.44999999999999996,
+      0.64,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.62,
+      0.5,
+      0.31,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/sac_16",
+    "Transform3d": {
+     "translation": [
+      1.35,
+      0.64,
+      16.15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.74,
+      0.4,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "models/eau/sac.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.56,
+      0.45,
+      0.27,
+      1.0
+     ],
+     "roughness": 0.95,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.9,
+     "density": 1500.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Grabbable": {
+     "reach": 0.8
+    },
+    "Data": {
+     "slot": 0,
+     "carried": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_0",
+    "Transform3d": {
+     "translation": [
+      -6,
+      0.45,
+      -6
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.3,
+      0.16,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.5,
+     "density": 260.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_1",
+    "Transform3d": {
+     "translation": [
+      6.5,
+      0.45,
+      -7
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.62,
+      0.9,
+      0.62
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.24,
+      0.42,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.6
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.5,
+     "density": 180.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_2",
+    "Transform3d": {
+     "translation": [
+      -7,
+      0.45,
+      2
+     ],
+     "rotation": [
+      0,
+      34,
+      0
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.3,
+      0.16,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.5,
+     "density": 260.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_3",
+    "Transform3d": {
+     "translation": [
+      7,
+      0.45,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.62,
+      0.9,
+      0.62
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.24,
+      0.42,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.6
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.5,
+     "density": 180.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_4",
+    "Transform3d": {
+     "translation": [
+      -8,
+      0.45,
+      14
+     ],
+     "rotation": [
+      0,
+      68,
+      0
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.3,
+      0.16,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.5,
+     "density": 260.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_5",
+    "Transform3d": {
+     "translation": [
+      8.5,
+      0.45,
+      15
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.62,
+      0.9,
+      0.62
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.24,
+      0.42,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.6
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.5,
+     "density": 180.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_6",
+    "Transform3d": {
+     "translation": [
+      4.6,
+      0.45,
+      -2
+     ],
+     "rotation": [
+      0,
+      102,
+      0
+     ],
+     "scale": [
+      0.9,
+      0.9,
+      0.9
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.45,
+      0.3,
+      0.16,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.5,
+     "density": 260.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/flotte_7",
+    "Transform3d": {
+     "translation": [
+      -5,
+      0.45,
+      8
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.62,
+      0.9,
+      0.62
+     ]
+    },
+    "Model3d": {
+     "model": "@cylindre"
+    },
+    "Material3d": {
+     "base_color": [
+      0.1,
+      0.24,
+      0.42,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.6
+    },
+    "Collider3d": {
+     "shape": {
+      "cylinder": {
+       "half_height": 0.5,
+       "radius": 0.5
+      }
+     },
+     "friction": 0.5,
+     "density": 180.0
+    },
+    "RigidBody3d": {
+     "kind": "dynamic"
+    },
+    "Data": {
+     "floats": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/pupitre",
+    "Transform3d": {
+     "translation": [
+      4.2,
+      0.45,
+      16
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.6,
+      0.9,
+      0.5
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.2,
+      0.22,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/pupitre_bande",
+    "Transform3d": {
+     "translation": [
+      4.2,
+      0.82,
+      15.74
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.62,
+      0.16,
+      0.02
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.85,
+      0.55,
+      0.05,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/levier",
+    "Transform3d": {
+     "translation": [
+      4.2,
+      1.35,
+      16
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      0.9,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "models/building/cube.glb"
+    },
+    "Material3d": {
+     "base_color": [
+      0.8,
+      0.08,
+      0.05,
+      1.0
+     ],
+     "roughness": 0.35,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     }
+    },
+    "RigidBody3d": {
+     "kind": "kinematic"
+    },
+    "NavDoor": {
+     "half_extents": [
+      0.06,
+      0.45,
+      0.06
+     ],
+     "motion": "swing",
+     "open_seconds": 0.6,
+     "hold_seconds": 1.5
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/mat_0",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      2.0,
+      -9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      4.0,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.12,
+      0.12,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.7
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/globe_0",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      4.1,
+      -9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      1.0,
+      0.85,
+      0.6,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0,
+     "emissive": [
+      2.0,
+      1.4,
+      0.8
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/lampe_0",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      3.8,
+      -9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.8,
+      0.55
+     ],
+     "intensity": 5.0,
+     "range": 9.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/mat_1",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      2.0,
+      -9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      4.0,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.12,
+      0.12,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.7
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/globe_1",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      4.1,
+      -9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      1.0,
+      0.85,
+      0.6,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0,
+     "emissive": [
+      2.0,
+      1.4,
+      0.8
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/lampe_1",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      3.8,
+      -9
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.8,
+      0.55
+     ],
+     "intensity": 5.0,
+     "range": 9.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/mat_2",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      2.0,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      4.0,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.12,
+      0.12,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.7
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/globe_2",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      4.1,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      1.0,
+      0.85,
+      0.6,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0,
+     "emissive": [
+      2.0,
+      1.4,
+      0.8
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/lampe_2",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      3.8,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.8,
+      0.55
+     ],
+     "intensity": 5.0,
+     "range": 9.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/mat_3",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      2.0,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      4.0,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.12,
+      0.12,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.7
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/globe_3",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      4.1,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      1.0,
+      0.85,
+      0.6,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0,
+     "emissive": [
+      2.0,
+      1.4,
+      0.8
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/lampe_3",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      3.8,
+      3
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.8,
+      0.55
+     ],
+     "intensity": 5.0,
+     "range": 9.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/mat_4",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      2.0,
+      20
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      4.0,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.12,
+      0.12,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.7
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/globe_4",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      4.1,
+      20
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      1.0,
+      0.85,
+      0.6,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0,
+     "emissive": [
+      2.0,
+      1.4,
+      0.8
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/lampe_4",
+    "Transform3d": {
+     "translation": [
+      -3.6,
+      3.8,
+      20
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.8,
+      0.55
+     ],
+     "intensity": 5.0,
+     "range": 9.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/mat_5",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      2.0,
+      20
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.12,
+      4.0,
+      0.12
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.12,
+      0.12,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.4,
+     "metallic": 0.7
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/globe_5",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      4.1,
+      20
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      1.0,
+      0.85,
+      0.6,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0,
+     "emissive": [
+      2.0,
+      1.4,
+      0.8
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "eau/lampe_5",
+    "Transform3d": {
+     "translation": [
+      3.6,
+      3.8,
+      20
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "PointLight": {
+     "color": [
+      1.0,
+      0.8,
+      0.55
+     ],
+     "intensity": 5.0,
+     "range": 9.0,
+     "shadows": false
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "essai/sol",
+    "Transform3d": {
+     "translation": [
+      0,
+      -1.85,
+      0
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      240,
+      0.5,
+      240
+     ]
+    },
+    "Model3d": {
+     "model": "@cube"
+    },
+    "Material3d": {
+     "base_color": [
+      0.2,
+      0.26,
+      0.13,
+      1.0
+     ],
+     "roughness": 0.85,
+     "metallic": 0.0
+    },
+    "Collider3d": {
+     "shape": {
+      "box": {
+       "half_extents": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      }
+     },
+     "friction": 0.7
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "essai/ciel",
+    "Environment": {
+     "time_of_day": 17.6,
+     "day_length": 0.0,
+     "weather": "clear",
+     "wind": [
+      0.6,
+      0.2
+     ]
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "essai/soleil",
+    "DirectionalLight": {
+     "direction": [
+      -0.55,
+      -0.6,
+      -0.45
+     ],
+     "color": [
+      1.0,
+      0.95,
+      0.88
+     ],
+     "intensity": 3.0,
+     "ambient": [
+      0.2,
+      0.22,
+      0.26
+     ],
+     "shadows": true
+    }
+   }
+  },
+  {
+   "components": {
+    "Name": "essai/camera",
+    "Transform3d": {
+     "translation": [
+      13,
+      9.5,
+      27
+     ],
+     "rotation": [
+      0,
+      0,
+      0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera3d": {
+     "fov": 58.0,
+     "near": 0.1,
+     "far": 600.0,
+     "target": [
+      0.0,
+      0.5,
+      -4.0
+     ]
+    }
+   }
+  }
+ ]
+}

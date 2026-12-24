@@ -1,0 +1,2854 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "saisons/foin_4",
+        "Transform3d": {
+          "translation": [27.854027, 0.48, -10.829239],
+          "rotation": [0.0, 50.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.05, 0.5, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.5, 0.0]
+        },
+        "Data": {
+          "full": 0
+        },
+        "Model3d": {
+          "model": "models/saisons/mangeoire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/mangeoire_4",
+        "Transform3d": {
+          "translation": [27.854027, 0.0, -10.829239],
+          "rotation": [0.0, 50.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_foin_3",
+        "Transform3d": {
+          "translation": [11.799445, 1.9, -21.057135],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/foin_3",
+        "Transform3d": {
+          "translation": [11.799445, 0.48, -21.057135],
+          "rotation": [0.0, -115.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.05, 0.5, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.5, 0.0]
+        },
+        "Data": {
+          "full": 0
+        },
+        "Model3d": {
+          "model": "models/saisons/mangeoire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/mangeoire_3",
+        "Transform3d": {
+          "translation": [11.799445, 0.0, -21.057135],
+          "rotation": [0.0, -115.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_foin_2",
+        "Transform3d": {
+          "translation": [12.186156, 1.9, -12.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/foin_2",
+        "Transform3d": {
+          "translation": [12.186156, 0.48, -12.2],
+          "rotation": [0.0, -60.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.05, 0.5, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.5, 0.0]
+        },
+        "Data": {
+          "full": 0
+        },
+        "Model3d": {
+          "model": "models/saisons/mangeoire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/mangeoire_2",
+        "Transform3d": {
+          "translation": [12.186156, 0.0, -12.2],
+          "rotation": [0.0, -60.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_foin_1",
+        "Transform3d": {
+          "translation": [19.663305, 1.9, -7.436531],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/foin_1",
+        "Transform3d": {
+          "translation": [19.663305, 0.48, -7.436531],
+          "rotation": [0.0, -5.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.05, 0.5, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.5, 0.0]
+        },
+        "Data": {
+          "full": 0
+        },
+        "Model3d": {
+          "model": "models/saisons/mangeoire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/mangeoire_1",
+        "Transform3d": {
+          "translation": [19.663305, 0.0, -7.436531],
+          "rotation": [0.0, -5.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_18",
+        "Transform3d": {
+          "translation": [28.969347, 0.0, -18.493374],
+          "rotation": [0.0, -260.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_17",
+        "Transform3d": {
+          "translation": [27.947819, 0.0, -21.3],
+          "rotation": [0.0, -240.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_16",
+        "Transform3d": {
+          "translation": [26.027973, 0.0, -23.587982],
+          "rotation": [0.0, -220.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_15",
+        "Transform3d": {
+          "translation": [23.441374, 0.0, -25.081356],
+          "rotation": [0.0, -200.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_14",
+        "Transform3d": {
+          "translation": [20.5, 0.0, -25.6],
+          "rotation": [0.0, -180.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_13",
+        "Transform3d": {
+          "translation": [17.558626, 0.0, -25.081356],
+          "rotation": [0.0, -160.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_12",
+        "Transform3d": {
+          "translation": [14.972027, 0.0, -23.587982],
+          "rotation": [0.0, -140.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_11",
+        "Transform3d": {
+          "translation": [13.052181, 0.0, -21.3],
+          "rotation": [0.0, -120.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_10",
+        "Transform3d": {
+          "translation": [12.030653, 0.0, -18.493374],
+          "rotation": [0.0, -100.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_9",
+        "Transform3d": {
+          "translation": [12.030653, 0.0, -15.506626],
+          "rotation": [0.0, -80.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_8",
+        "Transform3d": {
+          "translation": [13.052181, 0.0, -12.7],
+          "rotation": [0.0, -60.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_7",
+        "Transform3d": {
+          "translation": [14.972027, 0.0, -10.412018],
+          "rotation": [0.0, -40.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_6",
+        "Transform3d": {
+          "translation": [17.558626, 0.0, -8.918643],
+          "rotation": [0.0, -20.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_5",
+        "Transform3d": {
+          "translation": [20.5, 0.0, -8.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_4",
+        "Transform3d": {
+          "translation": [23.441374, 0.0, -8.918643],
+          "rotation": [0.0, 20.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_3",
+        "Transform3d": {
+          "translation": [26.027973, 0.0, -10.412018],
+          "rotation": [0.0, 40.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_2",
+        "Transform3d": {
+          "translation": [27.947819, 0.0, -12.7],
+          "rotation": [0.0, 60.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [1.5, 0.75, 0.08]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.6, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/cloture.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloture_1",
+        "Transform3d": {
+          "translation": [28.969347, 0.0, -15.506626],
+          "rotation": [0.0, 80.0, 0.0],
+          "scale": [1.01, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/buche_6",
+        "Transform3d": {
+          "translation": [-16.2, 0.27, -17.6],
+          "rotation": [0.0, 159.27573, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/buche_5",
+        "Transform3d": {
+          "translation": [-20.4, 0.27, -17.0],
+          "rotation": [0.0, 54.746128, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/buche_4",
+        "Transform3d": {
+          "translation": [-17.6, 0.27, -15.4],
+          "rotation": [0.0, 144.61407, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/buche_3",
+        "Transform3d": {
+          "translation": [-19.2, 0.27, -18.8],
+          "rotation": [0.0, 174.76723, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/buche_2",
+        "Transform3d": {
+          "translation": [-21.6, 0.27, -15.0],
+          "rotation": [0.0, 48.563095, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/buche_1",
+        "Transform3d": {
+          "translation": [-23.6, 0.27, -18.0],
+          "rotation": [0.0, 38.315823, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/eau",
+        "Transform3d": {
+          "translation": [-20.0, 0.27, -17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Water": {
+          "kind": "ocean",
+          "size": [14.0, 10.0],
+          "wave_height": 0.015,
+          "flow": [0.0, 0.0],
+          "liquid": "water",
+          "depth": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/berge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/berge",
+        "Transform3d": {
+          "translation": [-20.0, 0.0, -17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.95, 0.6, 0.95]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/puits_corps",
+        "Transform3d": {
+          "translation": [-17.5, 0.5, 11.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/puits.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/puits",
+        "Transform3d": {
+          "translation": [-17.5, 0.0, 11.0],
+          "rotation": [0.0, 60.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/buches.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/bois_grange_2",
+        "Transform3d": {
+          "translation": [21.4, 0.0, 17.3],
+          "rotation": [0.0, 75.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/buches.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/bois_grange",
+        "Transform3d": {
+          "translation": [20.2, 0.0, 17.0],
+          "rotation": [0.0, 20.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/brouette.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/brouette",
+        "Transform3d": {
+          "translation": [16.6, 0.0, 7.2],
+          "rotation": [0.0, 35.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/depot",
+        "Transform3d": {
+          "translation": [17.6, 0.0, 11.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.6, 0.5, 1.3]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/etal_corps",
+        "Transform3d": {
+          "translation": [17.2, 0.45, 13.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/etal.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/etal",
+        "Transform3d": {
+          "translation": [17.2, 0.0, 13.9],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.85, 1.5, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_porte_s",
+        "Transform3d": {
+          "translation": [19.6, 1.5, 12.85],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.85, 1.5, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_porte_n",
+        "Transform3d": {
+          "translation": [19.6, 1.5, 9.15],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.15, 2.0, 1.4]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_face_s",
+        "Transform3d": {
+          "translation": [20.5, 1.7, 14.15],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.15, 2.0, 1.4]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_face_n",
+        "Transform3d": {
+          "translation": [20.5, 1.7, 7.85],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [3.6, 2.0, 0.15]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_sud",
+        "Transform3d": {
+          "translation": [24.0, 1.7, 15.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [3.6, 2.0, 0.15]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_nord",
+        "Transform3d": {
+          "translation": [24.0, 1.7, 6.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.15, 2.0, 4.6]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/grange_fond",
+        "Transform3d": {
+          "translation": [27.5, 1.7, 11.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/grange.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/grange",
+        "Transform3d": {
+          "translation": [24.0, 0.0, 11.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/epouvantail.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/epouvantail",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 2.3],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_8",
+        "Transform3d": {
+          "translation": [10.8, 2.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "wheat"
+        },
+        "Name": "saisons/parcelle_8",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "wheat",
+              "density": 9.0
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.36,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 10,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [10.8, 0.05, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_8",
+        "Transform3d": {
+          "translation": [10.8, 0.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_8",
+        "Transform3d": {
+          "translation": [10.8, 0.0, -1.6],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_7",
+        "Transform3d": {
+          "translation": [3.6, 3.1, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "corn"
+        },
+        "Name": "saisons/parcelle_7",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "corn",
+              "density": 2.52
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.72,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 9,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [3.6, 0.05, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_7",
+        "Transform3d": {
+          "translation": [3.6, 0.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_7",
+        "Transform3d": {
+          "translation": [3.6, 0.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_6",
+        "Transform3d": {
+          "translation": [-3.6, 3.1, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "sunflower"
+        },
+        "Name": "saisons/parcelle_6",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "sunflower",
+              "density": 2.25
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.72,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 8,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [-3.6, 0.05, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_6",
+        "Transform3d": {
+          "translation": [-3.6, 0.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_6",
+        "Transform3d": {
+          "translation": [-3.6, 0.0, -1.6],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_5",
+        "Transform3d": {
+          "translation": [-10.8, 2.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "tomato"
+        },
+        "Name": "saisons/parcelle_5",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "tomato",
+              "density": 2.125
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.72,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 7,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [-10.8, 0.05, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_5",
+        "Transform3d": {
+          "translation": [-10.8, 0.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_5",
+        "Transform3d": {
+          "translation": [-10.8, 0.0, -1.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_4",
+        "Transform3d": {
+          "translation": [10.8, 3.1, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "sunflower"
+        },
+        "Name": "saisons/parcelle_4",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "sunflower",
+              "density": 2.25
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.72,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 6,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [10.8, 0.05, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_4",
+        "Transform3d": {
+          "translation": [10.8, 0.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_4",
+        "Transform3d": {
+          "translation": [10.8, 0.0, 6.2],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_3",
+        "Transform3d": {
+          "translation": [3.6, 2.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "wheat"
+        },
+        "Name": "saisons/parcelle_3",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "wheat",
+              "density": 9.0
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.36,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 5,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [3.6, 0.05, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_3",
+        "Transform3d": {
+          "translation": [3.6, 0.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_3",
+        "Transform3d": {
+          "translation": [3.6, 0.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_2",
+        "Transform3d": {
+          "translation": [-3.6, 2.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "tomato"
+        },
+        "Name": "saisons/parcelle_2",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "tomato",
+              "density": 2.125
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.72,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 4,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [-3.6, 0.05, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_2",
+        "Transform3d": {
+          "translation": [-3.6, 0.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_2",
+        "Transform3d": {
+          "translation": [-3.6, 0.0, 6.2],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_1",
+        "Transform3d": {
+          "translation": [-10.8, 3.1, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "state": "repos",
+          "t": 0,
+          "kind": "corn"
+        },
+        "Name": "saisons/parcelle_1",
+        "Planting": {
+          "area": [4.7, 4.7],
+          "plants": [
+            {
+              "species": "corn",
+              "density": 2.52
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.72,
+          "soil": "loam",
+          "irrigation": 0.0,
+          "regrows": false,
+          "seed": 3,
+          "maturity": 0.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [-10.8, 0.05, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.115, 0.062, 1.0],
+          "metallic": 0.0,
+          "roughness": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "models/saisons/terre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/terre_1",
+        "Transform3d": {
+          "translation": [-10.8, 0.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cadre.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cadre_1",
+        "Transform3d": {
+          "translation": [-10.8, 0.0, 6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.2, 1.2, 0.2]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/cloche_corps",
+        "Transform3d": {
+          "translation": [2.4, 1.0, 15.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/cloche.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/cloche",
+        "Transform3d": {
+          "translation": [2.4, 0.0, 15.2],
+          "rotation": [0.0, 150.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_26",
+        "Transform3d": {
+          "translation": [-13.942514, 0.0, 11.446603],
+          "rotation": [0.0, 151.47202, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_25",
+        "Transform3d": {
+          "translation": [-12.338012, 0.0, 11.692758],
+          "rotation": [0.0, 47.14815, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_24",
+        "Transform3d": {
+          "translation": [-10.5575, 0.0, 11.623718],
+          "rotation": [0.0, 161.07295, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_23",
+        "Transform3d": {
+          "translation": [-8.802439, 0.0, 11.423958],
+          "rotation": [0.0, 286.92773, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_22",
+        "Transform3d": {
+          "translation": [-6.7539268, 0.0, 11.447197],
+          "rotation": [0.0, 88.69966, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_21",
+        "Transform3d": {
+          "translation": [-5.236571, 0.0, 11.533034],
+          "rotation": [0.0, 347.06744, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_20",
+        "Transform3d": {
+          "translation": [-3.2339323, 0.0, 11.711405],
+          "rotation": [0.0, 97.11921, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_19",
+        "Transform3d": {
+          "translation": [-1.3078564, 0.0, 11.5589695],
+          "rotation": [0.0, 26.293804, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_18",
+        "Transform3d": {
+          "translation": [12.883887, 0.0, 11.764109],
+          "rotation": [0.0, 169.19542, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_17",
+        "Transform3d": {
+          "translation": [11.26655, 0.0, 11.738924],
+          "rotation": [0.0, 0.19617733, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_16",
+        "Transform3d": {
+          "translation": [9.126826, 0.0, 11.738633],
+          "rotation": [0.0, 139.14487, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_15",
+        "Transform3d": {
+          "translation": [7.165616, 0.0, 11.428089],
+          "rotation": [0.0, 275.86365, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_14",
+        "Transform3d": {
+          "translation": [5.416457, 0.0, 11.526111],
+          "rotation": [0.0, 82.679726, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_13",
+        "Transform3d": {
+          "translation": [3.615729, 0.0, 11.798277],
+          "rotation": [0.0, 302.4776, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_12",
+        "Transform3d": {
+          "translation": [1.5649798, 0.0, 11.5829315],
+          "rotation": [0.0, 100.13864, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_11",
+        "Transform3d": {
+          "translation": [0.0076496457, 0.0, 13.056117],
+          "rotation": [0.0, 179.91833, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_10",
+        "Transform3d": {
+          "translation": [-0.014426216, 0.0, 14.876212],
+          "rotation": [0.0, 303.27377, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_9",
+        "Transform3d": {
+          "translation": [-0.12391669, 0.0, 16.696777],
+          "rotation": [0.0, 10.829732, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_8",
+        "Transform3d": {
+          "translation": [-0.19399971, 0.0, 18.711353],
+          "rotation": [0.0, 21.438398, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_7",
+        "Transform3d": {
+          "translation": [0.061569013, 0.0, 20.646225],
+          "rotation": [0.0, 56.697876, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_6",
+        "Transform3d": {
+          "translation": [-0.18324786, 0.0, 22.692877],
+          "rotation": [0.0, 347.3128, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_5",
+        "Transform3d": {
+          "translation": [-0.16373178, 0.0, 24.523857],
+          "rotation": [0.0, 249.63785, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_4",
+        "Transform3d": {
+          "translation": [0.11719075, 0.0, 26.13765],
+          "rotation": [0.0, 109.22446, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_3",
+        "Transform3d": {
+          "translation": [-0.12613586, 0.0, 28.204763],
+          "rotation": [0.0, 226.75778, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_2",
+        "Transform3d": {
+          "translation": [-0.013739972, 0.0, 30.103136],
+          "rotation": [0.0, 211.45854, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/dalles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/dalles_1",
+        "Transform3d": {
+          "translation": [-0.019048179, 0.0, 32.02391],
+          "rotation": [0.0, 332.71582, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.2, 1.6, 0.2]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/arche_d",
+        "Transform3d": {
+          "translation": [2.7, 1.5, 33.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.2, 1.6, 0.2]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "saisons/arche_g",
+        "Transform3d": {
+          "translation": [-2.7, 1.5, 33.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/arche.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/arche",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 33.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/repere_loups_loin",
+        "Transform3d": {
+          "translation": [24.0, 0.0, -36.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/repere_pre",
+        "Transform3d": {
+          "translation": [20.5, 0.0, -17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/repere_mare",
+        "Transform3d": {
+          "translation": [-20.0, 0.0, -17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/repere_lisiere",
+        "Transform3d": {
+          "translation": [-7.0, 0.0, -34.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/repere_champ",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 2.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "phase": "attente",
+          "mode": "ete",
+          "dressed": "",
+          "time": 0,
+          "score": 0,
+          "best": 0,
+          "best_winter": 0,
+          "raid": "",
+          "fear": 0,
+          "next_raid": 0
+        },
+        "Name": "saisons/regles",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Zone": {
+          "size": [2.0, 2.0, 2.0],
+          "radius": 40.0,
+          "offset": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/origine",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 50.0,
+          "near": 0.1,
+          "far": 500.0
+        },
+        "Name": "essai/camera",
+        "Transform3d": {
+          "translation": [0.0, 9.0, 44.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Climate": {
+          "temperature": 4.0,
+          "yearly_swing": 8.5,
+          "daily_swing": 10.0,
+          "rain": 1300.0,
+          "rainy_days": 0.45,
+          "summer_rain": 0.1,
+          "altitude": 0.0,
+          "seed": 1,
+          "drives_weather": true,
+          "active_radius": 300.0,
+          "snowpack": {
+            "water": 0.0,
+            "density": 100.0
+          },
+          "runoff": 0.0,
+          "day": 0
+        },
+        "Environment": {
+          "time_of_day": 15.5,
+          "day_length": 1200.0,
+          "weather": "clear",
+          "wind": [2.0, 1.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05,
+          "year": {
+            "day": 185.0,
+            "seconds_per_day": 9.863013,
+            "latitude": 45.0
+          }
+        },
+        "Name": "essai/environnement"
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.45, -0.8, -0.5],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 3.0,
+          "ambient": [0.18, 0.2, 0.24],
+          "shadows": true
+        },
+        "Name": "essai/soleil",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, -0.5, 0.0]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.085, 0.115, 0.035, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.97,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@plan",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "essai/sol",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [240.0, 1.0, 240.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/signe_foin_4",
+        "Transform3d": {
+          "translation": [27.854027, 1.9, -10.829239],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_1",
+        "Transform3d": {
+          "translation": [-3.4, 0.0, 30.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_2",
+        "Transform3d": {
+          "translation": [3.4, 0.0, 21.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_3",
+        "Transform3d": {
+          "translation": [-14.6, 0.0, 9.0],
+          "rotation": [0.0, -45.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_4",
+        "Transform3d": {
+          "translation": [15.2, 0.0, 15.6],
+          "rotation": [0.0, 45.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_5",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -6.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_6",
+        "Transform3d": {
+          "translation": [-11.5, 0.0, -11.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_7",
+        "Transform3d": {
+          "translation": [9.6, 0.0, -11.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_8",
+        "Transform3d": {
+          "translation": [-3.4, 0.0, 15.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_9",
+        "Transform3d": {
+          "translation": [-7.2, 0.0, 2.4],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/saisons/lanterne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "saisons/lanterne_10",
+        "Transform3d": {
+          "translation": [7.2, 0.0, 2.4],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/verger",
+        "Planting": {
+          "area": [15.0, 13.0],
+          "plants": [
+            {
+              "species": "apple",
+              "density": 0.044999998
+            }
+          ],
+          "zone": 64.0,
+          "rows": 4.6,
+          "soil": "loam",
+          "irrigation": 4.0,
+          "regrows": true,
+          "seed": 5,
+          "maturity": 0.9,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [0.0, 0.0, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/bosquet_nord",
+        "Planting": {
+          "area": [38.0, 8.0],
+          "plants": [
+            {
+              "species": "spruce",
+              "density": 0.02275
+            },
+            {
+              "species": "birch",
+              "density": 0.025999999
+            },
+            {
+              "species": "maple",
+              "density": 0.012999999
+            },
+            {
+              "species": "bush",
+              "density": 0.26
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.0,
+          "soil": "loam",
+          "irrigation": 4.0,
+          "regrows": true,
+          "seed": 8,
+          "maturity": 0.17,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [0.0, 0.0, -33.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/bosquet_ouest",
+        "Planting": {
+          "area": [8.0, 30.0],
+          "plants": [
+            {
+              "species": "spruce",
+              "density": 0.021000002
+            },
+            {
+              "species": "birch",
+              "density": 0.024
+            },
+            {
+              "species": "maple",
+              "density": 0.012
+            },
+            {
+              "species": "bush",
+              "density": 0.24000001
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.0,
+          "soil": "loam",
+          "irrigation": 4.0,
+          "regrows": true,
+          "seed": 9,
+          "maturity": 0.15,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [-32.5, 0.0, 6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/bosquet_est",
+        "Planting": {
+          "area": [7.0, 24.0],
+          "plants": [
+            {
+              "species": "spruce",
+              "density": 0.021000002
+            },
+            {
+              "species": "birch",
+              "density": 0.024
+            },
+            {
+              "species": "maple",
+              "density": 0.012
+            },
+            {
+              "species": "bush",
+              "density": 0.24000001
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.0,
+          "soil": "loam",
+          "irrigation": 4.0,
+          "regrows": true,
+          "seed": 10,
+          "maturity": 0.15,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [34.0, 0.0, 4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/pre_fleuri_ouest",
+        "Planting": {
+          "area": [17.0, 15.0],
+          "plants": [
+            {
+              "species": "grass",
+              "density": 1.9200001
+            },
+            {
+              "species": "poppy",
+              "density": 0.72
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.0,
+          "soil": "loam",
+          "irrigation": 4.0,
+          "regrows": true,
+          "seed": 12,
+          "maturity": 1.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [-12.5, 0.0, 24.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "saisons/pre_fleuri_est",
+        "Planting": {
+          "area": [17.0, 13.0],
+          "plants": [
+            {
+              "species": "grass",
+              "density": 1.9200001
+            },
+            {
+              "species": "poppy",
+              "density": 0.72
+            }
+          ],
+          "zone": 64.0,
+          "rows": 0.0,
+          "soil": "loam",
+          "irrigation": 4.0,
+          "regrows": true,
+          "seed": 13,
+          "maturity": 1.0,
+          "draw_distance": 800.0
+        },
+        "Transform3d": {
+          "translation": [12.5, 0.0, 25.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Herd": {
+          "species": "sheep",
+          "ages": [0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0],
+          "condition": 1.0,
+          "home": [20.5, -17.0],
+          "range": 10.0,
+          "day": 0,
+          "born": 0,
+          "died": 0,
+          "seed": 1
+        },
+        "Name": "saisons/troupeau_moutons",
+        "Transform3d": {
+          "translation": [20.5, 0.0, -17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Herd": {
+          "species": "deer",
+          "ages": [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1],
+          "condition": 1.0,
+          "home": [-7.0, -34.0],
+          "range": 10.0,
+          "day": 0,
+          "born": 0,
+          "died": 0,
+          "seed": 2
+        },
+        "Name": "saisons/troupeau_cerfs",
+        "Transform3d": {
+          "translation": [-7.0, 0.0, -34.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Herd": {
+          "species": "goose",
+          "ages": [0, 1, 1, 0, 1, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0],
+          "condition": 1.0,
+          "home": [-20.0, -17.0],
+          "range": 10.0,
+          "day": 0,
+          "born": 0,
+          "died": 0,
+          "seed": 3
+        },
+        "Name": "saisons/troupeau_oies",
+        "Transform3d": {
+          "translation": [-20.0, 0.0, -17.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    }
+  ]
+}
