@@ -1525,17 +1525,27 @@ fn cs_light(
     @builtin(workgroup_id) group: vec3<u32>,
     @builtin(local_invocation_index) local: u32,
 ) {
+    var pair: array<vec2<u32>, 2>;
+    var turns = vec2<u32>(0u);
     if params.rays.y == 1u {
-        let i = (group.x * LIST_ROWS + group.y) * 32u + local;
-        if i < atomicLoad(&reservoirs[3]) {
-            let word = atomicLoad(&reservoirs[LIST_HEAD + i]);
-            let p = vec2<u32>(word & 0xffffu, word >> 16u);
-            light_pixel(p, turn_of(p));
+        // Deux pixels par exécution ici aussi : avec un seul, une vue où presque tout est à
+        // éclairer coûtait un tiers de plus que sans liste.
+        let first_at = (group.x * LIST_ROWS + group.y) * LIST_GROUP + local * 2u;
+        let listed_count = atomicLoad(&reservoirs[3]);
+        for (var k = 0u; k < 2u; k++) {
+            if first_at + k < listed_count {
+                let word = atomicLoad(&reservoirs[LIST_HEAD + first_at + k]);
+                pair[k] = vec2<u32>(word & 0xffffu, word >> 16u);
+                turns[k] = turn_of(pair[k]);
+            } else {
+                // Hors de l'image : rien à faire.
+                pair[k] = params.size.xy;
+            }
         }
-        return;
+    } else {
+        pair = array<vec2<u32>, 2>(vec2<u32>(id.x * 2u, id.y), vec2<u32>(id.x * 2u + 1u, id.y));
+        turns = vec2<u32>(turn_of(pair[0]), turn_of(pair[1]));
     }
-    let pair = array<vec2<u32>, 2>(vec2<u32>(id.x * 2u, id.y), vec2<u32>(id.x * 2u + 1u, id.y));
-    let turns = vec2<u32>(turn_of(pair[0]), turn_of(pair[1]));
     let swap = u32(turns.x == 0u && turns.y != 0u);
     // Une boucle, et non deux appels : le pilote recopiait tout le calcul deux fois, et mettait
     // deux fois plus de temps à le compiler.
@@ -1566,6 +1576,8 @@ fn is_sky(p: vec2<u32>) -> bool {
 // dépasserait le nombre de groupes permis en 4K.
 const LIST_HEAD: u32 = 4u;
 const LIST_ROWS: u32 = 8u;
+// Pixels de la liste par groupe de `cs_light`.
+const LIST_GROUP: u32 = 64u;
 
 // Pixels à éclairer d'un carré de 8 × 8, et leur place dans la liste.
 var<workgroup> listed: atomic<u32>;
@@ -1583,7 +1595,7 @@ fn list_pixels(p: vec2<u32>, lighted: bool, lane: u32) {
         let count = atomicLoad(&listed);
         if count > 0u {
             list_start = atomicAdd(&reservoirs[3], count);
-            atomicMax(&reservoirs[0], (list_start + count - 1u) / (32u * LIST_ROWS) + 1u);
+            atomicMax(&reservoirs[0], (list_start + count - 1u) / (LIST_GROUP * LIST_ROWS) + 1u);
         }
     }
     workgroupBarrier();
