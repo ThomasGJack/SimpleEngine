@@ -1,0 +1,982 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "soleil",
+        "DirectionalLight": {
+          "direction": [
+            -0.45,
+            -1.0,
+            -0.35
+          ],
+          "intensity": 3.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sol",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            -0.1,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            30.0,
+            0.2,
+            30.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.32,
+            0.36,
+            0.34,
+            1.0
+          ]
+        },
+        "Data": {
+          "floor": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur nord",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            1.5,
+            -15.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            30.0,
+            3.0,
+            0.5
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.42,
+            0.4,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur sud",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            1.5,
+            15.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            30.0,
+            3.0,
+            0.5
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.42,
+            0.4,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur est",
+        "Transform3d": {
+          "translation": [
+            15.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.0,
+            30.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.42,
+            0.4,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur ouest",
+        "Transform3d": {
+          "translation": [
+            -15.0,
+            1.5,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.5,
+            3.0,
+            30.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.45,
+            0.42,
+            0.4,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 1",
+        "Transform3d": {
+          "translation": [
+            -5.0,
+            0.6,
+            -2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            1.2,
+            2.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.62,
+            0.4,
+            0.2,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 2",
+        "Transform3d": {
+          "translation": [
+            5.0,
+            0.6,
+            2.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            2.0,
+            1.2,
+            2.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.62,
+            0.4,
+            0.2,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 3",
+        "Transform3d": {
+          "translation": [
+            -6.0,
+            0.6,
+            6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            1.2,
+            1.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.62,
+            0.4,
+            0.2,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 4",
+        "Transform3d": {
+          "translation": [
+            6.0,
+            0.6,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            3.0,
+            1.2,
+            1.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.62,
+            0.4,
+            0.2,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 5",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            0.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.2,
+            1.5
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.62,
+            0.4,
+            0.2,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caisse 6",
+        "Transform3d": {
+          "translation": [
+            9.0,
+            0.6,
+            8.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.5,
+            1.2,
+            3.0
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.62,
+            0.4,
+            0.2,
+            1.0
+          ]
+        },
+        "Data": {
+          "wall": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cible 1",
+        "Transform3d": {
+          "translation": [
+            -6.0,
+            1.6,
+            -13.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.95,
+            0.75,
+            0.1,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "cible.luau"
+        },
+        "Data": {
+          "target": true,
+          "hidden": 0.0,
+          "time": 0.0,
+          "x": -6.0,
+          "speed": 0.9,
+          "range": 4.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cible 2",
+        "Transform3d": {
+          "translation": [
+            5.0,
+            1.6,
+            -13.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.95,
+            0.75,
+            0.1,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "cible.luau"
+        },
+        "Data": {
+          "target": true,
+          "hidden": 0.0,
+          "time": 0.0,
+          "x": 5.0,
+          "speed": 1.3,
+          "range": 5.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cible 3",
+        "Transform3d": {
+          "translation": [
+            0.0,
+            1.6,
+            -11.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            0.3
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.95,
+            0.75,
+            0.1,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "cible.luau"
+        },
+        "Data": {
+          "target": true,
+          "hidden": 0.0,
+          "time": 0.0,
+          "x": 0.0,
+          "speed": 0.6,
+          "range": 8.0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Joueur 1",
+        "Transform3d": {
+          "translation": [
+            -3.0,
+            0.7,
+            10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            1.4,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.9,
+            0.2,
+            0.15,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "tireur.luau"
+        },
+        "Data": {
+          "player": 1,
+          "yaw": 0.0,
+          "pitch": 0.0,
+          "score": 0,
+          "shots": 0,
+          "lives": 3,
+          "cooldown": 0.0,
+          "respawn": 0.0,
+          "start": [
+            -3.0,
+            10.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Caméra joueur 1",
+        "Transform3d": {
+          "translation": [
+            -3.0,
+            1.6,
+            10.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Camera3d": {
+          "fov": 65.0,
+          "near": 0.05,
+          "far": 200.0
+        },
+        "PlayerView": {
+          "player": 1
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Viseur joueur 1",
+        "UiLabel": {
+          "text": "+",
+          "position": [
+            0.0,
+            0.0
+          ],
+          "size": 30.0,
+          "role": "viseur",
+          "player": 1,
+          "anchor": "center",
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Infos joueur 1",
+        "UiLabel": {
+          "text": "Joueur 1",
+          "position": [
+            14.0,
+            12.0
+          ],
+          "size": 18.0,
+          "role": "infos",
+          "player": 1,
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Joueur 2",
+        "Transform3d": {
+          "translation": [
+            3.0,
+            0.7,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            180.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            1.4,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.15,
+            0.4,
+            0.95,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "tireur.luau"
+        },
+        "Data": {
+          "player": 2,
+          "yaw": 180.0,
+          "pitch": 0.0,
+          "score": 0,
+          "shots": 0,
+          "lives": 3,
+          "cooldown": 0.0,
+          "respawn": 0.0,
+          "start": [
+            3.0,
+            -8.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Caméra joueur 2",
+        "Transform3d": {
+          "translation": [
+            3.0,
+            1.6,
+            -8.0
+          ],
+          "rotation": [
+            0.0,
+            180.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Camera3d": {
+          "fov": 65.0,
+          "near": 0.05,
+          "far": 200.0
+        },
+        "PlayerView": {
+          "player": 2
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Viseur joueur 2",
+        "UiLabel": {
+          "text": "+",
+          "position": [
+            0.0,
+            0.0
+          ],
+          "size": 30.0,
+          "role": "viseur",
+          "player": 2,
+          "anchor": "center",
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Infos joueur 2",
+        "UiLabel": {
+          "text": "Joueur 2",
+          "position": [
+            14.0,
+            12.0
+          ],
+          "size": 18.0,
+          "role": "infos",
+          "player": 2,
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Joueur 3",
+        "Transform3d": {
+          "translation": [
+            -11.0,
+            0.7,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -90.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            1.4,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.2,
+            0.75,
+            0.3,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "tireur.luau"
+        },
+        "Data": {
+          "player": 3,
+          "yaw": -90.0,
+          "pitch": 0.0,
+          "score": 0,
+          "shots": 0,
+          "lives": 3,
+          "cooldown": 0.0,
+          "respawn": 0.0,
+          "start": [
+            -11.0,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Caméra joueur 3",
+        "Transform3d": {
+          "translation": [
+            -11.0,
+            1.6,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            -90.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Camera3d": {
+          "fov": 65.0,
+          "near": 0.05,
+          "far": 200.0
+        },
+        "PlayerView": {
+          "player": 3
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Viseur joueur 3",
+        "UiLabel": {
+          "text": "+",
+          "position": [
+            0.0,
+            0.0
+          ],
+          "size": 30.0,
+          "role": "viseur",
+          "player": 3,
+          "anchor": "center",
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Infos joueur 3",
+        "UiLabel": {
+          "text": "Joueur 3",
+          "position": [
+            14.0,
+            12.0
+          ],
+          "size": 18.0,
+          "role": "infos",
+          "player": 3,
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Joueur 4",
+        "Transform3d": {
+          "translation": [
+            11.0,
+            0.7,
+            1.0
+          ],
+          "rotation": [
+            0.0,
+            90.0,
+            0.0
+          ],
+          "scale": [
+            0.7,
+            1.4,
+            0.7
+          ]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [
+            0.7,
+            0.3,
+            0.85,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "tireur.luau"
+        },
+        "Data": {
+          "player": 4,
+          "yaw": 90.0,
+          "pitch": 0.0,
+          "score": 0,
+          "shots": 0,
+          "lives": 3,
+          "cooldown": 0.0,
+          "respawn": 0.0,
+          "start": [
+            11.0,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Caméra joueur 4",
+        "Transform3d": {
+          "translation": [
+            11.0,
+            1.6,
+            1.0
+          ],
+          "rotation": [
+            0.0,
+            90.0,
+            0.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "Camera3d": {
+          "fov": 65.0,
+          "near": 0.05,
+          "far": 200.0
+        },
+        "PlayerView": {
+          "player": 4
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Viseur joueur 4",
+        "UiLabel": {
+          "text": "+",
+          "position": [
+            0.0,
+            0.0
+          ],
+          "size": 30.0,
+          "role": "viseur",
+          "player": 4,
+          "anchor": "center",
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "Infos joueur 4",
+        "UiLabel": {
+          "text": "Joueur 4",
+          "position": [
+            14.0,
+            12.0
+          ],
+          "size": 18.0,
+          "role": "infos",
+          "player": 4,
+          "background": true
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "partie",
+        "Script": {
+          "path": "arene.luau"
+        },
+        "UiLabel": {
+          "text": "Pause",
+          "position": [
+            0.0,
+            -80.0
+          ],
+          "size": 22.0,
+          "role": "pause",
+          "anchor": "center",
+          "visible": false,
+          "background": true
+        }
+      }
+    }
+  ]
+}

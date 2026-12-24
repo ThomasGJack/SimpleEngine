@@ -410,6 +410,40 @@ fn reach_of(past: Past, reflected: f32, light: f32, drawn: f32) -> f32 {
     return 1.0 / mix(1.0 / past.state.z, 1.0 / reflected, part);
 }
 
+// Distance de ce que la scène tramée montre dans le pixel.
+const NOTHING: f32 = 1e9;
+
+fn drawn_distance(p: vec2<i32>) -> f32 {
+    let depth = textureLoad(depth_tex, p, 0).r;
+    if depth >= 1.0 {
+        return NOTHING;
+    }
+    let uv = pixel_uv(p);
+    let w = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+    return distance(w.xyz / w.w, params.camera.xyz);
+}
+
+// Bord entre deux surfaces que les rayons et la scène tramée connaissent toutes les deux : à un
+// cheveu près, l'un voit l'objet et l'autre ce qui est derrière. Le rayon a raison aussi : garder la
+// scène tramée laissait des points clairs le long des arêtes.
+// `t` : distance vue par le rayon ; `drawn` : distance de la scène tramée.
+fn shared_edge(p: vec2<i32>, t: f32, drawn: f32) -> bool {
+    if drawn >= NOTHING {
+        return false;
+    }
+    var both = vec2<bool>(false);
+    for (var i = 0; i < 9; i++) {
+        let q = p + vec2<i32>(i % 3, i / 3) - 1;
+        if i == 4 || any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+            continue;
+        }
+        let h = read_guide(textureLoad(guide_tex, q, 0));
+        both.x = both.x || (h.known && !h.approximate && abs(h.t - drawn) < 0.02 * drawn + 0.02);
+        both.y = both.y || abs(drawn_distance(q) - t) < 0.02 * t + 0.02;
+    }
+    return all(both);
+}
+
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
@@ -429,16 +463,12 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     let dir = view_dir(uv);
     // Objet absent des rayons (personnage animé, herbe…) ou niveau de détail différent : la
     // scène tramée reste.
-    let depth = textureLoad(depth_tex, p, 0).r;
-    var drawn = 1e9;
-    if depth < 1.0 {
-        let w = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
-        drawn = distance(w.xyz / w.w, params.camera.xyz);
-    }
+    let drawn = drawn_distance(p);
     let slack = 0.02 * g.t + 0.02;
     // Image isolée : un pixel dont seul le bord touche un objet est calculé aussi.
-    let edge = depth >= 1.0 && (params.size.w >> 1u) > 1u;
-    let used = !g.approximate && g.t < drawn + slack && (g.glass || edge || g.t > drawn - slack);
+    let edge = drawn >= NOTHING && (params.size.w >> 1u) > 1u;
+    let agreed = g.t < drawn + slack && (g.glass || edge || g.t > drawn - slack);
+    let used = !g.approximate && (agreed || shared_edge(p, g.t, drawn));
 
     // Alpha : moyenne des carrés de la luminance.
     var diffuse = textureLoad(diffuse_tex, p, 0);
