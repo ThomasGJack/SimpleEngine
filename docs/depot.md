@@ -78,6 +78,10 @@ GitHub ajoute aussi ses propres archives « Source code (zip / tar.gz) ».
 
 Essayer l'installeur Windows **avant** de poser le tag : lance à la main le workflow **Build Windows (distribution)** sur la branche, avec une préversion dans le champ « installeur » (`0.2.1-essai.1`). Il fabrique l'installeur, sans le runtime Android, et l'essaie sur une machine neuve (`scripts/essai-installeur.ps1`). Tout reste dans les artefacts de l'exécution pendant 7 jours : ni tag, ni release.
 
+Essayer de la même façon l'installeur du **brouillon** : même workflow, avec la version dans « installeur » (`0.2.1`) et le numéro de l'exécution de `release.yml` dans « installeur_de ». Il l'installe sur une machine neuve, met à jour la version publiée et désinstalle, en quatre minutes environ.
+
+Une étiquette posée sur un commit « [skip ci] » ne lance rien : démarrer alors `release.yml` à la main, avec l'étiquette.
+
 Fabriquer l'installeur à la main, sans GitHub : `.\scripts\package-installer.ps1` (Windows) ou `./scripts/package-installer.sh` (Linux). Le résultat est dans `dist/`.
 
 ## Le wiki
