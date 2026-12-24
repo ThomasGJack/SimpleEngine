@@ -726,6 +726,8 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
     let right = WIDTH - 32.0;
     let head = if m.work.version.is_empty() {
         "Installation".to_string()
+    } else if m.work.title.contains(&m.work.version) {
+        m.work.title.clone()
     } else {
         format!("{} · v{}", m.work.title, m.work.version)
     };
@@ -836,15 +838,10 @@ fn atelier(f: &mut Frame<'_, '_>, m: &Model, slides: &Slides) {
                 let a = m.time * 6.0;
                 f.p.arc(r.x + 19.0, cy, 8.0, (a, a + 4.4), 2.0, accent());
                 f.p.text(r.x + 40.0, cy - 9.0, &row.name, Weight::Bold, 14.0, text());
-                let comp_total = m
-                    .payload
-                    .as_ref()
-                    .map(|p| p.size_of(std::slice::from_ref(&row.id)))
-                    .unwrap_or(0);
-                let frac = if comp_total > 0 {
-                    (row.done as f32 / comp_total as f32).clamp(0.0, 1.0)
+                let frac = if row.total > 0 {
+                    (row.done as f64 / row.total as f64).clamp(0.0, 1.0) as f32
                 } else {
-                    w.fraction()
+                    0.0
                 };
                 let pb = R::new(r.right() - 146.0, cy - 2.0, 90.0, 4.0);
                 f.p.fill_rrect(pb, 2.0, border());
@@ -1076,6 +1073,18 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
 
     // Version installée.
     section_label(f.p, x, y, "Installée");
+    if m.shortcuts_missing && m.state.is_some() {
+        let label = "Ajouter les raccourcis (bureau et menu Démarrer)";
+        let lw = f.p.measure(label, Weight::SemiBold, 13.0);
+        f.link(
+            right - lw,
+            y - 1.0,
+            label,
+            13.0,
+            accent(),
+            Action::CreateShortcuts,
+        );
+    }
     y += 22.0;
     let card = R::new(x, y, right - x, 78.0);
     f.p.panel(card, 12.0, panel(), border());
@@ -1329,7 +1338,10 @@ fn hub(f: &mut Frame<'_, '_>, m: &Model) {
 fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
     f.p.fill_rect(R::new(0.0, 0.0, WIDTH, HEIGHT), rgba(0x0c0d0f, 0.62));
     f.begin_modal();
-    let d = R::new(WIDTH / 2.0 - 220.0, HEIGHT / 2.0 - 100.0, 440.0, 200.0);
+    let lines = wrap(f.p, &c.body, Weight::Regular, 14.0, 440.0 - 48.0);
+    let shown = lines.len().clamp(3, 14);
+    let h = 137.0 + shown as f32 * 21.0;
+    let d = R::new(WIDTH / 2.0 - 220.0, (HEIGHT - h) / 2.0, 440.0, h);
     f.p.shadow(d, 14.0, 24.0, rgba(0, 0.35));
     f.p.panel(d, 14.0, panel(), border());
     f.p.text(
@@ -1341,14 +1353,24 @@ fn confirm_dialog(f: &mut Frame<'_, '_>, c: &super::model::Confirm) {
         text(),
     );
     let mut y = d.y + 60.0;
-    for line in wrap(f.p, &c.body, Weight::Regular, 14.0, d.w - 48.0)
-        .iter()
-        .take(3)
-    {
-        f.p.text(d.x + 24.0, y, line, Weight::Regular, 14.0, muted());
+    for line in lines.iter().take(shown) {
+        // Un chemin sans espace ne se coupe pas : mieux vaut « … » que déborder.
+        let line = f.p.ellipsize(line, Weight::Regular, 14.0, d.w - 48.0);
+        f.p.text(d.x + 24.0, y, &line, Weight::Regular, 14.0, muted());
         y += 21.0;
     }
     let by = d.bottom() - 24.0 - 40.0;
+    if c.confirm_label.is_empty() {
+        f.button(
+            R::new(d.right() - 24.0 - 120.0, by, 120.0, 40.0),
+            "Compris",
+            Kind::Primary,
+            true,
+            Action::CancelConfirm,
+        );
+        f.end_modal();
+        return;
+    }
     let cw = f.p.measure(&c.confirm_label, Weight::Bold, 14.0) + 40.0;
     f.button(
         R::new(d.right() - 24.0 - cw, by, cw, 40.0),

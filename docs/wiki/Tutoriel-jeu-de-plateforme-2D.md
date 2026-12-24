@@ -6,7 +6,7 @@ Un héros marche, saute, ramasse des pièces et rejoint un drapeau. Tu vas y jou
 
 ## 1. Créer et jouer
 
-1. Sur l'écran d'accueil, choisis **Jeu de plateforme 2D**, puis clique sur **Créer le projet**.
+1. Sur l'écran d'accueil, clique sur **Nouveau jeu**, choisis **Jeu de plateforme 2D**, puis clique sur **Créer le projet**.
 2. Clique sur **Jouer**, puis place la souris sur la vue.
 3. **Arrêter** remet la scène comme avant.
 
@@ -20,11 +20,11 @@ Prends les huit pièces, évite les pics, puis touche le drapeau. Sans toutes le
 
 ## 2. Régler le héros
 
-1. Clique sur **heros** dans la hiérarchie.
-2. Dans **Data**, passe `speed` de 7 à 10 et `jump` de 13 à 16.
+1. Clique sur **heros** dans le panneau **Objets**.
+2. Dans **Réglages du jeu**, passe **Vitesse** (`speed`) de 7 à 10 et **Saut** (`jump`) de 13 à 16.
 3. **Jouer** : il court plus vite et saute plus haut. **Ctrl+Z** annule un réglage qui ne te plaît pas.
 
-Le composant **Data** contient les réglages d'un objet du jeu. Tous les scripts du modèle y lisent les leurs.
+Ces réglages sont ceux du composant `Data` : il contient les réglages d'un objet du jeu. Tous les scripts du modèle y lisent les leurs.
 
 ## 3. Agrandir le niveau
 
@@ -32,7 +32,7 @@ Le composant **Data** contient les réglages d'un objet du jeu. Tous les scripts
 2. Fais glisser la copie où tu veux.
 3. Fais la même chose avec une pièce et pose-la au-dessus. Le total en haut à gauche s'adapte tout seul : le script `partie.luau` compte les pièces de la scène.
 
-Pour changer la largeur d'une plateforme, modifie `size` dans **Sprite** et `half_extents` dans **Collider** : la première valeur est la taille visible, la seconde la moitié de la taille solide. Clique sur **Appliquer** après chaque changement. Le héros s'arrête aux bords du décor, à 13,4 m du centre : cette limite est écrite dans `heros.luau`.
+Pour changer la largeur d'une plateforme, modifie **Taille** dans **Image** et **Demi-taille** dans **Solide** : la première valeur est la taille visible, la seconde la moitié de la taille solide. Le héros s'arrête aux bords du décor, à 13,4 m du centre : cette limite est écrite dans `heros.luau`.
 
 ## 4. Comprendre les scripts
 
@@ -65,9 +65,9 @@ Remplace-les par :
         vertical = settings.jump
 ```
 
-Enregistre et joue : Espace marche une fois de plus en l'air. Le nombre de sauts est rangé dans **Data**, et non dans une variable du script : c'est la règle du moteur, expliquée dans [Scripts Luau](Scripts-Luau).
+Enregistre et joue : Espace marche une fois de plus en l'air. Le nombre de sauts est rangé dans `Data`, et non dans une variable du script : c'est la règle du moteur, expliquée dans [Scripts Luau](Scripts-Luau).
 
-## 6. Compiler
+## 6. Exporter
 
 **Ctrl+S**, puis **Exporter → Jeu pour ordinateur**. Le menu **Fichier**, **Ouvrir le dossier du jeu**, te montre le résultat : lance-le ou partage le dossier `game` entier.
 

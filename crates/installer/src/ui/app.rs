@@ -32,12 +32,16 @@ use crate::system;
 pub enum Msg {
     Progress(Progress),
     Download { done: u64, total: u64 },
-    WorkDone(std::result::Result<(InstallState, String), String>),
+    WorkDone(std::result::Result<Installed, String>),
     Releases(std::result::Result<Vec<Release>, String>),
     Picked(Option<PathBuf>),
     ProjectsFolder(Option<PathBuf>),
     Notice(String, Option<InstallState>),
+    ShortcutsMissing(bool),
 }
+
+/// Fin d'une installation : état, phrase de succès, et ce qui n'a pas pu se faire.
+type Installed = (InstallState, String, Option<String>);
 
 struct App {
     model: Model,
@@ -55,18 +59,22 @@ struct App {
     busy: bool,
     close_when_idle: bool,
     started: Instant,
+    /// Début de l'étape en cours (téléchargement, puis installation).
+    step: Instant,
     error: Option<String>,
 }
 
 /// Ouvre la fenêtre de SimpleEngine Setup et rend la main à la fermeture.
-pub fn run(exe: PathBuf, root: Option<PathBuf>, ask_uninstall: bool) -> Result<()> {
+///
+/// `ask` : question ou message à montrer d'abord, sur le hub.
+pub fn run(exe: PathBuf, root: Option<PathBuf>, ask: Option<Confirm>) -> Result<()> {
     let payload = Payload::from_exe(&exe).ok().map(|p| p.manifest);
     let root = root.unwrap_or_else(crate::state::detect_root);
     let state = InstallState::load(&root)?;
     let mut model = Model::new(payload, root, state);
-    if ask_uninstall && model.state.is_some() {
+    if ask.is_some() && model.state.is_some() {
         model.screen = Screen::Hub;
-        model.confirm = Some(uninstall_confirm());
+        model.confirm = ask;
     }
     se_starter::check_window_libraries().map_err(|e| SetupError::System(e.to_string()))?;
     let event_loop = EventLoop::<Msg>::with_user_event()
@@ -87,10 +95,12 @@ pub fn run(exe: PathBuf, root: Option<PathBuf>, ask_uninstall: bool) -> Result<(
         busy: false,
         close_when_idle: false,
         started: Instant::now(),
+        step: Instant::now(),
         error: None,
     };
     if app.model.screen == Screen::Hub {
         app.fetch_releases();
+        app.look_for_shortcuts();
     }
     event_loop
         .run_app(&mut app)
@@ -114,6 +124,37 @@ impl App {
         std::thread::spawn(move || {
             let r = releases::fetch_releases().map_err(|e| e.to_string());
             let _ = proxy.send_event(Msg::Releases(r));
+        });
+    }
+
+    fn look_for_shortcuts(&self) {
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            if let Ok(missing) = system::shortcuts_missing() {
+                let _ = proxy.send_event(Msg::ShortcutsMissing(missing));
+            }
+        });
+    }
+
+    /// Recrée les raccourcis, même écartés à l'installation.
+    fn create_shortcuts(&mut self) {
+        let Some(mut state) = self.model.state.clone() else {
+            return;
+        };
+        let root = self.model.root.clone();
+        self.model.notice = Some("Création des raccourcis…".into());
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            state.system.desktop_shortcut = true;
+            state.system.start_menu = true;
+            let done = state
+                .save(&root)
+                .and_then(|_| system::integrate(&root, &state));
+            let text = match done {
+                Ok(()) => "Raccourcis créés sur le bureau et dans le menu Démarrer".into(),
+                Err(e) => e.to_string(),
+            };
+            let _ = proxy.send_event(Msg::Notice(text, Some(state)));
         });
     }
 
@@ -194,8 +235,10 @@ impl App {
                 let _ = proxy.send_event(Msg::Progress(p));
             };
             let report = install::install(&mut payload, &req, &mut send, cancel)?;
-            finish_install(&exe, &root, report.state, system, true)
-                .map(|s| (s, format!("SimpleEngine {} est installé", report.version)))
+            finish_install(&exe, &root, report.state, system, true).map(|(s, warning)| {
+                let text = format!("SimpleEngine {} est installé", report.version);
+                (s, text, warning)
+            })
         });
     }
 
@@ -209,7 +252,7 @@ impl App {
         let root = self.model.root.clone();
         self.model.back_to = Screen::Hub;
         self.model.screen = Screen::Atelier;
-        self.model.work = Work::new(format!("Téléchargement de {version}"), version.clone());
+        self.model.work = Work::download(&version, release.portable_name(crate::current_target()));
         let components = self.components_for_update();
         let exe = self.exe.clone();
         let system = self
@@ -255,17 +298,16 @@ impl App {
                 "installée à côté"
             };
             finish_install(&exe, &root, report.state, system, make_current)
-                .map(|s| (s, format!("Version {} {verb}", report.version)))
+                .map(|(s, warning)| (s, format!("Version {} {verb}", report.version), warning))
         });
     }
 
     fn spawn_work<F>(&mut self, job: F)
     where
-        F: FnOnce(&EventLoopProxy<Msg>, &AtomicBool) -> Result<(InstallState, String)>
-            + Send
-            + 'static,
+        F: FnOnce(&EventLoopProxy<Msg>, &AtomicBool) -> Result<Installed> + Send + 'static,
     {
         self.busy = true;
+        self.step = Instant::now();
         self.cancel.store(false, Ordering::Relaxed);
         let proxy = self.proxy.clone();
         let cancel = self.cancel.clone();
@@ -280,6 +322,7 @@ impl App {
         let Some(cur) = self.model.state.as_ref().and_then(|s| s.current.clone()) else {
             return;
         };
+        let state = self.model.state.clone();
         let exe = self.exe.clone();
         let release = match &self.model.releases {
             Fetch::Ready(list) => list.iter().find(|r| r.version() == cur).cloned(),
@@ -290,6 +333,9 @@ impl App {
         std::thread::spawn(move || {
             let msg = (|| -> Result<String> {
                 let bad = install::verify(&root, &cur)?;
+                if let Some(state) = &state {
+                    system::integrate(&root, state)?;
+                }
                 if bad.is_empty() {
                     return Ok(format!(
                         "Tout est intact : {cur} vérifiée fichier par fichier"
@@ -370,10 +416,11 @@ impl App {
                 m.path_focused = false;
             }
             Action::BrowseFolder => {
-                let start = PathBuf::from(&m.root_text);
+                let start = existing_parent(&m.root_text);
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
-                    let picked = system::pick_folder(&start).ok().flatten();
+                    let picked =
+                        se_starter::pick_folder("Dossier d'installation de SimpleEngine", &start);
                     let _ = proxy.send_event(Msg::Picked(picked));
                 });
             }
@@ -411,7 +458,7 @@ impl App {
                 if let Some(state) = &m.state {
                     match system::launch(&m.root, state, &[]) {
                         Ok(()) => event_loop.exit(),
-                        Err(e) => m.notice = Some(e.to_string()),
+                        Err(e) => m.confirm = Some(failure("SimpleEngine ne démarre pas", &e)),
                     }
                 }
             }
@@ -424,11 +471,7 @@ impl App {
             Action::FocusField(field) => m.projects.focus = Some(field),
             Action::PickTemplate(i) => m.projects.template = i,
             Action::BrowseProjects => {
-                let start = PathBuf::from(m.projects.parent.trim());
-                let start = start
-                    .ancestors()
-                    .find(|p| p.is_dir())
-                    .map_or_else(std::env::temp_dir, Path::to_path_buf);
+                let start = existing_parent(&m.projects.parent);
                 let proxy = self.proxy.clone();
                 std::thread::spawn(move || {
                     let picked = se_starter::pick_folder("Dossier du nouveau projet", &start);
@@ -460,7 +503,7 @@ impl App {
                     m.state = Some(s);
                     m.notice = Some(format!("Version {v} retirée"));
                 }
-                Err(e) => m.notice = Some(e.to_string()),
+                Err(e) => m.confirm = Some(failure("Version toujours installée", &e)),
             },
             Action::AskUninstall => m.confirm = Some(uninstall_confirm()),
             Action::CancelConfirm => m.confirm = None,
@@ -468,7 +511,7 @@ impl App {
                 m.confirm = None;
                 match uninstall_everything(&m.root, &self.exe) {
                     Ok(()) => event_loop.exit(),
-                    Err(e) => m.notice = Some(e.to_string()),
+                    Err(e) => m.confirm = Some(failure("Désinstallation arrêtée", &e)),
                 }
             }
             Action::SetChannel(ch) => {
@@ -479,8 +522,22 @@ impl App {
                 }
             }
             Action::RetryFetch => self.fetch_releases(),
+            Action::CreateShortcuts => self.create_shortcuts(),
         }
     }
+}
+
+/// Une erreur, en entier : le pied du hub ne montre qu'une ligne.
+fn failure(title: &str, error: &SetupError) -> Confirm {
+    Confirm::message(title, error.to_string())
+}
+
+/// Le premier dossier qui existe en remontant depuis `text`.
+fn existing_parent(text: &str) -> PathBuf {
+    Path::new(text.trim())
+        .ancestors()
+        .find(|p| p.is_dir())
+        .map_or_else(std::env::temp_dir, Path::to_path_buf)
 }
 
 /// La boîte « Désinstaller SimpleEngine ? ».
@@ -495,26 +552,38 @@ pub fn uninstall_confirm() -> Confirm {
 }
 
 /// Après une installation : copie le hub dans le dossier, enregistre les options système
-/// et crée raccourcis / entrée de désinstallation.
+/// et crée raccourcis / entrée de désinstallation. Sans raccourcis possibles (PowerShell bloqué
+/// par l'administrateur…), le moteur est installé quand même : le second résultat le dit.
 fn finish_install(
     exe: &Path,
     root: &Path,
     mut state: InstallState,
     system_opts: crate::state::SystemOptions,
     integrate: bool,
-) -> Result<InstallState> {
+) -> Result<(InstallState, Option<String>)> {
     crate::pack::copy_program(exe, &root.join(crate::setup_exe_name()))?;
     state.system = system_opts;
     state.save(root)?;
-    if integrate {
-        system::integrate(root, &state)?;
-    }
-    Ok(state)
+    // La version téléchargée apporte son hub. Au pire, l'ancien reste.
+    let _ = se_starter::refresh_hub(root);
+    let warning = integrate
+        .then(|| system::integrate(root, &state).err())
+        .flatten()
+        .map(|e| {
+            format!(
+                "Les raccourcis n'ont pas pu être créés. Pour ouvrir SimpleEngine, lance « {} ». \
+                 Détail : {e}",
+                root.join(crate::setup_exe_name()).display()
+            )
+        });
+    Ok((state, warning))
 }
 
 /// Désinstallation complète (raccourcis, registre, fichiers, puis le dossier lui-même).
 pub fn uninstall_everything(root: &Path, exe: &Path) -> Result<()> {
-    system::unintegrate()?;
+    // D'abord les versions : si SimpleEngine est ouvert, tout reste en place, raccourcis compris.
+    install::remove_all_versions(root)?;
+    system::unintegrate(root)?;
     install::remove_all_files(root)?;
     let inside = exe
         .canonicalize()
@@ -575,20 +644,23 @@ impl ApplicationHandler<Msg> for App {
                         "Installation en cours".into()
                     };
                     m.work.elapsed = 0.0;
+                    self.step = Instant::now();
                 }
                 m.work.apply(&p, &comps);
             }
             Msg::Download { done, total } => {
-                m.work.done = done;
-                m.work.total = total;
+                m.work.downloaded(done, total);
             }
             Msg::WorkDone(r) => {
                 self.busy = false;
                 match r {
-                    Ok((state, notice)) => {
+                    Ok((state, notice, warning)) => {
                         m.state = Some(state);
+                        m.confirm = warning.map(|w| Confirm::message(notice.clone(), w));
                         m.notice = Some(notice);
                         m.screen = Screen::Hub;
+                        self.look_for_shortcuts();
+                        let m = &self.model;
                         if !matches!(m.releases, Fetch::Ready(_)) {
                             self.fetch_releases();
                         }
@@ -631,7 +703,9 @@ impl ApplicationHandler<Msg> for App {
                 if state.is_some() {
                     m.state = state;
                 }
+                self.look_for_shortcuts();
             }
+            Msg::ShortcutsMissing(missing) => m.shortcuts_missing = missing,
         }
         self.redraw();
     }
@@ -653,7 +727,7 @@ impl ApplicationHandler<Msg> for App {
                     }
                 }
                 if dt_work && self.busy {
-                    self.model.work.elapsed += 1.0 / 30.0;
+                    self.model.work.elapsed = self.step.elapsed().as_secs_f32();
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {

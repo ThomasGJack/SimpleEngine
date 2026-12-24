@@ -1,5 +1,6 @@
 //! Projet complet : scène, modèles, sons, écrans, commandes, serveur et `.seproj`.
 
+use glam::DVec3;
 use serde_json::{Value, json};
 
 use crate::brief::Brief;
@@ -24,6 +25,26 @@ const HUD: &str = include_str!("../ui/course_hud.seui");
 const PAUSE: &str = include_str!("../ui/course_pause.seui");
 const RESULTS: &str = include_str!("../ui/course_resultats.seui");
 const INPUT: &str = include_str!("input.toml");
+
+/// Vue de l'éditeur à l'ouverture : derrière la grille, vers la ligne de départ. En jeu, la
+/// caméra suit la voiture.
+fn start_view(nodes: &[Node]) -> Value {
+    const BEHIND: f64 = 32.0;
+    const ABOVE: f64 = 10.0;
+    let [first, second, ..] = nodes else {
+        return json!({ "translation": [0.0, 30.0, 60.0] });
+    };
+    let mut ahead = second.position - first.position;
+    ahead.y = 0.0;
+    let ahead = ahead.normalize_or(-DVec3::Z);
+    let eye = first.position - ahead * BEHIND + DVec3::Y * ABOVE;
+    let yaw = (-ahead.x).atan2(-ahead.z).to_degrees();
+    let round = |v: f64| (v * 100.0).round() / 100.0;
+    json!({
+        "translation": eye.to_array().map(round),
+        "rotation": [-12.0, round(yaw), 0.0],
+    })
+}
 
 /// Entités de la partie fixe du jeu : réglages, points, soleil, ciel, caméra.
 fn base_entities(brief: &Brief, nodes: &[Node]) -> Vec<Value> {
@@ -54,7 +75,7 @@ fn base_entities(brief: &Brief, nodes: &[Node]) -> Vec<Value> {
         }),
         json!({
             "Name": "Caméra",
-            "Transform3d": { "translation": [0.0, 30.0, 60.0] },
+            "Transform3d": start_view(nodes),
             "Camera3d": { "fov": 58.0, "near": 0.15, "far": 4000.0 },
             "AudioListener": {},
             "RaceCamera": RaceCamera::default(),

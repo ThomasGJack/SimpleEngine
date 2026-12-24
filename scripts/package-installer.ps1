@@ -42,6 +42,8 @@ foreach ($b in @("editor", "client", "server")) {
     Copy-Item "target\release\$b.exe" (Join-Path $stage "bin\$b.exe")
 }
 Copy-Item "target\dist\client.exe" (Join-Path $stage "bin\runtime\client.exe")
+# Le hub, pour qu'une mise a jour remplace aussi celui deja installe.
+Copy-Item "target\release\simpleengine-setup.exe" (Join-Path $stage "bin")
 # Runtime Android (phase 147), fabrique avant par « sebuild --android-runtime target/android-runtime »
 # sur une machine qui a le NDK. Sans lui, l'editeur installe ne construit pas de jeu Android.
 if (Test-Path "target\android-runtime") {

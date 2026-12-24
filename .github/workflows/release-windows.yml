@@ -9,6 +9,14 @@ on:
         description: "Construire seulement l'archive de la démo Ville RP (artefact, rien n'est publié)"
         type: boolean
         default: false
+      installeur:
+        description: "Installeur d'essai (artefact, rien n'est publié) : sa version, ex. 0.2.1-essai.1"
+        type: string
+        default: ""
+      installeur_de:
+        description: "Avec « installeur » : numéro d'une exécution dont l'installeur est réutilisé, pour refaire seulement les essais"
+        type: string
+        default: ""
   # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
   push:
     branches: [main]
@@ -29,7 +37,7 @@ on:
 
 jobs:
   build:
-    if: ${{ !inputs.ville_rp && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !inputs.ville_rp && !inputs.installeur && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -96,4 +104,84 @@ jobs:
             dist/ville-rp/VilleRP-windows-x64.zip
             dist/ville-rp/VilleRP-windows-x64.zip.sha256
           compression-level: 0
+          retention-days: 7
+
+  # Installeur à essayer avant de poser un tag : même script que release.yml, sans le runtime
+  # Android, sans release. La version doit être une préversion : elle ne passe pas pour la vraie.
+  installeur:
+    if: ${{ inputs.installeur && !inputs.installeur_de }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: 0
+      VERSION: ${{ inputs.installeur }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version d'essai
+        shell: bash
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9a-z.]+$ ]]; then
+            echo "::error::« $VERSION » : une préversion est attendue, ex. 0.2.1-essai.1"
+            exit 1
+          fi
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: dist-v2-windows-
+      - name: Installeur
+        shell: pwsh
+        run: |
+          ./scripts/package-installer.ps1 -Version $env:VERSION -Out dist
+          $exe = "SimpleEngine-Setup-$env:VERSION-windows-x64.exe"
+          "$((Get-FileHash "dist/$exe").Hash.ToLower())  $exe" | Set-Content "dist/$exe.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installeur-windows
+          if-no-files-found: error
+          path: |
+            dist/SimpleEngine-Setup-*.exe
+            dist/SimpleEngine-Setup-*.sha256
+          compression-level: 0
+          retention-days: 7
+
+  # Sur une machine neuve : installation, mise à jour depuis la dernière version publiée,
+  # double-clic, éditeur resté ouvert, désinstallation.
+  essai-installeur:
+    needs: installeur
+    if: ${{ !cancelled() && inputs.installeur && (needs.installeur.result == 'success' || inputs.installeur_de) }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installeur-windows
+          path: neuf
+          run-id: ${{ inputs.installeur_de || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Version publiée
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download --pattern 'SimpleEngine-Setup-*-windows-x64.exe' --dir ancien
+      - name: Essais
+        shell: pwsh
+        run: |
+          $neuf = (Get-ChildItem neuf -Filter *.exe).FullName
+          $ancien = (Get-ChildItem ancien -Filter *.exe).FullName
+          ./scripts/essai-installeur.ps1 -Setup $neuf -Ancien $ancien -Out essais
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essais-installeur
+          path: essais
           retention-days: 7

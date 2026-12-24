@@ -19,6 +19,7 @@ use anyhow::{Context, Result, bail};
 use installer::install::{self, InstallRequest};
 use installer::payload::Payload;
 use installer::state::{InstallState, SystemOptions, default_root, detect_root, human_size};
+use installer::ui::model::Confirm;
 use installer::{pack, system, ui};
 
 #[derive(Default)]
@@ -139,9 +140,17 @@ fn real_main() -> Result<()> {
         return Ok(());
     }
     if let Some(project) = &args.open {
+        // Double-clic sur un `.seproj` : sans console, l'erreur se lit dans la fenêtre du hub, d'où
+        // l'on peut installer la bonne version ou réparer.
         let state = InstallState::load(&root)?.context("SimpleEngine n'est pas installé")?;
-        system::launch_project(&root, &state, project)?;
-        return Ok(());
+        return match system::launch_project(&root, &state, project) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                eprintln!("SimpleEngine Setup : {e}");
+                let message = Confirm::message("Projet impossible à ouvrir", e.to_string());
+                Ok(ui::app::run(exe, Some(root), Some(message))?)
+            }
+        };
     }
     if args.info {
         return info(&exe, &root);
@@ -169,7 +178,8 @@ fn real_main() -> Result<()> {
     if args.silent {
         return silent_install(&exe, &args);
     }
-    ui::app::run(exe, args.dir, args.uninstall)?;
+    let ask = args.uninstall.then(ui::app::uninstall_confirm);
+    ui::app::run(exe, args.dir, ask)?;
     Ok(())
 }
 

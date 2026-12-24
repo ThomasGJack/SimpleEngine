@@ -222,7 +222,7 @@ pub fn copy_program(setup_exe: &Path, out: &Path) -> Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Ok(());
     }
-    std::fs::rename(&tmp, out).map_err(|e| SetupError::io(out, e))
+    se_starter::replace_program(&tmp, out).map_err(|e| SetupError::io(out, e))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

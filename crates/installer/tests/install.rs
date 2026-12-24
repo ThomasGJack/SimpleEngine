@@ -250,3 +250,84 @@ fn not_a_setup_and_missing_editor() {
     assert!(err.contains("bin/editor.exe"), "{err}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn reinstalling_a_version_replaces_it_whole() {
+    let base = tmp("again");
+    let out = packed(&base, "0.1.0");
+    let root = base.join("root");
+    let req = InstallRequest {
+        root: root.clone(),
+        components: vec![],
+        make_current: true,
+    };
+    let install = || {
+        let mut payload = Payload::from_exe(&out.setup).unwrap();
+        install::install(&mut payload, &req, &mut |_| {}, &AtomicBool::new(false)).unwrap();
+    };
+    install();
+    // Reste d'un retrait interrompu, et fichier d'une ancienne installation.
+    write(&root.join("versions/0.1.0.ancien/bin/vieux.exe"), b"vieux");
+    write(&root.join("versions/0.1.0/bin/vieux.exe"), b"vieux");
+    install();
+    assert!(root.join("versions/0.1.0/bin/editor.exe").is_file());
+    assert!(!root.join("versions/0.1.0/bin/vieux.exe").exists());
+    let left: Vec<_> = std::fs::read_dir(root.join("versions"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(left, ["0.1.0"]);
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// Le vrai programme, empaqueté puis installé sans fenêtre dans un faux dossier personnel.
+#[cfg(target_os = "linux")]
+#[test]
+fn projects_open_with_a_double_click_on_linux() {
+    use std::process::Command;
+    let base = tmp("assoc");
+    let dist = base.join("dist");
+    write(&dist.join("bin/editor"), b"#!/bin/sh\n");
+    let setup = Path::new(env!("CARGO_BIN_EXE_simpleengine-setup"));
+    let out = pack::pack(&PackRequest {
+        dist,
+        version: "0.1.0".into(),
+        target: "linux-x64".into(),
+        out_dir: base.join("out"),
+        setup_exe: setup.into(),
+    })
+    .unwrap();
+    let data = base.join("data");
+    let run = |args: &[&str]| {
+        let done = Command::new(&out.setup)
+            .args(args)
+            .env("HOME", &base)
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_CONFIG_HOME", base.join("config"))
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    };
+    let types = data.join("mime/packages/simpleengine.xml");
+    let opener = data.join("applications/simpleengine-projet.desktop");
+    run(&["--silent"]);
+    assert!(
+        std::fs::read_to_string(&types)
+            .unwrap()
+            .contains("*.seproj")
+    );
+    let entry = std::fs::read_to_string(&opener).unwrap();
+    assert!(entry.contains("--open %f") && entry.contains("application/x-simpleengine-project"));
+    // Case « Ouvrir les .seproj » décochée.
+    run(&["--silent", "--no-shortcuts"]);
+    assert!(!types.exists() && !opener.exists());
+    run(&["--silent"]);
+    run(&["--uninstall", "--silent"]);
+    assert!(!types.exists() && !opener.exists());
+    std::fs::remove_dir_all(&base).unwrap();
+}

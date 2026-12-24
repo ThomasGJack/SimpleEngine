@@ -1,12 +1,12 @@
 # Créer son jeu de zéro
 
-Tu vas construire un jeu complet dans une scène vide : un panier qui attrape des étoiles, avec un score. À la fin, tu sauras créer des objets, leur donner un script, afficher un texte et compiler ton jeu. Compte 30 minutes, sans rien connaître à la programmation.
+Tu vas construire un jeu complet dans une scène vide : un panier qui attrape des étoiles, avec un score. À la fin, tu sauras créer des objets, leur donner un script, afficher un texte et exporter ton jeu. Compte 30 minutes, sans rien connaître à la programmation.
 
 Le résultat est livré avec le moteur : sur l'écran d'accueil, sous **Ouvrir un exemple**, clique sur **Attrape-étoiles**. Sers-t'en pour comparer si quelque chose ne marche pas.
 
 ## 1. Créer le projet
 
-1. Sur l'écran d'accueil, choisis **Jeu de plateforme 2D**. On garde ses touches, pas son niveau.
+1. Sur l'écran d'accueil, clique sur **Nouveau jeu**, choisis **Jeu de plateforme 2D**. On garde ses touches et ses images, pas son niveau.
 2. Écris le nom « Attrape-étoiles », puis clique sur **Créer le projet**.
 3. Dans le menu **Fichier**, choisis **Nouvelle scène…** : écris « attrape », laisse cochée la case **Scène de départ du jeu**, puis clique sur **Créer la scène**.
 
@@ -16,8 +16,8 @@ La vue est vide. Une scène est un niveau du jeu : tout ce que tu vas poser y se
 
 1. Clique sur **Ajouter** : un carré blanc apparaît.
 2. Dans l'inspecteur, à droite, remplace son nom « carré » par « fond » et valide avec Entrée.
-3. Dans **Transform**, mets la position à 0 et 0, et l'échelle à 20 et 11. Fais glisser un nombre, ou clique dessus pour l'écrire.
-4. Dans **Sprite**, clique sur le carré de couleur et choisis un bleu très sombre.
+3. Dans **Position et taille**, mets la position à 0 et 0, et l'échelle à 20 et 11. Fais glisser un nombre, ou clique dessus pour l'écrire.
+4. Dans **Image**, clique sur le carré de couleur et choisis un bleu très sombre.
 5. Appuie sur **F** avec la souris sur la vue pour voir toute la scène.
 
 Une unité vaut un mètre. Le premier nombre va de gauche à droite, le second de bas en haut, et le point 0, 0 est au centre.
@@ -44,7 +44,7 @@ function on_tick(self: number, dt: number)
 end
 ```
 
-4. Clique sur **Jouer** et déplace le panier avec les flèches. Clique sur **Arrêter**.
+4. Clique sur **Jouer**, garde la souris sur la vue et déplace le panier avec les flèches. Clique sur **Arrêter**.
 
 Un script est un petit programme attaché à un objet. Le moteur appelle sa fonction `on_tick` 20 fois par seconde. À chaque fois, celui-ci lit la position du panier, la change un peu et l'écrit.
 
@@ -102,7 +102,7 @@ end
 
 1. À côté de **Ajouter**, ouvre **Autres** et choisis **Texte à l'écran**.
 2. Nomme-le « score ». Le script de l'étoile cherche un objet de ce nom exact.
-3. Dans **UiLabel**, remplace « Bonjour » par « Score : 0 », puis clique sur **Appliquer**.
+3. Dans **Texte à l'écran**, remplace « Bonjour » par « Score : 0 » et valide avec Entrée.
 4. **Jouer** : attrape l'étoile, le score monte.
 
 ## 6. Rendre le jeu plus difficile
@@ -111,15 +111,15 @@ end
 - Dans le script `etoile.luau`, passe `SPEED` de 4 à 6.
 - Dans `panier.luau`, baisse `SPEED` à 7.
 
-## 7. Enregistrer et compiler
+## 7. Enregistrer et exporter
 
-1. **Ctrl+S** enregistre la scène.
-2. **Exporter → Jeu pour ordinateur** prépare le jeu pour qu'il tourne sans l'éditeur. Quand la console annonce la fin, choisis **Ouvrir le dossier du jeu** dans le menu **Fichier**.
+1. **Ctrl+S** enregistre la scène et le script ouvert.
+2. **Exporter → Jeu pour ordinateur** prépare le jeu pour qu'il tourne sans l'éditeur. Quand le panneau **Messages** annonce la fin, choisis **Ouvrir le dossier du jeu** dans le menu **Fichier**.
 3. Double-clique sur le programme pour jouer. Pour le partager, envoie le dossier `game` entier.
 
 ## 8. Pour aller plus loin
 
-- Remplace les carrés par tes dessins : onglet **Pixel art**, ou glisse une image PNG dans le dossier `assets` du projet et écris son chemin dans `image` du composant **Sprite**.
+- Remplace les carrés par tes dessins : onglet **Pixel art**, ou glisse une image PNG dans le dossier `assets` du projet et écris son chemin dans le réglage **Image** de l'objet.
 - Ajoute un son : `audio.play("effects", "audio/piece.ogg")` quand l'étoile est attrapée. Ce fichier est déjà dans ton projet.
 
 Suite : [Jeu de plateforme 2D](Tutoriel-jeu-de-plateforme-2D), [Scripts Luau](Scripts-Luau) ou [Publier et vendre son jeu](Publier-et-vendre-son-jeu).

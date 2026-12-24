@@ -706,6 +706,10 @@ impl Engine {
         self.run_builtin("propagate_attachments", |e| {
             se_ecs::propagate_attachments(&mut e.world);
         });
+        // En pause, les systèmes qui lisent les retraits ne tournent pas : ils les liront après.
+        if !paused {
+            se_ecs::forget_removals(&mut self.world);
+        }
         self.collect_faults();
         let end = Instant::now();
         if let Some(clock) = self.world.get_resource::<StageClock>() {

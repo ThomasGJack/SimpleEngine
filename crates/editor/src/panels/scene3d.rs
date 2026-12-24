@@ -33,19 +33,23 @@ impl Viewer<'_> {
 
     fn camera_3d(&mut self, ui: &Ui, response: &egui::Response, rect: Rect) {
         if let Some(target) = self.state.focus_request.take() {
-            self.viewport.frame_3d(|id| target.is_none_or(|t| t == id));
+            let point = target.and_then(|id| self.state.point_of(id));
+            self.viewport
+                .frame_3d(|id| target.is_none_or(|t| t == id), point);
         }
         if std::mem::take(&mut self.ui_state.want_frame_selection) {
+            let point = self.state.selected.and_then(|id| self.state.point_of(id));
             let state = &*self.state;
             let all = state.selected.is_none();
-            self.viewport.frame_3d(|id| all || state.is_selected(id));
+            self.viewport
+                .frame_3d(|id| all || state.is_selected(id), point);
         }
         // À l'ouverture d'une scène, la vue reprend sa caméra ; F cadre toute la scène.
         if std::mem::take(&mut self.ui_state.want_scene_view) {
             self.viewport.orbit = None;
             self.ui_state.want_frame_all = false;
         } else if self.ui_state.want_frame_all && !self.viewport.last_models.is_empty() {
-            self.viewport.frame_3d(|_| true);
+            self.viewport.frame_3d(|_| true, None);
             self.ui_state.want_frame_all = false;
         }
         let hovered = response.hovered();

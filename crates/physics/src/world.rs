@@ -243,6 +243,8 @@ pub struct Physics {
     /// Tick ECS de la dernière synchronisation.
     since: Option<bevy_ecs::change_detection::Tick>,
     removed: Option<SystemState<RemovedReaders>>,
+    /// [`se_ecs::RemovalsForgotten`] à la dernière lecture des retraits.
+    removals_read: u64,
     // Tampons réutilisés d'un tick à l'autre.
     entries: Vec<(SortKey, Entry)>,
     handles: Vec<rp::RigidBodyHandle>,
@@ -444,6 +446,11 @@ impl Physics {
             self.pairs.clear();
             since = None;
         }
+        // Physique restée arrêtée (système désactivé) : des retraits ont pu lui échapper.
+        if se_ecs::RemovalsForgotten::missed_since(world, self.removals_read) {
+            since = None;
+        }
+        self.removals_read = se_ecs::RemovalsForgotten::count(world);
         // Entités modifiées (toutes en relecture complète), dans l'ordre des IDs.
         let mut entries = std::mem::take(&mut self.entries);
         entries.clear();

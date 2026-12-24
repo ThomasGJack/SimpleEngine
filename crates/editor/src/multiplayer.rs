@@ -68,9 +68,11 @@ fn command(program: PathBuf, project: &std::path::Path) -> Command {
     command
 }
 
-/// Mesure régulière du serveur ou d'une fenêtre de jeu : elle cacherait les messages du jeu.
+/// Mesure régulière du serveur ou d'une fenêtre de jeu, ou plainte répétée d'une bibliothèque
+/// du système (ALSA, sur un Linux sans carte son) : elle cacherait les messages du jeu.
 fn is_measure(line: &str) -> bool {
     line.starts_with("tick ")
+        || line.starts_with("ALSA lib ")
         || line
             .split_once(" FPS — tick ")
             .is_some_and(|(fps, _)| fps.trim().parse::<f64>().is_ok())
@@ -383,6 +385,9 @@ mod tests {
     fn measures_do_not_hide_the_messages_of_the_game() {
         assert!(is_measure("tick 400 : 1.2 ms"));
         assert!(is_measure("247.8 FPS — tick 0 — Joueur 1 | 3 entités"));
+        assert!(is_measure(
+            "ALSA lib pcm.c:2721:(snd_pcm_open_noupdate) Unknown PCM"
+        ));
         assert!(!is_measure("connecté : entité 3"));
         assert!(!is_measure("règles : 30 FPS — tick 2"));
     }

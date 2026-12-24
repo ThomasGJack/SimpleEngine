@@ -7,7 +7,7 @@
 
 ## Essayer tout de suite
 
-1. Sur l'écran d'accueil, choisis **Arène multijoueur**, puis **Créer le projet**.
+1. Sur l'écran d'accueil, clique sur **Nouveau jeu**, choisis **Arène multijoueur**, puis **Créer le projet**.
 2. Clique sur **Jouer à plusieurs**. L'éditeur lance un serveur local et deux fenêtres de jeu.
 3. **Arrêter la partie** ferme tout.
 
