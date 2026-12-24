@@ -2,6 +2,7 @@
 
 mod bindings;
 mod draw;
+mod feeds;
 mod frame;
 mod hlod_pass;
 mod instances;
@@ -169,6 +170,8 @@ pub struct Renderer3d {
     effects: EffectsRenderer,
     /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
     panels: Option<crate::three::PanelRenderer>,
+    /// Tampons des caméras montrées dans les panneaux, dans l'ordre des panneaux.
+    feed_histories: Vec<ViewHistory>,
     style_target: Option<StyleTarget>,
     upscaler: Upscaler,
     shadow_pipeline: RenderPipeline,

@@ -47,6 +47,10 @@ L'outil `vehicle_set_params` change ces réglages, et `vehicle_status` montre la
 
 Dans une course, `race_cars` les prend dans `tuning`, posés sur ceux du style : « ma voiture pèse 1 200 kg et fait 300 kW ». Avec `vehicle`, la voiture reprend tout d'un fichier `.sevehicle` : réglages et modèle.
 
+## Voir la mécanique
+
+Capot ouvert ou carrosserie transparente, on voit tourner le moteur, la boîte et la direction : voir [Mécanique visible](Mecanique-visible).
+
 ## Essayer un réglage
 
 « Combien de mètres pour s'arrêter sur la neige ? » L'outil `vehicle_bench` accélère, freine, tourne et enchaîne les freinages sur une piste virtuelle, sans toucher à la scène. Il compare chaque mesure à la loi du mouvement. Pour la berline, à 100 km/h :

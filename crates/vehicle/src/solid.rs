@@ -341,7 +341,9 @@ impl Ground for WorldGround<'_> {
             if let Some(layer) = self.terrains.and_then(|t| t.layer_at(x, z)) {
                 return Surface::of_material(&layer).unwrap_or_default();
             }
-        } else if let Some(material) = hit.and_then(|h| self.world.get::<RealMaterial>(h.entity)) {
+        }
+        // Un sol fait de modèles posés sur la couche « terrain » donne son matériau.
+        if let Some(material) = hit.and_then(|h| self.world.get::<RealMaterial>(h.entity)) {
             return Surface::of_material(&material.material).unwrap_or_default();
         }
         let (x, z) = self.in_base(x, z);

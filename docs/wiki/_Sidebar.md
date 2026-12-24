@@ -27,6 +27,7 @@
 - [Eau et liquides](Eau-et-liquides)
 - [Saisons et nature](Saisons-et-nature)
 - [Voitures](Voitures-realistes) · [Déformation](Voitures-deformables)
+- [Mécanique visible](Mecanique-visible)
 - [Atelier de véhicules](Atelier-de-vehicules)
 - [Vaisseaux spatiaux](Vaisseaux-spatiaux)
 - [Personnages](Personnages-et-animation)

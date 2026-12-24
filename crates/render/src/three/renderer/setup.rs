@@ -510,6 +510,7 @@ impl Renderer3d {
             effects,
             style_target: None,
             panels: None,
+            feed_histories: Vec::new(),
             upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,

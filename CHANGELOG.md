@@ -10,10 +10,19 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
 
+- **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
+- **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
+- **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
+- **Démo « Piste d'essai »** (`demos/piste-essais`) : le break Cévenne, son écran central cliquable et sa caméra de recul, sur un centre d'essai avec virage relevé, ralentisseurs, bosses alternées, pavés, tôle ondulée, tremplins, pente à 30 % et gué.
+- **Une caméra en direct sur un écran de la scène** : caméra de recul, rétroviseur, vidéosurveillance. Réglage `camera` de `add_world_panel`.
+- **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 - **Deux démos techniques dans le dépôt, dossier `demos/`.** « Dernier Virage » (course en ligne, puis une carte libre avec ses zones de feu, d'eau, d'électricité, de saisons, d'avions et de bateaux) et « Maison électrique » (un cordon trop court fait sauter le disjoncteur du salon). L'installeur ne les contient pas.
 - **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
 
 ### Corrigé
+- **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
+- **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.
+- **Un sol en maillage garde sa matière sous les pneus** : gravier, herbe et béton accrochent comme il faut.
 - **Lumière ultra : des murs lisses.** Dans une pièce éclairée par sa fenêtre, les murs ne sont plus couverts de taches sombres et claires.
 - **Lumière ultra : moins de grain dans les reflets d'une boule chromée.** Il en reste, surtout en mouvement.
 - **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 8,2 ms au lieu de 10,3, et jusqu'à un tiers de moins dans une rue de nuit. Les scènes pleines de verre ne changent pas.

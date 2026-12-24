@@ -8,13 +8,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use bevy_ecs::world::{EntityRef, World};
 use glam::{DVec3, Mat4, Vec2, Vec3};
-use se_ecs::{ComponentRegistry, Transform3d, WorldPanel};
+use se_core::interpolated_transform3d;
+use se_ecs::{ComponentRegistry, Name, Parent, Transform3d, WorldPanel};
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 use se_render::{
-    Camera2d, Camera3d, GpuContext, ImageData, OffscreenRenderer, Panel3d, PanelId, RenderError,
-    Renderer3d, Sprite, SpriteRenderer, TextureId, WindowRenderer,
+    Camera2d, Camera3d, GpuContext, ImageData, OffscreenRenderer, Panel3d, PanelFeed, PanelId,
+    RenderError, Renderer3d, Sprite, SpriteRenderer, TextureId, WindowRenderer,
 };
 use se_ui::{DrawCmd, FlowEvent, Layer, TextureLoader, UiFlow, UiInput, UiRenderer};
 
@@ -80,24 +81,71 @@ fn placement(transform: &Transform3d, panel: &WorldPanel, camera: Option<&Camera
     transform.matrix() * Mat4::from_scale(size)
 }
 
-/// Panneaux visibles, placés par rapport au point `origin` du monde.
-fn panels_of(world: &mut World, origin: DVec3) -> Vec<(Entity, Transform3d, WorldPanel)> {
+/// Panneaux visibles, placés par rapport au point `origin` du monde, à l'instant `alpha` entre
+/// l'état précédent (0) et l'état actuel (1) : celui des objets qui les portent.
+fn panels_of(
+    world: &mut World,
+    origin: DVec3,
+    alpha: f32,
+) -> Vec<(Entity, Transform3d, WorldPanel)> {
     // Une scène sans panneau ne coûte rien.
     if world.component_id::<WorldPanel>().is_none() {
         return Vec::new();
     }
     world
-        .query::<(Entity, &Transform3d, &WorldPanel)>()
+        .query::<(EntityRef<'_>, &Transform3d, &WorldPanel)>()
         .iter(world)
         .filter(|(_, _, p)| p.visible && !p.screen.is_empty())
-        .map(|(e, t, p)| (e, t.seen_from(origin), p.clone()))
+        .map(|(e, t, p)| {
+            let place = interpolated_transform3d(&e, alpha).unwrap_or(*t);
+            (e.id(), place.seen_from(origin), p.clone())
+        })
         .collect()
+}
+
+/// Caméra montrée par un panneau, mesurée depuis `origin`. `None` : pas de caméra, ou aucune
+/// entité de ce nom.
+fn feed_of(
+    world: &mut World,
+    entity: Entity,
+    panel: &WorldPanel,
+    (origin, alpha): (DVec3, f32),
+) -> Option<PanelFeed> {
+    if panel.camera.is_empty() {
+        return None;
+    }
+    let holder = world.get::<Parent>(entity).map(|p| p.id);
+    let mut found = None;
+    for (at, name, parent) in world
+        .query::<(EntityRef<'_>, &Name, Option<&Parent>)>()
+        .iter(world)
+    {
+        if name.0 != panel.camera || !at.contains::<Transform3d>() {
+            continue;
+        }
+        let near = holder.is_some() && parent.map(|p| p.id) == holder;
+        if near || found.is_none() {
+            found = interpolated_transform3d(&at, alpha);
+        }
+        if near {
+            break;
+        }
+    }
+    let lens = se_ecs::Camera3d {
+        fov: panel.camera_fov.clamp(5.0, 150.0),
+        near: 0.02,
+        ..se_ecs::Camera3d::default()
+    };
+    Some(PanelFeed {
+        camera: se_look::to_render_camera(&found?, &lens, origin),
+        mirror: panel.mirror,
+    })
 }
 
 /// Construit les écrans des panneaux visibles et leur donne les valeurs de l'ECS. `assets` :
 /// les écrans du projet sont chargés si aucune interface n'est encore ouverte.
 pub fn sync(world: &mut World, registry: &ComponentRegistry, assets: &Path) {
-    let panels = panels_of(world, DVec3::ZERO);
+    let panels = panels_of(world, DVec3::ZERO, 1.0);
     if panels.is_empty() {
         world.remove_non_send::<WorldPanels>();
         return;
@@ -168,6 +216,9 @@ pub fn sync(world: &mut World, registry: &ComponentRegistry, assets: &Path) {
         .into_iter()
         .filter_map(|p| game_ui::resolve_path(world, registry, &p).map(|v| (p, v)))
         .collect();
+    if state.entries.values().any(|e| e.layer.has_map()) {
+        crate::world_map::keep_ground(world, assets);
+    }
     for entry in state.entries.values_mut() {
         entry.layer.apply_bindings(&|p| values.get(p).cloned());
         crate::world_map::update_layer(world, &flow, &mut entry.layer);
@@ -184,7 +235,7 @@ pub fn sync(world: &mut World, registry: &ComponentRegistry, assets: &Path) {
 pub fn hit(world: &mut World, view: &CameraView) -> Option<(Entity, Vec2)> {
     let CameraView { eye, camera, dir } = view;
     let (origin, dir) = (camera.position, *dir);
-    let (entity, at, distance) = panels_of(world, *eye)
+    let (entity, at, distance) = panels_of(world, *eye, 1.0)
         .into_iter()
         .filter(|(_, t, p)| p.interactive && t.translation.distance(origin) <= p.range)
         .filter_map(|(entity, t, panel)| {
@@ -203,7 +254,10 @@ pub fn hit(world: &mut World, view: &CameraView) -> Option<(Entity, Vec2)> {
                 .then(|| (entity, Vec2::new(p.x + 0.5, 0.5 - p.y), distance))
         })
         .min_by(|a, b| a.2.total_cmp(&b.2))?;
-    // Un mur devant le panneau prend le clic.
+    // Un mur devant le panneau prend le clic ; pas ce qui le porte : l'œil peut être dedans
+    // (écran d'un tableau de bord).
+    let holder = world.get::<Parent>(entity).map(|p| p.id);
+    let holder = holder.and_then(|id| se_command::entity_by_id(world, id).ok());
     let blocked = world.get_resource::<Physics3d>().is_some_and(|physics| {
         let ray = RayQuery3d {
             origin,
@@ -214,7 +268,7 @@ pub fn hit(world: &mut World, view: &CameraView) -> Option<(Entity, Vec2)> {
             .cast_rays_filtered(&[ray], &QueryFilter3d::default().measured_from(*eye))
             .into_iter()
             .flatten()
-            .any(|h| h.entity != entity)
+            .any(|h| h.entity != entity && Some(h.entity) != holder)
     });
     (!blocked).then_some((entity, at))
 }
@@ -346,9 +400,9 @@ impl PanelImages {
         world: &mut World,
         assets: &Path,
         target: &mut dyn PanelTarget,
-        (cameras, origin): (&[Camera3d], DVec3),
+        (cameras, origin, alpha): (&[Camera3d], DVec3, f32),
     ) -> Vec<Vec<Panel3d>> {
-        let panels = panels_of(world, origin);
+        let panels = panels_of(world, origin, alpha);
         if panels.is_empty() && self.shown.is_empty() {
             return vec![Vec::new(); cameras.len()];
         }
@@ -385,11 +439,22 @@ impl PanelImages {
             }
             match self.image(*entity, entry, assets, target) {
                 Ok(id) => {
+                    let feed = feed_of(world, *entity, panel, (origin, alpha));
+                    if feed.is_none() && !panel.camera.is_empty() {
+                        let text = format!(
+                            "panneau 3D « {} » : aucune entité nommée « {} » pour sa caméra",
+                            panel.screen, panel.camera
+                        );
+                        if state.told.insert(text.clone()) {
+                            state.messages.push(text);
+                        }
+                    }
                     for (view, transform, opacity) in placed {
                         out[view].push(Panel3d {
                             id,
                             transform,
                             opacity,
+                            feed,
                         });
                     }
                 }
@@ -403,6 +468,25 @@ impl PanelImages {
         }
         world.insert_non_send(state);
         out
+    }
+
+    /// Où seront à l'instant `alpha` les panneaux déjà dessinés, sans refaire leur contenu.
+    pub(crate) fn aim(
+        &self,
+        world: &mut World,
+        (camera, origin, alpha): (Option<&Camera3d>, DVec3, f32),
+    ) -> HashMap<PanelId, (Mat4, Option<PanelFeed>)> {
+        if self.shown.is_empty() {
+            return HashMap::new();
+        }
+        panels_of(world, origin, alpha)
+            .into_iter()
+            .filter_map(|(entity, transform, panel)| {
+                let id = self.shown.get(&entity)?.id;
+                let feed = feed_of(world, entity, &panel, (origin, alpha));
+                Some((id, (placement(&transform, &panel, camera), feed)))
+            })
+            .collect()
     }
 
     fn image(

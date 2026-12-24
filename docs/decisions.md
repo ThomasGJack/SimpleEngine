@@ -2271,6 +2271,20 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Compte-tours des autres | Régime déduit de la vitesse et de la boîte de leur voiture | Rien de plus sur le réseau |
 | Niveaux de détail | Calculés pour chaque pièce découpée, hors du fil d'affichage | Les pièces séparées n'en avaient pas : une voiture proche restait à pleine finesse jusqu'à 70 m |
 
+## Mécanique visible et piste d'essai — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Mouvement des pièces | Calculé à l'affichage d'après les noms du modèle, sans simulation des pièces une par une | Un pignon tourne exactement au régime de la physique, et cent pièces ne coûtent presque rien |
+| `VehicleEquipment` | Un seul composant répliqué, absent par défaut | Une voiture sans équipement n'envoie rien et se conduit comme avant |
+| Ralenti | L'image de la mécanique seulement | La voiture garde sa conduite, et la partie en ligne son horloge |
+| Boîte manuelle | Rapport imposé par le jeu ; l'embrayage patine seul au démarrage | Conduire sans pédale d'embrayage reste possible au clavier |
+| Lecture du sol | Deux sondes de plus par roue et par pas ; une vingtaine de points seulement si le sol est bosselé | Une route plate coûte comme avant |
+| Caméra dans un panneau | 480 lignes, vingt images par seconde, sans rayons ni flou | Assez pour un écran de bord, sans dessiner la scène deux fois à pleine taille |
+| Jours de carrosserie | Chant des tôles en noir mat, à part de la peinture | Peint, il renvoyait le ciel en pointillés |
+| Voiture de la démo | Ligne, nom et logo inventés | Le dépôt est public : aucune marque |
+| Collines de la piste | Un modèle à part du sol | La carte du jeu écarte un décor immense, et garde la piste |
+
 ## Refonte de l'éditeur — 2026-12-22
 
 | Sujet | Décision | Raison |

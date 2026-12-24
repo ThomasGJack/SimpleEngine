@@ -1,7 +1,7 @@
 //! Un pas de la voiture réaliste : corps rigide à six degrés de liberté, quatre roues.
 //!
-//! Repère du véhicule : X à droite, Y en haut, −Z devant. Le sol est lu une fois au début
-//! et une fois à la fin du pas sous chaque roue, puis la physique avance en sous-pas de
+//! Repère du véhicule : X à droite, Y en haut, −Z devant. Le sol est lu sous
+//! chaque roue du début à la fin du pas ([`Road`]), puis la physique avance en sous-pas de
 //! 2,5 ms. Aucun hasard, aucune mémoire hors de [`VehicleState`] : le serveur et le
 //! conducteur calculent la même chose.
 
@@ -10,6 +10,7 @@ use se_net::MoveInput;
 
 use super::engine::{FUEL_DENSITY, RPM, full_torque, shift, shift_by_hand, total_ratio};
 use super::params::{AIR_DENSITY, RealCarParams};
+use super::road::Road;
 use super::state::{AIR_TEMPERATURE, CarState, ENGINE_CUT, WHEELS};
 use super::tyre::{
     BURST_TEMPERATURE, FLAT_DROP, Tyre, flatness, heat_and_wear, leak, over_inflated,
@@ -221,8 +222,7 @@ pub fn step_towing(
     // Sol sous chaque roue, au début et à la fin du pas.
     let travel = s.velocity * dt;
     let turn = Quat::from_rotation_y(s.yaw_rate * dt);
-    let mut before = [0.0f32; WHEELS];
-    let mut climb = [0.0f32; WHEELS];
+    let mut roads = [Road::FLAT; WHEELS];
     let mut at = [Vec3::ZERO; WHEELS];
     let mut tyres = [None; WHEELS];
     let mut flat = [0.0f32; WHEELS];
@@ -239,8 +239,11 @@ pub fn step_towing(
         let wheel = wheel_at(p, i);
         let a = s.position + q * wheel;
         let b = s.position + travel + turn * (q * wheel);
-        before[i] = ground.height(a.x, a.z);
-        climb[i] = (ground.height(b.x, b.z) - before[i]) / dt;
+        let way = b - a;
+        roads[i] = Road::read(way.length(), p.wheel_radius, dt, |part| {
+            let at = a + way * part;
+            ground.height(at.x, at.z)
+        });
         at[i] = a;
         let surface = ground.surface(a.x, a.z);
         let (air, load) = (s.car.tyre_air[i], axle_load(i, p.mass));
@@ -266,7 +269,7 @@ pub fn step_towing(
         // Sur le flanc ou le toit, les roues ne dessinent plus le sol.
         ground.normal(s.position.x, s.position.z)
     } else {
-        let point = |i: usize| Vec3::new(at[i].x, before[i], at[i].z);
+        let point = |i: usize| Vec3::new(at[i].x, roads[i].start(), at[i].z);
         let along = point(0) + point(1) - point(2) - point(3);
         let across = point(1) + point(3) - point(0) - point(2);
         across.cross(along).normalize_or(Vec3::Y)
@@ -333,9 +336,10 @@ pub fn step_towing(
         for i in 0..WHEELS {
             let rest = origin + q * wheel_at(p, i);
             let drop = FLAT_DROP * p.wheel_radius * flat[i];
-            squash[i] = (before[i] + climb[i] * time - rest.y) * up.y.max(0.0) - drop;
+            let (floor, climb) = roads[i].at(time);
+            squash[i] = (floor - rest.y) * up.y.max(0.0) - drop;
             arm[i] = rest - com;
-            rate[i] = climb[i] - (velocity + omega.cross(arm[i])).y;
+            rate[i] = climb - (velocity + omega.cross(arm[i])).y;
         }
         let mut load = [0.0f32; WHEELS];
         for i in 0..WHEELS {
@@ -517,7 +521,7 @@ pub fn step_towing(
             (p, car.burst >> WHEELS != 0),
             (q, origin, com),
             (velocity, omega),
-            (before, climb, time),
+            roads.iter().map(|r| r.at(time).0).sum::<f32>() / WHEELS as f32,
             normal,
             &mut force,
             &mut moment,
@@ -588,8 +592,17 @@ pub fn step_towing(
     car.fuel_used = car.fuel_used.min(p.fuel_capacity);
 
     // Sur le toit et presque arrêtée : tourner le volant la remet sur ses roues.
-    if input.x != 0 && p.steer_help > 0.0 && (q * Vec3::Y).y < 0.5 && velocity.length() < 4.0 {
-        spin = Vec3::new(0.0, 0.0, -f32::from(input.x) * 2.5);
+    // Près du sol seulement : en l'air, elle monterait sans fin.
+    let up = q * Vec3::Y;
+    let floor = roads.iter().map(|r| r.at(dt).0).sum::<f32>() / WHEELS as f32;
+    let low = (com - q * cg).y - floor < 0.5 * p.length.max(p.width) + 0.3;
+    if input.x != 0 && p.steer_help > 0.0 && up.y < 0.5 && velocity.length() < 4.0 && low {
+        spin = if (q * Vec3::NEG_Z).y.abs() > 0.7 {
+            // Debout sur son nez ou sa malle : elle bascule par le plus court.
+            q.inverse() * up.cross(Vec3::Y).normalize_or(q * Vec3::X) * 2.5
+        } else {
+            Vec3::new(0.0, 0.0, -f32::from(input.x) * 2.5)
+        };
         velocity.y = velocity.y.max(1.0);
     }
     velocity -= (q * spin).cross(q * cg);
@@ -644,15 +657,11 @@ fn hull(
     (p, wheel_lost): (&RealCarParams, bool),
     (q, origin, com): (Quat, Vec3, Vec3),
     (velocity, omega): (Vec3, Vec3),
-    (before, climb, time): ([f32; WHEELS], [f32; WHEELS], f32),
+    floor: f32,
     normal: Vec3,
     force: &mut Vec3,
     moment: &mut Vec3,
 ) {
-    let floor = (0..WHEELS)
-        .map(|i| before[i] + climb[i] * time)
-        .sum::<f32>()
-        / WHEELS as f32;
     let radius = 0.5 * Vec3::new(p.width, p.height, p.length).length();
     if !wheel_lost && (q * Vec3::Y).y > 0.9 && origin.y - floor > 0.6 * p.ride_height
         || origin.y - floor > radius + p.height

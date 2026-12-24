@@ -53,8 +53,8 @@ impl Rig {
         }
     }
 
-    fn ok(&mut self, tool: &str, args: Value) -> Value {
-        let (request, mut rx) = McpRequest::new("test", tool, args.clone());
+    fn call(&mut self, tool: &str, args: Value) -> Result<Vec<ToolContent>, String> {
+        let (request, mut rx) = McpRequest::new("test", tool, args);
         let capturer = &mut self.capturer;
         let mut capture =
             |engine: &mut Engine, r: &se_mcp::ScreenshotRequest| capturer.capture(engine, r);
@@ -68,10 +68,13 @@ impl Rig {
             asset_server: None,
         };
         handle_request(&mut ctx, request);
+        rx.try_recv().unwrap()
+    }
+
+    fn ok(&mut self, tool: &str, args: Value) -> Value {
         let mut out = Value::Null;
-        for c in rx
-            .try_recv()
-            .unwrap()
+        for c in self
+            .call(tool, args.clone())
             .unwrap_or_else(|e| panic!("{tool} {args} : {e}"))
         {
             match c {
@@ -191,6 +194,75 @@ fn a_screen_stands_in_the_3d_scene_and_answers_clicks() {
     );
     let gone = center(&rig.shot("panneau_4_retire.png"));
     assert!(!magenta(gone) && gone[0] > 150.0, "{gone:?}");
+}
+
+/// Caméra de recul, rétroviseur, surveillance : le panneau montre ce que voit un autre objet.
+#[test]
+fn a_panel_shows_what_another_object_sees() {
+    let mut rig = Rig::new("camera");
+    rig.scene();
+    // La borne regarde vers −Z, loin derrière le panneau ; le cube rouge est devant elle, à droite.
+    rig.entity(json!({ "Name": "borne", "Transform3d": { "translation": [0, 1.5, 12] } }));
+    let cube = rig.entity(json!({ "Name": "cube",
+        "Transform3d": { "translation": [1.2, 1.5, 9], "scale": [2, 2, 0.2] },
+        "Model3d": { "model": "cube.glb", "tint": [0.9, 0.05, 0.05, 1.0] } }));
+    rig.ok(
+        "add_world_panel",
+        json!({ "camera": "borne", "position": [0, 1.5, 0], "size": [3.2, 1.8] }),
+    );
+    let red = |image: &ImageData, x: u32| {
+        let at = ((SIZE.1 / 2 * image.width() + x) * 4) as usize;
+        let c = &image.rgba()[at..at + 3];
+        c[0] > 120 && c[1] < 100 && c[2] < 100
+    };
+    let (left, right) = (SIZE.0 / 2 - 60, SIZE.0 / 2 + 60);
+    let seen = rig.shot("camera_0.png");
+    assert!(red(&seen, right) && !red(&seen, left));
+
+    // Le cube passe de l'autre côté : l'image suit.
+    rig.ok(
+        "set_component",
+        json!({ "id": cube, "component": "Transform3d",
+            "value": { "translation": [-1.2, 1.5, 9], "scale": [2, 2, 0.2] } }),
+    );
+    let moved = rig.shot("camera_1.png");
+    assert!(red(&moved, left) && !red(&moved, right));
+    rig.ok(
+        "add_world_panel",
+        json!({ "camera": "borne", "mirror": true, "position": [0, 1.5, 0.1], "size": [3.2, 1.8] }),
+    );
+    let mirror = rig.shot("camera_2_miroir.png");
+    assert!(red(&mirror, right) && !red(&mirror, left));
+
+    let error = rig
+        .call("add_world_panel", json!({ "camera": "born", "position": [0, 1, 0] }))
+        .unwrap_err();
+    assert!(error.contains("« born »") && error.contains("borne"), "{error}");
+}
+
+/// Une carte sur un écran de la scène a son fond, sans carte à l'écran du joueur.
+#[test]
+fn a_map_on_a_panel_draws_the_ground() {
+    let mut rig = Rig::new("carte_panneau");
+    rig.scene();
+    rig.ok(
+        "ui_write_screen",
+        json!({ "screen": { "version": 1, "name": "gps", "root": {
+            "type": "panel", "width": "100%", "height": "100%", "background": "#0000ff", "children": [
+                { "type": "map", "id": "gps.carte", "follow": "sol", "shape": "square", "value": 10,
+                  "width": 640, "height": 360 }] } } }),
+    );
+    rig.ok(
+        "add_world_panel",
+        json!({ "screen": "gps", "position": [0, 1.5, 0], "size": [3.2, 1.8] }),
+    );
+    let before = rig.shot("carte_0.png");
+    // Le fond se dessine dans un autre fil.
+    let start = Instant::now();
+    while rig.shot("carte_1.png").rgba() == before.rgba() {
+        assert!(start.elapsed().as_secs() < 20, "fond jamais dessiné");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 #[test]

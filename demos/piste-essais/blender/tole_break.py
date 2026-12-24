@@ -19,6 +19,14 @@ OUVERTURES[NOM] = {
 }
 
 
+def _garder(verts, normals, faces):
+    """Le morceau de maillage que ces faces utilisent, et ses normales."""
+    used = sorted({k for f in faces for k in f})
+    index = {k: i for i, k in enumerate(used)}
+    mesh = [verts[k] for k in used], [tuple(index[k] for k in f) for f in faces]
+    return mesh, [tuple(normals[k]) for k in used]
+
+
 class ToleBreak(Tole):
     def __init__(self, car, atelier):
         super().__init__(car, atelier)
@@ -88,12 +96,30 @@ class ToleBreak(Tole):
             whole = part in MIROIR
             depth = .040 if part.startswith("door") else .016
             mesh, normals, ring = self.nappe.panneau(faces, jour=.0019, chant=depth, libre=libre)
-            a.ajouter(part, mesh, mat, normals=normals, miroir=whole)
+            self._tole(part, mesh, normals, len(faces), mat, whole)
             if mat == "paint" and part.split("_")[0] in ("hood", "trunk", "fender", "bumper"):
                 mesh, normals = self.nappe.revers(faces, .016, ring)
                 a.ajouter(part, mesh, "well", normals=normals, miroir=whole)
         self._passages(wheels)
         self._fonds()
+
+    def _tole(self, part, mesh, normals, nb, mat, whole):
+        """Pose la tôle et son arête, puis le chant à part, en noir mat.
+
+        Dans un jour de 4 mm le ciel n'arrive pas : un chant peint renverrait des pointillés clairs.
+        """
+        verts, faces = mesh
+        arete, chant = faces[nb::2], faces[nb + 1::2]
+        normals = [np.array(n) for n in normals]
+        for b0, a0, a1, b1 in arete:
+            for haut, bas in ((a0, a1), (b0, b1)):
+                n = normals[haut] + .35 * (normals[bas] - normals[haut])
+                normals[bas] = n / np.linalg.norm(n)
+        m, n = _garder(verts, normals, faces[:nb] + arete)
+        self.a.ajouter(part, m, mat, normals=n, miroir=whole)
+        if chant:
+            m, n = _garder(verts, normals, chant)
+            self.a.ajouter(part, m, "well", normals=n, miroir=whole)
 
     def _fonds(self):
         """Fond sombre sous chaque jour, solidaire de la caisse."""

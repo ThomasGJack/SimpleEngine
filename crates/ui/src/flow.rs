@@ -160,6 +160,12 @@ impl Layer {
             .collect()
     }
 
+    /// `true` si l'écran montre une carte.
+    #[must_use]
+    pub fn has_map(&self) -> bool {
+        !self.bindings.maps.is_empty()
+    }
+
     /// Demandes des cartes de l'écran.
     fn map_requests(&self) -> impl Iterator<Item = MapRequest<'_>> {
         self.bindings.maps.iter().filter_map(|(id, source)| {
@@ -904,7 +910,7 @@ impl UiFlow {
     /// `true` si un écran ouvert montre une carte.
     #[must_use]
     pub fn has_map(&self) -> bool {
-        self.layers.iter().any(|l| !l.bindings.maps.is_empty())
+        self.layers.iter().any(Layer::has_map)
     }
 
     /// Valeur mémorisée d'un widget (persiste entre les ouvertures d'écran).

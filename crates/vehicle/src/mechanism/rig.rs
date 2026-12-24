@@ -49,7 +49,7 @@ impl Item {
     pub fn control(&self) -> Option<&str> {
         let (owner, text) = self.name.split_once('.')?;
         if matches!(self.part, Part::Handle(_)) {
-            return Some(self.holder.name()).filter(|_| !owner.is_empty());
+            return (!owner.is_empty()).then(|| self.holder.name());
         }
         let text = text.split('.').next().unwrap_or(text);
         text.strip_prefix("button_")
