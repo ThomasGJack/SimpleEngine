@@ -212,7 +212,7 @@ impl Renderer3d {
             }),
             None => par_map(frame.instances.len(), |k| &frame.instances[k]),
         };
-        let shown = self.shown_now(frame, &settings, &all);
+        let shown = self.shown_now(gpu, frame, &settings, &all);
         let (all, without_layers) = match shown {
             Some(shown) => (shown.instances, shown.without_layers),
             None => (all, Vec::new()),

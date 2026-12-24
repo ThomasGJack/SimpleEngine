@@ -3,11 +3,12 @@
 //!
 //! Le shader des matières existe en une cinquantaine de variantes, qui font l'essentiel du temps
 //! de compilation, et une scène n'en montre que quelques-unes. L'écran d'attente ne prépare que
-//! celles-là ([`Renderer3d::warm_up`]) ; les autres du même réglage se créent à côté du jeu, et
-//! celles d'un autre réglage quand on le choisit. Un objet qui en
+//! celles-là ([`Renderer3d::warm_up`]) ; celles que ses modèles demanderont sans doute se créent à
+//! côté du jeu, et les autres quand un objet ou un réglage les demande. Un objet qui en
 //! demande une avant l'heure la fait passer devant et apparaît quand elle est prête ; s'il lui
 //! manque seulement ses couches (neige, boue) ou son style, il se montre d'abord sans eux.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet};
 
 use super::*;
@@ -18,6 +19,9 @@ pub(super) type Kinds = u16;
 
 /// Maillage simple et opaque : le sol, les murs. Sans son pipeline, rien ne se dessine.
 const PLAIN: Kinds = 1;
+
+/// Maillage simple et transparent : n'importe quel objet peut le devenir en jeu.
+const GLASS: Kinds = 1 << 8;
 
 /// Combinaison cartes, squelette, blend shapes, transparent, en numéro de 0 à 15.
 fn mesh_kind(detail: bool, skinned: bool, morph: bool, glass: bool) -> u32 {
@@ -148,23 +152,18 @@ impl Renderer3d {
         wanted
     }
 
-    /// Prévoit les pipelines des familles `wanted` pour `source`, sans les compiler.
-    fn ensure_families(
-        &mut self,
-        gpu: &GpuContext,
-        source: Source,
-        wanted: &HashMap<Family, Kinds>,
-    ) {
-        for (_, layers_and_style) in wanted.keys() {
-            for detail in [false, true] {
-                let variant = PbrVariant {
-                    samples: source.msaa,
-                    layers_and_style: *layers_and_style,
-                    detail,
-                };
-                if !detail || self.detail_used {
-                    self.ensure_pbr(&gpu.device, variant);
-                }
+    /// Prévoit tous les pipelines des matières pour `source`, sans les compiler.
+    fn ensure_source(&mut self, gpu: &GpuContext, source: Source) {
+        for (layers_and_style, detail) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let variant = PbrVariant {
+                samples: source.msaa,
+                layers_and_style,
+                detail,
+            };
+            if !detail || self.detail_used {
+                self.ensure_pbr(&gpu.device, variant);
             }
         }
     }
@@ -173,8 +172,8 @@ impl Renderer3d {
     pub(super) fn material_jobs(&mut self, gpu: &GpuContext, frame: &Frame3d<'_>) -> Vec<Job> {
         let settings = frame.post.sanitized();
         let source = self.source(frame, &settings);
+        self.ensure_source(gpu, source);
         let wanted = self.frame_kinds(frame);
-        self.ensure_families(gpu, source, &wanted);
         let mut jobs = Vec::new();
         for (family, kinds) in wanted {
             self.plan_kinds(source, family, kinds, &mut jobs);
@@ -185,11 +184,13 @@ impl Renderer3d {
     /// Tout ce que montre `frame` peut se dessiner avec `source` ; sinon, ce qui manque passe
     /// devant.
     fn source_ready(&mut self, gpu: &GpuContext, frame: &Frame3d<'_>, source: Source) -> bool {
-        if self.spare_sources.contains(&source) && self.spare.is_done() {
+        self.ensure_source(gpu, source);
+        if self.ready_kinds(source, (None, false)) & PLAIN != 0
+            && self.all_ready(source, frame.instances)
+        {
             return true;
         }
         let wanted = self.frame_kinds(frame);
-        self.ensure_families(gpu, source, &wanted);
         let mut jobs = Vec::new();
         let mut ready = true;
         for (family, kinds) in wanted {
@@ -201,22 +202,46 @@ impl Renderer3d {
         ready
     }
 
-    /// Lance à côté du jeu les variantes que `source` peut encore demander, et tous les liquides
-    /// si la scène en montre un. Celles des autres réglages attendent qu'on les choisisse : un
-    /// shader prend plusieurs secondes à compiler, et le jeu a un à-coup quand il se termine.
+    /// Tout ce que montrent `items` a ses pipelines. Appelé à chaque image : une lecture par
+    /// objet, sans table de hachage.
+    fn all_ready<T: Borrow<ModelInstance> + Sync>(&self, source: Source, items: &[T]) -> bool {
+        let both = |shader| [false, true].map(|layers| self.ready_kinds(source, (shader, layers)));
+        let engine = both(None);
+        let custom: Vec<_> = self
+            .custom
+            .keys()
+            .map(|id| (*id, both(Some(*id))))
+            .collect();
+        par_chunks(items, |part, _| {
+            part.iter().all(|i| {
+                let ((shader, layers), transparent) = Self::family(i.borrow());
+                let ready = shader
+                    .and_then(|id| custom.iter().find(|(known, _)| *known == id))
+                    .map_or(&engine, |(_, ready)| ready);
+                self.instance_kinds(i.borrow(), transparent) & !ready[usize::from(layers)] == 0
+            })
+        })
+        .into_iter()
+        .all(|ready| ready)
+    }
+
+    /// Lance à côté du jeu les variantes que les modèles chargés demanderont sans doute avec
+    /// `source`, un verre simple, et tous les liquides si la scène en montre un. Le reste
+    /// (couches, style, verre animé, autres réglages) attend d'être demandé : avec les ombres
+    /// par rayons, un shader prend 7 s à compiler, et le jeu a un à-coup quand il se termine.
     fn plan_source(&mut self, frame: &Frame3d<'_>, source: Source) {
         if std::mem::take(&mut self.spare_planned) {
             self.spare_sources.clear();
             self.spare_liquids.clear();
         }
+        let loaded = (self.models.iter()).fold(PLAIN | GLASS, |all, m| all | m.kinds[0]);
         let mut jobs = Vec::new();
-        if !self.spare_sources.contains(&source) {
-            self.spare_sources.push(source);
-            let shaders = self.custom.keys().map(|id| Some(*id));
-            for shader in std::iter::once(None).chain(shaders) {
-                for layers in [false, true] {
-                    self.plan_kinds(source, (shader, layers), Kinds::MAX, &mut jobs);
-                }
+        if !self.spare_sources.contains(&(source, loaded)) {
+            self.spare_sources.retain(|(known, _)| *known != source);
+            self.spare_sources.push((source, loaded));
+            self.plan_kinds(source, (None, false), loaded, &mut jobs);
+            for shader in self.custom.keys() {
+                self.plan_kinds(source, (Some(*shader), false), PLAIN, &mut jobs);
             }
         }
         let wet = !frame.water.is_empty() || !frame.tanks.is_empty();
@@ -384,6 +409,7 @@ impl Renderer3d {
     /// autres passe devant.
     pub(super) fn shown_now<'a>(
         &mut self,
+        gpu: &GpuContext,
         frame: &Frame3d<'_>,
         settings: &PostSettings,
         all: &[&'a ModelInstance],
@@ -392,8 +418,9 @@ impl Renderer3d {
             return None;
         }
         let source = self.source(frame, settings);
+        self.ensure_source(gpu, source);
         self.plan_source(frame, source);
-        if self.spare.is_done() {
+        if self.all_ready(source, all) {
             return None;
         }
         let mut ready: HashMap<Family, Kinds> = HashMap::new();
@@ -519,8 +546,10 @@ mod tests {
         let used = draw(&mut three, &start);
         three.finish_pipelines();
         let family = (None, false);
-        let skinned = 1 << mesh_kind(false, true, false, false);
-        assert_ne!(three.ready_kinds(used, family) & skinned, 0);
+        let ready = three.ready_kinds(used, family);
+        assert_ne!(ready & GLASS, 0);
+        let animated = 1 << mesh_kind(false, true, false, false);
+        assert_eq!(ready & animated, 0, "aucun modèle animé");
         let other = Source { msaa: 1, ..used };
         // Le verre sert à tous les MSAA.
         let opaque = 0xff;

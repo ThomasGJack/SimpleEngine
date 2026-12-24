@@ -325,8 +325,9 @@ pub struct Renderer3d {
     /// `spare_planned` : elles restent à lancer.
     spare: BackgroundWork,
     spare_planned: bool,
-    /// Réglages dont toutes les variantes sont lancées, et MSAA dont tous les liquides le sont.
-    spare_sources: Vec<readiness::Source>,
+    /// Réglages dont les variantes utiles sont lancées, avec celles des modèles chargés à ce
+    /// moment-là, et MSAA dont tous les liquides le sont.
+    spare_sources: Vec<(readiness::Source, readiness::Kinds)>,
     spare_liquids: Vec<u32>,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
     drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
