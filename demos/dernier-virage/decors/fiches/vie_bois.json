@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_bois.glb",
+  "description": "Filets de bûches à vendre sur palette, avec ardoise de prix",
+  "taille": [1.21, 1.087, 0.85],
+  "bas": [-0.605, 0.0, -0.44],
+  "haut": [0.605, 1.087, 0.41],
+  "triangles": 4384,
+  "matieres": 4,
+  "ko": 1049,
+  "controle": {"vide_max": 0.095, "vide_ou": [-0.2, -0.03, 1.08], "traverse_max": 0.11, "traverse_ou": [0.28, 0.44, 0.48]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.6, 0.065, 0.41]}}, "offset": [0.0, 0.065, -0.0]}, {"shape": {"box": {"half_extents": [0.57, 0.48, 0.33]}}, "offset": [0.0, 0.6, -0.0]}]}}, "friction": 0.7}
+}

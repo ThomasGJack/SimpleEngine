@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/herbe_haute_1.glb",
+  "description": "Touffe d'herbe de 60 cm",
+  "taille": [1.322, 0.578, 1.284],
+  "bas": [-0.6384, -0.03, -0.6611],
+  "haut": [0.6832, 0.5483, 0.6225],
+  "triangles": 240,
+  "matieres": 1,
+  "ko": 32,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

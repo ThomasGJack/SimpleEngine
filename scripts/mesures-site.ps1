@@ -14,8 +14,8 @@
 # Réunir les deux fichiers : .\scripts\mesures-site.ps1 -Reunir pc\perfs.json,portable\perfs.json
 param(
     [string]$Version = "origin/chore/integration-lot-8",
-    # Version dont on prend la course (examples/dernier-virage) ; vide : course non mesurée.
-    [string]$Jeu = "origin/feat/demo-preview",
+    # Version dont on prend la course (demos/dernier-virage) ; vide : course non mesurée.
+    [string]$Jeu = "origin/main",
     [string]$Depot = "",
     [string]$Dossier = "",
     [string]$Sortie = "",
@@ -108,10 +108,10 @@ if ($Jeu) {
         $jeuCommit = @(DansGit rev-parse "$Jeu^{commit}")[-1]
         if (-not (Test-Path "$Dossier/jeu/.git")) { DansGit worktree add --no-checkout --detach "$Dossier/jeu" $jeuCommit | Out-Null }
         $ErrorActionPreference = "Continue"
-        & git -C "$Dossier/jeu" checkout -q $jeuCommit -- examples/dernier-virage 2>&1 | Out-Null
+        & git -C "$Dossier/jeu" checkout -q $jeuCommit -- demos/dernier-virage 2>&1 | Out-Null
         $ErrorActionPreference = "Stop"
-        if (Test-Path "$Dossier/jeu/examples/dernier-virage/assets/scenes/course.sescene") {
-            $course = "$Dossier/jeu/examples/dernier-virage"
+        if (Test-Path "$Dossier/jeu/demos/dernier-virage/assets/scenes/course.sescene") {
+            $course = "$Dossier/jeu/demos/dernier-virage"
         }
     } catch { Write-Warning "course indisponible : $_" }
 }

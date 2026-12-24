@@ -10,6 +10,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
 
+- **Deux démos techniques dans le dépôt, dossier `demos/`.** « Dernier Virage » (course en ligne, puis une carte libre avec ses zones de feu, d'eau, d'électricité, de saisons, d'avions et de bateaux) et « Maison électrique » (un cordon trop court fait sauter le disjoncteur du salon). L'installeur ne les contient pas.
+- **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
+
 ### Corrigé
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
 - **Orage : l'image ne ralentit plus à chaque éclair.** Tout le ciel était recalculé pendant l'éclair. Sa lumière s'ajoute maintenant à part, dans le ciel comme dans ses reflets sur l'eau.

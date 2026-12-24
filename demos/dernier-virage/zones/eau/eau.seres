@@ -1,0 +1,6 @@
+version = 1
+name = "eau"
+description = "Le barrage : protéger quatre maisons avec des sacs de sable avant que l'eau arrive, à plusieurs"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

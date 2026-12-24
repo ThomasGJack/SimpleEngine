@@ -9,7 +9,7 @@
 param(
     [Parameter(Mandatory)][string[]]$Versions,
     [string]$Jeu = "",
-    [string]$Projet = "examples/dernier-virage",
+    [string]$Projet = "demos/dernier-virage",
     [string[]]$Scenes = @("scenes/course.sescene", "scenes/rassemblement.sescene"),
     [string[]]$Qualites = @("low", "medium", "high"),
     [string]$Taille = "1600x900",

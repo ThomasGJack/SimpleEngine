@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/epicea_lisiere.glb",
+  "description": "Épicéa de lisière de 13 m, fourni d'un côté",
+  "taille": [4.885, 13.712, 4.071],
+  "bas": [-2.4135, -0.4617, -2.4927],
+  "haut": [2.4715, 13.25, 1.5782],
+  "triangles": 1508,
+  "matieres": 2,
+  "ko": 880,
+  "controle": {"vide_max": 0.04, "vide_ou": [0.07, -0.07, 5.17], "traverse_max": 0.025, "traverse_ou": [-0.12, 0.12, 0.48]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.1879}}, "offset": [0.0001, 0.2, 0.0004]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.1473}}, "offset": [0.0001, 1.5, 0.0002]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.1189}}, "offset": [-0.0064, 3.9, -0.0193]}]}}, "friction": 0.7}
+}

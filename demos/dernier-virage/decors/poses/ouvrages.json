@@ -1,0 +1,9 @@
+[
+  {"nom": "decors/tunnel_1", "modele": "tunnel_1", "position": [180.927, 12.271, -297.257], "lacet": 111.15, "echelle": 1},
+  {"nom": "decors/tunnel_2", "modele": "tunnel_2", "position": [163.281, 14.208, -287.93], "lacet": 122.3, "echelle": 1},
+  {"nom": "decors/tunnel_3", "modele": "tunnel_3", "position": [146.639, 15.973, -276.84], "lacet": 123.86, "echelle": 1},
+  {"nom": "decors/pont_col", "modele": "pont_col", "position": [249.947, 4.341, -270.951], "lacet": 47.32, "echelle": 1},
+  {"nom": "decors/tunnel_couverture", "modele": "tunnel_couverture", "position": [163.281, 14.208, -287.93], "lacet": 122.3, "echelle": 1},
+  {"nom": "decors/tunnel_tete_a", "modele": "tunnel_tete_a", "position": [191.614, 11.072, -300.036], "lacet": 96.59, "echelle": 1},
+  {"nom": "decors/tunnel_tete_b", "modele": "tunnel_tete_b", "position": [137.323, 17.016, -270.806], "lacet": 121.57, "echelle": 1}
+]

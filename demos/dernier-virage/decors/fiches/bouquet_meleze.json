@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouquet_meleze.glb",
+  "description": "Mélèzes et jeunes arbres des lointains",
+  "taille": [10.673, 18.98, 10.951],
+  "bas": [-4.4839, -2.5, -5.6343],
+  "haut": [6.1893, 16.48, 5.317],
+  "triangles": 648,
+  "matieres": 2,
+  "ko": 285,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

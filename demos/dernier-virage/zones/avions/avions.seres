@@ -1,0 +1,6 @@
+version = 1
+name = "avions"
+description = "L'aérodrome : anneaux du ciel en avion, cibles en hélicoptère, à plusieurs"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

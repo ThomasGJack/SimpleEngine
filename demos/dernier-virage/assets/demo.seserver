@@ -1,0 +1,26 @@
+# Carte libre et zones. Écrit par outils/assembler.py : ne pas modifier à la main.
+# Depuis le dossier du jeu : server --config assets/demo.seserver --resources zones
+version = 1
+name = "Dernier Virage : démo"
+bind = "0.0.0.0"
+port = 5000
+client_budget_bytes_per_sec = 1000000
+slots = 16
+tick_rate = 20.0
+scene = "scenes/demo.sescene"
+# [x, -z] : devant les voitures garées.
+spawn = [0.0, 5.0]
+# Marche ; Maj la multiplie par sprint_speed.
+player_speed = 1.9
+player_model = "models/personnages/malo_lod0.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+aoi_cell_size = 60.0
+
+[character]
+height = 1.8
+sprint_speed = 2.7     # 5,1 m/s
+acceleration = 9.0
+braking = 12.0
+stamina = 15.0
+stamina_recovery = 10.0

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_trottoir.glb",
+  "description": "Trottoir de béton de la boutique, 13 × 1,75 m, joints, caniveau à grille et bordure usée ; collision : le terrain",
+  "taille": [12.99, 0.157, 1.83],
+  "bas": [-6.495, -0.12, -5.39],
+  "haut": [6.495, 0.037, -3.56],
+  "triangles": 2464,
+  "matieres": 2,
+  "ko": 739,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

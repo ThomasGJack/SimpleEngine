@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/panneau_solaire_lampe.glb",
+  "description": "Borne lumineuse solaire de 3,2 m",
+  "taille": [0.62, 3.396, 0.857],
+  "bas": [-0.31, 0.0, -0.67],
+  "haut": [0.31, 3.396, 0.1874],
+  "triangles": 512,
+  "matieres": 3,
+  "ko": 104,
+  "controle": {"vide_max": 0.005, "vide_ou": [0.04, 0.02, 3.19], "traverse_max": 0.003, "traverse_ou": [0.03, 0.03, 0.22]},
+  "lumieres": [{"nom": "tete", "position": [0.0, 2.88, -0.52], "kind": "spot", "lumens": 1800, "color": [1.0, 0.83, 0.62], "angle": 120, "blend": 0.5, "size": [0.1, 0.24], "direction": [0, -1, 0]}],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 1.6, "radius": 0.042}}, "offset": [0.0, 1.6, -0.0]}, {"shape": {"convex": {"points": [[-0.31, 3.162, 0.1744], [-0.31, 3.188, 0.1894], [-0.31, 3.372, -0.1894], [-0.31, 3.398, -0.1744], [0.31, 3.162, 0.1744], [0.31, 3.188, 0.1894], [0.31, 3.372, -0.1894], [0.31, 3.398, -0.1744]]}}, "offset": [0, 0, 0]}]}}, "friction": 0.7}
+}

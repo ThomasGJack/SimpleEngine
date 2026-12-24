@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/pousses.glb",
+  "description": "Trois pousses d'épicéa, de 60 cm à 1,8 m",
+  "taille": [2.237, 2.058, 1.86],
+  "bas": [-0.6873, -0.15, -1.0375],
+  "haut": [1.5502, 1.908, 0.8222],
+  "triangles": 402,
+  "matieres": 2,
+  "ko": 247,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

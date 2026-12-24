@@ -1,0 +1,2171 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/nautile.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/Nautile",
+        "Seats": {
+          "occupants": [null, null]
+        },
+        "Transform3d": {
+          "translation": [9.6, -1.7517827, -28.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "nautile",
+          "params": {
+            "built": {
+              "family": "submarine",
+              "assist": 1.0,
+              "wear": 1.0,
+              "parts": [
+                {
+                  "name": "coque épaisse",
+                  "kind": "hull",
+                  "position": [0.0, 0.0, 0.0],
+                  "size": [2.2, 2.2, 7.0],
+                  "mass": 8800.0,
+                  "material": "steel",
+                  "settings": {
+                    "compartments": 3.0,
+                    "drag": 0.15,
+                    "fullness": 0.72,
+                    "thickness": 0.012
+                  }
+                },
+                {
+                  "name": "kiosque",
+                  "kind": "body",
+                  "position": [0.0, 1.5, -0.6],
+                  "size": [0.8, 0.9, 1.6],
+                  "mass": 400.0,
+                  "settings": {
+                    "drag": 0.3
+                  }
+                },
+                {
+                  "name": "lest",
+                  "kind": "load",
+                  "position": [0.0, -0.85, -0.51],
+                  "size": [0.7, 0.35, 4.4],
+                  "mass": 10000.0
+                },
+                {
+                  "name": "moteur",
+                  "kind": "engine",
+                  "position": [0.0, -0.1, 2.5],
+                  "size": [0.8, 0.8, 1.0],
+                  "mass": 900.0,
+                  "settings": {
+                    "electric": 1.0,
+                    "power_kw": 75.0,
+                    "redline_rpm": 1500.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, 0.0, 3.9],
+                  "size": [1.3, 1.3, 0.25],
+                  "mass": 80.0,
+                  "settings": {
+                    "efficiency": 0.7
+                  }
+                },
+                {
+                  "name": "batterie",
+                  "kind": "tank",
+                  "position": [0.0, -0.5, -0.8],
+                  "size": [1.2, 0.5, 2.0],
+                  "mass": 1900.0,
+                  "settings": {
+                    "capacity": 250.0,
+                    "density": 0.0
+                  }
+                },
+                {
+                  "name": "ballast avant",
+                  "kind": "ballast",
+                  "position": [0.0, 0.1, -2.4],
+                  "size": [1.4, 1.0, 1.2],
+                  "mass": 120.0
+                },
+                {
+                  "name": "ballast arrière",
+                  "kind": "ballast",
+                  "position": [0.0, 0.1, 2.4],
+                  "size": [1.4, 1.0, 1.2],
+                  "mass": 120.0
+                },
+                {
+                  "name": "barres avant",
+                  "kind": "wing",
+                  "position": [1.5, 0.0, -2.6],
+                  "size": [0.9, 0.08, 0.6],
+                  "mirror": true,
+                  "mass": 40.0,
+                  "settings": {
+                    "control": 1.0
+                  }
+                },
+                {
+                  "name": "barres arrière",
+                  "kind": "wing",
+                  "position": [1.1, 0.0, 3.2],
+                  "size": [1.1, 0.08, 0.8],
+                  "mirror": true,
+                  "mass": 50.0,
+                  "settings": {
+                    "control": 0.8
+                  }
+                },
+                {
+                  "name": "gouvernail",
+                  "kind": "wing",
+                  "position": [0.0, 0.0, 3.3],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [2.4, 0.08, 0.8],
+                  "mass": 90.0,
+                  "settings": {
+                    "control": 0.8
+                  }
+                },
+                {
+                  "name": "sonar",
+                  "kind": "sonar",
+                  "position": [0.0, -0.3, -3.3],
+                  "size": [0.5, 0.5, 0.4],
+                  "mass": 60.0
+                },
+                {
+                  "name": "sièges",
+                  "kind": "seat",
+                  "position": [0.36, 0.0, -1.7],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 80.0
+                }
+              ]
+            }
+          },
+          "seats": 2
+        },
+        "VehicleState": {
+          "position": [9.6, -1.7517827, -28.0],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": 3.1415927,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 3,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/alize.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/Alizé",
+        "Seats": {
+          "occupants": [null, null, null, null]
+        },
+        "Transform3d": {
+          "translation": [17.9, -0.66021276, -29.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "alize",
+          "params": {
+            "built": {
+              "family": "boat",
+              "assist": 1.0,
+              "wear": 1.0,
+              "parts": [
+                {
+                  "name": "coque",
+                  "kind": "hull",
+                  "position": [0.0, 0.0, 0.0],
+                  "size": [2.7, 1.3, 8.0],
+                  "mass": 1150.0,
+                  "settings": {
+                    "compartments": 3.0,
+                    "drag": 0.05,
+                    "fullness": 0.42,
+                    "pump": 60.0
+                  }
+                },
+                {
+                  "name": "quille",
+                  "kind": "wing",
+                  "position": [0.0, -1.1, 0.0],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.1, 0.12, 1.1],
+                  "mass": 120.0
+                },
+                {
+                  "name": "lest",
+                  "kind": "load",
+                  "position": [0.0, -1.75, 0.0],
+                  "size": [0.35, 0.25, 1.5],
+                  "mass": 1000.0
+                },
+                {
+                  "name": "safran",
+                  "kind": "wing",
+                  "position": [0.0, -0.75, 3.7],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.0, 0.06, 0.4],
+                  "mass": 25.0,
+                  "settings": {
+                    "control": 1.0
+                  }
+                },
+                {
+                  "name": "grand-voile",
+                  "kind": "sail",
+                  "position": [0.0, 5.4, 0.9],
+                  "size": [0.05, 8.6, 3.0],
+                  "mass": 60.0
+                },
+                {
+                  "name": "foc",
+                  "kind": "sail",
+                  "position": [0.0, 4.4, -2.0],
+                  "size": [0.05, 7.0, 2.2],
+                  "mass": 25.0
+                },
+                {
+                  "name": "équipage",
+                  "kind": "seat",
+                  "position": [0.5, 0.55, 2.0],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 75.0
+                },
+                {
+                  "name": "équipiers",
+                  "kind": "seat",
+                  "position": [0.6, 0.55, 3.0],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 40.0
+                }
+              ]
+            }
+          },
+          "seats": 4
+        },
+        "VehicleState": {
+          "position": [17.9, -0.66021276, -29.0],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": 3.1415927,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 3,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/mistral.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/Mistral 3",
+        "Seats": {
+          "occupants": [null, null, null, null]
+        },
+        "Transform3d": {
+          "translation": [32.0, -0.7154988, -38.2],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "mistral",
+          "params": {
+            "built": {
+              "family": "boat",
+              "assist": 1.0,
+              "wear": 1.0,
+              "parts": [
+                {
+                  "name": "coque",
+                  "kind": "hull",
+                  "position": [0.0, 0.0, 0.0],
+                  "size": [2.2, 0.9, 6.0],
+                  "mass": 620.0,
+                  "settings": {
+                    "drag": 0.09,
+                    "fullness": 0.5
+                  }
+                },
+                {
+                  "name": "pare-brise",
+                  "kind": "body",
+                  "position": [0.0, 0.7, -0.6],
+                  "size": [1.6, 0.5, 0.5],
+                  "mass": 30.0,
+                  "settings": {
+                    "drag": 0.6
+                  }
+                },
+                {
+                  "name": "moteur hors-bord",
+                  "kind": "engine",
+                  "position": [0.0, 0.35, 2.9],
+                  "size": [0.5, 0.7, 0.6],
+                  "mass": 190.0,
+                  "settings": {
+                    "power_kw": 110.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, -0.6, 3.1],
+                  "size": [0.38, 0.38, 0.12],
+                  "mass": 5.0,
+                  "settings": {
+                    "efficiency": 0.7,
+                    "steer": 30.0
+                  }
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, -0.2, 0.5],
+                  "size": [0.8, 0.25, 0.8],
+                  "mass": 15.0,
+                  "settings": {
+                    "capacity": 120.0
+                  }
+                },
+                {
+                  "name": "sièges avant",
+                  "kind": "seat",
+                  "position": [0.5, 0.2, 0.1],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 85.0
+                },
+                {
+                  "name": "banquette",
+                  "kind": "seat",
+                  "position": [0.45, 0.15, 2.0],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 40.0
+                }
+              ]
+            }
+          },
+          "seats": 4
+        },
+        "VehicleState": {
+          "position": [32.0, -0.7154988, -38.2],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": -1.5707964,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 3,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/mistral.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/Mistral 2",
+        "Seats": {
+          "occupants": [null, null, null, null]
+        },
+        "Transform3d": {
+          "translation": [-8.4, -0.717533, -31.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "mistral",
+          "params": {
+            "built": {
+              "family": "boat",
+              "assist": 1.0,
+              "wear": 1.0,
+              "parts": [
+                {
+                  "name": "coque",
+                  "kind": "hull",
+                  "position": [0.0, 0.0, 0.0],
+                  "size": [2.2, 0.9, 6.0],
+                  "mass": 620.0,
+                  "settings": {
+                    "drag": 0.09,
+                    "fullness": 0.5
+                  }
+                },
+                {
+                  "name": "pare-brise",
+                  "kind": "body",
+                  "position": [0.0, 0.7, -0.6],
+                  "size": [1.6, 0.5, 0.5],
+                  "mass": 30.0,
+                  "settings": {
+                    "drag": 0.6
+                  }
+                },
+                {
+                  "name": "moteur hors-bord",
+                  "kind": "engine",
+                  "position": [0.0, 0.35, 2.9],
+                  "size": [0.5, 0.7, 0.6],
+                  "mass": 190.0,
+                  "settings": {
+                    "power_kw": 110.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, -0.6, 3.1],
+                  "size": [0.38, 0.38, 0.12],
+                  "mass": 5.0,
+                  "settings": {
+                    "efficiency": 0.7,
+                    "steer": 30.0
+                  }
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, -0.2, 0.5],
+                  "size": [0.8, 0.25, 0.8],
+                  "mass": 15.0,
+                  "settings": {
+                    "capacity": 120.0
+                  }
+                },
+                {
+                  "name": "sièges avant",
+                  "kind": "seat",
+                  "position": [0.5, 0.2, 0.1],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 85.0
+                },
+                {
+                  "name": "banquette",
+                  "kind": "seat",
+                  "position": [0.45, 0.15, 2.0],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 40.0
+                }
+              ]
+            }
+          },
+          "seats": 4
+        },
+        "VehicleState": {
+          "position": [-8.4, -0.717533, -31.0],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": 3.1415927,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 3,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/mistral.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/Mistral 1",
+        "Seats": {
+          "occupants": [null, null, null, null]
+        },
+        "Transform3d": {
+          "translation": [-15.6, -0.701875, -31.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "mistral",
+          "params": {
+            "built": {
+              "family": "boat",
+              "assist": 1.0,
+              "wear": 1.0,
+              "parts": [
+                {
+                  "name": "coque",
+                  "kind": "hull",
+                  "position": [0.0, 0.0, 0.0],
+                  "size": [2.2, 0.9, 6.0],
+                  "mass": 620.0,
+                  "settings": {
+                    "drag": 0.09,
+                    "fullness": 0.5
+                  }
+                },
+                {
+                  "name": "pare-brise",
+                  "kind": "body",
+                  "position": [0.0, 0.7, -0.6],
+                  "size": [1.6, 0.5, 0.5],
+                  "mass": 30.0,
+                  "settings": {
+                    "drag": 0.6
+                  }
+                },
+                {
+                  "name": "moteur hors-bord",
+                  "kind": "engine",
+                  "position": [0.0, 0.35, 2.9],
+                  "size": [0.5, 0.7, 0.6],
+                  "mass": 190.0,
+                  "settings": {
+                    "power_kw": 110.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, -0.6, 3.1],
+                  "size": [0.38, 0.38, 0.12],
+                  "mass": 5.0,
+                  "settings": {
+                    "efficiency": 0.7,
+                    "steer": 30.0
+                  }
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, -0.2, 0.5],
+                  "size": [0.8, 0.25, 0.8],
+                  "mass": 15.0,
+                  "settings": {
+                    "capacity": 120.0
+                  }
+                },
+                {
+                  "name": "sièges avant",
+                  "kind": "seat",
+                  "position": [0.5, 0.2, 0.1],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 85.0
+                },
+                {
+                  "name": "banquette",
+                  "kind": "seat",
+                  "position": [0.45, 0.15, 2.0],
+                  "size": [0.5, 0.9, 0.5],
+                  "mirror": true,
+                  "mass": 40.0
+                }
+              ]
+            }
+          },
+          "seats": 4
+        },
+        "VehicleState": {
+          "position": [-15.6, -0.701875, -31.0],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": 3.1415927,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 3,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_8",
+        "Transform3d": {
+          "translation": [1.004685, -12.613946, 21.923874],
+          "rotation": [0.0, 155.17549, 0.0],
+          "scale": [0.40646222, 0.40646222, 0.40646222]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_7",
+        "Transform3d": {
+          "translation": [-23.97051, -13.1088705, 20.065676],
+          "rotation": [0.0, 317.63422, 0.0],
+          "scale": [0.6468154, 0.6468154, 0.6468154]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_6",
+        "Transform3d": {
+          "translation": [-3.1694534, -12.289346, 45.421185],
+          "rotation": [0.0, 311.5743, 0.0],
+          "scale": [0.5416736, 0.5416736, 0.5416736]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_5",
+        "Transform3d": {
+          "translation": [-49.59381, -12.805852, 27.019102],
+          "rotation": [0.0, 182.14336, 0.0],
+          "scale": [0.41222656, 0.41222656, 0.41222656]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_4",
+        "Transform3d": {
+          "translation": [-22.818005, -12.826976, 31.23263],
+          "rotation": [0.0, 307.6734, 0.0],
+          "scale": [0.65801775, 0.65801775, 0.65801775]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_3",
+        "Transform3d": {
+          "translation": [51.297077, -13.02892, 36.465664],
+          "rotation": [0.0, 288.16122, 0.0],
+          "scale": [0.41770247, 0.41770247, 0.41770247]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_2",
+        "Transform3d": {
+          "translation": [4.401601, -12.476683, -7.913483],
+          "rotation": [0.0, 38.225986, 0.0],
+          "scale": [0.42504016, 0.42504016, 0.42504016]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_1",
+        "Transform3d": {
+          "translation": [-11.809078, -13.117955, 36.031666],
+          "rotation": [0.0, 275.45853, 0.0],
+          "scale": [0.42767486, 0.42767486, 0.42767486]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rocher_0",
+        "Transform3d": {
+          "translation": [-31.674229, -12.303166, 7.7240767],
+          "rotation": [0.0, 55.790016, 0.0],
+          "scale": [0.3732803, 0.3732803, 0.3732803]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/epave.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/epave",
+        "Transform3d": {
+          "translation": [-30.0, -12.35, 22.0],
+          "rotation": [0.0, 35.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/bouee.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/bouee_3",
+        "Transform3d": {
+          "translation": [44.0, -0.9, -6.0],
+          "rotation": [0.0, 270.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/bouee.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/bouee_2",
+        "Transform3d": {
+          "translation": [30.0, -0.9, 34.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/bouee.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/bouee_1",
+        "Transform3d": {
+          "translation": [-34.0, -0.9, 30.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_4",
+        "Transform3d": {
+          "translation": [-35.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_5",
+        "Transform3d": {
+          "translation": [-25.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_6",
+        "Transform3d": {
+          "translation": [-15.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_7",
+        "Transform3d": {
+          "translation": [-5.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_8",
+        "Transform3d": {
+          "translation": [5.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_9",
+        "Transform3d": {
+          "translation": [15.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_10",
+        "Transform3d": {
+          "translation": [25.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_11",
+        "Transform3d": {
+          "translation": [35.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_12",
+        "Transform3d": {
+          "translation": [45.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_13",
+        "Transform3d": {
+          "translation": [55.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_14",
+        "Transform3d": {
+          "translation": [65.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_15",
+        "Transform3d": {
+          "translation": [75.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_0",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, -35.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_0",
+        "Transform3d": {
+          "translation": [77.5, 0.0, -35.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_1",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, -25.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_1",
+        "Transform3d": {
+          "translation": [77.5, 0.0, -25.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_2",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, -15.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_2",
+        "Transform3d": {
+          "translation": [77.5, 0.0, -15.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_3",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, -5.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_3",
+        "Transform3d": {
+          "translation": [77.5, 0.0, -5.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_4",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, 5.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_4",
+        "Transform3d": {
+          "translation": [77.5, 0.0, 5.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_5",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, 15.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_5",
+        "Transform3d": {
+          "translation": [77.5, 0.0, 15.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_6",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, 25.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_6",
+        "Transform3d": {
+          "translation": [77.5, 0.0, 25.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_7",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, 35.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_7",
+        "Transform3d": {
+          "translation": [77.5, 0.0, 35.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_8",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, 45.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_8",
+        "Transform3d": {
+          "translation": [77.5, 0.0, 45.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [-1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_ouest_9",
+        "Transform3d": {
+          "translation": [-77.5, 0.0, 55.0],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_est_9",
+        "Transform3d": {
+          "translation": [77.5, 0.0, 55.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/ponton.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/ponton_a",
+        "Transform3d": {
+          "translation": [-12.0, -0.35, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 7.0,
+              "radius": 2.4
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/port/phare.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/phare",
+        "Transform3d": {
+          "translation": [62.0, 0.1, 68.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_1",
+        "Transform3d": {
+          "translation": [-65.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_0",
+        "Transform3d": {
+          "translation": [-75.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_15",
+        "Transform3d": {
+          "translation": [75.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_14",
+        "Transform3d": {
+          "translation": [65.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_13",
+        "Transform3d": {
+          "translation": [55.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_12",
+        "Transform3d": {
+          "translation": [45.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_11",
+        "Transform3d": {
+          "translation": [35.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_10",
+        "Transform3d": {
+          "translation": [25.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_9",
+        "Transform3d": {
+          "translation": [15.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_8",
+        "Transform3d": {
+          "translation": [5.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_7",
+        "Transform3d": {
+          "translation": [-5.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_6",
+        "Transform3d": {
+          "translation": [-15.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_5",
+        "Transform3d": {
+          "translation": [-25.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_4",
+        "Transform3d": {
+          "translation": [-35.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_3",
+        "Transform3d": {
+          "translation": [-45.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_2",
+        "Transform3d": {
+          "translation": [-55.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_1",
+        "Transform3d": {
+          "translation": [-65.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/quai.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/quai_0",
+        "Transform3d": {
+          "translation": [-75.0, 0.0, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "port/eau",
+        "Transform3d": {
+          "translation": [0.0, -0.9, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Water": {
+          "kind": "ocean",
+          "size": [158.0, 108.0],
+          "wave_height": 0.05,
+          "flow": [0.0, 0.0],
+          "liquid": "water",
+          "depth": 11.1
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.17, 0.22, 0.09, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/essai_sol_est",
+        "Transform3d": {
+          "translation": [109.5, -0.56, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [63.0, 1.0, 109.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.17, 0.22, 0.09, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/essai_sol_ouest",
+        "Transform3d": {
+          "translation": [-109.5, -0.56, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [63.0, 1.0, 109.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.17, 0.22, 0.09, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/essai_sol_sud",
+        "Transform3d": {
+          "translation": [0.0, -0.56, 96.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [250.0, 1.0, 64.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.17, 0.22, 0.09, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/essai_sol_nord",
+        "Transform3d": {
+          "translation": [0.0, -0.56, -76.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [250.0, 1.0, 64.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "port/rive_est",
+        "Transform3d": {
+          "translation": [85.5, -6.25, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [16.0, 12.5, 136.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "port/rive_ouest",
+        "Transform3d": {
+          "translation": [-85.5, -6.25, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [16.0, 12.5, 136.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "port/rive_sud",
+        "Transform3d": {
+          "translation": [0.0, -6.25, 70.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [166.0, 12.5, 16.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "port/rive_nord",
+        "Transform3d": {
+          "translation": [0.0, -6.25, -48.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [166.0, 12.5, 16.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.3, 0.27, 0.19, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/fond",
+        "Transform3d": {
+          "translation": [0.0, -12.5, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [166.0, 1.0, 116.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "phase": "attente",
+          "time": 0,
+          "saved": 0,
+          "total": 6,
+          "best": 0
+        },
+        "Name": "port/regles",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 10.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Zone": {
+          "size": [190.0, 60.0, 140.0],
+          "offset": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "zone": "port"
+        },
+        "Name": "port/origine",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.4, -1.0, -0.3],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 3.0,
+          "ambient": [0.18, 0.2, 0.24],
+          "shadows": true
+        },
+        "Name": "essai/soleil",
+        "Transform3d": {
+          "translation": [0.0, 30.0, 0.0],
+          "rotation": [-32.0, 40.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 17.2,
+          "day_length": 0.0,
+          "weather": "clear",
+          "wind": [5.5, 1.5],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "essai/ciel"
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/bouee.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/bouee_0",
+        "Transform3d": {
+          "translation": [-34.0, -0.9, -8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "radius": 17
+        },
+        "Name": "port/depot",
+        "Transform3d": {
+          "translation": [-3.0, 0.0, -43.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/panneau.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/panneau",
+        "Transform3d": {
+          "translation": [1.0, 0.0, -44.5],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.42, 0.44, 0.46, 1.0],
+          "metallic": 0.9,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rampe_b",
+        "Transform3d": {
+          "translation": [14.0, -0.2, -39.4],
+          "rotation": [9.6, 0.0, 0.0],
+          "scale": [2.4, 0.06, 2.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "port/ponton_b_solide",
+        "Transform3d": {
+          "translation": [14.0, -0.65, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.1, 0.6, 24.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/ponton.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/ponton_b",
+        "Transform3d": {
+          "translation": [14.0, -0.35, -40.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.42, 0.44, 0.46, 1.0],
+          "metallic": 0.9,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/rampe_a",
+        "Transform3d": {
+          "translation": [-12.0, -0.2, -39.4],
+          "rotation": [9.6, 0.0, 0.0],
+          "scale": [2.4, 0.06, 2.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "port/ponton_a_solide",
+        "Transform3d": {
+          "translation": [-12.0, -0.65, -28.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.1, 0.6, 24.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_3",
+        "Transform3d": {
+          "translation": [-45.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/port/rochers.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "port/digue_sud_2",
+        "Transform3d": {
+          "translation": [-55.0, 0.0, 62.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    }
+  ]
+}

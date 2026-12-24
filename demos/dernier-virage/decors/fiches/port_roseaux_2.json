@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/port_roseaux_2.glb",
+  "description": "Touffe de roseaux, 1,7 m de haut",
+  "taille": [1.864, 1.706, 1.617],
+  "bas": [-1.0642, -0.06, -0.8483],
+  "haut": [0.8, 1.6462, 0.7688],
+  "triangles": 28,
+  "matieres": 1,
+  "ko": 321,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

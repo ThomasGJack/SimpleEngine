@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/rayon_boutique.glb",
+  "description": "Gondole de boutique à deux faces, 1,25 m, garnie de boîtes et bouteilles sans marque",
+  "taille": [1.25, 1.44, 0.78],
+  "bas": [-0.625, 0.0, -0.39],
+  "haut": [0.625, 1.44, 0.39],
+  "triangles": 2210,
+  "matieres": 2,
+  "ko": 232,
+  "controle": {"vide_max": 0.074, "vide_ou": [0.5, 0.39, 1.0], "traverse_max": 0.12, "traverse_ou": [0.15, -0.36, 1.35]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"convex": {"points": [[-0.625, 0.0, 0.39], [-0.625, 0.0, -0.39], [-0.625, 1.12, 0.39], [-0.625, 1.12, -0.39], [-0.625, 1.35, 0.2], [-0.625, 1.35, -0.2], [0.625, 0.0, 0.39], [0.625, 0.0, -0.39], [0.625, 1.12, 0.39], [0.625, 1.12, -0.39], [0.625, 1.35, 0.2], [0.625, 1.35, -0.2]]}}, "offset": [0, 0, 0], "friction": 0.7}
+}

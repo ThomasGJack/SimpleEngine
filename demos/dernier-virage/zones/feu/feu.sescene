@@ -1,0 +1,4587 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Data": {
+          "zone": "feu"
+        },
+        "Name": "feu/origine",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "phase": "attente",
+          "time": 0,
+          "saved": 100,
+          "best": 0,
+          "bottles": 0
+        },
+        "Name": "feu/regles",
+        "Transform3d": {
+          "translation": [0.0, 1.0, 0.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Zone": {
+          "size": [60.0, 12.0, 60.0],
+          "offset": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 17.2,
+          "day_length": 0.0,
+          "weather": "clear",
+          "wind": [0.8, 0.2],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "essai/ciel"
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.25, 0.15, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.95,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "essai/sol",
+        "Transform3d": {
+          "translation": [0.0, -0.25, 0.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [200.0, 0.5, 200.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 55.0,
+          "near": 0.1,
+          "far": 500.0,
+          "target": [0.0, 1.2, -4.0]
+        },
+        "Name": "essai/camera",
+        "Transform3d": {
+          "translation": [15.0, 8.0, 17.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.33, 0.29, 0.24, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.95,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/cour",
+        "Transform3d": {
+          "translation": [0.0, 0.01, 8.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [26.0, 0.02, 24.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_1",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -2.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_2",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -3.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_3",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -4.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_4",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -5.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_5",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -6.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_6",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -7.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_7",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 1.25, -8.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_8",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -2.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_9",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -3.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_10",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -4.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_11",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -5.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_12",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -6.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_13",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -7.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 2.4, 0.025],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_14",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [3.0, 1.25, -8.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.98, 2.4, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_15",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.5, 1.25, -9.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_16",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.5, 1.25, -9.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_17",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-0.5, 1.25, -9.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_18",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [0.5, 1.25, -9.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_19",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.5, 1.25, -9.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_20",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.5, 1.25, -9.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_21",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.5, 1.25, -2.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_22",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.5, 1.25, -2.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_23",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.5, 1.25, -2.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.025, 2.4, 0.98],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_mur_24",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.5, 1.25, -2.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.025, 2.4, 0.98]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_25",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -2.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_26",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -2.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_27",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -3.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_28",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -3.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_29",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -4.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_30",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -4.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_31",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -5.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_32",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -5.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_33",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -6.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_34",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -6.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_35",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -7.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_36",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -7.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_37",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.6, 3.15, -8.5],
+          "rotation": [-22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.98, 0.025, 3.5],
+          "absorption": 0.954
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 392.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.754, 0.564, 0.338, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.754, 0.564, 0.338],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.3393, 0.2538, 0.1521],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_toit_38",
+        "RealMaterial": {
+          "material": "wood_pine_eastern_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.6, 3.15, -8.5],
+          "rotation": [22.0, 90.0, 0.0],
+          "scale": [0.98, 0.025, 3.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [1.6, 0.03, 0.9],
+          "absorption": 0.98
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_table_39",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-0.9, 0.75, -5.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.6, 0.03, 0.9]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.06, 0.72, 0.06],
+          "absorption": 0.99
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_pied_40",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.25, 0.37, -4.3],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.06, 0.72, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.06, 0.72, 0.06],
+          "absorption": 0.99
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_pied_41",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-0.55, 0.37, -4.3],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.06, 0.72, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.06, 0.72, 0.06],
+          "absorption": 0.99
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_pied_42",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-1.25, 0.37, -5.7],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.06, 0.72, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [0.06, 0.72, 0.06],
+          "absorption": 0.99
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_pied_43",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-0.55, 0.37, -5.7],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.06, 0.72, 0.06]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_rideau_1",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.9, 1.35, -4.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_rideau_2",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.9, 1.35, -6.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_rideau_3",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-0.9, 1.35, -8.9],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.004, 1.9, 1.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [2.0, 0.03, 0.35],
+          "absorption": 0.98
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_etagere_47",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.75, 1.4, -7.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.0, 0.03, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "AudioOccluder": {
+          "size": [1.6, 0.03, 0.35],
+          "absorption": 0.98
+        },
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.435,
+          "restitution": 0.603,
+          "density": 761.6,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.576, 0.336, 0.197, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.576, 0.336, 0.197],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "wood",
+          "pattern_color": [0.25919998, 0.1512, 0.088649996],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.35,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_banc_48",
+        "RealMaterial": {
+          "material": "wood_oak_white_white",
+          "finish": "planed",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [0.2, 0.45, -5.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.6, 0.03, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {},
+        "Name": "feu/plan",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -5.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.55, 0.04, 0.03, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_caisse",
+        "Transform3d": {
+          "translation": [-12.0, 1.6, 13.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.4, 2.0, 5.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.55, 0.04, 0.03, 1.0],
+          "metallic": 0.3,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_cabine",
+        "Transform3d": {
+          "translation": [-8.0, 1.45, 13.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.4, 1.9, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.07, 0.09, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.1,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_pare_brise",
+        "Transform3d": {
+          "translation": [-6.98, 1.9, 13.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [2.0, 0.7, 0.05]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.05, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_roue_-14.1_-13.4",
+        "Transform3d": {
+          "translation": [-13.4, 0.5, 14.1],
+          "rotation": [0.0, 90.0, 90.0],
+          "scale": [1.0, 0.35, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.05, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_roue_-14.1_-11.6",
+        "Transform3d": {
+          "translation": [-11.6, 0.5, 14.1],
+          "rotation": [0.0, 90.0, 90.0],
+          "scale": [1.0, 0.35, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.05, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_roue_-14.1_-7.8",
+        "Transform3d": {
+          "translation": [-7.8, 0.5, 14.1],
+          "rotation": [0.0, 90.0, 90.0],
+          "scale": [1.0, 0.35, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.05, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_roue_-11.9_-13.4",
+        "Transform3d": {
+          "translation": [-13.4, 0.5, 11.9],
+          "rotation": [0.0, 90.0, 90.0],
+          "scale": [1.0, 0.35, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.05, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_roue_-11.9_-11.6",
+        "Transform3d": {
+          "translation": [-11.6, 0.5, 11.9],
+          "rotation": [0.0, 90.0, 90.0],
+          "scale": [1.0, 0.35, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.05, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_roue_-11.9_-7.8",
+        "Transform3d": {
+          "translation": [-7.8, 0.5, 11.9],
+          "rotation": [0.0, 90.0, 90.0],
+          "scale": [1.0, 0.35, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.6, 0.61, 0.62, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_rideau_-12.9",
+        "Transform3d": {
+          "translation": [-12.9, 1.6, 11.78],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.04, 1.5, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.6, 0.61, 0.62, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_rideau_-12",
+        "Transform3d": {
+          "translation": [-12.0, 1.6, 11.78],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.04, 1.5, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.6, 0.61, 0.62, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/camion_rideau_-11.1",
+        "Transform3d": {
+          "translation": [-11.1, 1.6, 11.78],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.04, 1.5, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu/gyrophare_-1",
+        "PointLight": {
+          "color": [0.1, 0.25, 1.0],
+          "intensity": 10.0,
+          "range": 9.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [-8.0, 2.7, 13.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu/gyrophare_1",
+        "PointLight": {
+          "color": [0.1, 0.25, 1.0],
+          "intensity": 10.0,
+          "range": 9.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [-8.0, 2.7, 12.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.25, 0.26, 1.0],
+          "metallic": 0.5,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/support_1",
+        "Transform3d": {
+          "translation": [-2.4, 0.4, 8.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.35, 0.8, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Grabbable": {
+          "reach": 0.8
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "feu/lance_1",
+        "Transform3d": {
+          "translation": [-2.4, 0.86, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.12, 0.55]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.25, 0.26, 1.0],
+          "metallic": 0.5,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/support_2",
+        "Transform3d": {
+          "translation": [-0.8, 0.4, 8.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.35, 0.8, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Grabbable": {
+          "reach": 0.8
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "feu/lance_2",
+        "Transform3d": {
+          "translation": [-0.8, 0.86, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.12, 0.55]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.25, 0.26, 1.0],
+          "metallic": 0.5,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/support_3",
+        "Transform3d": {
+          "translation": [0.8, 0.4, 8.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.35, 0.8, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Grabbable": {
+          "reach": 0.8
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "feu/lance_3",
+        "Transform3d": {
+          "translation": [0.8, 0.86, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.12, 0.55]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.25, 0.26, 1.0],
+          "metallic": 0.5,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/support_4",
+        "Transform3d": {
+          "translation": [2.4, 0.4, 8.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.35, 0.8, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Grabbable": {
+          "reach": 0.8
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "feu/lance_4",
+        "Transform3d": {
+          "translation": [2.4, 0.86, 8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.12, 0.55]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 327.99997,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.3, 0.6, 0.3],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 12.999999999999998
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.0025
+          },
+          "pressure": 839898.6782335253
+        },
+        "Grabbable": {
+          "reach": 0.6
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.5, 1.0],
+          "metallic": 1.0,
+          "roughness": 0.32,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.60439086, 0.5866246, 0.56818306],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.27197587, 0.26398107, 0.25568238],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bouteille_1",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.5, 0.32, -3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 0.6, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 327.99997,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.3, 0.6, 0.3],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 12.999999999999998
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.0025
+          },
+          "pressure": 839898.6782335253
+        },
+        "Grabbable": {
+          "reach": 0.6
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.5, 1.0],
+          "metallic": 1.0,
+          "roughness": 0.32,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.60439086, 0.5866246, 0.56818306],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.27197587, 0.26398107, 0.25568238],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bouteille_2",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.5, 0.32, -5.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 0.6, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.77,
+          "restitution": 0.597,
+          "density": 327.99997,
+          "sensor": false
+        },
+        "GasVolume": {
+          "size": [0.3, 0.6, 0.3],
+          "shape": "cylinder",
+          "contents": [
+            {
+              "gas": "propane",
+              "mass": 12.999999999999998
+            }
+          ],
+          "temperature": 293.15,
+          "shell": {
+            "material": "steel",
+            "thickness": 0.0025
+          },
+          "pressure": 839898.6782335253
+        },
+        "Grabbable": {
+          "reach": 0.6
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.25, 0.5, 1.0],
+          "metallic": 1.0,
+          "roughness": 0.32,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.60439086, 0.5866246, 0.56818306],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.27197587, 0.26398107, 0.25568238],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@bouteille",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bouteille_3",
+        "RealMaterial": {
+          "material": "steel",
+          "finish": "brushed",
+          "wet": false
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.5, 0.32, -7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 0.6, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.7, 0.6, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/abri",
+        "Transform3d": {
+          "translation": [10.0, 0.02, 8.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [5.0, 0.03, 3.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu/lumiere_4",
+        "PointLight": {
+          "color": [1.0, 0.86, 0.66],
+          "intensity": 16.0,
+          "range": 15.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [6.0, 4.4, -0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [1.0, 0.95, 0.85, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/lanterne_4",
+        "Transform3d": {
+          "translation": [6.0, 4.75, -0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.16, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.6,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/mat_4",
+        "Transform3d": {
+          "translation": [6.0, 2.4, -0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 4.8, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu/lumiere_3",
+        "PointLight": {
+          "color": [1.0, 0.86, 0.66],
+          "intensity": 16.0,
+          "range": 15.0,
+          "shadows": true
+        },
+        "Transform3d": {
+          "translation": [-6.0, 4.4, -0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [1.0, 0.95, 0.85, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/lanterne_3",
+        "Transform3d": {
+          "translation": [-6.0, 4.75, -0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.16, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.6,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/mat_3",
+        "Transform3d": {
+          "translation": [-6.0, 2.4, -0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 4.8, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu/lumiere_2",
+        "PointLight": {
+          "color": [1.0, 0.86, 0.66],
+          "intensity": 16.0,
+          "range": 15.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [5.6, 4.4, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [1.0, 0.95, 0.85, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/lanterne_2",
+        "Transform3d": {
+          "translation": [5.6, 4.75, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.16, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.6,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/mat_2",
+        "Transform3d": {
+          "translation": [5.6, 2.4, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 4.8, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "feu/lumiere_1",
+        "PointLight": {
+          "color": [1.0, 0.86, 0.66],
+          "intensity": 16.0,
+          "range": 15.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-8.0, 4.4, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [1.0, 0.95, 0.85, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/lanterne_1",
+        "Transform3d": {
+          "translation": [-8.0, 4.75, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.16, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.6,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/mat_1",
+        "Transform3d": {
+          "translation": [-8.0, 2.4, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 4.8, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_8",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.9, 1.35, -2.8],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_7",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.2, 1.35, -8.9],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.004, 1.9, 1.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_6",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.9, 1.35, -7.9],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_5",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.9, 1.35, -5.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_4",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [1.3, 1.35, -8.9],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.004, 1.9, 1.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_3",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.9, 1.35, -7.6],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_2",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [2.9, 1.35, -5.25],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.1,
+          "density": 1000.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "cloth",
+          "base_color": [0.694, 0.644, 0.539, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.85,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [0.694, 0.644, 0.539],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.3123, 0.2898, 0.24254999],
+          "pattern_scale": 4.0,
+          "pattern_amount": 0.0,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "feu/bois_tenture_1",
+        "RealMaterial": {
+          "material": "cotton_curtain",
+          "finish": "raw",
+          "wet": false
+        },
+        "Transform3d": {
+          "translation": [-2.9, 1.35, -3.4],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.1, 1.9, 0.004]
+        }
+      }
+    }
+  ]
+}

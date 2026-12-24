@@ -2610,3 +2610,12 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 |---|---|---|
 | Lampe placée dans un objet opaque | Une coque qui l'entoure à moins de 30 cm ne l'arrête pas, en ultra et dans l'image de référence | Un débutant met une boule brillante autour de sa lampe ; les cartes d'ombre faisaient déjà ainsi. Une caisse plus grande garde la lumière |
 | Lumière ultra pas encore compilée | La partie commence avec la lumière de la haute qualité, puis passe en ultra toute seule | Au tout premier lancement, le pilote y passe plus d'une minute sur un seul cœur ; une image juste mais plus simple vaut mieux qu'une attente |
+
+## Démos techniques dans le dépôt — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place des démos | Dans `main`, dossier `demos/`, et non dans un dépôt à part | Choix du mainteneur : ce sont des démos techniques, elles doivent suivre le moteur |
+| `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
+| Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
+| Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |

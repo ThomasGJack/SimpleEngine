@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/epicea_jeune.glb",
+  "description": "Jeune épicéa de 7 m",
+  "taille": [2.873, 7.55, 2.715],
+  "bas": [-1.5668, -0.3, -1.4208],
+  "haut": [1.3067, 7.25, 1.294],
+  "triangles": 972,
+  "matieres": 2,
+  "ko": 671,
+  "controle": {"vide_max": 0.018, "vide_ou": [0.06, 0.04, 2.14], "traverse_max": 0.02, "traverse_ou": [-0.0, 0.09, 0.35]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.15, "radius": 0.1008}}, "offset": [-0.0002, 0.15, 0.0002]}, {"shape": {"cylinder": {"half_height": 0.95, "radius": 0.0778}}, "offset": [-0.0039, 1.25, 0.0034]}]}}, "friction": 0.7}
+}

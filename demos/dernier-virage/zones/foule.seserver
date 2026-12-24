@@ -1,0 +1,15 @@
+# Essai du village seul, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/foule.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, le voleur du marché"
+bind = "127.0.0.1"
+port = 5040
+slots = 16
+tick_rate = 20.0
+scene = "foule/foule.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [0.0, -11.5]
+aoi_cell_size = 60.0

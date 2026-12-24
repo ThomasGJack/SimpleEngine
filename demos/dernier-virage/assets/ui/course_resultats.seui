@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "name": "course_resultats",
+  "focus": "course.again",
+  "back": "race.menu",
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "align": "center",
+    "justify": "center",
+    "background": "#0c0d10@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 30,
+        "gap": 10,
+        "width": 480,
+        "children": [
+          {
+            "type": "text",
+            "text": "",
+            "size": 40,
+            "id": "course.result",
+            "bind": "Course.RaceHud.result"
+          },
+          {
+            "type": "text",
+            "text": "",
+            "size": 16,
+            "color": "text_muted",
+            "id": "course.result.detail",
+            "bind": "Course.RaceHud.result_detail",
+            "wrap": true,
+            "width": 416
+          },
+          {
+            "type": "panel",
+            "gap": 7,
+            "padding": [
+              8,
+              0,
+              12,
+              0
+            ],
+            "children": [
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.0",
+                "bind": "Course.RaceHud.standings.0",
+                "visible_if": "Course.RaceHud.standings.0"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.1",
+                "bind": "Course.RaceHud.standings.1",
+                "visible_if": "Course.RaceHud.standings.1"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.2",
+                "bind": "Course.RaceHud.standings.2",
+                "visible_if": "Course.RaceHud.standings.2"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.3",
+                "bind": "Course.RaceHud.standings.3",
+                "visible_if": "Course.RaceHud.standings.3"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.4",
+                "bind": "Course.RaceHud.standings.4",
+                "visible_if": "Course.RaceHud.standings.4"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.5",
+                "bind": "Course.RaceHud.standings.5",
+                "visible_if": "Course.RaceHud.standings.5"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.6",
+                "bind": "Course.RaceHud.standings.6",
+                "visible_if": "Course.RaceHud.standings.6"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 17,
+                "id": "course.result.7",
+                "bind": "Course.RaceHud.standings.7",
+                "visible_if": "Course.RaceHud.standings.7"
+              }
+            ]
+          },
+          {
+            "type": "button",
+            "id": "course.again",
+            "text": "Rejouer",
+            "action": "race.start",
+            "width": 416,
+            "variant": "primary"
+          },
+          {
+            "type": "button",
+            "id": "course.garage",
+            "text": "Changer de voiture",
+            "action": "open:garage",
+            "width": 416
+          },
+          {
+            "type": "button",
+            "id": "course.menu",
+            "text": "Menu",
+            "action": "race.menu",
+            "width": 416
+          }
+        ]
+      }
+    ]
+  }
+}

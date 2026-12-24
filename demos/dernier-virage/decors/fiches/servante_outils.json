@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/servante_outils.glb",
+  "description": "Servante d'atelier rouge à six tiroirs, sur roulettes",
+  "taille": [0.803, 1.128, 0.499],
+  "bas": [-0.4435, 0.0015, -0.259],
+  "haut": [0.36, 1.13, 0.24],
+  "triangles": 1292,
+  "matieres": 1,
+  "ko": 144,
+  "controle": {"vide_max": 0.029, "vide_ou": [-0.35, 0.24, 0.14], "traverse_max": 0.043, "traverse_ou": [0.08, 0.02, 1.01]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.35, 0.415, 0.24]}}, "offset": [0.0, 0.55, -0.005]}, {"shape": {"cylinder": {"half_height": 0.09, "radius": 0.035}}, "offset": [-0.2, 1.03, 0.12]}, {"shape": {"box": {"half_extents": [0.015, 0.015, 0.15]}}, "offset": [-0.43, 0.88, -0.0]}]}}, "friction": 0.7}
+}

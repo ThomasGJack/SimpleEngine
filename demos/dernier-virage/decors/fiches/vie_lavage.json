@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_lavage.glb",
+  "description": "Poste de lave-glace : distributeur d'essuie-tout, seau, raclettes et gants, à fixer contre un poteau",
+  "taille": [0.707, 1.234, 0.58],
+  "bas": [-0.207, 0.0, -0.42],
+  "haut": [0.5, 1.2338, 0.16],
+  "triangles": 817,
+  "matieres": 1,
+  "ko": 117,
+  "controle": {"vide_max": 0.09, "vide_ou": [0.01, 0.28, 0.43], "traverse_max": 0.193, "traverse_ou": [-0.01, 0.3, 1.22]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.175, 0.565, 0.135]}}, "offset": [0.0, 0.56, -0.0]}, {"shape": {"box": {"half_extents": [0.15, 0.38, 0.145]}}, "offset": [0.34, 0.38, -0.0]}, {"shape": {"cylinder": {"half_height": 0.12, "radius": 0.125}}, "offset": [0.0, 0.55, -0.275]}]}}, "friction": 0.7}
+}

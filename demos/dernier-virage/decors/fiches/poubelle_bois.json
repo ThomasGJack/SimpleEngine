@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/poubelle_bois.glb",
+  "description": "Corbeille de tri habillée de lattes, toit de tôle, 1,15 m",
+  "taille": [0.7, 1.115, 0.7],
+  "bas": [-0.35, 0.0, -0.35],
+  "haut": [0.35, 1.115, 0.35],
+  "triangles": 1552,
+  "matieres": 3,
+  "ko": 333,
+  "controle": {"vide_max": 0.051, "vide_ou": [-0.17, -0.24, 0.07], "traverse_max": 0.005, "traverse_ou": [-0.19, 0.19, 1.12]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.307, 0.37, 0.307]}}, "offset": [0.0, 0.44, -0.0]}, {"shape": {"box": {"half_extents": [0.35, 0.025, 0.35]}}, "offset": [0.0, 1.085, -0.0]}, {"shape": {"box": {"half_extents": [0.0225, 0.53, 0.0225]}}, "offset": [-0.27, 0.53, 0.27]}, {"shape": {"box": {"half_extents": [0.0225, 0.53, 0.0225]}}, "offset": [-0.27, 0.53, -0.27]}, {"shape": {"box": {"half_extents": [0.0225, 0.53, 0.0225]}}, "offset": [0.27, 0.53, 0.27]}, {"shape": {"box": {"half_extents": [0.0225, 0.53, 0.0225]}}, "offset": [0.27, 0.53, -0.27]}]}}, "friction": 0.7}
+}

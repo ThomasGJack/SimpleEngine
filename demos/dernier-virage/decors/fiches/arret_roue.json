@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/arret_roue.glb",
+  "description": "Butée de roue en béton de 1,8 m, bandes jaunes",
+  "taille": [1.8, 0.106, 0.162],
+  "bas": [-0.9, 0.0, -0.0824],
+  "haut": [0.9, 0.106, 0.08],
+  "triangles": 100,
+  "matieres": 3,
+  "ko": 85,
+  "controle": {"vide_max": 0.0, "vide_ou": [-0.38, -0.05, 0.1], "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"convex": {"points": [[-0.9, 0.0, 0.08], [-0.9, 0.0, -0.08], [-0.9, 0.05, -0.075], [-0.9, 0.1, -0.05], [-0.9, 0.1, 0.05], [-0.9, 0.05, 0.075], [0.9, 0.0, 0.08], [0.9, 0.0, -0.08], [0.9, 0.05, -0.075], [0.9, 0.1, -0.05], [0.9, 0.1, 0.05], [0.9, 0.05, 0.075]]}}, "offset": [0, 0, 0], "friction": 0.7}
+}

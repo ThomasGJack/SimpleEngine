@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/barriere_levante.glb",
+  "description": "Barrière levante du parking, lisse de 4 m relevée à 82°",
+  "taille": [0.842, 4.789, 0.46],
+  "bas": [-0.25, 0.0, -0.235],
+  "haut": [0.5923, 4.789, 0.225],
+  "triangles": 360,
+  "matieres": 2,
+  "ko": 72,
+  "controle": {"vide_max": 0.025, "vide_ou": [-0.1, 0.19, 0.6], "traverse_max": 0.025, "traverse_ou": [-0.11, 0.22, 0.68]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.25, 0.05, 0.225]}}, "offset": [0.0, 0.05, -0.0]}, {"shape": {"box": {"half_extents": [0.185, 0.5, 0.155]}}, "offset": [0.0, 0.6, -0.0]}, {"shape": {"convex": {"points": [[-0.027, 0.3684, -0.225], [-0.1261, 0.3823, -0.225], [0.5923, 4.7751, -0.225], [0.4933, 4.789, -0.225], [-0.027, 0.3684, -0.175], [-0.1261, 0.3823, -0.175], [0.5923, 4.7751, -0.175], [0.4933, 4.789, -0.175]]}}, "offset": [0, 0, 0]}]}}, "friction": 0.7}
+}

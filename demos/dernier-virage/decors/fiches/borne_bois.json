@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/borne_bois.glb",
+  "description": "Borne de bois de 90 cm, tête chanfreinée, bague blanche",
+  "taille": [0.175, 0.9, 0.175],
+  "bas": [-0.0875, 0.0, -0.0875],
+  "haut": [0.0875, 0.9, 0.0875],
+  "triangles": 184,
+  "matieres": 2,
+  "ko": 192,
+  "controle": {"vide_max": 0.013, "vide_ou": [-0.08, -0.02, 0.9], "traverse_max": 0.003, "traverse_ou": [0.03, -0.08, 0.77]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"cylinder": {"half_height": 0.45, "radius": 0.085}}, "offset": [0.0, 0.45, -0.0], "friction": 0.7}
+}

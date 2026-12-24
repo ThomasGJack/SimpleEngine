@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouleau.glb",
+  "description": "Bouleau de 11 m, écorce blanche",
+  "taille": [5.642, 11.387, 5.38],
+  "bas": [-2.9782, -0.3, -2.4798],
+  "haut": [2.6642, 11.0867, 2.9001],
+  "triangles": 1944,
+  "matieres": 2,
+  "ko": 751,
+  "controle": {"vide_max": 0.024, "vide_ou": [0.05, 0.05, 2.98], "traverse_max": 0.024, "traverse_ou": [-0.0, 0.13, 0.3]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.125, "radius": 0.1414}}, "offset": [0.0002, 0.125, 0.001]}, {"shape": {"cylinder": {"half_height": 0.675, "radius": 0.1126}}, "offset": [0.0018, 0.925, 0.0105]}, {"shape": {"cylinder": {"half_height": 0.7, "radius": 0.0992}}, "offset": [0.0062, 2.3, 0.0356]}]}}, "friction": 0.7}
+}

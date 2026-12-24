@@ -1,0 +1,11 @@
+# Partie en ligne : cargo run --release -p server -- --config assets/course.seserver
+# Les places sans joueur sont tenues par l'IA.
+version = 1
+name = "Dernier Virage"
+bind = "0.0.0.0"
+port = 5000
+slots = 6
+tick_rate = 20.0
+scene = "scenes/course.sescene"
+player_speed = 5.0
+aoi_cell_size = 400.0

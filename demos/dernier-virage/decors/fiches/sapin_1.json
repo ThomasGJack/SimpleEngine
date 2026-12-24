@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sapin_1.glb",
+  "description": "Épicéa élancé de 18 m",
+  "taille": [5.284, 18.55, 5.525],
+  "bas": [-2.7414, -0.3, -2.5596],
+  "haut": [2.5422, 18.25, 2.9658],
+  "triangles": 4888,
+  "matieres": 2,
+  "ko": 775,
+  "controle": {"vide_max": 0.028, "vide_ou": [0.06, 0.14, 5.02], "traverse_max": 0.036, "traverse_ou": [0.15, 0.16, 0.44]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.2388}}, "offset": [0.0001, 0.2, -0.0002]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.188}}, "offset": [-0.0, 1.5, 0.0]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.1621}}, "offset": [-0.0043, 3.9, 0.0103]}]}}, "friction": 0.7}
+}

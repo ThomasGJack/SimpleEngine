@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_paillasson.glb",
+  "description": "Paillasson de coco « BIENVENUE », 1,1 × 0,7 m",
+  "taille": [1.1, 0.026, 0.7],
+  "bas": [-0.55, 0.0, -0.35],
+  "haut": [0.55, 0.0262, 0.35],
+  "triangles": 189,
+  "matieres": 1,
+  "ko": 77,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

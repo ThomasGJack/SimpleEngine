@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/mural_boutique.glb",
+  "description": "Rayonnage mural de boutique, 1,25 × 0,42 × 2 m, garni",
+  "taille": [1.25, 2.005, 0.425],
+  "bas": [-0.625, 0.0, -0.21],
+  "haut": [0.625, 2.005, 0.215],
+  "triangles": 1298,
+  "matieres": 2,
+  "ko": 171,
+  "controle": {"vide_max": 0.122, "vide_ou": [0.36, 0.21, 1.85], "traverse_max": 0.005, "traverse_ou": [-0.4, -0.22, 1.15]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"box": {"half_extents": [0.625, 1.0, 0.21]}}, "offset": [0.0, 1.0, -0.0], "friction": 0.7}
+}
