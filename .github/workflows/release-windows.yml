@@ -14,7 +14,7 @@ on:
         type: string
         default: ""
       installeur_de:
-        description: "Avec « installeur » : numéro d'une exécution dont l'installeur est réutilisé, pour refaire seulement les essais"
+        description: "Avec « installeur » : numéro d'une exécution, ici ou de release.yml, dont l'installeur est réutilisé : seuls les essais sont faits"
         type: string
         default: ""
   # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
@@ -164,7 +164,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: installeur-windows
+          # « windows » : les fichiers d'une publication (release.yml).
+          pattern: "{installeur-windows,windows}"
+          merge-multiple: true
           path: neuf
           run-id: ${{ inputs.installeur_de || github.run_id }}
           github-token: ${{ github.token }}
