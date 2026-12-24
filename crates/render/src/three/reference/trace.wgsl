@@ -1268,21 +1268,6 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
         }
         let m = brdf_view(s.base, s.metallic, s.roughness, dot(s.normal, v));
-        var ideal = m;
-        if m.roughness < floor_roughness {
-            ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
-        }
-        let split_here = is_first && !first.glass;
-        if split_here {
-            first.diffuse_albedo = m.diffuse_albedo;
-            first.specular_albedo = m.specular_albedo;
-        }
-        splitting = split_here;
-        radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
-        splitting = false;
-        // Le cache ne garde que la lumière déjà rebondie : elle change peu d'une case à l'autre et
-        // d'une direction à l'autre. Celle des lampes et du soleil dépend du regard, même sur une
-        // surface rugueuse : elle vient d'être calculée ici, au point exact.
         if cached && bounce > 0u && s.shading != 4u && s.roughness >= CACHE_ROUGHNESS && s.metallic < 0.5 {
             let size = cache_size(s.position);
             let albedo = max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
@@ -1311,6 +1296,18 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
             }
         }
+        var ideal = m;
+        if m.roughness < floor_roughness {
+            ideal = brdf_view(s.base, s.metallic, floor_roughness, dot(s.normal, v));
+        }
+        let split_here = is_first && !first.glass;
+        if split_here {
+            first.diffuse_albedo = m.diffuse_albedo;
+            first.specular_albedo = m.specular_albedo;
+        }
+        splitting = split_here;
+        radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
+        splitting = false;
 
         // Direction suivante, tirée selon le matériau.
         var l: vec3<f32>;
