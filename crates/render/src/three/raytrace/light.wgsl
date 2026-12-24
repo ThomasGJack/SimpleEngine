@@ -444,6 +444,10 @@ fn shared_edge(p: vec2<i32>, t: f32, drawn: f32) -> bool {
     return all(both);
 }
 
+// Reflet net : un nouveau tirage compte double. Rien n'y lisse le grain, et les tirages des toutes
+// premières images, faits avant que le cache de lumière soit rempli, y restaient en points clairs.
+const SHARP_GROWTH: f32 = 0.5;
+
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
@@ -521,7 +525,8 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                         seen.specular *= vec4<f32>(vec3<f32>(keep), keep * keep);
                         seen.state.y = select(seen.state.y, min(seen.state.y, DOUBT), abs(keep - 1.0) > 0.02);
                     }
-                    state.y = max(min(seen.state.y + drawn_now, params.prev_camera.w), drawn_now);
+                    let grown = drawn_now * select(1.0, SHARP_GROWTH, g.roughness < 0.15 && seen.state.y >= 4.0);
+                    state.y = max(min(seen.state.y + grown, params.prev_camera.w), drawn_now);
                     specular = mix(seen.specular, specular, drawn_now / max(state.y, 1.0));
                 }
             }
