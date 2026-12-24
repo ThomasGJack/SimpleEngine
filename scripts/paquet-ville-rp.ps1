@@ -51,6 +51,8 @@ foreach ($modele in "car", "plane") {
 Copy-Item "assets\crowd.toml" "$jeu\assets\"
 Copy-Item "assets\fonts\Manrope.ttf" "$jeu\assets\fonts\"
 Copy-Item "LICENSE" "$jeu\LICENCE.txt"
+cargo run --release -p se_build --bin sebuild -- --licences jeu "$jeu\LICENCES-TIERS.txt"
+if ($LASTEXITCODE -ne 0) { throw "licences des autres auteurs non écrites" }
 
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText((Join-Path (Resolve-Path $jeu) "multijoueur.toml"), @"

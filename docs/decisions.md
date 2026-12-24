@@ -2548,3 +2548,14 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Outil à plusieurs modes | Le mode le plus risqué compte ; `use_tool` porte donc le pire cas | Le logiciel d'IA décide avant de voir les arguments |
 | « Tourné vers l'extérieur » | Internet, Steam, serveur distant, joueurs connectés et textes qu'ils écrivent | Ce qui en revient n'est pas sûr, ce qui y part ne se reprend pas |
 | Permissions | Inchangées | Les annotations informent, les permissions bloquent |
+
+## Licences des briques embarquées — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Contenu de `LICENCES.txt` | Toutes les briques du programme livré, avec leurs textes, et une liste par programme et par système | MIT, Apache, BSD et les autres demandent de joindre leur mention à chaque copie, donc à chaque jeu vendu |
+| D'où vient la liste | `cargo tree` par programme, dans un test, sans `cargo-about` ; liste générée versionnée dans le dépôt | Aucun outil de plus, et l'éditeur installé construit un jeu sans les sources |
+| Licence au choix | La première acceptée dont le texte est fourni, MIT d'abord | Moins de texte à livrer, et les auteurs restent nommés |
+| Licences acceptées | Celles qui vont avec la GPL v3 et avec un jeu fermé et payant ; la MPL 2.0 en fait partie, avec l'adresse des sources | Un créateur ne doit jamais découvrir une obligation cachée |
+| Protocoles Wayland de KDE | Gardés et cités : leurs fichiers sont en LGPL 2.1, mais seules leurs interfaces entrent dans le programme Linux | La LGPL permet cet usage ; rien à changer pour le jeu |
+| Valeurs des matériaux | Sources citées une à une dans `LICENCES.txt` | Certaines tables demandent de nommer leurs auteurs |

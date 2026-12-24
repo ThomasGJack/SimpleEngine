@@ -6,6 +6,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- **Les jeux exportés citent tous les auteurs du moteur.** `LICENCES.txt` ne nommait que SimpleEngine et Material Maker. Il donne maintenant chaque brique contenue dans le jeu (paquets Rust, bibliothèque standard, Luau, polices, données), avec sa licence, le texte demandé par ses auteurs et l'adresse de son code. Même chose pour le serveur livré avec un jeu en ligne, Android, le navigateur, les démos et le moteur installé (`LICENCES-TIERS.txt`). Pour un jeu déjà distribué, refaire l'export et livrer le nouveau fichier.
+- Un test refuse une dépendance dont la licence manque, est inconnue ou n'irait pas avec un jeu vendu.
+
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.
