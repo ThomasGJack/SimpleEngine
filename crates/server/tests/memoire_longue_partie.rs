@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::world::World;
-use se_admin::{CheatGuard, GuardSettings};
+use se_admin::{CheatGuard, GuardSettings, PlayerHistory};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
 use server::{GameServer, ServerSetup};
 
@@ -88,6 +88,8 @@ fn memory_in_use_does_not_grow_with_time() {
         enabled: false,
         ..GuardSettings::default()
     });
+    // Retours en arrière de l'administration : borné, mais il met 30 minutes à se remplir.
+    game.admin.history = PlayerHistory::new(1);
     game.net
         .spawn_bots(&mut game.engine.world, usize::try_from(bots).unwrap());
     let addr = game.net.local_addr().unwrap();
