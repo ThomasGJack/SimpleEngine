@@ -13,7 +13,7 @@ use crate::three::pipelines::{Job, Later, RenderPipeline};
 /// Points par côté de la carte des directions : 1,6° chacun.
 const SIDE: u32 = 128;
 const SUMS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
-/// Rayons retenus par point : quatre à huit secondes de mesure.
+/// Rayons retenus par point : environ une minute de mesure en « moyen ».
 const WINDOW: f32 = 1024.0;
 /// Distance (m) entre la caméra et l'ancre au-delà de laquelle la carte est redressée.
 const DRIFT: f32 = 60.0;
@@ -176,17 +176,17 @@ impl Bounces {
     }
 
     /// Tire les rayons de l'image et met le rapport à jour. `vault` : groupe de la Voûte, sans la
-    /// carte des rapports.
+    /// carte des rapports. `squares` : carrés de la carte mesurés à cette image, sur 16.
     pub(super) fn measure(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (pipelines, shared, vault): (&BouncePipelines, SkyGroups<'_>, &wgpu::BindGroup),
-        (rays, mirror): (u32, bool),
+        (squares, mirror): (u32, bool),
     ) {
         let uniform = BounceUniform {
             moved: self.moved.map_or([0.0; 4], |m| m.extend(1.0).to_array()),
-            count: [self.keep, WINDOW, rays as f32, self.count as f32],
+            count: [self.keep, WINDOW, squares as f32, self.count as f32],
             show: [f32::from(u8::from(mirror)), 0.0, 0.0, 0.0],
         };
         gpu.queue

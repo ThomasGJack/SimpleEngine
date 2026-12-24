@@ -383,7 +383,7 @@ fn gap(
     // suite courte tire plus de rayons par image.
     let vault = SkyVault {
         refresh: 4,
-        bounces: if images < 100 { 16 } else { 4 },
+        bounces: 16,
         ..PostSettings::preset(Quality::High).sky
     };
     let mut played = None;
@@ -492,7 +492,7 @@ fn bounces_bring_the_clouds_to_the_reference() {
         return;
     };
     let case = cases().into_iter().find(|c| c.0 == "de face").unwrap();
-    let gap = gap(&mut r, case, 64, (144, 40));
+    let gap = gap(&mut r, case, 64, (144, 120));
     assert!(gap.model() < 0.1, "{gap:?}");
     assert!(gap.whole.abs() < 0.05, "{gap:?}");
 }

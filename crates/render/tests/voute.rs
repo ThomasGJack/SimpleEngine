@@ -513,6 +513,71 @@ fn a_flash_is_right_while_turning_and_in_the_water() {
     }
 }
 
+/// La nuit, l'éclair éclaire le sol dès son image et n'y laisse rien. Une pièce fermée reste noire.
+#[test]
+fn a_flash_lights_the_ground_but_not_a_closed_room() {
+    let Some(r) = renderer(W / 4, H / 4) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let block = |center: [f32; 3], size: [f32; 3]| {
+        let place = Mat4::from_translation(Vec3::from(center)) * Mat4::from_scale(size.into());
+        ModelInstance::new(studio.cube, place)
+    };
+    let ground = block([0.0, -0.5, 0.0], [60.0, 1.0, 60.0]);
+    let room = vec![
+        ground,
+        block([0.0, 4.5, 0.0], [10.0, 1.0, 10.0]),
+        block([4.5, 2.0, 0.0], [1.0, 4.0, 10.0]),
+        block([-4.5, 2.0, 0.0], [1.0, 4.0, 10.0]),
+        block([0.0, 2.0, 4.5], [10.0, 4.0, 1.0]),
+        block([0.0, 2.0, -4.5], [10.0, 4.0, 1.0]),
+    ];
+    let mut camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 2.0), Vec3::new(0.0, 0.0, -1.0));
+    camera.fov_y = 50f32.to_radians();
+    let mut light_of = |instances: &[ModelInstance]| {
+        let mut shown = Vec::new();
+        for at in 0..44 {
+            let sky = Sky {
+                sun_direction: Vec3::new(0.5, 0.8, 0.2).normalize(),
+                fog_density: 0.0,
+                living: true,
+                glow: if at == 41 { 1.0 } else { 0.0 },
+                time: at as f32 * DT,
+                ..Sky::default()
+            };
+            let frame = Frame3d {
+                light: sky.light(),
+                time: sky.time,
+                sky: Some(sky),
+                continuous: at > 0,
+                post: PostSettings {
+                    exposure: PostSettings::off().exposure,
+                    sky: SkyVault {
+                        bounces: 0,
+                        ..SkyVault::default()
+                    },
+                    ..PostSettings::preset(Quality::Medium)
+                },
+                ..Frame3d::new(camera, instances)
+            };
+            let image = studio.r.render_3d(&frame).unwrap();
+            let sum: u64 = image.rgba().iter().map(|&c| u64::from(c)).sum();
+            shown.push(sum as f32 / image.rgba().len() as f32);
+            if at == 41 {
+                save(&format!("éclair au sol {}", instances.len()), &image);
+            }
+        }
+        [shown[40], shown[41], shown[43]]
+    };
+    let outside = light_of(&[ground]);
+    let inside = light_of(&room);
+    println!("avant, pendant, après : dehors {outside:?}, pièce {inside:?}");
+    assert!(outside[1] > outside[0] + 20.0, "sol noir : {outside:?}");
+    assert!((outside[2] - outside[0]).abs() < 1.0, "{outside:?}");
+    assert!(inside[1] < inside[0] + 2.0, "pièce éclairée : {inside:?}");
+}
+
 /// L'image ne ralentit pas pendant un éclair : le ciel n'est pas recalculé en entier.
 #[test]
 fn a_flash_costs_little() {

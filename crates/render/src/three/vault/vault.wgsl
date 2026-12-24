@@ -177,10 +177,23 @@ fn fs_whole(in: Full) -> @location(0) vec4<f32> {
 fn fs_lit(in: Full) -> @location(0) vec4<f32> {
     let at = floor(in.clip.xy);
     let c = textureLoad(layer, vec2<i32>(at), 0);
-    let uv = ((at - vault.block.xy) / vault.block.z + 0.5) / vault.sizes.zw;
-    let covered = 1.0 - textureSampleLevel(ray_color, smooth_edge, uv, 0.0).a;
-    let flash = textureSampleLevel(ray_far, smooth_edge, uv, 0.0).yzw / max(covered, 0.02);
-    return vec4<f32>(c.rgb + flash * clamp(1.0 - c.a, 0.0, 1.0), c.a);
+    // Neuf rayons autour du pixel, pondérés en cloche : à quatre, le bord d'un nuage éclairé
+    // montrait les blocs en escalier.
+    let place = (at - vault.block.xy) / vault.block.z;
+    let nearest = floor(place + 0.5);
+    let last = vec2<i32>(vault.sizes.zw) - 1;
+    var flash = vec3<f32>(0.0);
+    var covered = 0.0;
+    for (var k = 0; k < 9; k++) {
+        let ray = nearest + vec2<f32>(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+        let off = ray - place;
+        let w = exp(-1.2 * dot(off, off));
+        let here = clamp(vec2<i32>(ray), vec2<i32>(0), last);
+        flash += w * textureLoad(ray_far, here, 0).yzw;
+        covered += w * (1.0 - textureLoad(ray_color, here, 0).a);
+    }
+    let light = flash / max(covered, 0.02);
+    return vec4<f32>(c.rgb + light * clamp(1.0 - c.a, 0.0, 1.0), c.a);
 }
 
 // --- Reprise de l'image précédente ----------------------------------------------------------

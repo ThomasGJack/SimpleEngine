@@ -105,7 +105,11 @@ fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
         let lean = cloud_data.drift.xy / (length(cloud_data.drift.xy) + 1.0) * 0.6 * p.y;
         let at = vec3<f32>(q.x + lean.x, 0.35 * p.y, q.z + lean.y) / NOISE_SIZE;
         let wide = textureSampleLevel(noise_tex, wrap, at * 1.3, 0.0).g;
-        let thin = textureSampleLevel(noise_tex, wrap, at * vec3<f32>(6.1, 1.0, 6.1), 0.0).g;
+        // Les traînées fines ne comptent pas dans l'ombre : une lecture de moins.
+        var thin = wide;
+        if fine {
+            thin = textureSampleLevel(noise_tex, wrap, at * vec3<f32>(6.1, 1.0, 6.1), 0.0).g;
+        }
         let shaft = remap(0.7 * wide + 0.3 * thin, 0.3, 0.7);
         let there = smoothstep(0.0, 1.0, rain / (12.0 + 0.55 * rain) - 1.9 * (1.0 - shaft));
         out.rain = 0.00025 * pow(rain, 0.67) * (0.4 + 1.2 * thin) * there;
@@ -125,7 +129,7 @@ fn sun_depth(p: vec3<f32>, sun: vec3<f32>, count: f32) -> f32 {
     let growth = pow(reach / after, 1.0 / (count - 1.0));
     for (var i = 0; i < i32(count); i++) {
         let q = p + sun * 0.5 * (before + after);
-        let m = matter(q, cloud_map(q.xz), before < 500.0);
+        let m = matter(q, cloud_map(q.xz), before < 500.0 && q.y > cloud_data.near_map.w - 60.0);
         tau += (m.water + m.ice + m.rain) * (after - before);
         before = after;
         after *= growth;
@@ -319,7 +323,8 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         if sigma < 1e-6 {
             continue;
         }
-        let tau = sun_depth(p, sun, sun_steps);
+        // La pluie, diffuse, se contente d'une ombre grossière : sous une averse, elle remplit l'écran.
+        let tau = sun_depth(p, sun, select(6.0, sun_steps, cloudy));
         let single = (phase_water * m.water + phase_ice * m.ice + phase_rain * m.rain) / sigma;
         let sides = depths(p, map);
         let light = cloud_scatter(p, tau, single, rd, sides);

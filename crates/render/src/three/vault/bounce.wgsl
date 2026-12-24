@@ -11,7 +11,7 @@ struct Bounce {
     // xyz : place de l'ancre vue de la précédente ; w : 1 si elle a bougé.
     moved: vec4<f32>,
     // x : part gardée des images passées, y : rayons retenus au plus par point,
-    // z : rayons de cette image par point, w : numéro d'image.
+    // z : carrés de la carte mesurés à cette image, sur 16, w : numéro d'image.
     count: vec4<f32>,
     // x : 1 si l'eau reflète aussi le ciel.
     show: vec4<f32>,
@@ -25,6 +25,13 @@ struct Bounce {
 const MOST_BOUNCES: i32 = 100;
 // Rayons à partir desquels la mesure compte pour moitié : avant, le hasard se verrait.
 const TRUST: f32 = 250.0;
+// Une ombre du soleil mesurée sur ce nombre.
+const ONE_IN: f32 = 4.0;
+// À moins de 12° du soleil, l'éclat change vite et le hasard est le plus fort : plus de rayons.
+const AROUND_SUN: f32 = 0.978;
+const MORE: f32 = 4.0;
+// Trajet sans rencontre après lequel un rayon est tenu pour sorti des nuages (m).
+const NEAR: f32 = 8000.0;
 // Distance supposée tant qu'aucun nuage n'a été rencontré (m).
 const SOMEWHERE: f32 = 4000.0;
 
@@ -57,6 +64,11 @@ fn kind(m: Matter) -> u32 {
     return select(select(2u, 1u, pick < m.water + m.ice), 0u, pick < m.water);
 }
 
+// Vrai s'il n'y a rien sur toute la hauteur du ciel, là où `cloud_map` a lu `map`.
+fn is_empty(map: vec4<f32>) -> bool {
+    return map.y <= 0.003 && map.z <= 0.01 && map.w <= 0.003 && cloud_data.stratus.x <= 0.003;
+}
+
 // Première goutte vue depuis `ro`. Le vide sous les nuages est sauté, et le plafond est relu moins
 // souvent au loin.
 fn first_drop(ro: vec3<f32>, rd: vec3<f32>) -> Meeting {
@@ -76,7 +88,12 @@ fn first_drop(ro: vec3<f32>, rd: vec3<f32>) -> Meeting {
         if p.y > top + 50.0 && rd.y >= 0.0 || p.y < 0.0 {
             break;
         }
-        let most = ceiling_of(p.y, cloud_map(p.xz));
+        let map = cloud_map(p.xz);
+        if is_empty(map) {
+            t += max(80.0, t * 0.02);
+            continue;
+        }
+        let most = ceiling_of(p.y, map);
         let part = max(40.0, t * 0.01);
         let step = -log(max(1.0 - roll(), 1e-7)) / most;
         if step > part {
@@ -85,6 +102,46 @@ fn first_drop(ro: vec3<f32>, rd: vec3<f32>) -> Meeting {
         }
         t += step;
         let q = on_ray(ro, rd, t);
+        let m = matter(q, cloud_map(q.xz), true);
+        if roll() * most < m.water + m.ice + m.rain {
+            out.found = true;
+            out.at = q;
+            out.distance = t;
+            out.m = m;
+            return out;
+        }
+    }
+    return out;
+}
+
+// Goutte suivante depuis `ro`, comme `meet`, sans s'attarder dans l'air clair : le vide sous les
+// nuages est sauté, et un rayon sorti qui n'a rien trouvé en `NEAR` mètres est tenu pour perdu.
+fn next_drop(ro: vec3<f32>, rd: vec3<f32>) -> Meeting {
+    var out: Meeting;
+    let low = floor_of_clouds();
+    var t = 0.0;
+    for (var i = 0; i < 400 && t < NEAR; i++) {
+        let p = ro + rd * t;
+        if outside(p, rd) || p.y < low && rd.y <= 0.0 {
+            break;
+        }
+        if p.y < low {
+            t += (low - p.y) / rd.y + 1.0;
+            continue;
+        }
+        let map = cloud_map(p.xz);
+        if is_empty(map) {
+            t += 80.0;
+            continue;
+        }
+        let most = ceiling_of(p.y, map);
+        let step = -log(max(1.0 - roll(), 1e-7)) / most;
+        if step > 40.0 {
+            t += 40.0;
+            continue;
+        }
+        t += step;
+        let q = ro + rd * t;
         let m = matter(q, cloud_map(q.xz), true);
         if roll() * most < m.water + m.ice + m.rain {
             out.found = true;
@@ -107,16 +164,32 @@ fn surplus(first: Meeting, eye: vec3<f32>, drop: Drop) -> f32 {
     var sum = drop.direct * sunlit(first.at, sun) - drop.all;
     for (var b = 1; b <= MOST_BOUNCES; b++) {
         rd = scatter(rd, kind(hit.m));
-        hit = meet(hit.at, rd, false);
+        hit = next_drop(hit.at, rd);
         if !hit.found {
             return sum + luminance_of(select(cloud_data.ground.rgb, cloud_data.sky.rgb, rd.y > 0.0));
         }
         // Comme dans la référence : le pic étroit des gouttes, adouci après un rebond.
         let row = kind(hit.m);
         let soft = select(row, select(3u, 4u, b > 3), row == 0u);
-        sum += sunlight * luminance_of(phase(soft, dot(rd, sun))) * exp(-sun_depth(hit.at, sun, 12.0));
+        // Mesurer toutes les ombres coûterait plus que suivre le rayon : une sur `ONE_IN`, comptée
+        // `ONE_IN` fois. La moyenne est la même.
+        let share = select(1.0, ONE_IN, b > 2);
+        if roll() * share < 1.0 {
+            sum += share * sunlight * luminance_of(phase(soft, dot(rd, sun))) * exp(-sun_depth(hit.at, sun, 12.0));
+        }
     }
     return sum + modelled(hit.at, hit.m, rd).bounced;
+}
+
+// Vrai si le carré de 8 × 8 points de `texel` est mesuré à cette image. Des carrés pleins : une carte
+// graphique avance par groupes de points voisins, et attend le plus lent.
+fn is_turn(texel: vec2<f32>) -> bool {
+    let tile = vec2<u32>(texel) / 8u;
+    // Multiplier par un nombre impair mélange les seize rangs : deux carrés voisins ne se suivent pas.
+    let rank = ((tile.x & 3u) + 4u * (tile.y & 3u)) * 7u;
+    let squares = u32(bounce.count.z);
+    let turn = (rank - u32(bounce.count.w) * squares) & 15u;
+    return turn < squares;
 }
 
 fn in_view(toward: vec3<f32>) -> bool {
@@ -156,14 +229,15 @@ fn fs_bounce(in: Full) -> @location(0) vec4<f32> {
     let toward = dir * kept.w + vault.anchor.xyz;
     let shown = in_view(toward)
         || bounce.show.x > 0.5 && in_view(toward * vec3<f32>(1.0, -1.0, 1.0));
-    if !shown {
+    if !shown || !is_turn(texel) {
         return kept;
     }
     let ro = in_world(vault.eye.xyz);
     dice = u32(texel.x) * 1973u + u32(texel.y) * 9277u + 26699u + u32(bounce.count.w) * 7919u;
     // Premiers tirages, trop liés d'un point à l'autre.
     dice = u32(roll() * 16777216.0) ^ dice;
-    for (var s = 0; s < i32(bounce.count.z); s++) {
+    let more = select(1.0, MORE, dot(normalize(toward), cloud_data.toward.xyz) > AROUND_SUN);
+    for (var k = 0; k < i32(more); k++) {
         let at = (texel + vec2<f32>(roll(), roll())) / side;
         let rd = normalize(square_to_sphere(at) * kept.w + vault.anchor.xyz);
         let first = first_drop(ro, rd);
@@ -174,7 +248,7 @@ fn fs_bounce(in: Full) -> @location(0) vec4<f32> {
         }
     }
     // Au-delà, les plus anciens s'effacent : le nuage a changé.
-    return vec4<f32>(kept.xyz * min(1.0, bounce.count.y / max(kept.z, 1.0)), kept.w);
+    return vec4<f32>(kept.xyz * min(1.0, more * bounce.count.y / max(kept.z, 1.0)), kept.w);
 }
 
 // Rapport à appliquer aux nuages, lissé sur les points voisins.
@@ -185,7 +259,7 @@ fn fs_ratio(in: Full) -> @location(0) vec4<f32> {
     var sum = vec3<f32>(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let w = exp(-0.7 * f32(x * x + y * y));
+            let w = exp(-1.6 * f32(x * x + y * y));
             sum += w * textureLoad(kept_light, clamp(at + vec2<i32>(x, y), vec2<i32>(0), last), 0).xyz;
         }
     }
