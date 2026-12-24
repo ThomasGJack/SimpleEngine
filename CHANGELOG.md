@@ -12,8 +12,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
-
-### Corrigé
 - **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
 
 ## [0.2.1] - 2026-12-24
