@@ -21,6 +21,8 @@
 //!   --server PARAMS   (avec --web) serveur par défaut de la page, ex. ws=ws://1.2.3.4:5001
 //!   --cargo ARGS…     lance cargo avec ces arguments, sans chemin personnel dans le résultat
 //!   --android-runtime DOSSIER  compile la bibliothèque Android livrée avec l'installeur
+//!   --licences PROGRAMME FICHIER  écrit les licences des briques d'un programme livré :
+//!                     editeur, jeu ou serveur (pour cette machine), ou demos
 //!   --check FICHIER…  échoue si un exécutable contient un chemin personnel de cette machine
 //! ```
 
@@ -28,12 +30,14 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use se_build::android::{Abi, export_runtime};
-use se_build::{BuildOptions, DistPlatform, PrivatePaths, ProjectFile, build};
+use se_build::{
+    BuildOptions, DistPlatform, PrivatePaths, Program, ProjectFile, build, third_party_text,
+};
 
 const USAGE: &str = "usage : sebuild <projet.seproj> [--out DOSSIER] [--steam] \
                      [--platform windows|linux|macos|steamdeck|android|mobile] [--mobile-textures astc|etc2] [--target CIBLE] [--runtime FICHIER] \
                      [--no-optimize] [--sync-assets] [--upgrade [--dry-run]] [--rollback [--force]] [--web [--server PARAMS]]\n        \
-                     sebuild --cargo ARGUMENTS…\n        sebuild --android-runtime DOSSIER [--target CIBLE]\n        sebuild --check FICHIER…";
+                     sebuild --cargo ARGUMENTS…\n        sebuild --android-runtime DOSSIER [--target CIBLE]\n        sebuild --licences editeur|jeu|serveur|demos FICHIER\n        sebuild --check FICHIER…";
 
 fn main() -> Result<()> {
     let workspace = se_build::default_workspace();
@@ -41,6 +45,7 @@ fn main() -> Result<()> {
     match first.next().as_deref() {
         Some("--cargo") => return run_cargo(&workspace, first.collect()),
         Some("--android-runtime") => return export_android_runtime(&workspace, first.collect()),
+        Some("--licences") => return write_third_party(first.collect()),
         Some("--check") => return check_files(&workspace, first.collect()),
         _ => {}
     }
@@ -209,6 +214,27 @@ fn export_android_runtime(workspace: &std::path::Path, args: Vec<String>) -> Res
     let abi = Abi::from_target(target)?;
     let library = export_runtime(workspace, abi, std::path::Path::new(out))?;
     println!("runtime Android : {}", library.display());
+    Ok(())
+}
+
+/// `--licences` : les briques d'autres auteurs dans ce que nous publions nous-mêmes.
+fn write_third_party(args: Vec<String>) -> Result<()> {
+    let [program, file] = args.as_slice() else {
+        bail!("usage : sebuild --licences editeur|jeu|serveur|demos FICHIER");
+    };
+    let program = match program.as_str() {
+        "editeur" => Program::Editor(DistPlatform::current()),
+        "jeu" => Program::Game {
+            platform: DistPlatform::current(),
+            steam: false,
+        },
+        "serveur" => Program::Server(DistPlatform::current()),
+        "demos" => Program::Demos,
+        other => bail!("programme « {other} » inconnu ; acceptés : editeur, jeu, serveur, demos"),
+    };
+    std::fs::write(file, third_party_text(program)?)
+        .with_context(|| format!("écriture de {file} impossible"))?;
+    println!("licences : {file}");
     Ok(())
 }
 

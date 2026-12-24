@@ -93,6 +93,18 @@ aussi les lignes devenues inutiles. En local : `cargo test -p se_build --test na
 Une brique ouverte au lancement sans aucun paquet de liaison (`libloading` appelé depuis notre
 code) n'est pas vue par ce test : c'est à la relecture de la PR de la repérer.
 
+### Licences des briques embarquées
+
+Le test `licences` de `se_build` relit l'arbre des dépendances de chaque programme distribué (jeux
+Windows, Linux, macOS et Android, Steam, serveur, navigateur, démos, moteur installé) et compare
+le résultat à `crates/build/data/licences/tiers.json`, d'où vient le `LICENCES.txt` de chaque jeu.
+Il échoue si une brique manque à la liste, si son texte de licence est introuvable, ou si sa
+licence n'est pas parmi celles acceptées dans `crates/build/data/licences/regles.toml`. Une police,
+un code ou des données repris hors de Cargo s'y inscrivent en `[[piece]]`.
+
+Après un changement de dépendance ou de version de Rust, refaire la liste, puis relire le diff :
+`SE_UPDATE_LICENCES=1 cargo test -p se_build --test licences`.
+
 ### Cache
 
 Sur les machines GitHub, « Clippy et tests » utilise `Swatinem/rust-cache`, écrit par `main` seul.

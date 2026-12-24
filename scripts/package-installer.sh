@@ -37,6 +37,7 @@ fi
 cp -r assets examples "$stage/"
 cp -r tools/blender "$stage/tools/blender"
 cp LICENSE EXCEPTION-JEUX.md TRADEMARK.md README.md CHANGELOG.md demo.seproj "$stage/"
+target/sebuild-paquet --licences editeur "$stage/LICENCES-TIERS.txt"
 
 target/release/simpleengine-setup --pack "$stage" --version "$version" --target "$target" --out "$out"
 echo "Installeur prêt : $out/SimpleEngine-Setup-$version-$target"

@@ -1,0 +1,6 @@
+Des descriptions de protocoles Wayland de KDE (par exemple le flou de fenêtre) sont publiées sous
+GNU Lesser General Public License 2.1 ou ultérieure. Seules leurs interfaces (noms, numéros et
+types des messages) se retrouvent dans le programme.
+Copyright 2015 Martin Gräßlin, Marco Martin et les autres auteurs de plasma-wayland-protocols.
+Sources : https://github.com/Smithay/wayland-rs
+Licence : https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html

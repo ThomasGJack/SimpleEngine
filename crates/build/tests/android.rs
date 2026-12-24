@@ -76,7 +76,18 @@ fn apk_holds_the_game_aligned_and_signed() {
     assert_eq!(mounted.hash, report.pak.hash);
     assert_eq!(mounted.project.name, "Été 3000");
     let licences = read("assets/LICENCES.txt", None);
-    assert_eq!(licences, se_build::licences_text(&root).unwrap().as_bytes());
+    assert_eq!(
+        licences,
+        se_build::licences_text(
+            &root,
+            se_build::Program::Game {
+                platform: DistPlatform::Android,
+                steam: false
+            }
+        )
+        .unwrap()
+        .as_bytes()
+    );
     let manifest = read("AndroidManifest.xml", None);
     for text in ["fr.simplegames.ete", "Été 3000", "simpleengine", "1.2.3"] {
         let utf16: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();

@@ -18,7 +18,7 @@ Ce résumé n'a pas de valeur juridique : seuls les deux textes de licence font 
 
 ### La mention de licence
 
-Le build l'écrit pour toi dans `LICENCES.txt`, à côté du jeu : laisse ce fichier dans ce que tu distribues. Tu peux aussi mettre ce texte dans les crédits :
+Le build l'écrit pour toi dans `LICENCES.txt`, à côté du jeu : laisse ce fichier dans ce que tu distribues. Il cite aussi les logiciels, polices et données d'autres auteurs contenus dans le jeu, avec leurs licences ; toutes permettent de vendre ton jeu. Tu peux aussi mettre ce texte dans les crédits :
 
 ```text
 Ce jeu utilise SimpleEngine.

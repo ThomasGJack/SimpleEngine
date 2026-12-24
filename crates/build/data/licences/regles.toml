@@ -1,0 +1,390 @@
+# Licences des briques livrées avec les jeux, l'éditeur et l'installeur.
+#
+# `tiers.json`, à côté, est la liste générée depuis Cargo.lock. Après un changement de dépendance :
+#   SE_UPDATE_LICENCES=1 cargo test -p se_build --test licences
+# Le test refuse une licence absente de ce fichier, ou une brique dont le texte manque.
+
+version = 1
+
+# Licences acceptées, de la préférée à la dernière : quand une brique laisse le choix, la première
+# dont le texte est fourni est retenue. Une licence n'entre ici que si elle va avec la GPL v3 du
+# moteur ET si un jeu fermé et payant peut l'embarquer (EXCEPTION-JEUX.md).
+
+[[licence]]
+id = "MIT"
+raison = "Permissive : garder la mention."
+
+[[licence]]
+id = "Apache-2.0"
+raison = "Permissive, compatible avec la GPL v3 : garder le texte et les NOTICE."
+
+[[licence]]
+id = "Apache-2.0 WITH LLVM-exception"
+raison = "Apache 2.0, avec moins d'obligations pour les binaires."
+
+[[licence]]
+id = "BSD-2-Clause"
+raison = "Permissive : garder la mention."
+
+[[licence]]
+id = "BSD-3-Clause"
+raison = "Permissive : garder la mention."
+
+[[licence]]
+id = "ISC"
+raison = "Permissive : garder la mention."
+
+[[licence]]
+id = "Zlib"
+raison = "Permissive : ne pas se dire auteur."
+
+[[licence]]
+id = "BSL-1.0"
+raison = "Permissive : garder la mention."
+
+[[licence]]
+id = "MIT-0"
+raison = "MIT sans obligation de mention."
+
+[[licence]]
+id = "0BSD"
+raison = "Aucune obligation."
+
+[[licence]]
+id = "Unlicense"
+raison = "Domaine public."
+
+[[licence]]
+id = "CC0-1.0"
+raison = "Domaine public."
+
+[[licence]]
+id = "Unicode-3.0"
+raison = "Permissive : garder la mention."
+
+[[licence]]
+id = "CDLA-Permissive-2.0"
+raison = "Données permissives : joindre le texte."
+
+[[licence]]
+id = "OFL-1.1"
+raison = "Polices : libres dans un jeu vendu, texte joint, jamais vendues seules."
+
+[[licence]]
+id = "MPL-2.0"
+raison = "Copyleft par fichier, compatible avec la GPL v3 : dire où est le code source, ce que fait la liste."
+
+# Textes publiés par les auteurs dans leur dépôt, mais oubliés dans le paquet de crates.io.
+# `dispatch` n'en a nulle part : licence et auteur viennent de son Cargo.toml.
+
+[[oubli]]
+paquets = ["accesskit_winit"]
+texte = "accesskit-apache.txt"
+
+[[oubli]]
+paquets = ["accesskit", "accesskit_*"]
+texte = "accesskit.txt"
+
+[[oubli]]
+paquets = ["block2", "dispatch2", "objc-sys", "objc2", "objc2-*"]
+texte = "objc2.txt"
+
+[[oubli]]
+paquets = ["clipboard-win"]
+texte = "clipboard-win.txt"
+
+[[oubli]]
+paquets = ["dasp_sample"]
+texte = "dasp.txt"
+
+[[oubli]]
+paquets = ["dispatch"]
+texte = "dispatch.txt"
+
+[[oubli]]
+paquets = ["drm-fourcc"]
+texte = "drm-fourcc.txt"
+
+[[oubli]]
+paquets = ["ecolor", "egui", "egui-*", "emath", "epaint"]
+texte = "egui.txt"
+
+[[oubli]]
+paquets = ["gilrs", "gilrs-core"]
+texte = "gilrs.txt"
+
+[[oubli]]
+paquets = ["httlib-huffman"]
+texte = "httlib.txt"
+
+[[oubli]]
+paquets = ["jni"]
+texte = "jni.txt"
+
+[[oubli]]
+paquets = ["kira"]
+texte = "kira.txt"
+
+[[oubli]]
+paquets = ["mlua-sys"]
+texte = "mlua.txt"
+
+[[oubli]]
+paquets = ["ndk", "ndk-context", "ndk-sys"]
+texte = "ndk.txt"
+
+[[oubli]]
+paquets = ["openxr", "openxr-sys"]
+texte = "openxr.txt"
+
+[[oubli]]
+paquets = ["parry2d", "parry3d-f64", "rapier2d", "rapier3d-f64"]
+texte = "parry.txt"
+
+[[oubli]]
+paquets = ["profiling"]
+texte = "profiling.txt"
+
+[[oubli]]
+paquets = ["renet2", "renet2_netcode", "renetcode2"]
+texte = "renet2.txt"
+
+[[oubli]]
+paquets = ["rstar"]
+texte = "rstar.txt"
+
+[[oubli]]
+paquets = ["spirv"]
+texte = "rspirv.txt"
+
+[[oubli]]
+paquets = ["steamworks-sys"]
+texte = "steamworks-rs.txt"
+
+[[oubli]]
+paquets = ["taffy"]
+texte = "taffy.txt"
+
+[[oubli]]
+paquets = ["wtransport", "wtransport-proto"]
+texte = "wtransport.txt"
+
+[[oubli]]
+paquets = ["yasna"]
+texte = "yasna.txt"
+
+[[oubli]]
+paquets = ["zune-core", "zune-jpeg"]
+texte = "zune.txt"
+
+# Licences rangées dans un sous-dossier d'un paquet : code d'un autre auteur, à joindre, ou à
+# laisser de côté avec la raison. Le test refuse un fichier dont rien n'est dit ici.
+
+[[interne]]
+paquet = "aws-lc-sys"
+joindre = ["aws-lc/LICENSE", "aws-lc/third_party/fiat/LICENSE"]
+
+[[interne]]
+paquet = "gilrs"
+joindre = ["SDL_GameControllerDB/LICENSE"]
+
+[[interne]]
+paquet = "openxr-sys"
+ignorer = ["OpenXR-SDK/"]
+raison = "Chargeur OpenXR en C++, non compilé : celui du système est ouvert au lancement."
+
+[[interne]]
+paquet = "petgraph"
+ignorer = ["assets/"]
+raison = "Images de sa documentation."
+
+[[interne]]
+paquet = "ring"
+joindre = ["src/polyfill/once_cell/LICENSE-MIT", "third_party/fiat/LICENSE"]
+ignorer = ["src/polyfill/once_cell/LICENSE-APACHE"]
+raison = "Au choix avec MIT, qui est joint."
+
+[[interne]]
+paquet = "tiff"
+ignorer = ["tests/"]
+raison = "Images de ses tests."
+
+[[interne]]
+paquet = "image"
+ignorer = ["tests/"]
+raison = "Images de ses tests."
+
+[[interne]]
+paquet = "tracing-core"
+joindre = ["src/spin/LICENSE"]
+
+[[interne]]
+paquet = "wayland-protocols"
+joindre = ["protocols/COPYING"]
+
+[[interne]]
+paquet = "wayland-protocols-plasma"
+ignorer = ["plasma-wayland-protocols/COPYING.LIB"]
+raison = "Interfaces seules : voir la pièce « Protocoles Wayland de KDE »."
+
+# Bibliothèque standard de Rust : paquets extérieurs qu'elle embarque sur nos plateformes. Mentions
+# lues dans le `COPYRIGHT-library.html` de la version épinglée par rust-toolchain.toml.
+[rust]
+paquets = ["cfg-if", "dlmalloc", "foldhash", "gimli", "hashbrown", "libc", "memchr", "rustc-demangle", "windows-link", "windows-sys"]
+
+# Ce qui n'est pas un paquet Cargo : polices, code repris, données. La pièce est citée dans chaque
+# programme qui contient `crate`.
+
+[[piece]]
+nom = "Police Manrope"
+crate = "se_render"
+licence = "OFL-1.1"
+source = "https://github.com/sharanda/manrope"
+textes = ["assets/fonts/OFL.txt"]
+
+[[piece]]
+nom = "Polices Noto Sans arabe, dévanagari et hébreu"
+crate = "se_ui"
+licence = "OFL-1.1"
+source = "https://github.com/notofonts"
+textes = ["assets/fonts/OFL-NotoSans.txt"]
+
+[[piece]]
+nom = "Police Noto Sans CJK (extrait)"
+crate = "se_ui"
+licence = "OFL-1.1"
+source = "https://github.com/notofonts/noto-cjk"
+textes = ["assets/fonts/OFL-NotoSansCJK.txt"]
+
+[[piece]]
+nom = "Police Manrope de l'éditeur"
+crate = "editor"
+licence = "OFL-1.1"
+source = "https://github.com/sharanda/manrope"
+textes = ["crates/editor/assets/fonts/OFL-manrope.txt"]
+
+[[piece]]
+nom = "Police JetBrains Mono de l'éditeur"
+crate = "editor"
+licence = "OFL-1.1"
+source = "https://github.com/JetBrains/JetBrainsMono"
+textes = ["crates/editor/assets/fonts/OFL-jb.txt"]
+
+[[piece]]
+nom = "Police JetBrains Mono de l'installeur"
+crate = "installer"
+licence = "OFL-1.1"
+source = "https://github.com/JetBrains/JetBrainsMono"
+textes = ["crates/installer/assets/OFL-JetBrainsMono.txt"]
+
+[[piece]]
+nom = "Police Chakra Petch"
+crate = "installer"
+licence = "OFL-1.1"
+source = "https://github.com/cadsondemak/Chakra-Petch"
+textes = ["assets/branding/police/OFL.txt"]
+
+[[piece]]
+nom = "AMD FidelityFX Super Resolution 1"
+crate = "se_render"
+licence = "MIT"
+source = "https://github.com/GPUOpen-Effects/FidelityFX-FSR"
+textes = ["crates/render/src/three/upscale/LICENSE-FSR1.txt"]
+
+[[piece]]
+nom = "Nœuds de Material Maker (créateur de matières Patine)"
+crate = "se_patine"
+licence = "MIT AND BSD-2-Clause"
+source = "https://github.com/RodZill4/material-maker"
+textes = ["crates/patine/data/LICENSE-material-maker.md", "crates/patine/data/AUTRES-LICENCES.md"]
+
+[[piece]]
+nom = "NeDO, optimiseur appris pour les tissus (code repris et poids convertis)"
+crate = "se_cloth"
+licence = "Apache-2.0"
+source = "https://github.com/zhojyu/nedo"
+textes = ["crates/build/data/licences/textes/nedo.txt"]
+
+[[piece]]
+nom = "Filtres d'oreille KEMAR"
+crate = "se_audio"
+licence = "libre, auteurs cités"
+source = "https://sound.media.mit.edu/resources/KEMAR.html"
+textes = ["crates/build/data/licences/textes/kemar.txt"]
+
+[[piece]]
+nom = "Protocoles Wayland de KDE (interfaces)"
+crate = "wayland-protocols-plasma"
+licence = "LGPL-2.1-or-later"
+source = "https://github.com/Smithay/wayland-rs"
+textes = ["crates/build/data/licences/textes/kde-wayland.txt"]
+
+[[piece]]
+nom = "Bibliothèque Steam"
+crate = "steamworks-sys"
+licence = "accord Steamworks (Valve)"
+source = "https://partner.steamgames.com"
+textes = ["crates/build/data/licences/textes/steamworks.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de mendeleev"
+crate = "se_matter"
+licence = "MIT"
+source = "https://github.com/lmmentel/mendeleev"
+textes = ["crates/build/data/licences/textes/mendeleev.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de pymatgen"
+crate = "se_matter"
+licence = "MIT"
+source = "https://github.com/materialsproject/pymatgen"
+textes = ["crates/build/data/licences/textes/pymatgen.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de ht"
+crate = "se_matter"
+licence = "MIT"
+source = "https://github.com/CalebBell/ht"
+textes = ["crates/build/data/licences/textes/ht.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de chemicals"
+crate = "se_matter"
+licence = "MIT"
+source = "https://github.com/CalebBell/chemicals"
+textes = ["crates/build/data/licences/textes/chemicals.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de CoolProp"
+crate = "se_matter"
+licence = "MIT"
+source = "https://github.com/CoolProp/CoolProp"
+textes = ["crates/build/data/licences/textes/coolprop.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de pyroomacoustics"
+crate = "se_matter"
+licence = "MIT"
+source = "https://github.com/LCAV/pyroomacoustics"
+textes = ["crates/build/data/licences/textes/pyroomacoustics.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de colour"
+crate = "se_matter"
+licence = "BSD-3-Clause"
+source = "https://github.com/colour-science/colour"
+textes = ["crates/build/data/licences/textes/colour.txt"]
+
+[[piece]]
+nom = "Tables de matériaux reprises de pbrt-v3"
+crate = "se_matter"
+licence = "BSD-2-Clause"
+source = "https://github.com/mmp/pbrt-v3"
+textes = ["crates/build/data/licences/textes/pbrt-v3.txt"]
+
+[[piece]]
+nom = "Valeurs des matériaux : sources citées une à une"
+crate = "se_matter"
+licence = "faits cités, voir chaque source"
+source = "https://github.com/ThomasGJack/SimpleEngine/blob/main/crates/matter/data/sources.toml"
+textes = ["crates/matter/data/sources.toml"]

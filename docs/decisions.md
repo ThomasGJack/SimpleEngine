@@ -2589,3 +2589,14 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
 | Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique `se_ecs`, puis notre copie améliorée dans `vendor/`. Pas d'ECS écrit de zéro. README, wiki et site changent quand la copie est en place ; la licence et les auteurs de Bevy restent cités | Choix du mainteneur : l'indépendance avant la vitesse, sans récrire la partie la plus délicate du moteur |
 | Dérivations | Les nôtres, dès l'étape 1 | Celles de Bevy cherchent `bevy_ecs` dans les dépendances de chaque crate : réexporter ne suffit pas |
+
+## Licences des briques embarquées — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Contenu de `LICENCES.txt` | Toutes les briques du programme livré, avec leurs textes, et une liste par programme et par système | MIT, Apache, BSD et les autres demandent de joindre leur mention à chaque copie, donc à chaque jeu vendu |
+| D'où vient la liste | `cargo tree` par programme, dans un test, sans `cargo-about` ; liste générée versionnée dans le dépôt | Aucun outil de plus, et l'éditeur installé construit un jeu sans les sources |
+| Licence au choix | La première acceptée dont le texte est fourni, MIT d'abord | Moins de texte à livrer, et les auteurs restent nommés |
+| Licences acceptées | Celles qui vont avec la GPL v3 et avec un jeu fermé et payant ; la MPL 2.0 en fait partie, avec l'adresse des sources | Un créateur ne doit jamais découvrir une obligation cachée |
+| Protocoles Wayland de KDE | Gardés et cités : leurs fichiers sont en LGPL 2.1, mais seules leurs interfaces entrent dans le programme Linux | La LGPL permet cet usage ; rien à changer pour le jeu |
+| Valeurs des matériaux | Sources citées une à une dans `LICENCES.txt` | Certaines tables demandent de nommer leurs auteurs |

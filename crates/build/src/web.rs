@@ -149,7 +149,8 @@ pub fn build_web(options: &WebBuildOptions) -> Result<WebBuildReport, BuildError
         Some((path, _)) => path.parent().unwrap_or(Path::new(".")),
         None => Path::new("."),
     };
-    let licences = crate::licences::write_licences(licences, &options.out)?;
+    let licences =
+        crate::licences::write_licences(licences, &options.out, crate::licences::Program::Web)?;
     let main_js = options.out.join("main.js");
     std::fs::write(&main_js, MAIN_JS).map_err(|e| BuildError::io(&main_js, &e))?;
     let assets = match &project {

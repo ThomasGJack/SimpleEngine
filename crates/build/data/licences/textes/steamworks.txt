@@ -1,0 +1,4 @@
+Steamworks SDK, Copyright (c) Valve Corporation. All rights reserved.
+
+La bibliothèque Steam (steam_api) livrée avec ce jeu appartient à Valve. Elle est distribuée selon
+l'accord Steamworks accepté par l'éditeur du jeu : https://partner.steamgames.com

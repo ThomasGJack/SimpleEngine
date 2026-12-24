@@ -58,6 +58,8 @@ Copy-Item -Recurse tools\blender (Join-Path $stage "tools\blender")
 foreach ($f in @("LICENSE", "EXCEPTION-JEUX.md", "TRADEMARK.md", "README.md", "CHANGELOG.md", "demo.seproj")) {
     Copy-Item $f $stage
 }
+& $sebuild --licences editeur (Join-Path $stage "LICENCES-TIERS.txt")
+if ($LASTEXITCODE -ne 0) { Write-Host "ECHEC : licences des autres auteurs" -ForegroundColor Red; exit $LASTEXITCODE }
 
 # simpleengine-setup.exe est une application fenêtrée (sous-système Windows) : PowerShell
 # ne l'attend pas avec « & ». Start-Process -Wait attend la fin et donne le code de sortie.
