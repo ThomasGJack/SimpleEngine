@@ -107,7 +107,7 @@ fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
         let wide = textureSampleLevel(noise_tex, wrap, at * 1.3, 0.0).g;
         let thin = textureSampleLevel(noise_tex, wrap, at * vec3<f32>(6.1, 1.0, 6.1), 0.0).g;
         let shaft = remap(0.7 * wide + 0.3 * thin, 0.3, 0.7);
-        let there = smoothstep(0.0, 1.0, rain / 28.0 - 1.9 * (1.0 - shaft));
+        let there = smoothstep(0.0, 1.0, rain / (12.0 + 0.55 * rain) - 1.9 * (1.0 - shaft));
         out.rain = 0.00025 * pow(rain, 0.67) * (0.4 + 1.2 * thin) * there;
     }
     return out;
@@ -285,7 +285,10 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let map = cloud_map(p.xz);
         crowded = map.y > 0.003;
         let fine = open < 800.0;
-        let m = matter(p, map, fine);
+        var m = matter(p, map, fine);
+        // Loin de l'œil, le pied du rideau de pluie se perd dans la brume, au lieu de finir par un
+        // trait droit là où le décor s'arrête.
+        m.rain *= mix(1.0, smoothstep(-50.0, 500.0, p.y), smoothstep(5000.0, 12000.0, here));
         let sigma = m.water + m.ice + m.rain;
         let cloudy = m.water + m.ice > 1e-6;
         if cloudy && !inside {
@@ -321,13 +324,15 @@ fn march_clouds(ro: vec3<f32>, rd: vec3<f32>, limit: f32, jitter: f32, steps: f3
         let sides = depths(p, map);
         let light = cloud_scatter(p, tau, single, rd, sides);
         var bright = 0.0;
+        // L'éclair est dans le nuage : la pluie n'en reçoit que ce qui sort par sa base.
+        let under = exp(min(p.y - cloud_data.near_map.w, 0.0) / 500.0);
         for (var k = 0; k < 4; k++) {
             let flash = cloud_data.flashes[k];
             if flash.w > 0.0 {
                 let away = flash.xyz - p;
                 let d2 = dot(away, away) + 90000.0;
                 // La lumière diffuse dans le nuage : elle faiblit vite, mais l'éclaire en entier.
-                bright += flash.w * exp(-sqrt(d2) / 1800.0) * 3e6 / d2;
+                bright += under * flash.w * exp(-sqrt(d2) / 1800.0) * 3e6 / d2;
             }
         }
         let kept = exp(-sigma * dt);
