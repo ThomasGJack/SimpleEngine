@@ -549,6 +549,14 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 *(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Rien ne démarre ici sans son accord ; les règles du début du document s'appliquent.)*
 
+**Le but, pour toutes ses phases : le réalisme à la portée d'un débutant, dans un moteur fidèle et fiable.**
+
+1. **Fidèle.** Les références (mesures, lois publiées, CSV, vidéos) disent ce que le résultat doit être. On s'en approche le plus possible, et l'écart qui reste est mesuré et écrit.
+2. **Presque gratuit.** On cherche des techniques pour que cette fidélité ne coûte rien, ou vraiment peu : calculer finement là où cela se voit ou change le résultat, dormir ailleurs. On allège le calcul, jamais la loi. Les coûts maximaux des phases sont des plafonds, pas des objectifs.
+3. **Sans réglage.** Un débutant pose l'objet ou le demande en une phrase, et le résultat est juste du premier coup. Les réglages existent pour qui les cherche.
+
+Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
+
 ## Bloc AO — Créer la nature
 
 ### [ ] Phase 178 — Créateur d'arbres
@@ -566,7 +574,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - plantation en nombre par `ScatterField` et Semis ; arbre gardé dans un fichier texte lisible, export `.glb` ; outils MCP, fonctions Luau et panneau de l'éditeur avec aperçu en direct.
 - **Validé si :**
   - par MCP, « un vieux sapin enneigé » (espèce à ajouter), puis une phrase pour chacun des huit arbres de `se_seasons`, donnent chacune un arbre reconnaissable, vérifié par capture à 3 m, 30 m et 300 m ; hauteur et diamètre du tronc restent dans la fourchette publiée pour l'espèce et l'âge ;
-  - un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
+  - **débutant :** un arbre demandé sans autre précision a un âge, une saison et une taille crédibles, bouge avec le vent et se coupe, sans rien régler ;
+  - **coût :** un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
   - une forêt d'un million d'arbres, avec 4 espèces et 8 variantes chacune, tourne à au moins 90 % de la vitesse de la forêt d'aujourd'hui (`--example forest`), sur la même machine et dans la même séance ;
   - deux joueurs voient le même arbre coupé tomber au même endroit, puis la même repousse.
 
@@ -600,6 +609,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 | 10 Décrochage | la portance chute au-delà de 16° d'incidence et l'avion perd de l'altitude | comportement |
 
   - les essais de la phase 150 passent toujours, avec leurs seuils ; si le solveur de la phase 174 existe, il passe les mêmes dix essais ;
+  - **coût :** les lois ajoutées ou corrigées pour passer les dix essais allongent de moins de 2 % le calcul de la physique du banc de la phase 117 ; hors essai, les mesures ne coûtent rien ;
+  - **débutant :** une balle, une caisse ou un avion posé avec ses réglages de départ se comporte comme dans les essais, sans choisir ni masse volumique, ni frottement, ni sous-pas ;
   - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
 
 ## Bloc AQ — Habiller son jeu
@@ -617,10 +628,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - **si ça échoue :** message clair avec le fichier ou l'étape en cause, et un bouton pour réessayer ou revenir au menu ;
   - **partout :** jeux 2D et 3D, solo et en ligne, ordinateur, téléphone et navigateur ; textes traduits et lisibles par un lecteur d'écran.
 - **Validé si :**
+  - **débutant :** un jeu neuf, 2D ou 3D, a déjà un écran de chargement propre dont la barre est vraie, sans rien ajouter ;
   - par MCP, « ajoute un écran de chargement avec mon logo, une barre orange et des astuces » donne un écran qui marche au lancement et au changement de scène, vérifié par captures à trois moments de l'attente ;
   - sur un jeu 3D, un jeu 2D et un jeu en ligne qui télécharge ses assets, la barre ne recule jamais, n'atteint 100 % que quand le jeu est prêt, et reste à moins de 15 points du temps réellement écoulé à partir du deuxième lancement ;
   - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
-  - l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
+  - **coût :** l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
   - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
 
 ## Bloc AR — Corps en chair et en muscles
@@ -650,6 +662,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - la chair garde son volume à 3 % près, ne traverse ni les os ni le sol de plus de 5 mm, et revient à sa forme en moins d'une seconde ;
   - **coût :** sur le PC fixe, chair et muscles prennent moins de 2 ms par image pour dix personnages en chute vus de près, moins de 4 ms pour cent, et moins de 0,1 ms quand tous sont au repos ;
   - la déformation allégée reste à moins de 2 mm de la déformation complète pour un corps vu de près, et l'écart à l'écran sous un pixel de loin ;
+  - **débutant :** un personnage neuf ou importé a sa chair, ses muscles et des chutes crédibles dès qu'il est posé, sans rien régler ;
   - par MCP, « fais tomber ce personnage dans l'escalier et montre ses muscles » donne la scène, les mesures et une capture ; en ligne, deux joueurs voient la même chute.
 
 ## Bloc AS — La voiture, dehors et dedans
@@ -689,6 +702,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
   - **coût :** le calcul de cent voitures réalistes, dont vingt proches d'un joueur, prend au moins trois fois moins de temps qu'avant la phase, mesuré dans la même séance, avec moins de 1 % d'écart sur chaque ligne du tableau et la même empreinte de 1 à 16 fils ;
   - les essais des phases 118 et 166 passent toujours, et les autres voitures gardent leur comportement ;
+  - **débutant :** la berline du catalogue, posée et conduite au clavier, tient ces valeurs sans rien régler ; les aides à la conduite de départ évitent le tête-à-queue et se coupent d'un bouton ;
   - par MCP, « compare cette voiture à la référence » rend le tableau, et une capture montre les charges de chaque roue.
 
 ### [ ] Phase 183 — Mécanique visible
@@ -719,6 +733,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - le moteur de référence tient son ralenti à 861 tr/min à 20 près ; avec la pédale du CSV, ses coups de gaz montent à 3 540, 4 215 et 5 890 tr/min à 5 % près et il repasse sous 950 tr/min en 1,85, 2,03 et 2,48 s, à 0,5 s près ; pied levé, l'échappement est nettement plus discret qu'à pleine charge au même régime ;
   - au ralenti, le bloc bouge de moins de 0,3° ; au coup de gaz il bascule de 2,5 à 3°, et le retour au ralenti prend 1,5 à 2 s ;
   - **coût :** sur le PC fixe, la vue transparente avec toutes les pièces ajoute moins de 1,5 ms par image, dix capots ouverts moins de 2 ms, et cent voitures capot fermé coûtent autant qu'avant, à 2 % près ;
+  - **débutant :** toute voiture du catalogue a un moteur visible qui correspond à son type dès qu'on ouvre le capot, sans rien assembler ;
   - par MCP, « montre le moteur de cette voiture en vue éclatée, puis passe la troisième au ralenti » donne la scène, vérifiée par captures ; en ligne, deux joueurs voient le même rapport et la même panne.
 
 ## Bloc AT — Simuler comme on dessine
@@ -741,10 +756,11 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - techniques à nous ou tirées d'articles publiés et cités, aucun code source repris d'un autre moteur.
 - **Validé si :**
   - branché sur un premier système existant, les corps mous de la phase 119, il divise leur coût par trois au moins sur le PC fixe, avec moins de 1 % d'écart sur le volume et la position finale par rapport au calcul complet ;
-  - le socle lui-même prend moins de 0,2 ms par image pour 10 000 zones ;
+  - **coût :** le socle lui-même prend moins de 0,2 ms par image pour 10 000 zones ; dans une scène qui réunit personnages, voitures, liquide, tissu et feu, toutes les simulations qui s'en servent tiennent ensemble en 4 ms par image, en « haute » 1080p sur le PC fixe ;
   - en approchant puis en reculant la caméra pendant 30 s, aucun saut visible d'une image à l'autre, et l'écart à l'image du calcul complet reste sous le seuil fixé par l'essai ;
   - quand la charge double d'un coup, le temps par image revient sous le budget en moins de 0,25 s, sans image de plus de deux fois le budget ;
   - deux clients de puissances différentes voient le même résultat de jeu, et le serveur donne la même empreinte de 1 à 16 fils ;
+  - **débutant :** le socle est actif dans tout projet neuf et choisit seul son budget d'après la machine ; un créateur qui ne l'ouvre jamais garde un jeu fluide et juste ;
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
@@ -770,6 +786,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - la masse est conservée à 0,1 % près sur une heure, passages d'un calcul à l'autre compris ;
   - une scène suit l'eau d'un barrage à une cascade, une rivière, un seau puis un verre, sans couture visible, à 60 images par seconde en « haute » 1080p ;
   - l'image allégée, comparée côte à côte au calcul complet, garde la même forme de filet, de plis et d'éclaboussures ; captures et vidéo jointes ;
+  - **débutant :** « verse du miel », « de l'eau » ou « de la lave » donne le bon écoulement du premier coup, sans régler viscosité, maille ni nombre de particules ;
   - par MCP, « verse du miel sur la table puis inonde la rue » donne la scène et son coût par image ; en ligne, deux joueurs voient les mêmes niveaux d'eau.
 
 ## Bloc AU — Comparer au réel
@@ -803,6 +820,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 | Image entière en « ultra » | photo de référence | FLIP de 0,05 |
 
   - **coût :** en « haute » 1080p sur le PC fixe, la pièce tient 60 images par seconde avec les 576 zones à 10 % en médiane ; la mesure d'un point ne coûte rien quand elle est fermée ;
+  - **débutant :** une pièce neuve avec une fenêtre et une lampe du catalogue, choisie en watts ou en lumens, est bien exposée de jour comme de nuit, sans toucher à l'exposition ni aux rebonds ;
   - par MCP, « éclaire cette pièce comme en plein jour et donne-moi les lux sur la table » rend la valeur et une capture.
 
 ### [ ] Phase 187 — Choc de voiture comparé à de vrais essais
@@ -836,6 +854,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
   - l'énergie perdue par la voiture égale celle prise par la tôle, les pièces et le sol, à 5 % près ;
   - **coût :** un choc prend moins de 1 ms par tick sur un fil du PC fixe, un carambolage de vingt voitures moins de 4 ms, et une voiture intacte ne coûte rien de plus ;
+  - **débutant :** une voiture du catalogue lancée contre un mur se plie et ralentit selon ces valeurs, sans rien régler ;
   - par MCP, « lance cette voiture contre un mur à 50 km/h » rend le tableau et une capture ; en ligne, deux joueurs voient les mêmes bosses.
 
 ### [ ] Phase 188 — Sable, neige et boue comparés aux mesures
@@ -865,6 +884,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
   - la masse est conservée à 0,1 % près dans chaque essai ;
   - **coût :** le banc tient dans le budget de la phase 176, moins de 4 ms par image pour 200 000 grains ;
+  - **débutant :** « mets du sable », « de la neige » ou « de la boue » donne une matière qui tient, coule et garde les empreintes comme la vraie, sans choisir de grandeur physique ;
   - par MCP, « fais marcher ce personnage dans la neige et donne la force du sol » rend les valeurs et une capture.
 
 ### [ ] Phase 189 — Tissu vivant, drapeaux et vêtements
@@ -897,6 +917,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
   - un coureur par temps calme a le même vêtement qu'un personnage immobile dans un vent de 2,70 m/s, à 2 cm près ;
   - **coût :** sur le PC fixe, dix personnages habillés de deux vêtements vus de près prennent moins de 2 ms par image, cent moins de 4 ms, et un tissu au repos ne coûte rien ;
+  - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
 
 ### [ ] Phase 190 — Marcher et courir comme une personne
@@ -932,6 +953,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 | Force verticale moyenne sur un cycle régulier | le poids | 3 % |
 
   - **coût :** l'analyse fermée ne coûte rien ; la pose des pieds de cent personnages proches prend moins de 0,5 ms par image sur le PC fixe ;
+  - **débutant :** un personnage neuf ou importé, de 1,20 à 2,10 m, marche, court, tourne et monte un escalier sans glisser, avec les seules touches du modèle de jeu ;
   - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
 
 ### [ ] Phase 191 — Feu comparé aux lois publiées
@@ -962,6 +984,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
   - **coût :** sur le PC fixe, un feu de camp proche prend moins de 1 ms par image et dix feux moins de 3 ms, avec les mêmes tolérances en « haute » ;
   - les essais des phases 123 et 154 passent toujours ;
+  - **débutant :** un feu de camp, une torche ou un brasier du catalogue a la bonne hauteur, la bonne chaleur et la bonne lumière, sans régler ni puissance ni maille ;
   - par MCP, « allume un feu de camp et vérifie-le » rend le tableau et une capture, de jour et de nuit.
 
 # Repères

@@ -2558,3 +2558,4 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Valeur qui fait foi | La mesure ou la loi publiée, puis le CSV, puis la vidéo | Plusieurs calculs sont moins justes que les mesures : voiture trop molle, tas de sable à 30° au lieu de 34° |
 | Tissu | Cibles gardées, avec des tolérances larges et la mention « sans mesure en face » | Aucun essai réel ne correspond à ce drapeau ni à ce vêtement |
 | Liquides | La phase 185 ne change pas | Aucune vidéo de liquide dans ce lot |
+| But de la feuille de route 3 | Fidélité aux références, coût presque nul et bon résultat sans réglage : trois critères par phase, tenus ensemble | Demande du mainteneur : du réalisme pour les débutants, dans un moteur fidèle et fiable |
