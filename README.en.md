@@ -9,6 +9,7 @@
   <a href="https://github.com/ThomasGJack/SimpleEngine/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ThomasGJack/SimpleEngine/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="LICENSE"><img alt="GPL v3 license with the Free games exception" src="https://img.shields.io/badge/license-GPL%20v3%20%2B%20games%20exception-f08a3c?style=flat-square"></a>
   <a href="https://discord.gg/WWAdCtxHwz"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865f2?style=flat-square&logo=discord&logoColor=white"></a>
+  <a href="https://m8ven.ai/mcp/thomasgjack-simpleengine-us7ekd?s=readme"><img alt="M8ven Score" src="https://m8ven.ai/badge/mcp/thomasgjack-simpleengine-us7ekd?v=9ce350637e68650927a9087cc20dd58c"></a>
 </p>
 
 <p align="center">
