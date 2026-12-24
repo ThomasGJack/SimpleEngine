@@ -685,6 +685,8 @@ struct First {
     t: f32,
     // Distance du point vu dans le reflet ; 0 si l'échantillon n'en a pas cherché.
     reflected_t: f32,
+    // Distance de ce qui éclaire le reflet, pesée par sa lumière : poids, puis poids / distance.
+    reach: vec2<f32>,
     normal: vec3<f32>,
     roughness: f32,
     diffuse_albedo: vec3<f32>,
@@ -709,11 +711,14 @@ fn diffuse_share(m: BrdfView, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> vec3<
     return parts.diffuse / max(parts.diffuse + parts.specular, vec3<f32>(1e-12));
 }
 
-fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f32>) {
+// `dist` : distance de la source (m).
+fn split_light(m: BrdfView, s: Point, v: vec3<f32>, l: vec3<f32>, light: vec3<f32>, dist: f32) {
     if splitting {
         let share = diffuse_share(m, s.normal, v, l);
         first.diffuse += light * share;
-        first.specular += light * (1.0 - share);
+        let shine = light * (1.0 - share);
+        first.specular += shine;
+        first.reach += luminance(shine) * vec2<f32>(1.0, 1.0 / max(dist, 1e-3));
     }
 }
 
@@ -735,7 +740,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
             let light = f * transmittance(origin, l, FAR);
-            split_light(m, s, v, l, light);
+            split_light(m, s, v, l, light, FAR * 0.5);
             sum += light;
         }
     }
@@ -799,7 +804,7 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
             let to = s.position + chosen_to - origin;
             let dist = length(to);
             let light = chosen * (total / chosen_w) * (f32(count) / f32(tries)) * lamp_transmittance(origin, to / dist, dist);
-            split_light(m, s, v, normalize(chosen_to), light);
+            split_light(m, s, v, normalize(chosen_to), light, dist);
             sum += light;
         }
     }
@@ -991,7 +996,7 @@ fn direct_emitters(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let light = kept.light * (total / (kept.weight * f32(candidates)));
-    split_light(m, s, v, kept.dir, light);
+    split_light(m, s, v, kept.dir, light, kept.dist);
     return light;
 }
 
@@ -1397,7 +1402,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             rest -= bounced;
         }
         first.diffuse += rest * share;
-        first.specular += rest * (1.0 - share);
+        let shine = rest * (1.0 - share);
+        first.specular += shine;
+        if first.reflected_t > 0.0 {
+            // Sans lumière, le point touché compte quand même un peu : un reflet noir a sa distance.
+            first.reach += (luminance(shine) + 1e-4) * vec2<f32>(1.0, 1.0 / first.reflected_t);
+        }
     }
     return radiance;
 }
@@ -1515,8 +1525,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     var specular_albedo = vec3<f32>(0.0);
     // Carrés des luminances : le débruitage en tire le grain.
     var moments = vec2<f32>(0.0);
-    var reflected_t = 0.0;
-    var reflected = 0.0;
+    var reach = vec2<f32>(0.0);
     var same = 0.0;
     for (var i = 0u; i < count; i++) {
         seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
@@ -1550,10 +1559,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
             specular += s;
             moments += vec2<f32>(luminance(d), luminance(s)) * vec2<f32>(luminance(d), luminance(s));
             direct += finite_or_zero(first.direct);
-            if first.reflected_t > 0.0 {
-                reflected_t += 1.0 / first.reflected_t;
-                reflected += 1.0;
-            }
+            reach += max(finite_or_zero(vec3<f32>(first.reach, 0.0)), vec3<f32>(0.0)).xy;
         } else {
             // Autre surface dans le même pixel (bord d'un objet).
             // La lumière qu'elle émet n'est pas bornée : une ampoule lointaine garde son éclat.
@@ -1572,7 +1578,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     let part = same / f32(count);
     // Matériau que les rayons ne connaissent qu'à peu près : la scène tramée reste.
     let approximate = !center.glass && (instances[center.instance].mesh.w & 36u) != 0u;
-    let mean_distance = select(0.0, reflected / max(reflected_t, 1e-6), reflected > 0.0);
+    let mean_distance = select(0.0, reach.x / max(reach.y, reach.x * 1e-3), reach.x > 0.0);
     textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
     textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
