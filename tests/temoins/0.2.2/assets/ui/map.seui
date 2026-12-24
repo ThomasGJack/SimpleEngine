@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "name": "map",
+  "focus": "map.waypoint",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "children": [
+      {
+        "type": "map",
+        "id": "map.world",
+        "value": 0,
+        "absolute": true,
+        "left": 0,
+        "top": 0,
+        "width": "100%",
+        "height": "100%"
+      },
+      {
+        "type": "panel",
+        "background": "bg@0.92",
+        "radius": 16,
+        "border": "border",
+        "absolute": true,
+        "left": 24,
+        "top": 24,
+        "width": 340,
+        "padding": 20,
+        "gap": 8,
+        "children": [
+          {
+            "type": "text",
+            "text": "Carte",
+            "size": 24
+          },
+          {
+            "type": "text",
+            "text": "LÉGENDE",
+            "size": 12,
+            "color": "text_muted"
+          },
+          {
+            "type": "setting",
+            "text": "Magasins",
+            "control": {
+              "type": "toggle",
+              "id": "map.layer.shops",
+              "value": true
+            },
+            "width": 130
+          },
+          {
+            "type": "setting",
+            "text": "Joueurs",
+            "control": {
+              "type": "toggle",
+              "id": "map.layer.players",
+              "value": true
+            },
+            "width": 130
+          },
+          {
+            "type": "setting",
+            "text": "Quêtes",
+            "control": {
+              "type": "toggle",
+              "id": "map.layer.quests",
+              "value": true
+            },
+            "width": 130
+          },
+          {
+            "type": "setting",
+            "text": "Zoom",
+            "control": {
+              "type": "slider",
+              "id": "map.zoom",
+              "value": 100,
+              "min": 50,
+              "max": 400,
+              "step": 25,
+              "suffix": " %"
+            },
+            "width": 130
+          },
+          {
+            "type": "text",
+            "text": "Clique sur la carte pour poser un repère.",
+            "size": 13,
+            "color": "text_muted"
+          },
+          {
+            "type": "button",
+            "id": "map.waypoint",
+            "text": "Enlever le repère",
+            "action": "map_clear",
+            "variant": "primary",
+            "width": 300
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "Clic",
+            "Repère"
+          ],
+          [
+            "B",
+            "Fermer"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}
