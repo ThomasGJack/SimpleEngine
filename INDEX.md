@@ -959,6 +959,7 @@ Tests, outils et données :
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/arene.rs` | Validation phase 131 : `examples/arene` à la souris, à la manette, à 4 joueurs sur un écran (capture GPU), touche de tir changée en jeu et gardée, même jeu refait par MCP |
 | `demos/` | Démos techniques, trop lourdes pour l'installeur : `dernier-virage` (course et carte libre en ligne), `maison-electrique`, `piste-essais` (break à la mécanique visible ; `blender/` construit la voiture, `terrain/` la piste, les écrans et la musique) ; voir `demos/LISEZMOI.md` |
+| `crates/server/tests/piste_essais.rs` | La démo « Piste d'essai » : le break parcourt chaque voie sans casse ni erreur de script, tient le virage relevé à 90 km/h |
 | `crates/server/tests/demos.rs` | Les serveurs de `demos/dernier-virage` tournent sans erreur de script, chaque fichier cité par une scène de démo existe |
 | `crates/client/tests/maison_electrique.rs` | Démo `demos/maison-electrique` (phase 155) : le cordon trop court perd ses brins, le disjoncteur du salon saute et lui seul ; avec un clou à sa place, le rideau prend feu |
 | `examples/arene/` | Phase 131 : jeu de tir de 1 à 4 joueurs (`cargo run -p client -- examples/arene/assets/scenes/arene.sescene` ; F2 ajoute un joueur, Échap ouvre le menu) |

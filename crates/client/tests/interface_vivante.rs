@@ -235,9 +235,15 @@ fn a_panel_shows_what_another_object_sees() {
     assert!(red(&mirror, right) && !red(&mirror, left));
 
     let error = rig
-        .call("add_world_panel", json!({ "camera": "born", "position": [0, 1, 0] }))
+        .call(
+            "add_world_panel",
+            json!({ "camera": "born", "position": [0, 1, 0] }),
+        )
         .unwrap_err();
-    assert!(error.contains("« born »") && error.contains("borne"), "{error}");
+    assert!(
+        error.contains("« born »") && error.contains("borne"),
+        "{error}"
+    );
 }
 
 /// Une carte sur un écran de la scène a son fond, sans carte à l'écran du joueur.
