@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/muret_pierre.glb",
+  "description": "Parapet de moellons de 4 m, 45 cm d'épaisseur, 80 cm de haut, couronné de dalles",
+  "taille": [3.994, 1.108, 0.54],
+  "bas": [-1.9975, -0.3, -0.2701],
+  "haut": [1.9969, 0.8078, 0.2701],
+  "triangles": 3796,
+  "matieres": 3,
+  "ko": 1268,
+  "controle": {"vide_max": 0.021, "vide_ou": [-1.61, 0.22, 0.25], "traverse_max": 0.013, "traverse_ou": [-0.61, -0.24, 0.26]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [2.0, 0.455, 0.225]}}, "offset": [0.0, 0.25, -0.0]}, {"shape": {"box": {"half_extents": [2.0, 0.05, 0.26]}}, "offset": [0.0, 0.755, -0.0]}]}}, "friction": 0.7}
+}

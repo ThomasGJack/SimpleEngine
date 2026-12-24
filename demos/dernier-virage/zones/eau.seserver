@@ -1,0 +1,15 @@
+# Essai du barrage seul, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/eau.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, le barrage"
+bind = "127.0.0.1"
+port = 5013
+slots = 16
+tick_rate = 20.0
+scene = "eau/eau.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [0.0, -19.0]
+aoi_cell_size = 60.0

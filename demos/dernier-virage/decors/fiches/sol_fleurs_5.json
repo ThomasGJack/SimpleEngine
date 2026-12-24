@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sol_fleurs_5.glb",
+  "description": "Groupe de plantes de prairie, sans collision",
+  "taille": [5.073, 0.415, 5.187],
+  "bas": [-2.256, -0.0363, -2.5645],
+  "haut": [2.8169, 0.3789, 2.6223],
+  "triangles": 716,
+  "matieres": 2,
+  "ko": 856,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

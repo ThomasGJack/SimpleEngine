@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/pompe_essence.glb",
+  "description": "Pompe à deux faces : écrans, quatre pistolets et flexibles",
+  "taille": [1.15, 2.07, 0.915],
+  "bas": [-0.575, 0.0, -0.4575],
+  "haut": [0.575, 2.07, 0.4575],
+  "triangles": 4902,
+  "matieres": 7,
+  "ko": 547,
+  "controle": {"vide_max": 0.052, "vide_ou": [-0.43, -0.29, 0.91], "traverse_max": 0.072, "traverse_ou": [-0.44, -0.3, 1.27]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.56, 0.06, 0.26]}}, "offset": [0.0, 0.06, -0.0]}, {"shape": {"box": {"half_extents": [0.55, 0.69, 0.22]}}, "offset": [0.0, 0.8, -0.0]}, {"shape": {"box": {"half_extents": [0.55, 0.17, 0.19]}}, "offset": [0.0, 1.6, -0.0]}, {"shape": {"box": {"half_extents": [0.57, 0.155, 0.23]}}, "offset": [0.0, 1.91, -0.0]}, {"shape": {"box": {"half_extents": [0.035, 0.17, 0.05]}}, "offset": [-0.46, 1.03, 0.24]}, {"shape": {"box": {"half_extents": [0.035, 0.17, 0.05]}}, "offset": [-0.46, 1.03, -0.24]}, {"shape": {"box": {"half_extents": [0.035, 0.17, 0.05]}}, "offset": [0.46, 1.03, 0.24]}, {"shape": {"box": {"half_extents": [0.035, 0.17, 0.05]}}, "offset": [0.46, 1.03, -0.24]}]}}, "friction": 0.7}
+}

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_panneau_station.glb",
+  "description": "Panneau bleu de parking pour la recharge, sur poteau de 2,4 m",
+  "taille": [0.56, 2.4, 0.084],
+  "bas": [-0.28, 0.0, -0.054],
+  "haut": [0.28, 2.4, 0.03],
+  "triangles": 309,
+  "matieres": 1,
+  "ko": 82,
+  "controle": {"vide_max": 0.01, "vide_ou": [-0.28, 0.05, 2.29], "traverse_max": 0.003, "traverse_ou": [0.11, 0.05, 1.82]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 1.2, "radius": 0.03}}, "offset": [0.0, 1.2, -0.0]}, {"shape": {"box": {"half_extents": [0.28, 0.31, 0.015]}}, "offset": [0.0, 2.05, -0.036]}]}}, "friction": 0.7}
+}

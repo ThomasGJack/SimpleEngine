@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/fleurs_2.glb",
+  "description": "Marguerites, touffe de 35 cm",
+  "taille": [0.546, 0.389, 0.542],
+  "bas": [-0.3022, -0.02, -0.2635],
+  "haut": [0.2442, 0.3695, 0.2783],
+  "triangles": 229,
+  "matieres": 1,
+  "ko": 35,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

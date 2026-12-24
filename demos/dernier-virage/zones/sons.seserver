@@ -1,0 +1,15 @@
+# Essai de la zone des sons seule, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/sons.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, les sons"
+bind = "127.0.0.1"
+port = 5070
+slots = 16
+tick_rate = 20.0
+scene = "sons/sons.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [16.0, 0.0]
+aoi_cell_size = 60.0

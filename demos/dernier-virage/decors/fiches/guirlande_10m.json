@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/guirlande_10m.glb",
+  "description": "Guirlande de 10 m, 20 ampoules chaudes, bouts à 3,9 m de haut",
+  "taille": [10.002, 0.69, 0.064],
+  "bas": [-5.0012, 3.2154, -0.032],
+  "haut": [5.0012, 3.9056, 0.032],
+  "triangles": 2286,
+  "matieres": 2,
+  "ko": 147,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [{"nom": "ampoules_g", "position": [-2.5, 3.3275, -0.0], "kind": "point", "lumens": 450, "color": [1.0, 0.7, 0.42]}, {"nom": "ampoules_d", "position": [2.5, 3.3275, -0.0], "kind": "point", "lumens": 450, "color": [1.0, 0.7, 0.42]}],
+  "points": {"bout_a": [-5.0, 3.9, -0.0], "bout_b": [5.0, 3.9, -0.0]},
+  "collider": null
+}

@@ -1,0 +1,15 @@
+# Essai de la casse seule, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/casse.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, la casse"
+bind = "127.0.0.1"
+port = 5010
+slots = 16
+tick_rate = 20.0
+scene = "casse/casse.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [-13.0, -1.3]
+aoi_cell_size = 60.0

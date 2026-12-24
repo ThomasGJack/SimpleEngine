@@ -1,0 +1,2030 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "essai/sol",
+        "Transform3d": {
+          "translation": [0.0, -0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4096.0, 1.0, 4096.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/essai_campagne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "essai/campagne",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/essai_arbres.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "essai/arbres",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 16.0,
+          "day_length": 0.0,
+          "weather": "clear",
+          "wind": [3.0, 0.8],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "essai/ciel"
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.55, -0.62, -0.5],
+          "color": [1.0, 0.95, 0.88],
+          "intensity": 3.2,
+          "ambient": [0.18, 0.2, 0.24],
+          "shadows": true
+        },
+        "Name": "essai/soleil"
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "zone": "avions"
+        },
+        "Name": "avions/origine",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "phase": "attente",
+          "time": 0,
+          "best": 0,
+          "best_name": "",
+          "lap_avion": 0,
+          "name_avion": "",
+          "lap_helico": 0,
+          "name_helico": ""
+        },
+        "Name": "avions/regles",
+        "Transform3d": {
+          "translation": [0.0, 20.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Zone": {
+          "size": [420.0, 60.0, 190.0],
+          "offset": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/piste.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/piste",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/aire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/aire",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -38.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/balises.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/balises",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/tour.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/tour",
+        "Transform3d": {
+          "translation": [30.0, 0.0, -68.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/mur_tour",
+        "Transform3d": {
+          "translation": [30.0, 8.0, -68.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.8, 16.0, 5.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/hangar.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/hangar",
+        "Transform3d": {
+          "translation": [-64.0, 0.0, -69.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/mur_hangar_est",
+        "Transform3d": {
+          "translation": [-53.1, 2.5, -69.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 5.0, 18.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/mur_hangar_ouest",
+        "Transform3d": {
+          "translation": [-74.9, 2.5, -69.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 5.0, 18.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/mur_hangar_fond",
+        "Transform3d": {
+          "translation": [-64.0, 3.5, -77.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [22.0, 7.0, 0.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/club.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/club",
+        "Transform3d": {
+          "translation": [-28.0, 0.0, -67.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/mur_club",
+        "Transform3d": {
+          "translation": [-28.0, 1.8, -67.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [15.0, 3.6, 6.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/portique.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/portique",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -61.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/pied_est",
+        "Transform3d": {
+          "translation": [7.0, 2.7, -61.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2, 5.4, 1.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "avions/pied_ouest",
+        "Transform3d": {
+          "translation": [-7.0, 2.7, -61.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2, 5.4, 1.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/panneau_avions.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/panneau_avions",
+        "Transform3d": {
+          "translation": [-14.0, 0.0, -57.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/panneau_helicos.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/panneau_helicos",
+        "Transform3d": {
+          "translation": [15.0, 0.0, -57.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/panneau_piste.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/panneau_piste",
+        "Transform3d": {
+          "translation": [-84.0, 0.0, -57.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/panneau_cibles.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/panneau_cibles",
+        "Transform3d": {
+          "translation": [60.0, 0.0, -57.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/lampadaire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/lampadaire_1",
+        "Transform3d": {
+          "translation": [-90.0, 0.0, -56.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_1",
+        "PointLight": {
+          "color": [1.0, 0.8, 0.52],
+          "intensity": 30,
+          "range": 28,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-90.0, 5.6, -55.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/lampadaire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/lampadaire_2",
+        "Transform3d": {
+          "translation": [-44.0, 0.0, -56.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_2",
+        "PointLight": {
+          "color": [1.0, 0.8, 0.52],
+          "intensity": 30,
+          "range": 28,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-44.0, 5.6, -55.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/lampadaire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/lampadaire_3",
+        "Transform3d": {
+          "translation": [-10.0, 0.0, -56.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_3",
+        "PointLight": {
+          "color": [1.0, 0.8, 0.52],
+          "intensity": 30,
+          "range": 28,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-10.0, 5.6, -55.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/lampadaire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/lampadaire_4",
+        "Transform3d": {
+          "translation": [12.0, 0.0, -56.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_4",
+        "PointLight": {
+          "color": [1.0, 0.8, 0.52],
+          "intensity": 30,
+          "range": 28,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [12.0, 5.6, -55.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/lampadaire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/lampadaire_5",
+        "Transform3d": {
+          "translation": [46.0, 0.0, -56.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_5",
+        "PointLight": {
+          "color": [1.0, 0.8, 0.52],
+          "intensity": 30,
+          "range": 28,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [46.0, 5.6, -55.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/lampadaire.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/lampadaire_6",
+        "Transform3d": {
+          "translation": [80.0, 0.0, -56.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_6",
+        "PointLight": {
+          "color": [1.0, 0.8, 0.52],
+          "intensity": 30,
+          "range": 28,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [80.0, 5.6, -55.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_hangar",
+        "PointLight": {
+          "color": [1.0, 0.88, 0.7],
+          "intensity": 22,
+          "range": 24,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-64.0, 6.2, -68.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/lampe_club",
+        "PointLight": {
+          "color": [1.0, 0.75, 0.45],
+          "intensity": 9,
+          "range": 14,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-28.0, 3.0, -61.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/mat.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/mat_1",
+        "Transform3d": {
+          "translation": [-120.0, 0.0, -30.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/manche_1",
+        "Transform3d": {
+          "translation": [-119.92, 6.0, -30.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 0.75],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.9, 0.16, 0.02],
+          "stripes": [
+            [0.9, 0.88, 0.82],
+            [0.9, 0.16, 0.02],
+            [0.9, 0.88, 0.82],
+            [0.9, 0.16, 0.02]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/mat.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/mat_2",
+        "Transform3d": {
+          "translation": [90.0, 0.0, -24.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/manche_2",
+        "Transform3d": {
+          "translation": [90.08, 6.0, -24.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 0.75],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.9, 0.16, 0.02],
+          "stripes": [
+            [0.9, 0.88, 0.82],
+            [0.9, 0.16, 0.02],
+            [0.9, 0.88, 0.82],
+            [0.9, 0.16, 0.02]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/avions/mat.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/mat_3",
+        "Transform3d": {
+          "translation": [-20.0, 0.0, 30.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/manche_3",
+        "Transform3d": {
+          "translation": [-19.92, 6.0, 30.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 0.75],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.9, 0.16, 0.02],
+          "stripes": [
+            [0.9, 0.88, 0.82],
+            [0.9, 0.16, 0.02],
+            [0.9, 0.88, 0.82],
+            [0.9, 0.16, 0.02]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 1
+        },
+        "Model3d": {
+          "model": "models/avions/cible.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/cible_1",
+        "Transform3d": {
+          "translation": [70.0, 0.0, 48.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 2
+        },
+        "Model3d": {
+          "model": "models/avions/cible.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/cible_2",
+        "Transform3d": {
+          "translation": [150.0, 0.0, 110.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 3
+        },
+        "Model3d": {
+          "model": "models/avions/cible.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/cible_3",
+        "Transform3d": {
+          "translation": [-60.0, 0.0, 95.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 4
+        },
+        "Model3d": {
+          "model": "models/avions/cible.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/cible_4",
+        "Transform3d": {
+          "translation": [-190.0, 0.0, 60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 1,
+          "radius": 22
+        },
+        "Name": "avions/anneau_1",
+        "Transform3d": {
+          "translation": [250.0, 24.0, -4.0],
+          "rotation": [0.0, -91.9092, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 2,
+          "radius": 22
+        },
+        "Name": "avions/anneau_2",
+        "Transform3d": {
+          "translation": [420.0, 42.0, 10.0],
+          "rotation": [0.0, -103.6466, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 3,
+          "radius": 22
+        },
+        "Name": "avions/anneau_3",
+        "Transform3d": {
+          "translation": [579.099, 56.0, 75.901],
+          "rotation": [0.0, -135.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 4,
+          "radius": 22
+        },
+        "Name": "avions/anneau_4",
+        "Transform3d": {
+          "translation": [645.0, 56.0, 235.0],
+          "rotation": [0.0, -180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 5,
+          "radius": 22
+        },
+        "Name": "avions/anneau_5",
+        "Transform3d": {
+          "translation": [579.099, 56.0, 394.099],
+          "rotation": [0.0, 135.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 6,
+          "radius": 22
+        },
+        "Name": "avions/anneau_6",
+        "Transform3d": {
+          "translation": [420.0, 56.0, 460.0],
+          "rotation": [0.0, 96.7224, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 7,
+          "radius": 22
+        },
+        "Name": "avions/anneau_7",
+        "Transform3d": {
+          "translation": [20.0, 56.0, 460.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 8,
+          "radius": 22
+        },
+        "Name": "avions/anneau_8",
+        "Transform3d": {
+          "translation": [-380.0, 54.0, 460.0],
+          "rotation": [0.0, 85.3843, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 9,
+          "radius": 22
+        },
+        "Name": "avions/anneau_9",
+        "Transform3d": {
+          "translation": [-512.2517, 52.0, 417.0288],
+          "rotation": [0.0, 54.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 10,
+          "radius": 22
+        },
+        "Name": "avions/anneau_10",
+        "Transform3d": {
+          "translation": [-593.9877, 48.0, 304.5288],
+          "rotation": [0.0, 18.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 11,
+          "radius": 22
+        },
+        "Name": "avions/anneau_11",
+        "Transform3d": {
+          "translation": [-593.9877, 42.0, 165.4712],
+          "rotation": [0.0, -18.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 12,
+          "radius": 22
+        },
+        "Name": "avions/anneau_12",
+        "Transform3d": {
+          "translation": [-512.2517, 33.0, 52.9712],
+          "rotation": [0.0, -54.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "order": 13,
+          "radius": 22
+        },
+        "Name": "avions/anneau_13",
+        "Transform3d": {
+          "translation": [-380.0, 24.0, 10.0],
+          "rotation": [0.0, -85.316, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "AudioEmitter": {
+          "sound": "audio/avions/helice.ogg",
+          "caption": "Hélice d’avion",
+          "bus": "effects",
+          "volume": 0.7,
+          "looping": true,
+          "min_distance": 12.0,
+          "max_distance": 350.0,
+          "playing": false,
+          "pitch": 1.0
+        },
+        "Data": {
+          "kind": "avion",
+          "slot": "place_1",
+          "idle": 0,
+          "broken": 0,
+          "air": 0
+        },
+        "Model3d": {
+          "model": "models/avions/avion_rouge_lod0.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/appareil_1",
+        "Seats": {
+          "occupants": [null, null]
+        },
+        "Transform3d": {
+          "translation": [-58.0, 1.225, -1.6],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "avion_rouge",
+          "params": {
+            "built": {
+              "family": "plane",
+              "assist": 1.0,
+              "wear": 0.0,
+              "parts": [
+                {
+                  "name": "fuselage",
+                  "kind": "body",
+                  "position": [0.0, 0.0, 0.6],
+                  "size": [1.1, 1.3, 7.4],
+                  "mass": 250.0,
+                  "settings": {
+                    "drag": 1.0,
+                    "drag_side": 0.5
+                  }
+                },
+                {
+                  "name": "ailes",
+                  "kind": "wing",
+                  "position": [2.9, 0.65, 0.0],
+                  "size": [4.8, 0.18, 1.5],
+                  "mirror": true,
+                  "mass": 65.0,
+                  "settings": {
+                    "camber": 0.3,
+                    "control": 0.2,
+                    "flap": 0.25,
+                    "incidence": 1.5
+                  }
+                },
+                {
+                  "name": "empennage",
+                  "kind": "wing",
+                  "position": [0.8, 0.2, 4.0],
+                  "size": [1.6, 0.06, 0.95],
+                  "mirror": true,
+                  "mass": 9.0,
+                  "settings": {
+                    "control": 0.5
+                  }
+                },
+                {
+                  "name": "dérive",
+                  "kind": "wing",
+                  "position": [0.0, 1.1, 3.9],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.4, 0.06, 1.1],
+                  "mass": 10.0,
+                  "settings": {
+                    "control": 0.35
+                  }
+                },
+                {
+                  "name": "moteur",
+                  "kind": "engine",
+                  "position": [0.0, 0.0, -2.4],
+                  "size": [0.8, 0.6, 0.9],
+                  "mass": 140.0,
+                  "settings": {
+                    "power_kw": 230.0,
+                    "redline_rpm": 2700.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, 0.0, -3.15],
+                  "size": [1.95, 1.95, 0.1],
+                  "mass": 14.0,
+                  "settings": {
+                    "reverse": 0.0
+                  }
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, 0.55, 0.05],
+                  "size": [1.0, 0.15, 0.9],
+                  "mass": 10.0,
+                  "settings": {
+                    "capacity": 160.0
+                  }
+                },
+                {
+                  "name": "roue avant",
+                  "kind": "wheel",
+                  "position": [0.0, -1.0, -1.7],
+                  "size": [0.15, 0.45, 0.45],
+                  "mass": 8.0,
+                  "settings": {
+                    "steer": 20.0
+                  }
+                },
+                {
+                  "name": "roues principales",
+                  "kind": "wheel",
+                  "position": [1.2, -1.0, 0.55],
+                  "size": [0.15, 0.45, 0.45],
+                  "mirror": true,
+                  "mass": 10.0
+                },
+                {
+                  "name": "jambe avant",
+                  "kind": "suspension",
+                  "position": [0.0, -0.75, -1.7],
+                  "size": [0.08, 0.5, 0.08],
+                  "mass": 8.0,
+                  "settings": {
+                    "bump": 0.6,
+                    "frequency": 2.0,
+                    "rebound": 0.8,
+                    "travel": 0.2
+                  }
+                },
+                {
+                  "name": "jambes principales",
+                  "kind": "suspension",
+                  "position": [1.0, -0.75, 0.55],
+                  "size": [0.08, 0.5, 0.08],
+                  "mirror": true,
+                  "mass": 10.0,
+                  "settings": {
+                    "bump": 0.6,
+                    "frequency": 2.0,
+                    "rebound": 0.8,
+                    "travel": 0.2
+                  }
+                },
+                {
+                  "name": "freins",
+                  "kind": "brake",
+                  "position": [1.2, -1.0, 0.55],
+                  "size": [0.05, 0.2, 0.2],
+                  "mirror": true,
+                  "mass": 3.0,
+                  "settings": {
+                    "force": 0.2
+                  }
+                },
+                {
+                  "name": "équipage",
+                  "kind": "load",
+                  "position": [0.0, -0.1, -0.15],
+                  "size": [0.9, 1.0, 0.6],
+                  "mass": 120.0
+                },
+                {
+                  "name": "caméra",
+                  "kind": "seat",
+                  "position": [0.0, 3.3, 13.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                },
+                {
+                  "name": "caméra du passager",
+                  "kind": "seat",
+                  "position": [5.0, 3.6, 13.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                }
+              ]
+            }
+          },
+          "seats": 2
+        },
+        "VehicleState": {
+          "position": [-58.0, 1.225, -1.6],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": -1.5707964,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 1,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/place_1",
+        "Transform3d": {
+          "translation": [-58.0, 1.225, -1.6],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "AudioEmitter": {
+          "sound": "audio/avions/helice.ogg",
+          "caption": "Hélice d’avion",
+          "bus": "effects",
+          "volume": 0.7,
+          "looping": true,
+          "min_distance": 12.0,
+          "max_distance": 350.0,
+          "playing": false,
+          "pitch": 1.0
+        },
+        "Data": {
+          "kind": "avion",
+          "slot": "place_2",
+          "idle": 0,
+          "broken": 0,
+          "air": 0
+        },
+        "Model3d": {
+          "model": "models/avions/avion_bleu_lod0.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/appareil_2",
+        "Seats": {
+          "occupants": [null, null]
+        },
+        "Transform3d": {
+          "translation": [-58.0, 1.225, -14.2],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "avion_bleu",
+          "params": {
+            "built": {
+              "family": "plane",
+              "assist": 1.0,
+              "wear": 0.0,
+              "parts": [
+                {
+                  "name": "fuselage",
+                  "kind": "body",
+                  "position": [0.0, 0.0, 0.6],
+                  "size": [1.1, 1.3, 7.4],
+                  "mass": 250.0,
+                  "settings": {
+                    "drag": 1.0,
+                    "drag_side": 0.5
+                  }
+                },
+                {
+                  "name": "ailes",
+                  "kind": "wing",
+                  "position": [2.9, 0.65, 0.0],
+                  "size": [4.8, 0.18, 1.5],
+                  "mirror": true,
+                  "mass": 65.0,
+                  "settings": {
+                    "camber": 0.3,
+                    "control": 0.2,
+                    "flap": 0.25,
+                    "incidence": 1.5
+                  }
+                },
+                {
+                  "name": "empennage",
+                  "kind": "wing",
+                  "position": [0.8, 0.2, 4.0],
+                  "size": [1.6, 0.06, 0.95],
+                  "mirror": true,
+                  "mass": 9.0,
+                  "settings": {
+                    "control": 0.5
+                  }
+                },
+                {
+                  "name": "dérive",
+                  "kind": "wing",
+                  "position": [0.0, 1.1, 3.9],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.4, 0.06, 1.1],
+                  "mass": 10.0,
+                  "settings": {
+                    "control": 0.35
+                  }
+                },
+                {
+                  "name": "moteur",
+                  "kind": "engine",
+                  "position": [0.0, 0.0, -2.4],
+                  "size": [0.8, 0.6, 0.9],
+                  "mass": 140.0,
+                  "settings": {
+                    "power_kw": 230.0,
+                    "redline_rpm": 2700.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, 0.0, -3.15],
+                  "size": [1.95, 1.95, 0.1],
+                  "mass": 14.0,
+                  "settings": {
+                    "reverse": 0.0
+                  }
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, 0.55, 0.05],
+                  "size": [1.0, 0.15, 0.9],
+                  "mass": 10.0,
+                  "settings": {
+                    "capacity": 160.0
+                  }
+                },
+                {
+                  "name": "roue avant",
+                  "kind": "wheel",
+                  "position": [0.0, -1.0, -1.7],
+                  "size": [0.15, 0.45, 0.45],
+                  "mass": 8.0,
+                  "settings": {
+                    "steer": 20.0
+                  }
+                },
+                {
+                  "name": "roues principales",
+                  "kind": "wheel",
+                  "position": [1.2, -1.0, 0.55],
+                  "size": [0.15, 0.45, 0.45],
+                  "mirror": true,
+                  "mass": 10.0
+                },
+                {
+                  "name": "jambe avant",
+                  "kind": "suspension",
+                  "position": [0.0, -0.75, -1.7],
+                  "size": [0.08, 0.5, 0.08],
+                  "mass": 8.0,
+                  "settings": {
+                    "bump": 0.6,
+                    "frequency": 2.0,
+                    "rebound": 0.8,
+                    "travel": 0.2
+                  }
+                },
+                {
+                  "name": "jambes principales",
+                  "kind": "suspension",
+                  "position": [1.0, -0.75, 0.55],
+                  "size": [0.08, 0.5, 0.08],
+                  "mirror": true,
+                  "mass": 10.0,
+                  "settings": {
+                    "bump": 0.6,
+                    "frequency": 2.0,
+                    "rebound": 0.8,
+                    "travel": 0.2
+                  }
+                },
+                {
+                  "name": "freins",
+                  "kind": "brake",
+                  "position": [1.2, -1.0, 0.55],
+                  "size": [0.05, 0.2, 0.2],
+                  "mirror": true,
+                  "mass": 3.0,
+                  "settings": {
+                    "force": 0.2
+                  }
+                },
+                {
+                  "name": "équipage",
+                  "kind": "load",
+                  "position": [0.0, -0.1, -0.15],
+                  "size": [0.9, 1.0, 0.6],
+                  "mass": 120.0
+                },
+                {
+                  "name": "caméra",
+                  "kind": "seat",
+                  "position": [0.0, 3.3, 13.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                },
+                {
+                  "name": "caméra du passager",
+                  "kind": "seat",
+                  "position": [5.0, 3.6, 13.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                }
+              ]
+            }
+          },
+          "seats": 2
+        },
+        "VehicleState": {
+          "position": [-58.0, 1.225, -14.2],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": -1.5707964,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 1,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/place_2",
+        "Transform3d": {
+          "translation": [-58.0, 1.225, -14.2],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "AudioEmitter": {
+          "sound": "audio/avions/helice.ogg",
+          "caption": "Hélice d’avion",
+          "bus": "effects",
+          "volume": 0.7,
+          "looping": true,
+          "min_distance": 12.0,
+          "max_distance": 350.0,
+          "playing": false,
+          "pitch": 1.0
+        },
+        "Data": {
+          "kind": "avion",
+          "slot": "place_3",
+          "idle": 0,
+          "broken": 0,
+          "air": 0
+        },
+        "Model3d": {
+          "model": "models/avions/avion_jaune_lod0.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/appareil_3",
+        "Seats": {
+          "occupants": [null, null]
+        },
+        "Transform3d": {
+          "translation": [-58.0, 1.225, -30.7],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "avion_jaune",
+          "params": {
+            "built": {
+              "family": "plane",
+              "assist": 1.0,
+              "wear": 0.0,
+              "parts": [
+                {
+                  "name": "fuselage",
+                  "kind": "body",
+                  "position": [0.0, 0.0, 0.6],
+                  "size": [1.1, 1.3, 7.4],
+                  "mass": 250.0,
+                  "settings": {
+                    "drag": 1.0,
+                    "drag_side": 0.5
+                  }
+                },
+                {
+                  "name": "ailes",
+                  "kind": "wing",
+                  "position": [2.9, 0.65, 0.0],
+                  "size": [4.8, 0.18, 1.5],
+                  "mirror": true,
+                  "mass": 65.0,
+                  "settings": {
+                    "camber": 0.3,
+                    "control": 0.2,
+                    "flap": 0.25,
+                    "incidence": 1.5
+                  }
+                },
+                {
+                  "name": "empennage",
+                  "kind": "wing",
+                  "position": [0.8, 0.2, 4.0],
+                  "size": [1.6, 0.06, 0.95],
+                  "mirror": true,
+                  "mass": 9.0,
+                  "settings": {
+                    "control": 0.5
+                  }
+                },
+                {
+                  "name": "dérive",
+                  "kind": "wing",
+                  "position": [0.0, 1.1, 3.9],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.4, 0.06, 1.1],
+                  "mass": 10.0,
+                  "settings": {
+                    "control": 0.35
+                  }
+                },
+                {
+                  "name": "moteur",
+                  "kind": "engine",
+                  "position": [0.0, 0.0, -2.4],
+                  "size": [0.8, 0.6, 0.9],
+                  "mass": 140.0,
+                  "settings": {
+                    "power_kw": 230.0,
+                    "redline_rpm": 2700.0
+                  }
+                },
+                {
+                  "name": "hélice",
+                  "kind": "propeller",
+                  "position": [0.0, 0.0, -3.15],
+                  "size": [1.95, 1.95, 0.1],
+                  "mass": 14.0,
+                  "settings": {
+                    "reverse": 0.0
+                  }
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, 0.55, 0.05],
+                  "size": [1.0, 0.15, 0.9],
+                  "mass": 10.0,
+                  "settings": {
+                    "capacity": 160.0
+                  }
+                },
+                {
+                  "name": "roue avant",
+                  "kind": "wheel",
+                  "position": [0.0, -1.0, -1.7],
+                  "size": [0.15, 0.45, 0.45],
+                  "mass": 8.0,
+                  "settings": {
+                    "steer": 20.0
+                  }
+                },
+                {
+                  "name": "roues principales",
+                  "kind": "wheel",
+                  "position": [1.2, -1.0, 0.55],
+                  "size": [0.15, 0.45, 0.45],
+                  "mirror": true,
+                  "mass": 10.0
+                },
+                {
+                  "name": "jambe avant",
+                  "kind": "suspension",
+                  "position": [0.0, -0.75, -1.7],
+                  "size": [0.08, 0.5, 0.08],
+                  "mass": 8.0,
+                  "settings": {
+                    "bump": 0.6,
+                    "frequency": 2.0,
+                    "rebound": 0.8,
+                    "travel": 0.2
+                  }
+                },
+                {
+                  "name": "jambes principales",
+                  "kind": "suspension",
+                  "position": [1.0, -0.75, 0.55],
+                  "size": [0.08, 0.5, 0.08],
+                  "mirror": true,
+                  "mass": 10.0,
+                  "settings": {
+                    "bump": 0.6,
+                    "frequency": 2.0,
+                    "rebound": 0.8,
+                    "travel": 0.2
+                  }
+                },
+                {
+                  "name": "freins",
+                  "kind": "brake",
+                  "position": [1.2, -1.0, 0.55],
+                  "size": [0.05, 0.2, 0.2],
+                  "mirror": true,
+                  "mass": 3.0,
+                  "settings": {
+                    "force": 0.2
+                  }
+                },
+                {
+                  "name": "équipage",
+                  "kind": "load",
+                  "position": [0.0, -0.1, -0.15],
+                  "size": [0.9, 1.0, 0.6],
+                  "mass": 120.0
+                },
+                {
+                  "name": "caméra",
+                  "kind": "seat",
+                  "position": [0.0, 3.3, 13.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                },
+                {
+                  "name": "caméra du passager",
+                  "kind": "seat",
+                  "position": [5.0, 3.6, 13.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                }
+              ]
+            }
+          },
+          "seats": 2
+        },
+        "VehicleState": {
+          "position": [-58.0, 1.225, -30.7],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": -1.5707964,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 1,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/place_3",
+        "Transform3d": {
+          "translation": [-58.0, 1.225, -30.7],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "AudioEmitter": {
+          "sound": "audio/avions/rotor.ogg",
+          "caption": "Rotor d’hélicoptère",
+          "bus": "effects",
+          "volume": 0.7,
+          "looping": true,
+          "min_distance": 12.0,
+          "max_distance": 350.0,
+          "playing": false,
+          "pitch": 1.0
+        },
+        "Data": {
+          "kind": "helico",
+          "slot": "place_4",
+          "idle": 0,
+          "broken": 0,
+          "air": 0
+        },
+        "Model3d": {
+          "model": "models/avions/helico_vert_lod0.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/appareil_4",
+        "Seats": {
+          "occupants": [null, null]
+        },
+        "Transform3d": {
+          "translation": [24.0, 1.04, -45.2],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "helico_vert",
+          "params": {
+            "built": {
+              "family": "helicopter",
+              "assist": 1.0,
+              "wear": 0.0,
+              "parts": [
+                {
+                  "name": "cabine",
+                  "kind": "body",
+                  "position": [0.0, 0.0, -0.2],
+                  "size": [1.3, 1.6, 3.4],
+                  "mass": 230.0,
+                  "settings": {
+                    "drag": 0.45
+                  }
+                },
+                {
+                  "name": "poutre de queue",
+                  "kind": "chassis",
+                  "position": [0.0, 0.35, 4.0],
+                  "size": [0.25, 0.25, 5.2],
+                  "mass": 45.0
+                },
+                {
+                  "name": "patins",
+                  "kind": "chassis",
+                  "position": [0.0, -1.0, -0.1],
+                  "size": [1.9, 0.08, 2.8],
+                  "mass": 25.0
+                },
+                {
+                  "name": "moteur",
+                  "kind": "engine",
+                  "position": [0.0, 0.0, 1.0],
+                  "size": [0.8, 0.8, 0.9],
+                  "mass": 180.0,
+                  "settings": {
+                    "power_kw": 180.0,
+                    "redline_rpm": 2800.0
+                  }
+                },
+                {
+                  "name": "rotor principal",
+                  "kind": "rotor",
+                  "position": [0.0, 1.7, 0.1],
+                  "size": [10.0, 0.1, 10.0],
+                  "mass": 65.0
+                },
+                {
+                  "name": "rotor de queue",
+                  "kind": "rotor",
+                  "position": [0.2, 0.6, 6.4],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.5, 0.1, 1.5],
+                  "mass": 6.0
+                },
+                {
+                  "name": "stabilisateur",
+                  "kind": "wing",
+                  "position": [0.0, 0.4, 5.8],
+                  "size": [1.4, 0.05, 0.4],
+                  "mass": 6.0
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, 0.1, 0.45],
+                  "size": [1.0, 0.6, 0.4],
+                  "mass": 12.0,
+                  "settings": {
+                    "capacity": 120.0
+                  }
+                },
+                {
+                  "name": "équipage",
+                  "kind": "load",
+                  "position": [0.0, -0.1, -0.9],
+                  "size": [1.1, 1.0, 0.6],
+                  "mass": 130.0
+                },
+                {
+                  "name": "caméra",
+                  "kind": "seat",
+                  "position": [0.0, 3.6, 14.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                },
+                {
+                  "name": "caméra du passager",
+                  "kind": "seat",
+                  "position": [5.0, 3.9, 14.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                }
+              ]
+            }
+          },
+          "seats": 2
+        },
+        "VehicleState": {
+          "position": [24.0, 1.04, -45.2],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": 3.1415927,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 1,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/place_4",
+        "Transform3d": {
+          "translation": [24.0, 1.04, -45.2],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "AudioEmitter": {
+          "sound": "audio/avions/rotor.ogg",
+          "caption": "Rotor d’hélicoptère",
+          "bus": "effects",
+          "volume": 0.7,
+          "looping": true,
+          "min_distance": 12.0,
+          "max_distance": 350.0,
+          "playing": false,
+          "pitch": 1.0
+        },
+        "Data": {
+          "kind": "helico",
+          "slot": "place_5",
+          "idle": 0,
+          "broken": 0,
+          "air": 0
+        },
+        "Model3d": {
+          "model": "models/avions/helico_orange_lod0.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "avions/appareil_5",
+        "Seats": {
+          "occupants": [null, null]
+        },
+        "Transform3d": {
+          "translation": [46.0, 1.04, -45.2],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Vehicle": {
+          "type_name": "helico_orange",
+          "params": {
+            "built": {
+              "family": "helicopter",
+              "assist": 1.0,
+              "wear": 0.0,
+              "parts": [
+                {
+                  "name": "cabine",
+                  "kind": "body",
+                  "position": [0.0, 0.0, -0.2],
+                  "size": [1.3, 1.6, 3.4],
+                  "mass": 230.0,
+                  "settings": {
+                    "drag": 0.45
+                  }
+                },
+                {
+                  "name": "poutre de queue",
+                  "kind": "chassis",
+                  "position": [0.0, 0.35, 4.0],
+                  "size": [0.25, 0.25, 5.2],
+                  "mass": 45.0
+                },
+                {
+                  "name": "patins",
+                  "kind": "chassis",
+                  "position": [0.0, -1.0, -0.1],
+                  "size": [1.9, 0.08, 2.8],
+                  "mass": 25.0
+                },
+                {
+                  "name": "moteur",
+                  "kind": "engine",
+                  "position": [0.0, 0.0, 1.0],
+                  "size": [0.8, 0.8, 0.9],
+                  "mass": 180.0,
+                  "settings": {
+                    "power_kw": 180.0,
+                    "redline_rpm": 2800.0
+                  }
+                },
+                {
+                  "name": "rotor principal",
+                  "kind": "rotor",
+                  "position": [0.0, 1.7, 0.1],
+                  "size": [10.0, 0.1, 10.0],
+                  "mass": 65.0
+                },
+                {
+                  "name": "rotor de queue",
+                  "kind": "rotor",
+                  "position": [0.2, 0.6, 6.4],
+                  "rotation": [0.0, 0.0, 90.0],
+                  "size": [1.5, 0.1, 1.5],
+                  "mass": 6.0
+                },
+                {
+                  "name": "stabilisateur",
+                  "kind": "wing",
+                  "position": [0.0, 0.4, 5.8],
+                  "size": [1.4, 0.05, 0.4],
+                  "mass": 6.0
+                },
+                {
+                  "name": "réservoir",
+                  "kind": "tank",
+                  "position": [0.0, 0.1, 0.45],
+                  "size": [1.0, 0.6, 0.4],
+                  "mass": 12.0,
+                  "settings": {
+                    "capacity": 120.0
+                  }
+                },
+                {
+                  "name": "équipage",
+                  "kind": "load",
+                  "position": [0.0, -0.1, -0.9],
+                  "size": [1.1, 1.0, 0.6],
+                  "mass": 130.0
+                },
+                {
+                  "name": "caméra",
+                  "kind": "seat",
+                  "position": [0.0, 3.6, 14.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                },
+                {
+                  "name": "caméra du passager",
+                  "kind": "seat",
+                  "position": [5.0, 3.9, 14.0],
+                  "size": [0.1, 0.1, 0.1],
+                  "mass": 0.1
+                }
+              ]
+            }
+          },
+          "seats": 2
+        },
+        "VehicleState": {
+          "position": [46.0, 1.04, -45.2],
+          "velocity": [0.0, 0.0, 0.0],
+          "yaw": 3.1415927,
+          "pitch": 0.0,
+          "roll": 0.0,
+          "yaw_rate": 0.0,
+          "steer": 0.0,
+          "throttle": 0.0,
+          "speed": 0.0,
+          "sink": 0.0,
+          "stamina": 1.0,
+          "gait": 0,
+          "flags": 1,
+          "last_buttons": 0
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "avions/place_5",
+        "Transform3d": {
+          "translation": [46.0, 1.04, -45.2],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    }
+  ]
+}

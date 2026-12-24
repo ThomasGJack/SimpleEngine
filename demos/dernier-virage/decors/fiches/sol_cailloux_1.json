@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sol_cailloux_1.glb",
+  "description": "Pierres et cailloux semés, jusqu'à 14 cm de haut, sans collision",
+  "taille": [3.815, 0.164, 4.682],
+  "bas": [-2.5838, -0.0833, -2.23],
+  "haut": [1.2308, 0.0809, 2.4524],
+  "triangles": 1880,
+  "matieres": 1,
+  "ko": 351,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

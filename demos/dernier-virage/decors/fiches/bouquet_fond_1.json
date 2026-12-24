@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouquet_fond_1.glb",
+  "description": "Cinq épicéas du fond de la vallée",
+  "taille": [10.433, 22.07, 10.646],
+  "bas": [-4.7188, -2.5, -4.9606],
+  "haut": [5.714, 19.57, 5.6854],
+  "triangles": 392,
+  "matieres": 2,
+  "ko": 265,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

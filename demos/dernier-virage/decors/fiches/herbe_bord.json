@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/herbe_bord.glb",
+  "description": "Bande d'herbe de 3 m pour le bord de route",
+  "taille": [3.209, 0.407, 0.767],
+  "bas": [-1.6017, -0.04, -0.4353],
+  "haut": [1.6071, 0.3667, 0.3316],
+  "triangles": 245,
+  "matieres": 1,
+  "ko": 38,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

@@ -1,0 +1,7015 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Name": "vetements/drapeau_2",
+        "Transform3d": {
+          "translation": [-18.74, 6.4, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 1.5],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.02, 0.13, 0.62],
+          "stripes": [
+            [0.85, 0.78, 0.62],
+            [0.02, 0.13, 0.62]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_2",
+        "Transform3d": {
+          "translation": [-18.8, 3.25, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 6.5, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/drapeau_1",
+        "Transform3d": {
+          "translation": [0.86, 6.4, 19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 1.5],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.72, 0.045, 0.03],
+          "stripes": [
+            [0.85, 0.78, 0.62],
+            [0.72, 0.045, 0.03]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_1",
+        "Transform3d": {
+          "translation": [0.8, 3.25, 19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 6.5, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/drapeau_0",
+        "Transform3d": {
+          "translation": [-18.74, 6.4, 19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 1.5],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.72, 0.045, 0.03],
+          "stripes": [
+            [0.85, 0.78, 0.62],
+            [0.72, 0.045, 0.03]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_0",
+        "Transform3d": {
+          "translation": [-18.8, 3.25, 19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 6.5, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/linge_1_2",
+        "Transform3d": {
+          "translation": [-4.55, 3.54, -9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [1.9, 2.1],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.55, 0.68, 0.35]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/linge_1_1",
+        "Transform3d": {
+          "translation": [-10.15, 3.54, -9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.3, 2.2],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.32, 0.2, 0.45]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/linge_1_0",
+        "Transform3d": {
+          "translation": [-15.1, 3.54, -9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [1.4, 1.7],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.9, 0.6, 0.15]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.7, 0.66, 0.55, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/corde_1",
+        "Transform3d": {
+          "translation": [-9.0, 3.55, -9.5],
+          "rotation": [0.0, 0.0, 90.0],
+          "scale": [0.03, 19.0, 0.03]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_linge_1_0.5",
+        "Transform3d": {
+          "translation": [0.5, 1.85, -9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 3.7, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_linge_1_-18.5",
+        "Transform3d": {
+          "translation": [-18.5, 1.85, -9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 3.7, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/linge_0_2",
+        "Transform3d": {
+          "translation": [-4.75, 3.54, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.3, 2.2],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.12, 0.42, 0.45]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/linge_0_1",
+        "Transform3d": {
+          "translation": [-9.7, 3.54, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [1.4, 1.7],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.75, 0.22, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/linge_0_0",
+        "Transform3d": {
+          "translation": [-15.35, 3.54, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [1.9, 2.1],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.86, 0.82, 0.74]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.7, 0.66, 0.55, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/corde_0",
+        "Transform3d": {
+          "translation": [-9.0, 3.55, 9.5],
+          "rotation": [0.0, 0.0, 90.0],
+          "scale": [0.03, 19.0, 0.03]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_linge_0_0.5",
+        "Transform3d": {
+          "translation": [0.5, 1.85, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 3.7, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_linge_0_-18.5",
+        "Transform3d": {
+          "translation": [-18.5, 1.85, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 3.7, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.6,
+          "density": 2.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [-9, 0.5, 0],
+          "points": 3,
+          "by": 0,
+          "out": 0
+        },
+        "Model3d": {
+          "model": "models/vetements/ballon_or.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ballon_5",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.3,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-9.0, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.6,
+          "density": 2.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [-9, 0.5, -3.4],
+          "points": 1,
+          "by": 0,
+          "out": 0
+        },
+        "Model3d": {
+          "model": "models/vetements/ballon_plage.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ballon_4",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.3,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-9.0, 0.5, -3.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.6,
+          "density": 2.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [-9, 0.5, 3.4],
+          "points": 1,
+          "by": 0,
+          "out": 0
+        },
+        "Model3d": {
+          "model": "models/vetements/ballon_plage.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ballon_3",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.3,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-9.0, 0.5, 3.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.6,
+          "density": 2.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [-4.2, 0.5, 0],
+          "points": 1,
+          "by": 0,
+          "out": 0
+        },
+        "Model3d": {
+          "model": "models/vetements/ballon_plage.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ballon_2",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.3,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-4.2, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.6,
+          "density": 2.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [-13.8, 0.5, 0],
+          "points": 1,
+          "by": 0,
+          "out": 0
+        },
+        "Model3d": {
+          "model": "models/vetements/ballon_plage.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ballon_1",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.3,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-13.8, 0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_6",
+        "Transform3d": {
+          "translation": [-15.96, 1.2, -8.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.02, 0.13, 0.62, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_6",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-16.2, 0.75, -8.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_6",
+        "Transform3d": {
+          "translation": [-15.96, 0.55, -8.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_6",
+        "Transform3d": {
+          "translation": [-16.4, 1.62, -6.6],
+          "rotation": [4.0, 21.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "bleu",
+          "yaw": 21,
+          "heat": 0,
+          "hot": false,
+          "by": 0,
+          "speed": 15
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_bleu.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_6",
+        "Transform3d": {
+          "translation": [-16.4, 1.62, -6.6],
+          "rotation": [4.0, 21.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 15.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.75, 0.9, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.9, -0.75]
+        },
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_6",
+        "Transform3d": {
+          "translation": [-16.4, 0.0, -6.6],
+          "rotation": [0.0, 21.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_5",
+        "Transform3d": {
+          "translation": [-13.26, 1.2, -16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.02, 0.13, 0.62, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_5",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-13.5, 0.75, -16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_5",
+        "Transform3d": {
+          "translation": [-13.26, 0.55, -16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_5",
+        "Transform3d": {
+          "translation": [-15.6, 1.62, -15.8],
+          "rotation": [4.0, 14.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "bleu",
+          "yaw": 14,
+          "heat": 0,
+          "hot": false,
+          "by": 0,
+          "speed": 15
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_bleu.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_5",
+        "Transform3d": {
+          "translation": [-15.6, 1.62, -15.8],
+          "rotation": [4.0, 14.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 15.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.75, 0.9, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.9, -0.75]
+        },
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_5",
+        "Transform3d": {
+          "translation": [-15.6, 0.0, -15.8],
+          "rotation": [0.0, 14.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_4",
+        "Transform3d": {
+          "translation": [-4.26, 1.2, -16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.02, 0.13, 0.62, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_4",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-4.5, 0.75, -16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_4",
+        "Transform3d": {
+          "translation": [-4.26, 0.55, -16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_4",
+        "Transform3d": {
+          "translation": [-2.4, 1.62, -15.8],
+          "rotation": [4.0, 346.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "bleu",
+          "yaw": 346,
+          "heat": 0,
+          "hot": false,
+          "by": 0,
+          "speed": 15
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_bleu.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_4",
+        "Transform3d": {
+          "translation": [-2.4, 1.62, -15.8],
+          "rotation": [4.0, 346.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 15.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.75, 0.9, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.9, -0.75]
+        },
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_4",
+        "Transform3d": {
+          "translation": [-2.4, 0.0, -15.8],
+          "rotation": [0.0, 346.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_3",
+        "Transform3d": {
+          "translation": [-1.56, 1.2, 8.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.72, 0.045, 0.03, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_3",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-1.8, 0.75, 8.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_3",
+        "Transform3d": {
+          "translation": [-1.56, 0.55, 8.9],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_3",
+        "Transform3d": {
+          "translation": [-1.6, 1.62, 6.6],
+          "rotation": [4.0, 201.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "rouge",
+          "yaw": 201,
+          "heat": 0,
+          "hot": false,
+          "by": 0,
+          "speed": 15
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_3",
+        "Transform3d": {
+          "translation": [-1.6, 1.62, 6.6],
+          "rotation": [4.0, 201.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 15.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.75, 0.9, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.9, -0.75]
+        },
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_3",
+        "Transform3d": {
+          "translation": [-1.6, 0.0, 6.6],
+          "rotation": [0.0, 201.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_2",
+        "Transform3d": {
+          "translation": [-4.26, 1.2, 16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.72, 0.045, 0.03, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_2",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-4.5, 0.75, 16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_2",
+        "Transform3d": {
+          "translation": [-4.26, 0.55, 16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_2",
+        "Transform3d": {
+          "translation": [-2.4, 1.62, 15.8],
+          "rotation": [4.0, 194.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "rouge",
+          "yaw": 194,
+          "heat": 0,
+          "hot": false,
+          "by": 0,
+          "speed": 15
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_2",
+        "Transform3d": {
+          "translation": [-2.4, 1.62, 15.8],
+          "rotation": [4.0, 194.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 15.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.75, 0.9, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.9, -0.75]
+        },
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_2",
+        "Transform3d": {
+          "translation": [-2.4, 0.0, 15.8],
+          "rotation": [0.0, 194.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_1",
+        "Transform3d": {
+          "translation": [-13.26, 1.2, 16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.72, 0.045, 0.03, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_1",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-13.5, 0.75, 16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_1",
+        "Transform3d": {
+          "translation": [-13.26, 0.55, 16.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_1",
+        "Transform3d": {
+          "translation": [-15.6, 1.62, 15.8],
+          "rotation": [4.0, 166.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "rouge",
+          "yaw": 166,
+          "heat": 0,
+          "hot": false,
+          "by": 0,
+          "speed": 15
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_1",
+        "Transform3d": {
+          "translation": [-15.6, 1.62, 15.8],
+          "rotation": [4.0, 166.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 15.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.75, 0.9, 0.35]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.9, -0.75]
+        },
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_1",
+        "Transform3d": {
+          "translation": [-15.6, 0.0, 15.8],
+          "rotation": [0.0, 166.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_but_bleu",
+        "PointLight": {
+          "color": [0.4, 0.6, 1.0],
+          "intensity": 24.0,
+          "range": 15.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-9.0, 3.6, -16.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/filet_bleu",
+        "Transform3d": {
+          "translation": [-11.5, 2.7, -20.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [5.0, 2.0],
+          "pins": "top",
+          "density": 0.12,
+          "color": [0.02, 0.13, 0.62],
+          "stripes": [
+            [0.85, 0.78, 0.62],
+            [0.02, 0.13, 0.62],
+            [0.85, 0.78, 0.62],
+            [0.02, 0.13, 0.62]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "compound": {
+              "parts": [
+                {
+                  "shape": {
+                    "box": {
+                      "half_extents": [0.32, 1.5, 0.32]
+                    }
+                  },
+                  "offset": [-2.85, 1.5, 0.0],
+                  "rotation": [0.0, 0.0, 0.0]
+                },
+                {
+                  "shape": {
+                    "box": {
+                      "half_extents": [0.32, 1.5, 0.32]
+                    }
+                  },
+                  "offset": [2.85, 1.5, 0.0],
+                  "rotation": [0.0, 0.0, 0.0]
+                },
+                {
+                  "shape": {
+                    "box": {
+                      "half_extents": [2.6, 0.3, 0.32]
+                    }
+                  },
+                  "offset": [0.0, 3.05, 0.0],
+                  "rotation": [0.0, 0.0, 0.0]
+                }
+              ]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/vetements/but_bleu.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/but_bleu",
+        "Transform3d": {
+          "translation": [-9.0, 0.0, -18.0],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_32",
+        "Transform3d": {
+          "translation": [-7.4, 0.0, -21.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_31",
+        "Transform3d": {
+          "translation": [-5.8, 0.0, -19.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.75, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_30",
+        "Transform3d": {
+          "translation": [-1.45, 0.0, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_29",
+        "Transform3d": {
+          "translation": [-4.35, 0.0, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_28",
+        "Transform3d": {
+          "translation": [-10.6, 0.0, -21.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_27",
+        "Transform3d": {
+          "translation": [-12.2, 0.0, -19.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.75, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_26",
+        "Transform3d": {
+          "translation": [-16.55, 0.0, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_25",
+        "Transform3d": {
+          "translation": [-13.65, 0.0, -18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_24",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -15.80625],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_23",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -11.41875],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_22",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -7.03125],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_21",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -2.64375],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_20",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, -15.80625],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_19",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, -11.41875],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_18",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, -7.03125],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_bleue.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_17",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, -2.64375],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_but_rouge",
+        "PointLight": {
+          "color": [1.0, 0.45, 0.3],
+          "intensity": 24.0,
+          "range": 15.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-9.0, 3.6, 16.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/filet_rouge",
+        "Transform3d": {
+          "translation": [-11.5, 2.7, 20.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [5.0, 2.0],
+          "pins": "top",
+          "density": 0.12,
+          "color": [0.72, 0.045, 0.03],
+          "stripes": [
+            [0.85, 0.78, 0.62],
+            [0.72, 0.045, 0.03],
+            [0.85, 0.78, 0.62],
+            [0.72, 0.045, 0.03]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "compound": {
+              "parts": [
+                {
+                  "shape": {
+                    "box": {
+                      "half_extents": [0.32, 1.5, 0.32]
+                    }
+                  },
+                  "offset": [-2.85, 1.5, 0.0],
+                  "rotation": [0.0, 0.0, 0.0]
+                },
+                {
+                  "shape": {
+                    "box": {
+                      "half_extents": [0.32, 1.5, 0.32]
+                    }
+                  },
+                  "offset": [2.85, 1.5, 0.0],
+                  "rotation": [0.0, 0.0, 0.0]
+                },
+                {
+                  "shape": {
+                    "box": {
+                      "half_extents": [2.6, 0.3, 0.32]
+                    }
+                  },
+                  "offset": [0.0, 3.05, 0.0],
+                  "rotation": [0.0, 0.0, 0.0]
+                }
+              ]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/vetements/but_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/but_rouge",
+        "Transform3d": {
+          "translation": [-9.0, 0.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_16",
+        "Transform3d": {
+          "translation": [-7.4, 0.0, 21.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_15",
+        "Transform3d": {
+          "translation": [-5.8, 0.0, 19.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.75, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_14",
+        "Transform3d": {
+          "translation": [-1.45, 0.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_13",
+        "Transform3d": {
+          "translation": [-4.35, 0.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_12",
+        "Transform3d": {
+          "translation": [-10.6, 0.0, 21.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_11",
+        "Transform3d": {
+          "translation": [-12.2, 0.0, 19.5],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [0.75, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_10",
+        "Transform3d": {
+          "translation": [-16.55, 0.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_9",
+        "Transform3d": {
+          "translation": [-13.65, 0.0, 18.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.725, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_8",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 15.80625],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_7",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 11.41875],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_6",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 7.03125],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_5",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 2.64375],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_4",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, 15.80625],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_3",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, 11.41875],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_2",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, 7.03125],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [2.0, 0.68, 0.1]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "offset": [0.0, 0.68, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/rambarde_rouge.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rambarde_1",
+        "Transform3d": {
+          "translation": [-18.0, 0.0, 2.64375],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.096875, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.33, 0.3, 0.27, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.95,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/place",
+        "Transform3d": {
+          "translation": [17.0, 0.0, -11.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [20.0, 0.02, 10.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.42, 0.37, 0.3, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.95,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/allee",
+        "Transform3d": {
+          "translation": [16.5, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [33.0, 0.03, 3.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.22, 0.2, 0.22, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rond_dedans",
+        "Transform3d": {
+          "translation": [-9.0, 0.016, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.7, 0.05, 4.7]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.78, 0.62, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/rond",
+        "Transform3d": {
+          "translation": [-9.0, 0.012, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.0, 0.05, 5.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.85, 0.78, 0.62, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ligne",
+        "Transform3d": {
+          "translation": [-9.0, 0.01, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [18.0, 0.05, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.04, 0.085, 0.24, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/terrain_bleu",
+        "Transform3d": {
+          "translation": [-9.0, 0.0, -9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [18.0, 0.04, 18.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.27, 0.075, 0.05, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.9,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/terrain_rouge",
+        "Transform3d": {
+          "translation": [-9.0, 0.0, 9.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [18.0, 0.04, 18.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "phase": "attente",
+          "time": 0,
+          "red": 0,
+          "blue": 0,
+          "best": 0,
+          "tornado": 0,
+          "podium": 0,
+          "calm": 0
+        },
+        "Name": "vetements/regles",
+        "Transform3d": {
+          "translation": [0.0, 1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Zone": {
+          "size": [70.0, 14.0, 60.0],
+          "offset": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "zone": "vetements"
+        },
+        "Name": "vetements/origine",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 55.0,
+          "near": 0.1,
+          "far": 500.0,
+          "target": [6.0, 0.0, -8.0]
+        },
+        "Name": "essai/camera",
+        "Transform3d": {
+          "translation": [27.0, 8.0, 4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 16.0,
+          "day_length": 0.0,
+          "weather": "clear",
+          "wind": [0.0, 0.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "essai/ciel"
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.25, 0.15, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.95,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "essai/sol",
+        "Transform3d": {
+          "translation": [0.0, -0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [200.0, 0.5, 200.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_7",
+        "Transform3d": {
+          "translation": [6.6, 0.55, -20.55],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.9, 0.5, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [1.4, 0.8, 0.25],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/liseré_-17.08",
+        "Transform3d": {
+          "translation": [17.5, 0.61, -17.08],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [17.0, 0.05, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_entree",
+        "PointLight": {
+          "color": [1.0, 0.78, 0.5],
+          "intensity": 26.0,
+          "range": 16.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [32.5, 4.2, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/banniere_-5.4",
+        "Transform3d": {
+          "translation": [29.5, 5.1, -5.46],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [1.1, 3.2],
+          "pins": "top",
+          "density": 0.15,
+          "color": [0.9, 0.5, 0.06],
+          "stripes": [
+            [0.02, 0.13, 0.62],
+            [0.9, 0.5, 0.06]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_3",
+        "Transform3d": {
+          "translation": [0.8, 3.25, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 6.5, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_7",
+        "Transform3d": {
+          "translation": [6.6, 2.15, -20.55],
+          "rotation": [2.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "podium"
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_or.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_7",
+        "Transform3d": {
+          "translation": [6.6, 2.15, -20.55],
+          "rotation": [2.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 8.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/socle_7",
+        "Transform3d": {
+          "translation": [6.6, 0.35, -20.55],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.5, 0.7, 2.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.17, 0.15, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/marche_1",
+        "Transform3d": {
+          "translation": [24.0, 0.3, -16.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.6, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.17, 0.15, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/marche_0",
+        "Transform3d": {
+          "translation": [24.0, 0.15, -16.25],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.3, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.9, 0.5, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [1.4, 0.8, 0.25],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/liseré_-20.92",
+        "Transform3d": {
+          "translation": [17.5, 0.61, -20.92],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [17.0, 0.05, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.1, 0.09, 0.1, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/podium",
+        "Transform3d": {
+          "translation": [17.5, 0.3, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [17.0, 0.6, 4.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/banniere_5.4",
+        "Transform3d": {
+          "translation": [29.5, 5.1, 5.46],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [1.1, 3.2],
+          "pins": "top",
+          "density": 0.15,
+          "color": [0.9, 0.5, 0.06],
+          "stripes": [
+            [0.72, 0.045, 0.03],
+            [0.9, 0.5, 0.06]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_banniere_5.4",
+        "Transform3d": {
+          "translation": [29.5, 2.6, 5.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 5.2, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_banniere_-5.4",
+        "Transform3d": {
+          "translation": [29.5, 2.6, -5.4],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 5.2, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/vetements/enseigne.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/enseigne",
+        "Transform3d": {
+          "translation": [31.0, 4.6, 0.0],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/portique_4.6",
+        "Transform3d": {
+          "translation": [31.0, 2.8, 4.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 5.6, 0.28]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/portique_-4.6",
+        "Transform3d": {
+          "translation": [31.0, 2.8, -4.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 5.6, 0.28]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/drapeau_3",
+        "Transform3d": {
+          "translation": [0.86, 6.4, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.4, 1.5],
+          "pins": "side",
+          "density": 0.12,
+          "color": [0.02, 0.13, 0.62],
+          "stripes": [
+            [0.85, 0.78, 0.62],
+            [0.02, 0.13, 0.62]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/socle_8",
+        "Transform3d": {
+          "translation": [6.6, 0.35, -17.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.5, 0.7, 2.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/vetements/pied.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/pied_8",
+        "Transform3d": {
+          "translation": [6.6, 0.55, -17.45],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Data": {
+          "team": "podium"
+        },
+        "Model3d": {
+          "model": "models/vetements/ventilateur_or.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/ventilateur_8",
+        "Transform3d": {
+          "translation": [6.6, 2.15, -17.45],
+          "rotation": [2.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "fan",
+          "radius": 1.3,
+          "speed": 8.0,
+          "height": 300.0,
+          "on": false
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 0.0,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/helice.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/helice_8",
+        "Transform3d": {
+          "translation": [6.6, 2.15, -17.45],
+          "rotation": [2.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.5,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/boitier_podium",
+        "Transform3d": {
+          "translation": [9.84, 0.55, -16.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.1, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.9, 0.5, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/levier_podium",
+        "NavDoor": {
+          "half_extents": [0.14, 0.25, 0.04],
+          "motion": "swing",
+          "locked": false,
+          "open_seconds": 0.3,
+          "hold_seconds": 0.3,
+          "request": false,
+          "latched": false,
+          "open": 0.0,
+          "hold": 0.0,
+          "rest": null,
+          "side": 1.0,
+          "grip": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [9.6, 0.75, -16.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.5, 0.08]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.3,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/voyant_podium",
+        "Transform3d": {
+          "translation": [9.84, 1.2, -16.1],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 0.2, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/vetements/panneau_defile.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/panneau_defile",
+        "Transform3d": {
+          "translation": [17.55, 5.35, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_rideau_9",
+        "Transform3d": {
+          "translation": [9.0, 2.3, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 4.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_rideau_14.7",
+        "Transform3d": {
+          "translation": [14.7, 2.3, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 4.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_rideau_20.4",
+        "Transform3d": {
+          "translation": [20.4, 2.3, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 4.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_rideau_26.1",
+        "Transform3d": {
+          "translation": [26.1, 2.3, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 4.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.4,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/tringle",
+        "Transform3d": {
+          "translation": [17.55, 4.5, -21.7],
+          "rotation": [0.0, 0.0, 90.0],
+          "scale": [0.07, 17.2, 0.07]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/rideau_0",
+        "Transform3d": {
+          "translation": [9.3, 4.45, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [5.1, 3.7],
+          "pins": "top",
+          "density": 0.3,
+          "color": [0.35, 0.02, 0.05],
+          "stripes": [
+            [0.28, 0.015, 0.04],
+            [0.35, 0.02, 0.05],
+            [0.28, 0.015, 0.04],
+            [0.35, 0.02, 0.05]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/rideau_1",
+        "Transform3d": {
+          "translation": [15.0, 4.45, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [5.1, 3.7],
+          "pins": "top",
+          "density": 0.3,
+          "color": [0.35, 0.02, 0.05],
+          "stripes": [
+            [0.28, 0.015, 0.04],
+            [0.35, 0.02, 0.05],
+            [0.28, 0.015, 0.04],
+            [0.35, 0.02, 0.05]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/rideau_2",
+        "Transform3d": {
+          "translation": [20.7, 4.45, -21.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [5.1, 3.7],
+          "pins": "top",
+          "density": 0.3,
+          "color": [0.35, 0.02, 0.05],
+          "stripes": [
+            [0.28, 0.015, 0.04],
+            [0.35, 0.02, 0.05],
+            [0.28, 0.015, 0.04],
+            [0.35, 0.02, 0.05]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_podium_0",
+        "PointLight": {
+          "color": [1.0, 0.85, 0.7],
+          "intensity": 20.0,
+          "range": 11.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [12.0, 4.3, -17.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_podium_1",
+        "PointLight": {
+          "color": [1.0, 0.85, 0.7],
+          "intensity": 20.0,
+          "range": 11.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [18.0, 4.3, -17.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_podium_2",
+        "PointLight": {
+          "color": [1.0, 0.85, 0.7],
+          "intensity": 20.0,
+          "range": 11.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [24.0, 4.3, -17.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 1,
+      "components": {
+        "Animator": {
+          "clip": "marche",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.5,
+              "radius": 0.3
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "layer": "character",
+          "offset": [0.0, 0.82, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/mannequin_1.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mannequin_1",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [13.8, 0.6, -17.75],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.5,
+              "radius": 0.3
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "layer": "character",
+          "offset": [0.0, 0.82, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/mannequin_2.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mannequin_2",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [14.3, 0.6, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Animator": {
+          "clip": "marche",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.5,
+              "radius": 0.3
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "layer": "character",
+          "offset": [0.0, 0.82, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/mannequin_3.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mannequin_3",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [19.4, 0.6, -17.75],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Animator": {
+          "clip": "repos",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.5,
+              "radius": 0.3
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "layer": "character",
+          "offset": [0.0, 0.82, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/mannequin_4.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mannequin_4",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [19.1, 0.6, -19.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "Animator": {
+          "clip": "marche",
+          "time": 0.0,
+          "speed": 1.0,
+          "looping": true
+        },
+        "Collider3d": {
+          "shape": {
+            "capsule": {
+              "half_height": 0.5,
+              "radius": 0.3
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "layer": "character",
+          "offset": [0.0, 0.82, 0.0]
+        },
+        "Model3d": {
+          "model": "models/vetements/mannequin_5.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mannequin_5",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 0.6, -17.75],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "tete"
+        },
+        "Name": "vetements/etoffe_152",
+        "Parent": {
+          "id": 1,
+          "local": {
+            "translation": [0.11, 0.13, -0.12],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [13.91, 0.73, -17.87],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.22, 0.5],
+          "pins": "top",
+          "density": 0.35,
+          "color": [0.15, 0.03, 0.006]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "torse"
+        },
+        "Name": "vetements/etoffe_153",
+        "Parent": {
+          "id": 1,
+          "local": {
+            "translation": [0.28, 0.36, -0.2],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.08, 0.96000004, -17.95],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.56, 1.15],
+          "pins": "top",
+          "density": 0.22,
+          "color": [0.42, 0.015, 0.03]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "bassin"
+        },
+        "Name": "vetements/etoffe_154",
+        "Parent": {
+          "id": 2,
+          "local": {
+            "translation": [0.22, 0.12, 0.17],
+            "rotation": [0.0, 90.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.52, 0.72, -18.83],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.38, 0.8],
+          "pins": "top",
+          "density": 0.35,
+          "color": [0.022, 0.04, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "bassin"
+        },
+        "Name": "vetements/etoffe_155",
+        "Parent": {
+          "id": 2,
+          "local": {
+            "translation": [-0.22, 0.12, -0.19],
+            "rotation": [0.0, -90.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.08, 0.72, -19.19],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.38, 0.8],
+          "pins": "top",
+          "density": 0.35,
+          "color": [0.022, 0.04, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "torse"
+        },
+        "Name": "vetements/etoffe_156",
+        "Parent": {
+          "id": 2,
+          "local": {
+            "translation": [0.02, 0.44, -0.16],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [14.320001, 1.04, -19.16],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.95, 0.2],
+          "pins": "side",
+          "density": 0.15,
+          "color": [0.8, 0.55, 0.12],
+          "stripes": [
+            [0.55, 0.06, 0.03],
+            [0.8, 0.55, 0.12],
+            [0.55, 0.06, 0.03],
+            [0.8, 0.55, 0.12]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "tete"
+        },
+        "Name": "vetements/etoffe_157",
+        "Parent": {
+          "id": 3,
+          "local": {
+            "translation": [0.11, 0.13, -0.12],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [19.51, 0.73, -17.87],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.22, 0.6],
+          "pins": "top",
+          "density": 0.35,
+          "color": [0.7, 0.38, 0.04]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "torse"
+        },
+        "Name": "vetements/etoffe_158",
+        "Parent": {
+          "id": 3,
+          "local": {
+            "translation": [0.28, 0.36, -0.2],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [19.68, 0.96000004, -17.95],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.56, 1.15],
+          "pins": "top",
+          "density": 0.22,
+          "color": [0.12, 0.03, 0.3],
+          "stripes": [
+            [0.75, 0.6, 0.3],
+            [0.12, 0.03, 0.3]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "tete"
+        },
+        "Name": "vetements/etoffe_159",
+        "Parent": {
+          "id": 4,
+          "local": {
+            "translation": [0.11, 0.13, -0.12],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [19.210001, 0.73, -19.12],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.22, 0.5],
+          "pins": "top",
+          "density": 0.35,
+          "color": [0.006, 0.005, 0.004]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "torse"
+        },
+        "Name": "vetements/etoffe_160",
+        "Parent": {
+          "id": 4,
+          "local": {
+            "translation": [0.33, 0.36, -0.2],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [19.43, 0.96000004, -19.2],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.66, 1.25],
+          "pins": "top",
+          "density": 0.22,
+          "color": [0.01, 0.16, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "bassin"
+        },
+        "Name": "vetements/etoffe_161",
+        "Parent": {
+          "id": 5,
+          "local": {
+            "translation": [-0.22, 0.03, 0.17],
+            "rotation": [0.0, 0.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [24.78, 0.63, -17.58],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.44, 0.85],
+          "pins": "top",
+          "density": 0.25,
+          "color": [0.7, 0.26, 0.012]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "bassin"
+        },
+        "Name": "vetements/etoffe_162",
+        "Parent": {
+          "id": 5,
+          "local": {
+            "translation": [0.22, 0.03, -0.17],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [25.22, 0.63, -17.92],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.44, 0.85],
+          "pins": "top",
+          "density": 0.25,
+          "color": [0.7, 0.26, 0.012]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "bassin"
+        },
+        "Name": "vetements/etoffe_163",
+        "Parent": {
+          "id": 5,
+          "local": {
+            "translation": [0.22, 0.03, 0.17],
+            "rotation": [0.0, 90.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [25.22, 0.63, -17.58],
+          "rotation": [0.0, 90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.34, 0.85],
+          "pins": "top",
+          "density": 0.25,
+          "color": [0.7, 0.26, 0.012]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "bassin"
+        },
+        "Name": "vetements/etoffe_164",
+        "Parent": {
+          "id": 5,
+          "local": {
+            "translation": [-0.22, 0.03, -0.17],
+            "rotation": [0.0, -90.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [24.78, 0.63, -17.92],
+          "rotation": [0.0, -90.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.34, 0.85],
+          "pins": "top",
+          "density": 0.25,
+          "color": [0.7, 0.26, 0.012]
+        }
+      }
+    },
+    {
+      "components": {
+        "BoneSocket": {
+          "bone": "torse"
+        },
+        "Name": "vetements/etoffe_165",
+        "Parent": {
+          "id": 5,
+          "local": {
+            "translation": [0.02, 0.44, -0.16],
+            "rotation": [0.0, 180.0, 0.0],
+            "scale": [1.0, 1.0, 1.0]
+          }
+        },
+        "Transform3d": {
+          "translation": [25.02, 1.04, -17.91],
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [0.95, 0.2],
+          "pins": "side",
+          "density": 0.15,
+          "color": [0.05, 0.3, 0.33],
+          "stripes": [
+            [0.85, 0.8, 0.7],
+            [0.05, 0.3, 0.33],
+            [0.85, 0.8, 0.7],
+            [0.05, 0.3, 0.33]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 9.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [25.0, 0.77, -20.0]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.86, 0.82, 0.74, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/carton_1",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 0.77, -20.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 0.3, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 9.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [25.0, 0.77, -19.45]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.75, 0.22, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/carton_2",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 0.77, -19.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 0.3, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 9.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [25.0, 1.09, -20.0]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.42, 0.45, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/carton_3",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 1.09, -20.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 0.3, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 9.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [25.0, 1.09, -19.45]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.9, 0.6, 0.15, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/carton_4",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 1.09, -19.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 0.3, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 9.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [25.0, 1.4100000000000001, -20.0]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.32, 0.2, 0.45, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/carton_5",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 1.41, -20.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 0.3, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.5,
+              "radius": 0.5
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 9.0,
+          "sensor": false
+        },
+        "Data": {
+          "home": [25.0, 1.4100000000000001, -19.45]
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.55, 0.68, 0.35, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.6,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/carton_6",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.0, 1.41, -19.45],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.42, 0.3, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.45, 0.26, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_0",
+        "Transform3d": {
+          "translation": [13.0, 0.45, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.4, 0.1, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_0_pied_-1.4",
+        "Transform3d": {
+          "translation": [11.6, 0.2, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.4, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_0_pied_1.4",
+        "Transform3d": {
+          "translation": [14.4, 0.2, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.4, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.45, 0.26, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_1",
+        "Transform3d": {
+          "translation": [18.0, 0.45, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.4, 0.1, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_1_pied_-1.4",
+        "Transform3d": {
+          "translation": [16.6, 0.2, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.4, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_1_pied_1.4",
+        "Transform3d": {
+          "translation": [19.4, 0.2, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.4, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.45, 0.26, 0.12, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_2",
+        "Transform3d": {
+          "translation": [23.0, 0.45, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.4, 0.1, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_2_pied_-1.4",
+        "Transform3d": {
+          "translation": [21.6, 0.2, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.4, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/banc_2_pied_1.4",
+        "Transform3d": {
+          "translation": [24.4, 0.2, -10.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.12, 0.4, 0.42]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_voile_9_9.5",
+        "Transform3d": {
+          "translation": [9.0, 1.8, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 3.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_voile_9_16.5",
+        "Transform3d": {
+          "translation": [9.0, 1.8, 16.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 3.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_voile_19_9.5",
+        "Transform3d": {
+          "translation": [19.0, 1.8, 9.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 3.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.25, 0.2, 0.12, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_voile_19_16.5",
+        "Transform3d": {
+          "translation": [19.0, 1.8, 16.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.14, 3.6, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/voile",
+        "Transform3d": {
+          "translation": [9.0, 3.55, 9.5],
+          "rotation": [-90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [10.0, 7.0],
+          "pins": "corners",
+          "density": 0.25,
+          "color": [0.85, 0.78, 0.62],
+          "stripes": [
+            [0.9, 0.5, 0.06],
+            [0.85, 0.78, 0.62],
+            [0.9, 0.5, 0.06],
+            [0.85, 0.78, 0.62]
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.3, 0.14, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table",
+        "Transform3d": {
+          "translation": [14.0, 0.72, 13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.2, 0.08, 1.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table_pied_-1.4",
+        "Transform3d": {
+          "translation": [12.6, 0.35, 13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 0.7, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table_pied_1.4",
+        "Transform3d": {
+          "translation": [15.4, 0.35, 13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 0.7, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.3, 0.14, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table_banc_-1.3",
+        "Transform3d": {
+          "translation": [14.0, 0.42, 11.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.08, 0.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table_banc_pied_-1.3",
+        "Transform3d": {
+          "translation": [14.0, 0.2, 11.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.2, 0.4, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.3, 0.14, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table_banc_1.3",
+        "Transform3d": {
+          "translation": [14.0, 0.42, 14.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.08, 0.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.05, 0.052, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/table_banc_pied_1.3",
+        "Transform3d": {
+          "translation": [14.0, 0.2, 14.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.2, 0.4, 0.14]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_jardin",
+        "PointLight": {
+          "color": [1.0, 0.78, 0.5],
+          "intensity": 14.0,
+          "range": 12.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [14.0, 3.0, 13.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_seche_9.5_19.5",
+        "Transform3d": {
+          "translation": [9.5, 1.35, 19.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 2.7, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.5, 0.52, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/mat_seche_18.5_19.5",
+        "Transform3d": {
+          "translation": [18.5, 1.35, 19.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 2.7, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.7, 0.66, 0.55, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.7,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/corde_seche_19.5",
+        "Transform3d": {
+          "translation": [14.0, 2.6, 19.5],
+          "rotation": [0.0, 0.0, 90.0],
+          "scale": [0.025, 9.0, 0.025]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/drap_0",
+        "Transform3d": {
+          "translation": [10.6, 2.6, 19.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.6, 1.9],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.75, 0.22, 0.12]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/drap_1",
+        "Transform3d": {
+          "translation": [14.4, 2.6, 19.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindCloth": {
+          "size": [2.6, 1.9],
+          "pins": "top",
+          "density": 0.16,
+          "color": [0.12, 0.42, 0.45]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.13, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/lampadaire_0",
+        "Transform3d": {
+          "translation": [1.4, 2.6, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 5.2, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [1.0, 0.9, 0.7, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.4,
+          "emissive": [2.2, 1.7, 1.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/globe_0",
+        "Transform3d": {
+          "translation": [1.4, 5.3, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_terrain_0",
+        "PointLight": {
+          "color": [1.0, 0.78, 0.5],
+          "intensity": 60.0,
+          "range": 28.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [0.6, 5.1, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.12, 0.13, 1.0],
+          "metallic": 0.8,
+          "roughness": 0.35,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/lampadaire_1",
+        "Transform3d": {
+          "translation": [-19.4, 2.6, 6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 5.2, 0.16]
+        }
+      }
+    },
+    {
+      "components": {
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [1.0, 0.9, 0.7, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.4,
+          "emissive": [2.2, 1.7, 1.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/globe_1",
+        "Transform3d": {
+          "translation": [-19.4, 5.3, 6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vetements/lampe_terrain_1",
+        "PointLight": {
+          "color": [1.0, 0.78, 0.5],
+          "intensity": 60.0,
+          "range": 28.0,
+          "shadows": false
+        },
+        "Transform3d": {
+          "translation": [-18.6, 5.1, 6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Animator": {
+          "clip": "tourne",
+          "time": 0.0,
+          "speed": 1.6,
+          "looping": true
+        },
+        "Model3d": {
+          "model": "models/vetements/tornade.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "vetements/tornade",
+        "Transform3d": {
+          "translation": [-9.0, -30.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "WindSource": {
+          "kind": "tornado",
+          "radius": 1.6,
+          "speed": 15.0,
+          "height": 9.0,
+          "on": false
+        }
+      }
+    }
+  ]
+}

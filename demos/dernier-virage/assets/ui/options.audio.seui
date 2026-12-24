@@ -1,0 +1,390 @@
+{
+  "version": 1,
+  "name": "options.audio",
+  "focus": "options.audio.master",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.audio.tab.game",
+                "text": "Jeu",
+                "variant": "tab",
+                "active": false,
+                "width": 250,
+                "action": "replace:options.game"
+              },
+              {
+                "type": "button",
+                "id": "options.audio.tab.graphics",
+                "text": "Graphismes",
+                "action": "replace:options.graphics",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.audio.tab.audio",
+                "text": "Audio",
+                "variant": "tab",
+                "active": true,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.audio.tab.controls",
+                "text": "Contrôles",
+                "action": "replace:options.controls",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.audio.tab.accessibility",
+                "text": "Accessibilité",
+                "action": "replace:options.accessibility",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Audio",
+                    "size": 22
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 13,
+                    "color": "warn",
+                    "id": "options.audio.pending"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "VOLUMES",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Volume général",
+                "control": {
+                  "type": "slider",
+                  "id": "options.audio.master",
+                  "value": 80,
+                  "min": 0,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Musique",
+                "control": {
+                  "type": "slider",
+                  "id": "options.audio.music",
+                  "value": 55,
+                  "min": 0,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Effets",
+                "control": {
+                  "type": "slider",
+                  "id": "options.audio.sfx",
+                  "value": 90,
+                  "min": 0,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Interface",
+                "control": {
+                  "type": "slider",
+                  "id": "options.audio.ui",
+                  "value": 60,
+                  "min": 0,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Voix des PNJ",
+                "control": {
+                  "type": "slider",
+                  "id": "options.audio.voice",
+                  "value": 100,
+                  "min": 0,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "text",
+                "text": "CHAT VOCAL",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Mode",
+                "control": {
+                  "type": "choice",
+                  "id": "options.audio.voice_mode",
+                  "options": [
+                    "Appuyer pour parler",
+                    "Activation vocale",
+                    "Désactivé"
+                  ],
+                  "value": "Appuyer pour parler"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Périphérique de sortie",
+                "control": {
+                  "type": "choice",
+                  "id": "options.audio.device",
+                  "options": [
+                    "Par défaut"
+                  ],
+                  "value": "Par défaut"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Son quand la fenêtre est inactive",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.audio.background",
+                  "value": false
+                }
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Musique",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Volume du bus « musique ». Le mixage passe par trois bus (musique, effets, interface) que les scripts Luau peuvent aussi régler.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.audio.defaults",
+                "text": "Rétablir par défaut",
+                "action": "defaults",
+                "width": 270,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "options.audio.apply",
+                "text": "Appliquer",
+                "action": "apply",
+                "variant": "primary",
+                "width": 270,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

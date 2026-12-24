@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/epicea_adulte_2.glb",
+  "description": "Épicéa de 15 m, un peu dégarni",
+  "taille": [3.778, 15.55, 3.768],
+  "bas": [-1.8391, -0.3, -1.8309],
+  "haut": [1.9388, 15.25, 1.937],
+  "triangles": 1262,
+  "matieres": 2,
+  "ko": 863,
+  "controle": {"vide_max": 0.049, "vide_ou": [0.1, 0.04, 5.19], "traverse_max": 0.026, "traverse_ou": [0.14, -0.12, 0.43]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.2007}}, "offset": [0.0005, 0.2, -0.0004]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.1584}}, "offset": [0.0004, 1.5, -0.0004]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.1322}}, "offset": [-0.0181, 3.9, 0.0165]}]}}, "friction": 0.7}
+}

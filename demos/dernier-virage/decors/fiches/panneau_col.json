@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/panneau_col.glb",
+  "description": "Grand panneau de bois du col : « DERNIER VIRAGE, 1874 m »",
+  "taille": [3.7, 2.991, 0.722],
+  "bas": [-1.85, -0.06, -0.4108],
+  "haut": [1.85, 2.9312, 0.3108],
+  "triangles": 939,
+  "matieres": 3,
+  "ko": 403,
+  "controle": {"vide_max": 0.012, "vide_ou": [-1.42, -0.09, 2.76], "traverse_max": 0.01, "traverse_ou": [-1.46, 0.16, 1.23]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 1.4, "radius": 0.095}}, "offset": [-1.45, 1.4, -0.0]}, {"shape": {"cylinder": {"half_height": 1.4, "radius": 0.095}}, "offset": [1.45, 1.4, -0.0]}, {"shape": {"box": {"half_extents": [1.65, 0.535, 0.025]}}, "offset": [0.0, 1.645, -0.12]}]}}, "friction": 0.7}
+}

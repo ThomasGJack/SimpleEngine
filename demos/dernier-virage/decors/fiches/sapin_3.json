@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sapin_3.glb",
+  "description": "Jeune épicéa de 9 m",
+  "taille": [3.603, 9.799, 3.659],
+  "bas": [-1.6479, -0.5489, -1.9864],
+  "haut": [1.9549, 9.25, 1.6721],
+  "triangles": 4294,
+  "matieres": 2,
+  "ko": 719,
+  "controle": {"vide_max": 0.019, "vide_ou": [-0.03, 0.06, 3.89], "traverse_max": 0.022, "traverse_ou": [-0.09, 0.08, 0.33]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.15, "radius": 0.1316}}, "offset": [0.0001, 0.15, 0.0001]}, {"shape": {"cylinder": {"half_height": 0.95, "radius": 0.1019}}, "offset": [0.0013, 1.25, 0.002]}, {"shape": {"cylinder": {"half_height": 0.9, "radius": 0.0803}}, "offset": [0.0054, 3.1, 0.0085]}]}}, "friction": 0.7}
+}

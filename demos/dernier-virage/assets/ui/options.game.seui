@@ -1,0 +1,358 @@
+{
+  "version": 1,
+  "name": "options.game",
+  "focus": "options.camera.fov",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.game.tab.game",
+                "text": "Jeu",
+                "variant": "tab",
+                "active": true,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.game.tab.graphics",
+                "text": "Graphismes",
+                "action": "replace:options.graphics",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.game.tab.audio",
+                "text": "Audio",
+                "variant": "tab",
+                "active": false,
+                "width": 250,
+                "action": "replace:options.audio"
+              },
+              {
+                "type": "button",
+                "id": "options.game.tab.controls",
+                "text": "Contrôles",
+                "action": "replace:options.controls",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.game.tab.accessibility",
+                "text": "Accessibilité",
+                "action": "replace:options.accessibility",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "text",
+                "text": "Jeu",
+                "size": 22
+              },
+              {
+                "type": "text",
+                "text": "CAMÉRA",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Champ de vision",
+                "control": {
+                  "type": "slider",
+                  "id": "options.camera.fov",
+                  "value": 90,
+                  "min": 60,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": "°"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Tremblement avec la vitesse",
+                "control": {
+                  "type": "slider",
+                  "id": "options.camera.shake",
+                  "value": 50,
+                  "min": 0,
+                  "max": 100,
+                  "step": 10,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Flou de mouvement",
+                "control": {
+                  "type": "slider",
+                  "id": "options.camera.motion_blur",
+                  "value": 30,
+                  "min": 0,
+                  "max": 100,
+                  "step": 10,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Accidents au ralenti",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.camera.crash",
+                  "value": true
+                }
+              },
+              {
+                "type": "text",
+                "text": "REGARD",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Sensibilité",
+                "control": {
+                  "type": "slider",
+                  "id": "options.camera.sensitivity",
+                  "value": 50,
+                  "min": 5,
+                  "max": 100,
+                  "step": 5,
+                  "suffix": " %"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Inverser haut et bas",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.camera.invert_y",
+                  "value": false
+                }
+              },
+              {
+                "type": "text",
+                "text": "À PLUSIEURS",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Noms au-dessus des joueurs",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.game.names",
+                  "value": true
+                }
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Confort",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "En cas de nausée : tremblement et flou à 0, champ de vision plus large. « Moins de mouvement », dans Accessibilité, coupe tout d'un coup.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.game.back",
+                "text": "Retour",
+                "action": "back",
+                "width": 270,
+                "variant": "primary",
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

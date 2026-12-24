@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/port_panneau.glb",
+  "description": "Panneau de bois « Le port », deux faces, ancre peinte ; il se lit depuis +Y et -Y",
+  "taille": [2.57, 2.9, 0.522],
+  "bas": [-1.285, -0.4, -0.2611],
+  "haut": [1.285, 2.5, 0.2611],
+  "triangles": 1230,
+  "matieres": 3,
+  "ko": 275,
+  "controle": {"vide_max": 0.015, "vide_ou": [-1.2, -0.0, 2.5], "traverse_max": 0.005, "traverse_ou": [-1.03, 0.02, 1.87]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 1.45, "radius": 0.085}}, "offset": [-1.12, 1.05, -0.0]}, {"shape": {"cylinder": {"half_height": 1.45, "radius": 0.085}}, "offset": [1.12, 1.05, -0.0]}, {"shape": {"box": {"half_extents": [1.025, 0.325, 0.025]}}, "offset": [0.0, 1.655, -0.0]}, {"shape": {"box": {"half_extents": [0.75, 0.085, 0.0225]}}, "offset": [0.0, 1.17, -0.0]}, {"shape": {"convex": {"points": [[-1.275, 1.9482, 0.2518], [-1.275, 1.9738, 0.2632], [-1.275, 2.0662, -0.0132], [-1.275, 2.0918, -0.0018], [1.275, 1.9482, 0.2518], [1.275, 1.9738, 0.2632], [1.275, 2.0662, -0.0132], [1.275, 2.0918, -0.0018]]}}, "offset": [0, 0, 0]}, {"shape": {"convex": {"points": [[-1.275, 2.0662, 0.0132], [-1.275, 2.0918, 0.0018], [-1.275, 1.9482, -0.2518], [-1.275, 1.9738, -0.2632], [1.275, 2.0662, 0.0132], [1.275, 2.0918, 0.0018], [1.275, 1.9482, -0.2518], [1.275, 1.9738, -0.2632]]}}, "offset": [0, 0, 0]}]}}, "friction": 0.7}
+}

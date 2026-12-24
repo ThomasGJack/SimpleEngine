@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/goudron_marques.glb",
+  "description": "Usure et peintures du parking, du parvis et de la route : une seule matière à transparence",
+  "taille": [545.278, 29.19, 418.949],
+  "bas": [-257.8715, 0.034, -388.9153],
+  "haut": [287.4062, 29.2243, 30.0336],
+  "triangles": 11608,
+  "matieres": 1,
+  "ko": 5071,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

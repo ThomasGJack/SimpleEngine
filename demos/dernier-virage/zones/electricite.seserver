@@ -1,0 +1,15 @@
+# Essai du hameau seul, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/electricite.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, le hameau"
+bind = "127.0.0.1"
+port = 5030
+slots = 16
+tick_rate = 20.0
+scene = "electricite/electricite.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [-11.0, -2.2]
+aoi_cell_size = 60.0

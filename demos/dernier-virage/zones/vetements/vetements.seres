@@ -1,0 +1,6 @@
+version = 1
+name = "vetements"
+description = "La soufflerie : 90 secondes pour souffler les ballons dans le but adverse, à deux équipes"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/balise_virage.glb",
+  "description": "Balise de virage blanche d'un mètre, bande noire et réflecteurs",
+  "taille": [0.2, 1.038, 0.18],
+  "bas": [-0.1, -0.02, -0.09],
+  "haut": [0.1, 1.0175, 0.09],
+  "triangles": 186,
+  "matieres": 1,
+  "ko": 34,
+  "controle": {"vide_max": 0.018, "vide_ou": [-0.05, -0.05, 0.87], "traverse_max": 0.017, "traverse_ou": [-0.03, 0.05, 1.02]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"box": {"half_extents": [0.0525, 0.5, 0.05]}}, "offset": [0.0, 0.5, 0.002], "friction": 0.7}
+}

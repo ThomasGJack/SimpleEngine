@@ -1,0 +1,24 @@
+# Carte libre : arrivée à pied sur le parking, F pour monter en voiture.
+version = 1
+name = "Dernier Virage : rassemblement"
+bind = "0.0.0.0"
+port = 5000
+slots = 16
+tick_rate = 20.0
+scene = "scenes/rassemblement.sescene"
+# [x, -z] : devant les voitures garées.
+spawn = [0.0, 5.0]
+# Marche ; Maj la multiplie par sprint_speed.
+player_speed = 1.9
+player_model = "models/personnages/malo_lod0.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+aoi_cell_size = 120.0
+
+[character]
+height = 1.8
+sprint_speed = 2.7     # 5,1 m/s
+acceleration = 9.0
+braking = 12.0
+stamina = 15.0
+stamina_recovery = 10.0

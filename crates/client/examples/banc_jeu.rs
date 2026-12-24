@@ -1,7 +1,7 @@
 //! Temps de chaque passe sur la scène d'un jeu, caméra et voitures en mouvement, sans fenêtre.
 //!
 //! ```text
-//! cargo run --release -p client --example banc_jeu -- --project examples/dernier-virage
+//! cargo run --release -p client --example banc_jeu -- --project demos/dernier-virage
 //!     [--scene scenes/rassemblement.sescene] [--quality low,high] [--size 1600x900]
 //!     [--frames 120] [--set '{"lueur":{"enabled":false}}'] [--png dossier] [--at 0,5]
 //! ```
@@ -91,7 +91,7 @@ fn parse() -> Result<Options> {
         }
     }
     if o.project.as_os_str().is_empty() {
-        bail!("--project attend le dossier d'un jeu, ex. examples/dernier-virage");
+        bail!("--project attend le dossier d'un jeu, ex. demos/dernier-virage");
     }
     Ok(o)
 }

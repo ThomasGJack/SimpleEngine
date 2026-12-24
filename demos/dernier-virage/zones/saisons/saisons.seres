@@ -1,0 +1,6 @@
+version = 1
+name = "saisons"
+description = "La ferme du col : deux minutes pour sauver la récolte, ou nourrir les bêtes en hiver, à plusieurs"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

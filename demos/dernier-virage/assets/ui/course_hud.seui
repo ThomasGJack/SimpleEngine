@@ -1,0 +1,317 @@
+{
+  "version": 1,
+  "name": "course_hud",
+  "back": "open:course_pause",
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "children": [
+      {
+        "type": "panel",
+        "absolute": true,
+        "left": 26,
+        "top": 22,
+        "gap": 8,
+        "children": [
+          {
+            "type": "panel",
+            "background": "#0c0d10@0.9",
+            "radius": 12,
+            "padding": [
+              9,
+              18,
+              11,
+              18
+            ],
+            "width": 230,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "end",
+                "gap": 8,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 52,
+                    "color": "#ffffff",
+                    "id": "course.position",
+                    "bind": "Course.RaceHud.position"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 22,
+                    "color": "#dfe3ea",
+                    "id": "course.of",
+                    "bind": "Course.RaceHud.of"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 19,
+                "color": "#ffffff",
+                "id": "course.lap",
+                "bind": "Course.RaceHud.lap"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "background": "#0c0d10@0.9",
+            "radius": 12,
+            "padding": [
+              9,
+              18,
+              11,
+              18
+            ],
+            "gap": 5,
+            "width": 230,
+            "children": [
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.0",
+                "bind": "Course.RaceHud.standings.0",
+                "visible_if": "Course.RaceHud.standings.0"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.1",
+                "bind": "Course.RaceHud.standings.1",
+                "visible_if": "Course.RaceHud.standings.1"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.2",
+                "bind": "Course.RaceHud.standings.2",
+                "visible_if": "Course.RaceHud.standings.2"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.3",
+                "bind": "Course.RaceHud.standings.3",
+                "visible_if": "Course.RaceHud.standings.3"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.4",
+                "bind": "Course.RaceHud.standings.4",
+                "visible_if": "Course.RaceHud.standings.4"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.5",
+                "bind": "Course.RaceHud.standings.5",
+                "visible_if": "Course.RaceHud.standings.5"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.6",
+                "bind": "Course.RaceHud.standings.6",
+                "visible_if": "Course.RaceHud.standings.6"
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "#ffffff",
+                "id": "course.line.7",
+                "bind": "Course.RaceHud.standings.7",
+                "visible_if": "Course.RaceHud.standings.7"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "background": "#0c0d10@0.9",
+        "radius": 12,
+        "padding": [
+          9,
+          18,
+          11,
+          18
+        ],
+        "absolute": true,
+        "right": 26,
+        "top": 22,
+        "gap": 2,
+        "align": "end",
+        "width": 214,
+        "children": [
+          {
+            "type": "text",
+            "text": "",
+            "size": 32,
+            "color": "#ffffff",
+            "id": "course.time",
+            "bind": "Course.RaceHud.time"
+          },
+          {
+            "type": "text",
+            "text": "",
+            "size": 15,
+            "color": "#dfe3ea",
+            "id": "course.best",
+            "bind": "Course.RaceHud.best"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "absolute": true,
+        "left": 0,
+        "top": 150,
+        "width": "100%",
+        "align": "center",
+        "children": [
+          {
+            "type": "panel",
+            "background": "#0c0d10@0.9",
+            "radius": 12,
+            "padding": [
+              4,
+              34,
+              8,
+              34
+            ],
+            "visible_if": "Course.RaceHud.message",
+            "children": [
+              {
+                "type": "text",
+                "text": "",
+                "size": 70,
+                "color": "#ffffff",
+                "id": "course.message",
+                "bind": "Course.RaceHud.message"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "absolute": true,
+        "right": 45,
+        "top": 112,
+        "children": [
+          {
+            "type": "minimap",
+            "id": "carte",
+            "alt": "Carte autour de vous",
+            "width": 176,
+            "height": 176,
+            "value": 140,
+            "shape": "round"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "absolute": true,
+        "right": 26,
+        "bottom": 22,
+        "width": 232,
+        "height": 232,
+        "padding": 8,
+        "radius": 116,
+        "background": "#0c0d10@0.9",
+        "children": [
+          {
+            "type": "gauge",
+            "id": "compteur.regime",
+            "alt": "Régime du moteur",
+            "width": 216,
+            "thickness": 9,
+            "bind": "Course.RaceHud.rpm",
+            "bind_max": "Course.RaceHud.rpm_max",
+            "bind_red": "Course.RaceHud.rpm_red",
+            "step": 1000,
+            "unit": 1000,
+            "needle": true,
+            "color": "#ff9a4d"
+          },
+          {
+            "type": "panel",
+            "top": 118,
+            "absolute": true,
+            "left": 0,
+            "width": 232,
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "0",
+                "size": 50,
+                "color": "#ffffff",
+                "id": "compteur.vitesse",
+                "bind": "Course.RaceHud.speed"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "top": 172,
+            "absolute": true,
+            "left": 0,
+            "width": 232,
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "km/h",
+                "size": 13,
+                "color": "#dfe3ea"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "top": 192,
+            "absolute": true,
+            "left": 0,
+            "width": 232,
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "N",
+                "size": 24,
+                "color": "#ff9a4d",
+                "id": "compteur.rapport",
+                "bind": "Course.RaceHud.gear"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

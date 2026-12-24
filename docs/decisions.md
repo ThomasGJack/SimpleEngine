@@ -2617,3 +2617,12 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 |---|---|---|
 | Suivre un reflet d'une image à l'autre | Par la profondeur de l'image reflétée : distance pesée par la lumière, rapprochée par la courbure de la surface (mesurée sur les normales voisines), jusqu'à une rugosité de 0,8 | Suivi comme un dessin posé sur la surface, un reflet s'étale. La correction de profondeur selon la rugosité a été essayée et retirée : elle décalait les reflets de 1,5 pixel sur un sol, où l'éclat reste dans le plan de l'œil et de la lampe |
 | Points très clairs dans l'anticrénelage temporel | Aucun rabais quand la lumière vient des rayons | Le rabais retirait 15 à 30 % du halo des lampes dès que la vue bougeait, et l'image changeait à l'arrêt. Le grain mesuré baisse aussi |
+
+## Démos techniques dans le dépôt — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place des démos | Dans `main`, dossier `demos/`, et non dans un dépôt à part | Choix du mainteneur : ce sont des démos techniques, elles doivent suivre le moteur |
+| `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
+| Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
+| Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
