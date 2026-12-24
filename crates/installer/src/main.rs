@@ -1,7 +1,9 @@
 //! `simpleengine-setup` — installeur, hub de mises à jour et empaqueteur de SimpleEngine.
 //!
 //! ```text
-//! simpleengine-setup                         interface (Braise → Atelier → Hub)
+//! simpleengine-setup                         accueil, ou installation s'il n'y a rien d'installé
+//! simpleengine-setup --versions              page des versions (mettre à jour, réparer, désinstaller)
+//! simpleengine-setup --one-shortcut          ramène les raccourcis d'avant la 0.2.2 à un seul
 //! simpleengine-setup --silent [--dir D] [--components server,examples] [--no-shortcuts]
 //! simpleengine-setup --uninstall [--silent] [--dir D]
 //! simpleengine-setup --verify [--dir D]
@@ -28,6 +30,8 @@ struct Args {
     uninstall: bool,
     verify: bool,
     info: bool,
+    versions: bool,
+    one_shortcut: bool,
     no_shortcuts: bool,
     dir: Option<PathBuf>,
     components: Option<Vec<String>>,
@@ -56,6 +60,8 @@ fn parse() -> Result<Args> {
             "--uninstall" => a.uninstall = true,
             "--verify" => a.verify = true,
             "--info" => a.info = true,
+            "--versions" => a.versions = true,
+            se_starter::ONE_SHORTCUT_ARG => a.one_shortcut = true,
             "--no-shortcuts" => a.no_shortcuts = true,
             "--dir" => a.dir = Some(val("--dir")?.into()),
             "--components" => {
@@ -87,7 +93,8 @@ fn parse() -> Result<Args> {
                 std::process::exit(0);
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --silent, --uninstall, --verify, --info, \
+                "option « {other} » inconnue ; options : --silent, --uninstall, --verify, --info, --versions, \
+                 --one-shortcut, \
                  --dir, --components, --no-shortcuts, --open, --pack, --version, --target, --out, \
                  --screenshot, --scale, --help"
             ),
@@ -144,13 +151,17 @@ fn real_main() -> Result<()> {
         // l'on peut installer la bonne version ou réparer.
         let state = InstallState::load(&root)?.context("SimpleEngine n'est pas installé")?;
         return match system::launch_project(&root, &state, project) {
-            Ok(()) => Ok(()),
+            Ok(_) => Ok(()),
             Err(e) => {
                 eprintln!("SimpleEngine Setup : {e}");
                 let message = Confirm::message("Projet impossible à ouvrir", e.to_string());
-                Ok(ui::app::run(exe, Some(root), Some(message))?)
+                Ok(ui::app::run(exe, Some(root), Some(message), false)?)
             }
         };
+    }
+    if args.one_shortcut {
+        system::keep_one_shortcut(&root)?;
+        return Ok(());
     }
     if args.info {
         return info(&exe, &root);
@@ -179,7 +190,7 @@ fn real_main() -> Result<()> {
         return silent_install(&exe, &args);
     }
     let ask = args.uninstall.then(ui::app::uninstall_confirm);
-    ui::app::run(exe, args.dir, ask)?;
+    ui::app::run(exe, args.dir, ask, args.versions)?;
     Ok(())
 }
 
@@ -219,6 +230,7 @@ fn silent_install(exe: &std::path::Path, args: &Args) -> Result<()> {
     } else {
         SystemOptions::default()
     };
+    state.one_shortcut = true;
     state.save(&root)?;
     system::integrate(&root, &state)?;
     println!(

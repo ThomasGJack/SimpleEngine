@@ -11,8 +11,10 @@ use crate::releases::Release;
 use crate::state::{Channel, InstallState, SystemOptions};
 
 /// Écran affiché.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Screen {
+    /// Première page du moteur installé : mise à jour, ouvrir, projets récents.
+    Home,
     /// Installation en un clic.
     Braise,
     /// Vitrine pendant la copie (installation, mise à jour, réparation).
@@ -63,6 +65,9 @@ pub enum Action {
     CreateShortcuts,
     ShowProjects,
     ShowHub,
+    ShowHome,
+    /// Coupe ou remet les animations.
+    ToggleMotion,
     FocusField(Field),
     PickTemplate(usize),
     BrowseProjects,
@@ -76,6 +81,16 @@ pub enum Fetch<T> {
     Loading,
     Ready(T),
     Failed(String),
+}
+
+/// Ce que l'accueil sait des mises à jour.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UpdateStatus {
+    Checking,
+    UpToDate,
+    Available(Release),
+    /// Pas de connexion, ou GitHub ne répond pas.
+    Unknown,
 }
 
 /// Avancement d'un composant sur l'écran Atelier.
@@ -323,6 +338,8 @@ pub struct Model {
     pub notice: Option<String>,
     /// Il manque un raccourci : le hub propose de le recréer.
     pub shortcuts_missing: bool,
+    /// L'éditeur démarre : ce qu'il ouvre (« Mon jeu », « SimpleEngine »).
+    pub opening: Option<String>,
     /// Écran Projets.
     pub projects: ProjectsForm,
     /// Temps total en secondes (animations).
@@ -330,8 +347,8 @@ pub struct Model {
 }
 
 impl Model {
-    /// Modèle de départ : Braise si une charge utile est embarquée et rien n'est installé,
-    /// sinon le Hub.
+    /// Modèle de départ : Braise si une charge utile est embarquée et pas encore installée, sinon
+    /// l'Accueil. Sans rien à ouvrir, le Hub.
     pub fn new(
         payload: Option<PayloadManifest>,
         root: PathBuf,
@@ -340,6 +357,7 @@ impl Model {
         let screen = match (&payload, &state) {
             (Some(_), None) => Screen::Braise,
             (Some(p), Some(s)) if s.find(&p.engine_version).is_err() => Screen::Braise,
+            (_, Some(s)) if s.current_version().is_some() => Screen::Home,
             _ => Screen::Hub,
         };
         let selected = payload
@@ -366,6 +384,7 @@ impl Model {
             confirm: None,
             notice: None,
             shortcuts_missing: false,
+            opening: None,
             projects: ProjectsForm::default(),
             time: 0.0,
         }
@@ -387,9 +406,30 @@ impl Model {
             .unwrap_or_default()
     }
 
-    /// Vrai si l'écran a besoin d'être redessiné en continu (animation).
+    /// Mise à jour à proposer pour la version courante, sur le canal choisi.
+    pub fn update_status(&self) -> UpdateStatus {
+        let current = self.state.as_ref().and_then(|s| s.current.as_deref());
+        match (&self.releases, current) {
+            (Fetch::Loading, _) => UpdateStatus::Checking,
+            (Fetch::Failed(_), _) | (_, None) => UpdateStatus::Unknown,
+            (Fetch::Ready(list), Some(cur)) => crate::releases::update_for(list, self.channel, cur)
+                // Publiée, mais son archive pour ce système n'est pas encore en ligne.
+                .filter(|r| r.asset(&r.portable_name(crate::current_target())).is_ok())
+                .cloned()
+                .map_or(UpdateStatus::UpToDate, UpdateStatus::Available),
+        }
+    }
+
+    /// Animations voulues.
+    pub fn motion(&self) -> bool {
+        self.state.as_ref().is_none_or(|s| s.animations)
+    }
+
+    /// Vrai si l'écran bouge en continu, même sans animation : une tâche avance.
     pub fn animating(&self) -> bool {
         self.screen == Screen::Atelier
-            || (self.screen == Screen::Hub && self.releases == Fetch::Loading)
+            || self.opening.is_some()
+            || (matches!(self.screen, Screen::Hub | Screen::Home)
+                && self.releases == Fetch::Loading)
     }
 }

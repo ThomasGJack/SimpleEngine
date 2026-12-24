@@ -5,6 +5,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- **Un accueil au lancement de SimpleEngine.** La première page dit si le moteur est à jour ou si une nouvelle version est sortie, et l'installe en un clic si vous le voulez. « Ouvrir SimpleEngine » lance l'éditeur tout de suite, même sans Internet, et vos projets récents sont à côté.
+- **Un seul raccourci.** Celui de SimpleEngine ouvre l'accueil ; « SimpleEngine Setup » disparaît du menu Démarrer. Les installations existantes sont reprises toutes seules. « Versions et réparation », en bas de l'accueil, remplace l'ancienne fenêtre.
+- **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
+- **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
 
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.

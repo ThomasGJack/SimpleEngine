@@ -9,6 +9,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -159,9 +160,14 @@ pub fn update_for<'a>(list: &'a [Release], channel: Channel, current: &str) -> O
         .find(|r| crate::version::is_newer(&r.version(), current))
 }
 
-fn agent() -> ureq::Agent {
+/// La liste des versions répond vite, ou l'accueil dit qu'il n'a pas pu vérifier.
+const LIST_LIMIT: Duration = Duration::from_secs(10);
+/// Un téléchargement de 300 Mo doit aboutir même sur une ligne lente.
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(2 * 3600);
+
+fn agent(limit: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(600)))
+        .timeout_global(Some(limit))
         .user_agent(format!("SimpleEngine-Setup/{}", crate::SETUP_VERSION))
         .build()
         .new_agent()
@@ -180,7 +186,7 @@ pub fn fetch_releases() -> Result<Vec<Release>> {
         "https://api.github.com/repos/{}/releases?per_page=30",
         crate::GITHUB_REPO
     );
-    let mut resp = agent()
+    let mut resp = agent(LIST_LIMIT)
         .get(&url)
         .header("Accept", "application/vnd.github+json")
         .call()
@@ -221,7 +227,7 @@ pub fn download_portable(
         .asset("SHA256SUMS.txt")?
         .browser_download_url
         .clone();
-    let mut resp = agent()
+    let mut resp = agent(DOWNLOAD_LIMIT)
         .get(&sums_url)
         .call()
         .map_err(|e| net(&sums_url, e))?;
@@ -243,7 +249,10 @@ pub fn download_portable(
     std::fs::create_dir_all(dir).map_err(|e| SetupError::io(dir, e))?;
     let dest = dir.join(&name);
     let url = asset.browser_download_url;
-    let mut resp = agent().get(&url).call().map_err(|e| net(&url, e))?;
+    let mut resp = agent(DOWNLOAD_LIMIT)
+        .get(&url)
+        .call()
+        .map_err(|e| net(&url, e))?;
     let total = resp
         .headers()
         .get("content-length")

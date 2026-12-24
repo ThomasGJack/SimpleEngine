@@ -46,7 +46,9 @@ La page des versions propose aussi une archive `.zip` pour Windows et pour Linux
 
 ## Mettre à jour, réparer, désinstaller
 
-Lance **SimpleEngine Setup** depuis le menu Démarrer. Une fois le moteur installé, ce programme gère tes versions.
+Dans la 0.2.1, lance **SimpleEngine Setup** depuis le menu Démarrer : ce programme gère tes versions.
+
+À partir de la version suivante, il n'y a plus qu'un raccourci, **SimpleEngine**. Il ouvre l'accueil, qui te dit si une mise à jour est sortie et te laisse l'installer ou ouvrir le moteur tel quel. Les autres boutons sont dans **Versions et réparation**, en bas de l'accueil.
 
 | Bouton | Effet |
 |---|---|

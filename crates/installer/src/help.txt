@@ -1,6 +1,8 @@
 SimpleEngine Setup — made by SimpleGames
 
-  simpleengine-setup                       ouvre l'installeur (ou le hub si SimpleEngine est installé)
+  simpleengine-setup                       ouvre l'installeur, ou l'accueil si SimpleEngine est installé
+  --versions                               ouvre la page des versions (réparer, désinstaller)
+  --one-shortcut                           ramène les anciens raccourcis (moteur et Setup) à un seul
   --silent [--dir D] [--components a,b] [--no-shortcuts]
                                            installation sans fenêtre (déploiement)
   --uninstall [--silent]                   désinstalle (fenêtre de confirmation, ou sans fenêtre)
@@ -10,5 +12,6 @@ SimpleEngine Setup — made by SimpleGames
   --pack DOSSIER --version V [--target T] [--out DIR]
                                            fabrique l'installeur et l'archive portable d'une version
   --screenshot ÉCRAN fichier.png [--scale 2]
-                                           capture d'un écran (braise, options, atelier, mise-a-jour, hub, projets, confirm, message, erreur)
+                                           capture d'un écran (accueil, nouvelle-version, hors-ligne, ouverture, braise, options, atelier,
+                                           mise-a-jour, hub, projets, confirm, message, erreur)
   --dir D                                  dossier d'installation (défaut : %LOCALAPPDATA%\Programs\SimpleEngine)
