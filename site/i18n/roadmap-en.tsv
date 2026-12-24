@@ -253,3 +253,37 @@ P	188	Sand, snow and mud checked against measurements	A bench of three materials
 P	189	Living cloth, flags and clothes	Flags and clothes that follow the air, the body and their fabric, with several garments per character.
 P	190	Walking and running like a person	A walk, a run, a sharp turn, a stop and a staircase judged on speed, cadence, foot contacts, sliding and ground force, for any character in the engine.
 P	191	Fire checked against published laws	A fire whose height, heat, speed and flicker follow the published laws, from a campfire to a 300 kW blaze.
+B	AV	Judging and completing realism
+P	192	Fidelity board	One command that compares the engine with every reference and gives the gap and the cost of each.
+P	193	Reference skin, eyes and hair	Skin, eyes and hair whose light follows published measurements, from close-up to crowd.
+P	194	Reference rain, storms and wet surfaces	Rain, storms and wet surfaces that follow measurements, from the first drop to the dry road.
+P	195	Reference sounds	Impacts, footsteps and engines judged against real recordings, with the same force, distance and place.
+B	AW	Nature, checked
+P	196	Sea, swell and breakers	A sea whose waves are born from the wind and end as breakers on the beach, the same for the image, boats and swimmers.
+P	197	Rivers and erosion, checked	Rivers that find their bed, cut the outside of bends and deposit on the inside, in play as well as at terrain creation.
+P	198	Rocks and terrain from a sentence	Mountains, cliffs and boulders shaped by their rock, requested in one sentence.
+P	199	Animals, herds, flocks and shoals	Animals that walk, trot, gallop, fly or swim like real ones, alone or in groups.
+B	AX	Living characters
+P	200	Faces that feel and speak	Faces whose muscles, gaze and speech carry the right emotion, with no capture required.
+P	201	Hands that really grasp	Hands that choose their grip, close their fingers on the object and hold it by force and friction.
+P	202	Climbing, swimming, jumping, carrying heavy loads	A body that climbs, swims, jumps and carries with its muscles, its weight and its fatigue.
+P	203	Crowds that move like real ones	A crowd that slows down, packs together, pushes and evacuates like a real one, with the pressure measured at every point.
+B	AY	Materials and objects
+P	204	Breaking as in the laboratory	The four classic tests (tension, compression, bending, impact) replayed by the engine and compared with published curves.
+P	205	Ropes, cables, chains and suspension bridges	Ropes, cables and chains that hang, wind, rub, vibrate and break according to their material.
+P	206	Wear: rust, dust, mud and scratches	Objects that rust, get dirty, get scratched and get cleaned according to what happens to them.
+B	AZ	Vehicles and machines
+P	207	Tyres checked against measurements	A tyre tested alone on a bench, then on the road, with temperature, wear and bursting compared with measurements.
+P	208	Aircraft and boats against real data	A light aircraft, a fighter, a cargo ship and a sailing boat tested against real data, from take-off to tight turns.
+P	209	Machines: gears, cranes, winches and hydraulics	Machines assembled part by part that transmit force and speed without creating or losing anything unexplained.
+B	BA	Light and image
+P	210	Real camera	A camera that is set like a real one and gives the same image.
+P	211	Exact sun, moon and stars	The true sky of a place, a date and a time, by day and by night.
+P	212	Glass, water and light on the pool floor	Light focused by water, glass and polished metal, correct in the reference image and in real time.
+B	BB	Lighter without cheating
+P	213	A small AI in place of a heavy computation	Three trials (flesh, clothing folds and light denoising), each kept only if it is faster with no visible gap.
+B	BC	Create and share with no prior knowledge
+P	214	Publish in one click	A “Publish” button that gives a link playable in the browser, with nothing to install for players.
+P	215	Play with friends using a code	An “Invite” button that gives a short code, and a shared game with nothing to configure.
+P	216	A photo becomes a game object	A solid object, at the right size and in the right material, from one photo or, better, from a few.
+P	217	AI tester that plays your game	A “Test my game” button that plays on its own, finds the defects and shows them.

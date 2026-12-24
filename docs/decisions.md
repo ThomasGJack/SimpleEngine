@@ -2559,3 +2559,16 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Tissu | Cibles gardées, avec des tolérances larges et la mention « sans mesure en face » | Aucun essai réel ne correspond à ce drapeau ni à ce vêtement |
 | Liquides | La phase 185 ne change pas | Aucune vidéo de liquide dans ce lot |
 | But de la feuille de route 3 | Fidélité aux références, coût presque nul et bon résultat sans réglage : trois critères par phase, tenus ensemble | Demande du mainteneur : du réalisme pour les débutants, dans un moteur fidèle et fiable |
+
+## Feuille de route 3, phases 192 à 217 — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Vingt-quatre idées validées | Vingt-deux phases, 196 à 217. Le budget commun complète la phase 184, les orages rejoignent la pluie en phase 194 | La phase 184 avait déjà un budget partagé, et `se_sky` a déjà éclairs et tonnerre : pas de doublon |
+| Pneus | Phase 207 à part, et non dans la 182 | La 182 juge la voiture roue par roue ; chaleur, usure et éclatement demandent un banc de pneu seul |
+| Premier travail | Phase 192, puis 184 | Sans tableau, une optimisation peut abîmer le réalisme sans qu'on le voie |
+| Petite IA | Trois essais seulement : chair, plis, lumière. Les autres candidats attendent une feuille de route 3.1 ou 3.2 | Choix du mainteneur, selon les résultats des essais |
+| Ce que la petite IA ne fait jamais | Rien qui décide du jeu, aucune loi simple | Même résultat pour tous les joueurs, et la formule est déjà exacte |
+| Valeurs sans source confirmée | Écrites « à relever », sans nombre | Une cible inventée tromperait le tableau de fidélité |
+| Coûts et tolérances | Choix de départ, à revoir après la première mesure sur le PC fixe | Aucun de ces systèmes n'existe encore |
+| Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
