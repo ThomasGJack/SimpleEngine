@@ -12,7 +12,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
-- **Des nuages éclairés plus juste.** Pendant le jeu, de vrais rayons suivent la lumière de goutte en goutte dans les nuages et corrigent leur éclairage en une minute environ : l'écart moyen passe de 10,1 à 5,6 % avec l'image de référence. Réglable par MCP (`bounces` de l'effet `sky`), coupé en qualité basse.
+- **Des nuages éclairés plus juste.** Pendant le jeu, de vrais rayons suivent la lumière de goutte en goutte dans les nuages et corrigent leur éclairage en une minute environ : l'écart moyen passe de 10,1 à 6,0 % avec l'image de référence. Réglable par MCP (`bounces` de l'effet `sky`), coupé en qualité basse.
 - **Pluie au loin et étoiles.** Le rideau de pluie sous un orage a des traînées et des bords irréguliers au lieu de former un cylindre, et les étoiles ne percent plus les nuages minces.
 - **Un éclair éclaire le sol.** La nuit, il allume maintenant le terrain, les objets et les flaques dès son image ; en qualité moyenne et au-dessus, seul le ciel s'éclairait. Une pièce fermée reste sombre, et les reflets ne gardent plus sa lumière après lui. Les gouttes ne brillent plus dans le noir, et les bords des nuages éclairés ne forment plus d'escalier.
 - **Orage : l'image ne ralentit plus à chaque éclair.** Tout le ciel était recalculé pendant l'éclair. Sa lumière s'ajoute maintenant à part, dans le ciel comme dans ses reflets sur l'eau.

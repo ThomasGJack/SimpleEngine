@@ -246,24 +246,26 @@ En « medium » (72 pas), l'écart du modèle est de 8,5 à 12,1 %, et la lumiè
 
 ### Rebonds : la lumière mesurée pendant le jeu
 
-En jeu, la Voûte ne s'arrête plus à cette estimation. À chaque image, quelques rayons traversent les nuages de goutte en goutte, comme dans la référence, et leur écart avec le modèle est cumulé dans une carte de toutes les directions (128 × 128, 1,6° par point), ancrée à l'air qui dérive. Chaque nuage est corrigé du rapport lu dans la carte. Réglage : `bounces` de l'effet `sky`, rayons par point et par image (0 en « bas », 4 en « moyen » et « haut », 8 en « ultra »). La correction s'installe en quelques secondes, sans à-coup. Une image isolée (capture) ne l'a pas : elle garde l'estimation.
+En jeu, la Voûte ne s'arrête plus à cette estimation. À chaque image, quelques rayons traversent les nuages de goutte en goutte, comme dans la référence, et leur écart avec le modèle est cumulé dans une carte de toutes les directions (128 × 128, 1,6° par point), ancrée à l'air qui dérive. Chaque nuage est corrigé du rapport lu dans la carte. Une image isolée (capture) ne l'a pas : elle garde l'estimation.
 
-Mêmes vues après 240 images de jeu (4 secondes à 60 images par seconde), 4 rayons par point, 256 rayons par pixel pour la référence :
+Pour que le jeu reste fluide, la carte est découpée en carrés de 8 × 8 points, dont une partie seulement est mesurée à chaque image, à raison d'un rayon par point (quatre à moins de 12° du soleil, là où l'éclat change le plus vite). Réglage : `bounces` de l'effet `sky`, part mesurée à chaque image en seizièmes (0 en « bas », 4 en « moyen » et « haut », 8 en « ultra »). La correction s'installe donc sans à-coup, en une minute environ à 60 images par seconde en « moyen ».
+
+Mêmes vues avec 960 rayons par point, ce qu'un jeu atteint après environ une minute en « moyen », et 256 rayons par pixel pour la référence :
 
 | Vue | Écart par zone | dont hasard de la référence | Écart du modèle | Lumière totale | Écart perceptuel |
 |---|---|---|---|---|---|
-| Cumulus, soleil dans le dos | 6,3 % | 3,8 % | 5,0 % | -1,4 % | 0,086 |
-| Cumulus, soleil de côté | 7,2 % | 3,8 % | 6,1 % | -0,6 % | 0,088 |
-| Cumulus à contre-jour | 6,5 % | 3,3 % | 5,7 % | -2,0 % | 0,097 |
-| Autre ciel, soleil dans le dos | 6,1 % | 4,0 % | 4,6 % | -2,4 % | 0,103 |
-| Autre ciel, à contre-jour | 10,3 % | 3,8 % | 9,6 % | +1,2 % | 0,123 |
-| Sous une couche grise | 5,3 % | 4,6 % | 2,5 % | +1,1 % | 0,086 |
+| Cumulus, soleil dans le dos | 6,9 % | 3,8 % | 5,8 % | -2,2 % | 0,091 |
+| Cumulus, soleil de côté | 7,1 % | 3,8 % | 6,1 % | -0,8 % | 0,089 |
+| Cumulus à contre-jour | 6,8 % | 3,3 % | 6,0 % | -2,8 % | 0,100 |
+| Autre ciel, soleil dans le dos | 6,5 % | 4,0 % | 5,1 % | -3,5 % | 0,106 |
+| Autre ciel, à contre-jour | 10,6 % | 3,8 % | 9,9 % | +2,1 % | 0,125 |
+| Sous une couche grise | 5,6 % | 4,6 % | 3,2 % | +0,5 % | 0,089 |
 
-**L'objectif de 10 % est tenu sur les six vues** : 5,6 % en moyenne, 9,6 % au pire. La pire, proche du but, a été remesurée avec 1 024 rayons par pixel : 9,9 % d'écart brut dont 2,5 % de hasard, soit 9,6 % encore.
+**L'objectif de 10 % est tenu sur les six vues**, de peu sur la pire : 6,0 % en moyenne, 9,9 % au pire. D'un tirage à l'autre, cette vue varie de 0,1 à 0,2 point. Avant que la correction soit installée, l'écart est celui de l'estimation seule.
 
-Le soleil est dans le champ de la vue la plus difficile. Son disque, absent de la référence, n'est plus compté ; l'estimation seule y donne alors 11,3 %. Son ombre dans les voiles minces est mesurée elle aussi par les rayons.
+Le soleil est dans le champ de la vue la plus difficile. Son disque, absent de la référence, n'est plus compté ; l'estimation seule y donne alors 11,3 %. Ce qui reste faux tient dans quelques voiles minces tout près du soleil.
 
-Refaire la mesure : comme ci-dessous, avec `SE_IMAGES=240`.
+Refaire la mesure : comme ci-dessous, avec `SE_IMAGES=960`.
 
 ### Ce que vaut l'estimation seule
 
