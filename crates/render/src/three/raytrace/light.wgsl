@@ -138,7 +138,48 @@ struct Past {
     state: vec4<f32>,
 };
 
-// Historique vu en `uv`, sur la même surface : normale proche, distance `t` à la caméra.
+// Le pixel d'avant `old` montrait-il la même surface : normale proche, distance `t` à la caméra ?
+fn same_surface(old: Guide, g: Guide, t: f32) -> bool {
+    return old.known && dot(old.normal, g.normal) >= 0.85 && abs(old.t - t) <= 0.03 * t + 0.02
+        && abs(old.roughness - g.roughness) <= 0.1 && old.glass == g.glass;
+}
+
+// Tirages gardés d'une moyenne lue chez un pixel voisin.
+const NEAR_PAST: f32 = 32.0;
+
+// Surface plus fine qu'un pixel ou deux (dessus d'un frigo vu presque à plat, haut d'une
+// plinthe) : le pixel la montre une image sur deux ou trois, selon le décalage de
+// l'anticrénelage, et repartait de zéro à chaque fois. Son grain, jamais moyenné, dessinait de
+// petits traits noirs. Le pixel d'à côté, lui, l'a vue.
+fn recall_near(at: vec2<i32>, g: Guide, t: f32) -> Past {
+    var out: Past;
+    for (var i = 0; i < 9; i++) {
+        let q = at + vec2<i32>(i % 3, i / 3) - 1;
+        if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy))
+            || !same_surface(read_guide(textureLoad(past_guide, q, 0)), g, t) {
+            continue;
+        }
+        let state = textureLoad(past_state, q, 0);
+        // Une longue moyenne compte plus qu'un pixel tout juste découvert.
+        let w = min(state.xy, vec2<f32>(NEAR_PAST));
+        if w.x < 0.5 {
+            continue;
+        }
+        out.weight += w.x;
+        out.specular_weight += w.y;
+        out.diffuse += w.x * textureLoad(past_diffuse, q, 0);
+        out.specular += w.y * textureLoad(past_specular, q, 0);
+        out.state += w.x * vec4<f32>(w, state.zw);
+    }
+    if out.weight > 0.0 {
+        out.diffuse /= out.weight;
+        out.specular /= max(out.specular_weight, 1e-6);
+        out.state /= out.weight;
+    }
+    return out;
+}
+
+// Historique vu en `uv`, sur la même surface.
 fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
     var out: Past;
     let size = vec2<i32>(params.size.xy);
@@ -152,8 +193,7 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
             continue;
         }
         let old = read_guide(textureLoad(past_guide, q, 0));
-        if !old.known || dot(old.normal, g.normal) < 0.85 || abs(old.t - t) > 0.03 * t + 0.02
-            || abs(old.roughness - g.roughness) > 0.1 || old.glass != g.glass {
+        if !same_surface(old, g, t) {
             continue;
         }
         let state = textureLoad(past_state, q, 0);
@@ -169,8 +209,7 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
         out.state += w * state;
     }
     if out.weight < 0.01 {
-        out.weight = 0.0;
-        return out;
+        return recall_near(vec2<i32>(floor(at + 0.5)), g, t);
     }
     out.diffuse /= out.weight;
     out.specular /= max(out.specular_weight, 1e-6);
