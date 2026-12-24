@@ -356,10 +356,24 @@ Suite, le 24 décembre au soir. Mêmes conditions, moyenne de deux passages. « 
 | Miroir | 12,0 ms | 6,7 ms | 5,3 ms | 0,017 → 0,017 | 0,030 → 0,031 | 13,1 ms |
 | Extérieur | 8,3 ms | 6,1 ms | 4,8 ms | 0,038 → 0,037 | 0,057 → 0,056 | 7,6 ms |
 
-- **Temps :** par rapport à la fin de la phase 121, le but de ÷2 est tenu partout sauf dans l'extérieur (÷1,6) et, de très peu, le verre (÷1,97).
+Dernière étape, le même soir : deux pixels par exécution dans la liste (`6b82f8353`), écarts identiques. L'extérieur est la scène la plus juste.
+
+| Scène | Lumière avant | Lumière après | Par rapport à la fin de la phase 121 |
+|---|---|---|---|
+| Salle des lampes | 11,5 ms | 10,8 ms | ÷4,3 |
+| Pièce fermée | 9,2 ms | 8,6 ms | ÷4,1 |
+| Miroir | 5,3 ms | 4,1 ms | ÷3,2 |
+| Rue mouillée de nuit | 10,4 ms | 9,8 ms | ÷2,7 |
+| Métal rugueux | 6,3 ms | 5,0 ms | ÷2,7 |
+| Verre | 10,5 ms | 8,9 ms | ÷2,3 |
+| Extérieur | 4,8 ms | 3,8 ms | ÷2,0 |
+| Pièce avec fenêtre | 7,5 ms | 5,7 ms | non mesurée alors |
+| Boule chromée de près | 11,8 ms | 8,6 ms | non mesurée alors |
+
+- **Temps :** le but de ÷2 est tenu dans les sept scènes mesurées aux deux dates. La pièce noire n'a pas été remesurée.
 - **Écart :** à l'arrêt, les huit scènes passent sous 0,05. Les techniques coûtent encore de 0,001 à 0,005 à l'arrêt, et jusqu'à 0,007 en mouvement (rue).
-- **Un cas plus lent :** une vue rapprochée d'une boule chromée dans une pièce de jour passe de 9,3 à 11,6 ms. Le rangement des rayons en est la cause, le lissage n'y est pour rien ; le détail n'a pas été cherché.
-- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais il reste bien visible, à l'arrêt comme en mouvement. Des points blancs isolés restent aussi sur quelques arêtes.
+- **Arêtes :** les points clairs isolés passent de 138 à 2 à l'arrêt et de 129 à 14 en mouvement (vue de la boule chromée). Il en reste surtout au bord droit de l'écran quand la caméra bouge.
+- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais elle reste bien plus granuleuse que la référence, à l'arrêt comme en mouvement.
 
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references
