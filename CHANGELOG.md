@@ -20,7 +20,7 @@ Notes courtes, en français et en anglais : [`docs/versions/0.2.2.md`](docs/vers
 ### Corrigé
 - **Lumière ultra : des murs lisses.** Dans une pièce éclairée par sa fenêtre, les murs ne sont plus couverts de taches sombres et claires.
 - **Lumière ultra : moins de grain dans les reflets d'une boule chromée.** Il en reste, surtout en mouvement.
-- **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 8,2 ms au lieu de 10,3, et jusqu'à un tiers de moins dans une rue de nuit. Les scènes pleines de verre ne changent pas.
+- **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 8,2 ms au lieu de 10,3, et jusqu'à un tiers de moins dans une rue de nuit. Les scènes pleines de verre ne changent pas. Mesuré avec les corrections de justesse de cette version, pas face à la 0.2.1.
 - **Lumière ultra : les reflets gardent leur forme quand la caméra bouge.** Ils s'étalaient sur les boules de métal et sur la route mouillée, et ne redevenaient nets qu'à l'arrêt.
 - **Lumière ultra : le halo des lampes ne s'assombrit plus dès que la caméra bouge** (15 à 30 % de lumière perdue autour des lampadaires).
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
