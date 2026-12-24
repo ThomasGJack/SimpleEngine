@@ -436,10 +436,17 @@ fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbou
     return out;
 }
 
+// Élargissement du lobe pour un reflet qui n'est que du grain (`doubt` = 1). Il se referme à mesure
+// que les tirages s'accumulent : un miroir est flou un instant au lieu d'être granuleux.
+// Presque rien pour un miroir (un petit éclat s'étalerait), bien plus pour une surface satinée.
+const LOBE_DOUBT: vec2<f32> = vec2<f32>(0.05, 2.0);
+
 // Ressemblance des reflets de deux points : leurs directions doivent rester dans le lobe du
-// matériau. `away` : distance entre eux (m) ; `turn` : 1 − cosinus entre leurs normales.
-fn lobe_weight(g: Guide, reflected: f32, away: f32, turn: f32) -> f32 {
-    let alpha = g.roughness * g.roughness;
+// matériau. `away` : distance entre eux (m) ; `turn` : 1 − cosinus entre leurs normales ;
+// `doubt` : grain du plus bruité des deux, en part de sa lumière.
+fn lobe_weight(g: Guide, reflected: f32, away: f32, turn: f32, doubt: f32) -> f32 {
+    let own = g.roughness * g.roughness;
+    let alpha = own + (LOBE_DOUBT.x + LOBE_DOUBT.y * own) * min(doubt, 1.0);
     // Le regard et le point reflété tournent tous deux quand on se déplace sur la surface.
     let angle = away * (1.0 / max(g.t, 0.05) + 1.0 / max(reflected, 0.05));
     return exp(-(2.0 * angle * angle + 4.0 * turn) / max(alpha * alpha, 1e-7));
@@ -488,7 +495,7 @@ fn cs_variance(@builtin(global_invocation_id) id: vec3<u32>) {
                 let sq = textureLoad(specular_tex, q.p, 0).rgb;
                 let lq = vec2<f32>(luminance(dq), luminance(sq));
                 let drawn = select(vec2<f32>(0.0), vec2<f32>(1.0), textureLoad(state_tex, q.p, 0).xy > vec2<f32>(0.5));
-                let w = drawn * vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away, q.turn));
+                let w = drawn * vec2<f32>(q.same, q.same * lobe_weight(g, state.z, q.away, q.turn, 0.0));
                 fill_d += w.x * dq;
                 fill_s += w.y * sq;
                 m1 += w * lq;
@@ -579,14 +586,42 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et
             // laissait des taches larges sur les murs peu éclairés.
             let spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
-            let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away, q.turn));
+            // Aux deux premiers passages seulement : les suivants sautent des pixels, et un éclat y
+            // laisserait une grille de points.
+            let doubt = f32(wide) * max(grain.y, sqrt(sq.a)) / max(max(l.y, lq.y), 1e-4);
+            let w = k * exp(-abs(lq - l) / spread) * vec2<f32>(1.0, lobe_weight(g, state.z, q.away, q.turn, doubt));
             sum_d += dq * vec4<f32>(vec3<f32>(w.x), w.x * w.x);
             sum_s += sq * vec4<f32>(vec3<f32>(w.y), w.y * w.y);
             total += w;
         }
     }
-    textureStore(diffuse_out, p, sum_d / vec4<f32>(vec3<f32>(total.x), total.x * total.x));
-    textureStore(specular_out, p, sum_s / vec4<f32>(vec3<f32>(total.y), total.y * total.y));
+    sum_d /= vec4<f32>(vec3<f32>(total.x), total.x * total.x);
+    sum_s /= vec4<f32>(vec3<f32>(total.y), total.y * total.y);
+    // Bord d'objet plus fin qu'un pixel : aucun voisin ne lui ressemble, donc rien ne lisse son
+    // grain. Un tirage très clair y restait en point blanc : il ne dépasse plus ses voisins.
+    if step == 1 && min(total.x, total.y) < 1.5 * own {
+        var most = vec2<f32>(0.0);
+        for (var i = 0; i < 9; i++) {
+            let o = vec2<i32>(i % 3, i / 3) - 1;
+            let q = p + o;
+            if all(o == vec2<i32>(0)) || any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+                continue;
+            }
+            most = max(most, vec2<f32>(
+                luminance(textureLoad(diffuse_tex, q, 0).rgb),
+                luminance(textureLoad(specular_tex, q, 0).rgb),
+            ));
+        }
+        let keep = min(most / max(l, vec2<f32>(1e-6)), vec2<f32>(1.0));
+        if total.x < 1.5 * own && grain.x > 0.1 * l.x {
+            sum_d *= vec4<f32>(vec3<f32>(keep.x), keep.x * keep.x);
+        }
+        if total.y < 1.5 * own && grain.y > 0.1 * l.y {
+            sum_s *= vec4<f32>(vec3<f32>(keep.y), keep.y * keep.y);
+        }
+    }
+    textureStore(diffuse_out, p, sum_d);
+    textureStore(specular_out, p, sum_s);
 }
 
 // --- Écriture dans la scène -----------------------------------------------------------------

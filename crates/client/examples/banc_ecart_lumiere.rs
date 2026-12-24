@@ -8,13 +8,15 @@
 //!     [--references dossier]
 //! ```
 //!
-//! Pour chaque scène de `assets/scenes/lumiere` :
+//! Pour chaque scène de `assets/scenes/lumiere`, ou chaque fichier `.sescene` donné par son chemin :
 //!
 //! - **immobile** : écart après 32 images continues (ce que voit un joueur arrêté) ;
 //! - **mouvement** : la caméra avance de côté et tourne pendant 32 images, puis l'image est
 //!   comparée à la référence de sa position d'arrivée (traînées, retard de la lumière) ;
 //! - **grain** : écart entre deux passages du même trajet avec d'autres tirages (scintillement) ;
 //! - **temps** : médiane de chaque passe GPU, caméra en mouvement.
+//!
+//! `--frames 0` ne mesure que la caméra immobile (les autres colonnes n'ont alors aucun sens).
 //!
 //! `--set` change des réglages du rendu : une technique se mesure en la coupant.
 //! `--references` garde les images de référence d'un essai à l'autre (vider le dossier si une
@@ -121,10 +123,30 @@ fn args() -> Result<Args> {
             ),
         }
     }
-    if let Some(s) = out.scenes.iter().find(|s| !SCENES.contains(&s.as_str())) {
-        bail!("scène inconnue « {s} » ; scènes : {}", SCENES.join(", "));
+    let known = |s: &str| SCENES.contains(&s) || s.ends_with(".sescene");
+    if let Some(s) = out.scenes.iter().find(|s| !known(s)) {
+        bail!(
+            "scène inconnue « {s} » ; scènes : {}, ou un fichier .sescene",
+            SCENES.join(", ")
+        );
     }
     Ok(out)
+}
+
+/// Fichier d'une scène donnée par son nom, ou par son chemin s'il finit par `.sescene`.
+fn scene_file(root: &Path, scene: &str) -> PathBuf {
+    if scene.ends_with(".sescene") {
+        PathBuf::from(scene)
+    } else {
+        root.join(format!("scenes/lumiere/{scene}.sescene"))
+    }
+}
+
+/// Nom d'une scène dans le tableau et dans les images.
+fn scene_name(scene: &str) -> String {
+    Path::new(scene)
+        .file_stem()
+        .map_or_else(|| scene.to_owned(), |s| s.to_string_lossy().into_owned())
 }
 
 /// Remplace dans `base` les champs présents dans `patch`.
@@ -270,8 +292,12 @@ fn measure(
     frame.post.exposure.auto = false;
     frame.post.exposure.compensation = exposure;
     let still = stand(r, &frame, args.settle)?;
-    let first = walk(r, &frame, 0)?;
-    let second = walk(r, &frame, 5)?;
+    // `--frames 0` : la caméra immobile seule, pour essayer vite un réglage.
+    let (first, second, warm_up) = if args.frames == 0 {
+        (still.clone(), still.clone(), 0)
+    } else {
+        (walk(r, &frame, 0)?, walk(r, &frame, 5)?, 8)
+    };
     step("caméra immobile et deux trajets");
     let moving = compare_images(&truth, &first, compare)?.mean;
     let grain = compare_images(&first, &second, compare)?.mean;
@@ -280,7 +306,7 @@ fn measure(
     let mut totals = Vec::new();
     let mut f = frame.clone();
     f.continuous = true;
-    for i in 0..args.frames + 8 {
+    for i in 0..args.frames + warm_up {
         // Aller et retour devant la scène.
         let t = i as f32 * f.dt;
         f.camera = on_path(&frame.camera, (t * 2.0).sin() * 0.25);
@@ -288,7 +314,7 @@ fn measure(
         r.gpu().wait_idle()?;
         let (gpu, three) = r.gpu_and_3d()?;
         let profile = three.collect_profile(gpu);
-        if i < 8 {
+        if i < warm_up {
             continue;
         }
         totals.push(profile.gpu_ms);
@@ -329,9 +355,10 @@ fn main() -> Result<()> {
     let mut rows = Vec::new();
     println!("| Scène | Immobile | Mouvement | Grain | Lumière (ms) | Image (ms) |");
     println!("|---|---|---|---|---|---|");
-    for name in &args.scenes {
+    for scene in &args.scenes {
+        let name = &scene_name(scene);
         let mut engine = Engine::new(20.0)?;
-        engine.load_scene(root.join(format!("scenes/lumiere/{name}.sescene")))?;
+        engine.load_scene(scene_file(&root, scene))?;
         let world = &mut engine.world;
         for mut s in world.query::<&mut RenderSettings>().iter_mut(world) {
             s.quality = Some(args.quality);

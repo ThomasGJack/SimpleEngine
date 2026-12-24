@@ -154,6 +154,18 @@ impl Sky {
         }
     }
 
+    /// Couverture qui change la lumière. Sous 0,5, les nuages dessinés voilent bien moins de ciel
+    /// que `cloud_cover` ne le dit (0,2 % à 0,15) : la lumière suit ce qui est dessiné.
+    /// Un ciel vivant donne déjà la part vraiment couverte.
+    fn shading_cover(&self) -> f32 {
+        let cover = self.cloud_cover.clamp(0.0, 1.0);
+        if self.living {
+            return cover;
+        }
+        let t = ((cover - 0.1) / 0.4).clamp(0.0, 1.0);
+        cover * t * t * (3.0 - 2.0 * t)
+    }
+
     fn ground_light(&self) -> DirectionalLight {
         let to_sun = self.to_sun();
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
@@ -162,7 +174,7 @@ impl Sky {
         let clouds = if self.living {
             1.0
         } else {
-            1.0 - 0.75 * self.cloud_cover.powf(1.5)
+            1.0 - 0.75 * self.shading_cover().powf(1.5)
         };
         // Nuages d'orage : bien plus sombres qu'un ciel de pluie (l'éclair rallume tout).
         let gloom = if self.lightning { 0.55 } else { 1.0 };
@@ -225,7 +237,7 @@ impl Sky {
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
         let gloom = if self.lightning { 0.55 } else { 1.0 };
-        sky.lerp(gray * 1.2, self.cloud_cover.clamp(0.0, 1.0))
+        sky.lerp(gray * 1.2, self.shading_cover())
             * (gloom * (1.0 - 0.3 * self.precipitation) * (1.0 + flash * 4.0 / gloom))
             + Vec3::new(0.004, 0.006, 0.012) * self.night()
     }
@@ -240,7 +252,7 @@ impl Sky {
         let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
         let base = horizon.lerp(
             gray,
-            (self.cloud_cover * 0.8 + self.precipitation * 0.3).min(1.0),
+            (self.shading_cover() * 0.8 + self.precipitation * 0.3).min(1.0),
         );
         (1.0 - self.vacuum.clamp(0.0, 1.0)) * base * (1.0 - 0.3 * self.precipitation)
             + Vec3::new(0.004, 0.006, 0.012) * self.night()
@@ -1120,6 +1132,29 @@ mod tests {
         .light();
         assert!(storm.intensity < clear.intensity * 0.5);
         assert!(!storm.shadows);
+    }
+
+    #[test]
+    fn a_sky_without_drawn_clouds_keeps_its_sun() {
+        let sky = |cloud_cover, living| Sky {
+            cloud_cover,
+            living,
+            ..Sky::default()
+        };
+        let blue = sky(0.0, false).light().intensity;
+        // Temps clair : 0,2 % du ciel est voilé.
+        let clear = sky(0.15, false);
+        assert!(clear.light().intensity > blue * 0.995);
+        assert!((clear.diffuse_light() - sky(0.0, false).diffuse_light()).length() < 0.005);
+        // Ciel nuageux ou vivant : rien ne change.
+        for s in [
+            sky(0.5, false),
+            sky(0.7, false),
+            sky(1.0, false),
+            sky(0.15, true),
+        ] {
+            assert!((s.shading_cover() - s.cloud_cover).abs() < 1e-6);
+        }
     }
 
     #[test]
