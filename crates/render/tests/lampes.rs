@@ -393,3 +393,84 @@ fn a_model_glows_as_much_as_asked() {
         }
     }
 }
+
+/// Une ampoule allumée : la lampe est au milieu d'une boule opaque, qui ne doit pas l'enfermer.
+/// Une vraie caisse fermée, elle, garde la lumière.
+#[test]
+fn a_bulb_does_not_block_its_own_lamp() {
+    let mut renderer = OffscreenRenderer::new(SIZE, SIZE).unwrap();
+    let plane = renderer
+        .load_model(&ModelData::plane(20.0, [1.0; 4]))
+        .unwrap();
+    let ball = renderer
+        .load_model(&ModelData::sphere(1.0, [1.0; 4]))
+        .unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let lamp = PointLight {
+        position: Vec3::new(0.0, 2.5, 0.0),
+        color: Vec3::ONE,
+        intensity: 4.0,
+        range: 60.0,
+        shadows: true,
+        ..above(LampShape::default(), 4.0)
+    };
+    let floor = ModelInstance::new(plane, Mat4::IDENTITY);
+    let around = |model, size: f32| {
+        ModelInstance::new(
+            model,
+            Mat4::from_translation(lamp.position) * Mat4::from_scale(Vec3::splat(size)),
+        )
+    };
+    let bare = [floor.clone()];
+    let bulb = [floor.clone(), around(ball, 0.16)];
+    let crate_ = [floor, around(cube, 1.6)];
+    // Le sol seul : ni l'ampoule ni la caisse ne sont dans l'image.
+    let camera = Camera3d::look_at(Vec3::new(0.0, 1.5, 3.5), Vec3::new(0.0, 0.0, 1.5));
+    let mut light = |instances: &[ModelInstance], quality: Option<Quality>| {
+        let lamps = [lamp];
+        let Some(quality) = quality else {
+            let f = frame(instances, &lamps, camera, Quality::High);
+            let settings = PathTraceSettings {
+                samples: 32,
+                bounces: 1,
+            };
+            return match renderer.render_reference(&f, settings) {
+                Ok(r) => Some(mean_light(&r.image)),
+                Err(RenderError::RayTracingUnavailable(_)) => None,
+                Err(other) => panic!("{other}"),
+            };
+        };
+        let mut f = frame(instances, &lamps, camera, quality);
+        f.post.ray_tracing.path_lighting = quality == Quality::Ultra;
+        Some(mean_light(&renderer.render_3d(&f).unwrap()))
+    };
+    for quality in [
+        None,
+        Some(Quality::Ultra),
+        Some(Quality::High),
+        Some(Quality::Low),
+    ] {
+        let Some(open) = light(&bare, quality) else {
+            continue;
+        };
+        let lit = light(&bulb, quality).unwrap() / open;
+        let shut = light(&crate_, quality).unwrap() / open;
+        println!("{quality:?} : ampoule ×{lit:.3}, caisse ×{shut:.3} (sol nu {open:.3})");
+        assert!(open > 0.02, "{quality:?} : sol noir");
+        assert!((lit - 1.0).abs() < 0.03, "{quality:?} : ampoule ×{lit:.3}");
+        // La carte d'ombre des qualités sans rayons ne voit pas les faces de dos d'une caisse.
+        if quality.is_none() || quality == Some(Quality::Ultra) {
+            assert!(
+                shut < 0.05,
+                "{quality:?} : la caisse laisse passer {shut:.3}"
+            );
+        }
+    }
+}
+
+fn mean_light(image: &ImageData) -> f32 {
+    let sum: f32 = image.rgba().chunks(4).map(|p| linear(p[1])).sum();
+    sum / image.rgba().chunks(4).len() as f32
+}

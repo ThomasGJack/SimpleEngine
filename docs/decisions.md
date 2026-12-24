@@ -2602,3 +2602,9 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Licences acceptées | Celles qui vont avec la GPL v3 et avec un jeu fermé et payant ; la MPL 2.0 en fait partie, avec l'adresse des sources | Un créateur ne doit jamais découvrir une obligation cachée |
 | Protocoles Wayland de KDE | Gardés et cités : leurs fichiers sont en LGPL 2.1, mais seules leurs interfaces entrent dans le programme Linux | La LGPL permet cet usage ; rien à changer pour le jeu |
 | Valeurs des matériaux | Sources citées une à une dans `LICENCES.txt` | Certaines tables demandent de nommer leurs auteurs |
+
+### Lampe dans une ampoule (24 décembre 2026)
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Lampe placée dans un objet opaque | Une coque qui l'entoure à moins de 30 cm ne l'arrête pas, en ultra et dans l'image de référence | Un débutant met une boule brillante autour de sa lampe ; les cartes d'ombre faisaient déjà ainsi. Une caisse plus grande garde la lumière |

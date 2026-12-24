@@ -16,6 +16,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les jeux exportés citent tous les auteurs du moteur.** `LICENCES.txt` ne nommait que SimpleEngine et Material Maker. Il donne maintenant chaque brique contenue dans le jeu (paquets Rust, bibliothèque standard, Luau, polices, données), avec sa licence, le texte demandé par ses auteurs et l'adresse de son code. Même chose pour le serveur livré avec un jeu en ligne, Android, le navigateur, les démos et le moteur installé (`LICENCES-TIERS.txt`). Pour un jeu déjà distribué, refaire l'export et livrer le nouveau fichier.
 - Un test refuse une dépendance dont la licence manque, est inconnue ou n'irait pas avec un jeu vendu.
 - **Temps clair : le soleil garde toute sa force.** La lumière était baissée de 4 % pour des nuages qu'on ne voyait pas ; elle suit maintenant ce que le ciel montre.
+- **Lumière ultra : une ampoule allumée éclaire la pièce.** Une lampe placée dans une boule (l'ampoule qu'on voit) était enfermée par elle, et la pièce restait noire en ultra alors qu'elle était éclairée en haute qualité. L'image de référence avait le même défaut.
+- **Lumière ultra : plus de petits traits noirs sur les surfaces vues presque à plat**, comme le dessus d'un frigo ou d'un plan de travail au fond d'une pièce.
 - **Lumière ultra : moins de grain sur le chrome et au pied des murs.** Un reflet encore granuleux est un peu lissé le temps de se préciser, sans étaler les petits éclats, et presque tous les points clairs disparaissent des bords fins.
 
 ### Documentation
