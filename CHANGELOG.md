@@ -6,6 +6,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
+### Corrigé
+- **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
+
 ## [0.2.1] - 2026-12-24
 - **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.
@@ -288,7 +291,6 @@ Notes courtes, en français et en anglais : [`docs/versions/0.2.0.md`](docs/vers
 - **Tests instables en CI.** Les tests qui mesurent un temps (charge serveur, combat avec latence simulée, voix à 100 bots, anti-triche, sharding, admin, gain FSR, budget Luau) tournent seuls dans nextest ; les tests GPU tournent au plus deux à la fois (groupe `gpu`, lavapipe plantait sous forte concurrence) et sont relancés une fois en CI, affichés « FLAKY » s'ils passent au second essai. Pic du tick social toléré à 100 ms sous `CI` (moyenne du routage vérifiée à part) ; l'avertissement de budget « script lent » ne fait plus échouer le test Luau du gameplay. Sur le PC fixe, chaque runner installe nextest dans son propre dossier (deux installations simultanées se gênaient).
 
 ### Corrigé
-- **Lumière ultra plus juste dans les pièces.** L'image ne s'assombrit plus peu à peu quand on reste immobile, et le cache de lumière ne rend plus un mur trop clair et l'autre trop sombre. Les murs peu éclairés ont moins de taches, à l'arrêt comme en mouvement.
 - **Scène de la ville RP dans l'éditeur.** `ville_rp.sescene` y était refusée (« composant `LivingCity` inconnu »). Elle s'ouvre et se règle ; la ville se construit quand le serveur la lance.
 - **Clavier des scripts d'un joueur en ligne.** `input.key_down` répondait toujours non dans une partie en ligne. La rangée des chiffres a aussi un nom fixe, `digit1` à `digit0`, valable sur AZERTY.
 - **Arrivée dans une ville ou une course en ligne.** Sur un serveur chargé, un joueur recevait son personnage avant la ville ou le circuit et pouvait faire ses premiers pas sans sol ni murs. La carte part maintenant toujours avant.
