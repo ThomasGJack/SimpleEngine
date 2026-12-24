@@ -305,6 +305,24 @@ Les deux passages donnent les mêmes écarts et des temps à 2 % près, sauf le 
 
 Le critère compare à la fin de la phase 121. Mesurée le 22 décembre, elle demandait 46,8 ms (salle des lampes), 35,0 (pièce fermée), 26,5 (rue), 20,4 (verre), 13,7 (pièce noire), 13,3 (métal), 13,1 (miroir) et 7,6 (extérieur) : le gain est alors plus faible, de ÷1,03 dehors à ÷2,5 dans la pièce fermée. Les corrections de justesse faites depuis (cache lu à partir du deuxième rebond, moyenne qui ne dérive plus, lissage plus large) ont allongé l'image de 9 à 18 % ; le reste de la différence n'a pas été cherché. Les écarts de ces deux dates ne se comparent pas : les images de référence ont été refaites.
 
+Suite, le 24 décembre au soir. Mêmes conditions, moyenne de deux passages. « Avant » est `1ee87c40d` (lot 18), « après » `4db075efe` : pixels à éclairer rangés dans une liste, une image sur quatre en mouvement aussi, nouveau lissage des murs. « Coupées » est « après » sans les cinq techniques (un seul passage).
+
+| Scène | Coupées | Avant | Après | Écart fixe (avant → après) | Écart en mouvement | Fin de la phase 121 |
+|---|---|---|---|---|---|---|
+| Salle des lampes | 61,8 ms | 16,5 ms | 11,7 ms | 0,056 → 0,042 | 0,057 → 0,047 | 46,8 ms |
+| Pièce fermée | 49,7 ms | 12,2 ms | 9,2 ms | 0,039 → 0,029 | 0,042 → 0,037 | 35,0 ms |
+| Rue mouillée de nuit | 27,9 ms | 15,4 ms | 10,4 ms | 0,040 → 0,037 | 0,075 → 0,073 | 26,5 ms |
+| Pièce avec fenêtre | 27,1 ms | 7,9 ms | 7,4 ms | 0,056 → 0,043 | 0,065 → 0,054 | non mesurée |
+| Verre | 17,7 ms | 10,4 ms | 10,4 ms | 0,030 → 0,030 | 0,062 → 0,062 | 20,4 ms |
+| Métal rugueux | 12,7 ms | 7,4 ms | 6,3 ms | 0,035 → 0,035 | 0,044 → 0,044 | 13,3 ms |
+| Miroir | 12,0 ms | 6,7 ms | 5,3 ms | 0,017 → 0,017 | 0,030 → 0,031 | 13,1 ms |
+| Extérieur | 8,3 ms | 6,1 ms | 4,8 ms | 0,038 → 0,037 | 0,057 → 0,056 | 7,6 ms |
+
+- **Temps :** par rapport à la fin de la phase 121, le but de ÷2 est tenu partout sauf dans l'extérieur (÷1,6) et, de très peu, le verre (÷1,97).
+- **Écart :** à l'arrêt, les huit scènes passent sous 0,05. Les techniques coûtent encore de 0,001 à 0,005 à l'arrêt, et jusqu'à 0,007 en mouvement (rue).
+- **Un cas plus lent :** une vue rapprochée d'une boule chromée dans une pièce de jour passe de 9,3 à 11,6 ms. Le rangement des rayons en est la cause, le lissage n'y est pour rien ; le détail n'a pas été cherché.
+- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais il reste bien visible, à l'arrêt comme en mouvement. Des points blancs isolés restent aussi sur quelques arêtes.
+
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references
 ```

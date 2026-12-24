@@ -245,6 +245,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
+- **État (2026-12-24) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Restent le grain visible d'une boule chromée dans une pièce de jour, quelques points blancs sur les arêtes et l'écart en mouvement (0,073 dans la rue mouillée). Chiffres dans `docs/lumiere.md`.
 
 ### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -281,7 +282,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-24) :** en cours. Sur le PC fixe, les techniques de la phase divisent le temps de la lumière par 1,4 à 4,0 selon la scène, mais cinq scènes sur neuf restent sous ÷2 (extérieur, verre, métal rugueux, rue, miroir) et l'écart en mouvement monte dans quatre (rue : 0,105 → 0,113). Par rapport à la fin de la phase 121, le gain est plus faible encore, en partie à cause des corrections de justesse faites depuis. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-24) :** en cours. Par rapport à la fin de la phase 121, le temps de la lumière est divisé par 2,1 à 4,0 dans cinq scènes, mais par 1,97 seulement dans le verre et 1,6 dans l'extérieur. Les techniques coûtent encore un peu d'écart à la référence : 0,005 au plus à l'arrêt, 0,007 en mouvement (rue). Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 

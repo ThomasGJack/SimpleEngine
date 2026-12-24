@@ -2623,8 +2623,8 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Sujet | Décision | Raison |
 |---|---|---|
 | Pixels laissés de côté par le plan | Un petit programme (`cs_surface`) retrouve leur surface et range les autres dans une liste ; le grand (`cs_light`) ne lance que la liste | Le grand programme coûtait 4 ms à lui seul sur une RTX 5070 Ti en 1080p, même sans rien éclairer |
-| Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième |
-| Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un quart de temps en moins |
+| Ordre de la liste | Carré de 8 × 8 par carré | Dispersés, les rayons partaient en désordre : verre et métal ralentissaient jusqu'à un cinquième. Une vue rapprochée d'une boule chromée reste plus lente (9,3 → 11,6 ms) : accepté pour le gain de 21 % en moyenne |
+| Cadence en mouvement | Un pixel bien connu est éclairé une image sur quatre, comme à l'arrêt | Écart en mouvement monté de 0,002 au plus, pour un cinquième de temps en moins |
 | Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
 | Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit fois plus larges, sans l'éclairage direct (`CACHE_WIDE`) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
 
