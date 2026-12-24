@@ -16,6 +16,8 @@ struct Vault {
     inv_view_proj: mat4x4<f32>,
     // xyz : œil de cette vue ; w : 1 pour un reflet, 0 sinon.
     eye: vec4<f32>,
+    // xyz : ancre des rebonds, vue de cet œil ; w : 1 s'ils sont mesurés.
+    anchor: vec4<f32>,
 };
 
 fn toward_sun() -> vec2<f32> {

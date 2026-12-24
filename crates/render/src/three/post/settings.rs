@@ -703,6 +703,15 @@ pub struct SkyVault {
     pub resolution: u32,
     /// Images pour refaire tous les nuages : 1, 4 ou 16.
     pub refresh: u32,
+    /// De vrais rayons suivent la lumière dans les nuages et corrigent peu à peu leur éclairage :
+    /// travail de chaque image (0 à 64, 0 : jamais). Deux fois plus de travail, deux fois moins
+    /// d'attente avant que la lumière soit juste.
+    pub bounces: u32,
+}
+
+impl SkyVault {
+    /// Plus grande valeur de `bounces`.
+    pub const MOST_BOUNCES: u32 = 64;
 }
 
 impl Default for SkyVault {
@@ -711,6 +720,7 @@ impl Default for SkyVault {
             enabled: true,
             resolution: 1,
             refresh: 16,
+            bounces: 0,
         }
     }
 }
@@ -1104,6 +1114,10 @@ impl PostSettings {
                 ..base
             },
             Quality::High => Self {
+                sky: SkyVault {
+                    bounces: 16,
+                    ..base.sky
+                },
                 streaming: Streaming {
                     budget_mb: 3072,
                     ..base.streaming
@@ -1172,6 +1186,7 @@ impl PostSettings {
             Quality::Ultra => Self {
                 sky: SkyVault {
                     refresh: 4,
+                    bounces: 32,
                     ..base.sky
                 },
                 half_res_effects: false,
@@ -1371,6 +1386,7 @@ impl PostSettings {
             2..=4 => 4,
             _ => 16,
         };
+        s.sky.bounces = s.sky.bounces.min(SkyVault::MOST_BOUNCES);
         s.contact_shadows.length = finite_or(s.contact_shadows.length, 0.5).clamp(0.05, 5.0);
         s.contact_shadows.intensity = finite_or(s.contact_shadows.intensity, 0.6).clamp(0.0, 1.0);
         s.gi.intensity = finite_or(s.gi.intensity, 1.0).clamp(0.0, 8.0);

@@ -579,6 +579,11 @@ impl Renderer3d {
             shadow_views.push((COVER_SLOT, cover.view_proj().to_cols_array_2d()));
         }
 
+        // Une sonde mise à jour pendant un éclair en garderait la lumière plusieurs images après
+        // lui : les sondes déjà prêtes attendent qu'il passe.
+        let flashing = frame.continuous
+            && (frame.sky).is_some_and(|s| if s.living { s.glow } else { s.flash() } > 0.01);
+
         // GI par sondes : grille ajustée à la scène, mise à jour progressive.
         let gi_on = settings.gi.enabled && !empty;
         let mut gi_probes = Vec::new();
@@ -595,7 +600,7 @@ impl Renderer3d {
             if changed || !frame.continuous {
                 gi_probes = (0..count).collect();
                 gi_reset = true;
-            } else {
+            } else if !flashing {
                 let n = settings.gi.probes_per_frame.clamp(1, count.max(1));
                 gi_probes = (0..n).map(|i| (self.gi_cursor + i) % count).collect();
                 gi_probes.sort_unstable();
@@ -648,7 +653,7 @@ impl Renderer3d {
                 .is_some_and(|e| e.captured.iter().all(|c| *c));
             if moved || !frame.continuous || !all_captured {
                 env_faces = (0..6).collect();
-            } else {
+            } else if !flashing {
                 env_faces = vec![self.env_cursor];
                 self.env_cursor = (self.env_cursor + 1) % 6;
             }

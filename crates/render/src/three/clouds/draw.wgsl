@@ -14,13 +14,23 @@ fn vs_living(@builtin(vertex_index) vi: u32) -> SkyOut {
 
 @fragment
 fn fs_living(in: SkyOut) -> @location(0) vec4<f32> {
+    return living_shown(in, true);
+}
+
+// Pour les mesures : la référence n'a pas le disque du soleil.
+@fragment
+fn fs_no_disk(in: SkyOut) -> @location(0) vec4<f32> {
+    return living_shown(in, false);
+}
+
+fn living_shown(in: SkyOut, disk: bool) -> vec4<f32> {
     let far = nature.inv_view_proj * vec4<f32>(in.ndc, 1.0, 1.0);
     let near = nature.inv_view_proj * vec4<f32>(in.ndc, 0.0, 1.0);
     let rd = normalize(far.xyz / far.w - near.xyz / near.w);
     // Bruit d'écran à répartition régulière (Jimenez, 2014).
     let pixel = in.clip.xy + 5.588238 * cloud_data.sky.w;
     let jitter = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-    var color = living_sky(nature.camera.xyz, rd, jitter, true, cloud_data.sun.w);
+    var color = living_sky(nature.camera.xyz, rd, jitter, disk, cloud_data.sun.w);
     // Phase 170 : un vaisseau qui monte laisse les nuages sous lui et voit la planète.
     if nature.origin.w > 0.3 {
         color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
