@@ -303,7 +303,7 @@ Les deux passages donnent les mêmes écarts et des temps à 2 % près, sauf le 
 - **Le temps :** cinq scènes sur neuf restent sous ÷2 (extérieur, verre, métal rugueux, rue, miroir). Presque tout le temps restant y est dans les rayons : 16,1 ms sur 18,1 dans la rue, 10,8 sur 12,8 dans le verre, 5,9 sur 7,4 dehors.
 - **L'écart :** il monte de 0,001 à 0,004 à l'arrêt, et de 0,002 à 0,008 en mouvement dans quatre scènes (surtout la rue).
 
-Le critère compare à la fin de la phase 121. Mesurée le 22 décembre, elle demandait 46,8 ms (salle des lampes), 35,0 (pièce fermée), 26,5 (rue), 20,4 (verre), 13,7 (pièce noire), 13,3 (métal), 13,1 (miroir) et 7,6 (extérieur) : le gain est alors plus faible, de ÷1,03 dehors à ÷2,5 dans la pièce fermée. Les corrections de justesse faites depuis (32 rebonds, cache lu à partir du deuxième rebond, moyenne qui ne dérive plus) coûtent du temps, avec ou sans nos techniques. Les écarts de ces deux dates ne se comparent pas : les images de référence ont été refaites.
+Le critère compare à la fin de la phase 121. Mesurée le 22 décembre, elle demandait 46,8 ms (salle des lampes), 35,0 (pièce fermée), 26,5 (rue), 20,4 (verre), 13,7 (pièce noire), 13,3 (métal), 13,1 (miroir) et 7,6 (extérieur) : le gain est alors plus faible, de ÷1,03 dehors à ÷2,5 dans la pièce fermée. Les corrections de justesse faites depuis (cache lu à partir du deuxième rebond, moyenne qui ne dérive plus, lissage plus large) ont allongé l'image de 9 à 18 % ; le reste de la différence n'a pas été cherché. Les écarts de ces deux dates ne se comparent pas : les images de référence ont été refaites.
 
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references
