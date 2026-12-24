@@ -250,7 +250,18 @@ En jeu, la Voûte ne s'arrête plus à cette estimation. À chaque image, quelqu
 
 Un rayon peut rebondir cent fois, et une carte graphique attend toujours le plus long. Chaque trajet avance donc d'un petit nombre de pas par image, puis reprend à l'image suivante là où il en était ; le découper ne change pas le résultat, car le tirage de chaque pas ne dépend pas des précédents. La carte est aussi découpée en carrés de 8 × 8 points, mesurés à tour de rôle. À moins de 12° du soleil, là où l'éclat change le plus vite, les trajets avancent quatre fois plus.
 
-Réglage : `bounces` de l'effet `sky`, travail de chaque image (0 à 64 ; 0 en « bas », 8 en « moyen », 16 en « haut », 32 en « ultra »). La précision finale est la même, seule l'attente change : sans à-coup, la moitié de la correction est là après une minute environ à 60 images par seconde en « moyen », et le reste en 4 à 5 minutes. Comptez deux fois moins en « haut », quatre fois moins en « ultra ».
+Réglage : `bounces` de l'effet `sky`, travail de chaque image (0 à 64 ; 0 en « bas » et « moyen », 16 en « haut », 32 en « ultra »). La précision finale est la même, seule l'attente change : sans à-coup, la moitié de la correction est là après une demi-minute environ à 60 images par seconde en « haut », et le reste en 2 à 3 minutes. Comptez deux fois moins en « ultra ».
+
+Coût sur RTX 5070 Ti, 1920 × 1080, autres réglages en « moyen », 2026-12-24, commit be7552b60. Aucune image au-dessus de 16,7 ms jusqu'à 16 ; trois sur 3 345 à 32 sous l'averse.
+
+| `bounces` | Averse | Ciel (GPU) | Orage au loin | Ciel (GPU) |
+|---|---|---|---|---|
+| 0 | 282 images/s | 2,23 ms | 426 images/s | 1,50 ms |
+| 8 | 172 images/s | 4,36 ms | 293 images/s | 2,50 ms |
+| 16 | 159 images/s | 4,85 ms | 299 images/s | 2,42 ms |
+| 32 | 124 images/s | 6,64 ms | 239 images/s | 3,21 ms |
+
+La différence se voit peu à l'œil : « moyen » garde donc l'estimation seule. Défaut connu : une image de 53 à 62 ms, une seule fois, environ 5 s après l'ouverture quand les rebonds sont actifs ; cause non trouvée.
 
 Mêmes vues une fois la correction installée (environ 1 000 rayons par point), et 256 rayons par pixel pour la référence :
 

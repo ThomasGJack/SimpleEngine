@@ -720,7 +720,7 @@ impl Default for SkyVault {
             enabled: true,
             resolution: 1,
             refresh: 16,
-            bounces: 8,
+            bounces: 0,
         }
     }
 }
@@ -1048,7 +1048,6 @@ impl PostSettings {
                 sky: SkyVault {
                     resolution: 2,
                     refresh: 4,
-                    bounces: 0,
                     ..base.sky
                 },
                 transparency: Transparency {
