@@ -5,18 +5,22 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+
+## [0.2.2] - 2026-12-25
+
+Notes courtes, en français et en anglais : [`docs/versions/0.2.2.md`](docs/versions/0.2.2.md).
+
 - **Un accueil au lancement de SimpleEngine.** La première page dit si le moteur est à jour ou si une nouvelle version est sortie, et l'installe en un clic si vous le voulez. « Ouvrir SimpleEngine » lance l'éditeur tout de suite, même sans Internet, et vos projets récents sont à côté.
 - **Un seul raccourci.** Celui de SimpleEngine ouvre l'accueil ; « SimpleEngine Setup » disparaît du menu Démarrer. Les installations existantes sont reprises toutes seules. « Versions et réparation », en bas de l'accueil, remplace l'ancienne fenêtre.
 - **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
-
 - **Deux démos techniques dans le dépôt, dossier `demos/`.** « Dernier Virage » (course en ligne, puis une carte libre avec ses zones de feu, d'eau, d'électricité, de saisons, d'avions et de bateaux) et « Maison électrique » (un cordon trop court fait sauter le disjoncteur du salon). L'installeur ne les contient pas.
 - **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
 
 ### Corrigé
 - **Lumière ultra : des murs lisses.** Dans une pièce éclairée par sa fenêtre, les murs ne sont plus couverts de taches sombres et claires.
 - **Lumière ultra : moins de grain dans les reflets d'une boule chromée.** Il en reste, surtout en mouvement.
-- **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 8,2 ms au lieu de 10,3, et jusqu'à un tiers de moins dans une rue de nuit. Les scènes pleines de verre ne changent pas.
+- **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 8,2 ms au lieu de 10,3, et jusqu'à un tiers de moins dans une rue de nuit. Les scènes pleines de verre ne changent pas. Mesuré avec les corrections de justesse de cette version, pas face à la 0.2.1.
 - **Lumière ultra : les reflets gardent leur forme quand la caméra bouge.** Ils s'étalaient sur les boules de métal et sur la route mouillée, et ne redevenaient nets qu'à l'arrêt.
 - **Lumière ultra : le halo des lampes ne s'assombrit plus dès que la caméra bouge** (15 à 30 % de lumière perdue autour des lampadaires).
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
