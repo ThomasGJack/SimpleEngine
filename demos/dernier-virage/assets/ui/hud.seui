@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "name": "hud",
+  "hud": true,
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "children": [
+      {
+        "type": "panel",
+        "background": "#0c0d10@0.9",
+        "radius": 12,
+        "padding": [
+          9,
+          18,
+          11,
+          18
+        ],
+        "absolute": true,
+        "right": 26,
+        "bottom": 264,
+        "visible_if": "Joueur local.PlayerHud.driving",
+        "children": [
+          {
+            "type": "text",
+            "text": "",
+            "size": 15,
+            "color": "#dfe3ea",
+            "id": "libre.voiture",
+            "bind": "Joueur local.PlayerHud.vehicle"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "background": "#0c0d10@0.9",
+        "radius": 12,
+        "padding": [
+          9,
+          18,
+          11,
+          18
+        ],
+        "absolute": true,
+        "right": 26,
+        "top": 22,
+        "align": "end",
+        "visible_if": "@joueur.Data.course.best",
+        "children": [
+          {
+            "type": "text",
+            "text": "Meilleur tour",
+            "size": 13,
+            "color": "#dfe3ea"
+          },
+          {
+            "type": "text",
+            "text": "",
+            "size": 24,
+            "color": "#ffffff",
+            "id": "libre.tour",
+            "bind": "@joueur.Data.course.best"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "absolute": true,
+        "right": 45,
+        "top": 112,
+        "children": [
+          {
+            "type": "minimap",
+            "id": "carte",
+            "alt": "Carte autour de vous",
+            "width": 176,
+            "height": 176,
+            "value": 140,
+            "shape": "round"
+          }
+        ]
+      },
+      {
+        "type": "panel",
+        "absolute": true,
+        "right": 26,
+        "bottom": 22,
+        "width": 232,
+        "height": 232,
+        "padding": 8,
+        "radius": 116,
+        "background": "#0c0d10@0.9",
+        "visible_if": "Joueur local.PlayerHud.driving",
+        "children": [
+          {
+            "type": "gauge",
+            "id": "compteur.regime",
+            "alt": "Régime du moteur",
+            "width": 216,
+            "thickness": 9,
+            "bind": "Joueur local.PlayerHud.rpm",
+            "bind_max": "Joueur local.PlayerHud.rpm_max",
+            "bind_red": "Joueur local.PlayerHud.rpm_red",
+            "step": 1000,
+            "unit": 1000,
+            "needle": true,
+            "color": "#ff9a4d"
+          },
+          {
+            "type": "panel",
+            "top": 118,
+            "absolute": true,
+            "left": 0,
+            "width": 232,
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "0",
+                "size": 50,
+                "color": "#ffffff",
+                "id": "compteur.vitesse",
+                "bind": "Joueur local.PlayerHud.speed"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "top": 172,
+            "absolute": true,
+            "left": 0,
+            "width": 232,
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "km/h",
+                "size": 13,
+                "color": "#dfe3ea"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "top": 192,
+            "absolute": true,
+            "left": 0,
+            "width": 232,
+            "align": "center",
+            "children": [
+              {
+                "type": "text",
+                "text": "N",
+                "size": 24,
+                "color": "#ff9a4d",
+                "id": "compteur.rapport",
+                "bind": "Joueur local.PlayerHud.gear"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

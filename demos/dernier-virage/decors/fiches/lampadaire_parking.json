@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/lampadaire_parking.glb",
+  "description": "Lampadaire LED de 6 m à une crosse (6 500 lm, 3 000 K)",
+  "taille": [0.283, 6.093, 1.661],
+  "bas": [-0.1414, 0.0, -1.52],
+  "haut": [0.1414, 6.093, 0.1414],
+  "triangles": 672,
+  "matieres": 2,
+  "ko": 87,
+  "controle": {"vide_max": 0.036, "vide_ou": [0.0, -0.03, 3.0], "traverse_max": 0.014, "traverse_ou": [-0.04, 0.09, 0.91]},
+  "lumieres": [{"nom": "tete_1", "position": [0.0, 5.99, -1.27], "kind": "spot", "lumens": 6500, "color": [1.0, 0.83, 0.62], "angle": 130, "blend": 0.5, "size": [0.21, 0.42], "direction": [0, -1, 0]}],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 1.5, "radius": 0.08}}, "offset": [0.0, 1.5, -0.0]}, {"shape": {"cylinder": {"half_height": 1.45, "radius": 0.058}}, "offset": [0.0, 4.45, -0.0]}]}}, "friction": 0.7}
+}

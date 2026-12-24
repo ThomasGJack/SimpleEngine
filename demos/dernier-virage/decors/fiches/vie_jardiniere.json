@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_jardiniere.glb",
+  "description": "Jardinière de fenêtre de 1,5 m, géraniums retombants ; accroche au mur en (0, 0, 0)",
+  "taille": [1.637, 0.487, 0.443],
+  "bas": [-0.8372, -0.0802, -0.3365],
+  "haut": [0.7994, 0.4072, 0.1061],
+  "triangles": 4292,
+  "matieres": 2,
+  "ko": 329,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

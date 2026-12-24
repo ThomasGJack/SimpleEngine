@@ -1,0 +1,10 @@
+# Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.1.0"
+name = "Maison électrique"
+description = "Une maison branchée pour de vrai. Le fil du radiateur est trop court : il chauffe, et le disjoncteur du salon finit par sauter."
+game_version = "0.1.0"
+executable = "MaisonElectrique"
+assets = "assets"
+start_scene = "scenes/maison.sescene"
+filter = "linear"

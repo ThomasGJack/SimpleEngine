@@ -152,7 +152,7 @@ fn cars(root: &Path) -> Vec<String> {
     let dir = std::env::var_os("SE_CAR_MODELS").map_or_else(
         || {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../examples/dernier-virage/assets/models/voitures")
+                .join("../../demos/dernier-virage/assets/models/voitures")
         },
         PathBuf::from,
     );

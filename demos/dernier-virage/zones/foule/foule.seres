@@ -1,0 +1,6 @@
+version = 1
+name = "foule"
+description = "Le voleur du marché : interroger les témoins, puis retrouver et arrêter le voleur dans la foule"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

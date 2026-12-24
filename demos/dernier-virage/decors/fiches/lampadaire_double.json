@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/lampadaire_double.glb",
+  "description": "Lampadaire LED de 6 m à deux crosses (2 × 6 500 lm)",
+  "taille": [0.283, 6.093, 3.04],
+  "bas": [-0.1414, 0.0, -1.52],
+  "haut": [0.1414, 6.093, 1.52],
+  "triangles": 980,
+  "matieres": 2,
+  "ko": 106,
+  "controle": {"vide_max": 0.036, "vide_ou": [0.0, -0.03, 3.0], "traverse_max": 0.014, "traverse_ou": [0.04, 0.08, 0.64]},
+  "lumieres": [{"nom": "tete_1", "position": [0.0, 5.99, -1.27], "kind": "spot", "lumens": 6500, "color": [1.0, 0.83, 0.62], "angle": 130, "blend": 0.5, "size": [0.21, 0.42], "direction": [0, -1, 0]}, {"nom": "tete_2", "position": [0.0, 5.99, 1.27], "kind": "spot", "lumens": 6500, "color": [1.0, 0.83, 0.62], "angle": 130, "blend": 0.5, "size": [0.21, 0.42], "direction": [0, -1, 0]}],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 1.5, "radius": 0.08}}, "offset": [0.0, 1.5, -0.0]}, {"shape": {"cylinder": {"half_height": 1.45, "radius": 0.058}}, "offset": [0.0, 4.45, -0.0]}]}}, "friction": 0.7}
+}

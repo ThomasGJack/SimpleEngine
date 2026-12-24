@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sapin_1_loin.glb",
+  "description": "Épicéa élancé, version des lointains",
+  "taille": [5.152, 18.55, 5.032],
+  "bas": [-2.4657, -0.3, -2.4906],
+  "haut": [2.6864, 18.25, 2.5415],
+  "triangles": 346,
+  "matieres": 2,
+  "ko": 163,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

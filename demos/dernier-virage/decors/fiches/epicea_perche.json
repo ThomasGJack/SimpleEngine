@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/epicea_perche.glb",
+  "description": "Perche d'épicéa de 11 m, étroite",
+  "taille": [2.452, 11.55, 2.016],
+  "bas": [-1.2564, -0.3, -1.1375],
+  "haut": [1.1953, 11.25, 0.8786],
+  "triangles": 1014,
+  "matieres": 2,
+  "ko": 674,
+  "controle": {"vide_max": 0.056, "vide_ou": [-0.03, -0.0, 5.17], "traverse_max": 0.016, "traverse_ou": [-0.1, -0.0, 0.42]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.2, "radius": 0.1034}}, "offset": [-0.0004, 0.2, 0.0005]}, {"shape": {"cylinder": {"half_height": 1.1, "radius": 0.0854}}, "offset": [0.0007, 1.5, -0.0008]}, {"shape": {"cylinder": {"half_height": 1.3, "radius": 0.0667}}, "offset": [0.0283, 3.9, -0.0309]}]}}, "friction": 0.7}
+}

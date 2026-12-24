@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/balise_neige.glb",
+  "description": "Jalon à neige de 2,5 m, bandes rouges et blanches",
+  "taille": [0.11, 2.547, 0.11],
+  "bas": [-0.055, -0.02, -0.055],
+  "haut": [0.055, 2.527, 0.055],
+  "triangles": 356,
+  "matieres": 1,
+  "ko": 36,
+  "controle": {"vide_max": 0.007, "vide_ou": [-0.01, 0.02, 2.52], "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"cylinder": {"half_height": 1.26, "radius": 0.034}}, "offset": [0.0, 1.26, -0.0], "friction": 0.7}
+}

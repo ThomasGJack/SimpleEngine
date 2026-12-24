@@ -361,6 +361,55 @@ fn round_fairly(v: vec4<f32>, p: vec2<i32>, salt: u32) -> vec4<f32> {
     return floor(v / step + dice) * step;
 }
 
+// Rugosité à partir de laquelle un reflet suit la surface, et non ce qu'elle reflète.
+const ROUGH_IMAGE: f32 = 0.8;
+
+// Force du miroir (1/m) au pixel `p`, dans la direction `slide` de l'écran : 0 pour un plan, positive
+// pour une boule, qui rapproche l'image de sa surface, négative pour un creux. Mesurée sur les
+// normales de deux pixels voisins : ce qu'elles changent à un même regard, par mètre de travers.
+fn bending(p: vec2<i32>, g: Guide, dir: vec3<f32>, world: vec3<f32>, slide: vec2<f32>) -> f32 {
+    let along = slide * vec2<f32>(params.size.xy);
+    let length_px = length(along);
+    if length_px < 1e-4 {
+        return 0.0;
+    }
+    let o = vec2<i32>(round(along / length_px * 2.0));
+    var normals = array<vec3<f32>, 2>(g.normal, g.normal);
+    var places = array<vec3<f32>, 2>(world, world);
+    for (var i = 0; i < 2; i++) {
+        let q = p + o * (i * 2 - 1);
+        if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+            continue;
+        }
+        let h = read_guide(textureLoad(guide_tex, q, 0));
+        if h.known && h.glass == g.glass && dot(h.normal, g.normal) > 0.7 && abs(h.t - g.t) < 0.05 * g.t {
+            normals[i] = h.normal;
+            places[i] = params.camera.xyz + view_dir(pixel_uv(q)) * h.t;
+        }
+    }
+    let step = places[1] - places[0];
+    let across = length(step - dir * dot(step, dir));
+    if across < 1e-6 {
+        return 0.0;
+    }
+    let turned = length(reflect(dir, normals[1]) - reflect(dir, normals[0]));
+    return sign(dot(normals[1] - normals[0], step)) * turned / across;
+}
+
+// Distance de ce qui éclaire le reflet (0 : inconnue). Un tirage compte selon sa lumière `light` :
+// au milieu de l'éclat d'une lampe, la distance est celle de la lampe, pas celle du mur derrière.
+fn reach_of(past: Past, reflected: f32, light: f32, drawn: f32) -> f32 {
+    if reflected <= 0.0 || drawn <= 0.0 {
+        return past.state.z;
+    }
+    if past.state.z <= 0.0 {
+        return reflected;
+    }
+    let known = luminance(past.specular.rgb) * min(past.state.y, 16.0);
+    let part = clamp(light * drawn / max(light * drawn + known, 1e-6), 0.01, 1.0);
+    return 1.0 / mix(1.0 / past.state.z, 1.0 / reflected, part);
+}
+
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
 @compute @workgroup_size(8, 8)
@@ -422,14 +471,19 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
                 state.x = max(min(past.state.x + drawn_now, params.prev_camera.w), drawn_now);
                 diffuse = mix(past.diffuse, diffuse, drawn_now / max(state.x, 1.0));
-                let far = select(past.state.z, mix(past.state.z, reflected, 0.2), reflected > 0.0);
-                state.z = select(far, reflected, past.state.z <= 0.0);
+                state.z = reach_of(past, reflected, luminance(specular.rgb), drawn_now);
                 // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
                 var seen = past;
-                if g.roughness < 0.35 && state.z > 0.0 && !g.glass {
-                    let image = params.camera.xyz + dir * (g.t + state.z);
-                    let image_uv = uv + shift(image) + moved;
-                    seen = recall(mix(image_uv, past_uv, smoothstep(0.15, 0.35, g.roughness)), g, t);
+                if g.roughness < ROUGH_IMAGE && state.z > 0.0 && !g.glass {
+                    // Le reflet glisse sur la surface dans la direction où l'image s'en écarte.
+                    let slide = shift(params.camera.xyz + dir * (g.t + state.z)) - shift(world);
+                    let bend = bending(p, g, dir, world, slide);
+                    let depth_behind = state.z / max(1.0 + state.z * bend, 0.1);
+                    let image = params.camera.xyz + dir * (g.t + depth_behind);
+                    seen = recall(uv + shift(image) + moved, g, t);
+                    if seen.specular_weight > 0.0 && seen.state.z > 0.0 {
+                        state.z = reach_of(seen, reflected, luminance(specular.rgb), drawn_now);
+                    }
                 }
                 if seen.specular_weight > 0.0 {
                     if now.count >= 6.0 && g.roughness >= 0.35 {

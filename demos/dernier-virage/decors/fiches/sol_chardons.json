@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sol_chardons.glb",
+  "description": "Groupe de plantes de prairie, sans collision",
+  "taille": [5.067, 1.016, 3.578],
+  "bas": [-2.3372, -0.0622, -2.233],
+  "haut": [2.7297, 0.9538, 1.3451],
+  "triangles": 628,
+  "matieres": 2,
+  "ko": 847,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

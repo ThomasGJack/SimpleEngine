@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sorbier.glb",
+  "description": "Sorbier des oiseleurs de 7 m, grappes orangées",
+  "taille": [5.101, 7.325, 4.752],
+  "bas": [-2.5842, -0.3, -2.5507],
+  "haut": [2.5169, 7.0247, 2.2017],
+  "triangles": 1280,
+  "matieres": 2,
+  "ko": 719,
+  "controle": {"vide_max": 0.057, "vide_ou": [0.01, -0.03, 2.94], "traverse_max": 0.034, "traverse_ou": [-0.05, -0.04, 1.66]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.125, "radius": 0.1219}}, "offset": [-0.0003, 0.125, 0.0006]}, {"shape": {"cylinder": {"half_height": 0.675, "radius": 0.0943}}, "offset": [0.0007, 0.925, -0.0015]}, {"shape": {"cylinder": {"half_height": 0.7, "radius": 0.0753}}, "offset": [0.0207, 2.3, -0.0425]}]}}, "friction": 0.7}
+}

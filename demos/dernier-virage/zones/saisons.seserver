@@ -1,0 +1,15 @@
+# Essai de la ferme du col seule, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/saisons.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, la ferme du col"
+bind = "127.0.0.1"
+port = 5050
+slots = 16
+tick_rate = 20.0
+scene = "saisons/saisons.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [0.0, -19.0]
+aoi_cell_size = 60.0

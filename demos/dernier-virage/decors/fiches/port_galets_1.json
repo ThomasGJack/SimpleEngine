@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/port_galets_1.glb",
+  "description": "Tache de galets de 9 × 5 m, bords fondus",
+  "taille": [10.442, 0.229, 4.429],
+  "bas": [-4.628, -0.06, -2.1967],
+  "haut": [5.814, 0.1692, 2.2319],
+  "triangles": 1964,
+  "matieres": 2,
+  "ko": 1143,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

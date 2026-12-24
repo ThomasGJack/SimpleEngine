@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/sol_touffes_2.glb",
+  "description": "Groupe de plantes de prairie, sans collision",
+  "taille": [5.688, 0.36, 6.512],
+  "bas": [-2.3052, -0.0327, -3.3787],
+  "haut": [3.3825, 0.3274, 3.1334],
+  "triangles": 864,
+  "matieres": 2,
+  "ko": 869,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

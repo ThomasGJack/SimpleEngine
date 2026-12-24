@@ -1,0 +1,382 @@
+{
+  "version": 1,
+  "name": "options.controls",
+  "focus": "options.controls.key.race_throttle",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.game",
+                "text": "Jeu",
+                "variant": "tab",
+                "active": false,
+                "width": 250,
+                "action": "replace:options.game"
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.graphics",
+                "text": "Graphismes",
+                "action": "replace:options.graphics",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.audio",
+                "text": "Audio",
+                "action": "replace:options.audio",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.controls",
+                "text": "Contrôles",
+                "variant": "tab",
+                "active": true,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.accessibility",
+                "text": "Accessibilité",
+                "action": "replace:options.accessibility",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Contrôles",
+                    "size": 22
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 13,
+                    "color": "warn",
+                    "id": "options.controls.pending"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "EN COURSE, CLAVIER",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Accélérer",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_throttle",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Freiner, reculer",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_brake",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Tourner à gauche",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_left",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Tourner à droite",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_right",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Frein à main",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_handbrake",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Revenir sur la route",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_respawn",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Changer de vue",
+                "control": {
+                  "type": "button",
+                  "id": "options.controls.key.race_camera",
+                  "text": "",
+                  "action": "rebind",
+                  "width": 190,
+                  "justify": "center"
+                }
+              },
+              {
+                "type": "text",
+                "text": "SUR LA CARTE LIBRE",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "text",
+                "text": "À pied et en voiture, les touches sont fixes. Elles s'affichent depuis le menu Pause.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 560
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Changer une touche",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Choisir une ligne, puis appuyer sur la nouvelle touche.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.controls.defaults",
+                "text": "Rétablir par défaut",
+                "action": "defaults",
+                "width": 270,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "options.controls.apply",
+                "text": "Appliquer",
+                "action": "apply",
+                "variant": "primary",
+                "width": 270,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

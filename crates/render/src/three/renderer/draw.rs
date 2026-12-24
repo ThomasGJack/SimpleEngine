@@ -1058,7 +1058,7 @@ impl Renderer3d {
                 .as_ref()
                 .and_then(|rt| rt.light.as_ref())
                 .filter(|_| rt_light)
-                .map_or(0, |light| light.settled()),
+                .map(|light| light.settled()),
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.

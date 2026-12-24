@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/fougere.glb",
+  "description": "Fougère mâle, 80 cm",
+  "taille": [1.235, 0.556, 1.156],
+  "bas": [-0.6423, 0.0, -0.5879],
+  "haut": [0.5925, 0.5564, 0.5677],
+  "triangles": 189,
+  "matieres": 1,
+  "ko": 38,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouquet_fond_2.glb",
+  "description": "Cinq arbres du fond de la vallée, d'âges mêlés",
+  "taille": [11.666, 24.13, 11.005],
+  "bas": [-6.5421, -2.5, -5.1631],
+  "haut": [5.1237, 21.63, 5.842],
+  "triangles": 366,
+  "matieres": 2,
+  "ko": 262,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

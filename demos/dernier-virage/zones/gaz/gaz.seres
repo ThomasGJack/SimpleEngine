@@ -1,0 +1,6 @@
+version = 1
+name = "gaz"
+description = "L'atelier gaz : fermer les vannes et ventiler avant que le propane atteigne la flamme"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

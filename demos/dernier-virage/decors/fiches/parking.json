@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/parking.glb",
+  "description": "Sol goudronné du parking, parvis de la station et du garage",
+  "taille": [110.2, 0.3, 61.2],
+  "bas": [-52.6, -0.27, -30.6],
+  "haut": [57.6, 0.03, 30.6],
+  "triangles": 11664,
+  "matieres": 1,
+  "ko": 3755,
+  "controle": {"vide_max": 0.0, "vide_ou": [32.91, 17.88, 0.03], "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [45.0, 0.15, 30.0]}}, "offset": [0.0, -0.12, -0.0]}, {"shape": {"box": {"half_extents": [6.0, 0.15, 14.0]}}, "offset": [51.0, -0.12, -0.0]}, {"shape": {"box": {"half_extents": [3.5, 0.15, 6.0]}}, "offset": [-48.5, -0.12, -5.0]}]}}, "friction": 0.7}
+}
