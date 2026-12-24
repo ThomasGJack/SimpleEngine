@@ -141,6 +141,30 @@ mod tests {
     }
 
     #[test]
+    fn a_score_is_filled_under_a_menu_and_before_its_screen_opens() {
+        let mut flow = flow();
+        let points =
+            |text: &str| json!({ "name": SET, "data": { "key": "score.points", "value": text } });
+        assert_eq!(obey(&mut flow, &points("3")), Some(Ok(())));
+        flow.open("score").unwrap();
+        assert_eq!(
+            flow.value("score.points").unwrap(),
+            UiValue::Text("3".into())
+        );
+        flow.open("menu").unwrap();
+        assert_eq!(obey(&mut flow, &points("4")), Some(Ok(())));
+        flow.close_top();
+        assert_eq!(
+            flow.value("score.points").unwrap(),
+            UiValue::Text("4".into())
+        );
+        assert!(flow.take_events().is_empty(), "le joueur n'a rien changé");
+        let wrong = json!({ "name": SET, "data": { "key": "score.point", "value": "5" } });
+        let error = obey(&mut flow, &wrong).unwrap().unwrap_err();
+        assert!(error.contains("score.points"), "{error}");
+    }
+
+    #[test]
     fn the_server_hears_the_buttons_but_not_the_settings() {
         let mut flow = flow();
         flow.open("menu").unwrap();

@@ -11,7 +11,7 @@ use bevy_ecs::change_detection::Tick;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use se_ecs::{ComponentRegistry, ComponentWatch, Transform3d};
-use se_mcp::{Permission, ToolContent, ToolDef};
+use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::{PlayerSave, PlayerStateKeeper, give_back_id, remember_id};
 use se_vehicle::{Seated, enter_vehicle};
 use serde_json::{Map, Value, json};
@@ -287,6 +287,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
             "keep": names, "periodic": names, "player": { "type": "string" }
         } }),
         permission: Permission::Run,
+        hints: ToolHints::SET,
     }]
 }
 

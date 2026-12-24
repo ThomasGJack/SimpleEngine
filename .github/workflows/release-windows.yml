@@ -4,6 +4,11 @@ name: Build Windows (distribution)
 
 on:
   workflow_dispatch:
+    inputs:
+      ville_rp:
+        description: "Construire seulement l'archive de la démo Ville RP (artefact, rien n'est publié)"
+        type: boolean
+        default: false
   # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
   push:
     branches: [main]
@@ -24,7 +29,7 @@ on:
 
 jobs:
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    if: ${{ !inputs.ville_rp && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -63,3 +68,32 @@ jobs:
             ~/.cargo/git
             target
           key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}
+
+  # Démo Ville RP : même script que sur un PC, contrôle des chemins de compilation compris.
+  ville-rp:
+    if: ${{ inputs.ville_rp }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust stable
+        run: rustup show active-toolchain
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}
+          restore-keys: dist-v2-windows-
+      - name: Archive et empreinte
+        shell: pwsh
+        run: ./scripts/paquet-ville-rp.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VilleRP-windows
+          path: |
+            dist/ville-rp/VilleRP-windows-x64.zip
+            dist/ville-rp/VilleRP-windows-x64.zip.sha256
+          compression-level: 0
+          retention-days: 7

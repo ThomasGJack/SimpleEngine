@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « qualité du rendu » du catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -43,6 +43,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Dit ce que le GPU sait faire : nom, ray tracing matériel (ombres RT, path tracing) ou la raison de son absence, agrandisseurs disponibles, et le réglage de qualité actuel (AdvancedRendering).",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_upscaling",
@@ -58,6 +59,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["upscaler"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_raytracing",
@@ -67,6 +69,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["mode"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_frame_pacing",
@@ -81,6 +84,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_hdr_output",
@@ -94,12 +98,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "get_hdr_output",
             description: "État de la sortie HDR de la fenêtre (phase 124) : active ou non et pourquoi, blanc de l'interface et pointe en cd/m², marge des hautes lumières (multiple du blanc), pointe annoncée par l'écran, réglage de la scène. L'état suit un changement en moins d'une seconde.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "screenshot_path_traced",
@@ -116,6 +122,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "compare_with_reference",
@@ -133,6 +140,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::READ,
         },
     ]
 }

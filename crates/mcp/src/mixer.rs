@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Définitions des outils de mixage.
 #[must_use]
@@ -31,6 +31,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
             description: "Console de mixage du jeu : bus (music, effects, ui, voice, ambience, radio + ceux du projet), atténuations (« la musique baisse sous la voix »), mixages par état du jeu (game, menu, pause, cinematic…), limiteur. Fonctionne sans aucun réglage : ces valeurs par défaut existent déjà. Ce que donne le jeu en cours : audio_status ; vérifier : audio_mix_check.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_audio_bus",
@@ -48,6 +49,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_audio_ducking",
@@ -67,6 +69,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &["trigger"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_audio_mix",
@@ -84,6 +87,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "set_audio_limiter",
@@ -97,6 +101,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "request_audio_mix",
@@ -109,12 +114,14 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "audio_status",
             description: "Son du jeu en cours : carte son en service (ou aucune : le son arrive dès qu'un casque est branché), nombre de reprises après coupure, mixage appliqué, niveau de chaque bus sur la dernière demi-seconde (peak_db, −120 = silence ; ducking_db = baisse en cours), limiteur, voix spatiales.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "audio_mix_check",
@@ -131,6 +138,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "world_sounds",
@@ -140,6 +148,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_world_sounds",
@@ -149,6 +158,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "world_sound_check",
@@ -164,6 +174,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

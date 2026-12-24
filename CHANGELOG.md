@@ -5,6 +5,39 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
+- **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.
+- **Un jeu 3D qui s'ouvre encore plus vite.** Le moteur 3D démarre sans attendre les tracés de reflets, et la fenêtre se montre une fois la carte graphique ouverte. Sur le PC de mesure, la première image arrive en 16 s environ au premier lancement, au lieu de 22,7.
+- **Feuille de route 3 : phase 180, écrans de chargement.** Créés par MCP ou dans l'éditeur, avec une barre qui suit le travail réel : téléchargement, modèles, shaders, scène, connexion. Rien n'est encore codé.
+- **Feuille de route 3 : phase 179, dix essais de physique de référence.** Chute, rebonds, autres gravités, frottement, roulement, tir dans l'air, impact, flottaison, décollage et décrochage : les données et les vidéos sont dans `docs/reference-physique/`. Rien n'est encore codé.
+
+### Corrigé
+- **Jeu de course en ligne : la voiture attend sa route.** Pendant que la route se construisait chez un joueur, sa voiture tombait à travers le sol, puis remontait d'un coup.
+- **En ligne, plus de sauts sous un serveur débordé.** Quand le serveur prenait plus de trois secondes de retard, le jeu oubliait les commandes les plus anciennes et le joueur, ou sa voiture, revenait en arrière à chaque réponse. Il attend maintenant le serveur, puis repart d'où il est.
+- **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.
+- **Jeux en ligne : `input.toml` compte dans tous les jeux.** `input.pressed("tirer")` répond maintenant au clavier, à la souris et à la manette ; avant, un jeu en ligne n'avait que `input.key_down`, donc ni clic ni bouton de manette.
+- **Les scripts du serveur parlent.** Leurs erreurs et `log.info` s'écrivent dans la console du serveur, et dans celle de l'éditeur avec « Jouer à plusieurs ». Avant, un script en erreur ne disait rien. Une erreur répétée n'est redite qu'une fois par minute.
+- **Viser à la souris dans un jeu 2D.** `input.mouse_position()` donne à un script le point du monde sous la souris ou le doigt, en solo, en ligne, sur un écran partagé et dans l'éditeur. L'IA vise avec `mouse` dans `press_action`.
+- **Jeux en ligne en 2D : le nom des autres joueurs s'affiche au-dessus d'eux**, comme en 3D, et leurs bulles de discussion se posent juste au-dessus. `names = false` dans `[multiplayer]` les retire.
+- **Sous Linux, une bibliothèque manquante a un nom.** L'éditeur, le jeu et l'installeur s'arrêtaient sur un plantage en anglais quand `libxkbcommon-x11` n'était pas installée ; ils donnent maintenant la commande à taper.
+- **`ui.set` atteint tous les écrans.** Un score caché sous un menu, ou un écran pas encore ouvert, garde la valeur envoyée ; avant, elle était perdue et la console se remplissait d'erreurs.
+- **L'archive Linux dézippée se lance.** `bin/editor` et les autres programmes gardent leur droit d'exécution, sans `chmod`.
+- Wiki : comment faire un menu « héberger ou rejoindre », et pourquoi `Data` n'arrive pas sur l'écran des joueurs en ligne, et retourner une image.
+- **La version Linux se lance sur les Linux courants.** Elle était compilée sur un système trop récent et refusait de démarrer sur Ubuntu 24.04 ou Debian 13 (« GLIBC_2.43 not found »), comme la 0.1.0. Elle demande maintenant Ubuntu 22.04, Debian 12 ou plus récent, et la publication le vérifie.
+- **Ouvrir un dossier sans `.seproj`** : la console dit quelles scènes il contient, au lieu de montrer seulement une vue vide. Les fichiers internes de `.simpleengine` n'apparaissent plus dans « Fichiers ».
+- Désinstaller avec le fichier téléchargé ne laisse plus l'icône dans le dossier.
+- **Un joueur vu de loin garde ses bras et ses jambes.** Un personnage déjà très simple, sans niveaux de détail fournis, était encore simplifié au-delà de 15 m et perdait ses membres.
+- **Les messages de la discussion s'effacent au bout de 15 secondes**, et reviennent quand on écrit. Ils restaient à l'écran toute la partie.
+- **Phase 65 — Ville RP est publique.** La démo se télécharge sur se.simplegames.fr et rejoint une ville partagée, sans compte ni installation.
+- **Un personnage garde sa tenue quand il monte en voiture, conduit ou tombe.** Il reprenait les couleurs d'origine de son modèle.
+- **La carte s'ouvre avec la touche M sur un clavier français.** En ligne, le jeu attendait l'emplacement américain de cette touche, qui écrit une virgule.
+- **Ville RP : la couleur du joueur va sur sa chemise**, plus sur son visage, et le conducteur tient sous le toit de sa voiture.
+- **Ville RP : les piétons ne s'agglutinent plus aux coins de rue.** Ceux qui attendaient au feu barraient la route aux autres, et la foule finissait par s'y figer. Un piéton coincé plus de quatre secondes se faufile maintenant, et la circulation y gagne aussi.
+- **PNJ : plus de sur-place à un coin de mur.** Le chemin qui longeait un mur passait juste sur son bord ; un agent pouvait y tourner sans fin entre deux points. Il passe maintenant du côté libre.
+- **Ville RP : une place libre pour chaque joueur qui arrive.** Un joueur pouvait apparaître debout sur une voiture garée ; les 25 places d'arrivée sont maintenant toutes sur le trottoir, près d'une voiture à conduire.
+- **Points clairs sur les façades à l'ombre.** À une cinquantaine de mètres, la tranche ensoleillée d'un mur du kit de ville pouvait passer devant sa façade, un pixel de loin en loin.
+
+- Site : le petit jeu « Boules de neige » à télécharger pour Windows et Linux, avec son projet pour l'éditeur 0.2.0, en français et en anglais.
 
 ## [0.2.0] - 2026-12-23
 

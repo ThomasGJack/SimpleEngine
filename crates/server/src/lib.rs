@@ -141,6 +141,7 @@ pub struct GameServer {
     /// Phase 130 : sons du monde déjà envoyés à chaque joueur.
     world_sounds: se_audio::contact::WorldSoundSender,
     client_errors: script_net::ClientErrors,
+    script_console: script_net::ScriptConsole,
     next_tick: Instant,
     last_receive: Instant,
 }
@@ -485,6 +486,7 @@ impl GameServer {
             script_players: script_players::ScriptPlayers::default(),
             world_sounds: se_audio::contact::WorldSoundSender::default(),
             client_errors: script_net::ClientErrors::default(),
+            script_console: script_net::ScriptConsole::default(),
             next_tick: now,
             last_receive: now,
         })
@@ -641,6 +643,7 @@ impl GameServer {
         actions::end_explosions(&mut self.engine.world);
         self.net.assign_net_ids(&mut self.engine.world);
         script_net::send(&mut self.net, &mut self.engine.world);
+        self.script_console.print(&self.engine.world);
         if let Some(shard) = self.shard.as_mut() {
             shard.outgoing(&mut self.net, &mut self.engine.world, &self.engine.registry);
         }

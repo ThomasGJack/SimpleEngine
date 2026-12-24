@@ -209,7 +209,7 @@ address = "127.0.0.1:5000"      # adresse que le jeu rejoint au lancement
 
 Le build contient alors le fichier `multijoueur.toml`, où changer l'adresse sans recompiler, et le dossier `serveur/`.
 
-Les noms des autres joueurs s'affichent au-dessus d'eux en 3D. `names = false` dans cette section les retire.
+Les noms des autres joueurs s'affichent au-dessus d'eux, en 3D comme en 2D. `names = false` dans cette section les retire.
 
 ## Compteurs et affichage en jeu
 

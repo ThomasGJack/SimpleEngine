@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, screenshot_request};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent};
+use crate::{Permission, ToolContent, ToolHints};
 
 fn name_prop(what: &str) -> Value {
     json!({ "type": "string", "description": format!("Nom {what} (lettres, chiffres, « - », « _ »)") })
@@ -47,12 +47,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Lance le profileur CPU/GPU : chaque image de l'éditeur ou du jeu est enregistrée avec ses portées (logique, rendu, interface…) et son temps GPU. Vide l'enregistrement précédent. Laisser tourner (run) puis profile_stop.",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "profile_stop",
             description: "Arrête le profileur et renvoie les statistiques par portée (moyenne, 95e centile, max en ms ; « frame » = image entière, « gpu » = temps GPU).",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "get_profile",
@@ -62,6 +64,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "export_profile",
@@ -71,18 +74,21 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "gpu_timings",
             description: "Temps GPU des dernières images (horodatages wgpu) : dernier, moyenne, max, et si l'adaptateur les gère.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "list_crashes",
             description: "Liste les rapports de crash .secrash (application, date, message, emplacement), du plus récent au plus ancien.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "read_crash",
@@ -92,12 +98,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "golden_capture",
             description: "Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture). Mêmes options que screenshot. `confirm: true` pour remplacer une référence. Annulable.",
             schema: object(capture_props, &["name"]),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "golden_check",
@@ -111,6 +119,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Read,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "perf_baseline",
@@ -124,6 +133,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "perf_check",
@@ -137,6 +147,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

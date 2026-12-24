@@ -6,7 +6,7 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use se_core::PressedKeys;
 use winit::event::{ElementState, KeyEvent};
-use winit::keyboard::{Key, NamedKey, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 /// Nom d'une touche, en minuscules : caractère (`"w"`) ou touche nommée (`"arrowup"`).
 #[must_use]
@@ -26,6 +26,16 @@ pub fn digit_name(key: PhysicalKey) -> Option<String> {
         return None;
     };
     Some(format!("{code:?}").to_lowercase()).filter(|name| name.starts_with("digit"))
+}
+
+/// Touche du jeu pour `code` : M est suivie d'après ce qu'elle écrit, car l'écran l'annonce par sa
+/// lettre et un clavier français la place ailleurs. Les autres gardent leur place, comme ZQSD.
+#[must_use]
+pub fn game_key(code: KeyCode, logical: &Key) -> KeyCode {
+    match logical {
+        Key::Character(text) if text.eq_ignore_ascii_case("m") => KeyCode::KeyM,
+        _ => code,
+    }
 }
 
 /// Nom donné à chaque touche enfoncée. Maj relâchée entre-temps, une même touche écrit autre chose
@@ -83,7 +93,17 @@ pub fn release_all(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winit::keyboard::KeyCode;
+
+    #[test]
+    fn the_map_key_is_the_one_that_writes_m() {
+        let wrote = |text: &str| Key::Character(text.into());
+        // Clavier français : M est à droite du L, et sa place américaine écrit une virgule.
+        assert_eq!(game_key(KeyCode::Semicolon, &wrote("m")), KeyCode::KeyM);
+        assert_eq!(game_key(KeyCode::Semicolon, &wrote("M")), KeyCode::KeyM);
+        assert_eq!(game_key(KeyCode::KeyM, &wrote("m")), KeyCode::KeyM);
+        // La marche reste à sa place, quoi que la touche écrive.
+        assert_eq!(game_key(KeyCode::KeyW, &wrote("z")), KeyCode::KeyW);
+    }
 
     #[test]
     fn digits_do_not_depend_on_the_layout() {

@@ -4,7 +4,9 @@ use bevy_ecs::component::Component;
 use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_ecs::{Name, ScatterField, Transform3d};
-use se_populate::{City, CityParams, Kit, Rect, Side, Street, TrafficNetwork, default_kit};
+use se_populate::{
+    City, CityParams, Kit, Rect, SIDEWALK_HEIGHT, Side, Street, TrafficNetwork, default_kit,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::LivingCityError;
@@ -355,26 +357,53 @@ impl LivingPlan {
         shops.chain(places).collect()
     }
 
-    /// Arrivée des joueurs `(x, z)` : sur le trottoir, à côté de la voiture garée la plus
-    /// centrale (on peut donc conduire tout de suite), sinon au coin de l'îlot central.
+    /// Arrivée du premier joueur `(x, z)` : sur le trottoir, près de la voiture garée la plus
+    /// centrale (on peut donc conduire tout de suite). Les suivants se rangent à côté, vers les
+    /// `x` et les `z` croissants ([`Self::ARRIVALS`]) : toutes ces places sont libres.
     #[must_use]
     pub fn spawn_point(&self) -> Vec2 {
-        if let Some(spot) = self.parked.first() {
-            // Vers l'intérieur de l'îlot : les places sont sur les bords est et sud.
-            let inward = if spot.yaw == 0.0 { -Vec2::X } else { -Vec2::Y };
-            return spot.position + inward * 1.8;
-        }
+        let obstacles = self.city.obstacles(&self.kit);
+        let free = |p: Vec2| {
+            self.city.ground_height(p) == SIDEWALK_HEIGHT
+                && !obstacles.iter().any(|o| o.contains(p, 0.4))
+                && self.parked.iter().all(|c| c.position.distance(p) > 3.0)
+        };
+        let side = Self::ARRIVALS as usize;
+        let all_free = |base: Vec2| {
+            (0..side * side).all(|k| {
+                free(base + Vec2::new((k % side) as f32, (k / side) as f32) * Self::ARRIVAL_STEP)
+            })
+        };
+        let width = (Self::ARRIVALS - 1) as f32 * Self::ARRIVAL_STEP;
+        let near_car = self.parked.iter().find_map(|spot| {
+            // Du plus près au plus loin de la voiture, autour d'elle.
+            let steps = (0..400).map(|k| Vec2::new((k % 20) as f32, (k / 20) as f32));
+            let mut bases: Vec<Vec2> = steps
+                .map(|s| spot.position + s - Vec2::splat(10.0 + width / 2.0))
+                .collect();
+            let gap = |b: &Vec2| (*b + Vec2::splat(width / 2.0)).distance(spot.position);
+            bases.sort_by(|a, b| gap(a).total_cmp(&gap(b)));
+            bases.into_iter().find(|b| all_free(*b))
+        });
         let center = self.city.bounds.center();
-        self.city
-            .blocks
-            .iter()
-            .map(|b| b.rect.min + Vec2::splat(1.0))
-            .min_by(|a, b| {
-                a.distance_squared(center)
-                    .total_cmp(&b.distance_squared(center))
+        near_car
+            .or_else(|| {
+                self.city
+                    .blocks
+                    .iter()
+                    .map(|b| b.rect.min + Vec2::splat(1.0))
+                    .min_by(|a, b| {
+                        a.distance_squared(center)
+                            .total_cmp(&b.distance_squared(center))
+                    })
             })
             .unwrap_or(center)
     }
+
+    /// Joueurs par rangée à l'arrivée, et nombre de rangées (celles de `se_net`).
+    pub const ARRIVALS: u32 = 5;
+    /// Écart entre deux joueurs à l'arrivée (m), celui de `se_net`.
+    pub const ARRIVAL_STEP: f32 = 1.5;
 }
 
 /// Forêt massive autour de la ville : quatre bandes de [`ScatterField`] (culling GPU, LOD,
@@ -431,7 +460,6 @@ pub fn spawn_forest(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use se_populate::SIDEWALK_HEIGHT;
 
     #[test]
     fn plan_is_the_same_on_both_sides_after_json() {
@@ -468,6 +496,37 @@ mod tests {
         for p in points {
             assert_eq!(plan.city.ground_height(p), SIDEWALK_HEIGHT, "{p}");
             assert!(!obstacles.iter().any(|o| o.contains(p, 0.3)), "{p}");
+        }
+    }
+
+    /// Un joueur arrivait debout sur une voiture garée.
+    #[cfg(feature = "play")]
+    #[test]
+    fn every_player_arrives_on_free_ground_near_a_car() {
+        for seed in [65, 1, 2, 3] {
+            let plan = LivingPlan::new(&LivingCity {
+                seed,
+                ..LivingCity::default()
+            })
+            .unwrap();
+            let obstacles = plan.city.obstacles(&plan.kit);
+            let base = plan.spawn_point();
+            for index in 0..25 {
+                // Le plan réseau a son `y` vers le nord (−z).
+                let p = se_net::spawn_point(Vec2::new(base.x, -base.y), index);
+                let p = Vec2::new(p.x, -p.y);
+                assert_eq!(plan.city.ground_height(p), SIDEWALK_HEIGHT, "{seed} : {p}");
+                assert!(
+                    !obstacles.iter().any(|o| o.contains(p, 0.3)),
+                    "{seed} : {p}"
+                );
+                let car = plan
+                    .parked
+                    .iter()
+                    .map(|c| c.position.distance(p))
+                    .fold(f32::MAX, f32::min);
+                assert!((2.5..20.0).contains(&car), "{seed} : voiture à {car} m");
+            }
         }
     }
 

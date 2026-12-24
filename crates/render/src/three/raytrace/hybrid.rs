@@ -12,7 +12,7 @@
 //! Intel avec un pilote Vulkan / DirectX 12 qui les annonce. Rien de ce module n'existe sur un
 //! GPU sans ray tracing matériel : le rendu garde SSAO, SSR et la carte d'ombre.
 
-use crate::three::pipelines::{ComputePipeline, RenderPipeline};
+use crate::three::pipelines::{ComputePipeline, Job, Later, RenderPipeline};
 use glam::{Mat4, Vec3};
 use serde::Serialize;
 
@@ -434,9 +434,11 @@ impl Stage {
 pub(crate) struct HybridTracer {
     vertex_return: bool,
     layout: wgpu::BindGroupLayout,
-    hybrid: ComputePipeline,
+    /// Les deux tracés sont les plus longs à compiler (6 s et 3,5 s sur une RTX) : ils suivent
+    /// à côté pendant que les modèles se lisent.
+    hybrid: Later<ComputePipeline>,
     /// Reflets des vitres : profondeur et normale de la plus proche au groupe 1.
-    glass: ComputePipeline,
+    glass: Later<ComputePipeline>,
     glass_layout: wgpu::BindGroupLayout,
     glass_params: wgpu::Buffer,
     /// Sortie des rebonds quand personne ne les demande.
@@ -518,44 +520,47 @@ impl HybridTracer {
             .chain(lueur::pbr_layout_entries(wgpu::ShaderStages::COMPUTE))
             .collect::<Vec<_>>(),
         });
-        let compute = |label: &str,
+        let compute = |label: &'static str,
                        layouts: &[&wgpu::BindGroupLayout],
                        m: &wgpu::ShaderModule,
-                       entry: &str| {
+                       entry: &'static str| {
             let layouts: Vec<_> = layouts.iter().map(|l| Some(*l)).collect();
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
                 bind_group_layouts: &layouts,
                 immediate_size: 0,
             });
-            crate::three::pipelines::compute(
-                device,
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&pl),
-                    module: m,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    cache: None,
-                },
-            )
+            let (device, module) = (device.clone(), m.clone());
+            move || {
+                crate::three::pipelines::compute(
+                    &device,
+                    &wgpu::ComputePipelineDescriptor {
+                        label: Some(label),
+                        layout: Some(&pl),
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        cache: None,
+                    },
+                )
+            }
         };
-        let hybrid = compute(
+        let hybrid = Later::new(compute(
             "se_render.rt_hybrid_pipeline",
             &[&layout],
             &module,
             "cs_hybrid",
-        );
+        ));
         let glass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.rt_glass_layout"),
             entries: &[tex(0), tex(1)],
         });
-        let glass = compute(
+        let glass = Later::new(compute(
             "se_render.rt_glass_pipeline",
             &[&layout, &glass_layout],
             &module,
             "cs_glass",
-        );
+        ));
         let denoise_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_denoise"),
             source: wgpu::ShaderSource::Wgsl(denoise_source().into()),
@@ -585,13 +590,13 @@ impl HybridTracer {
             &[&denoise_layout],
             &denoise_module,
             "cs_temporal",
-        );
+        )();
         let atrous = compute(
             "se_render.rt_atrous_pipeline",
             &[&denoise_layout],
             &denoise_module,
             "cs_atrous",
-        );
+        )();
         let blit_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.rt_blit"),
             source: wgpu::ShaderSource::Wgsl(BLIT.into()),
@@ -659,6 +664,22 @@ impl HybridTracer {
             path_max: 0,
             accum_cur: 0,
         }
+    }
+
+    /// Ajoute à `jobs` la compilation des tracés qui manque encore.
+    pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
+        self.hybrid.plan(jobs);
+        self.glass.plan(jobs);
+    }
+
+    /// Le tracé des reflets, de l'occlusion et des rebonds est compilé.
+    pub(crate) fn ready(&self) -> bool {
+        self.hybrid.ready()
+    }
+
+    /// Le tracé des reflets des vitres est compilé.
+    pub(crate) fn glass_ready(&self) -> bool {
+        self.glass.ready()
     }
 
     /// Échantillons accumulés par le path tracing temps réel.
@@ -1003,7 +1024,7 @@ impl HybridTracer {
             label: Some("se_render.rt_glass_pass"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.glass);
+        pass.set_pipeline(self.glass.get());
         pass.set_bind_group(0, &groups[0], &[]);
         pass.set_bind_group(1, &groups[1], &[]);
         pass.dispatch_workgroups(g.size.0.div_ceil(8), g.size.1.div_ceil(8), 1);
@@ -1066,7 +1087,7 @@ impl HybridTracer {
             &self.stage.params,
             [&t.raw_refl, &t.raw_ao, &t.raw_bounce, &t.probes],
         );
-        Self::dispatch(encoder, &self.hybrid, &trace, None, size);
+        Self::dispatch(encoder, self.hybrid.get(), &trace, None, size);
 
         let reset = f.reset || self.stage.prev_view_proj.is_none();
         let still = req.rays_multiplier > 1;

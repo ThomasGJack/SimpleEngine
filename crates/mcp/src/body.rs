@@ -9,6 +9,7 @@ use se_ecs::{BoneSocket, HandTarget, LookAt, Model3d, Parent, Reach, Transform3d
 use se_nav::NavDoor;
 use serde_json::{Map, Value, json};
 
+use crate::ToolHints;
 use crate::config::Permission;
 use crate::dispatch::{Out, ToolContext, json_text, safe_path};
 use crate::tools::{ToolDef, object};
@@ -49,6 +50,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "anim_reach",
@@ -63,6 +65,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "anim_look_at",
@@ -76,12 +79,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "body_state",
             description: "Mesure la pose d'un personnage : chaque main (poids, distance entre la paume et son but, contact), regard (angles, hors de portée), objets tenus, et anatomie : centre de masse, articulations au-delà de la limite humaine, membres dans le décor.",
             schema: object(json!({ "id": entity_prop("Personnage") }), &["id"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

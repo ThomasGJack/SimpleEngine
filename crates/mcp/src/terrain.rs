@@ -25,7 +25,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Terrains déjà chargés : chemin → (JSON du `.seterrain` lu, terrain).
 #[derive(Resource, Default)]
@@ -64,6 +64,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "terrain_sculpt",
@@ -83,6 +84,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path", "kind", "points", "radius", "strength"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "terrain_paint",
@@ -100,6 +102,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "terrain_add_spline",
@@ -115,6 +118,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path", "kind", "points", "width"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "terrain_add_cave",
@@ -130,6 +134,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "terrain_info",
@@ -139,6 +144,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "terrain_height_at",
@@ -148,6 +154,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path", "points"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "terrain_bake",
@@ -165,6 +172,7 @@ pub fn terrain_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

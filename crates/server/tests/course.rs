@@ -14,11 +14,13 @@ use se_race::state::{Phase, RaceCar, RaceProgress};
 use se_race::{brief::Brief, project};
 use server::GameServer;
 
-/// Fait tourner le serveur et les clients jusqu'à `done` (vrai) ou `limit`.
+/// Fait tourner le serveur et les clients jusqu'à `done` (vrai) ou `limit`. `longest` retient le
+/// plus long arrêt entre deux tours.
 fn run(
     server: &mut GameServer,
     clients: &mut [NetSession],
     limit: f32,
+    longest: &mut Duration,
     mut done: impl FnMut(&mut GameServer, &mut [NetSession]) -> bool,
 ) -> bool {
     let start = Instant::now();
@@ -27,6 +29,7 @@ fn run(
         server.poll();
         if last.elapsed() >= Duration::from_millis(12) {
             let dt = last.elapsed();
+            *longest = dt.max(*longest);
             last = Instant::now();
             for client in clients.iter_mut() {
                 client.frame(dt, MoveInput::default());
@@ -74,8 +77,21 @@ fn four_players_race_on_boats() {
     play("une course de 6 bateaux autour d'une île", 6);
 }
 
-/// Quatre joueurs et l'IA, `count` véhicules en tout.
+/// Une machine qui se fige prive le serveur des commandes des joueurs : l'écart est alors normal.
+/// La partie est rejouée, et la dernière fois rien n'est excusé.
 fn play(sentence: &str, count: usize) {
+    for _ in 0..2 {
+        match race(sentence, count, Duration::from_millis(100)) {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant la course : on recommence"),
+        }
+    }
+    assert_eq!(race(sentence, count, Duration::MAX), None);
+}
+
+/// Quatre joueurs et l'IA, `count` véhicules en tout. Renvoie l'arrêt, sans juger la route, si la
+/// machine s'est figée plus de `frozen` depuis le compte à rebours.
+fn race(sentence: &str, count: usize, frozen: Duration) -> Option<Duration> {
     let root = std::env::temp_dir().join(format!(
         "se_course_{count}_{:?}_{}",
         std::thread::current().id(),
@@ -125,21 +141,37 @@ fn play(sentence: &str, count: usize) {
         .collect();
 
     // Tout le monde est assis et voit le compte à rebours, sans bouger.
-    let seated = run(&mut server, &mut clients, 20.0, |_, clients| {
-        clients
-            .iter()
-            .all(|c| c.race.state().is_some_and(|s| s.phase == Phase::Countdown))
-    });
+    let mut longest = Duration::ZERO;
+    let seated = run(
+        &mut server,
+        &mut clients,
+        20.0,
+        &mut longest,
+        |_, clients| {
+            clients
+                .iter()
+                .all(|c| c.race.state().is_some_and(|s| s.phase == Phase::Countdown))
+        },
+    );
     let states: Vec<_> = clients.iter().map(|c| c.race.state().cloned()).collect();
     assert!(seated, "{states:?}");
     let mut slots: Vec<u32> = states.iter().flatten().map(|s| s.slot).collect();
     slots.sort_unstable();
     assert_eq!(slots, [0, 1, 2, 3]);
 
-    // Départ : les quatre joueurs et les quatre IA avancent.
-    let moving = run(&mut server, &mut clients, 30.0, |server, _| {
-        cars(server).iter().all(|(_, p)| p.travelled > 60.0)
-    });
+    // Départ : les quatre joueurs et les quatre IA avancent. La connexion a pu prendre son temps.
+    longest = Duration::ZERO;
+    let moving = run(
+        &mut server,
+        &mut clients,
+        30.0,
+        &mut longest,
+        |server, _| cars(server).iter().all(|(_, p)| p.travelled > 60.0),
+    );
+    if longest > frozen {
+        let _ = std::fs::remove_dir_all(root);
+        return Some(longest);
+    }
     let list = cars(&mut server);
     assert!(moving, "{list:?}");
     assert_eq!(list.len(), count);
@@ -237,13 +269,22 @@ fn play(sentence: &str, count: usize) {
     let gone = clients.remove(index);
     let slot = 0u32;
     drop(gone);
-    let taken = run(&mut server, &mut clients, 25.0, |server, _| {
-        cars(server)[slot as usize].0.name == "Ordinateur"
-    });
+    let taken = run(
+        &mut server,
+        &mut clients,
+        25.0,
+        &mut longest,
+        |server, _| cars(server)[slot as usize].0.name == "Ordinateur",
+    );
     assert!(taken);
     let before = cars(&mut server)[slot as usize].1.travelled;
-    assert!(run(&mut server, &mut clients, 8.0, |server, _| {
-        cars(server)[slot as usize].1.travelled > before + 40.0
-    }));
+    assert!(run(
+        &mut server,
+        &mut clients,
+        8.0,
+        &mut longest,
+        |server, _| { cars(server)[slot as usize].1.travelled > before + 40.0 }
+    ));
     std::fs::remove_dir_all(root).unwrap();
+    None
 }

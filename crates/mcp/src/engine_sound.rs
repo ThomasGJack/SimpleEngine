@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, json_text, safe_path};
 use crate::tools::{ToolDef, object};
 use crate::vehicle::{arg_entity, rounded, to_value};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// « berline (quatre cylindres discret…), … »
 fn presets_text() -> String {
@@ -67,6 +67,7 @@ pub fn engine_sound_tool_defs() -> Vec<ToolDef> {
             &["id"],
         ),
         permission: Permission::Scenes,
+        hints: ToolHints::SET,
     }]
 }
 

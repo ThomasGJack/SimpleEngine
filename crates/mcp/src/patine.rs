@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Outils de ce module (pour le catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -64,6 +64,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["text"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "patine_import",
@@ -78,6 +79,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "patine_nodes",
@@ -91,6 +93,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "patine_read",
@@ -100,6 +103,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "patine_edit",
@@ -116,6 +120,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file", "actions"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "patine_apply",
@@ -132,6 +137,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["ids", "file"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "patine_preview",
@@ -148,6 +154,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "patine_export",
@@ -161,6 +168,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["file", "to"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

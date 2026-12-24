@@ -298,7 +298,11 @@ pub fn remove_version(root: &Path, version: &str) -> Result<InstallState> {
 /// voir [`crate::system::schedule_self_delete`].
 pub fn remove_all_files(root: &Path) -> Result<()> {
     remove_dir_if_exists(&root.join(VERSIONS_DIR))?;
-    for name in [crate::state::STATE_FILE, crate::setup_exe_name()] {
+    for name in [
+        crate::state::STATE_FILE,
+        crate::setup_exe_name(),
+        crate::system::ICON_FILE,
+    ] {
         let p = root.join(name);
         match std::fs::remove_file(&p) {
             Ok(()) => {}

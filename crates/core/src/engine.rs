@@ -39,6 +39,12 @@ pub struct Tick(pub u64);
 #[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct PressedKeys(pub std::collections::BTreeSet<String>);
 
+/// Point du monde 2D sous la souris ou le doigt (ressource ECS), rempli par la fenêtre à chaque
+/// image. `None` en 3D, sans fenêtre, ou tant que la souris n'a pas bougé. Lu par les scripts via
+/// `input.mouse_position`.
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq)]
+pub struct MousePoint(pub Option<[f32; 2]>);
+
 /// Copie du registre des composants (ressource ECS), pour les systèmes qui reconnaissent un
 /// composant par son nom. Tenue à jour par [`Engine::tick`] : l'ordre d'installation des
 /// briques du moteur ne compte pas.
@@ -224,6 +230,7 @@ impl Engine {
         let mut world = World::new();
         world.insert_resource(Tick(0));
         world.insert_resource(PressedKeys::default());
+        world.insert_resource(MousePoint::default());
         world.insert_resource(FixedStep(clock.step().as_secs_f32()));
         world.insert_resource(TickProfile::new(clock.step()));
         world.insert_resource(FallbackErrorHandler(capture_error));

@@ -66,8 +66,8 @@ use crate::three::cover::{self, CoverMap, CoverView};
 use crate::three::maille::{MailleModelId, MailleRenderer, MailleView};
 use crate::three::massive::{FieldId, FieldSettings, MassiveRenderer, ScatterInstance};
 use crate::three::nature::{
-    FoliageParams, GrassPatch, LiquidRenderer, LiquidTargets, NatureRenderer, Sky, TankSurface,
-    WaterSurface,
+    FoliageParams, GrassPatch, LiquidKinds, LiquidRenderer, LiquidTargets, NatureRenderer, Sky,
+    TankSurface, WaterSurface,
 };
 use crate::three::occlusion::{
     self, ArgEntry, Candidate, INSTANCE_BYTES, Occlusion, OcclusionCounts, OcclusionInput,

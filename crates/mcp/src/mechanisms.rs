@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::nav_levels::{cube_if_missing, position_schema};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 const KINDS: [&str; 4] = ["door", "rope_bridge", "crane", "rope"];
 
@@ -50,6 +50,7 @@ pub(crate) fn def() -> ToolDef {
             &["kind"],
         ),
         permission: Permission::Scenes,
+        hints: ToolHints::CHANGE,
     }
 }
 

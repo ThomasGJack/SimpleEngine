@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Outils propres à l'application (éditeur, serveur), en plus de [`crate::tool_defs`].
 #[derive(Resource, Debug, Clone, Default)]
@@ -605,12 +605,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "tool_coverage",
             description: "Couverture du MCP : pour chaque domaine du moteur (rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build), les outils qui le couvrent et ceux qui manquent.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 const KINDS: [&str; 6] = ["hinge", "slider", "ball", "spring", "rope", "fixed"];
 
@@ -67,18 +67,21 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Relie une entité à une autre, ou au monde : `hinge` (charnière : porte, roue, levier), `slider` (glissière : tiroir, piston, ascenseur), `ball` (rotule), `spring` (ressort), `rope` (corde, câble, treuil), `fixed` (soudure, accrocher une charge). Tous les points et axes sont ceux du monde, là où les objets se trouvent maintenant. Exemple de porte : {\"id\": 12, \"kind\": \"hinge\", \"at\": [2, 1, 0], \"limits\": [0, 110]}. Un objet sans corps physique en reçoit un. Marche en 3D et en 2D (points [x, y]). Annulable.",
             schema: joint_schema(&["id", "kind"]),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "joint_set",
             description: "Règle une articulation existante, même en jeu : seuls les champs donnés changent, `null` en enlève un. Pour ouvrir une porte : {\"id\": 12, \"motor\": {\"position\": 90}} ; pour lever une charge : {\"id\": 7, \"motor\": {\"position\": 2, \"speed\": 1}} (câble de 2 m). Annulable.",
             schema: joint_schema(&["id"]),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "joint_list",
             description: "Articulations d'une entité, ou de toute la scène sans `id`, avec leurs réglages et leur état : angle (°), déplacement ou longueur (m), force transmise (N), écart (m, proche de zéro si l'articulation tient bien). L'état est `null` tant que le jeu n'a pas tourné (run ou step).",
             schema: object(json!({ "id": id }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "joint_remove",
@@ -88,6 +91,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "collider_fit",
@@ -104,6 +108,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         crate::mechanisms::def(),
     ]

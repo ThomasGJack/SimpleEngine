@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
@@ -30,12 +30,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path", "summary", "steps"],
             ),
             permission: Permission::Scripts,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "get_script_flow",
             description: "Déroulé d'un script `path` : résumé et étapes expliquées en français (fichier .seflow écrit par explain_script, ou deviné depuis les fonctions et commentaires si absent : `auto: true`), étapes en cours d'exécution au dernier tick (`active`, la trace des lignes est activée au premier appel) et appels du journal IA sur ce script.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

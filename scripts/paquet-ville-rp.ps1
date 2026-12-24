@@ -74,6 +74,7 @@ F         monter dans une voiture ou en descendre
 Espace    frein à main
 1, 2, 3   acheter devant un commerce
 Entrée    discuter
+M         ouvrir la carte
 H         afficher ou masquer l'aide
 Échap     quitter
 

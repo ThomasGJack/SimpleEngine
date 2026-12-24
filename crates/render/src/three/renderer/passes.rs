@@ -668,7 +668,13 @@ impl Renderer3d {
         let (Some(liquid), Some(targets)) = (&self.liquid, self.post.targets.as_ref()) else {
             return;
         };
-        let order = liquid.order(frame.camera.position, frame.water, frame.tanks);
+        let mut order = liquid.order(frame.camera.position, frame.water, frame.tanks);
+        if !self.patient && !self.loading_frame {
+            order.retain(|item| {
+                let slots = liquid.slots(msaa, *item, frame.water);
+                slots.iter().all(|slot| slot.ready())
+            });
+        }
         let last = order.len().saturating_sub(1);
         for (i, item) in order.into_iter().enumerate() {
             self.post.copy_depth(&gpu.device, encoder);

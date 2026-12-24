@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use se_mcp::{McpRequest, Permission, ToolContent, ToolDef};
+use se_mcp::{McpRequest, Permission, ToolContent, ToolDef, ToolHints};
 use se_net::probe::{NetProbe, NetProbeReport, NetProbeSettings};
 use se_net::{LagSettings, NetSample, SmoothingSettings};
 use serde_json::{Map, Value, json};
@@ -41,6 +41,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 "min_delay_ms": ms, "max_delay_ms": ms, "extend_ms": ms
             } }),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "net_probe",
@@ -52,6 +53,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
                 "seconds": { "type": "integer", "minimum": 2, "maximum": 60 }
             } }),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

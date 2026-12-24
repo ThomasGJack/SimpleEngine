@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Outils de ce module (pour le catalogue).
 pub(crate) const TOOLS: &[&str] = &["mirror_from_video", "mirror_from_voice", "mirror_apply"];
@@ -41,6 +41,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["frames", "save"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "mirror_from_voice",
@@ -54,6 +55,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["sound", "save"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "mirror_apply",
@@ -67,6 +69,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "clip"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Définitions des outils du pipeline d'assets.
 #[must_use]
@@ -35,6 +35,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
             description: "Liste les assets jamais référencés depuis les racines (scène de départ et `keep` du .seproj par défaut, ou `roots`) en suivant scènes, prefabs, animations, scripts Luau et ressources ; signale aussi les sources d'édition (.sesprite, .psd, .fbx…) et les références cassées. Lecture seule.",
             schema: object(json!({ "roots": roots }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "asset_report",
@@ -44,6 +45,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "build_atlas",
@@ -58,6 +60,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &["output"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "compress_textures",
@@ -73,6 +76,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &["images"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "import_asset",
@@ -86,6 +90,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "prefab_create",
@@ -100,6 +105,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "prefab_variant",
@@ -115,6 +121,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &["path", "base"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "prefab_instantiate",
@@ -128,6 +135,7 @@ pub(crate) fn assetpipe_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

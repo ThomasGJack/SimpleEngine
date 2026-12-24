@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// État d'un PNJ avant une décision : position, destination et vitesse du NavAgent,
 /// variables.
@@ -50,6 +50,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "brain_record_demo",
@@ -65,6 +66,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path", "demo", "ids"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "brain_train",
@@ -78,18 +80,21 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "brain_train_status",
             description: "Avancement des entraînements (tous, ou celui de `path`) : état (running, done, stopped, failed), génération, courbe d'apprentissage (récompense moyenne, récompense et taux de réussite du cerveau courant), meilleur taux de réussite, accélération par rapport au temps réel, message d'erreur. Lecture seule.",
             schema: object(json!({ "path": path_prop() }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_stop",
             description: "Arrête l'entraînement de `path` ; le meilleur cerveau trouvé jusque-là reste disponible pour brain_eval / brain_freeze.",
             schema: object(json!({ "path": path_prop() }), &["path"]),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "brain_eval",
@@ -103,6 +108,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_compare",
@@ -116,6 +122,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["a"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_freeze",
@@ -125,6 +132,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

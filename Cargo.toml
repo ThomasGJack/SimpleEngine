@@ -185,6 +185,9 @@ se_gas = { path = "crates/gas" }
 
 # Phase 1 : fenêtre, rendu, maths, images
 winit = "0.30"
+# Linux : savoir s'il manque une bibliothèque de clavier avant que winit ne s'arrête. Déjà dans
+# l'arbre via winit.
+xkbcommon-dl = { version = "0.4.2", features = ["x11"] }
 # Lecteurs d'écran du système (phase 165) : Narrateur et NVDA (UI Automation), VoiceOver, Orca.
 accesskit = "0.25"
 accesskit_winit = "0.34"

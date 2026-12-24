@@ -19,7 +19,7 @@ use se_mods::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 type Out = Result<(Vec<ToolContent>, String), String>;
 
@@ -62,12 +62,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scripts,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "mod_check",
             description: "Vérifie un mod sans lancer le jeu : manifeste, compatibilité, dépendances (graphe DOT), permissions demandées et accordées, signature, et pose de tous les mods du projet sur les assets du jeu (asset non remplaçable, donnée fermée, conflit). Renvoie `ok` et la liste des problèmes.",
             schema: object(json!({ "id": id }), &["id"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "mod_test",
@@ -77,6 +79,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "mod_translate",
@@ -92,6 +95,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id", "to"],
             ),
             permission: Permission::Scripts,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "mod_publish",
@@ -106,6 +110,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scripts,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

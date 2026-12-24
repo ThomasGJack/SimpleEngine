@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &[
@@ -43,6 +43,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "space_ship",
@@ -68,6 +69,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "space_fly",
@@ -90,6 +92,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "space_board",
@@ -104,12 +107,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "space_state",
             description: "Mesure le ciel et les vaisseaux (un seul avec `id`) : altitude, vitesse, orbite (point bas, point haut, durée d'un tour en minutes, inclinaison), carburant, réserve de vitesse delta_v, étages, température de la coque, g ressentis, étape de l'ordinateur de bord et sa difficulté éventuelle, amarrage, pilote et touches qu'il tient (helm), passagers avec leur place à bord. Pour une capture de l'intérieur, `eye` et `look_at` = cabin.center + un point dans les axes du vaisseau.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

@@ -1,6 +1,7 @@
-//! Noms au-dessus des autres joueurs, à pied et en voiture, dans une partie en ligne en 3D.
+//! Noms au-dessus des autres joueurs, à pied et en voiture, dans une partie en ligne.
 //!
-//! Un nom rapetisse puis s'efface avec la distance, et disparaît derrière un mur. Le jeu les
+//! En 2D, le nom est posé juste au-dessus de l'image du joueur, toujours à la même taille.
+//! En 3D, il rapetisse puis s'efface avec la distance, et disparaît derrière un mur. Le jeu les
 //! retire avec `names = false` dans `[multiplayer]` ; le joueur, avec l'option `options.game.names`.
 
 use std::collections::HashMap;
@@ -25,6 +26,10 @@ const ABOVE_FEET: f64 = 2.15;
 const FADE: (f32, f32) = (45.0, 80.0);
 /// Taille du texte de près et de loin (unités virtuelles).
 const SIZE: (f32, f32) = (20.0, 13.0);
+/// Taille du texte en 2D, et ce qu'il laisse libre au-dessus de l'image (unités virtuelles).
+const FLAT: (f32, f32) = (16.0, 4.0);
+/// Hauteur d'un joueur 2D sans image (unités du monde).
+const NO_SPRITE: f32 = 1.0;
 /// Noms affichés au plus : les plus proches.
 const MAX_TAGS: usize = 24;
 /// Caractères affichés d'un nom.
@@ -102,6 +107,52 @@ pub fn place(
     tags
 }
 
+/// Noms à montrer dans une scène 2D : `players` donne l'entité, le nom, le centre et la hauteur de
+/// chacun. Les plus proches du centre de l'écran d'abord s'il y en a trop.
+#[must_use]
+pub fn place_2d(
+    camera: &Camera2d,
+    aspect: f32,
+    players: impl IntoIterator<Item = (u32, String, Vec2, f32)>,
+) -> Vec<NameTag> {
+    let visible = Vec2::new(camera.view_height * aspect, camera.view_height).max(Vec2::splat(1e-3));
+    let mut near: Vec<(f32, NameTag)> = players
+        .into_iter()
+        .filter_map(|(id, name, center, height)| {
+            let from = (center + Vec2::Y * height * 0.5 - camera.position) / visible;
+            let gap = FLAT.1 / se_ui::DEFAULT_VIRTUAL_HEIGHT;
+            let at = Vec2::new(0.5 + from.x, 0.5 - from.y - gap);
+            let on_screen = (-0.05..1.05).contains(&at.x) && (0.0..1.1).contains(&at.y);
+            on_screen.then(|| {
+                let tag = NameTag {
+                    id,
+                    name: name.chars().take(MAX_CHARS).collect(),
+                    at,
+                    size: FLAT.0,
+                    alpha: 1.0,
+                };
+                (from.length_squared(), tag)
+            })
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.truncate(MAX_TAGS);
+    near.into_iter().rev().map(|(_, tag)| tag).collect()
+}
+
+/// Hauteur affichée de l'entité `id` d'une scène 2D (unités du monde).
+fn flat_height(world: &World, net: &NetClient, id: u32) -> f32 {
+    let Some(entity) = net.mirror_entity(id) else {
+        return NO_SPRITE;
+    };
+    let scale = world
+        .get::<se_ecs::Transform>(entity)
+        .map_or(1.0, |t| t.scale.y);
+    world
+        .get::<se_ecs::Sprite>(entity)
+        .map_or(NO_SPRITE, |s| (s.size.y * scale).abs())
+}
+
 /// Le décor immobile cache-t-il `point` vu de `eye` ?
 fn behind_wall(world: &World, eye: DVec3, point: DVec3) -> bool {
     let Some(physics) = world.get_resource::<Physics3d>() else {
@@ -165,23 +216,34 @@ impl NameTags {
     }
 
     /// Cherche les joueurs à l'écran. `shown` : faux si le jeu ou le joueur n'en veut pas ; les
-    /// bulles du chat gardent leur place.
+    /// bulles du chat gardent leur place. `flat` : caméra d'une scène 2D.
     pub fn update(
         &mut self,
         world: &mut World,
         net: &NetClient,
         roster: &Roster,
         screen: (u32, u32),
+        flat: &Camera2d,
         shown: bool,
     ) {
         self.tags.clear();
         self.above.clear();
         let size = Vec2::new(screen.0.max(1) as f32, screen.1.max(1) as f32);
+        let me = net.player();
+        let players = roster.players().iter().filter(|p| Some(p.id) != me);
+        if !crate::view3d::has_3d(world) {
+            let placed = players.filter_map(|p| {
+                net.entities().get(&p.id)?;
+                let center = net.display_transform(p.id)?.translation;
+                Some((p.id, p.name.clone(), center, flat_height(world, net, p.id)))
+            });
+            let tags = place_2d(flat, size.x / size.y, placed);
+            self.keep(tags, shown);
+            return;
+        }
         let Some(view) = camera_view(world, size * 0.5, size) else {
             return;
         };
-        let me = net.player();
-        let players = roster.players().iter().filter(|p| Some(p.id) != me);
         let placed = players.filter_map(|p| {
             // Loin de lui, le serveur n'envoie plus sa position.
             net.entities().get(&p.id)?;
@@ -190,6 +252,10 @@ impl NameTags {
         let tags = place(&view, size.x / size.y, placed, &|point| {
             behind_wall(world, view.eye, point)
         });
+        self.keep(tags, shown);
+    }
+
+    fn keep(&mut self, tags: Vec<NameTag>, shown: bool) {
         self.above = tags.iter().map(|t| (t.id, t.at)).collect();
         if shown {
             self.tags = tags;
@@ -319,5 +385,26 @@ mod tests {
         let tags = place(&view(), 1.6, players, &|_| false);
         assert_eq!(tags.len(), MAX_TAGS);
         assert!(tags.iter().all(|t| t.id < MAX_TAGS as u32));
+    }
+
+    /// En 2D, le nom est au-dessus de l'image, quelle que soit l'unité du jeu (mètres ou pixels).
+    #[test]
+    fn flat_names_sit_on_top_of_the_sprite() {
+        let place = |unit: f32| {
+            let camera = Camera2d::new(Vec2::new(3.0, 1.0) * unit, 10.0 * unit);
+            let players = [
+                (1, "Ana".to_owned(), Vec2::new(3.0, 1.0) * unit, 2.0 * unit),
+                (2, "Bob".to_owned(), Vec2::new(50.0, 1.0) * unit, 2.0 * unit),
+            ];
+            place_2d(&camera, 1.6, players)
+        };
+        let (meters, pixels) = (place(1.0), place(72.0));
+        assert_eq!(meters.len(), 1, "Bob est hors de l'écran : {meters:?}");
+        assert!((meters[0].at - pixels[0].at).length() < 1e-4);
+        let at = meters[0].at;
+        assert!(
+            (at.x - 0.5).abs() < 1e-5 && at.y < 0.4 && at.y > 0.38,
+            "{at}"
+        );
     }
 }

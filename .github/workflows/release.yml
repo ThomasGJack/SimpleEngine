@@ -17,6 +17,10 @@ on:
       tag:
         description: "Tag existant à (re)publier, ex. v0.1.0"
         required: true
+      linux_seulement:
+        description: "Refaire seulement les fichiers Linux d'une release existante"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -93,8 +97,10 @@ jobs:
 
   windows:
     needs: [meta, android]
+    if: ${{ !inputs.linux_seulement }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    # 89 minutes sans cache pour la 0.2.0.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -123,7 +129,9 @@ jobs:
 
   linux:
     needs: [meta, android]
-    runs-on: ubuntu-latest
+    # Un programme Linux exige au moins la glibc de la machine qui l'a compilé : « latest » le rendait
+    # impossible à lancer sur Ubuntu 24.04 et Debian 13.
+    runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -137,13 +145,23 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: release-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: release-ubuntu-22.04-${{ hashFiles('Cargo.lock') }}
       - uses: actions/download-artifact@v4
         with:
           name: android-runtime
           path: target/android-runtime
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
+      - name: Se lance sur les Linux courants
+        run: |
+          for f in target/release/{editor,client,server,simpleengine-setup} target/dist/client; do
+            v="$(objdump -T "$f" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)"
+            echo "$f : $v"
+            if [ "$(printf '%s\nGLIBC_2.35\n' "$v" | sort -V | tail -1)" != GLIBC_2.35 ]; then
+              echo "::error::$f demande $v : il ne se lancera pas sur Ubuntu 22.04 (GLIBC_2.35)"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -154,6 +172,8 @@ jobs:
 
   publish:
     needs: [meta, sources, windows, linux]
+    # « Linux seulement » saute le job Windows : ses fichiers viennent alors de la release.
+    if: ${{ !cancelled() && needs.sources.result == 'success' && needs.linux.result == 'success' && (needs.windows.result == 'success' || inputs.linux_seulement) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -165,6 +185,11 @@ jobs:
           pattern: "{sources,windows,linux}"
           path: files
           merge-multiple: true
+      - name: Fichiers Windows déjà dans la release
+        if: ${{ inputs.linux_seulement }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ needs.meta.outputs.tag }}" --dir files --pattern '*windows*'
       - name: Empreintes et notes
         run: |
           v="${{ needs.meta.outputs.version }}"

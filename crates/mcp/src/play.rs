@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ScreenshotRequest, ToolContent, ToolDef};
+use crate::{Permission, ScreenshotRequest, ToolContent, ToolDef, ToolHints};
 
 /// Images au plus dans une vidéo.
 pub const MAX_VIDEO_FRAMES: u64 = 24;
@@ -58,12 +58,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Capture d'écran depuis un point de vue : `view: \"top\"` (dessus) ou `\"character\"` (proche du personnage `target` ; en 3D derrière et au-dessus de lui). `distance` règle le cadrage. Renvoie une image PNG. Le HUD (UiLabel) est dessiné dessus.",
             schema: object(view_props(), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "record_video",
             description: "Filme une courte séquence : fait avancer la simulation de `ticks` en prenant `frames` images (vue `view`/`target` comme view_from). Écrit un GIF animé (`path`, défaut captures/video.gif) et renvoie une planche PNG de toutes les images, numérotées dans l'ordre, pour voir le mouvement. Met la simulation en pause.",
             schema: object(video, &[]),
             permission: Permission::Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "read_ui",
@@ -73,6 +75,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "observe",
@@ -82,10 +85,11 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "press_action",
-            description: "Joue comme un joueur : tient les actions d'input.toml `actions` (ex. [\"move_right\", \"interact\"]) pendant `ticks` ticks (défaut 1 ; 20 = 1 s), avec la valeur `value` (0 à 1, défaut 1), puis les relâche. `player` : joueur de l'écran (défaut 1). `motion` : pour une action de visée (souris, stick), degrés tournés au total pendant ces ticks (sans `motion` : comme un stick poussé à `value`). La simulation est mise en pause et avance de ces ticks. Renvoie la position de `watch` (une entité, souvent le personnage) avant/après et les nouveaux logs.",
+            description: "Joue comme un joueur : tient les actions d'input.toml `actions` (ex. [\"move_right\", \"interact\"]) pendant `ticks` ticks (défaut 1 ; 20 = 1 s), avec la valeur `value` (0 à 1, défaut 1), puis les relâche. `player` : joueur de l'écran (défaut 1). `motion` : pour une action de visée (souris, stick), degrés tournés au total pendant ces ticks (sans `motion` : comme un stick poussé à `value`). `mouse` : point du monde 2D visé à la souris ([x, y], lu par `input.mouse_position`). La simulation est mise en pause et avance de ces ticks. Renvoie la position de `watch` (une entité, souvent le personnage) avant/après et les nouveaux logs.",
             schema: object(
                 json!({
                     "actions": { "type": "array", "items": { "type": "string" } },
@@ -93,11 +97,13 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "value": { "type": "number", "minimum": 0, "maximum": 1 },
                     "player": { "type": "integer", "minimum": 1 },
                     "motion": { "type": "number", "minimum": 0 },
+                    "mouse": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
                     "watch": id_prop()
                 }),
                 &["actions"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         crate::fingers::def(),
         ToolDef {
@@ -116,6 +122,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["title"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }
@@ -514,6 +521,11 @@ impl ToolContext<'_> {
             .and_then(Value::as_f64)
             .map_or(1.0, |v| v.clamp(0.0, 1.0) as f32);
         let watch = opt_id(args, "watch")?;
+        let mouse = args
+            .get("mouse")
+            .map(<[f32; 2] as serde::Deserialize>::deserialize)
+            .transpose()
+            .map_err(|_| "« mouse » doit être un point [x, y] du monde 2D")?;
         #[allow(clippy::cast_possible_truncation)]
         let player = opt_u64(args, "player", 1, 255)? as u8;
         let map = self.sync_input_map()?;
@@ -562,6 +574,10 @@ impl ToolContext<'_> {
             .and_then(|h| h.logs.since(0).last().map(|l| l.seq))
             .unwrap_or(0);
         self.run.paused = true;
+        if mouse.is_some() {
+            let world = &mut self.engine.world;
+            world.insert_resource(se_core::MousePoint(mouse));
+        }
         for _ in 0..ticks {
             if let Some(mut a) = self.engine.world.get_resource_mut::<ScriptActions>()
                 && let Ok(p) = a.player_mut(player)

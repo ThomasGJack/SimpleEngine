@@ -731,6 +731,14 @@ pub const ENGINE_API: &[ApiSpec] = &[
     ),
     api(
         "input",
+        "mouse_position",
+        &[],
+        "Vec2?",
+        "Point du monde 2D sous la souris ou le doigt, pour viser ; nil en 3D, sur un serveur, ou tant que la souris n'a pas bougé.",
+        "local cible = input.mouse_position()\nif cible then log.info(\"visée\", cible[1], cible[2]) end",
+    ),
+    api(
+        "input",
         "pressed",
         &[("action", "string"), ("player", "number?")],
         "boolean",

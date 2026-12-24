@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, ToolContext, arg_id, json_text};
 use crate::nav_levels::{arg_position, position_schema};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Cerveau fourni avec le moteur : ronde, vérification des bruits, poursuite, fouille.
 const GUARD_BRAIN: &str = "sentinelle";
@@ -67,6 +67,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["position"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "senses_set",
@@ -79,12 +80,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "senses_get",
             description: "Ce que les PNJ perçoivent. Sans `id` : tous les PNJ qui ont des sens, leur état d'esprit (calm, curious, alert, searching) et les derniers bruits du jeu. Avec `id` : réglages, souvenirs (qui, vu ou entendu, où, depuis quand), certitude, endroit fouillé, endroits déjà fouillés, poste. Lecture seule.",
             schema: object(json!({ "id": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "senses_noise",
@@ -99,6 +102,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "senses_probe",
@@ -112,6 +116,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "target"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

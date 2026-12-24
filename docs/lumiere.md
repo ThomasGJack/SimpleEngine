@@ -149,7 +149,7 @@ Mêmes scènes sur RTX 5070 Ti, 540 lignes, référence de 1 024 rayons par pixe
 
 Ultra perdait 13 % de la lumière de la pièce à la fenêtre : murs clairs, tout y est du rebond, et 8 rebonds ne suffisent pas. Il en suit maintenant 32, sans coût mesurable sur cette carte (11,6 ms de lumière en moyenne sur dix scènes dans les deux cas) : la roulette russe et le cache arrêtent presque tous les chemins avant.
 
-Deux pertes de lumière corrigées ensuite, pas encore mesurées sur RTX. Écarts en conteneur, 90 lignes, 512 rayons par pixel :
+Deux pertes de lumière corrigées ensuite. Écarts en conteneur, 90 lignes, 512 rayons par pixel :
 
 | Scène | Avant | Maintenant | Cause |
 |---|---|---|---|
@@ -157,7 +157,16 @@ Deux pertes de lumière corrigées ensuite, pas encore mesurées sur RTX. Écart
 | Salle des lampes | 0,085 | 0,072 | Le débruitage à trous n'était pas symétrique : un point clair recevait de ses voisins sans leur donner, et 3 % de la lumière disparaissait |
 | Pièce fermée | 0,062 | 0,049 | Les deux |
 
-La salle des lampes, la pièce à la fenêtre et la rue de nuit restent au-dessus de l'objectif de 0,05. Ce qui reste est surtout du grain large sur les murs, et le bord des lampes plus fines qu'un pixel.
+Les mêmes corrections sur RTX 5070 Ti, 1920 × 1080, référence de 4 096 rayons et 32 rebonds, au même coût :
+
+| Scène | Immobile | En mouvement |
+|---|---|---|
+| Pièce fermée | 0,059 → 0,040 | 0,052 → 0,049 |
+| Pièce à la fenêtre | 0,092 → 0,069 | 0,082 → 0,074 |
+| Salle des lampes | 0,111 → 0,055 | 0,070 → 0,060 |
+| Rue mouillée de nuit | 0,061 → 0,042 | 0,116 → 0,115 |
+
+La salle des lampes et la pièce à la fenêtre restent au-dessus de l'objectif de 0,05. Ce qui reste est surtout du grain large sur les murs, et le bord des lampes plus fines qu'un pixel.
 
 Pour refaire le tableau :
 

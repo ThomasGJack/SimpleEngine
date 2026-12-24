@@ -1144,8 +1144,9 @@ pub(crate) fn new_token() -> SessionToken {
 }
 
 /// Point d'apparition du joueur n° `index`, avec un petit décalage pour que les joueurs
-/// n'apparaissent pas les uns sur les autres.
-fn spawn_point(spawn: Vec2, index: u64) -> Vec2 {
+/// n'apparaissent pas les uns sur les autres. La place revient tous les 25 joueurs.
+#[must_use]
+pub fn spawn_point(spawn: Vec2, index: u64) -> Vec2 {
     spawn + Vec2::new((index % 5) as f32 * 1.5, (index / 5 % 5) as f32 * -1.5)
 }
 

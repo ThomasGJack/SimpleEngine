@@ -16,7 +16,8 @@ use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
 pub use liquid::{
-    LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail,
+    LiquidKinds, LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable,
+    WakeTrail,
 };
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 

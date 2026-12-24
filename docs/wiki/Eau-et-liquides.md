@@ -79,6 +79,12 @@ Pour une plage avec des vagues, règle le bord de l'étendue :
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/plage.jpg" alt="Des vagues qui arrivent sur une plage" width="760"></p>
 
+### Un liquide versé
+
+Un liquide versé avec `liquid_pour` est calculé en entier pendant le jeu dès la qualité moyenne : pression, viscosité, tension de surface, adhérence aux parois. La boue ne coule qu'au-delà d'une certaine pente et la lave refroidit en s'étalant. Le miel s'enroule et fait un tas, l'eau file le long des bords, sans réglage particulier.
+
+Le calcul tourne à côté de l'image et sa finesse suit la qualité choisie. Si la machine ne suit pas, il s'allège tout seul, et un calcul en retard ne bloque jamais l'image. Sur le PC fixe de la page [Performances](Performances), cinq liquides versés en même temps en qualité haute, en 1280 × 720, tiennent 60 images par seconde, à quelques images près. En qualité ultra, le miel et l'eau versés ensemble prennent environ 13,7 ms par image.
+
 ### Le courant creuse le terrain
 
 `erosion` règle la vitesse à laquelle l'eau use un terrain : 0 jamais (par défaut), 1 comme dans la réalité, 60 pour voir une heure en une minute. Le sable part vite, l'argile résiste, la roche ne bouge pas. Ta carte n'est pas modifiée : `reset` la remet comme au départ.
@@ -101,7 +107,7 @@ L'eau d'une crue éteint les feux qu'elle recouvre et conduit le courant d'une l
 - Un objet qui tombe dans un lac ou une cuve ne fait pas d'éclaboussure.
 - Une eau qui coule n'a qu'une hauteur à chaque endroit : elle ne peut pas inonder deux étages l'un au-dessus de l'autre.
 - Une étendue qui coule contient un seul liquide.
-- La lave ne refroidit pas et ne blesse pas toute seule les personnages. Un script peut le faire avec `liquid.at`.
+- Dans une étendue qui coule, la lave ne refroidit pas. Elle ne blesse pas non plus toute seule les personnages. Un script peut le faire avec `liquid.at`.
 - La pression de l'eau ne casse pas un mur trop faible, et l'herbe ne remarque pas que le sol a été creusé.
 
 **Suite :** [Physique et matières](Physique-et-matieres) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)

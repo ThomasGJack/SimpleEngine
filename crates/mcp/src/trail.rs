@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Définitions des outils de trajets.
 #[must_use]
@@ -40,6 +40,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
                 &["path", "points"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "trail_record_start",
@@ -54,6 +55,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
                 &["id", "path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "trail_record_stop",
@@ -63,6 +65,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "trail_play",
@@ -78,6 +81,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
                 &["id", "path"],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "trail_stop",
@@ -87,6 +91,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "trail_info",
@@ -96,6 +101,7 @@ pub fn trail_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

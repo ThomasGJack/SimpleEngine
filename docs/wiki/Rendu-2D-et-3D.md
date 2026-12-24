@@ -11,6 +11,7 @@ Une image posée dans la scène s'appelle un **sprite**. Glisse un PNG du pannea
 | Besoin | Composant | Outil MCP |
 |---|---|---|
 | Une image | `Sprite` | `create_entity`, `place_assets` |
+| Une image retournée gauche-droite | `Sprite.size` avec une largeur négative, ex. `[-1, 1]` | `set_component` |
 | Une image devant les autres | `Sprite.layer` (le plus grand est devant) | `set_component` |
 | Un décor en cases (carrées, isométriques ou hexagonales) | `Tilemap` | `tilemap_create`, `tilemap_paint` |
 | Une carte dessinée avec le logiciel Tiled | `Tilemap` | `tilemap_import_tmx` |

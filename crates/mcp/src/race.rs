@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Ticks au plus d'une course jouée d'un coup par `race_control` (30 minutes de jeu).
 const MAX_RUN_TICKS: u64 = 36_000;
@@ -83,6 +83,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &["description"],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "race_track",
@@ -97,6 +98,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "race_track_point",
@@ -111,6 +113,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &["index"],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "race_rules",
@@ -127,6 +130,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "race_cars",
@@ -146,6 +150,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "race_scenery",
@@ -159,6 +164,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "race_test_drive",
@@ -171,6 +177,7 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "race_control",
@@ -183,12 +190,14 @@ pub fn race_tool_defs() -> Vec<ToolDef> {
                 &["action"],
             ),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "race_status",
             description: "État du jeu de course : réglages, points de la route (index, position, largeur), véhicules, étape de la partie, classement et temps.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

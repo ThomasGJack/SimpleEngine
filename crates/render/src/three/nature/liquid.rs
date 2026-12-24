@@ -216,6 +216,18 @@ struct LiquidUniform {
     ripples: [[f32; RIPPLES]; RIPPLES],
 }
 
+/// Sortes de liquides d'une scène, connues avant sa première image
+/// ([`Renderer3d::begin_pipelines`](crate::Renderer3d::begin_pipelines)).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LiquidKinds {
+    /// Étendues : lacs, rivières, mer.
+    pub still: bool,
+    /// Liquides qui s'écoulent.
+    pub flowing: bool,
+    /// Cuves et récipients.
+    pub tanks: bool,
+}
+
 /// Liquide à dessiner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Item {
@@ -788,6 +800,42 @@ impl LiquidRenderer {
             p.tank.plan(jobs);
             p.inside.plan(jobs);
         }
+    }
+
+    /// Pipelines des sortes de liquides `kinds`.
+    pub(crate) fn plan_kinds(&self, samples: u32, kinds: LiquidKinds, jobs: &mut Vec<Job>) {
+        for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
+            for (wanted, slot) in [
+                (kinds.tanks, &p.tank),
+                (kinds.still, &p.water),
+                (kinds.flowing, &p.flow),
+            ] {
+                if wanted {
+                    slot.plan(jobs);
+                }
+            }
+        }
+    }
+
+    /// Pipelines qui dessinent `item`.
+    pub(crate) fn slots(
+        &self,
+        samples: u32,
+        item: Item,
+        water: &[WaterSurface],
+    ) -> Vec<&Later<RenderPipeline>> {
+        let Some((_, p)) = self.pipelines.iter().find(|(n, _)| *n == samples) else {
+            return Vec::new();
+        };
+        let Item::Water(i, inside) = item else {
+            return vec![&p.tank];
+        };
+        let flows = water.get(i).is_some_and(|w| w.flowing.is_some());
+        let mut slots = vec![if flows { &p.flow } else { &p.water }];
+        if inside {
+            slots.push(&p.inside);
+        }
+        slots
     }
 
     /// Ordre de dessin : étendues d'abord, puis cuves de la plus lointaine à la plus proche.

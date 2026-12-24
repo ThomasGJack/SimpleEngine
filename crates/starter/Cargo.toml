@@ -19,6 +19,10 @@ serde_json.workspace = true
 toml.workspace = true
 thiserror.workspace = true
 
+# Bibliothèques de clavier cherchées avant d'ouvrir une fenêtre (déjà dans l'arbre via winit).
+[target.'cfg(target_os = "linux")'.dependencies]
+xkbcommon-dl.workspace = true
+
 [dev-dependencies]
 se_build.workspace = true
 se_pixel.workspace = true

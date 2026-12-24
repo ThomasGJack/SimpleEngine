@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     let mut defs = vec![
@@ -15,6 +15,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Vide la scène (nouvelle scène vierge). Si des entités existent, demande `confirm: true`. Annulable d'un seul undo.",
             schema: object(json!({ "confirm": { "type": "boolean" } }), &[]),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "remove_component",
@@ -27,6 +28,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "name"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ];
     defs.extend(crate::catalog::defs());

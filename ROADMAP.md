@@ -4,7 +4,7 @@ La ligne directrice du moteur : rendre chaque système de base plus stable, plus
 
 **Phases terminées** (entre 0 et 104) : [`docs/roadmap-archive.md`](docs/roadmap-archive.md).
 
-**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 179**.
+**Une phase = une tâche.** Une phase est cochée `[x]` quand son critère est rempli, testé et commité ; elle reste ici jusqu'à la fin de sa vague, puis rejoint l'archive. Les numéros ne changent jamais. **Prochain numéro libre : 186**.
 
 Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à réussir.
 
@@ -33,13 +33,14 @@ On avance par vagues, pas par numéro. Les phases déjà ouvertes passent d'abor
 | 3 — réalisme | 118, 119, 121, 123, 124, 127, 129, 130, 138, 141, 153, 154, 155, 156, 158, 159, 160, 161, 162, 163, 166, 167, 168, 169 |
 | 4 — échelle et plateformes | 112, 113, 117, 122, 126, 132, 134, 139, 140, 142, 143, 144, 147, 151, 164, 165, 170 |
 | 5 — nouvelle génération | 173, 174, 175, 176, 177 |
-| Feuille de route 3 (pas commencée) | 178 |
+| Feuille de route 3 (pas commencée) | 178, 179, 180, 181, 182, 183, 184, 185 |
 
 ## Bloc P — Premier jeu
 
-### [ ] Phase 65 — Jeu de démo public
+### [x] Phase 65 — Jeu de démo public
 Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu des piétons, de la circulation et des avions. Serveur : `assets/ville_rp.seserver` ; crate `se_living_city`.
 - **Validé si :** le jeu se télécharge sur se.simplegames.fr et rejoint un serveur public ouvert. *(Critère modifié par le mainteneur le 21 décembre 2026 : publication sur le site, sans Steam.)*
+- **État (2026-12-23) :** fait. Ville RP se télécharge sur se.simplegames.fr et rejoint le serveur public. L'archive prise sur le site a tenu 10 min avec deux joueurs, sans déconnexion ; marche, conduite, chat et carte vérifiés à deux sur la même archive (même empreinte), achats sur la version du jour juste avant. Une heure de ville simulée passe sans blocage (`crates/server/tests/ville_rp.rs`).
 
 ## Bloc R — Technologies maison : rendu nouvelle génération
 
@@ -568,6 +569,203 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
   - un arbre détaillé est prêt en moins de 2 secondes sur le PC fixe, et la même graine donne le même fichier sous Windows et sous Linux ;
   - une forêt d'un million d'arbres, avec 4 espèces et 8 variantes chacune, tourne à au moins 90 % de la vitesse de la forêt d'aujourd'hui (`--example forest`), sur la même machine et dans la même séance ;
   - deux joueurs voient le même arbre coupé tomber au même endroit, puis la même repousse.
+
+## Bloc AP — Physique vérifiée
+
+### [ ] Phase 179 — Dix essais de physique de référence
+- **Vague :** feuille de route 3
+- **Pourquoi :** le banc de la phase 150 compare le moteur à des formules, surtout à l'arrivée. Le mainteneur a fourni dix essais complets, avec l'état de chaque objet à chaque image et une vidéo pour l'œil. Ils couvrent aussi ce que ce banc ne teste pas : l'air, l'eau, le roulement, les autres gravités et l'aile.
+- **Référence :** [`docs/reference-physique/`](docs/reference-physique/README.md). Les CSV font foi ; les vidéos servent au contrôle visuel. Le README donne les paramètres, les tolérances et les limites.
+- **Déjà là, à réutiliser :** le banc `se_physics::reference` et son outil MCP `physics_reference` (chute, rebond, pente) ; la traînée de `se_wind` ; Archimède, traînée et masse entraînée de `se_liquid` ; l'aile de `se_vehicle::flight`.
+- **Livrables :** les dix essais rejoués par le vrai moteur, dans les tests et par MCP, comparés aux CSV image par image. Chaque essai rend la valeur mesurée, la valeur attendue, l'écart, la tolérance et l'instant du plus grand écart ; une scène par essai s'ouvre dans l'éditeur, avec la caméra de la vidéo pour comparer côte à côte.
+- **À respecter :**
+  - les paramètres de l'essai sont imposés pour lui seul (air à 1,225 kg/m³, coefficient de traînée fixe, courbe de portance). En jeu, le moteur garde ses propres lois : air à 1,204 kg/m³ et traînée d'une boule qui dépend de sa vitesse ;
+  - la comparaison se fait aux sous-pas de 60 Hz, qui tombent sur les images des CSV, et non aux ticks de 20 Hz ;
+  - aucun réglage du solveur ne change pour faire passer un essai si un seuil de la phase 150 en souffre ;
+  - un écart qui vient d'une loi plus juste dans le moteur est expliqué et noté dans `docs/decisions.md`, jamais caché en élargissant la tolérance.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| 01 Chute de 6 m, vide | 1,106 s pour tous les objets | 1 image |
+| 01 Chute de 6 m, air | bowling 1,11 s, ballon de plage 1,52 s (feuille : indicative) | 2 images |
+| 02 Rebond depuis 2,5 m, restitution 0,88 / 0,78 / 0,35 / 0,15 | 1,94 / 1,52 / 0,31 / 0,06 m | 2 % |
+| 03 Saut à 3 m/s | Lune 2,78 m, Mars 1,21 m, Terre 0,46 m, Jupiter 0,18 m | 2 % |
+| 04 Poussée de 250 N pendant 0,6 s | 20 kg : 7,31 m ; 40 kg : 1,26 m ; 200 kg : immobile | 3 % |
+| 05 Pente de 10°, 6 m | cube 2,65 s, boule 3,14 s, cylindre 3,25 s, anneau 3,75 s | 2 images |
+| 06 Tir à 45°, 20 m/s | vide 40,8 m, acier 40,1 m, foot 29,1 m, plage 4,9 m | 2 % |
+| 07 Impact sur 15 caisses | 1 kg : le mur tient ; 60 kg : il s'écroule | comportement, pas caisse par caisse |
+| 08 Flottaison | part immergée au repos = densité de l'objet / densité de l'eau, 100 % au plus | 2 points, une fois l'objet calmé |
+| 09 Décollage | vers 30 m/s | 1 m/s |
+| 10 Décrochage | la portance chute au-delà de 16° d'incidence et l'avion perd de l'altitude | comportement |
+
+  - les essais de la phase 150 passent toujours, avec leurs seuils ; si le solveur de la phase 174 existe, il passe les mêmes dix essais ;
+  - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
+
+## Bloc AQ — Habiller son jeu
+
+### [ ] Phase 180 — Écrans de chargement
+- **Vague :** feuille de route 3
+- **Pourquoi :** un créateur ne peut pas choisir ce que son joueur voit pendant une attente, et le joueur ne sait pas où elle en est.
+- **Déjà là, à réutiliser :** au démarrage d'un jeu 3D, `Warmup` (`crates/client/src/warmup.rs`) crée le moteur, lit les modèles et compile les shaders de la scène sur d'autres fils, et mesure la durée de chaque étape ; les écrans `.seui` ont déjà un nœud `bar`, des thèmes et des transitions ; `assets/ui/loading.seui` donne une maquette ; `scene.load` change de scène.
+- **Ce qui manque :** la barre du démarrage est un trait qui va et vient, sans pourcentage ni texte, et ne se personnalise pas ; elle ne sert ni aux jeux 2D ni au changement de scène ; `loading.seui` affiche des valeurs écrites à la main (« 71 % ») ; le téléchargement des assets n'écrit son état que dans la console.
+- **Livrables :** un écran de chargement créé d'une phrase par MCP, ou en un clic dans l'éditeur, avec une barre qui suit le travail réel : téléchargement, modèles, textures, sons, shaders, scène et connexion au serveur.
+  - **avancement vrai :** chaque étape compte ce qui est fait et ce qui reste (« 34 shaders sur 52 », « 18 Mo sur 26 »). La part de chaque étape vient des durées mesurées au lancement précédent sur cette machine, ou d'une moyenne la première fois. La barre ne recule jamais, et une étape sans total connu le dit au lieu d'inventer un pourcentage ;
+  - **quand il s'affiche :** au lancement, au changement de scène, à l'entrée d'un serveur, ou à la demande d'un script. Le créateur ajoute ses propres étapes, comme la génération d'un monde, et choisit s'il faut tout attendre ou laisser le reste arriver pendant le jeu ;
+  - **son allure :** modèles prêts (barre, anneau, étapes cochées, image plein écran avec astuces qui défilent), couleurs, logo, musique, transition ; durée d'affichage minimale en option, coupée par défaut ; bouton « Appuyer pour jouer » en option ;
+  - **pour le créer :** outils MCP (créer, régler, prévisualiser, lire l'avancement et la durée de chaque étape), fonctions Luau et panneau de l'éditeur avec aperçu qui simule une attente lente, un échec ou une coupure ;
+  - **si ça échoue :** message clair avec le fichier ou l'étape en cause, et un bouton pour réessayer ou revenir au menu ;
+  - **partout :** jeux 2D et 3D, solo et en ligne, ordinateur, téléphone et navigateur ; textes traduits et lisibles par un lecteur d'écran.
+- **Validé si :**
+  - par MCP, « ajoute un écran de chargement avec mon logo, une barre orange et des astuces » donne un écran qui marche au lancement et au changement de scène, vérifié par captures à trois moments de l'attente ;
+  - sur un jeu 3D, un jeu 2D et un jeu en ligne qui télécharge ses assets, la barre ne recule jamais, n'atteint 100 % que quand le jeu est prêt, et reste à moins de 15 points du temps réellement écoulé à partir du deuxième lancement ;
+  - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
+  - l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
+  - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
+
+## Bloc AR — Corps en chair et en muscles
+
+### [ ] Phase 181 — Chair, muscles et chutes de référence
+- **Vague :** feuille de route 3
+- **Pourquoi :** un personnage du moteur tombe déjà avec de vraies masses, mais sa peau suit les os comme une coque rigide : rien ne s'écrase au sol et aucun muscle ne se voit. Rien ne dit non plus si la force d'un choc est juste.
+- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), sept chutes filmées avec la vitesse du bassin et la force au sol.
+- **Déjà là, à réutiliser :** le ragdoll actif, l'anatomie, les limites des articulations, les réflexes de protection et le relevé (`crates/anim`, phase 127) ; les corps mous par éléments finis de `se_destruction` (phase 119) ; les personnages Figure (phase 77) ; les outils MCP `body_state`, `ragdoll_push` et `ragdoll_settings`.
+- **Ce qui manque :** la chair entre l'os et la peau, les muscles visibles et leur tension, la force au sol dans les mesures, la réception roulée, et des chutes de référence rejouables.
+- **Livrables :** un corps dont la chair s'écrase, ballotte et reprend sa forme au contact, avec des muscles qui se tendent vraiment, et sept chutes de référence rejouées par le moteur.
+  - **chair :** elle se déforme là où le corps touche (cuisses, fesses, ventre, dos), garde son volume et s'amortit. Sa raideur et son épaisseur suivent la zone du corps et la corpulence du personnage ;
+  - **muscles :** les grands groupes du corps, attachés aux os. Leur tension est celle que le ragdoll calcule, ils gonflent en se contractant et se relâchent quand le tonus tombe ;
+  - **réception roulée :** le personnage plie les jambes, rentre la tête et roule quand sa vitesse et la place le permettent ;
+  - **sept scènes prêtes :** trébuchement sur une poutre, poussée dans le dos, perte de tonus, escalier, chute à plat de 1,9 m, saut et réception roulée, roulade sur pente ;
+  - **vues d'étude :** peau, muscles colorés selon leur tension, os et articulations colorées selon leur butée, carte de déformation en millimètres ; ralenti et vues côte à côte ;
+  - **détail variable (socle de la phase 184) :** la chair n'est calculée finement que dans les zones qui touchent ou ballottent encore. Le contact réveille une zone et ses voisines, le repos la rendort ; ailleurs, elle suit l'os. La maille s'affine avec la taille du corps à l'écran, et le gonflement des muscles se fait au dessin ;
+  - **pour le créer :** outils MCP (corpulence, fermeté, tonus, lancer une scène, lire la force au sol, la vitesse du bassin et la déformation), fonctions Luau et panneau de l'éditeur.
+- **À respecter :**
+  - calcul en direct dans le jeu, rien de précalculé. Le serveur décide de la chute ; la chair est de l'image, calculée par chaque client sans donnée de plus sur le réseau ;
+  - la chair s'allège avec la distance et la qualité choisie, jusqu'à l'habillage actuel sur un téléphone, sans saut visible ;
+  - les personnages existants marchent sans rien refaire ; un modèle importé reçoit une chair et des muscles estimés d'après son squelette et sa peau.
+- **Validé si :**
+  - les sept scènes, avec un corps de 80 kg, se déroulent comme sur la vidéo : mêmes parties du corps qui touchent, dans le même ordre, et même position finale à peu près ;
+  - au repos, la force au sol vaut le poids à 2 % près ; à chaque choc, la somme de la force dans le temps égale la variation de quantité de mouvement à 5 % près ;
+  - la vitesse maximale du bassin est à 15 % de celle de la vidéo et la force maximale à 30 % ; un écart plus grand est expliqué dans `docs/decisions.md` ;
+  - la chair garde son volume à 3 % près, ne traverse ni les os ni le sol de plus de 5 mm, et revient à sa forme en moins d'une seconde ;
+  - **coût :** sur le PC fixe, chair et muscles prennent moins de 2 ms par image pour dix personnages en chute vus de près, moins de 4 ms pour cent, et moins de 0,1 ms quand tous sont au repos ;
+  - la déformation allégée reste à moins de 2 mm de la déformation complète pour un corps vu de près, et l'écart à l'écran sous un pixel de loin ;
+  - par MCP, « fais tomber ce personnage dans l'escalier et montre ses muscles » donne la scène, les mesures et une capture ; en ligne, deux joueurs voient la même chute.
+
+## Bloc AS — La voiture, dehors et dedans
+
+### [ ] Phase 182 — Voiture comparée à une référence
+- **Vague :** feuille de route 3
+- **Pourquoi :** le banc des voitures vérifie l'arrêt et l'adhérence, mais pas ce que fait chaque roue. Une charge fausse sur un pneu ou une suspension trop raide passe inaperçue.
+- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 02 à 05 et 11.
+- **Déjà là, à réutiliser :** la voiture réaliste (`crates/vehicle/src/real/`, phase 118) avec transfert de charge, pneus, braquage d'Ackermann, boîte et suspension ; l'outil MCP `vehicle_bench`, qui mesure déjà l'accélération, le freinage, le virage, la plongée et le roulis.
+- **Ce qui manque :** la charge, le débattement et la dérive de chaque roue ne sortent pas du calcul ; aucun essai de braquage à l'arrêt, de changement de rapport ni de dos-d'âne ; aucune berline de référence.
+- **Livrables :** la berline de la vidéo en préréglage et cinq essais mesurés roue par roue : accélération avec changements de rapport, freinage jusqu'à l'arrêt, braquage, virages à 54 km/h, dos-d'âne et obstacle sous une seule roue.
+  - **mesures par roue :** charge, débattement, dérive, glissement, vitesse et angle, lisibles en jeu, dans `vehicle_status`, dans le banc et en Luau ;
+  - **affichage :** flèches de charge sous les roues, axes de braquage qui se croisent au centre du virage, courbes dans l'éditeur, ralenti ;
+  - **une scène par essai**, avec la caméra de la vidéo pour comparer côte à côte ;
+  - **calcul là où il compte (socle de la phase 184) :** chaque roue choisit la finesse de ses sous-pas. Une roue qui tape une bosse, bloque ou glisse est calculée finement ; une roue qui roule droit l'est à grands pas. Une voiture garée ne coûte rien, et une voiture lointaine garde les mêmes lois avec moins de sous-pas.
+- **À respecter :**
+  - aucune loi n'est ajustée pour coller à un chiffre : seuls les réglages de cette berline changent (masse, ressorts, amortisseurs, pneus) ;
+  - la somme des charges égale le poids sur sol plat, à tout instant où la caisse est stable ;
+  - la vitesse de passage des obstacles n'est pas connue : elle est cherchée une fois, puis notée avec l'essai.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Arrêt | 3 300 N par roue avant, 2 850 N par roue arrière | 3 % |
+| Accélération, 1re / 2e / 3e | 0,52 / 0,31 / 0,20 g ; tangage de 1,5° en 1re | 10 % ; 0,3° |
+| Régime | 3 550 tr/min à 32 km/h en 1re, 3 250 à 51 en 2e, 2 600 à 59 en 3e | 5 % |
+| Freinage | 1,00 g, plongée de 2,7°, un seul rebond à l'arrêt | 5 % ; 0,4° |
+| Braquage | 34,4° et 26,2°, rayon de 4,5 m, un seul centre pour les quatre roues | 0,5° ; 0,1 m |
+| Virage à 54 km/h | 0,81 g : roulis de 4,3°, dérive de 5,4° | 0,5° ; 1° |
+| Charges au freinage et en virage | celles du tableau de référence | 15 % |
+| Dos-d'âne | les roues avant dépassent deux fois leur charge, les roues arrière décollent | comportement |
+| Roue qui roule | 2,01 m par tour sans glissement | 1 % |
+
+  - **coût :** le calcul de cent voitures réalistes, dont vingt proches d'un joueur, prend au moins trois fois moins de temps qu'avant la phase, mesuré dans la même séance, avec moins de 1 % d'écart sur chaque ligne du tableau et la même empreinte de 1 à 16 fils ;
+  - les essais des phases 118 et 166 passent toujours, et les autres voitures gardent leur comportement ;
+  - par MCP, « compare cette voiture à la référence » rend le tableau, et une capture montre les charges de chaque roue.
+
+### [ ] Phase 183 — Mécanique visible
+- **Vague :** feuille de route 3
+- **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
+- **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12.
+- **Déjà là, à réutiliser :** l'atelier de véhicules et ses pièces (phase 166) ; le son moteur calculé cylindre par cylindre (`crates/audio/src/motor/`) ; la boîte, l'embrayage et le différentiel de `crates/vehicle/src/real/` ; `se_heat` et `se_gas` pour l'échappement ; les capots et portes qui s'ouvrent et les dégâts (phase 118 et voitures déformables).
+- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni vue transparente, ni coupe, ni vue éclatée.
+- **Livrables :** une voiture dont on ouvre le capot, qu'on voit en transparence ou en pièces détachées, et dont chaque pièce bouge selon le vrai calcul du véhicule.
+  - **moteur :** de 1 à 12 cylindres, en ligne, en V ou à plat. Pistons, bielles, vilebrequin, soupapes, cames, distribution et accessoires se construisent d'après l'alésage, la course et l'ordre d'allumage ; les cames tournent à demi-vitesse et chaque cylindre montre son temps ;
+  - **boîte :** arbres, pignons au bon nombre de dents, crabots, fourchettes et levier. Débrayer, passer le point mort et enclencher se voient, marche arrière comprise, et le chemin du couple s'éclaire ;
+  - **différentiel, arbres et roulements :** couronne, satellites, cage et billes tournent aux bonnes vitesses ; un différentiel bloqué se voit aussi ;
+  - **échappement :** une bouffée par combustion, dans l'ordre d'allumage, qui refroidit et se lisse jusqu'à la sortie ;
+  - **vibrations :** le bloc tremble au ralenti, bascule sur ses silentblocs au coup de gaz et sursaute au démarrage ; l'échappement suit ;
+  - **vues :** carrosserie transparente, coupe, vue éclatée animée, étiquettes traduites et ralenti des pièces tournantes, y compris moteur en marche ;
+  - **pannes visibles :** courroie cassée, cylindre qui ne donne plus, silentbloc mort ou pignon abîmé changent l'image, le son et la conduite ensemble ;
+  - **pour le créer :** outils MCP (choisir un moteur et une boîte, ouvrir une vue, démonter et remonter une pièce, lire l'état de chacune), fonctions Luau et atelier de l'éditeur ; un modèle Blender remplace une pièce par son nom.
+- **À respecter :**
+  - une seule source : image, son et conduite lisent le même angle de vilebrequin, le même rapport et les mêmes vitesses. Aucune animation à part ;
+  - le serveur n'envoie que l'état du véhicule ; chaque client en déduit les pièces ;
+  - la position de chaque pièce est une formule de l'angle du vilebrequin, du rapport et de la vitesse des roues : elle se calcule au dessin, sur la carte graphique, sans simulation de plus ;
+  - une pièce cachée ou plus petite qu'un pixel n'est ni calculée ni dessinée ; capot fermé et sans vue ouverte, la mécanique ne coûte rien ;
+  - à haut régime, les pièces rapides sont floutées selon leur vitesse, au lieu de sembler tourner à l'envers.
+- **Validé si :**
+  - sur le 4 cylindres de référence, l'allumage suit 1-3-4-2 tous les 180°, les cames sont à la moitié du vilebrequin à 0,1° près et la fréquence du son est celle des combustions à 1 % près ;
+  - les dents donnent les rapports 3,50, 2,00, 1,37, 1,00 et 0,82 à 1 % près, et la vitesse des roues est celle du vilebrequin divisée par le rapport total, embrayage fermé ;
+  - en virage, la moyenne des deux roues motrices égale la vitesse de la couronne ; en ligne droite, les satellites ne tournent pas sur leur axe ; cage et billes du roulement tournent à 0,41 et 2,75 fois le moyeu ;
+  - au ralenti, le bloc bouge de moins de 0,3° ; au coup de gaz il bascule de 2,5 à 3°, et le retour au ralenti prend 1,5 à 2 s ;
+  - **coût :** sur le PC fixe, la vue transparente avec toutes les pièces ajoute moins de 1,5 ms par image, dix capots ouverts moins de 2 ms, et cent voitures capot fermé coûtent autant qu'avant, à 2 % près ;
+  - par MCP, « montre le moteur de cette voiture en vue éclatée, puis passe la troisième au ralenti » donne la scène, vérifiée par captures ; en ligne, deux joueurs voient le même rapport et la même panne.
+
+## Bloc AT — Simuler comme on dessine
+
+### [ ] Phase 184 — Simulation à détail variable
+- **Vague :** feuille de route 3 (avant les phases 181, 182, 183 et 185, qui s'en servent)
+- **Pourquoi :** Maille ne dessine que les triangles qui se voient. La simulation, elle, calcule encore un objet proche en entier ou pas du tout : un détail invisible coûte autant qu'un détail au premier plan.
+- **Déjà là, à réutiliser :** la fréquence de calcul par distance et le sommeil des corps (phase 99), la pyramide de profondeur et le tri des objets cachés (phases 91 à 93), le budget de temps par image et la baisse automatique de qualité (phase 94), Maille (phase 72).
+- **Ce qui manque :** le détail se règle par objet entier et d'après la distance. Rien ne l'adapte à l'intérieur d'un objet, ni d'après l'erreur commise, et chaque système gère son budget dans son coin.
+- **Livrables :** un socle commun qui répartit le calcul de la chair, des roues et des liquides là où il se voit ou change le résultat, comme Maille le fait pour les triangles.
+  - **morceaux :** chaque système découpe son calcul en zones, du grossier au fin, qui se raffinent et se regroupent seules pendant le jeu ;
+  - **erreur mesurée :** une zone s'affine quand l'erreur estimée dépasse un pixel à l'écran, ou un seuil physique (force, volume, vitesse) quand elle touche quelque chose, même hors de l'image ;
+  - **temps local :** les zones agitées avancent à petits pas, les autres à grands pas, et elles se recalent ensemble à chaque tick ;
+  - **passage d'un niveau à l'autre :** masse, volume et vitesse sont conservés et l'image fond de l'un à l'autre, sans saut ;
+  - **un seul budget :** le créateur donne un temps par image, et le socle le partage là où l'erreur visible baisse le plus. Il anticipe une charge qui monte au lieu de la subir ;
+  - **outils :** vue colorée du niveau de chaque zone, erreur et coût par système dans l'éditeur, par MCP et en Luau ; bouton « tout calculer » pour comparer à la référence.
+- **À respecter :**
+  - le serveur décide avec des seuils physiques seulement : ni la caméra d'un joueur ni la puissance d'une machine ne changent un résultat de jeu. Ce qui dépend de l'écran reste chez le client ;
+  - calcul en direct, rien de précalculé ;
+  - techniques à nous ou tirées d'articles publiés et cités, aucun code source repris d'un autre moteur.
+- **Validé si :**
+  - branché sur un premier système existant, les corps mous de la phase 119, il divise leur coût par trois au moins sur le PC fixe, avec moins de 1 % d'écart sur le volume et la position finale par rapport au calcul complet ;
+  - le socle lui-même prend moins de 0,2 ms par image pour 10 000 zones ;
+  - en approchant puis en reculant la caméra pendant 30 s, aucun saut visible d'une image à l'autre, et l'écart à l'image du calcul complet reste sous le seuil fixé par l'essai ;
+  - quand la charge double d'un coup, le temps par image revient sous le budget en moins de 0,25 s, sans image de plus de deux fois le budget ;
+  - deux clients de puissances différentes voient le même résultat de jeu, et le serveur donne la même empreinte de 1 à 16 fils ;
+  - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
+
+### [ ] Phase 185 — Liquides à détail variable
+- **Vague :** feuille de route 3 (après la phase 184)
+- **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
+- **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
+- **Déjà là, à réutiliser :** écoulement complet APIC sur grille creuse (`se_liquid::bulk`), nappe d'eau peu profonde en nombres entiers, dont les carreaux dorment (phase 161), cuves, vagues, valeurs réelles de plus de 60 liquides (phase 153).
+- **Ce qui manque :** toutes les cellules d'un liquide versé ont la même taille, au cœur comme au bord ; quand la machine peine, tout devient grossier d'un coup ; un liquide ne passe pas de la nappe à l'écoulement complet quand il tombe, se brise ou entre dans un tuyau.
+- **Livrables :** des liquides dont la finesse suit ce qui se voit, du filet de miel au lac, dans un seul calcul continu.
+  - **fin au bord, gros au cœur :** petites cellules et petites particules à la surface, dans les filets, les gouttes et contre les objets ; grandes à l'intérieur. Les particules se divisent et fusionnent sans perdre ni masse ni élan ;
+  - **un liquide, trois calculs :** nappe là où l'eau est calme et peu profonde, volume complet là où elle tombe, se brise ou heurte, gouttes là où elle éclate. Chaque zone change de calcul seule, dans les deux sens ;
+  - **sommeil :** une flaque posée, un verre plein ou un tas de boue arrêté ne coûte presque rien et se réveille au contact ;
+  - **surface à la taille du pixel :** la peau du liquide se construit seulement face à la caméra et à la finesse de l'écran ; rides et mousse plus petites passent dans la matière ;
+  - **où ça se calcule :** la carte graphique quand elle a de la place, sinon les cœurs libres du processeur, avec le même résultat à l'œil ;
+  - **pour le créer :** les outils MCP `liquid_*`, Luau et l'éditeur restent les mêmes. Le créateur verse un liquide, sans choisir de méthode.
+- **À respecter :**
+  - la viscosité, la tension de surface, le seuil d'écoulement et le refroidissement gardent leurs lois : on réduit le nombre de cellules, jamais la physique ;
+  - le serveur garde les quantités et les niveaux, chaque client calcule le détail ; aucun gain de vitesse n'est pris sur la conservation ;
+  - le sable, la neige et la boue en grains restent à la phase 176, qui peut se brancher sur le même socle.
+- **Validé si :**
+  - **coût :** sur le PC fixe, dans les réglages de la mesure actuelle, miel et eau ensemble passent sous 3 ms par image et cinq liquides sous 4,5 ms, sans calcul en retard ; vingt liquides posés coûtent moins de 0,3 ms ;
+  - **justesse :** les essais de lois actuels (`bulk_laws`) passent avec les mêmes seuils ; débit, hauteur du tas et temps d'étalement restent à 3 % du calcul complet ;
+  - la masse est conservée à 0,1 % près sur une heure, passages d'un calcul à l'autre compris ;
+  - une scène suit l'eau d'un barrage à une cascade, une rivière, un seau puis un verre, sans couture visible, à 60 images par seconde en « haute » 1080p ;
+  - l'image allégée, comparée côte à côte au calcul complet, garde la même forme de filet, de plis et d'éclaboussures ; captures et vidéo jointes ;
+  - par MCP, « verse du miel sur la table puis inonde la rue » donne la scène et son coût par image ; en ligne, deux joueurs voient les mêmes niveaux d'eau.
 
 # Repères
 

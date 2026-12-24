@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Graine des tirages au sort d'une partie enregistrée.
 const DEFAULT_SEED: u64 = 111;
@@ -28,6 +28,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Liste les systèmes de la logique dans l'ordre d'exécution, avec leur état, et les dernières paniques attrapées (système, tick, message). Un système qui panique est désactivé et le reste du jeu continue : appeler cet outil quand quelque chose ne bouge plus. Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "system_enable",
@@ -37,6 +38,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "tick_threads",
@@ -50,12 +52,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "test_panic",
             description: "Vérifie que le jeu survit à une panique : ajoute un système d'essai qui panique au prochain tick, exécute 2 ticks, puis rend le rapport (le système « provoked_panic » doit être désactivé et les ticks doivent continuer). Ne touche pas aux entités.",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "upgrade_files",
@@ -65,6 +69,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "session_record",
@@ -80,6 +85,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "session_stop",
@@ -89,6 +95,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "session_replay",
@@ -102,6 +109,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Run,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

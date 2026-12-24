@@ -54,6 +54,23 @@ function on_tick(self: EntityId, dt: number)
 end
 ```
 
+### Viser à la souris en 2D
+
+`input.mouse_position()` donne le point du monde sous la souris, ou sous le doigt. La fonction rend `nil` tant que la souris n'a pas bougé, et toujours en 3D.
+
+```lua
+function on_tick(self: EntityId, dt: number)
+    local cible = input.mouse_position()
+    if cible and input.just_pressed("fire") then
+        local moi = entity.get(self, "Transform").translation
+        local angle = math.atan2(cible[2] - moi[2], cible[1] - moi[1])
+        log.info("tir vers", math.deg(angle))
+    end
+end
+```
+
+En ligne, ce script tourne chez le joueur : il envoie l'angle avec `net.to_server("tir", { angle = angle })`, et le serveur crée le tir.
+
 ## À pied, en voiture, dans un menu
 
 Un **contexte** est un groupe d'actions qui ne répondent que quand il est actif. La même touche peut accélérer en voiture et avancer à pied.
@@ -123,7 +140,7 @@ Trois compléments sont possibles :
 
 ## Vérifier
 
-« Joue dix secondes avec les commandes de la manette » : `press_action` tient une action pendant le temps voulu, comme un joueur. `list_input_actions` liste tes actions, leurs liaisons et tous les noms de touches acceptés.
+« Joue dix secondes avec les commandes de la manette » : `press_action` tient une action pendant le temps voulu, comme un joueur, et `mouse: [x, y]` vise un point en 2D. `list_input_actions` liste tes actions, leurs liaisons et tous les noms de touches acceptés.
 
 ## Limites
 

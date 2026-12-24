@@ -768,6 +768,7 @@ fn run(options: Options) -> Result<()> {
             );
         }
     }
+    se_starter::check_window_libraries()?;
     let event_loop = EventLoop::new().context("boucle d'événements impossible")?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
@@ -840,6 +841,16 @@ mod tests {
             assert!(!welcome);
             assert_eq!(state.mcp_config, home.mcp_config, "{}", path.display());
         }
+        // Dossier sans `.seproj` : l'éditeur dit quelle scène ouvrir.
+        std::fs::remove_file(game.join("jeu.seproj")).unwrap();
+        let (state, _) = open(options(Some(game.clone()), None));
+        assert!(
+            state
+                .console
+                .iter()
+                .any(|m| m.text.contains("depart.sescene")),
+            "la scène du dossier doit être annoncée"
+        );
         let other = root.join("autre.toml");
         let (state, _) = open(options(Some(game), Some(other.clone())));
         assert_eq!(state.mcp_config_path, other);
