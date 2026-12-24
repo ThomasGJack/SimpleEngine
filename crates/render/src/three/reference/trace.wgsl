@@ -1118,6 +1118,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var bounce_before = vec3<f32>(0.0);
     var bounce_through = vec3<f32>(1.0);
     var awaiting = false;
+    var through_mirror = false;
     found.asked = false;
     found.usable = false;
     loop {
@@ -1275,7 +1276,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
             // éclaire directement ce qu'on voit, suit toujours son chemin : lu dans le cache, il
             // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
-            if bounce > 1u && distance(s.position, from_point) > size * 1.5 {
+            // Vu dans un reflet net, un point est lu dans le cache : le suivre rendait un miroir
+            // granuleux.
+            if (bounce > 1u || through_mirror) && distance(s.position, from_point) > size * 1.5 {
                 // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                 let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                 let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
@@ -1305,6 +1308,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             first.diffuse_albedo = m.diffuse_albedo;
             first.specular_albedo = m.specular_albedo;
         }
+        through_mirror = is_first && m.roughness < 0.15;
         splitting = split_here;
         radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
         splitting = false;
@@ -1330,6 +1334,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             share = diffuse_share(m, s.normal, v, l);
             before = radiance;
             leaving = reflected;
+            through_mirror = through_mirror && reflected;
             if reusing && m.roughness >= REUSE_ROUGHNESS {
                 awaiting = true;
                 found.asked = true;
