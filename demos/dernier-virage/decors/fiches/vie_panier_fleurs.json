@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_panier_fleurs.glb",
+  "description": "Panier de géraniums suspendu à une potence de fer forgé ; accroche au mur en (0, 0, 2,7)",
+  "taille": [0.59, 0.976, 0.734],
+  "bas": [-0.2814, 1.8036, -0.7342],
+  "haut": [0.3085, 2.78, -0.0],
+  "triangles": 2988,
+  "matieres": 2,
+  "ko": 247,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

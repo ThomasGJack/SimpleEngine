@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/buisson_1.glb",
+  "description": "Genévrier rampant, 1,8 m de large",
+  "taille": [1.709, 0.791, 1.787],
+  "bas": [-0.9069, -0.0462, -0.902],
+  "haut": [0.8017, 0.745, 0.885],
+  "triangles": 204,
+  "matieres": 1,
+  "ko": 163,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

@@ -1,0 +1,6 @@
+version = 1
+name = "sons"
+description = "À l'oreille : 120 secondes pour trouver le téléphone qui sonne avant les autres"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

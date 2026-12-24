@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bac_fleurs.glb",
+  "description": "Bac à fleurs en bois de 1,2 m, géraniums et feuillage",
+  "taille": [1.282, 0.783, 0.508],
+  "bas": [-0.6397, -0.0005, -0.2551],
+  "haut": [0.6422, 0.7827, 0.2525],
+  "triangles": 2328,
+  "matieres": 3,
+  "ko": 390,
+  "controle": {"vide_max": 0.055, "vide_ou": [-0.47, -0.01, 0.5], "traverse_max": 0.03, "traverse_ou": [0.63, -0.12, 0.49]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"box": {"half_extents": [0.6, 0.25, 0.24]}}, "offset": [0.0, 0.25, -0.0], "friction": 0.7}
+}

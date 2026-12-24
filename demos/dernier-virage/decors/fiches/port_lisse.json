@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/port_lisse.glb",
+  "description": "Garde-corps de rondins, module de 4 m le long de X, deux poteaux ; un `port_poteau` finit la file",
+  "taille": [4.076, 1.42, 0.252],
+  "bas": [-2.075, -0.5, -0.075],
+  "haut": [2.0009, 0.92, 0.1767],
+  "triangles": 384,
+  "matieres": 1,
+  "ko": 180,
+  "controle": {"vide_max": 0.025, "vide_ou": [0.99, -0.15, 0.42], "traverse_max": 0.021, "traverse_ou": [-0.92, -0.12, 0.67]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.71, "radius": 0.075}}, "offset": [-2.0, 0.21, -0.0]}, {"shape": {"cylinder": {"half_height": 0.71, "radius": 0.075}}, "offset": [0.0, 0.21, -0.0]}, {"shape": {"convex": {"points": [[-2.0, 0.689, 0.064], [-2.0, 0.791, 0.064], [2.0, 0.689, 0.064], [2.0, 0.791, 0.064], [-2.0, 0.689, 0.166], [-2.0, 0.791, 0.166], [2.0, 0.689, 0.166], [2.0, 0.791, 0.166]]}}, "offset": [0, 0, 0]}, {"shape": {"convex": {"points": [[-2.0, 0.3375, 0.0725], [-2.0, 0.4225, 0.0725], [2.0, 0.3375, 0.0725], [2.0, 0.4225, 0.0725], [-2.0, 0.3375, 0.1575], [-2.0, 0.4225, 0.1575], [2.0, 0.3375, 0.1575], [2.0, 0.4225, 0.1575]]}}, "offset": [0, 0, 0]}]}}, "friction": 0.7}
+}

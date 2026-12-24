@@ -109,7 +109,7 @@ fn rt_lamp_shadow(shape: u32, center: vec3<f32>, p: vec3<f32>, n: vec3<f32>, sal
 }
 
 fn rt_lamp_ray(origin: vec3<f32>, d: vec3<f32>, t_max: f32) -> vec3<f32> {
-    return light_past(origin, d, t_max);
+    return lamp_past(origin, d, t_max);
 }
 
 fn traced_glass(p: vec2<i32>) -> vec4<f32> {

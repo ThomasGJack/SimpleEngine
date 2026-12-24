@@ -49,9 +49,11 @@ fn history_catmull_rom(uv: vec2<f32>) -> vec3<f32> {
     return max(sum / total, vec3<f32>(0.0));
 }
 
-// Un point très lumineux pèse moins : il scintille moins, mais perd de sa lumière.
+// Un point très lumineux pèse moins : il scintille moins, mais perd de sa lumière. Pas avec la
+// lumière des rayons (phase 121) : le halo d'un lampadaire s'assombrissait de 15 à 30 % dès que la
+// caméra bougeait, et revenait à l'arrêt.
 fn tone_weight(c: vec3<f32>) -> f32 {
-    return select(1.0 / (1.0 + luma(c)), 1.0, post.exposure2.w > 0.0);
+    return select(1.0 / (1.0 + luma(c)), 1.0, post.exposure2.w != 0.0);
 }
 
 // Ramène `h` vers le centre de la boîte [lo, hi] (au lieu d'écrêter chaque canal).

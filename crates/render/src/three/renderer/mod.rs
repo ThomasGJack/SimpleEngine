@@ -86,7 +86,7 @@ use crate::three::raytrace::{
 };
 use crate::three::reference::{
     Background, MeshMaps, MeshSurface, ReferenceStats, ReferenceTracer, SceneInstance, SceneLight,
-    SceneMaps, SceneMesh, SkyTable,
+    SceneMaps, SceneMesh, SkyTable, TracePrograms,
 };
 use crate::three::residency::{
     ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner, StreamingStats, image_pyramid,

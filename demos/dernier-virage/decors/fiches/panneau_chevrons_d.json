@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/panneau_chevrons_d.glb",
+  "description": "Chevrons d'épingle noirs et blancs vers la droite, 1,7 m",
+  "taille": [1.7, 1.375, 0.32],
+  "bas": [-0.85, -0.025, -0.16],
+  "haut": [0.85, 1.35, 0.16],
+  "triangles": 1446,
+  "matieres": 2,
+  "ko": 130,
+  "controle": {"vide_max": 0.023, "vide_ou": [0.61, 0.04, 0.9], "traverse_max": 0.029, "traverse_ou": [-0.49, -0.01, 0.96]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"cylinder": {"half_height": 0.655, "radius": 0.032}}, "offset": [-0.55, 0.655, -0.0]}, {"shape": {"cylinder": {"half_height": 0.655, "radius": 0.032}}, "offset": [0.55, 0.655, -0.0]}, {"shape": {"box": {"half_extents": [0.85, 0.25, 0.0125]}}, "offset": [0.0, 1.1, -0.0535]}]}}, "friction": 0.7}
+}

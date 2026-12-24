@@ -299,7 +299,7 @@ fn lamps_received(p: vec3<f32>, n: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
     if all(light < LAMP_FAINT * lit) {
         return light;
     }
-    return light * light_past(p, d / dist, max(dist - 0.02, 0.001));
+    return light * lamp_past(p, d / dist, max(dist - 0.02, 0.001));
 }
 
 // Lumière émise et diffusée par une surface touchée ; `around` : lumière indirecte qu'elle reçoit.

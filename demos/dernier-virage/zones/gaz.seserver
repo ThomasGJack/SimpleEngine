@@ -1,0 +1,15 @@
+# Essai de l'atelier gaz seul, depuis la racine du dépôt :
+# server --config demos/dernier-virage/zones/gaz.seserver --resources demos/dernier-virage/zones
+version = 1
+name = "Dernier Virage, le gaz"
+bind = "127.0.0.1"
+port = 5050
+slots = 16
+tick_rate = 20.0
+scene = "gaz/gaz.sescene"
+player_speed = 4.5
+player_model = "models/personnage.glb"
+walk_clip = "marche"
+idle_clip = "repos"
+spawn = [0.0, -5.0]
+aoi_cell_size = 60.0

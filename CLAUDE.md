@@ -70,7 +70,7 @@ Ajouter une dépendance hors de cette liste : le signaler et le justifier dans l
 ## 5. Organisation
 
 - Bibliothèques : `crates/<nom>`, paquet `se_<nom>` (ex. `se_core`, `se_render`). Binaires courts : `editor`, `client`, `server`, `simpleengine-setup` (installeur).
-- `assets/` : assets du moteur et ressources officielles ; `examples/` : projets d'exemple ; `tools/` : scripts de génération (Blender, logo…) ; `docs/` : documentation, dont le wiki dans `docs/wiki/`.
+- `assets/` : assets du moteur et ressources officielles ; `examples/` : projets d'exemple ; `demos/` : démos techniques, hors installeur ; `tools/` : scripts de génération (Blender, logo…) ; `docs/` : documentation, dont le wiki dans `docs/wiki/`.
 - Créer un crate seulement quand la phase en cours en a besoin.
 
 La liste complète et à jour des crates est dans `INDEX.md`.

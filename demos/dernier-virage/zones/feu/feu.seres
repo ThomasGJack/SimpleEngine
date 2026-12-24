@@ -1,0 +1,6 @@
+version = 1
+name = "feu"
+description = "L'incendie : sauver un chalet en bois à la lance, à plusieurs, et écarter les bouteilles de gaz"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

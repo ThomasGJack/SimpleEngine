@@ -166,8 +166,9 @@ pub(crate) struct PostFrame {
     pub gi_strength: f32,
     /// Garde l'alpha de la scène jusqu'à la cible (fond transparent demandé).
     pub keep_alpha: bool,
-    /// Phase 121 : images de suite de la même vue, entièrement éclairée par rayons (ultra).
-    pub settled: u32,
+    /// Phase 121 : images de suite de la même vue, entièrement éclairée par rayons (ultra) ;
+    /// `None` si la lumière ne vient pas des rayons.
+    pub settled: Option<u32>,
 }
 
 fn flag(b: bool) -> f32 {
@@ -1047,9 +1048,11 @@ impl PostProcessor {
                 0.0,
                 0.0,
                 // Vue immobile par rayons : poids de cette image dans la moyenne (`taa.wgsl`).
+                // Négatif : la vue bouge, mais sa lumière vient quand même des rayons.
                 match f.settled {
-                    0 => 0.0,
-                    n => 1.0 / (n + 1).min(SETTLED_FRAMES) as f32,
+                    None => 0.0,
+                    Some(0) => -1.0,
+                    Some(n) => 1.0 / (n + 1).min(SETTLED_FRAMES) as f32,
                 },
             ],
             bloom: [

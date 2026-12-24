@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/rayonnage_garage.glb",
+  "description": "Rayonnage métallique 1,8 × 0,5 × 2 m garni de bacs, bidons et pièces",
+  "taille": [1.8, 2.0, 0.5],
+  "bas": [-0.9, 0.0, -0.25],
+  "haut": [0.9, 2.0, 0.25],
+  "triangles": 2628,
+  "matieres": 2,
+  "ko": 240,
+  "controle": {"vide_max": 0.121, "vide_ou": [-0.75, -0.02, 1.36], "traverse_max": 0.148, "traverse_ou": [0.88, -0.0, 0.45]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.025, 1.0, 0.025]}}, "offset": [-0.88, 1.0, 0.23]}, {"shape": {"box": {"half_extents": [0.025, 1.0, 0.025]}}, "offset": [-0.88, 1.0, -0.23]}, {"shape": {"box": {"half_extents": [0.025, 1.0, 0.025]}}, "offset": [0.88, 1.0, 0.23]}, {"shape": {"box": {"half_extents": [0.025, 1.0, 0.025]}}, "offset": [0.88, 1.0, -0.23]}, {"shape": {"box": {"half_extents": [0.9, 0.035, 0.25]}}, "offset": [0.0, 0.13, -0.0]}, {"shape": {"box": {"half_extents": [0.875, 0.025, 0.24]}}, "offset": [-0.02, 0.62, -0.0]}, {"shape": {"box": {"half_extents": [0.875, 0.025, 0.24]}}, "offset": [-0.02, 1.12, -0.0]}, {"shape": {"box": {"half_extents": [0.875, 0.025, 0.24]}}, "offset": [-0.02, 1.62, -0.0]}, {"shape": {"box": {"half_extents": [0.34, 0.16, 0.15]}}, "offset": [-0.42, 0.29, -0.02]}, {"shape": {"box": {"half_extents": [0.27, 0.09, 0.085]}}, "offset": [0.35, 0.225, -0.03]}, {"shape": {"box": {"half_extents": [0.85, 0.085, 0.195]}}, "offset": [0.0, 0.725, 0.01]}, {"shape": {"box": {"half_extents": [0.2, 0.21, 0.2]}}, "offset": [-0.545, 1.36, -0.0]}, {"shape": {"box": {"half_extents": [0.2, 0.11, 0.1]}}, "offset": [-0.085, 1.25, -0.03]}, {"shape": {"box": {"half_extents": [0.25, 0.12, 0.17]}}, "offset": [0.5, 1.255, -0.0]}, {"shape": {"box": {"half_extents": [0.23, 0.14, 0.19]}}, "offset": [-0.6, 1.775, -0.0]}, {"shape": {"box": {"half_extents": [0.19, 0.11, 0.19]}}, "offset": [-0.12, 1.745, -0.0]}, {"shape": {"box": {"half_extents": [0.3, 0.15, 0.19]}}, "offset": [0.45, 1.785, -0.0]}]}}, "friction": 0.7}
+}

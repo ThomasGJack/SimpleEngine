@@ -1,0 +1,150 @@
+version = 2
+name = "alize"
+model = "models/port/alize.glb"
+seats = 4
+
+[params.built]
+family = "boat"
+assist = 1.0
+wear = 1.0
+
+[[params.built.parts]]
+name = "coque"
+kind = "hull"
+position = [
+    0.0,
+    0.0,
+    0.0,
+]
+size = [
+    2.7,
+    1.3,
+    8.0,
+]
+mass = 1150.0
+
+[params.built.parts.settings]
+compartments = 3.0
+drag = 0.05
+fullness = 0.42
+pump = 60.0
+
+[[params.built.parts]]
+name = "quille"
+kind = "wing"
+position = [
+    0.0,
+    -1.1,
+    0.0,
+]
+rotation = [
+    0.0,
+    0.0,
+    90.0,
+]
+size = [
+    1.1,
+    0.12,
+    1.1,
+]
+mass = 120.0
+
+[[params.built.parts]]
+name = "lest"
+kind = "load"
+position = [
+    0.0,
+    -1.75,
+    0.0,
+]
+size = [
+    0.35,
+    0.25,
+    1.5,
+]
+mass = 1000.0
+
+[[params.built.parts]]
+name = "safran"
+kind = "wing"
+position = [
+    0.0,
+    -0.75,
+    3.7,
+]
+rotation = [
+    0.0,
+    0.0,
+    90.0,
+]
+size = [
+    1.0,
+    0.06,
+    0.4,
+]
+mass = 25.0
+
+[params.built.parts.settings]
+control = 1.0
+
+[[params.built.parts]]
+name = "grand-voile"
+kind = "sail"
+position = [
+    0.0,
+    5.4,
+    0.9,
+]
+size = [
+    0.05,
+    8.6,
+    3.0,
+]
+mass = 60.0
+
+[[params.built.parts]]
+name = "foc"
+kind = "sail"
+position = [
+    0.0,
+    4.4,
+    -2.0,
+]
+size = [
+    0.05,
+    7.0,
+    2.2,
+]
+mass = 25.0
+
+[[params.built.parts]]
+name = "équipage"
+kind = "seat"
+position = [
+    0.5,
+    0.55,
+    2.0,
+]
+size = [
+    0.5,
+    0.9,
+    0.5,
+]
+mirror = true
+mass = 75.0
+
+[[params.built.parts]]
+name = "équipiers"
+kind = "seat"
+position = [
+    0.6,
+    0.55,
+    3.0,
+]
+size = [
+    0.5,
+    0.9,
+    0.5,
+]
+mirror = true
+mass = 40.0

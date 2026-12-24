@@ -894,8 +894,9 @@ impl Renderer3d {
             ),
         );
         self.timer.mark(encoder, "vitesse des objets");
+        let mut lit_by_rays = false;
         if rt_light {
-            self.run_path_light(
+            lit_by_rays = self.run_path_light(
                 gpu,
                 encoder,
                 &rts,
@@ -1028,6 +1029,13 @@ impl Renderer3d {
             ),
             sun_shadows,
         );
+        self.rt_stats.path_lighting = lit_by_rays;
+        if self.light_waits(frame) {
+            self.rt_stats.fallbacks.push(
+                "éclairage ultra : shaders en préparation ; lumière de la haute qualité en attendant"
+                    .to_owned(),
+            );
+        }
         self.post.set_ray_traced(hybrid_out, path_done);
 
         let post_frame = PostFrame {
@@ -1062,7 +1070,7 @@ impl Renderer3d {
                 .as_ref()
                 .and_then(|rt| rt.light.as_ref())
                 .filter(|_| rt_light)
-                .map_or(0, |light| light.settled()),
+                .map(|light| light.settled()),
         };
         // Sortie du style (image finale avant style) ; avec FSR 1, le post-traitement
         // s'arrête à la taille de rendu et l'agrandissement écrit vers cette sortie.

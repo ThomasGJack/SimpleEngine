@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "name": "col",
+  "revision": 1122,
+  "size": [
+    1400.0,
+    1400.0
+  ],
+  "resolution": 2.0,
+  "origin": [
+    -700.0,
+    -700.0
+  ],
+  "samples": [
+    701,
+    701
+  ],
+  "water_level": -50.0,
+  "height_range": [
+    -13.0,
+    263.7672
+  ],
+  "heights": "col.heights.png",
+  "weights": [
+    "col.weights0.png",
+    "col.weights1.png"
+  ],
+  "holes": "col.holes.png",
+  "layers": [
+    {
+      "name": "grass",
+      "color": [
+        0.2,
+        0.27,
+        0.11
+      ]
+    },
+    {
+      "name": "rock",
+      "color": [
+        0.46,
+        0.43,
+        0.4
+      ]
+    },
+    {
+      "name": "sand",
+      "color": [
+        0.8,
+        0.72,
+        0.52
+      ]
+    },
+    {
+      "name": "dirt",
+      "color": [
+        0.43,
+        0.33,
+        0.22
+      ]
+    },
+    {
+      "name": "snow",
+      "color": [
+        0.94,
+        0.95,
+        0.98
+      ]
+    },
+    {
+      "name": "road",
+      "color": [
+        0.36,
+        0.34,
+        0.31
+      ]
+    }
+  ],
+  "rules": {
+    "snow_line": 67.5,
+    "snow_blend": 40.0,
+    "rock_slope": 34.0,
+    "beach_height": 2.5
+  },
+  "splines": [
+    {
+      "kind": "road",
+      "points": [
+        [
+          -40.0,
+          -60.0
+        ],
+        [
+          60.0,
+          -60.0
+        ],
+        [
+          170.0,
+          -70.0
+        ],
+        [
+          260.0,
+          -130.0
+        ],
+        [
+          280.0,
+          -230.0
+        ],
+        [
+          200.0,
+          -300.0
+        ],
+        [
+          110.0,
+          -260.0
+        ],
+        [
+          30.0,
+          -290.0
+        ],
+        [
+          -50.0,
+          -370.0
+        ],
+        [
+          -160.0,
+          -380.0
+        ],
+        [
+          -250.0,
+          -310.0
+        ],
+        [
+          -230.0,
+          -210.0
+        ],
+        [
+          -150.0,
+          -170.0
+        ],
+        [
+          -130.0,
+          -100.0
+        ],
+        [
+          -40.0,
+          -60.0
+        ]
+      ],
+      "width": 10.0,
+      "depth": 0.0
+    },
+    {
+      "kind": "road",
+      "points": [
+        [
+          0.0,
+          -20.0
+        ],
+        [
+          0.0,
+          -40.0
+        ],
+        [
+          0.0,
+          -60.0
+        ]
+      ],
+      "width": 9.0,
+      "depth": 0.0
+    },
+    {
+      "kind": "road",
+      "points": [
+        [
+          110.0,
+          -260.0
+        ],
+        [
+          85.0,
+          -235.0
+        ],
+        [
+          70.0,
+          -205.0
+        ]
+      ],
+      "width": 6.0,
+      "depth": 0.0
+    },
+    {
+      "kind": "road",
+      "points": [
+        [
+          30.0,
+          -290.0
+        ],
+        [
+          0.0,
+          -275.0
+        ],
+        [
+          -30.0,
+          -250.0
+        ]
+      ],
+      "width": 6.0,
+      "depth": 0.0
+    }
+  ],
+  "caves": [],
+  "recipe": {
+    "version": 1,
+    "name": "col",
+    "size": [
+      1400.0,
+      1400.0
+    ],
+    "resolution": 2.0,
+    "seed": 7,
+    "base_height": 0.0,
+    "roughness": 2.0,
+    "water_level": -50.0,
+    "erosion": {
+      "thermal_iterations": 8,
+      "talus_angle": 42.0,
+      "droplets_per_km2": 12000
+    },
+    "features": [
+      {
+        "type": "plateau",
+        "center": [
+          -20.0,
+          -350.0
+        ],
+        "radius": 260.0,
+        "height": 30.0
+      },
+      {
+        "type": "mountain",
+        "center": [
+          -20.0,
+          -610.0
+        ],
+        "radius": 190.0,
+        "height": 190.0,
+        "snow": true,
+        "sharpness": 0.6
+      },
+      {
+        "type": "mountain",
+        "center": [
+          430.0,
+          -420.0
+        ],
+        "radius": 210.0,
+        "height": 150.0,
+        "snow": true,
+        "sharpness": 0.6
+      },
+      {
+        "type": "mountain",
+        "center": [
+          -470.0,
+          -400.0
+        ],
+        "radius": 210.0,
+        "height": 160.0,
+        "snow": true,
+        "sharpness": 0.6
+      },
+      {
+        "type": "hill",
+        "center": [
+          -560.0,
+          60.0
+        ],
+        "radius": 140.0,
+        "height": 60.0
+      },
+      {
+        "type": "hill",
+        "center": [
+          570.0,
+          40.0
+        ],
+        "radius": 140.0,
+        "height": 70.0
+      },
+      {
+        "type": "hill",
+        "center": [
+          60.0,
+          470.0
+        ],
+        "radius": 190.0,
+        "height": 50.0
+      }
+    ]
+  }
+}

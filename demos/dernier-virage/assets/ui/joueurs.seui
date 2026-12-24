@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "name": "joueurs",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "width": "100%",
+    "height": "100%",
+    "align": "center",
+    "justify": "center",
+    "background": "#0c0d10@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 30,
+        "gap": 10,
+        "width": 620,
+        "children": [
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "center",
+            "gap": 10,
+            "justify": "between",
+            "children": [
+              {
+                "type": "text",
+                "text": "Joueurs",
+                "size": 26
+              },
+              {
+                "type": "text",
+                "text": "",
+                "size": 15,
+                "color": "text_muted",
+                "bind": "Joueur local.PlayerHud.player_count"
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "direction": "row",
+            "align": "start",
+            "gap": 20,
+            "children": [
+              {
+                "type": "panel",
+                "gap": 8,
+                "width": 270,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.0",
+                    "bind": "Joueur local.PlayerHud.player_lines.0",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.0"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.1",
+                    "bind": "Joueur local.PlayerHud.player_lines.1",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.1"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.2",
+                    "bind": "Joueur local.PlayerHud.player_lines.2",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.2"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.3",
+                    "bind": "Joueur local.PlayerHud.player_lines.3",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.3"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.4",
+                    "bind": "Joueur local.PlayerHud.player_lines.4",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.4"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.5",
+                    "bind": "Joueur local.PlayerHud.player_lines.5",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.5"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.6",
+                    "bind": "Joueur local.PlayerHud.player_lines.6",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.6"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.7",
+                    "bind": "Joueur local.PlayerHud.player_lines.7",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.7"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "gap": 8,
+                "width": 270,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.8",
+                    "bind": "Joueur local.PlayerHud.player_lines.8",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.8"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.9",
+                    "bind": "Joueur local.PlayerHud.player_lines.9",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.9"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.10",
+                    "bind": "Joueur local.PlayerHud.player_lines.10",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.10"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.11",
+                    "bind": "Joueur local.PlayerHud.player_lines.11",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.11"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.12",
+                    "bind": "Joueur local.PlayerHud.player_lines.12",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.12"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.13",
+                    "bind": "Joueur local.PlayerHud.player_lines.13",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.13"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.14",
+                    "bind": "Joueur local.PlayerHud.player_lines.14",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.14"
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 16,
+                    "id": "joueurs.15",
+                    "bind": "Joueur local.PlayerHud.player_lines.15",
+                    "visible_if": "Joueur local.PlayerHud.player_lines.15"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

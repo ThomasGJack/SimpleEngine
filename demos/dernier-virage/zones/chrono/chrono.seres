@@ -1,0 +1,6 @@
+version = 1
+name = "chrono"
+description = "Chrono de la route du col : portes à passer dans l'ordre, temps au tour et record"
+resource_version = "0.1.0"
+server_scripts = ["server/porte.luau"]
+client_scripts = ["client/hud.luau"]

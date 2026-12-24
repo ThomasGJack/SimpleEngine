@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouquet_epicea_2.glb",
+  "description": "Cinq épicéas des lointains, d'âges mêlés",
+  "taille": [11.26, 24.13, 11.486],
+  "bas": [-6.3339, -2.5, -5.6239],
+  "haut": [4.9266, 21.63, 5.8619],
+  "triangles": 904,
+  "matieres": 2,
+  "ko": 328,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

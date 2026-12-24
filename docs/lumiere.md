@@ -363,3 +363,30 @@ RTX 5070 Ti, 1920 × 1080, médiane de trois passages. « Avant » est la fin du
 | `myriade`, 1000 lampes | ultra | 5,17 ms | 5,41 ms | +5 % |
 
 Le path tracing calcule maintenant ce qu'il ignorait : lampes, objets lumineux, verre et textures.
+
+### Maison électrique : ampoules, premier lancement, image figée (24 décembre 2026)
+
+RTX 5070 Ti, 1920 × 1080, scène de la branche `feat/demo-maison-electrique`.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Tout premier lancement en ultra, jusqu'à la première image | 88,4 s | 2,0 s (la lumière ultra prend le relais vers 35 s) |
+| Image figée après l'ouverture, high et ultra | environ 6,5 s | aucune (pire image : 10 ms en high, 27 ms en ultra) |
+
+Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra et dans l'image de référence, comme elle le faisait déjà en haute qualité. Salon, 480 × 270, nouvelle référence de 256 rayons : lumière moyenne 0,128 en ultra pour 0,127, contre 0,025 avant.
+
+`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`).
+
+### Reflets et halos en mouvement (24 décembre 2026)
+
+Écart à la référence, caméra en mouvement, ultra, 480 × 270, 512 rayons par pixel (conteneur) :
+
+| Scène | Avant | Après |
+|---|---|---|
+| Rue mouillée de nuit | 0,160 | 0,108 |
+| Métal rugueux | 0,072 | 0,055 |
+| Miroir | 0,042 | 0,037 |
+| Extérieur | 0,072 | 0,070 |
+| Verre | 0,070 | 0,072 |
+
+Dans la rue, une bonne part de l'écart venait de l'anticrénelage, qui retirait de la lumière aux lampes. Essai : `ultra_reflections_stay_sharp_when_the_camera_walks`.

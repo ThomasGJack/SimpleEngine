@@ -1,0 +1,9 @@
+{
+ "note": "Réglages de jour, à rejouer dans l'ordre par MCP. La brume vient de la météo : « clear » = 0,0004 par mètre sur 400 m de haut (33 % à 1 km, 55 % à 2 km) ; aucun outil ne la règle plus finement. L'étalonnage rend le contraste qu'elle enlève et bleuit les ombres. Peu de cumulus : ils forment des boules isolées.",
+ "appels": [
+  {"outil": "set_weather", "arguments": {"weather": "clear"}},
+  {"outil": "set_time_of_day", "arguments": {"hour": 14}},
+  {"outil": "set_sky", "arguments": {"cumulus": 0.1, "cirrus": 0.45, "stratus": 0, "humidity": 0.6, "instability": 0.0}},
+  {"outil": "set_render_effect", "arguments": {"effect": "color_grading", "settings": {"enabled": true, "contrast": 1.12, "saturation": 1.06, "vibrance": 0.1, "temperature": -0.04, "shadows": [-0.015, -0.008, 0.012]}}}
+ ]
+}

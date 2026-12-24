@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/etabli.glb",
+  "description": "Établi d'atelier 2 m : étau, boîte à outils et panneau d'outils",
+  "taille": [2.02, 1.955, 0.82],
+  "bas": [-1.01, 0.0, -0.47],
+  "haut": [1.01, 1.955, 0.35],
+  "triangles": 2468,
+  "matieres": 2,
+  "ko": 814,
+  "controle": {"vide_max": 0.035, "vide_ou": [0.63, 0.12, 1.02], "traverse_max": 0.25, "traverse_ou": [0.96, 0.0, 0.16]},
+  "lumieres": [],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.21, 0.27, 0.3]}}, "offset": [-0.68, 0.56, -0.0]}, {"shape": {"box": {"half_extents": [1.0, 0.03, 0.35]}}, "offset": [0.0, 0.87, -0.0]}, {"shape": {"box": {"half_extents": [0.035, 0.42, 0.035]}}, "offset": [-0.94, 0.42, 0.29]}, {"shape": {"box": {"half_extents": [0.035, 0.42, 0.035]}}, "offset": [-0.94, 0.42, -0.29]}, {"shape": {"box": {"half_extents": [0.035, 0.42, 0.035]}}, "offset": [0.94, 0.42, 0.29]}, {"shape": {"box": {"half_extents": [0.035, 0.42, 0.035]}}, "offset": [0.94, 0.42, -0.29]}, {"shape": {"box": {"half_extents": [0.7, 0.015, 0.28]}}, "offset": [-0.2, 0.215, -0.0]}, {"shape": {"box": {"half_extents": [1.0, 0.51, 0.025]}}, "offset": [0.0, 1.44, 0.31]}, {"shape": {"box": {"half_extents": [0.065, 0.06, 0.12]}}, "offset": [0.62, 0.96, -0.23]}, {"shape": {"box": {"half_extents": [0.075, 0.05, 0.075]}}, "offset": [0.62, 1.05, -0.28]}, {"shape": {"box": {"half_extents": [0.21, 0.09, 0.15]}}, "offset": [0.1, 0.32, -0.02]}, {"shape": {"cylinder": {"half_height": 0.12, "radius": 0.1}}, "offset": [0.5, 0.35, -0.0]}, {"shape": {"box": {"half_extents": [0.24, 0.1, 0.105]}}, "offset": [-0.35, 1.0, 0.02]}]}}, "friction": 0.7}
+}

@@ -373,6 +373,88 @@ fn a_new_kind_of_object_never_stops_the_game() {
     }
 }
 
+/// Une partie commence en ultra sans attendre son éclairage, que le pilote met longtemps à
+/// compiler : la haute qualité le remplace, puis il arrive tout seul. Un objet à style présent dès
+/// l'ouverture ne bloque aucune image non plus.
+#[test]
+fn an_ultra_game_starts_before_its_light_is_compiled() {
+    let Some(r) = renderer() else { return };
+    let gpu = r.gpu().clone();
+    if !gpu.ray_tracing().ray_query {
+        return;
+    }
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut three = Renderer3d::new(&gpu, format).unwrap();
+    let cube = three
+        .load_model(&gpu, &ModelData::cube(1.0, [0.8, 0.7, 0.6, 1.0]))
+        .unwrap();
+    let plain = [ModelInstance::new(cube, Mat4::IDENTITY)];
+    let toon = [ModelInstance {
+        material: Some(MaterialOverride {
+            toon: true,
+            ..MaterialOverride::default()
+        }),
+        ..plain[0]
+    }];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
+    let start = Frame3d {
+        continuous: true,
+        post: PostSettings::preset(Quality::Ultra),
+        ..Frame3d::new(camera, &plain)
+    };
+    three.warm_up(&gpu, (160, 90), &start).unwrap();
+    assert!(!three.ray_tracing_stats().path_lighting);
+    let view = gpu
+        .device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 160,
+                height: 90,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default());
+    let mut draw = |instances| {
+        let frame = Frame3d {
+            instances,
+            ..start.clone()
+        };
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        three
+            .draw(&gpu, &mut encoder, &view, (160, 90), &frame)
+            .unwrap();
+        three.submit(&gpu, encoder);
+        gpu.wait_idle().unwrap();
+        let p = three.profile();
+        // Les quatre petits filtres du débruitage se créent avec le premier éclairage.
+        let stats = three.ray_tracing_stats();
+        assert!(
+            p.pipelines_created == 0 || stats.path_lighting,
+            "{}",
+            p.summary()
+        );
+        assert_eq!(p.instances, 1);
+        (stats.path_lighting, stats.fallbacks.len())
+    };
+    assert_eq!(draw(&toon), (false, 1), "remplacé, et dit par les outils");
+    let started = std::time::Instant::now();
+    while !draw(&toon).0 {
+        assert!(
+            started.elapsed().as_secs() < 240,
+            "l'éclairage ultra n'arrive pas"
+        );
+    }
+}
+
 /// Une eau apparue en cours de partie se prépare sans arrêter l'image, puis se montre.
 #[test]
 fn water_that_appears_in_game_shows_up_without_stopping_it() {

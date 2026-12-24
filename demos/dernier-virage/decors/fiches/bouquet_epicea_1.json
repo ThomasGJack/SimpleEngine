@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/bouquet_epicea_1.glb",
+  "description": "Cinq épicéas des lointains",
+  "taille": [10.344, 22.07, 10.857],
+  "bas": [-4.8334, -2.5, -5.2785],
+  "haut": [5.5105, 19.57, 5.5783],
+  "triangles": 1000,
+  "matieres": 2,
+  "ko": 340,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

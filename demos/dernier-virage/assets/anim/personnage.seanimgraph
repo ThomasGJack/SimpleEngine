@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "parameters": {
+    "walk.speed": {
+      "kind": "float"
+    },
+    "walk.rise": {
+      "kind": "float"
+    },
+    "walk.grounded": {
+      "kind": "bool",
+      "default": 1
+    },
+    "walk.crouched": {
+      "kind": "bool"
+    }
+  },
+  "entry": "sol",
+  "states": {
+    "sol": {
+      "motion": {
+        "blend1d": {
+          "parameter": "walk.speed",
+          "children": [
+            {
+              "clip": "repos",
+              "at": 0
+            },
+            {
+              "clip": "marche",
+              "at": 1.5
+            },
+            {
+              "clip": "trot",
+              "at": 3.2
+            },
+            {
+              "clip": "course",
+              "at": 5.2
+            }
+          ]
+        }
+      }
+    },
+    "accroupi": {
+      "motion": {
+        "blend1d": {
+          "parameter": "walk.speed",
+          "children": [
+            {
+              "clip": "accroupi",
+              "at": 0
+            },
+            {
+              "clip": "marche_accroupie",
+              "at": 1.1
+            }
+          ]
+        }
+      }
+    },
+    "saut": {
+      "motion": {
+        "clip": {
+          "name": "saut",
+          "looping": false
+        }
+      }
+    },
+    "chute": {
+      "motion": {
+        "clip": {
+          "name": "chute",
+          "looping": true
+        }
+      }
+    },
+    "reception": {
+      "motion": {
+        "clip": {
+          "name": "reception",
+          "looping": false
+        }
+      }
+    }
+  },
+  "transitions": [
+    {
+      "from": "sol",
+      "to": "saut",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "false"
+        },
+        {
+          "parameter": "walk.rise",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "duration": 0.08
+    },
+    {
+      "from": "sol",
+      "to": "chute",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "false"
+        },
+        {
+          "parameter": "walk.rise",
+          "op": "<",
+          "value": -2.5
+        }
+      ],
+      "duration": 0.25
+    },
+    {
+      "from": "accroupi",
+      "to": "saut",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "false"
+        },
+        {
+          "parameter": "walk.rise",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "duration": 0.08
+    },
+    {
+      "from": "accroupi",
+      "to": "chute",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "false"
+        },
+        {
+          "parameter": "walk.rise",
+          "op": "<",
+          "value": -2.5
+        }
+      ],
+      "duration": 0.25
+    },
+    {
+      "from": "reception",
+      "to": "saut",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "false"
+        },
+        {
+          "parameter": "walk.rise",
+          "op": ">",
+          "value": 0.5
+        }
+      ],
+      "duration": 0.08
+    },
+    {
+      "from": "reception",
+      "to": "chute",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "false"
+        },
+        {
+          "parameter": "walk.rise",
+          "op": "<",
+          "value": -2.5
+        }
+      ],
+      "duration": 0.25
+    },
+    {
+      "from": "saut",
+      "to": "reception",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "true"
+        }
+      ],
+      "duration": 0.08
+    },
+    {
+      "from": "saut",
+      "to": "chute",
+      "conditions": [
+        {
+          "parameter": "walk.rise",
+          "op": "<",
+          "value": -1.5
+        }
+      ],
+      "duration": 0.2,
+      "exit_time": 0.6
+    },
+    {
+      "from": "saut",
+      "to": "chute",
+      "conditions": [],
+      "duration": 0.2,
+      "exit_time": 1.0
+    },
+    {
+      "from": "chute",
+      "to": "reception",
+      "conditions": [
+        {
+          "parameter": "walk.grounded",
+          "op": "true"
+        }
+      ],
+      "duration": 0.08
+    },
+    {
+      "from": "reception",
+      "to": "sol",
+      "conditions": [
+        {
+          "parameter": "walk.speed",
+          "op": ">",
+          "value": 2
+        }
+      ],
+      "duration": 0.15,
+      "exit_time": 0.25
+    },
+    {
+      "from": "reception",
+      "to": "sol",
+      "conditions": [],
+      "duration": 0.25,
+      "exit_time": 0.9
+    },
+    {
+      "from": "sol",
+      "to": "accroupi",
+      "conditions": [
+        {
+          "parameter": "walk.crouched",
+          "op": "true"
+        }
+      ],
+      "duration": 0.25
+    },
+    {
+      "from": "accroupi",
+      "to": "sol",
+      "conditions": [
+        {
+          "parameter": "walk.crouched",
+          "op": "false"
+        }
+      ],
+      "duration": 0.25
+    }
+  ]
+}

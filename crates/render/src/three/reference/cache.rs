@@ -7,9 +7,9 @@
 //! qui éclaire directement ce qu'on voit, est donc toujours calculé sans elle. Technique : « path
 //! space filtering » (Binder et al. 2019) avec la table de Gautron 2020.
 
-use super::{bind, buffer_type, layout_entry, pipeline};
+use super::{Small, bind, buffer_type, layout_entry, pipeline};
 use crate::GpuContext;
-use crate::three::pipelines::ComputePipeline;
+use crate::three::pipelines::Later;
 
 /// Cases de la table (puissance de deux, comme `CACHE_CELLS` de `trace.wgsl`).
 const CELLS: u32 = 1 << 19;
@@ -33,8 +33,7 @@ struct Info {
 }
 
 pub(crate) struct LightCache {
-    layout: wgpu::BindGroupLayout,
-    resolve: ComputePipeline,
+    resolve: Later<Small>,
     info: wgpu::Buffer,
     /// Table lue et remplie par `cs_light`.
     pub(crate) cells: wgpu::Buffer,
@@ -44,16 +43,28 @@ pub(crate) struct LightCache {
     slice: u32,
 }
 
+/// Range la lumière déposée dans la table.
+pub(super) fn resolve_pipeline(device: &wgpu::Device) -> Small {
+    use wgpu::BufferBindingType::{Storage, Uniform};
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("se_render.light_cache_layout"),
+        entries: &[
+            layout_entry(0, buffer_type(Uniform)),
+            layout_entry(1, buffer_type(Storage { read_only: false })),
+        ],
+    });
+    let resolve = pipeline(
+        device,
+        "se_render.light_cache",
+        &layout,
+        include_str!("cache.wgsl").to_owned(),
+        "cs_resolve",
+    );
+    (layout, resolve)
+}
+
 impl LightCache {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
-        use wgpu::BufferBindingType::{Storage, Uniform};
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("se_render.light_cache_layout"),
-            entries: &[
-                layout_entry(0, buffer_type(Uniform)),
-                layout_entry(1, buffer_type(Storage { read_only: false })),
-            ],
-        });
+    pub(crate) fn new(device: &wgpu::Device, resolve: Later<Small>) -> Self {
         let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -63,14 +74,7 @@ impl LightCache {
             })
         };
         Self {
-            resolve: pipeline(
-                device,
-                "se_render.light_cache",
-                &layout,
-                include_str!("cache.wgsl").to_owned(),
-                "cs_resolve",
-            ),
-            layout,
+            resolve,
             info: buffer(
                 "se_render.light_cache_info",
                 std::mem::size_of::<Info>() as u64,
@@ -117,14 +121,14 @@ impl LightCache {
             .write_buffer(&self.info, 0, bytemuck::bytes_of(&info));
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.light_cache_group"),
-            layout: &self.layout,
+            layout: &self.resolve.get().0,
             entries: &[bind(0, &self.info), bind(1, &self.cells)],
         });
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.light_cache"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&self.resolve);
+        pass.set_pipeline(&self.resolve.get().1);
         pass.set_bind_group(0, &group, &[]);
         pass.dispatch_workgroups(CELLS / SLICES / 64 / 32, 32, 1);
     }

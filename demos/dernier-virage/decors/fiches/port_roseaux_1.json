@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/port_roseaux_1.glb",
+  "description": "Roselière de 3 m, 2,2 m de haut",
+  "taille": [3.259, 2.25, 3.543],
+  "bas": [-1.781, -0.06, -1.848],
+  "haut": [1.4775, 2.1901, 1.6951],
+  "triangles": 80,
+  "matieres": 1,
+  "ko": 324,
+  "controle": {"vide_max": 0.0, "vide_ou": null, "traverse_max": 0.0, "traverse_ou": null},
+  "lumieres": [],
+  "points": {},
+  "collider": null
+}

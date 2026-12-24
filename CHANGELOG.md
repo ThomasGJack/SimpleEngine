@@ -10,7 +10,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Installeur animé.** Le logo se forge dans les étincelles, la barre avance comme du métal en fusion, et chaque écran passe au suivant en fondu. De nouvelles images du moteur défilent pendant l'installation. Un interrupteur « Animations » coupe tout.
 - **L'éditeur ne s'ouvre pas ? L'accueil le dit**, et indique comment le réparer.
 
+- **Deux démos techniques dans le dépôt, dossier `demos/`.** « Dernier Virage » (course en ligne, puis une carte libre avec ses zones de feu, d'eau, d'électricité, de saisons, d'avions et de bateaux) et « Maison électrique » (un cordon trop court fait sauter le disjoncteur du salon). L'installeur ne les contient pas.
+- **Entrer sur un serveur protégé depuis la ligne de commande.** Option `--password` du client.
+
 ### Corrigé
+- **Lumière ultra : les reflets gardent leur forme quand la caméra bouge.** Ils s'étalaient sur les boules de métal et sur la route mouillée, et ne redevenaient nets qu'à l'arrêt.
+- **Lumière ultra : le halo des lampes ne s'assombrit plus dès que la caméra bouge** (15 à 30 % de lumière perdue autour des lampadaires).
 - **Android : un jeu 3D n'est plus déclaré bloqué au démarrage.** Sur un téléphone lent, la barre d'attente faisait la queue derrière la première image 3D, et le jeu ne répondait plus pendant plusieurs secondes.
 - **Des nuages éclairés plus juste, en qualité haute et ultra.** Pendant le jeu, de vrais rayons suivent la lumière de goutte en goutte dans les nuages et corrigent leur éclairage en une à trois minutes, à coût plafonné : l'écart moyen passe de 10,1 à 6,1 % avec l'image de référence. Réglable par MCP (`bounces` de l'effet `sky`).
 - **Pluie au loin et étoiles.** Le rideau de pluie sous un orage a des traînées et des bords irréguliers au lieu de former un cylindre, et les étoiles ne percent plus les nuages minces.
@@ -20,6 +25,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les jeux exportés citent tous les auteurs du moteur.** `LICENCES.txt` ne nommait que SimpleEngine et Material Maker. Il donne maintenant chaque brique contenue dans le jeu (paquets Rust, bibliothèque standard, Luau, polices, données), avec sa licence, le texte demandé par ses auteurs et l'adresse de son code. Même chose pour le serveur livré avec un jeu en ligne, Android, le navigateur, les démos et le moteur installé (`LICENCES-TIERS.txt`). Pour un jeu déjà distribué, refaire l'export et livrer le nouveau fichier.
 - Un test refuse une dépendance dont la licence manque, est inconnue ou n'irait pas avec un jeu vendu.
 - **Temps clair : le soleil garde toute sa force.** La lumière était baissée de 4 % pour des nuages qu'on ne voyait pas ; elle suit maintenant ce que le ciel montre.
+- **Premier lancement en ultra : on joue tout de suite.** La carte graphique met plus d'une minute à préparer la lumière ultra la toute première fois. La partie commence maintenant avec la lumière de la haute qualité, et passe toute seule en ultra dès que c'est prêt.
+- **Plus d'image figée juste après l'ouverture d'un jeu 3D.** Un objet mouillé, enneigé ou stylisé dont la matière n'était pas prête arrêtait le jeu ; il se montre d'abord sans cet effet, comme prévu.
+- **Lumière ultra : une ampoule allumée éclaire la pièce.** Une lampe placée dans une boule (l'ampoule qu'on voit) était enfermée par elle, et la pièce restait noire en ultra alors qu'elle était éclairée en haute qualité. L'image de référence avait le même défaut.
+- **Lumière ultra : plus de petits traits noirs sur les surfaces vues presque à plat**, comme le dessus d'un frigo ou d'un plan de travail au fond d'une pièce.
 - **Lumière ultra : moins de grain sur le chrome et au pied des murs.** Un reflet encore granuleux est un peu lissé le temps de se préciser, sans étaler les petits éclats, et presque tous les points clairs disparaissent des bords fins.
 
 ### Documentation

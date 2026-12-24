@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_distributeur.glb",
+  "description": "Distributeur de boissons à façade lumineuse, 1 × 0,85 × 1,9 m",
+  "taille": [1.01, 1.9, 0.827],
+  "bas": [-0.5, 0.0, -0.437],
+  "haut": [0.51, 1.9, 0.39],
+  "triangles": 2912,
+  "matieres": 7,
+  "ko": 442,
+  "controle": {"vide_max": 0.057, "vide_ou": [0.47, 0.4, 0.05], "traverse_max": 0.037, "traverse_ou": [0.13, 0.44, 1.04]},
+  "lumieres": [{"nom": "facade", "position": [0.13, 1.2, -0.71], "kind": "point", "lumens": 450, "color": [0.78, 0.92, 1.0], "range": 4, "shadows": false}],
+  "points": {},
+  "collider": {"shape": {"box": {"half_extents": [0.5, 0.95, 0.4]}}, "offset": [0.0, 0.97, -0.0], "friction": 0.7}
+}

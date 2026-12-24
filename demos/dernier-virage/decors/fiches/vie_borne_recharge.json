@@ -1,0 +1,14 @@
+{
+  "modele": "models/decors/vie_borne_recharge.glb",
+  "description": "Borne de recharge électrique à deux câbles, voyant et totem « RECHARGE »",
+  "taille": [1.01, 2.09, 0.6],
+  "bas": [-0.505, -0.12, -0.3],
+  "haut": [0.505, 1.97, 0.3],
+  "triangles": 918,
+  "matieres": 7,
+  "ko": 418,
+  "controle": {"vide_max": 0.038, "vide_ou": [0.29, -0.17, 0.29], "traverse_max": 0.165, "traverse_ou": [0.45, -0.02, 1.15]},
+  "lumieres": [{"nom": "voyant", "position": [0.0, 1.6, -0.5], "kind": "point", "lumens": 120, "color": [0.4, 1.0, 0.65], "range": 3, "shadows": false}],
+  "points": {},
+  "collider": {"shape": {"compound": {"parts": [{"shape": {"box": {"half_extents": [0.4, 0.12, 0.3]}}, "offset": [0.0, 0.0, -0.0]}, {"shape": {"box": {"half_extents": [0.29, 0.92, 0.175]}}, "offset": [0.0, 1.04, -0.0]}]}}, "friction": 0.7}
+}

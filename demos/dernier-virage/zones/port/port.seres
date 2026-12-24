@@ -1,0 +1,6 @@
+version = 1
+name = "port"
+description = "Le port : hors-bord, voilier et petit sous-marin pour remonter six coffres et les ramener au quai"
+resource_version = "0.1.0"
+server_scripts = ["server/main.luau"]
+client_scripts = ["client/hud.luau"]

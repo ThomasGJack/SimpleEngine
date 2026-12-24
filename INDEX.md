@@ -955,6 +955,9 @@ Tests, outils et données :
 | `crates/client/tests/tactile132.rs` | Phase 132 : Pong et Arène joués au doigt, gyroscope, réglages gardés |
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/arene.rs` | Validation phase 131 : `examples/arene` à la souris, à la manette, à 4 joueurs sur un écran (capture GPU), touche de tir changée en jeu et gardée, même jeu refait par MCP |
+| `demos/` | Démos techniques, trop lourdes pour l'installeur : `dernier-virage` (course et carte libre en ligne), `maison-electrique` ; voir `demos/LISEZMOI.md` |
+| `crates/server/tests/demos.rs` | Les serveurs de `demos/dernier-virage` tournent sans erreur de script, chaque fichier cité par une scène de démo existe |
+| `crates/client/tests/maison_electrique.rs` | Démo `demos/maison-electrique` (phase 155) : le cordon trop court perd ses brins, le disjoncteur du salon saute et lui seul ; avec un clou à sa place, le rideau prend feu |
 | `examples/arene/` | Phase 131 : jeu de tir de 1 à 4 joueurs (`cargo run -p client -- examples/arene/assets/scenes/arene.sescene` ; F2 ajoute un joueur, Échap ouvre le menu) |
 | `crates/client/tests/pong_menu.rs` | Validation phase 7 : menu FR/EN, clavier, manette, volumes séparés, souris |
 | `crates/client/examples/pong_menu.rs` | `cargo run -p client --example pong_menu [-- --lang en]` ; `--screenshot f.png --screen main\|options\|game\|pause` (rendu hors écran) |
