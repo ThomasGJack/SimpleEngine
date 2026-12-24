@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 fn id_schema() -> Value {
     json!({ "type": "integer", "minimum": 1, "description": "ID de l'entité personnage" })
@@ -22,21 +22,24 @@ fn id_schema() -> Value {
 /// Définitions des outils de la phase 32.
 pub(crate) fn defs() -> Vec<ToolDef> {
     use Permission::{Read, Scenes};
-    let def = |name, description, schema, permission| ToolDef {
+    let def = |name, hints, description, schema, permission| ToolDef {
         name,
         description,
         schema,
         permission,
+        hints,
     };
     vec![
         def(
             "character_list_parts",
+            ToolHints::READ,
             "Liste les pièces de personnage par emplacement (corps, tete, yeux obligatoires ; cheveux, haut, bas, chaussures, chapeau, cape), leurs blend shapes, les clés de couleur et les bornes des proportions. `slot` filtre un emplacement.",
             object(json!({ "slot": { "type": "string" } }), &[]),
             Read,
         ),
         def(
             "character_create",
+            ToolHints::CHANGE,
             "Crée un personnage (entité avec Character + Transform3d). Sans `character` ni `from` : tiré au hasard avec `seed` (même graine = même personnage). `character` : description complète {\"name\", \"parts\": {emplacement: pièce}, \"colors\": {clé: \"#rrggbb\"}, \"morphs\": {nom: 0..1}, \"proportions\": {\"taille\", \"largeur\", \"tete\"}} ; `from` : chemin d'un .secharacter. `position` [x, y, z], `animation` : clip (\"marche\", \"repos\"). Renvoie l'ID et la description. Annulable.",
             object(
                 json!({
@@ -53,6 +56,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "character_set",
+            ToolHints::SET,
             "Modifie un personnage par fusion partielle : `changes` = {\"parts\": {\"cheveux\": \"cheveux_longs\", \"chapeau\": null}, \"colors\": {\"haut\": \"#aa3322\"}, \"morphs\": {\"sourire\": 0.8}, \"proportions\": {\"taille\": 1.1}, \"name\": \"…\"} (`null` retire). Vérifié contre le catalogue (erreur = rien ne change). Annulable.",
             object(
                 json!({ "id": id_schema(), "changes": { "type": "object" } }),
@@ -62,6 +66,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "character_randomize",
+            ToolHints::CHANGE,
             "Tire au hasard un personnage existant avec `seed`. `keep` : emplacements, clés de couleur, \"morphs\", \"proportions\" ou \"name\" à garder. Annulable.",
             object(
                 json!({
@@ -75,6 +80,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "character_save",
+            ToolHints::OVERWRITE,
             "Sauvegarde un personnage dans un fichier .secharacter (JSON versionné, relatif aux assets, ex. \"characters/pnj/alix.secharacter\"). Écraser demande `confirm: true`. Annulable.",
             object(
                 json!({
@@ -88,6 +94,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "character_preview",
+            ToolHints::READ,
             "Image PNG d'un personnage seul, de face (`id` d'une entité ou `path` d'un .secharacter), pour vérifier le résultat. `width`/`height` : 64 à 1024 (défaut 256×384).",
             object(
                 json!({
@@ -102,6 +109,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "cloth_attach",
+            ToolHints::SET,
             "Simule un vêtement du personnage en tissu (NeDO sur GPU si des poids sont présents, sinon solveur classique ; purement visuel, calculé par chaque client). `garment` : emplacement porté (ex. \"cape\", \"bas\"). Options : `iterations` (5 par défaut), `solver` (auto, nedo, classique). Annulable.",
             object(
                 json!({
@@ -116,6 +124,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "cloth_set_params",
+            ToolHints::SET,
             "Règle le tissu d'un personnage (après cloth_attach) : `iterations` (1-50), `solver`, `density` (kg/m²), `stretch` (N/m), `bend`, `pin_height` (m attachés sous le haut du vêtement), `enabled`. Annulable.",
             object(
                 json!({
@@ -135,6 +144,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         ),
         def(
             "lipsync_say",
+            ToolHints::CHANGE,
             "Fait parler un personnage : `text` en français (visèmes par règles graphème → phonème, `speed` = débit) ou `sound` (chemin d'un .ogg/.wav : bouche pilotée par l'amplitude). Annulable.",
             object(
                 json!({

@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Dossier des jeux générés, relatif à la racine du projet.
 pub const GAMES_DIR: &str = "games";
@@ -34,6 +34,7 @@ pub fn defs() -> Vec<ToolDef> {
             description: "Modèles de projets (MMO, survie, RP, life, ferme), décors et métiers connus, à utiliser avec create_game. Pour un jeu de voiture (course, dérapage, poursuite) : race_create.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "create_game",
@@ -43,18 +44,21 @@ pub fn defs() -> Vec<ToolDef> {
                 &["description"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "list_games",
             description: "Jeux générés dans games/ : nom, titre, modèle, nombre de PNJ et de quêtes.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_game",
             description: "Détail d'un jeu généré : lieux, PNJ (métier, position, dialogue), quêtes et étapes, économie, problèmes de cohérence.",
             schema: object(json!({ "game": game }), &["game"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "generate_level",
@@ -64,6 +68,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["game"],
             ),
             permission: Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "create_npc",
@@ -73,6 +78,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["game", "description"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "create_quest",
@@ -82,6 +88,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["game", "description"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "balance_game",
@@ -91,6 +98,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["game"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

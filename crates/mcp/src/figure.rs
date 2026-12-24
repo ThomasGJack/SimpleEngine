@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Outils de ce module (pour le catalogue).
 pub(crate) const TOOLS: &[&str] = &["figure_create", "figure_set", "figure_save", "figure_lods"];
@@ -70,6 +70,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "figure_set",
@@ -79,6 +80,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "patch"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "figure_save",
@@ -92,6 +94,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id", "path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "figure_lods",
@@ -106,6 +109,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

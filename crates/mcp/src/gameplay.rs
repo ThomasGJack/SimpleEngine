@@ -5,11 +5,164 @@
 use std::sync::OnceLock;
 
 use se_command::Command;
-use se_gameplay::{ServiceKind, find_service, publish, run_for_command, services};
+use se_gameplay::{ServiceDef, ServiceKind, find_service, publish, run_for_command, services};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
+
+/// Annotations des services qui écrivent. Un service absent est annoncé comme le plus risqué :
+/// le test `every_writing_service_is_annotated` demande de l'ajouter ici.
+const WRITES: &[(ToolHints, &[&str])] = &[
+    (
+        ToolHints::SET,
+        &[
+            "crowd_join",
+            "crowd_leave",
+            "crowd_style",
+            "crowd_take_cover",
+            "dialogue_end",
+            "dialogue_start",
+            "director_set",
+            "dispatch_accept",
+            "dispatch_close",
+            "estate_create",
+            "estate_enter",
+            "estate_give_key",
+            "estate_lock",
+            "estate_sell",
+            "inventory_open",
+            "job_join",
+            "job_leave",
+            "life_make_object",
+            "life_set_autonomy",
+            "life_spawn",
+            "life_stop",
+            "lives_repair",
+            "lives_settle",
+            "lives_tie",
+            "medic_revive",
+            "mmo_set_class",
+            "npc_observe",
+            "npc_set_var",
+            "npc_spawn",
+            "party_join",
+            "phone_give",
+            "plants_extinguish",
+            "plants_set",
+            "police_arrest",
+            "police_release",
+            "quest_accept",
+            "quest_set_flag",
+            "season_set",
+            "shop_open",
+            "survival_revive",
+            "survival_set_time",
+            "survival_spawn_player",
+        ],
+    ),
+    (
+        ToolHints::CHANGE,
+        &[
+            "animals_add",
+            "auction_buy",
+            "auction_list",
+            "craft_start",
+            "crowd_group",
+            "crowd_queue",
+            "crowd_serve",
+            "dialogue_choose",
+            "director_trigger",
+            "dungeon_enter",
+            "estate_buy",
+            "events_emit",
+            "inventory_give",
+            "inventory_move",
+            "inventory_transfer",
+            "life_add_moodlet",
+            "life_do",
+            "life_interact",
+            "lives_alert",
+            "lives_place",
+            "lives_report",
+            "lives_tell",
+            "lives_town",
+            "medic_heal",
+            "mmo_heal",
+            "mmo_taunt",
+            "npc_place",
+            "npc_remember",
+            "npc_say",
+            "npc_spawn_many",
+            "npc_talk",
+            "party_create",
+            "phone_emergency",
+            "phone_sms",
+            "plants_create",
+            "plants_ignite",
+            "plants_water",
+            "quest_progress",
+            "quest_turn_in",
+            "shop_buy",
+            "shop_sell",
+            "skill_add_xp",
+            "survival_eat",
+            "survival_gather",
+            "survival_place",
+            "survival_plant",
+            "survival_water",
+            "trade_exchange",
+            "wallet_grant",
+            "wallet_pay",
+        ],
+    ),
+    (
+        ToolHints::OVERWRITE,
+        &[
+            "animals_hunt",
+            "auction_cancel",
+            "craft_cancel",
+            "data_define_dialogue",
+            "data_define_item",
+            "data_define_job",
+            "data_define_quest",
+            "data_define_recipe",
+            "data_define_skill",
+            "data_load",
+            "dungeon_leave",
+            "lives_end_alert",
+            "party_leave",
+            "plants_burn",
+            "plants_cut",
+            "plants_harvest",
+            "plants_sow",
+            "quest_abandon",
+            "season_stop",
+            "survival_harvest",
+        ],
+    ),
+    (
+        ToolHints::DESTROY,
+        &[
+            "inventory_take",
+            "mmo_attack",
+            "police_fine",
+            "season_skip",
+            "survival_attack",
+            "wallet_burn",
+        ],
+    ),
+];
+
+fn hints(service: &ServiceDef) -> ToolHints {
+    if service.kind == ServiceKind::Read {
+        return ToolHints::READ;
+    }
+    WRITES
+        .iter()
+        .find(|(_, tools)| tools.contains(&service.tool))
+        .map_or(ToolHints::DESTROY, |(hints, _)| *hints)
+}
 
 /// Définitions des outils de gameplay (calculées une fois).
 pub fn defs() -> Vec<ToolDef> {
@@ -27,6 +180,7 @@ pub fn defs() -> Vec<ToolDef> {
                     ServiceKind::Write => Permission::Scenes,
                     ServiceKind::Data => Permission::Scripts,
                 },
+                hints: hints(&s),
             })
             .collect()
     })
@@ -71,5 +225,27 @@ impl ToolContext<'_> {
         let mut files = crate::populate::missing_default_models(self.assets_root);
         files.extend(crate::nav_levels::cube_if_missing(self.assets_root));
         commands.splice(0..0, files);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_writing_service_is_annotated() {
+        let listed: Vec<&str> = WRITES.iter().flat_map(|(_, t)| t.iter().copied()).collect();
+        let mut writing: Vec<&str> = services()
+            .iter()
+            .filter(|s| s.kind != ServiceKind::Read)
+            .map(|s| s.tool)
+            .collect();
+        for tool in &writing {
+            assert!(listed.contains(tool), "« {tool} » manque dans WRITES");
+        }
+        writing.sort_unstable();
+        let mut listed = listed;
+        listed.sort_unstable();
+        assert_eq!(listed, writing, "service inconnu ou en double dans WRITES");
     }
 }

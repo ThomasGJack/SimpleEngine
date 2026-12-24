@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 const EVENTS: [&str; 22] = [
     "click",
@@ -46,6 +46,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             description: "Ce que les scripts attendent : par entité (ou seulement `id`), abonnements aux messages (message.on), minuteries en cours avec le temps restant en secondes (timer.after / timer.every) et entités présentes dans sa Zone ; plus l'état des scripts globaux. Sert à vérifier pourquoi un événement n'arrive pas.",
             schema: object(json!({ "id": id("Limite à cette entité") }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "send_script_event",
@@ -62,6 +63,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["event"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{FileChange, Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Dossier du contenu généré, relatif aux assets.
 pub const GENERATED_DIR: &str = "generated";
@@ -41,12 +41,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["prompt", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "blender_status",
             description: "Dit si Blender est installé sur cette machine (chemin, version) et, sinon, comment l'installer. À appeler avant blender_model.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "blender_model",
@@ -56,6 +58,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["script", "name"],
             ),
             permission: Scripts,
+            hints: ToolHints::DESTROY.online(),
         },
         ToolDef {
             name: "generate_model_from_image",
@@ -65,6 +68,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["image", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "generate_texture",
@@ -74,6 +78,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["prompt", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "generate_sound",
@@ -83,6 +88,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["prompt", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "generate_music",
@@ -92,6 +98,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &["prompt", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "generate_voice",
@@ -101,12 +108,14 @@ pub fn defs() -> Vec<ToolDef> {
                 &["text", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "get_style_guide",
             description: "Lit le guide de style du projet (style.toml) : palette par rôle de matériau, rugosité, budget de triangles, références, et les objets que sait faire le générateur intégré.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_style_guide",
@@ -121,6 +130,7 @@ pub fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

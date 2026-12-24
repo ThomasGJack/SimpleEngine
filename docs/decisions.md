@@ -2538,3 +2538,13 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Désinstaller une copie d'un autre dossier | Raccourcis et registre laissés à l'installation qui les possède | Ils sont uniques pour toute la session Windows |
 | Association `.seproj` sous Linux | Par `shared-mime-info` et `xdg-mime`, pour l'utilisateur seulement | Même geste que sous Windows, sans droit administrateur |
 | « Tout voir » en 2D | Au moins 10 m de haut, comme la vue d'un jeu sans caméra | Un premier carré de 1 m remplissait l'écran |
+
+## Annotations des outils MCP — 2026-12-23
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où elles sont écrites | Champ obligatoire `hints` à côté de chaque outil ; table `WRITES` pour les services de gameplay | Un outil sans annotations ne compile pas, ou fait échouer un test |
+| « Destructif » | Supprime ou écrase un contenu entier, même annulable, ou agit sans retour. Ajouter ou régler une valeur ne compte pas | Si tout était destructif, l'IA demanderait confirmation à chaque geste et l'annotation ne dirait plus rien |
+| Outil à plusieurs modes | Le mode le plus risqué compte ; `use_tool` porte donc le pire cas | Le logiciel d'IA décide avant de voir les arguments |
+| « Tourné vers l'extérieur » | Internet, Steam, serveur distant, joueurs connectés et textes qu'ils écrivent | Ce qui en revient n'est pas sûr, ce qui y part ne se reprend pas |
+| Permissions | Inchangées | Les annotations informent, les permissions bloquent |

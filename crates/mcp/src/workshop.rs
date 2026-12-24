@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
 use crate::vehicle::{VEHICLE_TYPES_DIR, arg_between, arg_entity, leak, round2, rounded, to_value};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Définitions des outils de l'atelier.
 #[must_use]
@@ -66,6 +66,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "vehicle_catalog",
@@ -79,6 +80,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "vehicle_part",
@@ -93,6 +95,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &["id", "part"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "vehicle_repair",
@@ -105,6 +108,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_convert",
@@ -119,6 +123,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "vehicle_trailers",
@@ -134,6 +139,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &["id", "trailers"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "vehicle_arm",
@@ -147,6 +153,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_rails",
@@ -170,6 +177,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "vehicle_switch",
@@ -182,6 +190,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

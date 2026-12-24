@@ -15,6 +15,7 @@ use se_command::{Command, EntityId, assign_ids, entity_by_id};
 use se_ecs::Model3d;
 use serde_json::{Map, Value, json};
 
+use crate::ToolHints;
 use crate::bridge::ToolContent;
 use crate::config::Permission;
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
@@ -38,6 +39,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "anim_graph_set",
@@ -50,12 +52,14 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["path", "graph"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "anim_inspect",
             description: "État d'animation d'une entité : graphe (état, paramètres, fondu), émote, interaction, IK des pieds (appuis, bassin), ragdoll, et position monde de chaque os (vérification après step).",
             schema: object(json!({ "id": id_prop("Entité avec Model3d") }), &["id"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "anim_set_param",
@@ -66,6 +70,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "name", "value"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "anim_play_emote",
@@ -77,6 +82,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "clip"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "anim_events",
@@ -88,6 +94,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "anim_memory",
@@ -98,6 +105,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "anim_ragdoll",
@@ -108,6 +116,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ragdoll_push",
@@ -119,6 +128,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "velocity"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ragdoll_trip",
@@ -129,6 +139,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "direction"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "ragdoll_settings",
@@ -141,12 +152,14 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "ragdoll_state",
             description: "État du ragdoll actif d'un personnage : standing / stumbling / falling / down / getting_up, temps dans l'état, nombre de chutes, poids de la physique, réglages.",
             schema: object(json!({ "id": id_prop("Entité") }), &["id"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "allure_move",
@@ -161,12 +174,14 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "velocity"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "allure_state",
             description: "État d'Allure d'un personnage : vitesse voulue, clip courant et temps, clip quitté et poids du fondu, nombre de transitions, coût de la dernière recherche, pieds épinglés au sol, position et lacet.",
             schema: object(json!({ "id": id_prop("Entité") }), &["id"]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "allure_database",
@@ -177,6 +192,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["model"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "anim_foot_ik",
@@ -186,6 +202,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["id", "enabled"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "anim_start_interaction",
@@ -197,6 +214,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["a", "b"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "anim_retarget",
@@ -206,6 +224,7 @@ pub fn anim_tool_defs() -> Vec<ToolDef> {
                 &["source", "target"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

@@ -5,6 +5,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [Sem
 Chaque PR complète la section **Non publié** ; à la sortie d'une version, cette section devient `## [X.Y.Z] - AAAA-MM-JJ` et ses notes deviennent celles de la release GitHub.
 
 ## [Non publié]
+- **Chaque outil MCP dit s'il est risqué.** Les outils du moteur, de l'éditeur et du serveur portent les quatre annotations de la norme MCP : lecture seule, destructif, rejouable, tourné vers l'extérieur. Un logiciel d'IA sait ainsi quand vous demander confirmation. `tool_help` les donne aussi.
 - **Feuille de route 3 : phases 181 à 185, corps, voiture et liquides.** Chair et muscles comparés à sept chutes filmées, voiture mesurée roue par roue, mécanique visible sous le capot, et un socle qui ne calcule finement que ce qui se voit ou compte, liquides compris. Valeurs et vidéos allégées dans `docs/reference-corps-voiture/`. Rien n'est encore codé.
 - **Un jeu 3D qui s'ouvre encore plus vite.** Le moteur 3D démarre sans attendre les tracés de reflets, et la fenêtre se montre une fois la carte graphique ouverte. Sur le PC de mesure, la première image arrive en 16 s environ au premier lancement, au lieu de 22,7.
 - **Feuille de route 3 : phase 180, écrans de chargement.** Créés par MCP ou dans l'éditeur, avec une barre qui suit le travail réel : téléchargement, modèles, shaders, scène, connexion. Rien n'est encore codé.
@@ -48,6 +49,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **PNJ : plus de sur-place à un coin de mur.** Le chemin qui longeait un mur passait juste sur son bord ; un agent pouvait y tourner sans fin entre deux points. Il passe maintenant du côté libre.
 - **Ville RP : une place libre pour chaque joueur qui arrive.** Un joueur pouvait apparaître debout sur une voiture garée ; les 25 places d'arrivée sont maintenant toutes sur le trottoir, près d'une voiture à conduire.
 - **Points clairs sur les façades à l'ombre.** À une cinquantaine de mètres, la tranche ensoleillée d'un mur du kit de ville pouvait passer devant sa façade, un pixel de loin en loin.
+
+- Site : le petit jeu « Boules de neige » à télécharger pour Windows et Linux, avec son projet pour l'éditeur 0.2.0, en français et en anglais.
 
 ## [0.2.0] - 2026-12-23
 

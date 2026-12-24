@@ -26,7 +26,7 @@ use crate::dispatch::{Out, ToolContext, confirmed, json_text, safe_path};
 use crate::populate::{install_populate, load_kit};
 use crate::terrain::{bake_commands, baked_entities, terrain_files};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Outils de ce module (pour le catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -86,6 +86,8 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         description,
         schema: object(with_common(extra), &[]),
         permission: Permission::Scenes,
+        // Recrée les entités de la zone : mêmes objets, nouveaux identifiants.
+        hints: ToolHints::DESTROY,
     };
     vec![
         tool(
@@ -243,6 +245,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
     ]
 }

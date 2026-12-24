@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, confirmed, json_text, safe_path};
 use crate::tools::object;
-use crate::{Permission, ToolContent, ToolDef};
+use crate::{Permission, ToolContent, ToolDef, ToolHints};
 
 /// Kit utilisé quand l'appel n'en nomme pas.
 pub const DEFAULT_KIT_PATH: &str = "models/kit/ville_simple.sekit";
@@ -54,6 +54,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "vegetation_scatter",
@@ -71,6 +72,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["min", "max"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "vegetation_brush",
@@ -89,6 +91,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["mode", "center", "radius"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::DESTROY,
         },
     ];
     defs.extend(crate::nav::defs());

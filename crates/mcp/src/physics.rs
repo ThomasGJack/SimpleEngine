@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Portée (m) d'un rayon donné par une direction, sans `max_distance`.
 const DEFAULT_REACH: f32 = 1000.0;
@@ -61,6 +61,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["from"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "physics_sweep",
@@ -75,12 +76,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["shape", "from", "to"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "physics_world",
             description: "État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles. `reduced: true` : trop de corps bougent (plus que `full_detail_bodies`), la physique fait moins de sous-pas pour tenir la cadence ; ce seuil se règle avec le composant PhysicsBudget {\"full_detail_bodies\": 10000} posé sur une entité de la scène (0 : jamais).",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "physics_reference",
@@ -97,6 +100,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "physics_load",
@@ -111,6 +115,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "physics_show",
@@ -120,6 +125,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

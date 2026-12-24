@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::dispatch::{Out, json_text};
 use crate::tools::{ToolDef, object};
 use crate::vehicle::{arg_entity, leak, rounded, to_value};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Définitions des outils.
 #[must_use]
@@ -28,6 +28,7 @@ pub fn damage_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "vehicle_damage_settings",
@@ -47,6 +48,7 @@ pub fn damage_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "vehicle_crash",
@@ -67,6 +69,7 @@ pub fn damage_tool_defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
     ]
 }

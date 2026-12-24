@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &[
@@ -49,6 +49,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["id"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "heat_room",
@@ -65,6 +66,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "heat_spray",
@@ -84,18 +86,21 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "heat_state",
             description: "Thermomètre : pour chaque objet chaud, brûlé ou en flammes (ou le seul `id`), température moyenne et de surface en °C, températures le long de son plus grand axe (`along`), puissance des flammes (kW), combustible restant, résistance restante (`strength`, 0 à 1), part fondue ; pour chaque pièce, température, oxygène et fumée. Un objet absent de la liste est à la température de l'air.",
             schema: object(json!({ "id": id }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "heat_at",
             description: "Ce que subit quelqu'un en `position` : température de l'air, oxygène, fumée, rayonnement des feux (kW/m²) et danger (`aucun`, `douloureux`, `mortel`).",
             schema: object(json!({ "position": vec3 }), &["position"]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "heat_glow",
@@ -105,6 +110,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["celsius"],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

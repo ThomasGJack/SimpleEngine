@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
@@ -28,12 +28,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_learning_status",
             description: "État de l'apprentissage des mini IA Instinct pendant la partie : réglages (actif, cerveaux autorisés, budget CPU, écart maximal), pause éventuelle (budget dépassé, retour automatique), et pour chaque cerveau : fenêtres jouées, écart au cerveau gelé, satisfaction des groupes « plus » et « moins ». Lecture seule.",
             schema: object(json!({}), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "brain_learning_set",
@@ -49,12 +51,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["enabled"],
             ),
             permission: Permission::Run,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "brain_learning_reset",
             description: "Retour au cerveau gelé en un clic : tous les PNJ reprennent le fichier .sebrain, ce qui a été appris pendant la partie est oublié et l'apprentissage reprend de zéro s'il reste actif (le désactiver avec brain_learning_set enabled=false). Renvoie le nombre de PNJ remis.",
             schema: object(json!({}), &[]),
             permission: Permission::Run,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }

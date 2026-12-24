@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, json_text};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContext};
+use crate::{Permission, ToolContext, ToolHints};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
 pub(crate) const EFFECTS: [&str; 28] = [
@@ -70,36 +70,42 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
             description: "Réglages de rendu 3D (HDR, post-traitement) : préréglage et surcharges de la scène (composant RenderSettings), réglages effectifs complets appliqués à la dernière image, GPU détecté et préréglage conseillé. Faire une capture (screenshot) d'abord si « effective » est absent.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_lueur",
             description: "État de Lueur (éclairage global dynamique, phase 70) après la dernière image : actif ou non, rayons « matériel » (RT, TLAS) ou « logiciel » (champ de distance) et pourquoi, volumes (origine, taille d'un voxel), sondes, rayons par image, reconstructions du champ, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"lueur\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_render_profile",
             description: "Profil de la dernière image 3D (phase 91, Tamis) : temps CPU de préparation, temps GPU par passe (ombres, sondes, Lueur, pré-passe et occlusion Hi-Z, scène, transparents, post-traitement ; si le GPU fournit des horodatages), objets reçus, dessinés par la caméra, écartés hors champ, trop petits ou cachés derrière d'autres objets (occlusion Hi-Z, phase 93), dessinés avec un niveau de détail simplifié, dessinés et écartés dans les ombres et les sondes, appels de dessin et triangles, mémoire vidéo des modèles (budget, occupation, déchargés, en attente), palier de qualité automatique et la cadence à l'écran (phase 97 : FPS, médiane, 95ᵉ et 99ᵉ centiles, saccades, mode de présentation ; fenêtre seulement). Faire une capture (screenshot) d'abord. Pour savoir ce qui coûte dans une scène lente ; régler le tri avec set_render_effect {\"effect\": \"culling\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "test_gpu_loss",
             description: "Essai de solidité (phase 120) : provoque une vraie perte du GPU, comme un pilote qui redémarre, à la prochaine image du jeu (ou à la prochaine capture sans fenêtre). Le rendu est recréé et la partie continue. Attendre une seconde ou faire une capture (screenshot), puis lire get_gpu_recovery.",
             schema: object(json!({}), &[]),
             permission: Permission::Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "get_gpu_recovery",
             description: "Reprises du rendu après une perte du GPU (phase 120) : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "get_myriade",
             description: "État de Myriade (milliers de lumières ombrées, phase 71) après la dernière image : lumières reçues, rangées en grappes, visibles, ombrées par cubemap (4 au plus) ou par lancer de rayons, rayons par pixel, tirage au sort (avec TAA), grappes utilisées et pleines, réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_render_effect {\"effect\": \"myriade\", ...} ; ajouter des lumières avec lights_add.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "lights_add",
@@ -133,12 +139,14 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                 &["lights"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "get_ray_tracing",
             description: "État du ray tracing matériel (phase 104) après la dernière image : GPU compatible ou non et pourquoi, effets réellement tracés (ombres, reflets, occlusion, path tracing), débruitage, taille tracée, instances de la TLAS, échantillons du path tracing, replis utilisés (carte d'ombre, SSAO, SSR), réglages effectifs et surcharge de la scène. Faire une capture (screenshot) d'abord. Régler avec set_raytracing (mode) ou set_render_effect {\"effect\": \"ray_tracing\", ...}.",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "set_render_quality",
@@ -151,6 +159,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                 &["quality"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "set_render_effect",
@@ -167,6 +176,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                 &["effect", "settings"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "apply_color_look",
@@ -179,6 +189,7 @@ pub(crate) fn render_tool_defs() -> Vec<ToolDef> {
                 &["look"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
     ]
 }

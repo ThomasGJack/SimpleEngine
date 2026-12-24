@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolDef};
+use crate::{Permission, ToolDef, ToolHints};
 
 /// Noms des outils de ce module.
 pub(crate) const TOOLS: &[&str] = &[
@@ -67,6 +67,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "electric_cable",
@@ -94,6 +95,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "electric_magnet",
@@ -109,6 +111,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "electric_strike",
@@ -118,12 +121,14 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                 &["position"],
             ),
             permission: Permission::Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "electric_state",
             description: "Multimètre : pour chaque appareil et chaque câble (ou `id` et ce qui y est relié), tension (V), courant (A), puissance (W, négative : fournie), niveau (`level` : lumière, vitesse ou charge, 0 à 1), température (°C) et panne avec sa raison (`why`) ; totaux fournis, reçus et perdus dans les câbles ; personnes électrisées ; dernier coup de foudre ; branchements impossibles (`problems`). Au-delà de 200 lignes, seuls les totaux et les pannes sont rendus : précisez `id`.",
             schema: object(json!({ "id": id }), &[]),
             permission: Permission::Read,
+            hints: ToolHints::READ,
         },
     ]
 }

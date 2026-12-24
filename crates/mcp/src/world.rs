@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolContext};
+use crate::{Permission, ToolContent, ToolContext, ToolHints};
 
 /// Définitions des outils du streaming de monde.
 #[must_use]
@@ -52,12 +52,14 @@ pub fn world_tool_defs() -> Vec<ToolDef> {
                 &["scene", "name"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "world_open_map",
             description: "Ouvre une carte streamée (.seworld relatif aux assets) dans le streamer de monde : ses tuiles se chargeront en arrière-plan autour des sources (world_set_source). Plusieurs cartes peuvent être ouvertes (MapId différents) ; la première est la carte par défaut. Rouvrir une carte déjà ouverte la relit.",
             schema: object(json!({ "path": { "type": "string" } }), &["path"]),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "world_status",
@@ -73,6 +75,7 @@ pub fn world_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "world_set_source",
@@ -89,6 +92,7 @@ pub fn world_tool_defs() -> Vec<ToolDef> {
                 &["name"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "world_add_interior",
@@ -106,6 +110,7 @@ pub fn world_tool_defs() -> Vec<ToolDef> {
                 &["name", "scene", "door"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "world_create_instance",
@@ -121,12 +126,14 @@ pub fn world_tool_defs() -> Vec<ToolDef> {
                 &["template"],
             ),
             permission: Scenes,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "world_list_maps",
             description: "Liste les cartes ouvertes sur ce serveur (ID, nom, fichier, taille en m, côté de tuile, tuiles, entités, intérieurs, modèles d'instance, instances ouvertes) et les fichiers .seworld trouvés dans les assets (dossier worlds/).",
             schema: object(json!({}), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
     ]
 }

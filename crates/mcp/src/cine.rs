@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ScreenshotRequest, ToolContent, ToolContext};
+use crate::{Permission, ScreenshotRequest, ToolContent, ToolContext, ToolHints};
 
 fn filter_props() -> Value {
     json!({
@@ -83,6 +83,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["path", "duration"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "cine_add_key",
@@ -98,12 +99,14 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::SET,
         },
         ToolDef {
             name: "cine_list",
             description: "Sans `path` : liste les cinématiques (.secine) et replays (.sereplay) du dossier assets. Avec `path` : détail d'une cinématique (durée, fps, pistes, clés, caméra, événements) ou d'un replay (ticks, durée, entités).",
             schema: object(json!({ "path": { "type": "string" } }), &[]),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "cine_preview",
@@ -121,6 +124,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["path", "t"],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "cine_export_video",
@@ -144,6 +148,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["path", "output"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "photo_capture",
@@ -162,6 +167,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &[],
             ),
             permission: Read,
+            hints: ToolHints::READ,
         },
         ToolDef {
             name: "photo_save",
@@ -182,6 +188,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["output"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
         ToolDef {
             name: "replay_record",
@@ -195,12 +202,14 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Run,
+            hints: ToolHints::DESTROY,
         },
         ToolDef {
             name: "replay_stop",
             description: "Termine l'enregistrement continu lancé par replay_record et écrit le fichier .sereplay. Annulable (le fichier).",
             schema: object(json!({}), &[]),
             permission: Run,
+            hints: ToolHints::CHANGE,
         },
         ToolDef {
             name: "replay_play",
@@ -214,6 +223,7 @@ pub(crate) fn cine_tool_defs() -> Vec<ToolDef> {
                 &["path"],
             ),
             permission: Scenes,
+            hints: ToolHints::OVERWRITE,
         },
     ]
 }
