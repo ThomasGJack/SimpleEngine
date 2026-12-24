@@ -1,0 +1,401 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "réglages de rendu",
+        "RenderSettings": {
+          "quality": "high"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "ciel",
+        "Environment": {
+          "time_of_day": 15.0,
+          "day_length": 0.0,
+          "wind": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "pelouse",
+        "Transform3d": {
+          "translation": [
+            0,
+            -0.1,
+            0
+          ],
+          "scale": [
+            80,
+            0.2,
+            80
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.16,
+            0.27,
+            0.08,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.95
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "allée",
+        "Transform3d": {
+          "translation": [
+            0,
+            0.01,
+            3
+          ],
+          "scale": [
+            2,
+            0.02,
+            12
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.5,
+            0.47,
+            0.42,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.85
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "maison",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.5,
+            -6
+          ],
+          "scale": [
+            7,
+            3,
+            5
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.82,
+            0.78,
+            0.7,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.9
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "toit",
+        "Transform3d": {
+          "translation": [
+            0,
+            3.15,
+            -6
+          ],
+          "scale": [
+            7.8,
+            0.3,
+            5.8
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.45,
+            0.13,
+            0.08,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "porte",
+        "Transform3d": {
+          "translation": [
+            0,
+            1.05,
+            -3.46
+          ],
+          "scale": [
+            1,
+            2.1,
+            0.06
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.25,
+            0.13,
+            0.06,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.5
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vitre gauche",
+        "Transform3d": {
+          "translation": [
+            -2.1,
+            1.6,
+            -3.47
+          ],
+          "scale": [
+            1.3,
+            1.1,
+            0.05
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.03,
+            0.04,
+            0.05,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.03
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "vitre droite",
+        "Transform3d": {
+          "translation": [
+            2.1,
+            1.6,
+            -3.47
+          ],
+          "scale": [
+            1.3,
+            1.1,
+            0.05
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.03,
+            0.04,
+            0.05,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.03
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "banc",
+        "Transform3d": {
+          "translation": [
+            -2.6,
+            0.45,
+            -1.5
+          ],
+          "scale": [
+            1.8,
+            0.1,
+            0.5
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.4,
+            0.24,
+            0.12,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "pied de banc gauche",
+        "Transform3d": {
+          "translation": [
+            -3.3,
+            0.2,
+            -1.5
+          ],
+          "scale": [
+            0.1,
+            0.4,
+            0.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.2,
+            0.2,
+            0.2,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "pied de banc droit",
+        "Transform3d": {
+          "translation": [
+            -1.9,
+            0.2,
+            -1.5
+          ],
+          "scale": [
+            0.1,
+            0.4,
+            0.4
+          ]
+        },
+        "Model3d": {
+          "model": "@cube"
+        },
+        "Material3d": {
+          "base_color": [
+            0.2,
+            0.2,
+            0.2,
+            1.0
+          ],
+          "metallic": 0,
+          "roughness": 0.8
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "boule de jardin",
+        "Transform3d": {
+          "translation": [
+            2.4,
+            0.5,
+            0.2
+          ]
+        },
+        "Model3d": {
+          "model": "@sphere"
+        },
+        "Material3d": {
+          "base_color": [
+            0.9,
+            0.92,
+            0.95,
+            1.0
+          ],
+          "metallic": 1,
+          "roughness": 0.06
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "arbre",
+        "Transform3d": {
+          "translation": [
+            5.8,
+            0,
+            -3
+          ]
+        },
+        "Model3d": {
+          "model": "@arbre"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "sapin",
+        "Transform3d": {
+          "translation": [
+            -6.5,
+            0,
+            -4
+          ]
+        },
+        "Model3d": {
+          "model": "@sapin"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "caméra",
+        "Transform3d": {
+          "translation": [
+            1.2,
+            1.8,
+            8.5
+          ]
+        },
+        "Camera3d": {
+          "fov": 50,
+          "target": [
+            -0.3,
+            1.4,
+            -4
+          ]
+        }
+      }
+    }
+  ]
+}
