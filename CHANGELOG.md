@@ -25,6 +25,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Double-clic sur un `.seproj`** : sous Linux, il ouvre l'éditeur. Un projet d'une version plus récente affiche une explication ; sous Windows, rien ne se passait.
 - **Linux : le raccourci du bureau s'ouvre** sous Cinnamon et XFCE, et « Jouer à plusieurs » ne remplit plus les messages sur un ordinateur sans carte son.
 - Wiki : les pages pour débuter reprennent les noms affichés par l'éditeur.
+- **La mémoire du serveur ne grandit plus avec le temps.** Le moteur gardait une trace de chaque composant retiré, des dizaines par tick, sans jamais les effacer : environ 20 Mo de plus par heure, même sans joueur. Elles sont maintenant oubliées au tick suivant, sur le serveur, en solo et chez les joueurs en ligne.
 - **Jeu de course en ligne : la voiture attend sa route.** Pendant que la route se construisait chez un joueur, sa voiture tombait à travers le sol, puis remontait d'un coup.
 - **En ligne, plus de sauts sous un serveur débordé.** Quand le serveur prenait plus de trois secondes de retard, le jeu oubliait les commandes les plus anciennes et le joueur, ou sa voiture, revenait en arrière à chaque réponse. Il attend maintenant le serveur, puis repart d'où il est.
 - **Jeux en ligne : les sons des scripts s'entendent.** `audio.play`, `audio.music` et les autres demandes `audio.*` d'un script de joueur restaient muettes en ligne, sauf dans un jeu de voiture.

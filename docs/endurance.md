@@ -53,6 +53,8 @@ sudo systemd-run --unit=se-endurance --uid="$USER" \
 
 `MALLOC_MMAP_THRESHOLD_` fait reprendre tout de suite à Linux les gros blocs rendus : la mémoire mesurée est alors celle dont le serveur se sert, sans celle que Linux met de côté. `scripts/deploy-linux.sh` pose le même réglage.
 
+L'historique des joueurs met 30 minutes à se remplir ; après, la courbe doit rester plate. Une pente qui dure vient d'une liste jamais vidée : `cargo test --release -p server --test memoire_longue_partie -- --nocapture` la cherche en quelques minutes, sans attendre des heures (`SE_TICKS` et `SE_BOTS` pour aller plus loin).
+
 Juste après, la garde du disque : toutes les cinq minutes, elle arrête l'essai proprement s'il reste moins de 10 Go.
 
 ```bash
