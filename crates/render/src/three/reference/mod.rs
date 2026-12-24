@@ -236,6 +236,41 @@ pub(crate) struct LightTargets<'a> {
     pub velocity: &'a wgpu::TextureView,
     /// Réservoirs de l'image précédente, puis de celle-ci.
     pub reservoirs: [&'a wgpu::Buffer; 2],
+    /// Des pixels sont laissés de côté : ceux à éclairer sont rangés dans cette liste.
+    pub list: Option<&'a LitList>,
+}
+
+/// Pixels à éclairer, écrits par `cs_surface` et lus par `cs_light`.
+pub(crate) struct LitList {
+    pixels: wgpu::Buffer,
+    /// Groupes à lancer, recopiés de l'en-tête de `pixels`.
+    groups: wgpu::Buffer,
+}
+
+/// Mots avant les pixels (`LIST_HEAD`).
+const LIST_HEAD: u64 = 4;
+/// Rangées de groupes (`LIST_ROWS`).
+const LIST_ROWS: u32 = 8;
+
+impl LitList {
+    pub(crate) fn new(device: &wgpu::Device, (width, height): (u32, u32)) -> Self {
+        let buffer = |label, size, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        Self {
+            pixels: buffer(
+                "se_render.light_list",
+                (LIST_HEAD + u64::from(width) * u64::from(height)) * 4,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            ),
+            groups: buffer("se_render.light_groups", 12, wgpu::BufferUsages::INDIRECT),
+        }
+    }
 }
 
 /// Octets d'un réservoir par pixel (`RESERVOIR_WORDS`).
@@ -809,14 +844,15 @@ impl ReferenceTracer {
             bind_view(16, targets.past_guide),
             bind_view(17, targets.velocity),
             bind(18, targets.reservoirs[0]),
-            bind(19, targets.reservoirs[1]),
+            bind(
+                19,
+                targets.list.map_or(targets.reservoirs[1], |l| &l.pixels),
+            ),
         ];
         let pass = (
             &self.programs.light_layout,
             self.programs.light[usize::from(request.reuse.is_some())].get(),
-            // Avec le réemploi, un pixel laissé de côté garde aussi son réservoir ; et `spread` vise
-            // plusieurs points du pixel : `cs_light` s'en occupe.
-            (request.reuse.is_none() && !spread).then(|| self.programs.surface.get()),
+            targets.list.map(|l| (self.programs.surface.get(), l)),
         );
         self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
     }
@@ -832,7 +868,7 @@ impl ReferenceTracer {
         (layout, pipeline, surface): (
             &wgpu::BindGroupLayout,
             &ComputePipeline,
-            Option<&ComputePipeline>,
+            Option<(&ComputePipeline, &LitList)>,
         ),
         outputs: &[wgpu::BindGroupEntry<'_>],
     ) {
@@ -888,14 +924,29 @@ impl ReferenceTracer {
             layout,
             entries: &[&inputs, outputs].concat(),
         });
+        let (across, down) = (request.size.0.div_ceil(8), request.size.1.div_ceil(8));
+        if let Some((surface, list)) = surface {
+            gpu.queue
+                .write_buffer(&list.pixels, 0, bytemuck::cast_slice(&[0, LIST_ROWS, 1, 0]));
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("se_render.light_surface"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(surface);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(across, down, 1);
+            drop(pass);
+            encoder.copy_buffer_to_buffer(&list.pixels, 0, &list.groups, 0, 12);
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.reference_trace"),
             timestamp_writes: None,
         });
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
-        for pipeline in surface.into_iter().chain([pipeline]) {
-            pass.set_pipeline(pipeline);
-            pass.dispatch_workgroups(request.size.0.div_ceil(8), request.size.1.div_ceil(8), 1);
+        match surface {
+            Some((_, list)) => pass.dispatch_workgroups_indirect(&list.groups, 0),
+            None => pass.dispatch_workgroups(across, down, 1),
         }
     }
 

@@ -92,7 +92,9 @@ struct Instance {
 @group(0) @binding(16) var past_guide: texture_2d<u32>;
 @group(0) @binding(17) var velocity_tex: texture_2d<f32>;
 @group(0) @binding(18) var<storage, read> past_reservoirs: array<u32>;
-@group(0) @binding(19) var<storage, read_write> reservoirs: array<u32>;
+// Sans réemploi, sa place sert à la liste des pixels à éclairer : groupes à lancer (x, y, z), nombre
+// de pixels, puis leurs places (x, y sur 16 bits).
+@group(0) @binding(19) var<storage, read_write> reservoirs: array<atomic<u32>>;
 
 // Réemploi des tirages compilé ou non (`trace_source`).
 //#kept
@@ -1474,10 +1476,23 @@ fn packed_color(c: vec3<f32>) -> u32 {
 // Phase 121, « ultra » : même calcul que l'image de référence, séparé en lumière diffuse,
 // reflet et lumière de la surface elle-même, avec de quoi débruiter les deux premières.
 //
-// Chaque exécution s'occupe de deux pixels voisins, à éclairer d'abord : quand `cs_plan` n'en
-// garde qu'un sur deux, aucune ne reste sans travail.
+// Quand `cs_plan` en laisse de côté, les pixels viennent de la liste de `cs_surface`. Sinon, chaque
+// exécution s'occupe de deux pixels voisins, à éclairer d'abord : aucune ne reste sans travail.
 @compute @workgroup_size(4, 8)
-fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
+fn cs_light(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_index) local: u32,
+) {
+    if params.rays.y == 1u {
+        let i = (group.x * LIST_ROWS + group.y) * 32u + local;
+        if i < atomicLoad(&reservoirs[3]) {
+            let word = atomicLoad(&reservoirs[LIST_HEAD + i]);
+            let p = vec2<u32>(word & 0xffffu, word >> 16u);
+            light_pixel(p, turn_of(p));
+        }
+        return;
+    }
     let pair = array<vec2<u32>, 2>(vec2<u32>(id.x * 2u, id.y), vec2<u32>(id.x * 2u + 1u, id.y));
     let turns = vec2<u32>(turn_of(pair[0]), turn_of(pair[1]));
     let swap = u32(turns.x == 0u && turns.y != 0u);
@@ -1506,9 +1521,15 @@ fn is_sky(p: vec2<u32>) -> bool {
     return textureDimensions(plan_tex).x > 1u && textureLoad(plan_tex, vec2<i32>(p), 0).y == 2.0;
 }
 
-// Vrai si `cs_surface` écrit ce pixel : pas éclairé à cette image, ou ciel sans rien de transparent.
-fn left_out(p: vec2<u32>, turn: u32) -> bool {
-    return params.rays.y == 1u && (turn == 0u || (params.scene.w == 0u && is_sky(p)));
+// Mots avant la liste des pixels à éclairer, et rangées de groupes lancées (`cs_light`) : une seule
+// dépasserait le nombre de groupes permis en 4K.
+const LIST_HEAD: u32 = 4u;
+const LIST_ROWS: u32 = 8u;
+
+fn list_pixel(p: vec2<u32>) {
+    let i = atomicAdd(&reservoirs[3], 1u);
+    atomicStore(&reservoirs[LIST_HEAD + i], p.x | (p.y << 16u));
+    atomicMax(&reservoirs[0], i / (32u * LIST_ROWS) + 1u);
 }
 
 // Pixels laissés de côté par `cs_plan` : leur surface seulement, pour retrouver la lumière des
@@ -1516,18 +1537,28 @@ fn left_out(p: vec2<u32>, turn: u32) -> bool {
 // 4 ms à eux seuls sur une RTX 5070 Ti en 1080p.
 @compute @workgroup_size(8, 8)
 fn cs_surface(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= params.size.x || id.y >= params.size.y || !left_out(id.xy, turn_of(id.xy)) {
+    if id.x >= params.size.x || id.y >= params.size.y {
+        return;
+    }
+    let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(params.size.xy);
+    let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
+    let dir = normalize(far.xyz / far.w - params.camera.xyz);
+    let sky_only = is_sky(id.xy);
+    // Dans le ciel, seulement ce qui est transparent : du verre, s'il y en a.
+    var lighted = turn_of(id.xy) != 0u;
+    if sky_only {
+        lighted = params.scene.w == 1u && trace_ray(params.camera.xyz, dir, FAR, MASK_TRANSPARENT).found;
+    }
+    if lighted {
+        list_pixel(id.xy);
         return;
     }
     let p = vec2<i32>(id.xy);
     var guide = vec4<u32>(0u);
     var direct = vec4<f32>(0.0);
     var lit = vec4<f32>(0.0);
-    if !is_sky(id.xy) {
+    if !sky_only {
         seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z)));
-        let uv = (vec2<f32>(id.xy) + 0.5) / vec2<f32>(params.size.xy);
-        let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
-        let dir = normalize(far.xyz / far.w - params.camera.xyz);
         var origin = params.camera.xyz;
         for (var crossings = 0u; crossings <= MAX_CROSSINGS; crossings++) {
             let hit = trace_ray(origin, dir, FAR, MASK_ALL);
@@ -1572,7 +1603,7 @@ fn cs_surface(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 fn light_pixel(id: vec2<u32>, turn: u32) {
-    if id.x >= params.size.x || id.y >= params.size.y || left_out(id, turn) {
+    if id.x >= params.size.x || id.y >= params.size.y {
         return;
     }
     skip_alpha = true;
