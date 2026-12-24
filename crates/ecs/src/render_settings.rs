@@ -497,6 +497,9 @@ overrides!(
         resolution: u32,
         /// Images pour refaire tous les nuages : 1, 4 ou 16.
         refresh: u32,
+        /// Rayons qui rebondissent dans les nuages, par image et par point de la carte du ciel
+        /// (0 à 16, 0 : jamais) : ils corrigent leur lumière en quelques secondes.
+        bounces: u32,
     }
 );
 

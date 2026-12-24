@@ -20,6 +20,7 @@ const AIR_SIZE: vec2<u32> = vec2<u32>(AIR_WIDTH, AIR_HEIGHT);
 @group(2) @binding(4) var ray_far: texture_2d<f32>;
 @group(2) @binding(5) var layer: texture_2d<f32>;
 @group(2) @binding(6) var smooth_edge: sampler;
+@group(2) @binding(7) var bounced: texture_2d<f32>;
 
 struct Full {
     @builtin(position) clip: vec4<f32>,
@@ -78,6 +79,33 @@ fn fs_air(in: Full) -> AirOut {
     return AirOut(vec4<f32>(air.r, 1.0), vec4<f32>(air.m, 1.0));
 }
 
+// --- Rebonds --------------------------------------------------------------------------------
+// Toutes les directions dans un carré : un octaèdre déplié, le zénith au milieu.
+
+fn sphere_to_square(d: vec3<f32>) -> vec2<f32> {
+    let p = d.xz / (abs(d.x) + abs(d.y) + abs(d.z));
+    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    return select((1.0 - abs(p.yx)) * side, p, d.y >= 0.0) * 0.5 + 0.5;
+}
+
+fn square_to_sphere(uv: vec2<f32>) -> vec3<f32> {
+    let p = uv * 2.0 - 1.0;
+    let y = 1.0 - abs(p.x) - abs(p.y);
+    let side = select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let xz = select((1.0 - abs(p.yx)) * side, p, y >= 0.0);
+    return normalize(vec3<f32>(xz.x, y, xz.y));
+}
+
+// Correction de la lumière d'un nuage vu à `distance` dans la direction `rd`, d'après les rayons
+// qui y rebondissent pour de vrai (`bounce.wgsl`).
+fn bounce_ratio(rd: vec3<f32>, distance: f32) -> f32 {
+    if vault.anchor.w < 0.5 {
+        return 1.0;
+    }
+    let dir = normalize(rd * distance - vault.anchor.xyz);
+    return textureSampleLevel(bounced, smooth_edge, sphere_to_square(dir), 0.0).r;
+}
+
 // --- Rayons ---------------------------------------------------------------------------------
 
 struct Ray {
@@ -120,7 +148,7 @@ fn trace(at: vec2<f32>) -> Ray {
     if covered > 0.0 {
         let clear = haze(c.distance, rd);
         let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
-        color += c.color * clear + air * (1.0 - clear) * covered;
+        color += c.color * bounce_ratio(rd, c.distance) * clear + air * (1.0 - clear) * covered;
         flash = c.flash * clear;
     }
     // Ce que l'œil suit : le nuage, ou les cirrus là où il n'y en a pas.
@@ -233,13 +261,24 @@ fn fs_blend(in: Full) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_sky(in: Full) -> @location(0) vec4<f32> {
+    return sky_shown(in, true);
+}
+
+// Pour les mesures : la référence des nuages n'a pas le disque du soleil.
+@fragment
+fn fs_no_disk(in: Full) -> @location(0) vec4<f32> {
+    return sky_shown(in, false);
+}
+
+// Ciel et nuages de la couche, avec ou sans le disque du soleil.
+fn sky_shown(in: Full, disk: bool) -> vec4<f32> {
     let rd = view_ray(in.ndc);
     let c = textureSampleLevel(layer, smooth_edge, vec2<f32>(in.ndc.x, -in.ndc.y) * 0.5 + 0.5, 0.0);
     let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
     var color: vec3<f32>;
     if LIVES {
         let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
-        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), true);
+        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), disk);
         color = behind * clouds.a + clouds.rgb;
         // Comme `fs_living` : un vaisseau qui monte laisse les nuages sous lui.
         if nature.origin.w > 0.3 {

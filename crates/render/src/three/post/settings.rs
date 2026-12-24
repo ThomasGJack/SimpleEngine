@@ -703,6 +703,9 @@ pub struct SkyVault {
     pub resolution: u32,
     /// Images pour refaire tous les nuages : 1, 4 ou 16.
     pub refresh: u32,
+    /// Rayons qui rebondissent pour de vrai dans les nuages, par image et par point d'une carte du
+    /// ciel : ils corrigent leur lumière en quelques secondes (0 à 16, 0 : jamais).
+    pub bounces: u32,
 }
 
 impl Default for SkyVault {
@@ -711,6 +714,7 @@ impl Default for SkyVault {
             enabled: true,
             resolution: 1,
             refresh: 16,
+            bounces: 4,
         }
     }
 }
@@ -1038,6 +1042,7 @@ impl PostSettings {
                 sky: SkyVault {
                     resolution: 2,
                     refresh: 4,
+                    bounces: 0,
                     ..base.sky
                 },
                 transparency: Transparency {
@@ -1172,6 +1177,7 @@ impl PostSettings {
             Quality::Ultra => Self {
                 sky: SkyVault {
                     refresh: 4,
+                    bounces: 8,
                     ..base.sky
                 },
                 half_res_effects: false,

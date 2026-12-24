@@ -100,9 +100,15 @@ fn matter(p: vec3<f32>, m: vec4<f32>, fine: bool) -> Matter {
     var rain = m.z * step(p.y, base + 400.0);
     rain += cloud_data.stratus.w * step(p.y, cloud_data.stratus.y);
     if rain > 0.01 {
-        // Les rideaux de pluie ne sont pas uniformes.
-        let streak = textureSampleLevel(noise_tex, wrap, vec3<f32>(q.x, 0.0, q.z) / NOISE_SIZE * 2.7, 0.0).g;
-        out.rain = 0.00025 * pow(rain, 0.67) * (0.4 + 1.2 * streak);
+        // Des traînées penchées par le vent. Au bord de l'averse, il n'en reste que quelques-unes :
+        // sans cela, le rideau serait un cylindre aux bords droits.
+        let lean = cloud_data.drift.xy / (length(cloud_data.drift.xy) + 1.0) * 0.6 * p.y;
+        let at = vec3<f32>(q.x + lean.x, 0.35 * p.y, q.z + lean.y) / NOISE_SIZE;
+        let wide = textureSampleLevel(noise_tex, wrap, at * 1.3, 0.0).g;
+        let thin = textureSampleLevel(noise_tex, wrap, at * vec3<f32>(6.1, 1.0, 6.1), 0.0).g;
+        let shaft = remap(0.7 * wide + 0.3 * thin, 0.3, 0.7);
+        let there = smoothstep(0.0, 1.0, rain / 28.0 - 1.9 * (1.0 - shaft));
+        out.rain = 0.00025 * pow(rain, 0.67) * (0.4 + 1.2 * thin) * there;
     }
     return out;
 }
@@ -455,6 +461,9 @@ fn clear_air_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
     return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
+// Éclat d'une étoile : assez pour un point net, trop peu pour percer un nuage épais.
+const STAR: f32 = 0.35;
+
 // Ce qui est derrière les nuages : air, étoiles, disque du soleil (`disk`), cirrus (`veil`), sol
 // sous l'horizon et traits des éclairs.
 fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, disk: bool) -> vec3<f32> {
@@ -462,7 +471,7 @@ fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, 
     var sky = air;
     if disk {
         if night > 0.01 && rd.y > 0.0 {
-            sky += vec3<f32>(step(0.9975, hash31(floor(rd * 300.0))) * night * 2.0);
+            sky += vec3<f32>(step(0.9975, hash31(floor(rd * 300.0))) * night * STAR);
         }
         if dot(rd, nature.sun.xyz) > 0.99996 && rd.y > -0.01 {
             sky += nature.sun_color.rgb * 60.0;

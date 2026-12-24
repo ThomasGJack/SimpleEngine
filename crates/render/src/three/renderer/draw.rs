@@ -680,6 +680,10 @@ impl Renderer3d {
                 if living.is_some() {
                     let layouts = [self.nature.shared().0, self.clouds.shared().0];
                     self.vault.wake_over(&gpu.device, layouts);
+                    if settings.sky.bounces > 0 {
+                        let jobs = (self.vault).wake_bounce(&gpu.device, layouts, self.patient);
+                        self.spare.run(jobs, false);
+                    }
                 }
                 self.vault.prepare(
                     gpu,
