@@ -373,7 +373,7 @@ Dernière étape, le même soir : deux pixels par exécution dans la liste (`6b8
 - **Temps :** le but de ÷2 est tenu dans les sept scènes mesurées aux deux dates. La pièce noire n'a pas été remesurée.
 - **Écart :** à l'arrêt, les huit scènes passent sous 0,05. Les techniques coûtent encore de 0,001 à 0,005 à l'arrêt, et jusqu'à 0,007 en mouvement (rue).
 - **Arêtes :** les points clairs isolés passent de 138 à 2 à l'arrêt et de 129 à 14 en mouvement (vue de la boule chromée). Il en reste surtout au bord droit de l'écran quand la caméra bouge.
-- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais elle reste bien plus granuleuse que la référence, à l'arrêt comme en mouvement.
+- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais elle reste bien plus granuleuse que la référence. Suite dans le conteneur (240 × 135, `--start game`, boule seule, écart moyen à une médiane 3 × 3 sur 255) : 7,2 → 4,4 après 60 images à l'arrêt, 2,5 → 1,4 en marchant lentement. À confirmer sur la RTX. Un panoramique très rapide montre encore du grain : la boule vient d'entrer dans l'image.
 
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references
