@@ -1,0 +1,325 @@
+{
+  "version": 1,
+  "skeleton_bones": [
+    "bassin",
+    "torse",
+    "tete",
+    "bras.G",
+    "bras.D",
+    "cuisse.G",
+    "cuisse.D",
+    "tibia.G",
+    "tibia.D"
+  ],
+  "parts": [
+    {
+      "id": "corps_mince",
+      "slot": "corps",
+      "model": "corps/corps_mince.glb",
+      "tags": [
+        "mince"
+      ],
+      "morphs": [
+        "corpulence"
+      ],
+      "fit": {
+        "corpulence": -0.45
+      }
+    },
+    {
+      "id": "corps_moyen",
+      "slot": "corps",
+      "model": "corps/corps_moyen.glb",
+      "tags": [
+        "moyen"
+      ],
+      "morphs": [
+        "corpulence"
+      ]
+    },
+    {
+      "id": "corps_costaud",
+      "slot": "corps",
+      "model": "corps/corps_costaud.glb",
+      "tags": [
+        "costaud",
+        "large"
+      ],
+      "morphs": [
+        "corpulence"
+      ],
+      "fit": {
+        "corpulence": 0.62
+      }
+    },
+    {
+      "id": "tete_ronde",
+      "slot": "tete",
+      "model": "tete/tete_ronde.glb",
+      "tags": [
+        "ronde"
+      ],
+      "morphs": [
+        "nez",
+        "machoire",
+        "sourire",
+        "bouche_ouverte",
+        "levres_rondes",
+        "levres_etirees",
+        "levres_fermees",
+        "levres_dents"
+      ]
+    },
+    {
+      "id": "tete_ovale",
+      "slot": "tete",
+      "model": "tete/tete_ovale.glb",
+      "tags": [
+        "ovale",
+        "fine"
+      ],
+      "morphs": [
+        "nez",
+        "machoire",
+        "sourire",
+        "bouche_ouverte",
+        "levres_rondes",
+        "levres_etirees",
+        "levres_fermees",
+        "levres_dents"
+      ]
+    },
+    {
+      "id": "tete_carree",
+      "slot": "tete",
+      "model": "tete/tete_carree.glb",
+      "tags": [
+        "carree"
+      ],
+      "morphs": [
+        "nez",
+        "machoire",
+        "sourire",
+        "bouche_ouverte",
+        "levres_rondes",
+        "levres_etirees",
+        "levres_fermees",
+        "levres_dents"
+      ]
+    },
+    {
+      "id": "yeux_ronds",
+      "slot": "yeux",
+      "model": "yeux/yeux_ronds.glb",
+      "tags": [
+        "ronds"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "yeux_amande",
+      "slot": "yeux",
+      "model": "yeux/yeux_amande.glb",
+      "tags": [
+        "amande"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "yeux_grands",
+      "slot": "yeux",
+      "model": "yeux/yeux_grands.glb",
+      "tags": [
+        "grands"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "cheveux_courts",
+      "slot": "cheveux",
+      "model": "cheveux/cheveux_courts.glb",
+      "tags": [
+        "courts"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "cheveux_longs",
+      "slot": "cheveux",
+      "model": "cheveux/cheveux_longs.glb",
+      "tags": [
+        "longs"
+      ],
+      "morphs": [],
+      "soft": {
+        "pin_height": 0.2,
+        "density": 0.8,
+        "stretch": 100.0,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "cheveux_herisses",
+      "slot": "cheveux",
+      "model": "cheveux/cheveux_herisses.glb",
+      "tags": [
+        "herisses",
+        "punk"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "cheveux_chignon",
+      "slot": "cheveux",
+      "model": "cheveux/cheveux_chignon.glb",
+      "tags": [
+        "chignon",
+        "attaches"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "haut_tshirt",
+      "slot": "haut",
+      "model": "haut/haut_tshirt.glb",
+      "tags": [
+        "tshirt",
+        "decontracte"
+      ],
+      "morphs": [
+        "corpulence"
+      ]
+    },
+    {
+      "id": "haut_pull",
+      "slot": "haut",
+      "model": "haut/haut_pull.glb",
+      "tags": [
+        "pull",
+        "chaud",
+        "hiver"
+      ],
+      "morphs": [
+        "corpulence"
+      ]
+    },
+    {
+      "id": "haut_debardeur",
+      "slot": "haut",
+      "model": "haut/haut_debardeur.glb",
+      "tags": [
+        "debardeur",
+        "ete",
+        "sport"
+      ],
+      "morphs": [
+        "corpulence"
+      ]
+    },
+    {
+      "id": "bas_pantalon",
+      "slot": "bas",
+      "model": "bas/bas_pantalon.glb",
+      "tags": [
+        "pantalon",
+        "hiver"
+      ],
+      "morphs": [
+        "corpulence"
+      ]
+    },
+    {
+      "id": "bas_short",
+      "slot": "bas",
+      "model": "bas/bas_short.glb",
+      "tags": [
+        "short",
+        "ete",
+        "sport"
+      ],
+      "morphs": [
+        "corpulence"
+      ]
+    },
+    {
+      "id": "bas_jupe",
+      "slot": "bas",
+      "model": "bas/bas_jupe.glb",
+      "tags": [
+        "jupe",
+        "tissu"
+      ],
+      "morphs": [
+        "corpulence"
+      ],
+      "soft": {
+        "pin_height": 0.13,
+        "density": 0.2
+      }
+    },
+    {
+      "id": "chaussures_baskets",
+      "slot": "chaussures",
+      "model": "chaussures/chaussures_baskets.glb",
+      "tags": [
+        "baskets",
+        "sport"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "chaussures_bottes",
+      "slot": "chaussures",
+      "model": "chaussures/chaussures_bottes.glb",
+      "tags": [
+        "bottes",
+        "hiver"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "chapeau_haut_de_forme",
+      "slot": "chapeau",
+      "model": "chapeau/chapeau_haut_de_forme.glb",
+      "tags": [
+        "haut_de_forme",
+        "elegant"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "chapeau_casquette",
+      "slot": "chapeau",
+      "model": "chapeau/chapeau_casquette.glb",
+      "tags": [
+        "casquette",
+        "sport"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "chapeau_bonnet",
+      "slot": "chapeau",
+      "model": "chapeau/chapeau_bonnet.glb",
+      "tags": [
+        "bonnet",
+        "hiver"
+      ],
+      "morphs": []
+    },
+    {
+      "id": "cape_longue",
+      "slot": "cape",
+      "model": "cape/cape_longue.glb",
+      "tags": [
+        "cape",
+        "tissu"
+      ],
+      "morphs": [],
+      "soft": {
+        "pin_height": 0.03,
+        "density": 0.3
+      }
+    }
+  ]
+}

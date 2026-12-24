@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "components": {
+        "Name": "sol",
+        "Transform": {
+          "translation": [
+            0.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            24.0,
+            14.0
+          ],
+          "color": [
+            0.02,
+            0.05,
+            0.025,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur",
+        "Transform": {
+          "translation": [
+            2.9,
+            3.9
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            0.4,
+            6.2
+          ],
+          "color": [
+            0.25,
+            0.22,
+            0.2,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "mur",
+        "Transform": {
+          "translation": [
+            2.9,
+            -3.9
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            0.4,
+            6.2
+          ],
+          "color": [
+            0.25,
+            0.22,
+            0.2,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "porte",
+        "Transform": {
+          "translation": [
+            2.9,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            0.4,
+            1.6
+          ],
+          "color": [
+            0.55,
+            0.25,
+            0.06,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "cle",
+        "Transform": {
+          "translation": [
+            -3.0,
+            4.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            0.5,
+            0.5
+          ],
+          "color": [
+            0.95,
+            0.75,
+            0.1,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "gardien",
+        "Transform": {
+          "translation": [
+            8.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            0.9,
+            0.9
+          ],
+          "color": [
+            0.3,
+            0.45,
+            0.95,
+            1.0
+          ]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "joueur",
+        "Transform": {
+          "translation": [
+            -8.0,
+            -2.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "Sprite": {
+          "image": "@white",
+          "size": [
+            0.8,
+            0.8
+          ],
+          "color": [
+            0.94,
+            0.54,
+            0.24,
+            1.0
+          ]
+        },
+        "Script": {
+          "path": "joueur.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "quete",
+        "Data": {
+          "stage": 0
+        },
+        "UiLabel": {
+          "text": "Objectif : ramasse la clé",
+          "role": "objectif",
+          "position": [
+            24.0,
+            24.0
+          ],
+          "size": 30.0,
+          "color": [
+            0.94,
+            0.54,
+            0.24,
+            1.0
+          ],
+          "visible": true,
+          "background": true
+        },
+        "Script": {
+          "path": "quete.luau"
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "dialogue",
+        "UiLabel": {
+          "text": "",
+          "role": "dialogue",
+          "position": [
+            24.0,
+            620.0
+          ],
+          "size": 26.0,
+          "color": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "visible": false,
+          "background": true
+        }
+      }
+    }
+  ]
+}

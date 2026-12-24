@@ -1,0 +1,501 @@
+{
+  "version": 1,
+  "name": "inventory",
+  "focus": "inventory.bag.4",
+  "overlay": true,
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1200,
+        "height": 624,
+        "padding": 24,
+        "gap": 24,
+        "children": [
+          {
+            "type": "panel",
+            "width": 230,
+            "gap": 14,
+            "children": [
+              {
+                "type": "text",
+                "text": "ÉQUIPEMENT",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "panel",
+                "width": 220,
+                "height": 150,
+                "align": "center",
+                "justify": "center",
+                "gap": 4,
+                "background": "panel_header",
+                "radius": 14,
+                "border": "border",
+                "children": [
+                  {
+                    "type": "panel",
+                    "width": 50,
+                    "height": 50,
+                    "radius": 25,
+                    "background": "#f2c88a"
+                  },
+                  {
+                    "type": "panel",
+                    "width": 76,
+                    "height": 64,
+                    "radius": 18,
+                    "background": "#3b82e0"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "gap": 16,
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "inventory.equip.tête",
+                    "item": "",
+                    "qty": 0,
+                    "size": 58,
+                    "hint": "Tête"
+                  },
+                  {
+                    "type": "slot",
+                    "id": "inventory.equip.torse",
+                    "item": "",
+                    "qty": 0,
+                    "size": 58,
+                    "hint": "Torse"
+                  },
+                  {
+                    "type": "slot",
+                    "id": "inventory.equip.main_droite",
+                    "item": "épée",
+                    "qty": 1,
+                    "size": 58,
+                    "hint": "Main droite",
+                    "color": "#c9ccd4"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "gap": 16,
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "inventory.equip.main_gauche",
+                    "item": "",
+                    "qty": 0,
+                    "size": 58,
+                    "hint": "Main gauche"
+                  },
+                  {
+                    "type": "slot",
+                    "id": "inventory.equip.jambes",
+                    "item": "",
+                    "qty": 0,
+                    "size": 58,
+                    "hint": "Jambes"
+                  },
+                  {
+                    "type": "slot",
+                    "id": "inventory.equip.sac",
+                    "item": "sac",
+                    "qty": 1,
+                    "size": 58,
+                    "hint": "Sac",
+                    "color": "#b89a6a"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "gap": 14,
+            "grow": 1,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Inventaire",
+                    "size": 22
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "button",
+                        "id": "inventory.filter.all",
+                        "text": "Tout",
+                        "variant": "tab",
+                        "active": true
+                      },
+                      {
+                        "type": "button",
+                        "id": "inventory.filter.food",
+                        "text": "Nourriture",
+                        "variant": "tab"
+                      },
+                      {
+                        "type": "button",
+                        "id": "inventory.filter.tools",
+                        "text": "Outils",
+                        "variant": "tab"
+                      },
+                      {
+                        "type": "button",
+                        "id": "inventory.sort",
+                        "text": "Trier",
+                        "action": "sort",
+                        "variant": "tab"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "slots",
+                "id": "inventory.bag",
+                "items": [
+                  [
+                    "pomme",
+                    12,
+                    "#d94a3a"
+                  ],
+                  [
+                    "bois",
+                    64,
+                    "#8a5a3a"
+                  ],
+                  [
+                    "pierre",
+                    32,
+                    "#9a9ca3"
+                  ],
+                  [
+                    "potion",
+                    3,
+                    "info"
+                  ],
+                  [
+                    "truite",
+                    7,
+                    "#4fb0c6"
+                  ],
+                  [
+                    "pain",
+                    5,
+                    "#d9a05b"
+                  ],
+                  [
+                    "cristal",
+                    1,
+                    "#a06cf0"
+                  ],
+                  [
+                    "noix",
+                    2,
+                    "#b89a6a"
+                  ],
+                  [],
+                  [
+                    "pièce",
+                    1,
+                    "warn"
+                  ],
+                  [],
+                  [
+                    "planche",
+                    20,
+                    "#8a5a3a"
+                  ],
+                  [],
+                  [],
+                  [
+                    "truite",
+                    2,
+                    "#4fb0c6"
+                  ]
+                ],
+                "count": 24,
+                "columns": 6,
+                "size": 58,
+                "gap": 8
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "align": "center",
+                "gap": 12,
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Poids",
+                    "size": 13,
+                    "color": "text_muted"
+                  },
+                  {
+                    "type": "bar",
+                    "id": "inventory.weight",
+                    "value": 27.4,
+                    "max": 40,
+                    "width": 400,
+                    "height": 8,
+                    "color": "accent",
+                    "bind": "Joueur.Data.weight"
+                  },
+                  {
+                    "type": "text",
+                    "text": "27,4 / 40 kg",
+                    "size": 13
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "COFFRE · MAISON",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "slots",
+                "id": "inventory.chest",
+                "items": [
+                  [
+                    "bois",
+                    64,
+                    "#8a5a3a"
+                  ],
+                  [
+                    "bois",
+                    64,
+                    "#8a5a3a"
+                  ],
+                  [
+                    "pierre",
+                    12,
+                    "#9a9ca3"
+                  ]
+                ],
+                "count": 6,
+                "columns": 6,
+                "size": 58,
+                "gap": 8
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "background": "panel_header",
+            "radius": 16,
+            "border": "border",
+            "width": 300,
+            "padding": 18,
+            "gap": 8,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "gap": 12,
+                "align": "center",
+                "children": [
+                  {
+                    "type": "slot",
+                    "id": "inventory.detail",
+                    "item": "truite",
+                    "qty": 7,
+                    "color": "#4fb0c6",
+                    "size": 64
+                  },
+                  {
+                    "type": "panel",
+                    "gap": 4,
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "Truite",
+                        "size": 20
+                      },
+                      {
+                        "type": "text",
+                        "text": "Peu commun · Nourriture",
+                        "size": 12,
+                        "color": "info"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "Pêchée à l'aube dans la rivière. Se mange cuite, ou se vend au marché du port.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Faim",
+                    "size": 13,
+                    "color": "text_muted"
+                  },
+                  {
+                    "type": "text",
+                    "text": "+18",
+                    "size": 13,
+                    "color": "ok"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Fraîcheur",
+                    "size": 13,
+                    "color": "text_muted"
+                  },
+                  {
+                    "type": "text",
+                    "text": "2 jours",
+                    "size": 13
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Poids",
+                    "size": 13,
+                    "color": "text_muted"
+                  },
+                  {
+                    "type": "text",
+                    "text": "0,4 kg",
+                    "size": 13
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Prix de vente",
+                    "size": 13,
+                    "color": "text_muted"
+                  },
+                  {
+                    "type": "text",
+                    "text": "12 €",
+                    "size": 13
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "inventory.use",
+                "text": "Manger",
+                "action": "use",
+                "variant": "primary",
+                "width": 260
+              },
+              {
+                "type": "button",
+                "id": "inventory.split",
+                "text": "Diviser la pile",
+                "action": "split",
+                "width": 260
+              },
+              {
+                "type": "button",
+                "id": "inventory.give",
+                "text": "Donner à un joueur",
+                "action": "give",
+                "width": 260
+              },
+              {
+                "type": "button",
+                "id": "inventory.drop",
+                "text": "Jeter",
+                "action": "drop",
+                "variant": "danger",
+                "width": 260
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Prendre / poser"
+          ],
+          [
+            "X",
+            "Diviser"
+          ],
+          [
+            "LB",
+            "Coffre"
+          ],
+          [
+            "B",
+            "Fermer"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

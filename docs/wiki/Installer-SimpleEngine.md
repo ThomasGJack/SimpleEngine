@@ -4,20 +4,20 @@ Cette page t'aide à choisir entre la version à télécharger et la version en 
 
 ## Quelle version choisir ?
 
-La version à télécharger est la **0.2.0**, sortie le 23 décembre 2026. Elle contient tout ce que ce wiki décrit, sauf ce qui a été ajouté depuis dans la branche `main` du dépôt.
+La version à télécharger est la **0.2.1**, sortie le 24 décembre 2026. Elle contient tout ce que ce wiki décrit, sauf ce qui a été ajouté depuis dans la branche `main` du dépôt.
 
-| | Version 0.2.0 | Branche `main` |
+| | Version 0.2.1 | Branche `main` |
 |---|---|---|
 | Installation | Un programme à télécharger | Des outils à installer, puis une longue première compilation |
 | Contenu | Tutoriel, modèles, exemples, outils pour l'IA | Le même, avec les derniers changements |
 | **Exporter → Jeu pour ordinateur** (fabriquer le jeu à distribuer) | Fonctionne sans rien installer d'autre | Fonctionne, avec les outils déjà installés pour compiler |
 
-Choisis la 0.2.0 pour créer un jeu. Choisis les [sources](Compiler-depuis-les-sources) pour modifier le moteur, ou pour essayer une nouveauté avant la prochaine version.
+Choisis la 0.2.1 pour créer un jeu. Choisis les [sources](Compiler-depuis-les-sources) pour modifier le moteur, ou pour essayer une nouveauté avant la prochaine version.
 
-## Installer la 0.2.0 sous Windows
+## Installer la 0.2.1 sous Windows
 
 1. Ouvre la page des [versions officielles](https://github.com/ThomasGJack/SimpleEngine/releases/latest).
-2. Télécharge **SimpleEngine-Setup-0.2.0-windows-x64.exe**.
+2. Télécharge **SimpleEngine-Setup-0.2.1-windows-x64.exe**.
 3. Lance-le. Si Windows affiche « Windows a protégé votre ordinateur », clique sur **Informations complémentaires**, puis sur **Exécuter quand même** : l'installeur n'a pas encore de signature numérique.
 4. Clique sur **Installer**, puis lance **SimpleEngine** depuis le menu Démarrer.
 
@@ -29,13 +29,13 @@ Aucun droit administrateur n'est nécessaire. Le moteur s'installe pour ton comp
 
 L'écran d'accueil propose le tutoriel, les modèles et les exemples : la suite est dans [Premiers pas](Premiers-pas).
 
-## Installer la 0.2.0 sous Linux
+## Installer la 0.2.1 sous Linux
 
-Télécharge **SimpleEngine-Setup-0.2.0-linux-x64** sur la même page, puis dans un terminal :
+Télécharge **SimpleEngine-Setup-0.2.1-linux-x64** sur la même page, puis dans un terminal :
 
 ```bash
-chmod +x SimpleEngine-Setup-0.2.0-linux-x64
-./SimpleEngine-Setup-0.2.0-linux-x64
+chmod +x SimpleEngine-Setup-0.2.1-linux-x64
+./SimpleEngine-Setup-0.2.1-linux-x64
 ```
 
 Le moteur s'installe dans `~/.local/share/SimpleEngine`, avec une entrée dans le menu des applications. Un double-clic sur le fichier `.seproj` d'un projet l'ouvre dans l'éditeur (à partir de la 0.2.1).
@@ -65,8 +65,8 @@ Lance **SimpleEngine Setup** depuis le menu Démarrer. Une fois le moteur instal
 Pour une salle de classe ou plusieurs ordinateurs, l'installeur accepte des options :
 
 ```
-SimpleEngine-Setup-0.2.0-windows-x64.exe --silent --dir D:\Outils\SimpleEngine --components server,examples
-SimpleEngine-Setup-0.2.0-windows-x64.exe --uninstall --silent --dir D:\Outils\SimpleEngine
+SimpleEngine-Setup-0.2.1-windows-x64.exe --silent --dir D:\Outils\SimpleEngine --components server,examples
+SimpleEngine-Setup-0.2.1-windows-x64.exe --uninstall --silent --dir D:\Outils\SimpleEngine
 ```
 
 ## Configuration nécessaire
