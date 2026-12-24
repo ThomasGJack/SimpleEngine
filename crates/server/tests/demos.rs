@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use se_net::ServerConfig;
 use se_script::{LogLevel, ScriptHost};
@@ -32,6 +33,12 @@ fn serve(config: &str, resources: Option<&Path>) -> Vec<String> {
         Ok(server) => server,
         Err(e) => return vec![format!("{config} : {e:#}")],
     };
+    // La limite d'un appel (250 ms à l'horloge) vise les boucles infinies d'un vrai serveur. En
+    // debug, un script est environ 50 fois plus lent : le premier appel de « eau » y prend 150 ms au
+    // calme, et une machine chargée dépassait la limite sans défaut.
+    if let Some(mut host) = (server.engine.world).get_non_send_mut::<ScriptHost>() {
+        host.set_budget(Duration::from_secs(10));
+    }
     for _ in 0..TICKS {
         server.tick();
     }
