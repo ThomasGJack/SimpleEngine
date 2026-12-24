@@ -6,7 +6,7 @@
 //! remplace la scène tramée sur les objets connus des rayons ; les autres (personnages animés,
 //! herbe, foules) gardent leur éclairage ordinaire.
 
-use crate::three::pipelines::{ComputePipeline, RenderPipeline};
+use crate::three::pipelines::{ComputePipeline, Later, RenderPipeline};
 use glam::{Mat4, Vec3};
 
 use super::hybrid::{RtFrame, storage, storage_texture, tex, uniform, view_entry};
@@ -168,13 +168,7 @@ struct Past {
 
 /// Éclairage « ultra ».
 pub(crate) struct PathLight {
-    layout: wgpu::BindGroupLayout,
-    plan: ComputePipeline,
-    temporal: ComputePipeline,
-    variance: ComputePipeline,
-    atrous: ComputePipeline,
-    compose_layout: wgpu::BindGroupLayout,
-    compose: RenderPipeline,
+    filters: Later<LightFilters>,
     params: wgpu::Buffer,
     targets: Option<Targets>,
     past: Option<Past>,
@@ -208,9 +202,20 @@ struct Pass<'a> {
     output: [&'a wgpu::TextureView; 3],
 }
 
-impl PathLight {
-    pub(crate) fn new(gpu: &GpuContext, depth_format: wgpu::TextureFormat) -> Self {
-        let device = &gpu.device;
+/// Passes du débruitage et écriture dans la scène.
+#[derive(Clone)]
+pub(crate) struct LightFilters {
+    layout: wgpu::BindGroupLayout,
+    plan: ComputePipeline,
+    temporal: ComputePipeline,
+    variance: ComputePipeline,
+    atrous: ComputePipeline,
+    compose_layout: wgpu::BindGroupLayout,
+    compose: RenderPipeline,
+}
+
+impl LightFilters {
+    pub(crate) fn new(device: &wgpu::Device, depth_format: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.light"),
             source: wgpu::ShaderSource::Wgsl(include_str!("light.wgsl").into()),
@@ -309,6 +314,14 @@ impl PathLight {
             layout,
             compose_layout,
             compose,
+        }
+    }
+}
+
+impl PathLight {
+    pub(crate) fn new(device: &wgpu::Device, filters: Later<LightFilters>) -> Self {
+        Self {
+            filters,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.light_params"),
                 size: SLOT * u64::from(FILTER_PASSES),
@@ -444,7 +457,7 @@ impl PathLight {
             });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.light_group"),
-            layout: &self.layout,
+            layout: &self.filters.get().layout,
             entries: &[
                 self.params_entry(),
                 view_entry(1, pass.guide),
@@ -517,7 +530,7 @@ impl PathLight {
         if planned {
             self.filter(
                 (gpu, encoder),
-                &self.plan,
+                &self.filters.get().plan,
                 t,
                 0,
                 &Pass {
@@ -572,7 +585,7 @@ impl PathLight {
         let [diffuse, specular, state] = &t.history[current];
         self.filter(
             (gpu, encoder),
-            &self.temporal,
+            &self.filters.get().temporal,
             t,
             0,
             &Pass {
@@ -595,8 +608,8 @@ impl PathLight {
             for pass in 0..=passes {
                 let [a, b] = &t.work[(pass % 2) as usize];
                 let (pipeline, slot) = match pass {
-                    0 => (&self.variance, 0),
-                    _ => (&self.atrous, pass - 1),
+                    0 => (&self.filters.get().variance, 0),
+                    _ => (&self.filters.get().atrous, pass - 1),
                 };
                 let filter = Pass {
                     guide,
@@ -642,7 +655,7 @@ impl PathLight {
         };
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.light_compose_group"),
-            layout: &self.compose_layout,
+            layout: &self.filters.get().compose_layout,
             entries: &[
                 self.params_entry(),
                 view_entry(1, &t.guide[self.current]),
@@ -667,7 +680,7 @@ impl PathLight {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.compose);
+        pass.set_pipeline(&self.filters.get().compose);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
     }

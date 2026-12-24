@@ -15,6 +15,7 @@ mod sky;
 mod tree;
 
 use crate::three::pipelines::{ComputePipeline, Job, Later};
+use crate::three::raytrace::LightFilters;
 use std::collections::HashMap;
 
 use glam::{Mat3, Mat4, Vec3};
@@ -323,8 +324,6 @@ struct Scene {
 /// Path tracer de référence.
 pub(crate) struct ReferenceTracer {
     programs: TracePrograms,
-    texel_layout: wgpu::BindGroupLayout,
-    texel_copy: ComputePipeline,
     params: wgpu::Buffer,
     pool: Option<Pool>,
     scene: Option<Scene>,
@@ -430,6 +429,26 @@ fn luminance(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
+fn texel_copy(device: &wgpu::Device) -> Small {
+    use wgpu::BufferBindingType::{Storage, Uniform};
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("se_render.reference_texels_layout"),
+        entries: &[
+            layout_entry(0, buffer_type(Uniform)),
+            layout_entry(1, texture_type()),
+            layout_entry(2, buffer_type(Storage { read_only: false })),
+        ],
+    });
+    let copy = pipeline(
+        device,
+        "se_render.reference_texels",
+        &layout,
+        include_str!("texels.wgsl").to_owned(),
+        "cs_texels",
+    );
+    (layout, copy)
+}
+
 /// Les deux tracés, compilés à part : le pilote y passe des dizaines de secondes au tout premier
 /// lancement, et le jeu n'attend pas.
 #[derive(Clone)]
@@ -440,10 +459,17 @@ pub(crate) struct TracePrograms {
     light_layout: wgpu::BindGroupLayout,
     /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
     light: [Later<ComputePipeline>; 2],
+    /// Copie des textures, rangement du cache de lumière.
+    texels: Later<Small>,
+    cache: Later<Small>,
+    pub(crate) filters: Later<LightFilters>,
 }
 
+/// Une petite passe et sa disposition.
+pub(crate) type Small = (wgpu::BindGroupLayout, ComputePipeline);
+
 impl TracePrograms {
-    pub(crate) fn new(device: &wgpu::Device) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, depth_format: wgpu::TextureFormat) -> Self {
         use wgpu::BufferBindingType::{Storage, Uniform};
         let read = buffer_type(Storage { read_only: true });
         let write = buffer_type(Storage { read_only: false });
@@ -512,6 +538,10 @@ impl TracePrograms {
                 layout_entry(19, write),
             ],
         );
+        let small = |make: fn(&wgpu::Device) -> Small| {
+            let device = device.clone();
+            Later::new(move || make(&device))
+        };
         let later =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str, reuse| {
                 let (device, layout) = (device.clone(), layout.clone());
@@ -529,43 +559,36 @@ impl TracePrograms {
             }),
             layout,
             light_layout,
+            texels: small(texel_copy),
+            cache: small(cache::resolve_pipeline),
+            filters: {
+                let device = device.clone();
+                Later::new(move || LightFilters::new(&device, depth_format))
+            },
         }
     }
 
     /// L'éclairage par pixel de l'ultra est compilé.
     pub(crate) fn light_ready(&self, reuse: bool) -> bool {
         self.light[usize::from(reuse)].ready()
+            && self.texels.ready()
+            && self.cache.ready()
+            && self.filters.ready()
     }
 
     /// Ajoute à `jobs` l'éclairage par pixel de l'ultra.
     pub(crate) fn plan_light(&self, reuse: bool, jobs: &mut Vec<Job>) {
         self.light[usize::from(reuse)].plan(jobs);
+        self.texels.plan(jobs);
+        self.cache.plan(jobs);
+        self.filters.plan(jobs);
     }
 }
 
 impl ReferenceTracer {
     pub(crate) fn new(gpu: &GpuContext, programs: TracePrograms) -> Self {
-        use wgpu::BufferBindingType::{Storage, Uniform};
         let device = &gpu.device;
-        let write = buffer_type(Storage { read_only: false });
-        let texel_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("se_render.reference_texels_layout"),
-            entries: &[
-                layout_entry(0, buffer_type(Uniform)),
-                layout_entry(1, texture_type()),
-                layout_entry(2, write),
-            ],
-        });
         Self {
-            programs,
-            texel_copy: pipeline(
-                device,
-                "se_render.reference_texels",
-                &texel_layout,
-                include_str!("texels.wgsl").to_owned(),
-                "cs_texels",
-            ),
-            texel_layout,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.reference_params"),
                 size: std::mem::size_of::<ParamsRaw>() as u64,
@@ -574,7 +597,8 @@ impl ReferenceTracer {
             }),
             pool: None,
             scene: None,
-            cache: LightCache::new(device),
+            cache: LightCache::new(device, programs.cache.clone()),
+            programs,
             stats: ReferenceStats::default(),
         }
     }
@@ -978,14 +1002,14 @@ impl ReferenceTracer {
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("se_render.reference_texels_group"),
-                layout: &self.texel_layout,
+                layout: &self.programs.texels.get().0,
                 entries: &[bind(0, &info), bind_view(1, &view), bind(2, &texel_buffer)],
             });
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("se_render.reference_texels"),
                 timestamp_writes: None,
             });
-            pass.set_pipeline(&self.texel_copy);
+            pass.set_pipeline(&self.programs.texels.get().1);
             pass.set_bind_group(0, &group, &[]);
             pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
         }

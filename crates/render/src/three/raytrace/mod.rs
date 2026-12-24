@@ -29,7 +29,7 @@ pub(crate) use hybrid::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
     bounce_max_source, smooth_source,
 };
-pub(crate) use light::{LightRequest, PathLight};
+pub(crate) use light::{LightFilters, LightRequest, PathLight};
 
 use super::keyed::KeyMap;
 use super::renderer::parallel::par_chunks;

@@ -179,6 +179,8 @@ pub struct RayTracingStats {
     pub ao: bool,
     /// Lumière des rebonds calculée pour chaque pixel.
     pub bounce_light: bool,
+    /// Éclairage de chaque pixel par les rayons (préréglage ultra).
+    pub path_lighting: bool,
     /// Image entière en path tracing.
     pub path_tracing: bool,
     /// Débruitage actif.

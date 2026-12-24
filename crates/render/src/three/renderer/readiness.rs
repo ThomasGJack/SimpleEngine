@@ -206,21 +206,30 @@ impl Renderer3d {
     /// Éclairage par pixel de l'ultra, que le pilote met des dizaines de secondes à compiler au
     /// tout premier lancement : la partie commence sans lui, avec les reflets et la lumière
     /// indirecte de la haute qualité, et il prend le relais dès qu'il est prêt.
-    fn without_unready_light(&mut self, settings: &mut PostSettings) {
-        let Some(rt) = &self.rt else { return };
-        let reuse = settings.ray_tracing.path_reuse;
-        if self.patient
-            || !settings.ray_tracing.wants_path_lighting()
-            || rt.programs.light_ready(reuse)
-        {
+    fn without_unready_light(&mut self, frame: &Frame3d<'_>, settings: &mut PostSettings) {
+        if !self.light_waits(frame) {
             return;
         }
         let mut jobs = Vec::new();
-        rt.programs.plan_light(reuse, &mut jobs);
+        if let Some(rt) = &self.rt {
+            rt.programs
+                .plan_light(settings.ray_tracing.path_reuse, &mut jobs);
+        }
         self.spare.first(jobs);
         settings.ray_tracing.path_lighting = false;
         // Même échantillonnage que lui : le décor garde ses pipelines quand il arrive.
         settings.msaa = 1;
+    }
+
+    /// `frame` demande l'éclairage ultra, et il n'est pas encore compilé.
+    pub(super) fn light_waits(&self, frame: &Frame3d<'_>) -> bool {
+        let wanted = &frame.post.ray_tracing;
+        !self.patient
+            && wanted.wants_path_lighting()
+            && self
+                .rt
+                .as_ref()
+                .is_some_and(|rt| !rt.programs.light_ready(wanted.path_reuse))
     }
 
     /// Pipelines des liquides que montre `frame`.
@@ -263,7 +272,7 @@ impl Renderer3d {
     /// Garde les ombres par rayons et le MSAA de l'image d'avant tant que les pipelines du
     /// nouveau réglage ne savent pas dessiner le décor.
     pub(super) fn keep_ready_source(&mut self, frame: &Frame3d<'_>, settings: &mut PostSettings) {
-        self.without_unready_light(settings);
+        self.without_unready_light(frame, settings);
         let wanted = self.source(frame, settings);
         if let Some((before, ray_tracing, msaa)) = self.drawn_source
             && before != wanted
