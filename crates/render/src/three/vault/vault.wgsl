@@ -83,9 +83,12 @@ fn fs_air(in: Full) -> AirOut {
 struct Ray {
     // Lumière ajoutée par les nuages (rgb), part de ce qui est derrière qui passe (a).
     @location(0) color: vec4<f32>,
-    // Distance de ce qu'on y voit (km).
+    // Distance de ce qu'on y voit (km), puis lumière que les éclairs ajoutent à `color`.
     @location(1) far: vec4<f32>,
 };
+
+// Aucun nuage : tout ce qui est derrière passe.
+const NOTHING: Ray = Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0, 0.0, 0.0, 0.0));
 
 // Nuages vus par le centre du pixel `at` de la couche.
 fn trace(at: vec2<f32>) -> Ray {
@@ -94,16 +97,17 @@ fn trace(at: vec2<f32>) -> Ray {
     let ro = in_world(vault.eye.xyz);
     // L'eau ne reflète pas ce qui est sous l'horizon.
     if vault.eye.w > 0.5 && rd.y < -0.1 {
-        return Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0));
+        return NOTHING;
     }
     // Phase 170 : dans l'espace, `fs_sky` ne montre plus les nuages.
     if nature.origin.w >= select(0.3, 0.85, LIVES) {
-        return Ray(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(45.0));
+        return NOTHING;
     }
     if !LIVES {
         let c = clouds(ro, rd);
         // Milieu de la couche de nuages du ciel simple.
-        return Ray(c, vec4<f32>(clamp((1800.0 - ro.y) / max(rd.y, 0.04), 0.0, 45000.0) * 0.001));
+        let far = clamp((1800.0 - ro.y) / max(rd.y, 0.04), 0.0, 45000.0);
+        return Ray(c, vec4<f32>(far * 0.001, 0.0, 0.0, 0.0));
     }
     // Bruit d'écran à répartition régulière (Jimenez, 2014).
     let pixel = at + 0.5 + 5.588238 * cloud_data.sky.w;
@@ -112,15 +116,17 @@ fn trace(at: vec2<f32>) -> Ray {
     let c = march_clouds(ro, rd, FARTHEST, jitter, cloud_data.sun.w);
     let covered = 1.0 - c.transmit;
     var color = veil.rgb * c.transmit;
+    var flash = vec3<f32>(0.0);
     if covered > 0.0 {
         let clear = haze(c.distance, rd);
         let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
         color += c.color * clear + air * (1.0 - clear) * covered;
+        flash = c.flash * clear;
     }
     // Ce que l'œil suit : le nuage, ou les cirrus là où il n'y en a pas.
     let high = min(max(cloud_data.cirrus.y - ro.y, 0.0) / max(rd.y, 0.04), 45000.0);
     let far = mix(high, c.distance, covered);
-    return Ray(vec4<f32>(color, veil.a * c.transmit), vec4<f32>(far * 0.001));
+    return Ray(vec4<f32>(color, veil.a * c.transmit), vec4<f32>(far * 0.001, flash));
 }
 
 @fragment
@@ -128,10 +134,25 @@ fn fs_rays(in: Full) -> Ray {
     return trace(floor(in.clip.xy) * vault.block.z + vault.block.xy);
 }
 
-// Toute la couche d'un coup : première image, changement brusque, éclair.
+// Toute la couche d'un coup : première image, changement brusque. Reprise à l'image suivante, elle
+// ne garde pas la lumière des éclairs : `fs_lit` l'ajoute.
 @fragment
 fn fs_whole(in: Full) -> @location(0) vec4<f32> {
-    return trace(floor(in.clip.xy)).color;
+    let ray = trace(floor(in.clip.xy));
+    let flash = select(vec3<f32>(0.0), ray.far.yzw, vault.block.z < 1.5);
+    return vec4<f32>(ray.color.rgb + flash, ray.color.a);
+}
+
+// La couche, plus la lumière des éclairs en cours. Un éclair ne dure que quelques images, mais sa
+// lumière est douce : les rayons de cette image suffisent, étendus à la forme nette du nuage.
+@fragment
+fn fs_lit(in: Full) -> @location(0) vec4<f32> {
+    let at = floor(in.clip.xy);
+    let c = textureLoad(layer, vec2<i32>(at), 0);
+    let uv = ((at - vault.block.xy) / vault.block.z + 0.5) / vault.sizes.zw;
+    let covered = 1.0 - textureSampleLevel(ray_color, smooth_edge, uv, 0.0).a;
+    let flash = textureSampleLevel(ray_far, smooth_edge, uv, 0.0).yzw / max(covered, 0.02);
+    return vec4<f32>(c.rgb + flash * clamp(1.0 - c.a, 0.0, 1.0), c.a);
 }
 
 // --- Reprise de l'image précédente ----------------------------------------------------------

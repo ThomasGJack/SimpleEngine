@@ -457,6 +457,80 @@ fn a_flash_leaves_no_trail() {
     }
 }
 
+/// Caméra qui tourne et lac : l'éclair se voit aussi bien qu'en calcul complet, dans le ciel et
+/// dans l'eau.
+#[test]
+fn a_flash_is_right_while_turning_and_in_the_water() {
+    let Some(r) = renderer(W / 2, H / 2) else {
+        return;
+    };
+    let mut studio = Studio::new(r);
+    let living = || Some(still([0.6, 0.0, 0.0, 0.0]));
+    let sky = Case {
+        turn: 40.0,
+        ..Case::new("éclair, regard qui tourne", living())
+    };
+    let lake = Case {
+        eye: Vec3::new(0.0, 5.0, 0.0),
+        look: Vec3::new(0.0, -0.2, -1.0),
+        lake: Some(0.0),
+        ..Case::new("éclair sur un lac", living())
+    };
+    for case in [sky, lake] {
+        let mut view = LivingView::default();
+        let mut gaps = Vec::new();
+        for at in 0..12 {
+            let shot = Shot {
+                flash: at >= 8,
+                ..Shot::new(at, 0, SkyVault::default())
+            };
+            let image = studio.frame(&case, shot, &mut view);
+            if at == 7 || at == 11 {
+                let truth = studio.frame(&case, shot.truth(), &mut LivingView::default());
+                gaps.push(gap(&truth, &image));
+                save(&format!("{} {at}", case.name), &image);
+                save(&format!("{} {at} complet", case.name), &truth);
+            }
+        }
+        println!("{} : calme {:?}, éclair {:?}", case.name, gaps[0], gaps[1]);
+        assert!(
+            gaps[1].0 < gaps[0].0 * 1.3 + 0.5,
+            "{} : {gaps:?}",
+            case.name
+        );
+    }
+}
+
+/// L'image ne ralentit pas pendant un éclair : le ciel n'est pas recalculé en entier.
+#[test]
+fn a_flash_costs_little() {
+    let Some(r) = renderer(W, H) else { return };
+    let mut studio = Studio::new(r);
+    let case = Case::new("éclair", Some(still([0.6, 0.0, 0.0, 0.0])));
+    let mut view = LivingView::default();
+    let (mut calm, mut lit) = (Vec::new(), Vec::new());
+    for at in 0..24 {
+        let shot = Shot {
+            flash: at >= 14,
+            ..Shot::new(at, 0, SkyVault::default())
+        };
+        studio.frame(&case, shot, &mut view);
+        // Les temps du GPU arrivent quelques images plus tard.
+        match at {
+            6..=13 => calm.push(studio.sky_ms()),
+            18.. => lit.push(studio.sky_ms()),
+            _ => {}
+        }
+    }
+    let median = |times: &mut Vec<f32>| {
+        times.sort_by(f32::total_cmp);
+        times[times.len() / 2]
+    };
+    let (calm, lit) = (median(&mut calm), median(&mut lit));
+    println!("ciel : {calm:.2} ms au calme, {lit:.2} ms pendant un éclair");
+    assert!(lit < calm * 2.5, "{calm} ms puis {lit} ms");
+}
+
 /// Phase 113 : l'origine de l'image se déplace, les nuages non.
 #[test]
 fn moving_the_origin_does_not_move_the_clouds() {
