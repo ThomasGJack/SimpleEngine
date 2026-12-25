@@ -76,8 +76,10 @@ pub struct AccountProof {
 /// 25 = lot 9 : cordons souples (`Cable.strands` et `Cable.broken`) et erreurs des scripts client
 /// envoyées au serveur (message `script_error`) ;
 /// 26 = équipement des voitures (composant `VehicleEquipment` : ouvertures, boîte manuelle, boutons)
-/// et demande à la boîte dans l'état de la voiture conduite (un octet).
-pub const PROTOCOL_VERSION: u32 = 26;
+/// et demande à la boîte dans l'état de la voiture conduite (un octet) ;
+/// 27 = casse comme en laboratoire (phase 204) : verre trempé en dés, sens du fil du bois,
+/// composants `Fissures` et `TestBench`.
+pub const PROTOCOL_VERSION: u32 = 27;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

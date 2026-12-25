@@ -10,8 +10,10 @@ publish.workspace = true
 [dependencies]
 se_audio.workspace = true
 se_core.workspace = true
+se_destruction = { path = "../destruction", default-features = false }
 se_ecs.workspace = true
 se_liquid.workspace = true
+se_matter.workspace = true
 se_physics.workspace = true
 se_vcs.workspace = true
 se_vehicle.workspace = true

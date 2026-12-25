@@ -519,40 +519,6 @@ mod tests {
         }
     }
 
-    /// Hoover et Bažant (2013), poutres de 4 cm de large, portée 2,176·H : contrainte nominale
-    /// `3PL/(2bH²)` (MPa) pour des entailles de 0,3, 0,15 et 0,075·H.
-    const HOOVER: [(f64, [f64; 3]); 4] = [
-        (0.040, [3.68, 5.38, 6.69]),
-        (0.093, [3.04, 4.54, 5.49]),
-        (0.215, [2.55, 3.68, 4.59]),
-        (0.500, [1.88, 2.93, 3.63]),
-    ];
-
-    #[test]
-    fn published_concrete_beams_break_at_their_measured_load() {
-        let mut mean = 0.0;
-        for (h, known) in HOOVER {
-            for (a, known) in [0.3, 0.15, 0.075].into_iter().zip(known) {
-                let span = 2.176 * h;
-                let curve = concrete((41.24e9, 4.1e6, 72.5), h, span, 0.04, a * h).bend();
-                let found = 1.5 * curve.peak().force * span / (0.04 * h * h) / 1e6;
-                let gap = found / known - 1.0;
-                assert!(gap.abs() < 0.15, "H {h}, entaille {a} : {found} / {known}");
-                mean += gap / 12.0;
-                // Tout le travail de la machine a servi à ouvrir la fissure.
-                let paid = curve.work() / (0.04 * h * (1.0 - a));
-                assert!((paid / 72.5 - 1.0).abs() < 0.1, "{paid} J/m²");
-            }
-        }
-        assert!(mean.abs() < 0.06, "{mean}");
-        // García-Álvarez, Gettu et Carol (2012), entaille au milieu.
-        for (h, known) in [(0.080, 3.61), (0.160, 2.66), (0.320, 2.36)] {
-            let curve = concrete((33.8e9, 3.5e6, 80.0), h, 2.5 * h, 0.05, 0.25 * h).bend();
-            let found = 1.5 * curve.peak().force * 2.5 / (0.05 * h) / 1e6;
-            assert!((found / known - 1.0).abs() < 0.15, "{found} / {known}");
-        }
-    }
-
     #[test]
     fn a_bar_keeps_the_energy_of_the_blow() {
         let bar = concrete((30e9, 3e6, 90.0), 0.1, 0.4, 0.1, 0.0);

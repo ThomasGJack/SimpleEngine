@@ -1,7 +1,6 @@
 //! Phase 204 : chaque matière casse à sa façon, se fissure avant de céder et s'use.
 #![allow(clippy::unwrap_used)]
 
-use se_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::Engine;
@@ -9,6 +8,7 @@ use se_destruction::{
     Anchors, BreakReport, Breakable, Cut, DestructionSettings, Fissures, Grain, Impact, Rubble,
     RubbleShards, Ruins, install_physics_with_destruction, resistance_of,
 };
+use se_ecs::entity::Entity;
 use se_ecs::{RealMaterial, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 

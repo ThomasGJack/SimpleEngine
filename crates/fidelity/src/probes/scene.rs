@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use se_core::{DEFAULT_TICK_RATE, Engine};
 use se_ecs::Name;
-use se_ecs::bevy_ecs::entity::Entity;
+use se_ecs::entity::Entity;
 use se_physics::{Physics3dConfig, install_physics3d};
 use serde_json::Value;
 

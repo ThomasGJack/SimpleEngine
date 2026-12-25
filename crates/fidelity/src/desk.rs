@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use se_ecs::bevy_ecs;
-use se_ecs::bevy_ecs::prelude::Resource;
+use se_ecs::prelude::Resource;
 use se_vcs::Repo;
 
 use crate::board::{Board, Options, Report};

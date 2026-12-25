@@ -569,30 +569,6 @@ mod tests {
     }
 
     #[test]
-    fn wood_takes_the_measured_work_before_its_peak() {
-        // Wood Handbook, tableau 5-3a, 12 % d'humidité : travail à la charge maximale (kJ/m³).
-        // Cette mesure varie de 34 % d'un arbre à l'autre (tableau 5-6).
-        let library = Library::builtin().unwrap();
-        for (id, known) in [
-            ("wood_pine_loblolly", 72.0),
-            ("wood_pine_longleaf", 81.0),
-            ("wood_pine_ponderosa", 49.0),
-            ("wood_pine_eastern_white", 47.0),
-            ("wood_oak_red_northern", 100.0),
-            ("wood_spruce_sitka", 65.0),
-        ] {
-            let matter = Matter::of(library, id, 0.0).unwrap();
-            let bar = matter.specimen(matter.usual(Trial::Bending), 0.0, 0.0);
-            let curve = bar.bend();
-            let found = curve.work_to_peak() / (0.05 * 0.05 * 0.71) / 1e3;
-            assert!(
-                (found / known - 1.0).abs() < 0.34,
-                "{id} : {found:.0} / {known} kJ/m³"
-            );
-        }
-    }
-
-    #[test]
     fn steel_bars_hold_the_cracked_beam() {
         let library = Library::builtin().unwrap();
         let mut request = TestRequest {

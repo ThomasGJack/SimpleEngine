@@ -6,6 +6,7 @@ pub mod dice;
 pub mod fatigue;
 pub mod fibre;
 pub mod machine;
+pub mod published;
 pub mod section;
 pub mod trial;
 
