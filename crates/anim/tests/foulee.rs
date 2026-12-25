@@ -246,3 +246,29 @@ fn a_sudden_turn_does_not_tangle_the_legs() {
     let mean = tangled / turns;
     assert!(mean < 0.05, "jambes croisées {mean:.3} s par demi-tour");
 }
+
+/// Mode nerveux, touche pressée à l'arrêt : le corps se tourne en un tick vers sa course. Ses
+/// appuis se lèvent pour suivre, au lieu de pivoter au ras du sol, quel que soit l'instant.
+#[test]
+fn a_sudden_turn_from_rest_does_not_drag_the_feet() {
+    for (name, who) in everyone() {
+        for angle in [-90.0_f32, 60.0, 90.0, 180.0] {
+            for speed in [0.0, 1.4, 3.0] {
+                for at in 0..5 {
+                    let start = 1.0 + at as f32 * 0.01;
+                    let path = |t: f32| {
+                        if t <= start {
+                            return (DVec3::ZERO, 0.0);
+                        }
+                        let yaw = angle.to_radians();
+                        let way = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+                        ((way * speed * (t - start)).as_dvec3(), yaw)
+                    };
+                    let r = drive(&who, &path, &flat, (0.0, 3.0));
+                    let what = format!("{name}, {angle}° à {speed} m/s, départ {start} s");
+                    sound(&what, &r);
+                }
+            }
+        }
+    }
+}

@@ -189,17 +189,24 @@ impl Chain {
     ) {
         for (i, node) in self.nodes.iter_mut().enumerate() {
             let radius = self.laws[0].radius;
-            let old = std::mem::replace(&mut node.touch, [None; TOUCHES]);
-            let mut found: [Option<(f64, Touch)>; TOUCHES] = [None; TOUCHES];
-            for (k, solid) in solids.iter().enumerate() {
+            let near = |solid: &Solid| {
                 let speed = speed_of(solid, bodies, node.at, now);
                 let far = reach(radius, (node.velocity - speed).length(), h);
-                if !solid.within(node.at, far + speed.length() * (now + h)) {
+                let close = solid.within(node.at, far + speed.length() * (now + h));
+                close.then_some((speed, far))
+            };
+            let seen = |k: usize| !hidden.iter().any(|x| x.0 == k && !(x.1..=x.2).contains(&i));
+            if !(solids.iter().enumerate()).any(|(k, solid)| seen(k) && near(solid).is_some()) {
+                // Le cas courant : rien autour.
+                node.touch.iter_mut().for_each(|t| *t = None);
+                continue;
+            }
+            let old = node.touch;
+            let mut found: [Option<(f64, Touch)>; TOUCHES] = [None; TOUCHES];
+            for (k, solid) in solids.iter().enumerate() {
+                let Some((speed, far)) = near(solid).filter(|_| seen(k)) else {
                     continue;
-                }
-                if hidden.iter().any(|x| x.0 == k && !(x.1..=x.2).contains(&i)) {
-                    continue;
-                }
+                };
                 let before = old.iter().flatten().find(|t| t.key == solid.key);
                 let side = before.map_or(DVec3::ZERO, |t| t.normal);
                 let Some(mut near) = solid.nearest(&poses[k], node.at, side) else {
@@ -313,17 +320,17 @@ impl Chain {
                         best = Some((t, near.distance, near));
                     }
                 };
-                let Some((t, near)) = solid.closest_on(&poses[k], a.at, b.at) else {
-                    continue;
-                };
                 let pressed = [ta, tb].iter().flatten().any(|t| t.push > 0.0);
-                let nearing = (speed - a.velocity.lerp(b.velocity, t)).dot(near.normal);
                 let limit = if pressed { 0.8 } else { 1.2 } * radius;
-                consider(t, near, limit + nearing.max(0.0) * h * 1.5);
+                let most = limit + quick * h * 1.5;
+                if let Some((t, near)) = solid.closest_on(&poses[k], (a.at, b.at), most) {
+                    let nearing = (speed - a.velocity.lerp(b.velocity, t)).dot(near.normal);
+                    consider(t, near, limit + nearing.max(0.0) * h * 1.5);
+                }
                 // Là où le brin sera à la fin du pas : un coup de fouet traverserait entre deux.
                 if quick * h > radius {
                     let [p, q] = [a, b].map(|n| n.at + (n.velocity - speed) * h);
-                    if let Some((t, there)) = solid.closest_on(&poses[k], p, q)
+                    if let Some((t, there)) = solid.closest_on(&poses[k], (p, q), limit)
                         && there.distance < limit
                         && let Some(near) =
                             solid.nearest(&poses[k], a.at.lerp(b.at, t), DVec3::ZERO)

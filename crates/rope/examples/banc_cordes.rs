@@ -1,7 +1,7 @@
 //! Banc des cordes : durée d'un tick de 100 cordes actives, de 1 000 cordes au repos, puis d'un pont
 //! suspendu de 200 m où roulent dix voitures.
 //!
-//! `cargo run --release -p se_rope --example banc_cordes [fils]`
+//! `cargo run --release -p se_rope --example banc_cordes [fils] [actives]`
 
 use std::time::Instant;
 
@@ -17,7 +17,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(n) = std::env::args().nth(1) {
         se_core::set_worker_threads(n.parse()?);
     }
+    // « actives » : ce cas seulement, pour un profileur.
+    let only = std::env::args().nth(2);
     for (count, name) in [(0, "sans corde"), (100, "actives"), (1000, "au repos")] {
+        if only.as_ref().is_some_and(|o| o != name) {
+            continue;
+        }
         let mut e = Engine::new(20.0)?;
         se_physics::install_physics3d(&mut e, Physics3dConfig::default())?;
         install_ropes(&mut e);
@@ -55,21 +60,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         let mut times: Vec<f64> = Vec::new();
+        let (mut spent, mut work) = ([0.0_f32; 4], [0_u64; 2]);
         for _ in 0..200 {
             let start = Instant::now();
             e.tick();
             times.push(start.elapsed().as_secs_f64() * 1000.0);
+            let ropes = e.world.resource::<Ropes>();
+            let [ready, solve, back] = ropes.spent_ms();
+            for (sum, part) in spent.iter_mut().zip([ropes.around_ms, ready, solve, back]) {
+                *sum += part / 200.0;
+            }
+            let (points, steps, _) = ropes.effort();
+            work = [work[0] + points, work[1] + u64::from(steps)];
         }
         times.sort_by(f64::total_cmp);
-        let ropes = e.world.resource::<Ropes>();
         println!(
-            "{count} {name} : tick {:.3} ms (médiane), {:.3} ms (99 %) ; autour {:.3} ms, calcul {:.3?} ms ; {:?}",
+            "{count} {name} : tick {:.3} ms (médiane), {:.3} ms (99 %) ; en moyenne autour, \
+             préparation, calcul, retour : {spent:.3?} ms ; points x passages, pas : {:?}",
             times[100],
             times[198],
-            ropes.around_ms,
-            ropes.spent_ms(),
-            ropes.effort()
+            work.map(|w| w / 200),
         );
+        // Où en sont trois caisses : deux versions du calcul se comparent à ces chiffres.
+        for id in [11_u64, 111, 209].into_iter().filter(|_| active) {
+            let mut all = e.world.query::<(&EntityId, &Transform3d)>();
+            if let Some((_, at)) = all.iter(&e.world).find(|(x, _)| x.0 == id) {
+                println!("    caisse {id} : {:.9}", at.translation);
+            }
+        }
+    }
+    if only.is_some() {
+        return Ok(());
     }
     bridge()
 }

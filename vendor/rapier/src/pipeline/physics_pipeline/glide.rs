@@ -49,6 +49,10 @@ impl PhysicsPipeline {
     /// Moves kinematic bodies without running a step, if that gives the same result: returns
     /// `false`, having changed nothing, when a full step is needed. The caller then steps as usual.
     ///
+    /// Without any move, one call stands for one step: the world ends up exactly as after it. With
+    /// moves, one call stands for a whole tick, and only the order in which later contacts are
+    /// found may differ.
+    ///
     /// A full step is needed as soon as a dynamic body is awake, a change made by the user is
     /// pending, the world has joints or soft bodies, or a moved body comes near a collider it
     /// could touch.
@@ -133,7 +137,22 @@ impl PhysicsPipeline {
             }
             rb.mprops.update_world_mass_properties(rb.body_type, &m.to);
         }
-        broad_phase.glide_aabbs(integration_parameters, &places);
+        if moves.is_empty() {
+            // The tree still ages as in a step: its shape gives the order of the contacts to come,
+            // hence the way a pile falls.
+            let mut events = Vec::new();
+            broad_phase.update(
+                integration_parameters,
+                colliders,
+                bodies,
+                &[],
+                &[],
+                &mut events,
+            );
+            debug_assert!(events.is_empty());
+        } else {
+            broad_phase.glide_aabbs(integration_parameters, &places);
+        }
         self.end_step_collider_aabbs = places;
         true
     }

@@ -84,10 +84,35 @@ struct Found {
     away: DVec3,
 }
 
+/// Une corde qui avance toujours d'un bout vers l'autre, sans virage serré, ne peut pas se toucher
+/// elle-même en `h` secondes : inutile de comparer ses brins.
+fn runs_straight(chain: &Chain, h: f64) -> bool {
+    let (Some(a), Some(b)) = (chain.nodes.first(), chain.nodes.last()) else {
+        return true;
+    };
+    let way = (b.at - a.at).normalize_or_zero();
+    let quick = (chain.nodes.iter())
+        .map(|n| n.velocity.distance_squared(a.velocity))
+        .fold(0.0, f64::max)
+        .sqrt();
+    let radius = chain.laws.iter().map(|l| l.radius).fold(0.0, f64::max);
+    // Deux brins qui ne se suivent pas sont séparés par ce dont avance le plus court des autres.
+    let apart = REACH * radius + 2.0 * quick * h;
+    let mut before = way;
+    chain.line
+        && chain.segments.iter().all(|s| {
+            let [p, q] = s.ends.map(|e| chain.nodes[e as usize].at);
+            let along = q - p;
+            let turns = before.dot(along) <= 0.0;
+            before = along;
+            !turns && along.dot(way) > apart
+        })
+}
+
 /// Plus grand chemin (en sommes de rayons) que font l'un vers l'autre deux brins proches pendant
 /// `h` secondes. Au-delà de la moitié, le pas doit être coupé pour qu'ils ne se traversent pas.
 #[must_use]
-pub fn rush<'a>(chains: impl Iterator<Item = &'a Chain>, h: f64) -> f64 {
+pub fn rush<'a>(chains: impl Iterator<Item = &'a Chain> + Clone, h: f64) -> f64 {
     struct Moving {
         low: DVec3,
         high: DVec3,
@@ -95,6 +120,10 @@ pub fn rush<'a>(chains: impl Iterator<Item = &'a Chain>, h: f64) -> f64 {
         speed: [DVec3; 2],
         radius: f64,
         place: (usize, usize),
+    }
+    let mut each = chains.clone();
+    if each.next().is_none_or(|c| runs_straight(c, h)) && each.next().is_none() {
+        return 0.0;
     }
     let mut spans: Vec<Moving> = Vec::new();
     for (k, chain) in chains.enumerate() {
@@ -142,6 +171,12 @@ impl Web {
         self.crossings.clear();
         for node in self.chains.iter_mut().flat_map(|c| &mut c.nodes) {
             node.crossed = false;
+        }
+        if old.is_empty()
+            && self.chains.len() < 2
+            && self.chains.iter().all(|c| runs_straight(c, h))
+        {
+            return;
         }
         let mut spans = self.spans(h);
         let mut found = self.pairs(&spans, h, old);

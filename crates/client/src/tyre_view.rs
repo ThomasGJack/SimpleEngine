@@ -412,6 +412,7 @@ fn thrown(
                 size: [0.38, 2.3 + 0.7 * thick.min(1.5)],
                 color_start: [0.80, 0.81, 0.84, 0.04 + 0.15 * thick.min(1.5)],
                 color_end: [0.86, 0.87, 0.90, 0.0],
+                veil: true,
                 soft: 0.35,
                 ..base
             })
@@ -434,6 +435,7 @@ fn thrown(
                 size: [0.35, 2.6],
                 color_start: [rgb[0], rgb[1], rgb[2], 0.10 + 0.32 * raised.min(1.4)],
                 color_end: [rgb[0], rgb[1], rgb[2], 0.0],
+                veil: true,
                 soft: 0.35,
                 ..base
             })
@@ -490,6 +492,7 @@ fn thrown(
                     color_start: [0.80, 0.85, 0.90, 0.05 + 0.13 * thrown],
                     color_end: [0.85, 0.89, 0.93, 0.0],
                     streak: 0.05,
+                    veil: true,
                     soft: 0.15,
                     ..base
                 }
