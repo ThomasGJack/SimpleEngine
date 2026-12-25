@@ -1,0 +1,18 @@
+# Touches des essais. KeyW, KeyA… désignent la position : Z et Q sur un clavier AZERTY.
+version = 1
+
+[actions]
+gaz = ["Key:KeyW", "Key:ArrowUp", "Pad:RightTrigger2"]
+frein = ["Key:KeyS", "Key:ArrowDown", "Pad:LeftTrigger2"]
+gauche = ["Key:KeyA", "Key:ArrowLeft", "PadAxis:LeftStickX-"]
+droite = ["Key:KeyD", "Key:ArrowRight", "PadAxis:LeftStickX+"]
+frein_a_main = ["Key:Space", "Pad:East"]
+essai_1 = ["Key:Digit1"]
+essai_2 = ["Key:Digit2"]
+essai_3 = ["Key:Digit3"]
+essai_4 = ["Key:Digit4"]
+essai_5 = ["Key:Digit5"]
+recommencer = ["Key:KeyR", "Pad:Start"]
+ralenti = ["Key:KeyV", "Pad:North"]
+transparente = ["Key:KeyX", "Pad:West"]
+aide = ["Key:Tab", "Pad:Select"]

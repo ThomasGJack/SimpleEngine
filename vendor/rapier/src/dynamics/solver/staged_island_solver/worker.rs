@@ -32,6 +32,11 @@ use super::{BODY_BATCH, SharedCtx, chunk_at, stage_batch};
 #[allow(clippy::unnecessary_cast)]
 const MAX_ROTATION: Real = core::f64::consts::FRAC_PI_4 as Real;
 
+/// SimpleEngine: share of the substep's velocity change, squared, that contacts and joints may
+/// alter on a body still considered in flight (1 %).
+#[cfg(feature = "dim3")]
+const IN_FLIGHT_SLACK: Real = 1.0e-4;
+
 /// The stage machine executed by every worker. See [`SharedCtx`] for the safety contract.
 pub(super) unsafe fn run_worker(ctx: &SharedCtx, worker_id: usize) {
     let sync = ctx.sync;
@@ -590,6 +595,10 @@ unsafe fn solve_group(
                         let vels = &mut vs.solver_bodies.vels[i];
                         vels.linear += incr.linear;
                         vels.angular += incr.angular;
+                            #[cfg(feature = "dim3")]
+                            {
+                                vs.free_linvels[i] = vels.linear;
+                            }
                     }
 
                     // Per-substep gyroscopic correction (applied every substep
@@ -970,8 +979,23 @@ unsafe fn solve_group(
 
                     let vels = vs.solver_bodies.vels[i];
                     let pose = &mut vs.solver_bodies.poses[i];
+                        #[allow(unused_mut)]
+                        let mut linvel = vels.linear;
+                        // SimpleEngine: a body in flight moves at the mean velocity of the
+                        // substep, not at its last one: the parabola is then exact, where it
+                        // used to run half a substep late. The slack covers the rounding of the
+                        // contacts, solved in single precision. The particles of a soft body stay out:
+                        // its own implicit step already accounts for its forces.
+                        #[cfg(feature = "dim3")]
+                        if i < ctx.island_bodies.len() {
+                            let incr = vs.solver_vels_increment[i].linear;
+                            let held = (linvel - vs.free_linvels[i]).length_squared();
+                            if held <= incr.length_squared() * IN_FLIGHT_SLACK {
+                                linvel -= incr * 0.5;
+                            }
+                        }
                     let new_vels = RigidBodyVelocity {
-                        linvel: vels.linear,
+                            linvel,
                         angvel: vels.angular,
                     };
                     new_vels.integrate_linearized(

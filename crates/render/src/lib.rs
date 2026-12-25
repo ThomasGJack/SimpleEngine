@@ -130,7 +130,7 @@ pub use three::{
 pub use three::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, SkyRender, StratusLayer};
 pub use three::{
     DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,
-    VitrailStats,
+    VitrailStats, reference_key,
 };
 pub use three::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
 pub use three::{

@@ -31,6 +31,7 @@ mod deploy;
 mod destruction;
 mod detail;
 mod electric;
+mod fidelity;
 mod gas;
 mod heat;
 mod layers;
@@ -50,6 +51,7 @@ pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
+pub use fidelity::FidelityPanel;
 pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
@@ -83,6 +85,7 @@ mod scene3d;
 mod tutorial;
 mod unsaved;
 mod welcome;
+mod wheels;
 pub use unsaved::{DiscardAction, ProjectAction};
 pub use welcome::WelcomePage;
 
@@ -105,6 +108,8 @@ pub enum Tab {
     PixelArt,
     /// Temps des images, portées, GPU (phase 63).
     Profiler,
+    /// Phase 192 : le moteur comparé à ses références.
+    Fidelity,
     /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
     Cinematic,
     /// Phase 44 : déroulé des scripts écrits par l'IA.
@@ -135,7 +140,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -153,6 +158,7 @@ impl Tab {
         Self::Semis,
         Self::Patine,
         Self::Workshop,
+        Self::Fidelity,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -181,6 +187,7 @@ impl Tab {
             Self::Assets => "Fichiers",
             Self::PixelArt => "Pixel art",
             Self::Profiler => "Profileur",
+            Self::Fidelity => "Fidélité",
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
@@ -199,7 +206,7 @@ impl Tab {
 }
 
 /// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
-/// Messages, Journal IA, Git et Profileur en dessous, et tous les panneaux spécialisés.
+/// Messages, Journal IA, Git, Profileur et Fidélité en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
     dock_of(
@@ -225,6 +232,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Journal,
             Tab::Git,
             Tab::Profiler,
+            Tab::Fidelity,
         ],
     )
 }
@@ -427,6 +435,8 @@ pub struct EditorUi {
     pub pixel: PixelPanel,
     /// Fenêtre Déploiement (phase 40).
     pub deploy: DeployWindow,
+    /// Panneau « Fidélité » (phase 192).
+    pub fidelity: FidelityPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
     /// Panneau cinématique.
@@ -576,6 +586,7 @@ impl Default for EditorUi {
             welcome: WelcomePage::default(),
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
+            fidelity: FidelityPanel::default(),
             players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
@@ -910,6 +921,9 @@ impl EditorUi {
             PaletteAction::DetailZones => {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
+            PaletteAction::WheelLoads => {
+                se_vehicle::WheelView::toggle(&mut state.engine.world);
+            }
             PaletteAction::Learn => self.open_learn(),
             PaletteAction::Help(id) => self.open_help(id),
             PaletteAction::Guide(id) => self.open_guide(id, state),
@@ -966,7 +980,8 @@ impl EditorUi {
             .map(|(_, rect)| *rect)
     }
 
-    fn focus_tab(&mut self, tab: Tab) {
+    /// Montre le panneau `tab`, ouvert au besoin.
+    pub fn focus_tab(&mut self, tab: Tab) {
         if self.os_windows.contains(&tab) {
             self.window_requests.push(WindowRequest::Focus(tab));
             return;
@@ -1088,6 +1103,7 @@ impl EditorUi {
             push(!cmd && shift && k(egui::Key::F), PaletteAction::FrameSelection);
             push(k(egui::Key::F1), PaletteAction::Shortcuts);
             push(k(egui::Key::F9), PaletteAction::Collisions);
+            push(!cmd && k(egui::Key::F4), PaletteAction::WheelLoads);
             push(!shift && k(egui::Key::F5), PaletteAction::Play);
             push(shift && k(egui::Key::F5), PaletteAction::Stop);
             push(k(egui::Key::F6), PaletteAction::Pause);
@@ -1407,6 +1423,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Profiler => self.profiler_ui(ui),
+            Tab::Fidelity => self.fidelity_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),

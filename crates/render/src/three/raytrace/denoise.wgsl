@@ -75,24 +75,38 @@ fn luminance(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
-// Reflet d'une image unique, sans ses points isolés : un rayon tombé par chance sur une lampe
-// ferait une tache que rien ne vient moyenner. Un reflet net garde ses points, qui sont vrais.
+// Reflet sans ses points isolés : un rayon tombé par chance sur une lampe fait une tache que la
+// moyenne met longtemps à effacer. Ce que ce point a de trop est partagé entre les neuf pixels
+// autour de lui, sans rien perdre ; dans une image unique, que rien ne vient moyenner, il est
+// coupé. Un reflet net garde ses points, qui sont vrais.
 fn without_specks(p: vec2<i32>, refl: vec4<f32>, roughness: f32) -> vec4<f32> {
-    if (params.size.w & 2u) == 0u || roughness < 0.05 {
+    if roughness < 0.05 {
         return refl;
     }
-    // Deux plus fortes luminances voisines.
-    var top = vec2<f32>(0.0);
+    // Le plus fort des neuf pixels, et la luminance des deux suivants.
+    var brightest = vec3<f32>(0.0);
+    var top = vec3<f32>(0.0);
     for (var k = 0; k < 9; k++) {
-        if k == 4 {
-            continue;
-        }
         let q = clamp(p + vec2<i32>(k % 3 - 1, k / 3 - 1), vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
-        let l = luminance(textureLoad(refl_in, q, 0).rgb);
-        top = select(vec2<f32>(top.x, max(top.y, l)), vec2<f32>(l, top.x), l > top.x);
+        let c = textureLoad(refl_in, q, 0).rgb;
+        let l = luminance(c);
+        if l > top.x {
+            top = vec3<f32>(l, top.xy);
+            brightest = c;
+        } else if l > top.y {
+            top = vec3<f32>(top.x, l, top.y);
+        } else {
+            top.z = max(top.z, l);
+        }
     }
-    let own = luminance(refl.rgb);
-    return vec4<f32>(refl.rgb * min(1.0, top.y / max(own, 1e-6)), refl.a);
+    // Deux points voisins peuvent aussi être dus au hasard : la troisième luminance fait la limite.
+    let kept = refl.rgb * min(1.0, top.z / max(luminance(refl.rgb), 1e-6));
+    if (params.size.w & 2u) != 0u {
+        return vec4<f32>(kept, refl.a);
+    }
+    let excess = brightest * (1.0 - top.y / max(top.x, 1e-6)) / 9.0;
+    let own = refl.rgb * min(1.0, top.y / max(luminance(refl.rgb), 1e-6));
+    return vec4<f32>(own + excess, refl.a);
 }
 
 // Pas de la passe réservée aux pixels tout juste découverts.

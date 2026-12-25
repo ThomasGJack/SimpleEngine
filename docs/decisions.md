@@ -2626,6 +2626,65 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Portée des dérivations | Seulement ce que le moteur utilise ; les autres (`Bundle`, `SystemParam`, `QueryData`…) refusent avec un message qui dit quoi écrire | Moins de code à maintenir, et jamais d'erreur sur un crate introuvable |
 | Nom d'erreur | `se_ecs::error::SystemError` au lieu de `BevyError` | Le nom d'origine ne sort pas de `se_ecs` |
 | Dépendances de `se_ecs_derive` | `syn`, `quote`, `proc-macro2` | Outils habituels des dérivations, déjà compilés par `serde` ; rien n'entre dans les programmes livrés |
+| Banc de l'ECS (étape 2) | `banc_ecs`, à part de `banc_cpu` ; un processus par nombre de fils | `banc_cpu` mesure des règles du jeu ; le nombre de fils ne se choisit qu'une fois par processus |
+| Part de l'ECS dans le tick | Relevée au profileur, en temps de calcul de tous les fils, pas en durée du tick | Le code de l'ECS est fondu dans les systèmes par le compilateur : un chronomètre par étape ne le voit pas |
+| Ordre des améliorations de l'étape 3 | D'abord le lancement des systèmes en parallèle, puis la suppression et l'ajout ou le retrait de composants à un million d'objets | Ce que le premier relevé désigne ; à confirmer sur le PC fixe |
+
+Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
+
+| Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 78 ns | 86 ns |
+| Créer par lot | 44 ns | 46 ns |
+| Supprimer dans le désordre | 171 ns | 409 ns |
+| Parcourir en lecture | 1,4 ns | 3,5 ns |
+| Accès au hasard | 13 ns | 53 ns |
+| Ajouter puis retirer un composant | 209 ns | 577 ns |
+| Trouver ce qui a changé | 0,5 ns | 0,5 ns |
+
+Lancer un système vide coûte environ 50 ns sur un fil, et 5 à 6 µs avec l'exécuteur parallèle : 100 systèmes prennent alors 0,6 ms par tick.
+
+| Partie mesurée | Part de l'ECS | Le reste |
+|---|---|---|
+| `banc_cpu`, ville de 1,06 million d'objets, 1 fil | 3,4 % | Navigation 93 % |
+| `banc_cpu`, foule de 20 000 marcheurs, 1 fil | 4,0 % | Navigation 87 % |
+| Ville RP sans joueur, partie lancée | 26 % | Ville vivante 22 %, circulation 16 % |
+
+Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign_ids` interroge à chaque tick tous les composants connus pour chaque objet sans identifiant, dont les ressources. La première carte du vent, calculée d'un bloc au deuxième tick, bloquait la partie environ deux secondes ; elle est exclue de ce relevé.
+
+Corrigé le même jour, sans changer un seul bit de l'état du monde (Ville RP, Dernier Virage et neuf parties enregistrées avant) :
+
+| Endroit | Choix | Effet sur la machine de 4 cœurs |
+|---|---|---|
+| Carte du vent | Cases rangées en damier : une couleur ne dépend que de l'autre, donc plusieurs fils et calcul par paquets sans changer l'ordre des additions. Tous les cœurs seulement quand la partie attend la carte | 2,35 s à 0,53 s ; 0,81 s sur un seul fil. Ouverture de Ville RP : 2,7 s à 1,1 s |
+| Mémoire de travail du vent | Environ dix nombres par case au lieu de sept pendant le calcul, toujours en un seul bloc rendu à la fin | Le prix du damier : environ 20 Mo de plus pendant le calcul de la plus grande carte |
+| Voisins dans une foule | Recopiés case par case, tri par comptage, table de hachage pour les files | 4 à 14 % de la navigation selon la scène et la séance |
+| Numérotation des objets | On part des composants de l'objet, une poignée, et non des centaines que connaît le registre | Dans le bruit de mesure sur le tick de Ville RP |
+| Essai non gardé | Parcourir les agents case par case au lieu de l'ordre des identifiants | Aucun gain mesurable |
+
+Mesures sur le PC fixe (Ryzen 7 9800X3D, Windows 11), le même jour, entre le moteur d'avant la phase (096850ef) et celui-ci (302f6b60). Médiane de cinq passages alternés pour `banc_cpu`, de trois pour Ville RP :
+
+| Mesure | Avant | Après | Écart |
+|---|---|---|---|
+| `banc_cpu`, ville, 1 fil | 1,97 ms | 1,68 ms | -15 % |
+| `banc_cpu`, ville, 16 fils | 0,79 ms | 0,69 ms | -13 % |
+| `banc_cpu`, 20 000 piétons, 1 fil | 3,84 ms | 3,08 ms | -20 % |
+| `banc_cpu`, 20 000 piétons, 16 fils | 2,35 ms | 1,88 ms | -20 % |
+| Ville RP sans joueur, tick 600 | 3,35 ms | 3,19 ms | -5 % |
+| Ouverture de Ville RP et quatre ticks | 1,61 s | 0,77 s | deux fois moins |
+| Compilation du serveur, une seule mesure | 316 s | 320 s | +1,5 % |
+
+Rejeu sous Windows : neuf parties enregistrées avec le moteur d'avant, identiques sur 200 ticks à 1, 4 et 16 fils ; Ville RP identique sur 400 ticks.
+
+| ECS seul, PC fixe | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 54 ns | 46 ns |
+| Supprimer dans le désordre | 69 ns | 139 ns |
+| Parcourir en lecture | 0,4 ns | 0,4 ns |
+| Lire un objet par son entité | 5,9 ns | 8,4 ns |
+| Ajouter puis retirer un composant | 10,5 ns | 11 ns |
+
+Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils ou plus, soit 29 fois plus. C'est la première chose à améliorer dans l'étape 3. L'ajout et le retrait de composants, lents sur la machine du nuage, ne le sont pas ici : ils passent après la suppression.
 
 ## Licences des briques embarquées — 2026-12-24
 
@@ -2663,6 +2722,10 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Pixels par exécution dans la liste | Deux, comme sans liste | Avec un seul, une vue où 90 % des pixels sont à éclairer coûtait un tiers de rayons en plus. Mesuré sur RTX 5070 Ti : 8,2 → 7,1 ms de lumière en moyenne, image identique |
 | Bord où le rayon et la scène tramée ne voient pas le même objet | Le rayon l'emporte si les deux objets sont connus des deux côtés dans les pixels voisins (`shared_edge`) | La scène tramée y restait et laissait des points clairs. Un objet absent des rayons (personnage, herbe) la garde |
 | Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit puis trente-deux fois plus larges, sans l'éclairage direct (`CACHE_WIDE`, `CACHE_WIDER`) ; les autres cases ne sont lues qu'après 256 tirages ; toutes sont lues avec un décalage au hasard, la plus large au point même quand la lecture décalée tombe à côté de l'objet (sans décalage, ses cases se voyaient en carrés près de l'angle des murs) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
+| Reflet net en mouvement | Sous une rugosité de 0,06, l'image d'avant est cherchée à la distance médiane que les pixels voisins trouvent dans cette image, et oubliée si elle montrait un objet à une autre distance ; le pixel est alors calculé à chaque image | La distance moyenne hésitait entre l'objet et le fond : traînée derrière chaque objet reflété. De 0,06 à 0,15 (sol mouillé), quatre tirages du passé restent, sinon le sol est granuleux. Écarté : la distance du seul pixel (un rayon isolé effaçait un bon passé) |
+| Vitre vue par la caméra | Le reflet et la vue au travers sont suivis tous les deux ; la part opaque du verre reçoit le soleil à chaque tirage | Tirés au hasard, les rares reflets clairs mouchetaient la vitre |
+| Points isolés dans les reflets par rayons (haut) | Ce qu'un pixel a de plus que ses voisins est partagé entre les neuf pixels autour de lui | Coupés, ils assombrissaient les longs reflets : écart 16,5 au lieu de 14,4 (sur 255) dans la rue mouillée ; partagés, 14,3 |
+| Capture avec anticrénelage temporel | 16 images de la scène figée (`CAPTURE_FRAMES`) | Une image isolée n'a qu'un échantillon par pixel : lignes fines et nuages en pointillés, que le jeu ne montre pas |
 | Moyenne d'un reflet net | Chaque nouveau tirage compte double (`SHARP_GROWTH`) | Les tirages des premières images, faits avant que la mémoire de lumière soit remplie, restaient en points clairs à l'arrêt |
 | Départ des essais du banc | `--start game` commence comme un jeu | L'image isolée du départ (64 tirages sans mémoire de lumière) pesait dans la moyenne et cachait l'effet de ces réglages |
 
@@ -2674,3 +2737,60 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
 | Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
 | Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
+
+## Tableau de fidélité (phase 192) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place | Crate `se_fidelity`, sans carte graphique ; le client y ajoute les sondes de lumière | Les bancs de calcul tournent partout, et un jeu ne charge rien de tout cela |
+| Tolérances | Celles des essais qui existaient déjà ; les fiches de référence pour les autres | Le tableau mesure, il ne règle rien |
+| Ligne rouge | Hors tolérance, ou écart qui grandit de plus d'un quart de la tolérance face à la version la plus juste gardée | Comparer à la dernière version laisserait passer une dérive lente |
+| Historique | Un fichier par machine, hors du dépôt ; une ligne rouge n'y entre pas | L'alerte reste jusqu'à la correction, ou jusqu'à ce que l'écart soit accepté exprès |
+| « Proche » | Aucun écart au-delà de deux fois sa tolérance | Au-delà, c'est « à revoir » |
+| Voiture, virage à la limite | 10 % autour de l'équilibre de Coulomb, 5 % pour le freinage | Aucun essai ne portait de seuil. Mesuré : 7 % et 2 % ; la loi ignore le roulis et la dérive des pneus |
+| Courbe mesurée | La ligne porte le point le plus loin de sa loi | Une moyenne cacherait un instant faux |
+| Bancs de lumière, d'images et de vitesse | Leur calcul passe dans `client::fidelity` ; les exemples et le test l'appellent | Une seule mesure : le tableau ne peut pas dire autre chose que le banc |
+| Lumière en qualité basse, moyenne et haute | Suivie, sans tolérance promise : seule une hausse alerte | L'écart de 0,05 est l'objectif des phases 121 et 151, écrit pour l'ultra. La haute échange de la justesse contre de la vitesse : 0,05 à 0,16 mesuré sur RTX 5070 Ti le 25 décembre 2026 |
+| Lumière mesurée comme en jeu | 1080p, joueur là depuis 60 images ; référence de 4 096 tirages en ultra, 512 ailleurs | Une image isolée ne montre pas ce qu'un joueur voit. À 2 048 tirages, le grain de la référence compte encore pour 0,028 face à une de 8 192 (relevé sur RTX 5070 Ti), plus de la moitié de l'écart permis |
+| Images de référence de la lumière | Gardées dans `perf/references` ; refaites en mode complet, ou si la scène, le préréglage ou le path tracer change | Le tout premier mode court les dessine et dure plus longtemps ; les suivants ne mesurent que le moteur |
+| Images clés | `golden_capture` garde aussi la scène ; le tableau redessine cette copie | Un changement de niveau n'est pas une perte de fidélité ; sans la scène, l'image ne se rejoue pas |
+| Miel et eau versés ensemble | 16,7 ms par image et 1 % d'images en retard au plus, sur une vraie carte graphique seulement | C'est l'objectif de 60 images par seconde de `banc_ecoulement` |
+| Défaut « lampe » | Lampes doublées dans la salle aux lampes seulement | Le défaut volontaire doit rougir ses lignes et aucune autre |
+| Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
+| Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |
+| Jeux distribués | Le tableau n'y est pas compilé | Il ne sert qu'à créer |
+
+## Dix essais de physique de référence (phase 179) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du banc | Crate `se_trials`, au-dessus de la physique, du vent, des liquides et des véhicules | Les essais ont besoin des quatre ; `se_physics` ne peut dépendre d'aucun des trois autres |
+| Vol d'un objet libre | Rapier modifié : quand ni contact ni articulation n'a changé la vitesse d'un corps pendant un sous-pas, sa position avance à la vitesse moyenne et non à la dernière | L'ancien calcul retardait le vol d'un demi-sous-pas interne : saut de Jupiter 3,4 % trop bas, pour 2 % permis. La parabole est exacte, et la correction de rebond de la phase 150 n'a plus à compenser ce retard. Les corps mous gardent leur calcul, et la 2D aussi |
+| Frottement de départ et de glissement | `sliding_friction`, facultatif, sur `Collider3d` ; deux vrais matériaux gardent celui de leur couple | L'essai donne 0,4 puis 0,3 sans matière. Sans ce champ, un créateur devait trouver deux matériaux qui conviennent |
+| Glissement compté comme de l'adhérence | Jusqu'à 1 cm/s | Le solveur laisse ce peu de jeu à un objet poussé d'un coup ; il lui faisait perdre son frottement de départ dès 92 % de la force |
+| Objets creux | `hollow` ne change que l'inertie | Le poids reste celui de `density` : passer un objet de plein à creux ne change qu'une chose à la fois |
+| Traînée, eau et aile des essais | Portées par les objets de l'essai (`ImposedDrag`, `PhysicsTrial`), eau à 1000 kg/m³ dans le projet | Le jeu garde ses lois : air à 1,204 kg/m³, traînée selon la forme et la vitesse, eau à 998,2 kg/m³ |
+| Scène sans `Environment` | Toujours pas d'air, sauf si un objet porte `ImposedDrag` : l'air y est alors calme | Donner un coefficient de traînée et ne voir aucun effet serait un piège. Les dix scènes n'ont pas d'`Environment` : ni vent, ni brume, ni soleil de midi devant une caméra à 80 m |
+| Poids d'un objet posé sans réglage | 100 kg/m³ dans l'éditeur et par MCP, ou la matière réelle de l'objet ; un fichier ou un script qui n'en dit rien garde 1 | Caisses et ballons des essais font 40 à 85 kg/m³. Changer la valeur des fichiers aurait alourdi cent fois les objets des jeux existants |
+| Test d'effondrement d'un immeuble (phase 160) | Le chaînage voisin de la partie qui tombe peut casser ou non | Des gravats le frôlent : selon le tick de départ, il cassait déjà deux fois sur huit avant le changement du vol, trois fois sur huit après |
+
+**Coût.** Banc de la phase 117 (4000 corps, dont 1000 brassés, un seul fil), 14 mesures de chaque version en alternance : 19,5 ms par tick avant, 18,8 ms après, à 0,3 ms près. Pas de surcoût mesurable.
+
+**Avion posé sans réglage.** Il quitte la piste à 28,3 m/s, et celui de l'atelier à 35,4 m/s ; l'essai 09 attend 30.
+
+**Écarts expliqués.** La feuille A4 de l'essai 01 met 5,9 s dans l'air au lieu de 5,1 : la référence lui impose un balancement et une dérive ; à plat, avec la même traînée, la formule donne 5,9 s. Dans l'essai 06, les boules roulent après l'impact, alors que la référence les fige. Dans l'essai 07, le solveur de la référence est en 2D : seul le nombre de caisses emportées se compare.
+
+## Voiture comparée à une référence (phase 182) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Berline de la vidéo | Nouveau modèle `propulsion` ; `berline` (traction) ne change pas | Les jeux existants gardent leur voiture |
+| Volant moteur | Réglage `flywheel` : 1 pour cette berline, 0 ailleurs | L'inertie du moteur compte quand l'embrayage est fermé ; les autres voitures gardent leur comportement |
+| Obstacles | Bosse de 80 cm sur 11 cm, passée à 14,5 km/h | La vidéo ne le dit pas : cherché une fois pour que les roues arrière décollent et que l'avant dépasse deux fois sa charge |
+| Finesse du calcul | Choisie roue par roue avec `se_detail`, comparée au calcul le plus fin | Moins de 0,4 % d'écart sur chaque ligne, trois fois moins d'instructions |
+| Voiture garée | Endormie jusqu'à ce qu'on la conduise, la heurte ou change son sol | Un parking ne doit rien coûter |
+| Couper les aides | Touche G en course ; coupe aussi le volant qui contre-braque tout seul | Sans cela, la voiture se rattrapait encore à la place du conducteur |
+| Flèches de charge | Touche F4 | F9 montre déjà les collisions |
+| Ralenti | Le jeu entier, en solo seulement ; les ticks restent identiques | En ligne, le serveur décide du temps |
+| Mesures par roue | Relues dans l'état de la voiture quand on les demande | Rien de plus sur le réseau ni en mémoire |
+| Sol de la démo | Quadrillage dessiné par un shader, fondu dans l'horizon selon l'inclinaison du regard | Une texture scintillait au loin |

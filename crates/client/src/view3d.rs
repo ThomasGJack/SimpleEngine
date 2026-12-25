@@ -39,6 +39,8 @@ pub struct SceneModels {
     pub rubble: se_look::RubbleViews,
     /// Formes de collision affichées.
     pub collisions: crate::collision_view::CollisionViews,
+    /// Charge de chaque roue, sous les voitures.
+    pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
@@ -535,6 +537,7 @@ impl SceneModels {
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
+            wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
@@ -2755,6 +2758,9 @@ impl WindowFrame {
         models
             .collisions
             .extract(&mut next, world, (gpu, &mut *three), (None, 1.0))?;
+        models
+            .wheels
+            .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -2863,6 +2869,9 @@ pub fn extract_window(
         models
             .collisions
             .extract(&mut scene, world, (gpu, &mut *three), (None, alpha))?;
+        models
+            .wheels
+            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -2949,6 +2958,9 @@ pub fn publish_window(
     Ok(())
 }
 
+/// Images dessinées pour une capture lissée dans le temps (TAA) : deux tours de ses huit décalages.
+const CAPTURE_FRAMES: u32 = 16;
+
 /// Rend la scène 3D du monde hors écran (capture MCP).
 ///
 /// `eye` / `look_at` remplacent la caméra de la scène sans la modifier (point de vue libre
@@ -2971,6 +2983,20 @@ pub fn render_offscreen(
         view,
         (true, false),
         |r, rects, f| match f {
+            [frame] if frame.post.anti_aliasing == se_render::AntiAliasing::Taa => {
+                r.draw_3d(frame)?;
+                // Seule, une image n'a qu'un point par pixel : un joint de tôle devenait une ligne
+                // de points. Le temps et les objets restent figés pendant la suite.
+                let mut next = frame.clone();
+                next.continuous = true;
+                next.dt = 0.0;
+                next.movers = &[];
+                for _ in 2..CAPTURE_FRAMES {
+                    r.draw_3d(&next)?;
+                    r.gpu().wait_idle()?;
+                }
+                r.render_3d(&next)
+            }
             [frame] => r.render_3d(frame),
             frames => r.render_split_3d(rects, frames),
         },
@@ -3237,6 +3263,9 @@ fn offscreen_frame<T>(
             (gpu, &mut *three),
             (eye, alpha),
         )?;
+        models
+            .wheels
+            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

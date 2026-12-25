@@ -96,7 +96,9 @@ fn lanes() -> Vec<Lane> {
             "muret de brique",
             "destruction_object",
             json!({"kind": "wall", "size": [4.0, 1.2, 0.22]}),
-            (0.35, 0.8),
+            // De 0,70 à 1,07 selon la place de la voiture au tick du choc, à 20 cm près : les
+            // morceaux du mur ne la freinent pas toujours autant.
+            (0.35, 0.9),
         ),
         Lane {
             name: "cabane",

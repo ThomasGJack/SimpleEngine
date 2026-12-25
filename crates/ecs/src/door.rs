@@ -87,6 +87,19 @@ pub mod schedule {
     /// Hachage des ensembles que reçoit une passe d'ordonnancement ([`ScheduleBuildPass`]).
     pub use bevy_platform::hash::FixedHasher;
     pub use se_ecs_derive::{ScheduleLabel, SystemSet};
+
+    /// Taille de la réserve de fils des systèmes, pour les bancs de mesure. À appeler avant le
+    /// premier tick : la réserve se crée une fois par programme (tous les cœurs par défaut).
+    /// Rend le nombre de fils en place.
+    #[cfg(feature = "multi_threaded")]
+    pub fn init_system_threads(threads: usize) -> usize {
+        bevy_tasks::ComputeTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new()
+                .num_threads(threads.max(1))
+                .build()
+        })
+        .thread_num()
+    }
 }
 
 /// Rangement des composants en mémoire.

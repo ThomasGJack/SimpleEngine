@@ -1,0 +1,283 @@
+# Valeurs attendues et tolérances : celles des essais (`se_trials`), tirées des trajectoires de
+# docs/reference-physique.
+version = 1
+id = "essais"
+title = "Dix essais de physique"
+order = 20
+sheet = "docs/reference-physique/README.md"
+
+[[line]]
+id = "chute-bowling-vide"
+title = "Chute de 6 m dans le vide : boule de bowling"
+unit = "s"
+probe = "trials"
+measure = "01/Bowling (vide)/durée de chute"
+source = "√(2 h / g)"
+
+[[line]]
+id = "chute-ballon-vide"
+title = "Chute de 6 m dans le vide : ballon de plage"
+unit = "s"
+probe = "trials"
+measure = "01/Ballon plage (vide)/durée de chute"
+source = "√(2 h / g)"
+
+[[line]]
+id = "chute-feuille-vide"
+title = "Chute de 6 m dans le vide : feuille de papier"
+unit = "s"
+probe = "trials"
+measure = "01/Feuille A4 (vide)/durée de chute"
+source = "√(2 h / g)"
+
+[[line]]
+id = "chute-bowling-air"
+title = "Chute de 6 m dans l'air : boule de bowling"
+unit = "s"
+probe = "trials"
+measure = "01/Bowling (air)/durée de chute"
+source = "traînée quadratique"
+
+[[line]]
+id = "chute-ballon-air"
+title = "Chute de 6 m dans l'air : ballon de plage"
+unit = "s"
+probe = "trials"
+measure = "01/Ballon plage (air)/durée de chute"
+source = "traînée quadratique"
+
+[[line]]
+id = "rebond-super-balle"
+title = "Super balle lâchée de 2,5 m, restitution 0,88 : premier rebond"
+unit = "m"
+probe = "trials"
+measure = "02/Super balle/premier rebond"
+source = "e² h"
+
+[[line]]
+id = "rebond-basket"
+title = "Basket lâché de 2,5 m, restitution 0,78 : premier rebond"
+unit = "m"
+probe = "trials"
+measure = "02/Basket/premier rebond"
+source = "e² h"
+
+[[line]]
+id = "rebond-petanque"
+title = "Pétanque lâchée de 2,5 m, restitution 0,35 : premier rebond"
+unit = "m"
+probe = "trials"
+measure = "02/Pétanque/premier rebond"
+source = "e² h"
+
+[[line]]
+id = "rebond-medecine-ball"
+title = "Médecine-ball lâché de 2,5 m, restitution 0,15 : premier rebond"
+unit = "m"
+probe = "trials"
+measure = "02/Médecine-ball/premier rebond"
+source = "e² h"
+
+[[line]]
+id = "saut-lune"
+title = "Saut à 3 m/s, Lune : hauteur"
+unit = "m"
+probe = "trials"
+measure = "03/Lune/hauteur du saut"
+source = "v² / 2 g"
+
+[[line]]
+id = "saut-mars"
+title = "Saut à 3 m/s, Mars : hauteur"
+unit = "m"
+probe = "trials"
+measure = "03/Mars/hauteur du saut"
+source = "v² / 2 g"
+
+[[line]]
+id = "saut-terre"
+title = "Saut à 3 m/s, Terre : hauteur"
+unit = "m"
+probe = "trials"
+measure = "03/Terre/hauteur du saut"
+source = "v² / 2 g"
+
+[[line]]
+id = "saut-jupiter"
+title = "Saut à 3 m/s, Jupiter : hauteur"
+unit = "m"
+probe = "trials"
+measure = "03/Jupiter/hauteur du saut"
+source = "v² / 2 g"
+
+[[line]]
+id = "poussee-carton"
+title = "Caisse poussée à 250 N pendant 0,6 s, carton : distance"
+unit = "m"
+probe = "trials"
+measure = "04/Carton/distance"
+source = "Newton et Coulomb"
+
+[[line]]
+id = "poussee-bois"
+title = "Caisse poussée à 250 N pendant 0,6 s, bois : distance"
+unit = "m"
+probe = "trials"
+measure = "04/Bois/distance"
+source = "Newton et Coulomb"
+
+[[line]]
+id = "poussee-acier"
+title = "Caisse poussée à 250 N pendant 0,6 s, acier : distance"
+unit = "m"
+probe = "trials"
+measure = "04/Acier/distance"
+source = "Newton et Coulomb"
+
+[[line]]
+id = "pente-cube"
+title = "Pente de 10° : cube sans frottement"
+unit = "s"
+probe = "trials"
+measure = "05/Cube sans frottement/durée de descente"
+source = "glissade"
+
+[[line]]
+id = "pente-boule"
+title = "Pente de 10° : boule pleine"
+unit = "s"
+probe = "trials"
+measure = "05/Boule pleine/durée de descente"
+source = "roulement sans glisser"
+
+[[line]]
+id = "pente-cylindre"
+title = "Pente de 10° : cylindre plein"
+unit = "s"
+probe = "trials"
+measure = "05/Cylindre plein/durée de descente"
+source = "roulement sans glisser"
+
+[[line]]
+id = "pente-anneau"
+title = "Pente de 10° : anneau creux"
+unit = "s"
+probe = "trials"
+measure = "05/Anneau creux/durée de descente"
+source = "roulement sans glisser"
+
+[[line]]
+id = "tir-vide"
+title = "Tir à 45°, 20 m/s, vide (théorie) : portée"
+unit = "m"
+probe = "trials"
+measure = "06/Vide (théorie)/portée"
+source = "v² / g"
+
+[[line]]
+id = "tir-acier"
+title = "Tir à 45°, 20 m/s, boule acier 5 kg : portée"
+unit = "m"
+probe = "trials"
+measure = "06/Boule acier 5 kg/portée"
+source = "traînée quadratique"
+
+[[line]]
+id = "tir-foot"
+title = "Tir à 45°, 20 m/s, ballon foot 430 g : portée"
+unit = "m"
+probe = "trials"
+measure = "06/Ballon foot 430 g/portée"
+source = "traînée quadratique"
+
+[[line]]
+id = "tir-plage"
+title = "Tir à 45°, 20 m/s, ballon plage 100 g : portée"
+unit = "m"
+probe = "trials"
+measure = "06/Ballon plage 100 g/portée"
+source = "traînée quadratique"
+
+[[line]]
+id = "impact-balle"
+title = "Balle 1 kg lancée sur un mur de 15 caisses : caisses emportées"
+probe = "trials"
+measure = "07/Balle 1 kg/caisses déplacées de plus de 25 cm, sur 15"
+source = "même essai calculé par un autre solveur"
+
+[[line]]
+id = "impact-boulet"
+title = "Boulet 60 kg lancé sur un mur de 15 caisses : caisses emportées"
+probe = "trials"
+measure = "07/Boulet 60 kg/caisses déplacées de plus de 25 cm, sur 15"
+source = "même essai calculé par un autre solveur"
+
+[[line]]
+id = "flottaison-polystyrene"
+title = "Flottaison, polystyrène : part immergée"
+unit = "%"
+probe = "trials"
+measure = "08/Polystyrène/part immergée au repos"
+source = "Archimède"
+
+[[line]]
+id = "flottaison-pin"
+title = "Flottaison, pin : part immergée"
+unit = "%"
+probe = "trials"
+measure = "08/Pin/part immergée au repos"
+source = "Archimède"
+
+[[line]]
+id = "flottaison-glace"
+title = "Flottaison, glace : part immergée"
+unit = "%"
+probe = "trials"
+measure = "08/Glace/part immergée au repos"
+source = "Archimède"
+
+[[line]]
+id = "flottaison-densite-1"
+title = "Flottaison, densité 1 : part immergée"
+unit = "%"
+probe = "trials"
+measure = "08/Densité 1/part immergée au repos"
+source = "Archimède"
+
+[[line]]
+id = "flottaison-acier"
+title = "Flottaison, acier : part immergée"
+unit = "%"
+probe = "trials"
+measure = "08/Acier/part immergée au repos"
+source = "Archimède"
+
+[[line]]
+id = "decollage"
+title = "Avion : vitesse au décollage"
+unit = "m/s"
+probe = "trials"
+measure = "09/Avion/vitesse au décollage"
+source = "portance égale au poids"
+
+[[line]]
+id = "aile-cz-max"
+title = "Aile : portance maximale (Cz)"
+probe = "trials"
+measure = "10/Avion/Cz maximal de l'aile"
+source = "courbe de portance de l'essai"
+
+[[line]]
+id = "aile-decrochage"
+title = "Aile décrochée : portance au-delà de 24°"
+probe = "trials"
+measure = "10/Avion/Cz au-delà de 24° d'incidence"
+source = "courbe de portance de l'essai"
+
+[[line]]
+id = "decrochage-altitude"
+title = "Décrochage : altitude perdue"
+unit = "m"
+probe = "trials"
+measure = "10/Avion/altitude perdue"
+source = "trajectoire de référence"

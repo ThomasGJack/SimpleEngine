@@ -298,7 +298,7 @@ fn draw(scene: &mut Scene3d, entity: Entity, shown: Shown, place: Mat4, [r, g, b
     }
 }
 
-fn model(vertices: Vec<Vertex3d>) -> ModelData {
+pub(crate) fn model(vertices: Vec<Vertex3d>) -> ModelData {
     ModelData {
         origin: "collisions".to_owned(),
         meshes: vec![MeshData {
@@ -321,7 +321,7 @@ fn normal([a, b, c]: [Vec3; 3]) -> Vec3 {
     (b - a).cross(c - a).normalize_or_zero()
 }
 
-fn push(out: &mut Vec<Vertex3d>, corners: [Vec3; 3]) {
+pub(crate) fn push(out: &mut Vec<Vertex3d>, corners: [Vec3; 3]) {
     let normal = normal(corners).to_array();
     out.extend(corners.map(|p| Vertex3d {
         position: p.to_array(),

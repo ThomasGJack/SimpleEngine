@@ -1,0 +1,68 @@
+version = 1
+id = "liquides"
+title = "Liquides"
+order = 60
+
+[[line]]
+id = "barrage"
+title = "Barrage rompu : avance du front, pire instant"
+unit = "largeurs"
+tolerance = "17 %"
+probe = "liquid"
+measure = "dam"
+source = "Martin et Moyce, 1952 (mesure)"
+full = true
+
+[[line]]
+id = "nappe"
+title = "Miel sur une pente : vitesse, pire hauteur"
+unit = "m/s"
+tolerance = "25 %"
+probe = "liquid"
+measure = "slope"
+source = "Nusselt"
+full = true
+
+[[line]]
+id = "flaque"
+title = "Flaque épaisse : rayon, pire instant"
+unit = "m"
+tolerance = "7 %"
+probe = "liquid"
+measure = "puddle"
+source = "Huppert, 1982"
+full = true
+
+[[line]]
+id = "goutte"
+title = "Goutte étirée sans pesanteur : demi-période"
+unit = "s"
+tolerance = "16 %"
+probe = "liquid"
+measure = "drop"
+source = "Rayleigh"
+full = true
+
+[[line]]
+id = "versement-image"
+title = "Miel et eau versés ensemble, qualité ultra : durée d'une image"
+unit = "ms"
+expected = 0.0
+tolerance = "16.7 ms"
+probe = "pour"
+measure = "image"
+source = "60 images par seconde (banc_ecoulement)"
+noisy = true
+full = true
+
+[[line]]
+id = "versement-retard"
+title = "Miel et eau versés ensemble : images en retard"
+unit = "%"
+expected = 0.0
+tolerance = "1 %"
+probe = "pour"
+measure = "late"
+source = "60 images par seconde (banc_ecoulement)"
+noisy = true
+full = true

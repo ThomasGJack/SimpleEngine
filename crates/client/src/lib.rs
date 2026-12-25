@@ -38,6 +38,9 @@ pub mod effects3d;
 mod electric_view;
 pub mod flag_view;
 mod flow_view;
+// Le tableau de fidélité (phase 192) reste hors des jeux distribués.
+#[cfg(feature = "mcp")]
+pub mod fidelity;
 pub mod frame_blend;
 mod frame_gap;
 pub mod game;
@@ -95,6 +98,7 @@ pub mod view3d_texture;
 pub mod voice_talk;
 pub mod vr;
 mod warmup;
+mod wheel_view;
 pub mod wind_sound;
 pub mod world_map;
 pub mod world_panels;

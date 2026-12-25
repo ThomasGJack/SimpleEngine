@@ -1,5 +1,8 @@
 //! Ce que le partage a fait : pour l'éditeur, le MCP et Luau.
 
+use std::time::Duration;
+
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::plan::{Detail, Pool};
@@ -64,6 +67,26 @@ pub struct Other {
     /// Ce qu'il a allégé pour tenir ; absent si rien.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eased: Option<String>,
+}
+
+/// Annonce, au socle du monde s'il y en a un, ce qu'un système vient de coûter
+/// ([`Detail::announce`]).
+pub fn announce(
+    world: &mut World,
+    name: &'static str,
+    label: &'static str,
+    spent: Duration,
+    eased: Option<String>,
+) {
+    if let Some(mut detail) = world.get_resource_mut::<Detail>() {
+        let ms = spent.as_secs_f32() * 1000.0;
+        detail.announce(Other {
+            name,
+            label,
+            ms,
+            eased,
+        });
+    }
 }
 
 /// Rapport complet.

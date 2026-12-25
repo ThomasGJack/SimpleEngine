@@ -232,7 +232,7 @@ impl IslandManager {
                 ws.solo[component as usize] = own[0];
             }
         }
-        let mut share = |ws: &mut SubstepGroupsWorkspace, h: RigidBodyHandle| {
+        let share = |ws: &mut SubstepGroupsWorkspace, h: RigidBodyHandle| {
             if let Some(s) = slot(h) {
                 let component = ws.uf.find(s) as usize;
                 ws.solo[component] = SHARED;
