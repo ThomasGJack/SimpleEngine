@@ -331,6 +331,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
 
 // Tirages gardés d'une moyenne que la lumière d'aujourd'hui contredit.
 const DOUBT: f32 = 6.0;
+const SHOCK: f32 = 2.0;
 
 // Lumière d'une image à l'autre quand la scène bouge : l'ombre d'une voiture passe sur un sol qui,
 // lui, ne bouge pas. La moyenne gardée est ramenée dans ce que permettent les tirages de cette
@@ -595,7 +596,9 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                 if now.count >= 6.0 {
                     let keep = believed(past.diffuse, past.state.x, now.mean.x, now.error.x);
                     past.diffuse *= vec4<f32>(vec3<f32>(keep), keep * keep);
-                    past.state.x = select(past.state.x, min(past.state.x, DOUBT), abs(keep - 1.0) > 0.02);
+                    // Changée du tout au tout, comme un sol où l'ombre arrive : presque tout est à oublier.
+                    let trust = select(DOUBT, SHOCK, abs(keep - 1.0) > 0.25);
+                    past.state.x = select(past.state.x, min(past.state.x, trust), abs(keep - 1.0) > 0.02);
                 }
                 state.x = max(min(past.state.x + drawn_now, params.prev_camera.w), drawn_now);
                 diffuse = mix(past.diffuse, diffuse, drawn_now / max(state.x, 1.0));
