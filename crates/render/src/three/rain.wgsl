@@ -209,8 +209,8 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
     let place = rain.wheels[2u * w];
     let run = rain.wheels[2u * w + 1u];
     let speed = length(run.xy);
-    // Un quart des grains fait la lame d'eau d'une flaque, le reste la brume du film.
-    let sheet = i % 4u == 0u;
+    // La moitié des grains fait la lame d'eau d'une flaque, le reste la brume du film.
+    let sheet = i % 2u == 0u;
     let flow = select(place.w, run.z, sheet);
     if flow <= 1e-7 || speed < 1.0 {
         return hidden();
@@ -227,6 +227,8 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
     var p = place.xyz - ahead * speed * age;
     var radius = 0.0;
     var drop = 0.0;
+    // Vitesse du grain, pour le flou que laisse la pose.
+    var velocity = vec3<f32>(0.0);
     if sheet {
         // Lame chassée de chaque côté, qui retombe.
         let sign = select(-1.0, 1.0, r.x > 0.5);
@@ -237,7 +239,8 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
         if p.y < place.y {
             return hidden();
         }
-        radius = 0.06 + 0.5 * age;
+        velocity = side * sign * out + ahead * speed * 0.35 * q.x + vec3<f32>(0.0, up - 9.8 * age, 0.0);
+        radius = 0.09 + 0.75 * age;
         drop = 0.0012;
     } else {
         // Film arraché par la bande de roulement : il suit le pneu, puis l'air l'arrête.
@@ -249,6 +252,7 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
         p.y += speed * sin(angle) * slowed * 0.6 + 0.25 * age;
         p += side * (r.x - 0.5) * (0.2 + speed * 0.09 * age);
         p += vec3<f32>(rain.motion.x, 0.0, rain.motion.y) * 0.5 * (age - slowed);
+        velocity = ahead * speed * (0.3 + 0.5 * exp(-age / brake));
         radius = 0.1 + (0.35 + 0.02 * speed) * age;
         drop = 0.0002;
     }
@@ -257,7 +261,7 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
         return hidden();
     }
     // Eau portée par ce grain, étalée sur son disque : épaisseur optique `1,5 V / (d S)`.
-    let share = select(4.0 / 3.0, 4.0, sheet) / f32(PER_WHEEL);
+    let share = 2.0 / f32(PER_WHEEL);
     let water = flow * life * share;
     let tau = 1.5 * water / (drop * 3.14159 * radius * radius);
     let fade = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.5, 1.0, age / life));
@@ -265,10 +269,18 @@ fn wheel_spray(v: u32, index: u32) -> Drop {
     if alpha < 0.002 {
         return hidden();
     }
+    // Le grain s'étire le long de sa course pendant la pose, et pâlit d'autant.
     let uv = corner(v) * 2.0 - 1.0;
-    let scale = 2.0 * radius / (pixel_at(clip.w) * rain.motion.zw);
+    let round = radius / pixel_at(clip.w);
+    let tail = nature.view_proj * vec4<f32>(p - (velocity - rain.camera.xyz) * rain.field.y, 1.0);
+    var along = (clip.xy / clip.w - tail.xy / max(tail.w, 0.3)) * rain.motion.zw * 0.5;
+    let long = min(length(along), 3.0 * round);
+    along = select(vec2<f32>(1.0, 0.0), along / max(length(along), 1e-6), long > 1e-3);
+    let across = vec2<f32>(-along.y, along.x);
+    let shift = 2.0 * (along * uv.x * (round + 0.5 * long) + across * uv.y * round) / rain.motion.zw;
     let kind = vec4<f32>(select(2.0, 3.0, sheet), age / life, q.y * 50.0, radius);
-    return Drop(clip + vec4<f32>(uv * scale * clip.w, 0.0, 0.0), uv, vec4<f32>(drop_light(p), alpha), kind, clip.w);
+    let light = vec4<f32>(drop_light(p), alpha * round / (round + 0.5 * long));
+    return Drop(clip + vec4<f32>(shift * clip.w, 0.0, 0.0), uv, light, kind, clip.w);
 }
 
 @vertex
@@ -319,9 +331,15 @@ fn fs_rain(in: Drop) -> Veil {
         alpha *= ink * (1.0 - age) * 0.6;
     } else {
         let r = length(in.uv);
-        let grain = noise3(vec3<f32>(in.uv * select(2.2, 5.0, in.kind.x > 2.5), in.kind.z + in.kind.y * 1.5));
+        // Deux tailles de bruit, tournées l'une par rapport à l'autre : la grille ne se voit pas.
+        let q = in.uv * select(1.3, 1.9, in.kind.x > 2.5);
+        let turned = vec2<f32>(0.8 * q.x - 0.6 * q.y, 0.6 * q.x + 0.8 * q.y);
+        let z = in.kind.z + in.kind.y * 1.5;
+        let grain = 0.65 * noise3(vec3<f32>(turned + in.kind.z, z)) + 0.35 * noise3(vec3<f32>(q * 2.3 - in.kind.z, z + 7.0));
         let soft = clamp((behind - in.away) / max(in.kind.w, 0.05), 0.0, 1.0);
-        alpha *= smoothstep(1.0, 0.2, r + (grain - 0.5) * 0.9) * soft;
+        // Bords nuls au bord du carré, quel que soit le bruit.
+        let body = smoothstep(1.0, 0.0, r);
+        alpha *= body * smoothstep(0.1, 0.75, grain + 0.35 * body) * soft;
     }
     if alpha < 0.0015 {
         discard;
