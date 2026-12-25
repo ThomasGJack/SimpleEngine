@@ -118,8 +118,8 @@ impl Parcel {
     }
 }
 
-/// Bec : un tube d'où le liquide sort à vitesse égale.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Bec : un tube, ou une fente, d'où le liquide sort à vitesse égale.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Nozzle {
     pub at: Vec3,
     /// Vitesse de sortie (m/s).
@@ -127,6 +127,52 @@ pub struct Nozzle {
     /// Rayon intérieur (m).
     pub radius: f32,
     pub open: bool,
+    /// Une fente : du milieu à un bout, en travers de la vitesse (m). Zéro : un tube.
+    pub half: Vec3,
+    /// Débit (m³/s), si ce n'est pas celui d'une section pleine.
+    pub rate: Option<f32>,
+}
+
+impl Nozzle {
+    /// Section d'où sort le liquide (m²).
+    #[must_use]
+    pub fn area(&self) -> f32 {
+        std::f32::consts::PI * self.radius * self.radius + 4.0 * self.radius * self.half.length()
+    }
+
+    /// `from`, mesuré depuis le milieu de la fente, ramené à celui du tube le plus proche.
+    fn centred(&self, from: Vec3) -> Vec3 {
+        let far = self.half.length_squared();
+        if far <= 0.0 {
+            return from;
+        }
+        from - self.half * (from.dot(self.half) / far).clamp(-1.0, 1.0)
+    }
+
+    /// Un point de la section, bien réparti d'un rang `n` à l'autre.
+    fn point(&self, n: u32) -> Vec3 {
+        let way = self.velocity.normalize_or(Vec3::NEG_Y);
+        let round = std::f32::consts::PI * self.radius * self.radius / self.area();
+        let slot = self.half != Vec3::ZERO;
+        let share = if slot { spread(n, 0.438_579_02) } else { 0.0 };
+        if share < round {
+            let (right, up) = way.any_orthonormal_pair();
+            let (sin, cos) = (spread(n, 0.618_033_988_7) * std::f32::consts::TAU).sin_cos();
+            let far = self.radius * spread(n, 0.754_877_666).sqrt();
+            let aside = (right * cos + up * sin) * far;
+            // Une moitié de disque à chaque bout de la fente.
+            return aside
+                + self.half
+                    * if aside.dot(self.half) < 0.0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+        }
+        let across = way.cross(self.half).normalize_or(Vec3::Y);
+        self.half * (2.0 * spread(n, 0.618_033_988_7) - 1.0)
+            + across * self.radius * (2.0 * spread(n, 0.754_877_666) - 1.0)
+    }
 }
 
 /// Paroi au point demandé : distance (négative dans le solide) et vitesse.
@@ -427,7 +473,7 @@ impl Bulk {
             let (mut far, mut velocity) = walls(p);
             for n in self.nozzles.iter().filter(|n| n.open) {
                 let way = n.velocity.normalize_or(Vec3::NEG_Y);
-                let from = p - n.at;
+                let from = n.centred(p - n.at);
                 let along = from.dot(way);
                 let aside = (from - way * along).length() - n.radius;
                 // Le liquide encore dans le tube avance d'un bloc.
@@ -477,22 +523,19 @@ impl Bulk {
             if !nozzle.open {
                 continue;
             }
-            let area = std::f32::consts::PI * nozzle.radius * nozzle.radius;
             let speed = nozzle.velocity.length();
-            *owed += area * speed * dt * PER_CELL / self.cell.powi(3);
+            let rate = nozzle.rate.unwrap_or(nozzle.area() * speed);
+            *owed += rate * dt * PER_CELL / self.cell.powi(3);
             let count = owed.floor();
             *owed -= count;
             let way = nozzle.velocity.normalize_or(Vec3::NEG_Y);
-            let (right, up) = way.any_orthonormal_pair();
             for i in 0..count as u32 {
                 self.released = self.released.wrapping_add(1);
                 let n = self.released;
-                let (sin, cos) = (spread(n, 0.618_033_988_7) * std::f32::consts::TAU).sin_cos();
-                let far = nozzle.radius * spread(n, 0.754_877_666).sqrt();
                 // Encore dans le tube : ce pas les amène juste derrière les précédentes.
                 let along = ((i as f32 + 0.5) / count - 1.0) * speed * dt;
                 self.parcels.push(Parcel {
-                    at: nozzle.at + (right * cos + up * sin) * far + way * along,
+                    at: nozzle.at + nozzle.point(n) + way * along,
                     velocity: nozzle.velocity,
                     kelvin: self.liquid.kelvin,
                     ..Parcel::default()

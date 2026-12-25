@@ -287,7 +287,7 @@ impl FlowField {
         &self.view.grid
     }
 
-    pub(super) fn grid_mut(&mut self) -> &mut FlowGrid {
+    pub(crate) fn grid_mut(&mut self) -> &mut FlowGrid {
         Arc::make_mut(&mut self.view.grid)
     }
 

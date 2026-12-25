@@ -6,8 +6,8 @@ use glam::Vec3;
 use se_core::Engine;
 use se_detail::Eye;
 
-use se_ecs::{EntityId, Transform3d};
-use se_liquid::{LiquidDetail, LiquidDrops, LiquidEye, install_liquids};
+use se_ecs::{EntityId, FlowEdge, FlowPool, LiquidFlow, Transform3d};
+use se_liquid::{FlowField, LiquidDetail, LiquidDrops, LiquidEye, install_liquids};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, ShapePart3d,
     add_physics3d_systems, register_physics3d_components,
@@ -170,4 +170,97 @@ fn twenty_settled_liquids_cost_nothing() {
     if !cfg!(debug_assertions) {
         assert!(full - empty < 0.9, "{empty} puis {full}");
     }
+}
+
+fn block(engine: &mut Engine, center: Vec3, half_extents: Vec3) {
+    let shape = Collider3d::new(ColliderShape3d::Box { half_extents });
+    let fixed = RigidBody3d::new(BodyKind::Fixed);
+    engine.world.spawn((at(center), shape, fixed));
+}
+
+/// Une nappe retenue en haut d'une marche d'un mètre se vide : elle tombe en volume, la nappe d'en
+/// bas la reprend, et le compte y est à chaque instant.
+#[test]
+fn a_sheet_falls_as_a_volume_and_becomes_a_sheet_again() {
+    let mut engine = engine(10_000);
+    block(
+        &mut engine,
+        Vec3::new(-2.0, 0.0, 0.0),
+        Vec3::new(2.0, 1.0, 1.0),
+    );
+    block(
+        &mut engine,
+        Vec3::new(2.0, -0.5, 0.0),
+        Vec3::new(2.0, 0.5, 1.0),
+    );
+    for side in [-1.0, 1.0] {
+        block(
+            &mut engine,
+            Vec3::new(0.0, 1.0, side * 0.6),
+            Vec3::new(3.2, 1.5, 0.1),
+        );
+        block(
+            &mut engine,
+            Vec3::new(side * 3.1, 1.0, 0.0),
+            Vec3::new(0.1, 1.5, 0.7),
+        );
+    }
+    let flow = LiquidFlow {
+        edges: [FlowEdge::Wall; 4],
+        pools: vec![FlowPool {
+            level: 1.12,
+            min: [-3.0, -0.5],
+            max: [-0.3, 0.5],
+        }],
+        ..LiquidFlow::new([6.0, 1.0], 0.1)
+    };
+    let water = engine.world.spawn((flow, at(Vec3::ZERO))).id();
+    let eye = Eye::new(
+        glam::DVec3::new(3.0, 1.5, 3.0),
+        Vec3::new(-3.0, -1.0, -3.0),
+        1.0,
+        1920.0,
+        1080.0,
+    );
+    engine.world.insert_resource(LiquidEye(Some(eye)));
+    let mut first = None;
+    let (mut most, mut longest, mut worst) = (0.0_f64, 0.0_f32, 0.0_f64);
+    let mut low = f32::MAX;
+    let mut ticks = 0.0_f64;
+    for n in 0..160 {
+        let clock = std::time::Instant::now();
+        engine.tick();
+        ticks += clock.elapsed().as_secs_f64();
+        let sheet = engine
+            .world
+            .get::<FlowField>(water)
+            .map_or(0.0, |f| f.grid().volume());
+        let mut falling = 0.0;
+        let mut query = engine.world.query::<&LiquidDrops>();
+        for drops in query.iter(&engine.world) {
+            falling += drops.volume();
+            longest = longest.max(drops.flowing_cost().map_or(0.0, |c| c.0));
+            if let Some((_, shown, _)) = drops.flowing_skin(0.0) {
+                low = (shown.skin.points.iter()).fold(low, |l, p| l.min(p.at.y));
+            }
+        }
+        most = most.max(falling);
+        let whole = sheet + falling;
+        if n % 40 == 0 {
+            println!("tick {n} : nappe {sheet:.4}, chute {falling:.4}, somme {whole:.5} m³");
+        }
+        if whole > 0.0 {
+            let start = *first.get_or_insert(whole);
+            worst = worst.max((whole / start - 1.0_f64).abs());
+        }
+    }
+    println!(
+        "tick : au plus {most:.4} m³ en chute, {longest:.3} s de calcul ({ticks:.1} s en tout), écart {worst:.5}, bas {low:.2} m"
+    );
+    assert!(most > 0.002, "rien n'est tombé : {most}");
+    assert!(low < 0.2, "la chute s'arrête à {low} m");
+    assert!(worst < 1e-3, "écart de {worst}");
+    let mut left = engine.world.query::<&LiquidDrops>();
+    let still: f64 = left.iter(&engine.world).map(LiquidDrops::volume).sum();
+    assert!(still < 0.1 * most, "la nappe n'a pas tout repris : {still}");
 }

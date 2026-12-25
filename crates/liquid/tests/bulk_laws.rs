@@ -206,6 +206,7 @@ fn nozzle(rate: f32, radius: f32, at: Vec3) -> Nozzle {
         velocity: Vec3::NEG_Y * speed,
         radius,
         open: true,
+        ..Nozzle::default()
     }
 }
 

@@ -82,6 +82,7 @@ fn main() -> Result<(), String> {
             velocity: Vec3::NEG_Y * RATE / (std::f32::consts::PI * RADIUS * RADIUS),
             radius: RADIUS,
             open: tank.is_none(),
+            ..Nozzle::default()
         });
         for second in 1..=seconds {
             let (mut flow, mut skin, mut worst, mut steps) = (0.0, 0.0, 0.0_f64, 0);

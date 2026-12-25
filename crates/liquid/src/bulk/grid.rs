@@ -462,9 +462,11 @@ impl Grid {
 
     /// Relève les parois des blocs jamais vus.
     fn look(&mut self, nozzles: &[Nozzle], walls: &Walls) {
-        if self.nozzles != nozzles {
+        // Le débit ne change pas la forme d'un bec.
+        let shapes = nozzles.iter().map(|n| Nozzle { rate: None, ..*n });
+        if !self.nozzles.iter().copied().eq(shapes.clone()) {
             self.known_walls.clear();
-            self.nozzles = nozzles.to_vec();
+            self.nozzles = shapes.collect();
         }
         let blocks = self.corners.len();
         if self.known_walls.len() > 4 * blocks + 4096 {

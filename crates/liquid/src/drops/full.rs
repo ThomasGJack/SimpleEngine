@@ -114,6 +114,9 @@ pub(super) struct Full {
     ball: (Vec3, f32),
     /// Volume, en particules ordinaires : une grosse en vaut plusieurs.
     grains: f64,
+    /// Volume (m³) donné au bec et pas encore lancé, puis celui que le calcul en cours fait sortir.
+    given: f64,
+    coming: f64,
     /// Temps passé avec un calcul très en avance (s).
     eased: f32,
     /// Ticks de suite où le calcul n'a pas tenu dans sa part de tick.
@@ -151,6 +154,8 @@ impl Full {
             finest: cell,
             ball: (Vec3::ZERO, 0.0),
             grains: 0.0,
+            given: 0.0,
+            coming: 0.0,
             eased: 0.0,
             slow: 0,
             held: false,
@@ -163,7 +168,17 @@ impl Full {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.parcels.is_empty()
+        self.parcels.is_empty() && self.pending() <= 0.0
+    }
+
+    /// Donne au bec `volume` m³ à faire couler.
+    pub fn give(&mut self, volume: f64) {
+        self.given += volume;
+    }
+
+    /// Volume parti de sa source, qui n'est pas encore en particules (m³).
+    pub fn pending(&self) -> f64 {
+        self.given + self.coming
     }
 
     pub fn count(&self) -> usize {
@@ -171,7 +186,7 @@ impl Full {
     }
 
     pub fn volume(&self) -> f64 {
-        self.grains * f64::from(self.cell.powi(3) / 8.0)
+        self.grains * f64::from(self.cell.powi(3) / 8.0) + self.pending()
     }
 
     pub fn cell(&self) -> f32 {
@@ -321,6 +336,17 @@ struct Works(BTreeMap<Entity, Work>);
 
 /// Bec d'un jet : le débit fixe le rayon du filet, sauf s'il devait gonfler à la sortie.
 fn nozzle_of(spout: &super::Spout) -> Nozzle {
+    if spout.half != Vec3::ZERO {
+        // Le bord d'où tombe une nappe : sa forme change peu, son débit à chaque tick.
+        return Nozzle {
+            at: spout.at,
+            velocity: spout.velocity,
+            radius: spout.radius,
+            open: spout.open,
+            half: spout.half,
+            rate: None,
+        };
+    }
     let area = std::f32::consts::PI * spout.radius * spout.radius;
     let least = spout.rate / area;
     let speed = spout.velocity.length();
@@ -334,6 +360,7 @@ fn nozzle_of(spout: &super::Spout) -> Nozzle {
         velocity: spout.velocity.normalize_or(Vec3::NEG_Y) * speed,
         radius,
         open: spout.open,
+        ..Nozzle::default()
     }
 }
 
@@ -440,6 +467,7 @@ pub(super) fn step(
             if let Some(full) = &mut blob.full {
                 full.shown = Arc::new(result.shown);
                 full.held = false;
+                full.coming = 0.0;
                 full.cost = (result.seconds, bulk.effort().cells);
                 full.slow = if live && result.seconds > SHARE * dt {
                     full.slow + 1
@@ -485,8 +513,16 @@ pub(super) fn step(
             }
         }
         let spout = blob.spout.take();
-        bulk.nozzles = spout.iter().map(nozzle_of).collect();
-        let pouring = spout.is_some_and(|s| s.open);
+        // Ce que la source a donné sort en entier, même si le calcul précédent était en retard.
+        let given = blob.full.as_ref().map_or(0.0, |f| f.given);
+        let pouring = given > 0.0;
+        bulk.nozzles = (spout.iter())
+            .map(|s| Nozzle {
+                open: pouring,
+                rate: Some((given / f64::from(dt)) as f32),
+                ..nozzle_of(s)
+            })
+            .collect();
         // Au tick suivant, le bec dira s'il coule encore.
         blob.spout = spout.map(|s| super::Spout { open: false, ..s });
         bulk.gravity = gravity;
@@ -501,6 +537,7 @@ pub(super) fn step(
         if budget == 0 {
             // Le réglage vient de changer : tout repasse en gouttes.
             blob.drops = full.droplets();
+            blob.owed += full.pending();
             blob.full = None;
             continue;
         }
@@ -532,6 +569,9 @@ pub(super) fn step(
         } else {
             launch(bulk, solids.clone(), (home, dresser.clone()), dt)
         };
+        if let (Some(State::Busy(_)), Some(full)) = (&state, &mut blob.full) {
+            (full.coming, full.given) = (full.given, 0.0);
+        }
         // Sans fil pour le calculer, il sera refait des particules gardées.
         if let Some(state) = state {
             works.0.insert(
