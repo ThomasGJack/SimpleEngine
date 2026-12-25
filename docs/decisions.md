@@ -2915,3 +2915,16 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Écarts expliqués.** Les notes graves du verre durent 8 à 66 % de trop, les plus aiguës plus du double. La plaque de duralumin était tenue par des élastiques, qui l'amortissent ; le calcul la laisse libre. Celle de Zenodo porte un capteur, son câble et du ruban adhésif, qui expliquent sans doute une partie de l'écart : ce n'est pas vérifié. La ligne « durées » du verre reste en attente dans le tableau de fidélité.
 
 **Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). La limite de 1 ms se juge sur le PC fixe : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
+
+## Dérapages : son, fumée et traces selon le sol
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Crissement | Calculé : une masse de gomme par roue, tirée par un frottement qui faiblit avec la vitesse | La note, ses harmoniques et sa baisse quand la voiture ralentit en sortent seules ; trois notes fixes sonnaient faux |
+| Référence | Huit dérapages réels de FSD50K (Zenodo 4060432, CC BY 3.0), non livrés avec le moteur | Note de 900 à 1 600 Hz, trois à cinq harmoniques, 8 à 15 dB d'écart entre l'octave de la note et la suivante. Le micro, la distance et la voiture ne sont pas étalonnés : la forme du spectre se compare, pas le niveau |
+| Mesure des pneus | Composant `Tyres`, calculé par le client seulement | Rien de plus sur le réseau ni dans le tick du serveur ; le son et l'image lisent la même mesure |
+| Voitures des autres joueurs | Glissement déduit de leur mouvement | Leur physique n'est pas transmise : un dérapage en travers se voit et s'entend, pas des roues qui patinent sur place |
+| Fumée | Particules éclairées, pas le volume simulé de la phase 123 | Quatre roues, seize voitures : des particules suffisent et coûtent bien moins |
+| Émetteur en mouvement | `ParticleParams::trail` : les particules naissent sur tout le chemin parcouru depuis l'image d'avant | Sinon, à 20 m/s, la fumée sort en boules espacées |
+| `earth` | Compte comme de la terre, plus comme du goudron | Adhérence de 0,62 au lieu de 1 : une scène qui posait `earth` sur une route change de conduite |
+| Force des grains, de l'herbe, de la neige | Choisie sur les spectres, pas mesurée | Trois enregistrements de gravier et de terre seulement, aucun d'herbe |

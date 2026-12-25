@@ -92,6 +92,7 @@ pub mod space_view;
 pub mod split_view;
 pub mod text_entry;
 pub mod touch_view;
+mod tyre_view;
 pub mod update_screen;
 pub mod view;
 pub mod view2d;

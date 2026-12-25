@@ -105,6 +105,7 @@ mod terrain;
 mod tools;
 mod trail;
 mod twod;
+mod tyres;
 mod ui;
 mod ui_world;
 mod upgrade;

@@ -133,6 +133,7 @@ pub fn particle_system(key: u64, transform: Mat4, p: &se_ecs::ParticleEmitter) -
             drag: p.drag,
             wind: Vec3::ZERO,
             wind_above: Vec3::ZERO,
+            trail: Vec3::ZERO,
             turbulence: p.turbulence,
             shape: match p.shape {
                 EmitterShape::Point => EmitterKind::Point,

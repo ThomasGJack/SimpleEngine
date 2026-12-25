@@ -2269,6 +2269,7 @@ where
         }
     }
     let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+    crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
     (scene.water, scene.tanks) =

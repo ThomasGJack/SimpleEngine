@@ -146,7 +146,11 @@ fn cs_simulate(@builtin(global_invocation_id) gid: vec3<u32>) {
         let world = emitter.transform * vec4<f32>(local, 1.0);
         let speed = mix(emitter.life_speed.z, emitter.life_speed.w, rand(&seed));
         let life = mix(emitter.life_speed.x, emitter.life_speed.y, rand(&seed));
-        p.pos_age = vec4<f32>(world.xyz, 0.0);
+        var birth = world.xyz;
+        if any(emitter.trail.xyz != vec3<f32>(0.0)) {
+            birth += emitter.trail.xyz * rand(&seed);
+        }
+        p.pos_age = vec4<f32>(birth, 0.0);
         p.vel_life = vec4<f32>(normalize(m * dir_local) * speed, life);
         particles[i] = p;
         return;

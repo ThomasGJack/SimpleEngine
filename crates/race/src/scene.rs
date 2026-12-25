@@ -334,6 +334,9 @@ pub fn build_cars(game: &RaceGame, ground: &RaceGround) -> Result<Built, RaceErr
         if let Some(sound) = &spec.engine_sound {
             car.insert("EngineSound".to_owned(), json!(sound));
         }
+        if let Some(tyres) = &spec.tyre_effects {
+            car.insert("TyreEffects".to_owned(), json!(tyres));
+        }
         out.entities.push(car);
     }
     Ok(out)

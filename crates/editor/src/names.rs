@@ -198,6 +198,7 @@ pub const COMPONENTS: &[Named] = &[
     n("Crop", "Culture", Icon::Tree, Gameplay),
     n("MapMarker", "Repère sur la carte", Icon::Frame, Gameplay),
     n("Grabbable", "Peut être attrapé", Icon::Select, Gameplay),
+    n("TyreEffects", "Effets des pneus", Icon::Car, Vehicles),
     n("Vehicle", "Véhicule", Icon::Car, Vehicles),
     n("VehicleAi", "Conduite automatique", Icon::Car, Vehicles),
     n("RaceCar", "Voiture de course", Icon::Car, Vehicles),

@@ -34,6 +34,7 @@ pub const SHOWN: &[&str] = &[
     "RenderStyle",
     "ScatterField",
     "SmokeFire",
+    "TyreEffects",
     "Water",
     "WetFilm",
     // Personnages.
