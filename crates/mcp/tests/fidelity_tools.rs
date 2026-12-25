@@ -60,6 +60,73 @@ impl Rig {
     }
 }
 
+/// Le JSON d'une réponse, sans le résumé qui le suit.
+fn first_json(text: &str) -> Value {
+    serde_json::Deserializer::from_str(text)
+        .into_iter()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+const CAR_LINES: [(&str, &str); 3] = [
+    ("voiture/freinage", "/stop_m/measured"),
+    ("voiture/virage", "/corner_g/measured"),
+    ("voiture/rayon", "/corner_radius_m/measured"),
+];
+
+/// Les bancs lancés un par un et le tableau rendent les mêmes valeurs.
+#[test]
+fn the_board_gives_the_values_of_each_tool() {
+    let base = std::env::temp_dir().join(format!("se-fidelite-pareil-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("assets")).unwrap();
+    let mut rig = Rig {
+        engine: Engine::new(20.0).unwrap(),
+        history: CommandHistory::default(),
+        run: RunState::default(),
+        log: McpLog::default(),
+        assets: base.join("assets"),
+    };
+    let lines = |rig: &mut Rig, subject: &str| -> Vec<Value> {
+        rig.board(json!({ "subject": subject }));
+        let text = rig
+            .call("fidelity_board", json!({ "subject": subject }))
+            .unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        value["lines"].as_array().unwrap().clone()
+    };
+    let same = |a: f64, b: &Value| (a - b.as_f64().unwrap()).abs() <= 1e-3 * a.abs().max(1e-3);
+
+    let car = lines(&mut rig, "voiture");
+    let of = |lines: &[Value], id: &str| {
+        lines
+            .iter()
+            .find(|l| l["id"] == id)
+            .unwrap_or_else(|| panic!("{id} : {lines:?}"))["measured"]
+            .as_f64()
+            .unwrap()
+    };
+    let bench = first_json(&rig.call("vehicle_bench", json!({})).unwrap());
+    for (id, value) in CAR_LINES {
+        let value = bench.pointer(value).unwrap();
+        assert!(same(of(&car, id), value), "{id} : {value}");
+    }
+
+    let sounds = lines(&mut rig, "sons");
+    let check = first_json(&rig.call("world_sound_check", json!({})).unwrap());
+    let mut found = 0;
+    for measure in check["measures"].as_array().unwrap() {
+        found += usize::from(sounds.iter().any(|l| {
+            l["measured"]
+                .as_f64()
+                .is_some_and(|m| same(m, &measure["measured"]))
+        }));
+    }
+    assert_eq!(found, check["measures"].as_array().unwrap().len());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn an_ai_learns_what_is_wrong_and_why() {
     let base = std::env::temp_dir().join(format!("se-fidelite-{}", std::process::id()));

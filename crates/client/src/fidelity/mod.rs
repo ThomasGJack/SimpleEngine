@@ -2,7 +2,9 @@
 //! besoin du rendu : lumière, images gardées et vitesse.
 
 pub mod images;
+pub mod keys;
 pub mod light;
+pub mod pour;
 pub mod speed;
 
 use std::path::{Path, PathBuf};
@@ -220,6 +222,45 @@ impl Probe for Speed {
     }
 }
 
+/// Deux liquides versés en temps réel, au rythme d'une partie. Mesures : « image » (ms) et
+/// « late » (images en retard).
+struct Pour;
+
+impl Probe for Pour {
+    fn name(&self) -> &'static str {
+        "pour"
+    }
+
+    fn sources(&self) -> &'static [&'static str] {
+        &[
+            "crates/liquid",
+            "crates/render",
+            "crates/client/src/drops_view.rs",
+        ]
+    }
+
+    fn measure(&mut self, _: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let trial = pour::PourTrial::default();
+        let mut renderer = OffscreenRenderer::new(trial.size.0, trial.size.1)
+            .map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        if renderer.gpu().is_software() {
+            return Err(ProbeError::Unavailable(
+                "le temps réel se mesure sur une vraie carte graphique".to_owned(),
+            ));
+        }
+        let seconds = pour::run(&mut renderer, &trial, |_| {}).map_err(failed)?;
+        let count = seconds.len().max(1) as f64;
+        let mean = |of: fn(&pour::Second) -> f64| seconds.iter().map(of).sum::<f64>() / count;
+        let image = mean(|s| s.image.mean());
+        let late = seconds.last().map_or(0, |s| s.late);
+        let share = 100.0 * f64::from(late) / (count * pour::RATE);
+        Ok(vec![
+            Reading::new("image", image).costing(mean(|s| s.flow.mean()), "image"),
+            Reading::new("late", share).costing(mean(|s| s.gpu.mean()), "image"),
+        ])
+    }
+}
+
 /// Tableau complet. `assets` : ceux du moteur. `project` : dossier où garder les mesures de
 /// cette machine ; les `.seref` de son dossier `fidelity` s'ajoutent.
 ///
@@ -235,7 +276,9 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
         scene: assets.join("scenes/sprites_1000.sescene"),
         folder: project.join(PERF_FOLDER),
     }));
+    board.add_probe(Box::new(Pour));
     board.add_folder(&project.join("fidelity"))?;
+    keys::add(&mut board, project)?;
     Ok(board)
 }
 

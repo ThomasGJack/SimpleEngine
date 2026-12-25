@@ -265,6 +265,14 @@ impl Board {
         Ok(count)
     }
 
+    /// Ajoute un sujet écrit par le code, comme les images clés d'un projet.
+    ///
+    /// # Errors
+    /// Sujet déjà pris.
+    pub fn add_subject(&mut self, subject: Subject) -> Result<(), FidelityError> {
+        self.add_subjects(vec![subject])
+    }
+
     fn add_subjects(&mut self, more: Vec<Subject>) -> Result<(), FidelityError> {
         for subject in more {
             if self.subjects.iter().any(|s| s.id == subject.id) {

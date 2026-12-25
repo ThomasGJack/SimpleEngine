@@ -42,3 +42,27 @@ probe = "liquid"
 measure = "drop"
 source = "Rayleigh"
 full = true
+
+[[line]]
+id = "versement-image"
+title = "Miel et eau versés ensemble, qualité ultra : durée d'une image"
+unit = "ms"
+expected = 0.0
+tolerance = "16.7 ms"
+probe = "pour"
+measure = "image"
+source = "60 images par seconde (banc_ecoulement)"
+noisy = true
+full = true
+
+[[line]]
+id = "versement-retard"
+title = "Miel et eau versés ensemble : images en retard"
+unit = "%"
+expected = 0.0
+tolerance = "1 %"
+probe = "pour"
+measure = "late"
+source = "60 images par seconde (banc_ecoulement)"
+noisy = true
+full = true

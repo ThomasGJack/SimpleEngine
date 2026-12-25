@@ -39,7 +39,7 @@ title = "Lumière"
 id = "salle"
 title = "Salle aux lampes"
 expected = 0.0
-tolerance = "TOLERANCE"
+tolerance = "SALLE"
 source = "tracé de chemins"
 probe = "light"
 measure = "salle_lampes/still"
@@ -48,14 +48,16 @@ measure = "salle_lampes/still"
 id = "piece"
 title = "Pièce fermée"
 expected = 0.0
-tolerance = "TOLERANCE"
+tolerance = "PIECE"
 source = "tracé de chemins"
 probe = "light"
 measure = "piece_fermee/still"
 "#;
 
-fn run(tolerance: f32, defect: Option<Defect>) -> Report {
-    let text = LINES.replace("TOLERANCE", &tolerance.to_string());
+fn run(tolerance: [f32; 2], defect: Option<Defect>) -> Report {
+    let text = LINES
+        .replace("SALLE", &tolerance[0].to_string())
+        .replace("PIECE", &tolerance[1].to_string());
     Board::new(
         vec![Subject::parse("essai", &text).unwrap()],
         vec![Box::new(Light::new(assets(), small()))],
@@ -89,7 +91,7 @@ fn a_lamp_twice_too_bright_only_reddens_its_scene() {
             .still
     });
     println!("seul : {alone:?}");
-    let tolerance = alone[0].max(alone[1]) * 1.2;
+    let tolerance = alone.map(|v| v * 1.05);
     let measured = |r: &Report| r.rows().map(|r| r.measured).collect::<Vec<_>>();
     let healthy = run(tolerance, None);
     assert_eq!(measured(&healthy), alone.map(|v| Some(f64::from(v))));
@@ -102,4 +104,62 @@ fn a_lamp_twice_too_bright_only_reddens_its_scene() {
     assert_eq!(measured(&faulty)[1], measured(&healthy)[1]);
     // De quoi voir l'écart : le moteur et la référence.
     assert_eq!(red[0].pictures.len(), 2);
+}
+
+/// Une image clé est redessinée à partir de la scène gardée avec elle, et comparée comme
+/// `golden_check`.
+#[test]
+fn a_key_picture_is_drawn_again_and_a_change_reddens_its_line() {
+    let project = std::env::temp_dir().join(format!("se_fidelite_cles_{}", std::process::id()));
+    let golden = project.join("golden");
+    std::fs::create_dir_all(&golden).unwrap();
+    let scene = assets().join("scenes/demo.sescene");
+    let mut engine = se_core::Engine::new(20.0).unwrap();
+    engine.load_scene(&scene).unwrap();
+    let mut capturer =
+        client::capture::Capturer::new(project.join("assets"), se_render::TextureFilter::Nearest);
+    let request = se_mcp::ScreenshotRequest {
+        width: 64,
+        height: 48,
+        center: None,
+        view_height: None,
+        eye: None,
+        look_at: None,
+    };
+    let Ok(png) = capturer.capture(&mut engine, &request) else {
+        assert_ne!(std::env::var("SE_REQUIRE_GPU").as_deref(), Ok("1"));
+        return;
+    };
+    std::fs::write(golden.join("depart.png"), png).unwrap();
+    std::fs::write(golden.join("depart.json"), r#"{"width": 64, "height": 48}"#).unwrap();
+    std::fs::copy(&scene, golden.join("depart.sescene")).unwrap();
+    // Une image d'avant, sans sa scène, est annoncée et non comptée comme fausse.
+    std::fs::copy(golden.join("depart.png"), golden.join("ancienne.png")).unwrap();
+    let options = Options {
+        subject: Some("projet".to_owned()),
+        ..Options::default()
+    };
+    let check = || {
+        client::fidelity::board(&assets(), &project, small())
+            .unwrap()
+            .run(&options, |_| {})
+            .unwrap()
+    };
+    let same = check();
+    let row = same.rows().next().unwrap();
+    assert_eq!(
+        (row.id.as_str(), row.measured),
+        ("projet/depart", Some(0.0))
+    );
+    assert!(same.subjects[0].title.contains("1 à refaire"));
+
+    std::fs::copy(
+        assets().join("scenes/donjon_2d.sescene"),
+        golden.join("depart.sescene"),
+    )
+    .unwrap();
+    let changed = check();
+    assert_eq!(changed.red().count(), 1);
+    assert_eq!(changed.red().next().unwrap().pictures.len(), 3);
+    std::fs::remove_dir_all(&project).unwrap();
 }
