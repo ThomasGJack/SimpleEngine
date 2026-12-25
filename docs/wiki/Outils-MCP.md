@@ -60,6 +60,14 @@ Elle est produite à partir du moteur : 759 outils, en 68 groupes. La colonne «
 | `anim_reach` | scenes | Pose la main d'un personnage sur un objet ou un point : `target` (entité ; le point le plus proche de sa surface, ou la poignée d'une porte, est choisi tout seul) ou `point` [x, y, z] du monde |
 | `body_state` | read | Mesure la pose d'un personnage : chaque main (poids, distance entre la paume et son but, contact), regard (angles, hors de portée), objets tenus, et anatomie : centre de masse, articulations au-delà de la limite humaine, membres dans le décor |
 
+## Animation (marche)
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `anim_stride` | scenes | Fait marcher, courir, tourner, s'arrêter et monter les marches à un personnage comme une vraie personne, à toutes les vitesses et à toutes les tailles, sans pied qui glisse |
+| `gait_check` | read | Ce personnage marche-t-il bien ? Le fait marcher, courir, s'arrêter, tourner et monter un escalier dans un lieu d'essai vide, sans toucher à la scène, et compare chaque mesure (vitesse, cadence, foulée, appuis, genoux, forces, glissement) à celles d'une vraie personne de sa taille |
+| `gait_watch` | scenes | Mesure la marche d'un personnage pendant que le jeu tourne, avec le vrai sol : vitesse, cadence, foulée, appuis, genoux, force du sol, glissement, et ce qui cloche |
+
 ## Animation (Pantin)
 
 | Outil | Permission | Rôle |

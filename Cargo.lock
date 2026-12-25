@@ -6072,6 +6072,7 @@ name = "se_fidelity"
 version = "0.2.2"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
  "se_audio",
  "se_core",
  "se_ecs",

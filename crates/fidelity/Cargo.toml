@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_anim.workspace = true
 se_audio.workspace = true
 se_core.workspace = true
 se_ecs.workspace = true

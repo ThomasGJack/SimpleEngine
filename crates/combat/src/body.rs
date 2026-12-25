@@ -9,7 +9,9 @@
 //! celui que le serveur calcule pour la même image.
 
 use glam::{Mat4, Vec3};
-use se_anim::{AnimAssets, LocalPose, Skeleton, evaluate_entity, has_advanced_anim, standard_name};
+use se_anim::{
+    AnimAssets, LocalPose, Skeleton, Stride, evaluate_entity, has_told_anim, standard_name,
+};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -177,21 +179,36 @@ pub fn body_zones(world: &World, entity: Entity, at: &BodyAt<'_>) -> Vec<Zone> {
         && let Ok(skeleton) = assets.skeleton(&model.model)
         && !skeleton.nodes.is_empty()
     {
-        let globals = if has_advanced_anim(&e) {
-            evaluate_entity(world, entity, -at.back, Some(transform)).map(|p| p.world_globals())
+        let zones = if has_told_anim(&e) {
+            evaluate_entity(world, entity, -at.back, Some(transform)).map_or_else(Vec::new, |p| {
+                skeleton_zones(&skeleton, &p.world_globals(), scale)
+            })
         } else {
             let clip = at
                 .clip
-                .or_else(|| e.get::<Animator>().map(|a| (a.clip.as_str(), a.time)));
-            let pose = clip
-                .and_then(|(name, time)| Some((assets.clip(&model.model, name).ok()?, time)))
-                .map_or_else(
+                .or_else(|| e.get::<Animator>().map(|a| (a.clip.as_str(), a.time)))
+                .and_then(|(name, time)| Some((assets.clip(&model.model, name).ok()?, time)));
+            let zones_at = |ahead: f32| {
+                let pose = clip.as_ref().map_or_else(
                     || LocalPose::rest(&skeleton),
-                    |(clip, time)| LocalPose::sample(&skeleton, &clip, time, true),
+                    |(clip, time)| {
+                        let time = time + ahead * clip.duration;
+                        LocalPose::sample(&skeleton, clip, time, true)
+                    },
                 );
-            Some(pose.globals(&skeleton, root))
+                skeleton_zones(&skeleton, &pose.globals(&skeleton, root), scale)
+            };
+            let mut zones = zones_at(0.0);
+            if clip.is_some() && e.contains::<Stride>() {
+                // Les pas affichés suivent le terrain et le chemin vu par chaque machine : les
+                // jambes comptent partout où ce pas peut les porter, pareil pour tout le monde.
+                for ahead in [0.25, 0.5, 0.75] {
+                    let legs = zones_at(ahead).into_iter();
+                    zones.extend(legs.filter(|z| z.part == BodyPart::Legs));
+                }
+            }
+            zones
         };
-        let zones = globals.map_or_else(Vec::new, |g| skeleton_zones(&skeleton, &g, scale));
         if !zones.is_empty() {
             return zones;
         }

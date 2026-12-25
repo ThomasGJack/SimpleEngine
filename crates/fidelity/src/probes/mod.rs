@@ -1,5 +1,6 @@
 //! Sondes livrées avec le tableau : celles qui n'ont pas besoin de carte graphique.
 
+mod gait;
 mod liquid;
 mod physics;
 mod scene;
@@ -9,6 +10,7 @@ mod vehicle;
 
 use std::time::Instant;
 
+pub use gait::Gait;
 pub use liquid::Liquids;
 pub use physics::Physics;
 pub use scene::{Install, Scenes};
@@ -31,6 +33,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Vehicles),
         Box::new(Liquids),
         Box::new(Sounds),
+        Box::new(Gait),
         Box::new(Scenes::default()),
     ]
 }

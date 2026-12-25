@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Marcher et courir comme une personne (phase 190).** Le composant `Stride` (« Marche réaliste ») suffit : le personnage marche, court, tourne, s'arrête et monte un escalier sans que ses pieds glissent, quelle que soit sa taille. Foulée, cadence, appuis et force au sol sont comparés aux mouvements captés d'une vraie personne. En ligne, les joueurs l'ont dès leur arrivée.
+- **Personnage réaliste ou nerveux, au choix.** `motion = "realistic"` (section `[character]`, composant `CharacterController` ou outil `walk_settings`) donne de l'élan, un arrêt en plusieurs pas et un ralentissement avant un virage serré ou dans un escalier. Le réglage de départ reste nerveux.
+- **« Ce personnage marche-t-il bien ? »** Outils MCP `anim_stride`, `gait_check` et `gait_watch`, fonctions Luau `anim.stride` et `anim.gait`, composant `GaitProbe` : tableau de mesures, ce qui cloche en clair et capture.
 - **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
 - **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
 - **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.
@@ -34,6 +37,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+
+### Modifié
+- **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
+- **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
 
 ### Interne
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.

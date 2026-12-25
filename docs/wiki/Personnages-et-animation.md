@@ -56,7 +56,19 @@ cargo run -p client --example character_creator
 
 ## Marcher, courir, s'arrêter
 
-Deux méthodes, selon ce que tu veux contrôler.
+Trois méthodes, selon ce que tu veux contrôler.
+
+**Marche réaliste** (`Stride`) est le plus simple. Ajoute ce composant, déplace l'entité comme tu veux : les pieds se posent où il faut, sans glisser, sur le plat, en virage, en pente et dans un escalier. La foulée s'adapte à la vitesse et à la taille. Le modèle n'a besoin d'aucune animation, seulement d'un squelette humain (celui de Mixamo convient, même s'il regarde de l'autre côté : il est retourné tout seul).
+
+```lua
+function on_start(self)
+    anim.stride(self)
+end
+```
+
+Pour savoir si un personnage marche bien, demande-le : « ce personnage marche-t-il bien ? ». L'IA appelle `gait_check`, te donne les mesures à côté de celles d'une vraie personne, ce qui cloche et une image. En jeu, `anim.gait(self)` mesure ce qu'il fait vraiment.
+
+Pour que le déplacement ait lui aussi du poids, règle `motion` sur `realistic` dans **Déplacement du personnage** (`CharacterController`) : élan, arrêt en plusieurs pas, ralentissement avant un virage serré.
 
 **Un graphe d'animation** (`.seanimgraph`) mélange les clips d'après un nombre que donne ton script. Le graphe fourni, `anim/locomotion.seanimgraph`, passe du repos à la marche puis à la course quand `vitesse` augmente :
 
@@ -75,7 +87,7 @@ L'IA crée et modifie ces graphes avec `anim_graph_create` et `anim_graph_set`.
 
 **Allure** cherche à chaque instant, dans les clips du modèle, la pose qui convient le mieux à la vitesse demandée. Les départs, les virages et les arrêts s'enchaînent sans que tu décrives les transitions. Demande « fais marcher ce personnage avec Allure à 1,2 m/s » (`allure_move`). La qualité dépend des clips présents dans le modèle : s'il n'y a ni marche ni course, Allure n'a rien à choisir.
 
-Dans les deux cas, `anim_foot_ik` pose les pieds sur le sol réel, marche par marche.
+Avec un graphe ou Allure, `anim_foot_ik` pose les pieds sur le sol réel, marche par marche.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/personnage-escalier.jpg" alt="Un personnage monte un escalier, chaque pied posé sur sa marche" width="760"></p>
 

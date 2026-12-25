@@ -370,6 +370,7 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("animation (corps)", crate::body::TOOLS),
+    ("animation (marche)", crate::gait::TOOLS),
     ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",

@@ -36,7 +36,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [input](#input) : Actions du joueur (input.toml) (28)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
-- [anim](#anim) : Animation des personnages (12)
+- [anim](#anim) : Animation des personnages (14)
 - [log](#log) : Console (3)
 - [inventory](#inventory) : Inventaires (8)
 - [wallet](#wallet) : Argent (4)
@@ -3050,6 +3050,31 @@ Retire les mains posées, le regard ou les objets tenus ; tout si what est absen
 
 ```lua
 anim.release(self, "hands")
+```
+
+### anim.stride
+
+`anim.stride(id: EntityId, on: boolean?)`
+
+Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.
+
+```lua
+anim.stride(self)
+```
+
+### anim.gait
+
+`anim.gait(id: EntityId, on: boolean?): {kind: "standing" | "walking" | "running", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?`
+
+Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.
+
+```lua
+function on_tick(self: EntityId)
+    local marche = anim.gait(self)
+    if marche and not marche.good then
+        log.warn(marche.problems[1])
+    end
+end
 ```
 
 ## log
