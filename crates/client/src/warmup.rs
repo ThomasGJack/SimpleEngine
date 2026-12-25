@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_ecs::ComponentRegistry;
 use se_loading::{Loading, Unit, Wait, steps};
 use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};

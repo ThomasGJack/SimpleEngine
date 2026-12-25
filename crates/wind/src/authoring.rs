@@ -1,9 +1,9 @@
 //! Régler et lire le vent : les mêmes demandes servent au MCP, à Luau et à l'éditeur, et
 //! chacune donne une seule commande annulable.
 
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator, entity_by_id, id_of};
+use se_ecs::world::World;
 use se_ecs::{ClothPins, Environment, Name, Transform3d, WindCloth, WindSource, WindSourceKind};
 use se_physics::{Collider3d, RigidBody3d};
 use serde::Deserialize;
@@ -234,7 +234,7 @@ pub fn wind_command(world: &mut World, request: &WindRequest) -> Result<Plan, St
         );
     }
     se_command::assign_ids(world, &se_ecs::ComponentRegistry::with_base_components());
-    let mut query = world.query::<(bevy_ecs::entity::Entity, &Environment)>();
+    let mut query = world.query::<(se_ecs::entity::Entity, &Environment)>();
     let found = query.iter(world).next().map(|(e, env)| (e, *env));
     let mut env = found.map_or_else(Environment::default, |(_, env)| env);
     if request.x.is_some() || request.z.is_some() {

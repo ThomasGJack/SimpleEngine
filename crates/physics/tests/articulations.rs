@@ -2,10 +2,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, Signal, Signals};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Transform, Transform3d};
 use se_physics::{
     BodyKind, Collider, Collider3d, ColliderShape3d, Joint2d, Joint3d, JointKind, JointMotor,

@@ -22,7 +22,6 @@ se_vehicle.workspace = true
 se_ui.workspace = true
 se_loading.workspace = true
 se_creator.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

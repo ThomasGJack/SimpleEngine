@@ -1,6 +1,6 @@
 //! Avancement d'un chargement : étapes, part de la barre, échecs.
 
-use se_ecs::bevy_ecs::{self, resource::Resource};
+use se_ecs::resource::Resource;
 use serde::Serialize;
 
 use crate::timings::{Moment, StepTiming, Timeline};

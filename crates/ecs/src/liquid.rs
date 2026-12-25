@@ -1,6 +1,6 @@
 //! Phase 153 : liquides réels posés dans la scène.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::EntityId;

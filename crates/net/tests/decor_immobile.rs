@@ -6,9 +6,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::component::Component;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name, Transform3d};
 use se_net::{ClientOptions, NetClient, NetServer, Replicated, ReplicationRegistry, ServerConfig};
 use serde::{Deserialize, Serialize};

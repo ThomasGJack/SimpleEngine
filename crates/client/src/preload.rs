@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_audio::DecodedSound;
 use se_ecs::{Sprite, SpriteNormal, Tilemap};
 use se_render::{ImageData, RenderError};

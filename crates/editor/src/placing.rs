@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use bevy_ecs::entity::Entity;
 use client::view3d_texture::ModelBox;
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator, assign_ids};
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, SerializedComponents, Transform3d, local_origin};
 use se_render::{BUILTIN_MODELS, FURNITURE, WILDLIFE};
 use serde_json::{Value, json};

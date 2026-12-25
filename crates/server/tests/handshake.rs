@@ -21,11 +21,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_anim::{AnimAssets, Interaction, advance_local, evaluate_entity, register_anim_components};
 use se_command::CommandHistory;
 use se_ecs::ComponentRegistry;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use serde_json::{Value, json};

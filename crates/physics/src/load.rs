@@ -4,10 +4,10 @@
 //! Lancé par l'exemple `banc_physique` et par l'outil MCP `physics_load`. L'empreinte finale
 //! ([`LoadReport::fingerprint`]) prouve qu'un calcul sur 1 ou N fils donne le même résultat.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::{

@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::touch_view::TouchInput;
-use bevy_ecs::world::World;
 use se_access::{CommandSets, PlayerAssist};
 use se_audio::contact::WorldSounds;
 use se_audio::{
     AudioEmitter, AudioEngine, Listening, ListeningChoice, MIXER_CONFIG_FILE, MUSIC_CONFIG_FILE,
     MixDirector, MusicDirector, MusicTrigger, SpatialAudio, load_mix_director, load_music_director,
 };
+use se_ecs::world::World;
 use se_i18n::Translator;
 use se_input::{
     Binding, Capture, Gamepads, InputDevice, InputMap, InputState, LocalPlayers, Motion, PadChange,
@@ -1043,10 +1043,10 @@ pub(crate) fn has_spatial_audio(world: &mut World) -> bool {
             .get_resource::<WorldSounds>()
             .is_some_and(WorldSounds::is_audible)
         || world
-            .query_filtered::<(), bevy_ecs::query::Or<(
-                bevy_ecs::query::With<AudioEmitter>,
-                bevy_ecs::query::With<MusicTrigger>,
-                bevy_ecs::query::With<se_audio::EngineDrive>,
+            .query_filtered::<(), se_ecs::query::Or<(
+                se_ecs::query::With<AudioEmitter>,
+                se_ecs::query::With<MusicTrigger>,
+                se_ecs::query::With<se_audio::EngineDrive>,
             )>>()
             .iter(world)
             .next()

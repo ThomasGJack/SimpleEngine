@@ -7,12 +7,12 @@
 
 use std::path::Path;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
+use se_ecs::entity::Entity;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{EcsError, Transform3d};
 use se_vehicle::{ScriptedMotion, Vehicle, VehicleAi, VehicleControls, VehicleState};
 
@@ -66,9 +66,9 @@ fn sort_key(world: &World, entity: Entity) -> (u64, u64) {
     )
 }
 
-fn sorted<T: bevy_ecs::component::Component>(world: &mut World) -> Vec<Entity> {
+fn sorted<T: se_ecs::component::Component>(world: &mut World) -> Vec<Entity> {
     let mut list: Vec<Entity> = world
-        .query_filtered::<Entity, bevy_ecs::query::With<T>>()
+        .query_filtered::<Entity, se_ecs::query::With<T>>()
         .iter(world)
         .collect();
     list.sort_by_key(|e| sort_key(world, *e));

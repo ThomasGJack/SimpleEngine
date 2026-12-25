@@ -1,12 +1,12 @@
 //! Liste des composants retirés, vidée à chaque tick.
 //!
-//! `bevy_ecs` note chaque composant retiré pour les systèmes qui lisent `RemovedComponents`, et
+//! L'ECS note chaque composant retiré pour les systèmes qui lisent `RemovedComponents`, et
 //! attend qu'on vide cette liste. Une ressource sortie du monde puis remise
 //! (`resource_scope`, `remove_resource`) y laisse aussi une ligne : sans ce ménage, un serveur
 //! en garde des dizaines par tick, pour toujours.
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
+use crate::prelude::Resource;
+use crate::world::World;
 
 /// Nombre de passages de [`forget_removals`] (ressource ECS).
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,8 +43,8 @@ pub fn forget_removals(world: &mut World) {
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::change_detection::DetectChanges;
-    use bevy_ecs::component::Component;
+    use crate::change_detection::DetectChanges;
+    use crate::component::Component;
 
     use super::*;
 
@@ -77,7 +77,7 @@ mod tests {
         world.init_resource::<Box>();
         let id = world.component_id::<Box>().unwrap();
         for _ in 0..1_000 {
-            world.resource_scope(|_, mut b: bevy_ecs::world::Mut<Box>| b.0 += 1);
+            world.resource_scope(|_, mut b: crate::world::Mut<Box>| b.0 += 1);
             forget_removals(&mut world);
         }
         let kept = world.removed_components().get(id).map_or(0, |m| m.len());

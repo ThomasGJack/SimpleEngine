@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_matter::{Library, MatterError, ObjectPlan};
 
 use crate::{Command, CommandError, EntityId, entity_by_id};

@@ -3,12 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
 use glam::Vec2;
 use se_command::{EntityId, Signal, Signals, assign_ids};
 use se_core::Engine;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
 use se_ecs::{Sprite, Transform};
 use se_physics::{Collider, ColliderShape, PhysicsConfig, RigidBody, install_physics};
 

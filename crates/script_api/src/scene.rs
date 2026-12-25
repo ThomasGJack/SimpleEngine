@@ -6,10 +6,10 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_command::{EntityId, assign_ids, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, children_of};
 use se_script::{LogLevel, ScriptActions, ScriptHost, api};
 use se_ui::UiFlow;

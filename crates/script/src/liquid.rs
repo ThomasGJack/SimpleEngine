@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_liquid::{
     Plan, SpillRequest, describe_drops, describe_flows, describe_optics, describe_state,
     flow_command, gate_command, source_command, spill_command, surface_command, tank_command,

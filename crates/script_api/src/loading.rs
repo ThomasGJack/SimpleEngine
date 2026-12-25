@@ -1,7 +1,7 @@
 //! `loading.*` : écran de chargement (phase 180). Un script ajoute ses étapes (génération du
 //! monde…) à celles du moteur ; l'écran est au joueur, le serveur n'en a pas.
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_ecs::ComponentRegistry;
 use se_loading::{Loading, LoadingOrder, LoadingOrders};
 use se_script::api;

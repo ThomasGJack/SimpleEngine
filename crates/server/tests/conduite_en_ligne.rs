@@ -6,10 +6,10 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use client::net_game::{NetOptions, NetSession};
 use glam::{DVec3, Vec2};
 use se_command::entity_by_id;
+use se_ecs::entity::Entity;
 use se_net::{MoveInput, NetId, Player, ServerConfig};
 use se_vehicle::controls::drive_input;
 use se_vehicle::workshop::{Place, Wish, edit};

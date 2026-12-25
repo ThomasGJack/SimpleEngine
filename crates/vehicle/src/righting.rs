@@ -1,10 +1,10 @@
 //! Voiture ou moto renversée : [`BUTTON_RIGHTING`] tenu une seconde la remet sur ses roues, au
 //! même endroit. Le serveur décide ; le conducteur qui prédit est recalé.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_net::MoveInput;
 
 use crate::controls::BUTTON_RIGHTING;

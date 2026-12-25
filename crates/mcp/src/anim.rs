@@ -6,13 +6,13 @@
 //! Toute modification passe par `Command` (annulable, journal IA) : `WriteFile` pour les
 //! graphes, `SetComponent` pour les composants.
 
-use bevy_ecs::entity::Entity;
 use se_anim::{
     ActiveRagdoll, Allure, AnimAssets, AnimGraph, AnimGraphAsset, BoneMap, Emote, FootIk,
     Interaction, MotionDbCache, Ragdoll, entity_joint_positions,
 };
 use se_command::{Command, EntityId, assign_ids, entity_by_id};
 use se_ecs::Model3d;
+use se_ecs::entity::Entity;
 use serde_json::{Map, Value, json};
 
 use crate::ToolHints;

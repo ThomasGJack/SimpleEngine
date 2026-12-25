@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use renet2::RenetClient;
+use se_ecs::entity::Entity;
 use se_ecs::{
     Animator, Camera3d, Decal3d, DirectionalLight, EffectStart, Environment, GrassField, Heat,
     LivingSky, LocalTransform, Material3d, Model3d, ParticleEmitter, PointLight, RenderStyle,
@@ -221,7 +221,7 @@ impl Look {
     }
 
     /// Aspect d'une entité d'un monde simulé dans la page.
-    pub(crate) fn of(e: bevy_ecs::world::EntityRef<'_>) -> Self {
+    pub(crate) fn of(e: se_ecs::world::EntityRef<'_>) -> Self {
         Self {
             sprite: e.get().cloned(),
             model: e.get().cloned(),

@@ -1,9 +1,9 @@
 //! Ce que voit la caméra : les passagers dans leur vaisseau, les astres à l'horizon.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DQuat, DVec3, Vec3};
 use se_core::PreviousTransform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, LocalTransform, Transform3d};
 
 use crate::cabin::{bay, bay_around, set_zones};
@@ -69,7 +69,7 @@ pub fn show_aboard(world: &mut World) -> Aboard {
     let mut moved = Vec::new();
     let mut found = world.query_filtered::<
         (Entity, &Transform3d, Option<&PreviousTransform3d>),
-        bevy_ecs::query::Without<crate::components::CabinSolid>,
+        se_ecs::query::Without<crate::components::CabinSolid>,
     >();
     for (entity, t, before) in found.iter(world) {
         // Test rapide : presque tout le monde est au-dessus.

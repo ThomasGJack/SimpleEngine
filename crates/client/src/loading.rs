@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use glam::Vec2;
 use se_access::{ReaderAction, ReaderActions};
 use se_assets::{AssetEvent, AssetStreamer, DownloadProgress, SyncReport};

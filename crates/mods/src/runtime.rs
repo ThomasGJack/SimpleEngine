@@ -23,9 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bevy_ecs::world::World;
 use mlua::{Lua, Table};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::{LogLevel, ScriptHost, ScriptLogs};
 use serde_json::Value;
 

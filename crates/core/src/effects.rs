@@ -1,9 +1,9 @@
 //! Phase 123 : début des effets (feu, explosion, gerbe d'étincelles), noté dès que leur
 //! composant est écrit, d'où qu'il vienne : scène, script, éditeur, MCP ou réseau.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::lifecycle::HookContext;
-use bevy_ecs::world::{DeferredWorld, World};
+use se_ecs::component::Component;
+use se_ecs::lifecycle::HookContext;
+use se_ecs::world::{DeferredWorld, World};
 use se_ecs::{EffectStart, ParticleEmitter, SmokeFire};
 
 use crate::{FixedStep, Tick};

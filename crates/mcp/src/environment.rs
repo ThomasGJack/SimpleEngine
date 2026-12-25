@@ -100,7 +100,7 @@ impl ToolContext<'_> {
     pub(crate) fn environment(&mut self) -> Option<(EntityId, Environment)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
-        let mut query = world.query::<(bevy_ecs::entity::Entity, &Environment)>();
+        let mut query = world.query::<(se_ecs::entity::Entity, &Environment)>();
         let (entity, env) = query.iter(world).next().map(|(e, env)| (e, *env))?;
         id_of(world, entity).map(|id| (id, env))
     }

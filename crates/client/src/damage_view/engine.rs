@@ -1,8 +1,8 @@
 //! Ce que fait la mécanique d'une voiture, d'après ce que cette machine en sait : tout si elle la
 //! simule ou la conduit, sinon ce qui se déduit de son mouvement et de ses feux.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_vehicle::equipment::Gearbox;
 use se_vehicle::mechanism::Drive;
 use se_vehicle::real::engine::likely_gear;

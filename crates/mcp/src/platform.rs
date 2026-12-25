@@ -10,8 +10,8 @@
 
 use std::path::{Component, Path};
 
-use bevy_ecs::world::World;
 use se_build::DistPlatform;
+use se_ecs::world::World;
 use se_input::{Binding, InputMap};
 use se_platform::{DeviceProfile, Platform, PlatformConfig};
 use serde_json::{Map, Value, json};
@@ -139,7 +139,7 @@ fn int(args: &Map<String, Value>, name: &str) -> Result<Option<i32>, String> {
 }
 
 /// Plateforme du monde ; créée en mode local (jeu « editeur ») si absente.
-fn platform(world: &mut World) -> bevy_ecs::world::Mut<'_, Platform> {
+fn platform(world: &mut World) -> se_ecs::world::Mut<'_, Platform> {
     if !world.contains_resource::<Platform>() {
         let (platform, _) = Platform::init(&PlatformConfig {
             game: "editeur".to_owned(),

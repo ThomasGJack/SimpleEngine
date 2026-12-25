@@ -5,7 +5,6 @@
 //! `AudioOccluder`, `AudioListener`, `MusicTrigger`) posés avec `create_entity` /
 //! `set_component` ; ces outils permettent à l'IA de **vérifier** ce qu'on entend sans écouter.
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::{
     AudioEmitter, AudioMapOptions, BAND_HZ, HearOptions, MUSIC_CONFIG_FILE, MapPlane, MusicConfig,
@@ -13,6 +12,7 @@ use se_audio::{
     emitter_source, entity_pose, find_listener, load_music_director, render_audio_map,
 };
 use se_command::{Command, id_of};
+use se_ecs::world::World;
 use se_ecs::{Name, root_of};
 use serde_json::{Map, Value, json};
 

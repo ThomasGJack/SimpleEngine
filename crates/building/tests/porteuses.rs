@@ -3,7 +3,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_building::{Actor, BuildPiece, BuildRequest, ObjectData, PieceKind, snapshot};
 use se_command::{Command, CommandHistory, CommandSource, EntityId};
@@ -14,6 +13,7 @@ use se_destruction::structure::build::{
 use se_destruction::structure::pieces::ruined;
 use se_destruction::{Impact, Rubble, RubbleShards, Ruins, StructurePart};
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_nav::NavObstacle;
 use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig};
 

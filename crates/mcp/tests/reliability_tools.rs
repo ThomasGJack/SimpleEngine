@@ -3,10 +3,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::system::Query;
 use se_command::CommandHistory;
 use se_core::Engine;
 use se_ecs::Transform;
+use se_ecs::system::Query;
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_script::{ScriptHost, add_session_hooks, register_script_component, run_scripts};
 use serde_json::{Value, json};

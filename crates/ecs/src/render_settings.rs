@@ -7,7 +7,7 @@
 //! Les valeurs concrètes des préréglages vivent dans `se_render` (`PostSettings::preset`) :
 //! ce crate reste sans dépendance graphique pour le serveur.
 
-use bevy_ecs::prelude::{Component, Resource};
+use crate::prelude::{Component, Resource};
 use serde::{Deserialize, Serialize};
 
 /// Préréglage de qualité ; `auto` choisit selon le GPU détecté.

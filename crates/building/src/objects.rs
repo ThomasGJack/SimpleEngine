@@ -2,9 +2,9 @@
 //! JSON)`, plus un objet « meta » (uid 0 : horloge, prochain uid). Les composants
 //! d'affichage (`Transform3d`, `Model3d`) ne sont pas persistés : ils se recalculent.
 
-use bevy_ecs::world::World;
 use se_command::Command;
 use se_destruction::structure::pieces;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, SerializedComponents};
 use serde_json::{Value, json};
 
@@ -113,7 +113,7 @@ pub fn take_changes(
 }
 
 /// Dernière « meta » rendue par [`take_changes`].
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, PartialEq)]
+#[derive(se_ecs::resource::Resource, Debug, Clone, PartialEq)]
 struct SavedMeta(Value);
 
 /// Oublie les changements en attente (après un chargement : tout est déjà en base).
@@ -141,7 +141,7 @@ pub fn load_objects(
     if has_ledger {
         // Le registre de la base remplace celui créé au démarrage.
         let mut query =
-            world.query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<Ledger>>();
+            world.query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<Ledger>>();
         let existing: Vec<_> = query.iter(world).collect();
         for e in existing {
             world.despawn(e);

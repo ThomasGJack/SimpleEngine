@@ -33,13 +33,13 @@ mod vehicle;
 
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::schedule::common_conditions::any_with_component;
-use bevy_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId, entity_by_id};
 use se_core::{Engine, PauseWhen, SessionHooks};
+use se_ecs::entity::Entity;
+use se_ecs::schedule::common_conditions::any_with_component;
+use se_ecs::schedule::{IntoScheduleConfigs, SystemCondition};
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_script::{ApiSpec, ScriptExtensions};
 use serde::Serialize;

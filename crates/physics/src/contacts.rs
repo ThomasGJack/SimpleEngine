@@ -109,7 +109,7 @@ contact_recorder!(ContactRecorder3d, rapier3d);
 
 /// Prévient les scripts qu'une articulation a cassé : message `joint_break`, envoyé par
 /// l'entité qui la portait.
-pub(crate) fn report_broken(world: &mut bevy_ecs::world::World, broken: &[crate::joints::Broken]) {
+pub(crate) fn report_broken(world: &mut se_ecs::world::World, broken: &[crate::joints::Broken]) {
     if broken.is_empty() {
         return;
     }

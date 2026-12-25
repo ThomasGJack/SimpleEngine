@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use se_combat::Health;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, MoveLock};
 use se_gameplay::{Inventory, ItemStack, Tx, give};
 
@@ -209,7 +209,7 @@ impl ActionServer {
     /// reçoit.
     pub fn send_inventories(&mut self, net: &mut NetServer, world: &mut World) {
         let mut query =
-            world.query_filtered::<(&NetId, &Player, &Inventory), bevy_ecs::query::Without<Bot>>();
+            world.query_filtered::<(&NetId, &Player, &Inventory), se_ecs::query::Without<Bot>>();
         let mut present = 0;
         for (id, player, inventory) in query.iter(world) {
             present += 1;
@@ -524,7 +524,7 @@ fn entity_of(world: &mut World, net_id: u32) -> Option<Entity> {
 }
 
 /// Entité `net_id` qui porte `C`, ou une erreur qui liste celles qui existent.
-fn find<C: bevy_ecs::component::Component>(
+fn find<C: se_ecs::component::Component>(
     world: &mut World,
     net_id: u32,
     what: &str,

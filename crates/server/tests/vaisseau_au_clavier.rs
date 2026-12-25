@@ -7,13 +7,13 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use client::net_game::{NetOptions, NetSession};
 use client::net_input::player_input;
 use client::winit::keyboard::KeyCode;
 use glam::DVec3;
 use se_command::EntityId;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_net::{LagSettings, MoveInput, ServerConfig};
 use se_space::authoring::{Plan, board_command, ship_command};
 use se_space::{Helm, HelmKeys, SpaceFlight, Spaceship};

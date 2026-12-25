@@ -213,7 +213,7 @@ fn a_storm_is_the_same_for_everyone_even_latecomers() {
         }
         thread::sleep(game.until_next_tick().min(Duration::from_millis(1)));
     }
-    let look = |world: &mut bevy_ecs::world::World| {
+    let look = |world: &mut se_ecs::world::World| {
         let mut query = world.query::<(&Environment, &LivingSky)>();
         let (env, sky) = query.iter(world).next().unwrap();
         (*env, sky.clone())

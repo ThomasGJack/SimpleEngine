@@ -14,7 +14,7 @@ fn main() -> Result<()> {
     let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     let mut registry = ComponentRegistry::with_base_components();
     register_audio_components(&mut registry)?;
-    let mut world = bevy_ecs::world::World::new();
+    let mut world = se_ecs::world::World::new();
     se_core::load_scene(
         &mut world,
         &registry,

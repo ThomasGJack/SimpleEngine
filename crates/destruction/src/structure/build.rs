@@ -2,11 +2,11 @@
 //! réparer, le pousser et lire ses efforts : les mêmes demandes servent au MCP, à Luau et à
 //! l'éditeur.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_command::{Command, EntityId, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, RealMaterial, Transform3d};
 use se_matter::Library;
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, RigidBody3d};

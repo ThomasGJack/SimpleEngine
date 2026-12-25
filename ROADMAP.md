@@ -550,7 +550,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 # Feuille de route 3
 
-*(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Rien ne démarre ici sans son accord ; les règles du début du document s'appliquent.)*
+*(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Le mainteneur a donné son accord le 25 décembre 2026 : elle est commencée, dans l'ordre conseillé à la fin de cette feuille de route. Les règles du début du document s'appliquent.)*
 
 **Le but, pour toutes ses phases : le réalisme à la portée d'un débutant, dans un moteur fidèle et fiable.**
 
@@ -559,6 +559,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 3. **Sans réglage.** Un débutant pose l'objet ou le demande en une phrase, et le résultat est juste du premier coup. Les réglages existent pour qui les cherche.
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
+
+**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). Rien de tout cela n'est encore livré.
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 

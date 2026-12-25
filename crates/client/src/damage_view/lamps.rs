@@ -1,11 +1,11 @@
 //! Tableau de bord et feux à l'écran : volant, aiguilles, surfaces lumineuses, et vraies
 //! lumières devant et derrière chaque voiture.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_command::EntityId;
 use se_ecs::Environment;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_render::{
     LampShape, LightProfile, LightProfileId, MaterialOverride, PROFILE_ROWS, PROFILE_STEPS,
     PointLight, ShadingModel,

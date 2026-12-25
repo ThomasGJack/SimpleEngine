@@ -1,11 +1,11 @@
 //! Phase 138 : un tir accepté dépose un bruit que les PNJ entendent ; un tir refusé, non.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::prelude::World;
 use glam::Vec2;
 use se_combat::{Combat, CombatConfig, Health};
 use se_command::{EntityId, Noises};
 use se_ecs::Transform;
+use se_ecs::prelude::World;
 use se_net::{FireRequest, NetId};
 
 #[test]

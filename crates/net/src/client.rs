@@ -14,13 +14,13 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetClient;
 use renet2_netcode::{ClientAuthentication, NetcodeClientTransport, generate_random_bytes};
 use se_core::SceneOrder;
+use se_ecs::change_detection::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Animator, ComponentRegistry, EntityId, LocalTransform, PARENT, Parent, SerializedComponents,
     Transform, Transform3d,

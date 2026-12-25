@@ -54,7 +54,7 @@ impl Viewer<'_> {
         chosen
     }
 
-    pub(super) fn wind_ui(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    pub(super) fn wind_ui(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let world = &self.state.engine.world;
         let environment = world.get::<Environment>(entity).copied();
         let source = world.get::<WindSource>(entity).copied();

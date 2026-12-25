@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_input::{Axis, Binding, InputAssist, InputMap};
 
 use crate::aim_help;

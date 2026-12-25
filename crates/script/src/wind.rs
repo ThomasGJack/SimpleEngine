@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_wind::{Plan, cloth_command, describe_at, describe_state, source_command, wind_command};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

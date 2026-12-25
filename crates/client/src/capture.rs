@@ -12,7 +12,7 @@ use crate::view3d::{self, SceneModels};
 use se_render2d::Renderer2d;
 
 /// Écran de chargement à montrer à la place de la scène : aperçu demandé, ou chargement en cours.
-fn loading_shown(world: &mut bevy_ecs::world::World) -> Option<se_loading::LoadingPreview> {
+fn loading_shown(world: &mut se_ecs::world::World) -> Option<se_loading::LoadingPreview> {
     if let Some(asked) = world.remove_resource::<se_loading::LoadingPreview>() {
         return Some(asked);
     }
@@ -160,7 +160,7 @@ impl Capturer {
     /// Écran de chargement demandé en aperçu, ou qui cache le jeu.
     fn capture_loading(
         &mut self,
-        world: &bevy_ecs::world::World,
+        world: &se_ecs::world::World,
         preview: &se_loading::LoadingPreview,
     ) -> Result<Vec<u8>, String> {
         let Some((width, height, renderer)) = self.renderer.as_mut() else {

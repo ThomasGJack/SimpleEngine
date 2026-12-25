@@ -866,7 +866,7 @@ fn build_engine(options: &Options) -> Result<Engine> {
 }
 
 /// Impose `quality` aux réglages de rendu de la scène, ou lui en donne.
-fn force_quality(world: &mut bevy_ecs::world::World, quality: se_ecs::RenderQuality) {
+fn force_quality(world: &mut se_ecs::world::World, quality: se_ecs::RenderQuality) {
     let mut settings = world.query::<&mut se_ecs::RenderSettings>();
     let mut found = false;
     for mut settings in settings.iter_mut(world) {
@@ -882,7 +882,7 @@ fn force_quality(world: &mut bevy_ecs::world::World, quality: se_ecs::RenderQual
 }
 
 /// Temps GPU de la dernière image 3D, passe par passe.
-fn gpu_report(world: &bevy_ecs::world::World) -> Option<String> {
+fn gpu_report(world: &se_ecs::world::World) -> Option<String> {
     let profile = &world.get_resource::<se_ecs::RenderInfo>()?.profile;
     let passes: Vec<String> = profile
         .get("passes")?

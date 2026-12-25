@@ -5,14 +5,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_brain::talk::recall::EventKind;
 use se_brain::{Brain, BrainVars};
 use se_command::{EntityId, SenseEvent, Signal, Signals};
 use se_core::{KnownComponents, SimLod, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{Environment, LivingSky, Transform, Transform3d};
 use se_nav::{NavAgent, NavWorld};
 use se_script::Player;

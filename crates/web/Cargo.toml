@@ -27,7 +27,6 @@ se_living_city = { path = "../living_city", default-features = false }
 renet2.workspace = true
 renet2_netcode.workspace = true
 glam.workspace = true
-bevy_ecs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

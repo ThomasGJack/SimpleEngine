@@ -245,8 +245,8 @@ impl Game {
 
     /// Une valeur qui n'est pas un nombre, ou une grandeur impossible.
     fn wrong(&mut self) -> Option<String> {
-        fn scan<T: bevy_ecs::component::Component + std::fmt::Debug>(
-            world: &mut bevy_ecs::world::World,
+        fn scan<T: se_ecs::component::Component + std::fmt::Debug>(
+            world: &mut se_ecs::world::World,
         ) -> Option<String> {
             let mut query = world.query::<(Option<&EntityId>, &T)>();
             query.iter(world).find_map(|(id, c)| {
@@ -277,7 +277,7 @@ impl Game {
         let mut query = self
             .engine
             .world
-            .query::<(bevy_ecs::entity::Entity, &EntityId)>();
+            .query::<(se_ecs::entity::Entity, &EntityId)>();
         let all: Vec<_> = query
             .iter(&self.engine.world)
             .map(|(e, i)| (i.0, e))

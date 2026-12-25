@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::SystemTime;
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use glam::Vec2;
 use se_i18n::Translator;
 use se_loading::{LoadingLook, LoadingPreview, LoadingView};

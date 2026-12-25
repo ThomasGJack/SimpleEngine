@@ -2,7 +2,7 @@
 //! l'[`Environment`]. Les nuages eux-mêmes ne sont pas stockés : ils se déduisent de cet état
 //! (crate `se_sky`), si bien que le serveur et tous les clients voient les mêmes.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::{Environment, Weather};

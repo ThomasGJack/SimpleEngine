@@ -68,11 +68,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
 use se_ecs::Animator;
 use se_loading::{Failure, FailureKind, steps};
+use se_ecs::entity::Entity;
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
 use se_render::ScreenshotRequest;
 use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
@@ -672,7 +672,7 @@ impl NetOptions {
 }
 
 /// Un script a ouvert un écran, ou la scène porte un écran posé dans le monde.
-fn has_screens(world: &mut bevy_ecs::world::World) -> bool {
+fn has_screens(world: &mut se_ecs::world::World) -> bool {
     world
         .get_non_send::<se_ui::UiFlow>()
         .is_some_and(|flow| flow.current().is_some())
@@ -684,7 +684,7 @@ fn has_screens(world: &mut bevy_ecs::world::World) -> bool {
 }
 
 /// Écran ouvert, rempli ou fermé par un script du serveur.
-fn obey_screen_order(world: &mut bevy_ecs::world::World, order: &serde_json::Value) {
+fn obey_screen_order(world: &mut se_ecs::world::World, order: &serde_json::Value) {
     let done = match world.get_non_send_mut::<se_ui::UiFlow>() {
         Some(mut flow) => se_ui::orders::obey(&mut flow, order).unwrap_or(Ok(())),
         None => Err("ce jeu n'a pas d'écran (dossier assets/ui)".to_owned()),
@@ -719,7 +719,7 @@ impl NetScripts {
     }
 
     /// Applique les paquets reçus puis fait tourner les scripts à pas fixe (20 Hz).
-    fn frame(&mut self, net: &mut NetClient, world: &mut bevy_ecs::world::World, dt: Duration) {
+    fn frame(&mut self, net: &mut NetClient, world: &mut se_ecs::world::World, dt: Duration) {
         for value in net.drain_resources() {
             let result = serde_json::from_value::<ResourceBundle>(value)
                 .map_err(|e| format!("paquet de ressource illisible : {e}"))
@@ -769,7 +769,7 @@ impl NetScripts {
 
     /// Messages des scripts dans la console du joueur ; les erreurs partent aussi au serveur, où
     /// le créateur les lit (`get_logs`).
-    fn tell(&mut self, net: &mut NetClient, world: &mut bevy_ecs::world::World) {
+    fn tell(&mut self, net: &mut NetClient, world: &mut se_ecs::world::World) {
         for log in self.host.logs.since(self.shown_log) {
             self.shown_log = log.seq;
             println!("{log}");
@@ -1507,7 +1507,7 @@ impl NetSession {
 
     /// Phase 170 : vaisseau spatial que ce joueur pilote, d'après le serveur.
     #[must_use]
-    pub fn piloted_ship(&self) -> Option<bevy_ecs::entity::Entity> {
+    pub fn piloted_ship(&self) -> Option<se_ecs::entity::Entity> {
         let ship = self.net.mirror_entity(self.net.control()?.state.net_id)?;
         self.engine.world.get::<se_space::Spaceship>(ship)?;
         Some(ship)

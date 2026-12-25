@@ -8,10 +8,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use bevy_ecs::query::{Or, With};
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_core::{interpolated_transform, scene_entities};
+use se_ecs::query::{Or, With};
+use se_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, Light2d, Light2dKind, Lighting2d, Occluder2d, ParallaxLayer, PixelStyle,
     Sprite, SpriteFilter, SpriteNormal, Tilemap, Weather2d, Weather2dKind,
