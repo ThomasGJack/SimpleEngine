@@ -1004,7 +1004,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Règles communes aux phases 192 à 218 : chaque nombre attendu porte sa source ; quand aucune mesure publiée n'a été confirmée, la phase le dit et commence par en trouver une. Les coûts en millisecondes et les tolérances sont des choix de départ, pas des mesures. Un jeu de données n'entre dans le dépôt qu'après vérification de sa licence ; sinon, on garde le lien.*
 
-### [ ] Phase 192 — Tableau de fidélité
+### [x] Phase 192 — Tableau de fidélité
 - **Vague :** feuille de route 3 (la première : avant toutes les autres phases de réalisme)
 - **Pourquoi :** les références arrivent en nombre et chaque système a son propre banc. Rien ne dit d'un coup d'œil où le moteur est fidèle, où il s'écarte, ni si une optimisation d'hier vient d'abîmer le réalisme.
 - **Référence :** toutes celles du dépôt ([`reference-physique`](docs/reference-physique/README.md), [`reference-corps-voiture`](docs/reference-corps-voiture/README.md), [`references-calculees`](docs/references-calculees/README.md)), puis celles des phases suivantes.
@@ -1026,7 +1026,12 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le mode court dure moins de 3 minutes sur le PC fixe ; le tableau n'ajoute rien au temps d'image d'un jeu ;
   - **débutant :** le panneau dit en une phrase par sujet « fidèle », « proche » ou « à revoir », avec une image ou une courbe ; aucun réglage n'est demandé ;
   - par MCP, « est-ce que mon moteur est toujours fidèle ? » rend le tableau, les lignes rouges et leur cause probable.
-- **État :** en cours. Le tableau répond par commande, par MCP et dans l'éditeur ; les bancs cités et les dix essais de la phase 179 y sont, et les trois défauts volontaires rougissent leurs lignes. Sur le PC fixe (RTX 5070 Ti, 2026-12-25), deux lancements de suite donnent les mêmes verdicts. Il reste à confirmer que le mode court tient sous 3 minutes depuis que la lumière est mesurée en 1080p (4 min 9 s avant allègement), et à publier la page de résultats.
+- **État (2026-12-25) :** fait. Sur le PC fixe (RTX 5070 Ti, 1920 × 1080), 251 mesures sur 252 sont dans leur tolérance ; la page est dans [`docs/fidelite.md`](docs/fidelite.md).
+  - **Durée :** 85 s en mode court, 19 min en mode complet. Le premier lancement sur une machine, ou après un changement de scène ou du tracé de référence, calcule les images de référence et dure 15 min. Le tableau ne tourne que sur demande : rien n'est ajouté à un jeu.
+  - **Deux lancements de suite :** mêmes verdicts. Un seul écart bouge de plus de 1 % d'un lancement à l'autre : la scène du miroir (0,0204 ou 0,0208 pour une limite de 0,05), cause non trouvée.
+  - **Défauts volontaires :** frottement, lampe et son rougissent leurs lignes, avec la bonne cause ; aucune autre ligne ne change d'état.
+  - **Ligne rouge :** la pièce à fenêtre, caméra immobile, dépasse sa tolérance de 0,28 % (0,0501 pour 0,05). Elle reste rouge jusqu'à ce que la lumière soit corrigée (phases 121 et 151).
+  - **Pas encore branché :** 64 références, qui attendent leur phase (181 à 183, 187 à 189, 191…).
 
 ### [ ] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
