@@ -166,6 +166,15 @@ measure = "object/plaque_acier_5mm/pitch"
 source = "Free Vibration of Steel Plate Under Free-Free Condition ; critère de la phase 195"
 
 [[line]]
+id = "plaque-alu"
+title = "Plaque d'aluminium pendue et frappée : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/plaque_alu_1_5mm/pitch"
+source = "Castro, Zenodo, doi:10.5281/zenodo.7758683, CC BY 4.0 ; critère de la phase 195"
+
+[[line]]
 id = "verre-a-pied"
 title = "Verre à pied frappé : écart moyen des notes"
 accept = [0.0, 5.0]
