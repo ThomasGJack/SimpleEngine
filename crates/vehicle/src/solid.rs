@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use glam::{DVec3, Quat, Vec2, Vec3};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
-use se_ecs::query::{Has, With, Without};
+use se_ecs::query::{Has, QueryData, QueryFilter, QueryState, With, Without};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_ecs::{
@@ -56,6 +56,31 @@ pub(crate) fn any<T: Component>(world: &World) -> bool {
             .filter_map(|a| archetypes.get(*a))
             .any(|a| !a.is_empty())
     })
+}
+
+/// Requête gardée d'un tick à l'autre : la préparer coûte plus que parcourir cent véhicules.
+#[derive(Resource)]
+struct Kept<D: QueryData + 'static, F: QueryFilter + 'static>(Option<QueryState<D, F>>);
+
+/// Lit `world` avec la requête `D`, `F`, préparée une seule fois par monde.
+pub(crate) fn kept<D, F, R>(
+    world: &mut World,
+    read: impl FnOnce(&mut QueryState<D, F>, &World) -> R,
+) -> R
+where
+    D: QueryData + 'static,
+    F: QueryFilter + 'static,
+{
+    let known = world
+        .get_resource_mut::<Kept<D, F>>()
+        .and_then(|mut k| k.0.take());
+    let mut query = known.unwrap_or_else(|| world.query_filtered::<D, F>());
+    let out = read(&mut query, world);
+    match world.get_resource_mut::<Kept<D, F>>() {
+        Some(mut k) => k.0 = Some(query),
+        None => world.insert_resource(Kept(Some(query))),
+    }
+    out
 }
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
@@ -586,8 +611,8 @@ fn refresh_hulls(world: &mut World) -> bool {
     }
     let mut todo = Vec::new();
     let mut bare = false;
-    for (entity, vehicle, model, place, hull, source, state, solid) in world
-        .query::<(
+    kept::<
+        (
             Entity,
             &Vehicle,
             Option<&Model3d>,
@@ -596,45 +621,48 @@ fn refresh_hulls(world: &mut World) -> bool {
             Option<&HullSource>,
             Option<&VehicleState>,
             (Has<Collider3d>, Has<RigidBody3d>),
-        )>()
-        .iter(world)
-    {
-        bare |= solid != (true, true);
-        // Écrite à la main : on n'y touche pas.
-        if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
-            continue;
+        ),
+        (),
+        _,
+    >(world, |query, world| {
+        for (entity, vehicle, model, place, hull, source, state, solid) in query.iter(world) {
+            bare |= solid != (true, true);
+            // Écrite à la main : on n'y touche pas.
+            if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
+                continue;
+            }
+            let path = model.map_or("", |m| m.model.as_str());
+            let date = match clock.dates.get(path) {
+                Some(date) => *date,
+                None => *clock
+                    .dates
+                    .entry(path.to_owned())
+                    .or_insert(crate::hull::model_date(path)),
+            };
+            let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
+            let lowest = body_span(&vehicle.params).0;
+            let lost = state.map_or((0.0, 0.0), |s| {
+                let (front, rear) = crushed(&vehicle.params, s);
+                let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
+                (step(front), step(rear))
+            });
+            if let Some(s) = source
+                && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
+                && s.model == path
+            {
+                continue;
+            }
+            let now = HullSource {
+                model: path.to_owned(),
+                scale,
+                kind,
+                lowest,
+                lost,
+                date,
+            };
+            todo.push((entity, vehicle.params.clone(), now));
         }
-        let path = model.map_or("", |m| m.model.as_str());
-        let date = match clock.dates.get(path) {
-            Some(date) => *date,
-            None => *clock
-                .dates
-                .entry(path.to_owned())
-                .or_insert(crate::hull::model_date(path)),
-        };
-        let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
-        let lowest = body_span(&vehicle.params).0;
-        let lost = state.map_or((0.0, 0.0), |s| {
-            let (front, rear) = crushed(&vehicle.params, s);
-            let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
-            (step(front), step(rear))
-        });
-        if let Some(s) = source
-            && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
-            && s.model == path
-        {
-            continue;
-        }
-        let now = HullSource {
-            model: path.to_owned(),
-            scale,
-            kind,
-            lowest,
-            lost,
-            date,
-        };
-        todo.push((entity, vehicle.params.clone(), now));
-    }
+    });
     *world.get_resource_or_insert_with(HullClock::default) = clock;
     for (entity, params, source) in todo {
         let hull = VehicleHull::of_model(&source.model, &params, source.scale);
