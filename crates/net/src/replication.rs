@@ -5,7 +5,7 @@
 //! tick), les autres en JSON fiable à l'apparition puis à chaque modification.
 
 #[cfg(feature = "native")]
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashSet};
 
 #[cfg(feature = "native")]
 use se_ecs::ComponentWatch;
@@ -90,6 +90,8 @@ pub(crate) struct Watched<'a> {
     /// Surveillance de chaque nom, dans le même ordre ; `None` : nom inconnu du registre.
     all: Vec<Option<ComponentWatch>>,
     poses: Vec<ComponentWatch>,
+    /// Places dans `names` des composants pressés ([`ReplicationRegistry::add_prompt`]).
+    prompt: Vec<usize>,
     /// Places dans `names` des composants que portent les entités d'un même archétype. Une
     /// centaine de noms sont répliqués, une entité en porte cinq : chercher les autres pour ne
     /// rien trouver prenait l'essentiel du tick d'une ville.
@@ -143,6 +145,40 @@ impl Watched<'_> {
         same == sent.len()
     }
 
+    /// Identifiants réseau des entités dont un composant pressé a été écrit depuis le tick que
+    /// donne `since`. Seuls les archétypes qui portent un tel composant sont parcourus.
+    pub(crate) fn hurried(
+        &self,
+        world: &World,
+        since: impl Fn(u32) -> Option<Tick>,
+    ) -> HashSet<u32> {
+        let mut found = HashSet::new();
+        if self.prompt.is_empty() {
+            return found;
+        }
+        for (archetype, places) in world.archetypes().iter().zip(&self.present) {
+            let watches: Vec<_> = (places.iter().flat_map(|p| p.iter()))
+                .filter(|place| self.prompt.contains(place))
+                .filter_map(|place| self.all.get(*place)?.as_ref())
+                .collect();
+            if watches.is_empty() {
+                continue;
+            }
+            for entity in archetype.entities() {
+                let Ok(entity) = world.get_entity(entity.id()) else {
+                    continue;
+                };
+                if let Some(NetId(id)) = entity.get::<NetId>()
+                    && let Some(since) = since(*id)
+                    && watches.iter().any(|w| w.changed(&entity, since, self.now))
+                {
+                    found.insert(*id);
+                }
+            }
+        }
+        found
+    }
+
     /// `true` si ni `Transform` ni `Transform3d` n'ont été écrits depuis `since`.
     pub(crate) fn pose_untouched(&self, world: &World, entity: Entity, since: Tick) -> bool {
         world.get_entity(entity).is_ok_and(|found| {
@@ -168,6 +204,8 @@ fn places_in(all: &[Option<ComponentWatch>], found: &EntityRef<'_>) -> Vec<usize
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplicationRegistry {
     names: Vec<String>,
+    /// Ceux qui partent au tick même où ils changent ([`Self::add_prompt`]).
+    prompt: Vec<String>,
 }
 
 impl ReplicationRegistry {
@@ -198,7 +236,10 @@ impl ReplicationRegistry {
         .map(String::from)
         .to_vec();
         names.sort();
-        Self { names }
+        Self {
+            names,
+            prompt: Vec::new(),
+        }
     }
 
     /// Retire de `value` (JSON du composant `name`) les champs locaux ([`LOCAL_FIELDS`]).
@@ -236,6 +277,25 @@ impl ReplicationRegistry {
         Ok(())
     }
 
+    /// Comme [`Self::add`], pour un composant qui part au tick même où il change au lieu
+    /// d'attendre jusqu'à 200 ms : celui dont les clients tirent une position.
+    ///
+    /// # Errors
+    /// [`NetError::UnknownReplicated`] si `name` n'est pas dans `registry`.
+    pub fn add_prompt(&mut self, name: &str, registry: &ComponentRegistry) -> Result<(), NetError> {
+        self.add(name, registry)?;
+        if !self.prompt.iter().any(|n| n == name) {
+            self.prompt.push(name.to_owned());
+        }
+        Ok(())
+    }
+
+    /// `true` si l'un de ces composants est pressé ([`Self::add_prompt`]).
+    #[cfg(feature = "native")]
+    pub(crate) fn any_prompt<'a>(&self, mut names: impl Iterator<Item = &'a String>) -> bool {
+        !self.prompt.is_empty() && names.any(|n| self.prompt.contains(n))
+    }
+
     /// Noms répliqués.
     #[must_use]
     pub fn names(&self) -> &[String] {
@@ -261,6 +321,9 @@ impl ReplicationRegistry {
         });
         Watched {
             names: &self.names,
+            prompt: (self.prompt.iter())
+                .filter_map(|name| self.names.iter().position(|n| n == name))
+                .collect(),
             poses: [TRANSFORM, TRANSFORM3D]
                 .iter()
                 .filter(|name| self.contains(name))

@@ -65,13 +65,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
-- **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+- **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
 - **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
 - **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
 - **Objets mous deux à quatre fois plus rapides** (mesuré sur quatre cœurs de serveur) : chaque objet ne recalcule que ce qui a assez bougé, et les objets isolés se partagent entre les cœurs. Volume à moins de 0,04 % du calcul complet. Un bloc mou posé sur un autre finit en moyenne à environ 4 mm du calcul complet.
 - **Le bruit des chocs est plus juste.** Une plaque jetée vibre par ses bords libres : ses notes sont à 1 à 3 % près de celles mesurées, au lieu de 45 à 96 %. Un verre ou un bol sonne comme un verre. Un objet tenu, posé ou en vol s'éteint différemment, le choc lui-même s'entend, et une plaque est plus forte de face que par la tranche.
 - **Cent bruits de choc à la fois**, au lieu de 32, pour deux fois et demie moins de calculs : les 16 plus forts gardent tout leur relief au casque, les autres leur volume, leur distance et leur côté.
-- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, avec le même résultat au bit près. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent environ dix fois moins qu'avant ce changement.
+- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, sans changer leur trajet. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent plus de vingt fois moins.
 
 ### Interne
 - **Protocole réseau 29** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil ; cordes et ponts suspendus.
@@ -79,6 +79,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
 - **Un sol en terre (`earth`) comptait comme du goudron** : la voiture y adhérait et y crissait comme sur la route. Il glisse maintenant comme de la terre. La pelouse de la piste d'essais est devenue de la vraie herbe.
 - Deux objets mous qui se touchaient ne donnaient pas le même résultat à chaque lancement ; il est maintenant identique, quel que soit le nombre de cœurs.
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
@@ -101,6 +102,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : bien moins de grain dans les reflets d'une boule chromée** (environ 40 % de moins à l'arrêt, un quart en marchant). Il en reste quand la caméra tourne très vite.
 - **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
+- **Plus de petits triangles gris sur une vitre au soleil.** Penchée par rapport au soleil, elle se faisait de l'ombre à elle-même par endroits.
 - **Lumière ultra : des vitres lisses.** Un pare-brise au soleil n'est plus moucheté de points clairs.
 - **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
 - **Une capture est aussi lisse que le jeu.** L'outil `screenshot` dessine plusieurs images de la même scène figée : fini les joints de carrosserie et les nuages en pointillés.

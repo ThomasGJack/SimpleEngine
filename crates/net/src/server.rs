@@ -846,6 +846,8 @@ impl ComponentChange {
 /// Composants modifiés d'une entité à ce tick (phase 100 : entiers ou en correctifs).
 #[derive(Debug, Default)]
 struct ComponentChange {
+    /// Un composant pressé a changé ([`ReplicationRegistry::add_prompt`]) : ne pas l'attendre.
+    prompt: bool,
     /// Nouvelles valeurs de tous les composants modifiés (`null` = retiré) : mode phase 9.
     all: SerializedComponents,
     /// Composants à envoyer entiers.
@@ -3254,11 +3256,14 @@ impl NetServer {
         let read_at = world.increment_change_tick();
         let world: &World = world;
         let watched = self.replication.watch(registry, world);
+        let hurried = watched.hurried(world, |id| Some(self.tracked.get(&id)?.read?.0));
         let due: Vec<(u32, &Tracked)> = self
             .tracked
             .iter()
             .filter(|(net_id, t)| {
-                t.components.is_empty() || tick.wrapping_add(**net_id) % COMPONENT_CHECK_TICKS == 0
+                t.components.is_empty()
+                    || tick.wrapping_add(**net_id) % COMPONENT_CHECK_TICKS == 0
+                    || hurried.contains(*net_id)
             })
             .map(|(net_id, t)| (*net_id, t))
             .collect();
@@ -3297,7 +3302,8 @@ impl NetServer {
                     }
                     let first = tracked.components.is_empty();
                     tracked.components = components;
-                    if let Some(change) = change.filter(|c| !first && !c.all.is_empty()) {
+                    if let Some(mut change) = change.filter(|c| !first && !c.all.is_empty()) {
+                        change.prompt = self.replication.any_prompt(change.all.keys());
                         updated.insert(net_id, change);
                     }
                 }
