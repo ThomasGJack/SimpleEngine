@@ -7,7 +7,7 @@
 use glam::{Mat4, Vec3};
 use se_render::{
     AntiAliasing, Camera3d, CrowdAgent, DirectionalLight, Frame3d, ImageData, ModelData, ModelId,
-    ModelInstance, Mover, OffscreenRenderer, PostSettings, UpscaleMode, Upscaling,
+    ModelInstance, Mover, OffscreenRenderer, PointLight, PostSettings, UpscaleMode, Upscaling,
 };
 
 const SIZE: (u32, u32) = (640, 360);
@@ -547,4 +547,97 @@ fn ultra_reflections_stay_sharp_when_the_camera_walks() {
     // 4,0 et 27,1 quand le reflet était suivi comme un dessin posé sur la surface.
     assert!(floor < 3.7, "reflets étalés au sol : {floor:.2}");
     assert!(metal < 8.0, "reflets étalés sur le métal : {metal:.2}");
+}
+
+/// Phase 121 : en « ultra », au bord d'un objet, un rayon peut voir l'objet et la scène tramée ce
+/// qui est derrière. Le pixel gardait alors la lumière de la scène tramée : des points clairs le
+/// long des arêtes d'une pièce sombre.
+#[test]
+fn ultra_edges_have_no_bright_dots() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let ball = r
+        .load_model(&ModelData::sphere(1.0, [0.8, 0.8, 0.8, 1.0]))
+        .unwrap();
+    // Boîte fermée autour de la caméra, éclairée par une petite lampe.
+    let grey = [0.5, 0.5, 0.5, 1.0];
+    let mut scene = Vec::new();
+    for (axis, size) in [
+        (Vec3::X, Vec3::new(0.2, 8.0, 12.0)),
+        (Vec3::Y, Vec3::new(12.0, 0.2, 12.0)),
+        (Vec3::Z, Vec3::new(12.0, 8.0, 0.2)),
+    ] {
+        let half = if axis == Vec3::Y { 3.0 } else { 5.0 };
+        for side in [-1.0, 1.0] {
+            scene.push(block(cube, axis * half * side, size, grey));
+        }
+    }
+    for i in 0..5 {
+        let x = i as f32 * 1.3 - 2.6;
+        scene.push(ModelInstance::new(
+            ball,
+            Mat4::from_translation(Vec3::new(x, -1.0, -1.0)),
+        ));
+        scene.push(block(
+            cube,
+            Vec3::new(x, 1.0, -1.0),
+            Vec3::new(0.5, 0.7, 0.5),
+            grey,
+        ));
+    }
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    let lamps = [PointLight {
+        position: Vec3::new(0.0, 2.0, 3.0),
+        color: Vec3::ONE,
+        intensity: 6.0,
+        range: 30.0,
+        ..PointLight::default()
+    }];
+    let mut image = None;
+    for i in 0..12 {
+        image = Some(
+            r.render_3d(&Frame3d {
+                post: post.clone(),
+                continuous: i > 0,
+                time: i as f32 / 60.0,
+                light: DirectionalLight {
+                    intensity: 0.0,
+                    ..DirectionalLight::default()
+                },
+                point_lights: &lamps,
+                camera: Camera3d::look_at(Vec3::new(0.3, 0.4, 4.0), Vec3::new(0.0, 0.0, -1.0)),
+                ..Frame3d::new(camera(), &scene)
+            })
+            .unwrap(),
+        );
+    }
+    let image = image.unwrap();
+    if !r.renderer_3d().unwrap().ray_tracing_stats().supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    save("aretes", &image);
+    let light = |x: u32, y: u32| {
+        let i = ((y * SIZE.0 + x) * 4) as usize;
+        image.rgba()[i..i + 3]
+            .iter()
+            .map(|c| i32::from(*c))
+            .sum::<i32>()
+    };
+    let mut dots = 0;
+    for y in 1..SIZE.1 - 1 {
+        for x in 1..SIZE.0 - 1 {
+            let around = (0..9)
+                .filter(|i| *i != 4)
+                .map(|i| light(x + i % 3 - 1, y + i / 3 - 1))
+                .max()
+                .unwrap_or(0);
+            dots += u32::from(light(x, y) > around + 45);
+        }
+    }
+    println!("ultra : {dots} points clairs isolés");
+    assert!(dots < 3, "points clairs sur les arêtes : {dots}");
 }

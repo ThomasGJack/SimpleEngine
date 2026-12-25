@@ -1,0 +1,6 @@
+# Touches du jeu. KeyA et KeyW désignent la position de la touche : Q et Z sur un clavier AZERTY.
+version = 1
+
+[actions]
+move_left = ["Key:ArrowLeft", "Key:KeyA", "Pad:DPadLeft", "PadAxis:LeftStickX-"]
+move_right = ["Key:ArrowRight", "Key:KeyD", "Pad:DPadRight", "PadAxis:LeftStickX+"]
