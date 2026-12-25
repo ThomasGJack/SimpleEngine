@@ -146,9 +146,9 @@ fn scene(bodies: u32, shown: bool, assets: &std::path::Path) -> Result<Engine> {
         ));
     }
     // Dix corps remplissent l'image ; au-delà, la vue recule un peu et les derniers sont loin.
-    let away = if bodies <= 10 { 4.5 } else { 9.0 };
+    let away = if bodies <= 10 { 2.8 } else { 7.0 };
     let mut eye = Transform3d::at(DVec3::new(0.0, 2.6, f64::from(half - 6.0 + away)));
-    eye.rotation = Vec3::new(-18.0, 0.0, 0.0);
+    eye.rotation = Vec3::new(-24.0, 0.0, 0.0);
     world.spawn((Camera3d::default(), eye));
     Ok(engine)
 }

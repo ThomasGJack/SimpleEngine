@@ -40,6 +40,9 @@ const SETTLE: u32 = 45;
 /// Au-delà (m), la chair change de point de mesure : les nombres restent fins.
 const ANCHOR_REACH: f32 = 500.0;
 
+/// Cellules à calculer jusqu'où un seul cœur suffit.
+const ALONE: usize = 400;
+
 /// Chair gardée d'une image à l'autre.
 struct Held {
     model: ModelId,
@@ -457,7 +460,7 @@ impl FleshFrame {
                 Some((held, root, pose(palette, *joints)))
             })
             .collect();
-        moving.par_iter_mut().for_each(|(held, root, pose)| {
+        let work = |(held, root, pose): &mut (&mut Held, Mat4, &[Mat4])| {
             if fresh && let Some(flesh) = held.gauged.take() {
                 held.flesh = flesh;
             } else if fresh {
@@ -470,7 +473,14 @@ impl FleshFrame {
             if let Some(study) = &mut held.study {
                 study.follow(&held.flesh, &held.skin, pose);
             }
-        });
+        };
+        // Réveiller les autres cœurs coûte plus que faire avancer des corps au repos.
+        let cells: usize = moving.iter().map(|(h, _, _)| h.flesh.cells()).sum();
+        if fresh || cells > ALONE {
+            moving.par_iter_mut().for_each(work);
+        } else {
+            moving.iter_mut().for_each(work);
+        }
         for slot in &self.slots {
             let Some(held) = store.bodies.get(&slot.entity) else {
                 continue;

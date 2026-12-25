@@ -343,6 +343,8 @@ const GETUP_GATHER: f32 = 0.9;
 const GETUP_END: f32 = 0.86;
 /// Écart du bassin (m) à partir duquel un relevé est manqué.
 const GETUP_MISS: f32 = 0.2;
+/// Rayon d'une cheville tenue à l'écart du décor (m) : moins que sa hauteur, pied à plat.
+const ANKLE_RADIUS: f32 = 0.04;
 /// Hauteur d'un pas fait en se relevant (m).
 const STEP_CLEARANCE: f32 = 0.06;
 /// Écart d'un pied (m) à partir duquel l'animation reprend sous les pieds.
@@ -1810,6 +1812,7 @@ pub fn step(
                     let lifts = &mut rag.lifts;
                     lift_feet(skeleton, &mut globals, &bones.feet, &place, lifts, dt);
                     hold_pose(skeleton, &mut globals);
+                    keep_off_walls(skeleton, &mut globals, &bones.feet, &place);
                     write_matrices(rag, &globals);
                 }
                 None => write_pose(rag, &target_pos, &target_rot),
@@ -2100,6 +2103,7 @@ pub fn step(
                         let lifts = &mut rag.lifts;
                         lift_feet(skeleton, &mut shown, &bones.feet, &place, lifts, dt);
                         hold_pose(skeleton, &mut shown);
+                        keep_off_walls(skeleton, &mut shown, &bones.feet, &place);
                     }
                     write_matrices(rag, &shown);
                 }
@@ -2778,14 +2782,14 @@ fn lift_feet(
             }
         }
         // La cheville ne plie pas plus qu'un humain : le talon se lève.
-        let now = pose.globals(skeleton, root);
-        let shank = rotation(&now[knee]) * rotation(&rest[knee]).inverse();
-        let angles = joints::joint_angles(shank, turn);
-        let limits = joints::joint_limits(BodyPart::Foot, position(&rest[foot]).x.signum());
-        if let Some(kept) = limits.and_then(|l| joints::clamp_joint(angles, l, 0.0)) {
-            let flat = shank * kept * rotation(&rest[foot]);
-            pose.nodes[foot].rotation = (rotation(&now[knee]).inverse() * flat).normalize();
-        }
+        crate::body::set_global_rotation(
+            skeleton,
+            &mut pose,
+            root,
+            foot,
+            turn * rotation(&rest[foot]),
+        );
+        bend_ankle(skeleton, &mut pose, &rest, [knee, foot]);
         globals.copy_from_slice(&pose.globals(skeleton, root));
     }
 }
@@ -2812,6 +2816,73 @@ fn hold_pose(skeleton: &Skeleton, globals: &mut [Mat4]) {
         let to = parent * kept * rotation(&rest[i]);
         pose.nodes[i].rotation = (rotation(&globals[up]).inverse() * to).normalize();
         globals.copy_from_slice(&pose.globals(skeleton, Mat4::IDENTITY));
+    }
+}
+
+/// Ramène dans ses butées la cheville d'un pied, sans déplacer la jambe.
+fn bend_ankle(skeleton: &Skeleton, pose: &mut LocalPose, rest: &[Mat4], [knee, foot]: [usize; 2]) {
+    let now = pose.globals(skeleton, Mat4::IDENTITY);
+    let shank = rotation(&now[knee]) * rotation(&rest[knee]).inverse();
+    let turn = rotation(&now[foot]) * rotation(&rest[foot]).inverse();
+    let angles = joints::joint_angles(shank, turn);
+    let limits = joints::joint_limits(BodyPart::Foot, position(&rest[foot]).x.signum());
+    if let Some(kept) = limits.and_then(|l| joints::clamp_joint(angles, l, 0.0)) {
+        let flat = shank * kept * rotation(&rest[foot]);
+        pose.nodes[foot].rotation = (rotation(&now[knee]).inverse() * flat).normalize();
+    }
+}
+
+/// Écarte des murs, des meubles et du nez des marches les chevilles que l'animation y ferait
+/// entrer : la jambe se replie le long de la paroi. Poser le pied à plat reste l'affaire de
+/// [`lift_feet`].
+fn keep_off_walls(
+    skeleton: &Skeleton,
+    globals: &mut [Mat4],
+    feet: &[Option<usize>; 2],
+    place: &Place,
+) {
+    let ankle_shape = ColliderShape3d::Sphere {
+        radius: ANKLE_RADIUS,
+    };
+    let filter = solid(place.entity, place.origin);
+    for foot in feet.iter().flatten().copied() {
+        let Some(knee) = skeleton.nodes[foot].parent else {
+            continue;
+        };
+        let Some(hip) = skeleton.nodes[knee].parent else {
+            continue;
+        };
+        let (from, ankle) = (position(&globals[hip]), position(&globals[foot]));
+        let leg = ankle - from;
+        let Some(hit) = place
+            .physics
+            .sweep(&ankle_shape, from, Quat::IDENTITY, leg, &filter)
+        else {
+            continue;
+        };
+        let depth = -(leg * (1.0 - hit.fraction)).dot(hit.normal);
+        if depth <= 0.0 {
+            continue;
+        }
+        let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+        let front = rotation(&globals[hip]) * rotation(&rest[hip]).inverse() * Vec3::NEG_Z;
+        let bend = position(&globals[knee]) + front * 0.3;
+        let turn = rotation(&globals[foot]);
+        let mut pose = local_pose(skeleton, globals);
+        let (chain, root) = ([hip, knee, foot], Mat4::IDENTITY);
+        two_bone_ik(
+            skeleton,
+            &mut pose,
+            root,
+            chain,
+            ankle + hit.normal * depth,
+            bend,
+            1.0,
+        );
+        align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
+        crate::body::set_global_rotation(skeleton, &mut pose, root, foot, turn);
+        bend_ankle(skeleton, &mut pose, &rest, [knee, foot]);
+        globals.copy_from_slice(&pose.globals(skeleton, root));
     }
 }
 

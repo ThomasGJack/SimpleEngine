@@ -2793,11 +2793,14 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
 | Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
 | Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
+| Départs du malaise et de la réception roulée | Refaits après la phase 190 (malaise : 0,38 m/s et un tonus de 0,05 ; saut : 1,6 m/s vers l'avant, 1,5 vers le haut) | La hanche et la cheville plient plus loin : le bassin du malaise tombait 24 % trop lentement et la réception perdait 41 % de sa force. Avec les anciennes limites, les sept chutes retrouvent leurs valeurs : la cause est là |
+| Membre couché contre une marche | Deux rayons de côté cherchent la deuxième surface quand les trois sondes voient le même sol | Le bassin couché contre la poutre ne voyait que le sol : sa peau entrait de 9 mm dans le bois, 0,5 mm maintenant |
+| Test de la chute à 100 km (proposé, remplace les bornes de la phase 113) | 40 chutes lointaines comparées à leur jumelle du centre, et à la même chute du centre dont la poussée change d'un millionième de m/s. Médianes : 0,2 mm au plus tant que les pieds appuient ; ensuite, moins de deux fois l'écart du centre | Une seule direction jugeait le hasard : après les nouvelles limites elle donnait 1,3 mm pour 1 permis au tick 15, et jusqu'à 1,4 m après deux secondes pour 0,6 permis. Mesuré : 0,04 mm au loin et au centre avant les chocs, 12,8 et 8,5 mm ensuite, 0,84 et 0,80 m à deux secondes. La distance n'ajoute presque rien aux chocs |
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
 | Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
-Écarts à la vidéo : le bassin est à 10 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit sur le dos, genoux pliés, là où la vidéo finit assise ; après l'escalier, il finit allongé sur le dos.
+Écarts à la vidéo, avec les limites d'articulation de la phase 190 : le bassin est à 11 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo, dans environ quatre départs sur cinq ; après l'escalier, il finit allongé sur le dos.
 
 ## Tableau de fidélité (phase 192) — 2026-12-25
 
@@ -2834,6 +2837,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Scène sans `Environment` | Toujours pas d'air, sauf si un objet porte `ImposedDrag` : l'air y est alors calme | Donner un coefficient de traînée et ne voir aucun effet serait un piège. Les dix scènes n'ont pas d'`Environment` : ni vent, ni brume, ni soleil de midi devant une caméra à 80 m |
 | Poids d'un objet posé sans réglage | 100 kg/m³ dans l'éditeur et par MCP, ou la matière réelle de l'objet ; un fichier ou un script qui n'en dit rien garde 1 | Caisses et ballons des essais font 40 à 85 kg/m³. Changer la valeur des fichiers aurait alourdi cent fois les objets des jeux existants |
 | Test d'effondrement d'un immeuble (phase 160) | Le chaînage voisin de la partie qui tombe peut casser ou non | Des gravats le frôlent : selon le tick de départ, il cassait déjà deux fois sur huit avant le changement du vol, trois fois sur huit après |
+| Repos des gravats | Un morceau posé supporte qu'un appui rampe de 5 cm sous lui tant qu'il le touche sans s'y enfoncer de plus de 1 cm ; un morceau calé qui reste 3 s dans 5 cm et 10° est posé, même s'il tremble ; ce qui repose sur lui n'est pas un appui | Sur 32 effondrements (endroit et tick différents), des morceaux bougeaient encore à 40 s dans 20 tas (15 avant la phase 179), un seul désormais. Un plateau mû par le jeu libère toujours ce qu'il porte au bout de 1 cm |
+| Poussée d'un gravat posé | Comptée au plus 1,5 fois son poids quand on juge si un élément tombé casse | Figé de travers dans un tas, il presse comme un coin : 25 kN pour 6 kN de poids. Une ruine cassait ainsi une poutre juste après un redémarrage |
 
 **Coût.** Banc de la phase 117 (4000 corps, dont 1000 brassés, un seul fil), 14 mesures de chaque version en alternance : 19,5 ms par tick avant, 18,8 ms après, à 0,3 ms près. Pas de surcoût mesurable.
 
