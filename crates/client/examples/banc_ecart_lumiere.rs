@@ -5,7 +5,7 @@
 //! cargo run --release -p client --example banc_ecart_lumiere -- [--scenes miroir,verre]
 //!     [--size 1920x1080] [--quality ultra] [--samples 1024] [--bounces 8] [--frames 60] [--settle 32]
 //!     [--set '{"ray_tracing":{"path_bounces":4}}'] [--png dossier] [--json fichier]
-//!     [--references dossier]
+//!     [--references dossier] [--start capture|game]
 //! ```
 //!
 //! Pour chaque scène de `assets/scenes/lumiere`, ou chaque fichier `.sescene` donné par son chemin :
@@ -17,6 +17,11 @@
 //! - **temps** : médiane de chaque passe GPU, caméra en mouvement.
 //!
 //! `--frames 0` ne mesure que la caméra immobile (les autres colonnes n'ont alors aucun sens).
+//!
+//! `--start` : `capture` (d'office) commence chaque essai par une image isolée, calculée avec
+//! beaucoup de tirages et sans cache de lumière ; elle pèse encore dans la moyenne à la fin de
+//! l'essai. `game` commence comme un jeu : la caméra regardait ailleurs et découvre la scène, puis
+//! attend `--settle` images avant de marcher.
 //!
 //! `--set` change des réglages du rendu : une technique se mesure en la coupant.
 //! `--references` garde les images de référence d'un essai à l'autre (vider le dossier si une
@@ -78,6 +83,8 @@ struct Args {
     png: Option<PathBuf>,
     json: Option<PathBuf>,
     references: Option<PathBuf>,
+    /// Essais commencés comme dans un jeu, sans image isolée de la scène.
+    game: bool,
 }
 
 fn args() -> Result<Args> {
@@ -93,6 +100,7 @@ fn args() -> Result<Args> {
         png: None,
         json: None,
         references: None,
+        game: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -118,8 +126,15 @@ fn args() -> Result<Args> {
             "--png" => out.png = Some(v.into()),
             "--json" => out.json = Some(v.into()),
             "--references" => out.references = Some(v.into()),
+            "--start" => {
+                out.game = match v.as_str() {
+                    "game" => true,
+                    "capture" => false,
+                    _ => bail!("--start attend capture ou game, reçu {v}"),
+                };
+            }
             _ => bail!(
-                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --bounces, --frames, --settle, --set, --png, --json, --references"
+                "option inconnue « {a} » ; options : --scenes, --size, --quality, --samples, --bounces, --frames, --settle, --set, --png, --json, --references, --start"
             ),
         }
     }
@@ -234,16 +249,28 @@ fn reference(
     Ok((out.image, out.exposure_ev))
 }
 
+/// Première image d'un essai : de la scène elle-même, ou d'ailleurs comme dans un jeu.
+fn begin(r: &mut OffscreenRenderer, f: &mut Frame3d<'_>, game: bool) -> Result<(), RenderError> {
+    let camera = f.camera;
+    if game {
+        f.camera.target = f.camera.position * 2.0 - f.camera.target;
+    }
+    f.continuous = false;
+    r.draw_3d(f)?;
+    f.continuous = true;
+    f.camera = camera;
+    Ok(())
+}
+
 /// Image vue par une caméra arrêtée depuis `wait` images.
 fn stand(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
     wait: u32,
+    game: bool,
 ) -> Result<ImageData, RenderError> {
     let mut f = frame.clone();
-    f.continuous = false;
-    r.draw_3d(&f)?;
-    f.continuous = true;
+    begin(r, &mut f, game)?;
     for _ in 2..wait {
         r.draw_3d(&f)?;
         r.gpu().wait_idle()?;
@@ -257,12 +284,11 @@ fn walk(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
     wait: u32,
+    game: bool,
 ) -> Result<ImageData, RenderError> {
     let mut f = frame.clone();
     f.camera = on_path(&frame.camera, PATH_FRAMES as f32 * f.dt);
-    f.continuous = false;
-    r.draw_3d(&f)?;
-    f.continuous = true;
+    begin(r, &mut f, game)?;
     for _ in 0..wait {
         r.draw_3d(&f)?;
         r.gpu().wait_idle()?;
@@ -291,12 +317,18 @@ fn measure(
     step("référence");
     frame.post.exposure.auto = false;
     frame.post.exposure.compensation = exposure;
-    let still = stand(r, &frame, args.settle)?;
+    let still = stand(r, &frame, args.settle, args.game)?;
+    // Comme en jeu, le joueur est déjà là depuis un moment quand il se met à marcher.
+    let before = if args.game { args.settle } else { 0 };
     // `--frames 0` : la caméra immobile seule, pour essayer vite un réglage.
     let (first, second, warm_up) = if args.frames == 0 {
         (still.clone(), still.clone(), 0)
     } else {
-        (walk(r, &frame, 0)?, walk(r, &frame, 5)?, 8)
+        (
+            walk(r, &frame, before, args.game)?,
+            walk(r, &frame, before + 5, args.game)?,
+            8,
+        )
     };
     step("caméra immobile et deux trajets");
     let moving = compare_images(&truth, &first, compare)?.mean;
