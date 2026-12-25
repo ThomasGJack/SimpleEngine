@@ -87,6 +87,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
 - En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
 - **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.
 - **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.

@@ -1415,6 +1415,8 @@ const SEPARATE_PASSES: usize = 4;
 /// Ticks sans avancer avant que ceux qui gênent s'écartent.
 const POLITE_TICKS: u32 = 10;
 
+/// Distance (m) libre entre deux corps en deçà de laquelle celui qui est debout dans le passage
+/// s'écarte.
 const REACH: f32 = 1.2;
 
 /// Ticks entre deux choix de file.
@@ -1422,6 +1424,16 @@ const LANE_TICKS: u64 = 4;
 
 /// Ticks sans se rapprocher du but avant d'insister (3 s).
 const INSIST_TICKS: u32 = 60;
+
+/// Contourne par le côté, qui alterne tous les `period` ticks.
+fn sidestep(dir: Vec2, stuck: u32, period: u32, id: u64) -> Vec2 {
+    let side = if (stuck / period.max(1) + id as u32).is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
+    (dir + dir.perp() * side).normalize_or_zero()
+}
 
 /// Pas de côté d'un agent à l'arrêt qui barre la route à quelqu'un de coincé.
 fn step_aside(grid: &Neighbors, snaps: &[Snap], i: usize) -> Option<Vec2> {
@@ -2615,8 +2627,33 @@ fn move_crowd<'w>(
                 };
             }
         });
+        let standing: Vec<bool> = rows.iter().map(|r| r.dest.is_none()).collect();
+        se_core::par_for_each_mut(rows, AGENT_CHUNK, |i, row| {
+            let (stuck, period) = (row.agent.stuck_ticks, settings.stuck_repath_ticks);
+            let Plan::Move { step, .. } = &mut row.plan else {
+                return;
+            };
+            if stuck <= period {
+                return;
+            }
+            // Arrêté par des gens debout : ils s'écartent, il garde son cap pour qu'ils sachent
+            // par où. Arrêté par des marcheurs : il se glisse sur le côté.
+            let me = &snaps[i];
+            let mut held = false;
+            grid.for_each(snaps, i, |j, other| {
+                let offset = other.pos - me.pos;
+                held |= j != i
+                    && standing.get(j).copied().unwrap_or(false)
+                    && offset.dot(step.dir) > 0.0
+                    && offset.length() < me.radius + other.radius + REACH
+                    && (other.y - me.y).abs() <= 1.5;
+            });
+            if !held {
+                step.dir = sidestep(step.dir, stuck, period, me.id);
+            }
+        });
         // Debout sur le chemin de quelqu'un qui s'écarte : il s'écarte avec lui.
-        for _ in 0..1 {
+        {
             let aside: Vec<Vec2> = (rows.iter())
                 .map(|r| match &r.plan {
                     Plan::Hold { step } if r.dest.is_none() => step.dir,
@@ -3082,16 +3119,9 @@ impl Row<'_> {
                 return Plan::Skip;
             }
         }
-        // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
+        // Bloqué : contourner par le côté. Une foule qui anticipe regarde d'abord qui l'arrête.
         if agent.stuck_ticks > settings.stuck_repath_ticks && !settings.avoidance {
-            let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1) + snap.id as u32)
-                .is_multiple_of(2)
-            {
-                1.0
-            } else {
-                -1.0
-            };
-            dir = (dir + dir.perp() * side).normalize_or_zero();
+            dir = sidestep(dir, agent.stuck_ticks, settings.stuck_repath_ticks, snap.id);
         }
         // Escalier, rampe : même ralentissement que dans le coût des chemins.
         let mut speed = agent.speed;
