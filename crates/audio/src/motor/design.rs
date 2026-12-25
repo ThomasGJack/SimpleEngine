@@ -88,7 +88,7 @@ impl Default for EngineSound {
 }
 
 /// Caractères prêts à l'emploi : nom et description.
-pub const ENGINE_SOUND_PRESETS: [(&str, &str); 12] = [
+pub const ENGINE_SOUND_PRESETS: [(&str, &str); 13] = [
     ("berline", "quatre cylindres discret, bien étouffé"),
     ("citadine", "petit trois cylindres qui ronronne"),
     ("sportive", "six cylindres à plat, rauque puis hurlant"),
@@ -104,6 +104,10 @@ pub const ENGINE_SOUND_PRESETS: [(&str, &str); 12] = [
     ("police", "V8 en croix, échappement d'origine"),
     ("piste", "V10 sans silencieux, boîte qui siffle"),
     ("tout_terrain", "six cylindres diesel turbo"),
+    (
+        "diesel",
+        "quatre cylindres diesel turbo de tous les jours, échappement discret",
+    ),
     ("camion", "gros six cylindres diesel, ralenti lent"),
     ("moto", "deux cylindres en V, coups bien séparés"),
     ("electrique", "sifflement électrique qui suit la vitesse"),
@@ -229,6 +233,19 @@ impl EngineSound {
                 gears: 8,
                 ..base
             },
+            "diesel" => Self {
+                displacement: 2.0,
+                idle_rpm: 800.0,
+                redline_rpm: 4800.0,
+                exhaust_length: 4.2,
+                muffler: 0.85,
+                intake: 0.3,
+                mechanical: 0.55,
+                roughness: 0.3,
+                turbo: 0.45,
+                diesel: 0.55,
+                ..base
+            },
             "camion" => Self {
                 cylinders: 6,
                 displacement: 12.0,
@@ -292,6 +309,8 @@ impl EngineSound {
             "camion"
         } else if mass < 450.0 {
             "moto"
+        } else if redline_rpm < 5000.0 && power_kw < 140.0 && mass < 1900.0 {
+            "diesel"
         } else if redline_rpm < 5000.0 {
             "tout_terrain"
         } else if power_kw > 420.0 && redline_rpm > 8000.0 {

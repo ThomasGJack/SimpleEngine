@@ -2588,7 +2588,12 @@ pub struct WindowFrame {
     panels: Vec<Vec<se_render::Panel3d>>,
     settings: FrameSettings,
     blend: Option<crate::frame_blend::Blend3d>,
+    /// Panneaux au départ et à l'arrivée des images intermédiaires.
+    panel_moves: Vec<PanelMove>,
 }
+
+/// Vue et rang d'un panneau, puis ses deux états.
+type PanelMove = ((usize, usize), [se_render::Panel3d; 2]);
 
 impl WindowFrame {
     /// Nombre d'objets et de personnages.
@@ -2697,6 +2702,35 @@ impl WindowFrame {
             (&self.scene, self.objects(), &self.agents, &next),
         );
         self.blend = Some(blend);
+        let shift = (shown.scene.origin - self.scene.origin).as_vec3();
+        self.panel_moves = self.panel_moves_with(|view, to| {
+            let from = shown.panels.get(view)?.iter().find(|p| p.id == to.id)?;
+            let from = se_render::Panel3d {
+                transform: glam::Mat4::from_translation(shift) * from.transform,
+                feed: from.feed.map(|f| se_render::PanelFeed {
+                    camera: f.camera.moved(shift),
+                    ..f
+                }),
+                ..*from
+            };
+            Some([from, *to])
+        });
+    }
+
+    /// Départ et arrivée de chaque panneau, donnés par `ends`.
+    fn panel_moves_with(
+        &self,
+        mut ends: impl FnMut(usize, &se_render::Panel3d) -> Option<[se_render::Panel3d; 2]>,
+    ) -> Vec<PanelMove> {
+        let mut moves = Vec::new();
+        for (view, list) in self.panels.iter().enumerate() {
+            for (rank, panel) in list.iter().enumerate() {
+                if let Some(pair) = ends(view, panel) {
+                    moves.push(((view, rank), pair));
+                }
+            }
+        }
+        moves
     }
 
     /// Lit l'état du tick déjà calculé (`alpha` = 1), vers lequel [`Self::draw_toward`] avance.
@@ -2728,6 +2762,17 @@ impl WindowFrame {
             (&self.scene, self.objects(), &self.agents, &cameras),
             (&next, &agents),
         );
+        let goal = (cameras.first(), self.scene.origin, 1.0);
+        let places = models.panels.aim(world, goal);
+        self.panel_moves = self.panel_moves_with(|_, from| {
+            let (transform, feed) = *places.get(&from.id)?;
+            let to = se_render::Panel3d {
+                transform,
+                feed,
+                ..*from
+            };
+            Some([*from, to])
+        });
         models.recycle(next);
         Ok(())
     }
@@ -2752,6 +2797,11 @@ impl WindowFrame {
                 &mut self.views,
                 &mut self.instances,
             );
+        }
+        for ((view, rank), [from, to]) in &self.panel_moves {
+            if let Some(panel) = self.panels.get_mut(*view).and_then(|l| l.get_mut(*rank)) {
+                *panel = crate::frame_blend::mix_panel(from, to, t.clamp(0.0, 1.0));
+            }
         }
         self.draw(renderer)
     }
@@ -2853,7 +2903,7 @@ pub fn extract_window(
         world,
         &models.asset_root,
         renderer,
-        (&cameras, scene.origin),
+        (&cameras, scene.origin, alpha),
     );
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
@@ -2876,6 +2926,7 @@ pub fn extract_window(
         agents,
         settings,
         blend: None,
+        panel_moves: Vec::new(),
     })
 }
 
@@ -3259,7 +3310,7 @@ fn offscreen_frame<T>(
         &mut engine.world,
         &models.asset_root,
         renderer,
-        (&cameras, scene.origin),
+        (&cameras, scene.origin, alpha),
     );
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();

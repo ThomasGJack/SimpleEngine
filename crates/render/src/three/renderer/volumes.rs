@@ -47,6 +47,9 @@ impl Renderer3d {
                 },
             );
         }
+        if !frame.stereo.is_some_and(|s| s.second) {
+            self.draw_feeds(gpu, frame)?;
+        }
         if self.volume_lights.is_empty() {
             return self.draw_frame(gpu, encoder, final_target, target_size, frame);
         }

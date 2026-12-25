@@ -55,7 +55,7 @@ struct Instance {
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
     // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
-    // brille que du côté de ses normales).
+    // brille que du côté de ses normales, 64 feuille sans épaisseur).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
@@ -327,6 +327,8 @@ struct Point {
     area: f32,
     // Faux si le rayon arrive par l'arrière du triangle.
     front: bool,
+    // Vitre sans épaisseur : la lumière la traverse sans être déviée.
+    thin: bool,
     base: vec3<f32>,
     alpha: f32,
     emission: vec3<f32>,
@@ -494,6 +496,13 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         p.ior = max(o.params.w, 1.0001);
         p.shading = u32(o.emissive.w + 0.5);
         apply_pattern(&s, o, local);
+    }
+    // Une vitre faite d'une simple feuille n'a ni dedans ni dehors : vue de derrière comme de devant,
+    // le rayon y entre depuis l'air. Prise pour la sortie d'un bloc de verre, elle réfléchissait tout
+    // au-delà de 41° : un pare-brise vu du volant montrait l'habitacle.
+    if p.shading == 4u && (mesh.w & 64u) != 0u {
+        p.thin = true;
+        p.front = true;
     }
     p.base = clamp(s.base_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     p.alpha = select(1.0, clamp(s.base_color.a, 0.0, 1.0), (mesh.w & 1u) != 0u && p.shading != 4u);
@@ -1016,12 +1025,16 @@ const CACHE_PROBES: u32 = 8u;
 const CACHE_NONE: u32 = 0xffffffffu;
 // Tirages à partir desquels une case est fiable.
 const CACHE_ENOUGH: f32 = 24.0;
+// Vue dans un reflet net, où rien ne lisse son grain ; en attendant, une case large répond.
+const CACHE_SURE: f32 = 256.0;
 // Part des chemins qui continuent quand même, pour tenir la case à jour.
 const CACHE_REFRESH: f32 = 0.125;
 // Rugosité à partir de laquelle la lumière qui repart ne dépend presque plus du regard.
 const CACHE_ROUGHNESS: f32 = 0.5;
 // Côté d'une case large, en cases ordinaires.
 const CACHE_WIDE: f32 = 8.0;
+// Côté des plus grandes, en cases larges.
+const CACHE_WIDER: f32 = 4.0;
 // Rugosité à partir de laquelle une case large sert : l'éclat, qui suit le regard, vient surtout de
 // l'éclairage direct, qu'elle ne contient pas.
 const WIDE_ROUGHNESS: f32 = 0.25;
@@ -1103,7 +1116,7 @@ struct Deposit {
     before: vec3<f32>,
     through: vec3<f32>,
 };
-const DEPOSITS: u32 = 4u;
+const DEPOSITS: u32 = 5u;
 
 // --- Réemploi des tirages ------------------------------------------------------------------
 
@@ -1272,7 +1285,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 continue;
             }
             if rand() >= s.opacity {
-                let refracted = refract(dir, h, 1.0 / eta);
+                var refracted = refract(dir, h, 1.0 / eta);
+                if s.thin {
+                    // La seconde face, parallèle, rend au rayon sa direction.
+                    refracted = refract(refracted, s.normal, eta);
+                }
                 if dot(refracted, s.geometric) >= 0.0 {
                     break;
                 }
@@ -1323,7 +1340,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
                 if at != CACHE_NONE {
                     let known = cache_read(at);
-                    if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
+                    if known.w >= select(CACHE_ENOUGH, CACHE_SURE, through_mirror) && rand() >= CACHE_REFRESH {
                         radiance += gain * known.rgb;
                         break;
                     }
@@ -1355,27 +1372,46 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
             // d'autre ne visite : leurs cases fines ne se remplissent jamais. Des cases larges ne
             // gardent que la lumière qui rebondit, sans l'éclairage direct, calculé juste au-dessus.
-            let size = cache_size(s.position) * CACHE_WIDE;
+            var stop = false;
             let gain = through * max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
-            let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
-            let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
-            let at = cache_find(cache_place(near, s.geometric, size, 1u), false);
-            if at != CACHE_NONE {
-                let known = cache_read(at);
-                if known.w >= WIDE_ENOUGH {
-                    answered = true;
-                    answer = radiance + gain * known.rgb;
-                    if rand() >= CACHE_REFRESH {
-                        break;
+            var size = cache_size(s.position) * CACHE_WIDE;
+            // Deux largeurs : la plus grande est connue dès les premières images et sert en
+            // attendant l'autre.
+            for (var level = 0u; level < 3u; level++) {
+                if !answered {
+                    let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
+                    // Les cases sont lues avec un décalage au hasard, qui efface leurs bords. Décalée,
+                    // la lecture de la plus grande tombe souvent à côté de l'objet : le dernier tour
+                    // la reprend au point même.
+                    let aside = (shake - s.geometric * dot(shake, s.geometric)) * size;
+                    let near = s.position + aside * f32(level < 2u);
+                    let at = cache_find(cache_place(near, s.geometric, size, 1u), false);
+                    if at != CACHE_NONE {
+                        let known = cache_read(at);
+                        if known.w >= select(WIDE_ENOUGH, CACHE_SURE, level == 0u) {
+                            answered = true;
+                            answer = radiance + gain * known.rgb;
+                            // Sur la plus grande, le chemin continue toujours, pour remplir l'autre.
+                            if level == 0u && rand() >= CACHE_REFRESH {
+                                stop = true;
+                                break;
+                            }
+                        }
                     }
                 }
-            }
-            if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
-                let own = cache_find(cache_place(s.position, s.geometric, size, 1u), true);
-                if own != CACHE_NONE {
-                    deposits[deposit_count] = Deposit(own, radiance, gain);
-                    deposit_count += 1u;
+                if level < 2u && deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
+                    let own = cache_find(cache_place(s.position, s.geometric, size, 1u), true);
+                    if own != CACHE_NONE {
+                        deposits[deposit_count] = Deposit(own, radiance, gain);
+                        deposit_count += 1u;
+                    }
                 }
+                if level == 0u {
+                    size *= CACHE_WIDER;
+                }
+            }
+            if stop {
+                break;
             }
         }
 

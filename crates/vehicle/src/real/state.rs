@@ -8,6 +8,11 @@ pub const WHEELS: usize = 4;
 /// Température de l'air (°C), et des pièces d'une voiture à l'arrêt.
 pub const AIR_TEMPERATURE: f32 = 20.0;
 
+/// [`CarState::asked`] : point mort.
+pub const NEUTRAL: i8 = 9;
+/// [`CarState::asked`] : moteur coupé.
+pub const ENGINE_CUT: i8 = 10;
+
 /// État des pièces. Tout vit ici : la physique ne garde rien ailleurs.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -42,8 +47,11 @@ pub struct CarState {
     pub wet: f32,
     /// Neige sur la route (0 à 1), donnée par la météo du serveur.
     pub snow: f32,
-    /// Rapport engagé : −1 marche arrière, 1 à 8.
+    /// Rapport engagé : −1 marche arrière, 0 point mort, 1 à 8.
     pub gear: i8,
+    /// Demande à la boîte : 0 automatique, −1 marche arrière, 1 à 8, [`NEUTRAL`] ou [`ENGINE_CUT`].
+    /// Écrite par le serveur d'après [`crate::VehicleEquipment`].
+    pub asked: i8,
     /// Pneus éclatés (un bit par roue), puis roues arrachées (les quatre bits suivants).
     pub burst: u8,
     /// Part de l'air de départ encore dans chaque pneu (1 = pression réglée).
@@ -71,6 +79,7 @@ impl Default for CarState {
             wet: 0.0,
             snow: 0.0,
             gear: 1,
+            asked: 0,
             burst: 0,
             tyre_air: [1.0; WHEELS],
             tyre_hole: [0; WHEELS],
@@ -81,7 +90,7 @@ impl Default for CarState {
 const FLOATS: usize = 2 + 5 * WHEELS + 4 + 8;
 
 /// Taille de [`CarState::encode`] (octets).
-pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 2 + WHEELS;
+pub const CAR_STATE_BYTES: usize = FLOATS * 4 + 3 + WHEELS;
 
 impl CarState {
     /// `true` si le pneu `wheel` est éclaté.
@@ -141,6 +150,7 @@ impl CarState {
         out.push(self.gear.to_le_bytes()[0]);
         out.push(self.burst);
         out.extend_from_slice(&self.tyre_hole);
+        out.push(self.asked.to_le_bytes()[0]);
     }
 
     /// Relit [`Self::encode`]. `None` si la taille ne correspond pas.
@@ -175,6 +185,7 @@ impl CarState {
             gear: i8::from_le_bytes([bytes[FLOATS * 4]]),
             burst: bytes[FLOATS * 4 + 1],
             tyre_hole: std::array::from_fn(|i| bytes[FLOATS * 4 + 2 + i]),
+            asked: i8::from_le_bytes([bytes[FLOATS * 4 + 2 + WHEELS]]),
         })
     }
 }
@@ -202,6 +213,7 @@ mod tests {
             wet: 0.6,
             snow: 0.1,
             gear: -1,
+            asked: NEUTRAL,
             burst: 0b0101,
             tyre_air: [1.0, 0.5, 0.25, 1.2],
             tyre_hole: [0, 12, 3, 255],

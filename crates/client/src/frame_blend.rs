@@ -59,6 +59,25 @@ fn mix_camera(a: &Camera3d, b: &Camera3d, t: f32) -> Camera3d {
     }
 }
 
+/// Panneau de la scène entre ses deux états, avec la caméra qu'il montre.
+pub(crate) fn mix_panel(
+    a: &se_render::Panel3d,
+    b: &se_render::Panel3d,
+    t: f32,
+) -> se_render::Panel3d {
+    se_render::Panel3d {
+        transform: mix_matrix(&a.transform, &b.transform, t),
+        feed: match (a.feed, b.feed) {
+            (Some(from), Some(to)) => Some(se_render::PanelFeed {
+                camera: mix_camera(&from.camera, &to.camera, t),
+                mirror: to.mirror,
+            }),
+            (_, to) => to,
+        },
+        ..*b
+    }
+}
+
 /// Ce qui bouge entre une image 3D et l'état suivant.
 pub(crate) struct Blend3d {
     objects: Vec<(usize, Placement, Placement)>,

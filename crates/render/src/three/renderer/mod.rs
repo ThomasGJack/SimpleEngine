@@ -2,6 +2,7 @@
 
 mod bindings;
 mod draw;
+mod feeds;
 mod frame;
 mod hlod_pass;
 mod instances;
@@ -169,6 +170,8 @@ pub struct Renderer3d {
     effects: EffectsRenderer,
     /// Phase 144 : créé au premier panneau d'interface placé dans la scène.
     panels: Option<crate::three::PanelRenderer>,
+    /// Tampons des caméras montrées dans les panneaux, dans l'ordre des panneaux.
+    feed_histories: Vec<ViewHistory>,
     style_target: Option<StyleTarget>,
     upscaler: Upscaler,
     shadow_pipeline: RenderPipeline,
@@ -325,6 +328,13 @@ pub struct Renderer3d {
     /// `spare_planned` : elles restent à lancer.
     spare: BackgroundWork,
     spare_planned: bool,
+    /// Réglages dont les variantes utiles sont lancées, avec celles des modèles chargés à ce
+    /// moment-là, et MSAA dont tous les liquides le sont.
+    spare_sources: Vec<(readiness::Source, readiness::Kinds)>,
+    spare_liquids: Vec<u32>,
+    /// La dernière image a dessiné ses matières avec les ombres par rayons. Le réglage ne suffit
+    /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
+    drawn_rays: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
     drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.
@@ -354,6 +364,12 @@ pub struct Renderer3d {
     budget: BudgetController,
     /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
     split: (usize, usize),
+    /// Caméra d'un panneau en cours de dessin, dans une partie : elle est éclairée par ce que
+    /// l'image principale a déjà calculé (Lueur, sondes), sans rien y changer.
+    borrows_light: bool,
+    /// L'image principale tient à jour les sondes de lumière, et la sonde de reflets. Sinon (tout
+    /// lancer de rayons), les caméras des panneaux tiennent les leurs.
+    main_probes: [bool; 2],
     /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.

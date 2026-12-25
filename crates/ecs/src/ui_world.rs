@@ -72,6 +72,24 @@ pub struct WorldPanel {
     pub interactive: bool,
     /// Montré.
     pub visible: bool,
+    /// Caméra affichée derrière le contenu de l'écran : nom d'une entité, qui regarde vers son
+    /// −Z (caméra de recul, rétroviseur, vidéosurveillance). Vide : aucune. Quand plusieurs
+    /// entités ont ce nom, celle qui a le même parent que le panneau.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub camera: String,
+    /// Champ de vision vertical de cette caméra, en degrés.
+    #[serde(skip_serializing_if = "is_panel_fov")]
+    pub camera_fov: f32,
+    /// Image de la caméra retournée de gauche à droite, comme dans un rétroviseur.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mirror: bool,
+}
+
+/// Champ de vision par défaut d'une caméra de panneau, en degrés.
+const PANEL_FOV: f32 = 60.0;
+
+fn is_panel_fov(fov: &f32) -> bool {
+    *fov == PANEL_FOV
 }
 
 impl Default for WorldPanel {
@@ -84,6 +102,9 @@ impl Default for WorldPanel {
             range: 40.0,
             interactive: true,
             visible: true,
+            camera: String::new(),
+            camera_fov: PANEL_FOV,
+            mirror: false,
         }
     }
 }

@@ -10,6 +10,7 @@
 pub mod bench;
 pub mod engine;
 pub mod params;
+mod road;
 pub mod sim;
 pub mod state;
 pub mod tyre;

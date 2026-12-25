@@ -68,7 +68,7 @@ impl Renderer3d {
         // les réglages attachés à une seule caméra sont coupés (voir `select_view`).
         if self.split.1 > 1 {
             settings.budget.target_ms /= self.split.1 as f32;
-            settings.lueur.enabled = false;
+            settings.lueur.enabled &= self.borrows_light && self.lueur.stats().active;
             settings.shadows.cache = false;
         }
         // Une capture montre les réglages demandés, sans la baisse de qualité automatique.
@@ -81,12 +81,13 @@ impl Renderer3d {
         };
         apply_level(&mut settings, budget_level);
         self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
-        self.keep_ready_source(frame, &mut settings);
+        self.keep_ready_source(gpu, frame, &mut settings);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
         // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
         // reste un seul lot, déterministe).
         self.early_submitted = false;
         let mut early = (settings.cadence.early_submit
+            && !self.borrows_light
             && settings.lueur.enabled
             && frame.continuous
             && !(frame.instances.is_empty() && self.maille.is_empty()))
@@ -111,7 +112,8 @@ impl Renderer3d {
             && settings.ray_tracing.path_skip_covered
             && frame.continuous
             && self.path_covers
-            && self.only_known_surfaces(frame);
+            && self.only_known_surfaces(frame)
+            && self.ready_without_rays(gpu, frame);
         if covered {
             settings.lueur.enabled = false;
             settings.gi.enabled = false;
@@ -159,7 +161,9 @@ impl Renderer3d {
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
             self.start_background(false);
-            if !self.warming {
+            // Hors écran, une image attend ce qui lui manque : autant tout préparer. En jeu, la
+            // suite ne prépare que ce que les réglages utilisent (`shown_now`).
+            if !self.warming && self.patient {
                 self.start_spare();
             }
             self.plan_pipelines(gpu, &settings);
@@ -209,7 +213,7 @@ impl Renderer3d {
             }),
             None => par_map(frame.instances.len(), |k| &frame.instances[k]),
         };
-        let shown = self.shown_now(frame, &settings, &all);
+        let shown = self.shown_now(gpu, frame, &settings, &all);
         let (all, without_layers) = match shown {
             Some(shown) => (shown.instances, shown.without_layers),
             None => (all, Vec::new()),
@@ -366,10 +370,12 @@ impl Renderer3d {
         let rts = settings.ray_tracing;
         let rt_shadows = ((frame.ray_traced_shadows && !covered) || rts.wants_shadows())
             && (sun_shadows || !plan.point_passes.is_empty());
+        let rt_shadows = self.ready_rays(gpu, frame, &settings, rt_shadows);
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_light = rt_light && !empty;
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
-        let lueur_hw = lueur_on && self.lueur.wants_hardware(&settings.lueur);
+        let lueur_hw =
+            lueur_on && !self.borrows_light && self.lueur.wants_hardware(&settings.lueur);
         // Phase 91 : pour Lueur seule, la TLAS ne garde que les objets à portée de ses
         // volumes (les ombres RT, les reflets, l'AO et le path tracing gardent toute la scène).
         let reach = (lueur_hw && !rt_shadows && !rt_hybrid && !rt_path && !rt_light).then(|| {
@@ -382,7 +388,7 @@ impl Renderer3d {
         });
         // Phase 73 : arbres et modèles Maille proches, vus par Lueur et par les rayons.
         let rays = rt_shadows || rt_hybrid || rt_path || rt_light;
-        if lueur_on || rays {
+        if (lueur_on && !self.borrows_light) || rays {
             let eye = frame.camera.position;
             let lueur_radius = if lueur_on {
                 let (lo, hi) =
@@ -453,8 +459,9 @@ impl Renderer3d {
             );
         }
         // Phase 70 : Lueur (champ de la scène, cache monde, cache de radiance).
-        // Phase 84 : le second œil garde le résultat du premier.
-        if lueur_on && frame.stereo.is_some_and(|s| s.second) {
+        // Phase 84 : le second œil garde le résultat du premier ; la caméra d'un panneau, celui
+        // de l'image principale.
+        if self.borrows_light || (lueur_on && frame.stereo.is_some_and(|s| s.second)) {
             // Rien à recalculer.
         } else if lueur_on {
             let lueur_light = LueurLight {
@@ -752,6 +759,9 @@ impl Renderer3d {
             None
         };
         self.rt_used = rt_group.is_some();
+        if !empty {
+            self.drawn_rays = self.rt_used;
+        }
         self.massive.prepare(
             gpu,
             encoder,

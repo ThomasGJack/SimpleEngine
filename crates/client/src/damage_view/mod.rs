@@ -6,6 +6,7 @@
 //! épave ([`pieces`]) se calcule hors de l'image, seulement quand ses dégâts changent ; en
 //! attendant, l'ancienne forme reste affichée.
 
+mod engine;
 mod lamps;
 mod pieces;
 mod wheels;
@@ -29,9 +30,10 @@ use se_vehicle::damage::details::axles;
 use se_vehicle::damage::step::{WHEEL_TURN, body_box};
 use se_vehicle::damage::{Detail, Layout, Role, bent};
 use se_vehicle::hull::settle;
+use se_vehicle::mechanism::{Around, Mechanism, Part, Rig};
 use se_vehicle::{
-    EngineTrouble, Seated, Vehicle, VehicleDamage, VehicleDebris, VehicleKind, VehicleLights,
-    VehicleState,
+    EngineTrouble, Seated, Vehicle, VehicleDamage, VehicleDebris, VehicleEquipment, VehicleKind,
+    VehicleLights, VehicleState,
 };
 
 use crate::model_cache::ModelCache;
@@ -54,6 +56,10 @@ const WRECK_DISTANCE: f32 = 300.0;
 const GLASS_DISTANCE: f32 = 30.0;
 /// Au-delà (m), les feux d'une voiture ne sont plus dessinés un par un.
 const LAMP_DISTANCE: f32 = 400.0;
+/// Accessoires du moteur dessinés capot fermé jusqu'à cette distance (m) : on les voit par-dessous.
+const BAY_DISTANCE: f32 = 12.0;
+/// Carrosserie en vue éclatée : un voile sombre qui ne garde que ses reflets.
+const VEIL: [f32; 4] = [0.02, 0.022, 0.026, 0.055];
 /// Formes calculées en même temps et envoyées au GPU par image, au plus.
 const MAX_JOBS: usize = 3;
 /// Temps d'affichage des éclats (s).
@@ -127,6 +133,7 @@ struct CarView {
     /// Dégâts à l'image précédente, pour voir ce qui vient de casser.
     before: Option<VehicleDamage>,
     motion: Motion,
+    mechanism: Mechanism,
 }
 
 struct FallenView {
@@ -158,6 +165,8 @@ pub struct CarViews {
     count: u64,
     /// Disque flou des hélices.
     disc: Option<ModelId>,
+    /// Équipement d'une voiture qui n'en a pas demandé.
+    plain: VehicleEquipment,
 }
 
 /// Voiture de l'image.
@@ -200,7 +209,8 @@ fn open(path: &str, file: &Path) -> Option<(Arc<CarModel>, Shapes)> {
         Layout::of_glb(bytes.as_deref()?).unwrap_or_default()
     };
     let axles = bytes.as_deref().map(axles).unwrap_or_default();
-    let car = Arc::new(CarModel::new(data, layout, axles)?);
+    let rig = bytes.as_deref().map(Rig::of_glb).unwrap_or_default();
+    let car = Arc::new(CarModel::new(data, layout, axles)?.with_rig(rig));
     let whole = (car.whole().into_iter())
         .map(|(slot, data)| {
             let lods = build_lods(&data, LodBuild::default());
@@ -421,6 +431,7 @@ impl CarViews {
                     pending: None,
                     before: None,
                     motion: Motion::default(),
+                    mechanism: Mechanism::default(),
                 }
             }
         };
@@ -467,6 +478,7 @@ impl CarViews {
         };
         let [r, g, b, a] = base.tint;
         base.tint = [r * burnt, g * burnt, b * burnt, a];
+        let instant = scene.instant;
         let mut add = |model, transform, tint, material| {
             scene.instances.push(ModelInstance {
                 model,
@@ -493,47 +505,139 @@ impl CarViews {
         let running = world
             .get::<VehicleLights>(row.entity)
             .is_some_and(|l| l.running);
-        // Une portière tourne sur sa charnière.
+        let own = world.get::<VehicleEquipment>(row.entity);
+        let own = own.unwrap_or(&self.plain);
+        let drive = engine::drive(world, row.entity, vehicle, own, &view.motion);
+        let dt = view.motion.dt;
+        view.mechanism
+            .advance(&car.rig, own, vehicle.params.real_car(), &drive, dt);
+        let turned_on = |role: Role, angle: f32| {
+            let Some((point, axis)) = car.hinge(role, wreck) else {
+                return Mat4::IDENTITY;
+            };
+            Mat4::from_translation(point)
+                * Mat4::from_axis_angle(axis, angle)
+                * Mat4::from_translation(-point)
+        };
+        let lid = |trunk: bool| {
+            let role = if trunk { Role::Trunk } else { Role::Hood };
+            turned_on(role, view.mechanism.lid_angle(trunk))
+        };
         let part_at = |slot: Slot| match slot {
+            Slot::Lid { trunk, .. } | Slot::Glowing(_, On::Lid(trunk)) => body_at * lid(trunk),
+            // Une portière tourne sur sa charnière.
             Slot::Door { index, .. } | Slot::Glowing(_, On::Door(index)) => {
-                let Some((point, axis)) = car.hinge(DOORS[index], wreck) else {
-                    return body_at;
-                };
-                body_at
-                    * Mat4::from_translation(point)
-                    * Mat4::from_axis_angle(axis, view.motion.doors[index])
-                    * Mat4::from_translation(-point)
+                let asked = view.mechanism.door_angle(index);
+                body_at * turned_on(DOORS[index], view.motion.doors[index].max(asked))
             }
             Slot::Hanging(role) | Slot::Glowing(_, On::Hanging(role)) => {
-                let Some((point, axis)) = car.hinge(role, wreck) else {
-                    return body_at;
-                };
-                let turn = swing(role, view.motion.speed, scene.instant, row.entity);
-                body_at
-                    * Mat4::from_translation(point)
-                    * Mat4::from_axis_angle(axis, turn)
-                    * Mat4::from_translation(-point)
+                let turn = swing(role, view.motion.speed, instant, row.entity);
+                body_at * turned_on(role, turn)
             }
             _ => body_at,
         };
+        // Place des roues : elles braquent sur leur vrai axe quand le modèle en a un.
+        let sunk = body_at.w_axis.y - car_at.w_axis.y;
+        let hubs: [Mat4; 4] = std::array::from_fn(|i| {
+            let Some(wheel) = car.wheels[i] else {
+                return Mat4::IDENTITY;
+            };
+            let role = Role::WHEELS[i];
+            let seat = wheel.center;
+            let mut at = bent(seat, &wreck.dents, wreck.center);
+            at.y = seat.y;
+            let steer = if i < 2 { view.motion.steer } else { 0.0 };
+            // Une roue touchée se couche.
+            let lean = if wreck.loose.has(role) || wreck.broken.has(role) {
+                0.2 * seat.x.signum()
+            } else {
+                0.0
+            };
+            // La levée se mesure depuis la caisse, qui a pu se poser plus bas.
+            let lift = view.motion.sink[i] - sunk;
+            Mat4::from_translation(at - seat + Vec3::Y * sunk)
+                * car.rig.hub(i, seat, lift, steer)
+                * Mat4::from_translation(seat)
+                * Mat4::from_rotation_z(lean)
+                * Mat4::from_translation(-seat)
+        });
+        let to_body = body_at.inverse() * car_at;
+        let around = Around {
+            hubs: hubs.map(|h| to_body * h),
+            hood: lid(false),
+            trunk: lid(true),
+        };
+        // Vue éclatée : la carrosserie et les carters deviennent un voile.
+        let veil = own.cutaway.then(|| MaterialOverride {
+            base_color: VEIL,
+            roughness: 0.25,
+            ..MaterialOverride::default()
+        });
+        let paint = |tint: [f32; 4]| match veil {
+            Some(_) => ([1.0; 4], veil),
+            None => (tint, base.material),
+        };
+        let shell = paint(base.tint);
         let mut body = None;
         for (slot, id) in models {
             match *slot {
                 Slot::Body => body = Some(*id),
-                Slot::Glass | Slot::Door { glass: true, .. } => {
-                    let glass = car
-                        .glass_color()
-                        .filter(|_| base.material.is_none() && row.distance < GLASS_DISTANCE)
-                        .map(|base_color| MaterialOverride {
-                            shading: ShadingModel::Glass,
-                            base_color,
-                            roughness: 0.04,
-                            opacity: 0.02,
-                            ior: 1.52,
-                            ..MaterialOverride::default()
-                        });
-                    let tint = if glass.is_some() { [1.0; 4] } else { base.tint };
-                    add(*id, part_at(*slot), tint, glass.or(base.material));
+                Slot::Glass | Slot::Door { glass: true, .. } | Slot::Lid { glass: true, .. } => {
+                    let (tint, material) = pane(&car, &base, row.distance);
+                    add(*id, part_at(*slot), tint, material);
+                }
+                Slot::Moving(i) => {
+                    let item = &car.rig.items[i];
+                    let (part, cut) = (item.part, own.cutaway);
+                    let open = cut || view.mechanism.hood > 0.0;
+                    if row.distance > part.seen_from()
+                        || part.inside() && !cut
+                        || part.on_engine() && !open && row.distance > BAY_DISTANCE
+                    {
+                        continue;
+                    }
+                    let carrier = match car.holder(item.holder) {
+                        role if wreck.loose.has(role) => part_at(Slot::Hanging(role)),
+                        Role::Hood => part_at(Slot::Lid {
+                            trunk: false,
+                            glass: false,
+                        }),
+                        Role::Trunk => part_at(Slot::Lid {
+                            trunk: true,
+                            glass: false,
+                        }),
+                        role => match DOORS.iter().position(|d| *d == role) {
+                            Some(index) => part_at(Slot::Door {
+                                index,
+                                glass: false,
+                            }),
+                            None => body_at,
+                        },
+                    };
+                    let pose = view.mechanism.pose(&car.rig, i, &around);
+                    if matches!(part, Part::Window(_)) {
+                        let (tint, material) = pane(&car, &base, row.distance);
+                        add(*id, carrier * pose, tint, material);
+                        continue;
+                    }
+                    let moved = bent(item.pivot, &wreck.dents, wreck.center) - item.pivot;
+                    let at = carrier * Mat4::from_translation(moved) * pose;
+                    let (tint, material) = match part {
+                        p if p.on_body() => paint(base.tint),
+                        _ => ([1.0; 4], base.material),
+                    };
+                    add(*id, at, tint, material);
+                }
+                Slot::Casing | Slot::Block => {
+                    let (tint, material) = match slot {
+                        Slot::Casing => paint([1.0; 4]),
+                        _ => ([1.0; 4], base.material),
+                    };
+                    let at = body_at * view.mechanism.rocked(&car.rig);
+                    add(*id, at, tint, material);
+                }
+                Slot::Frame => {
+                    add(*id, body_at, [1.0; 4], base.material);
                 }
                 Slot::Turning(detail) => {
                     let turn = car.axles.get(&detail).map_or(Mat4::IDENTITY, |axle| {
@@ -542,15 +646,17 @@ impl CarViews {
                         Mat4::from_translation(moved)
                             * turned(detail, axle, &view.motion, params, state, running)
                     });
-                    add(*id, body_at * turn, base.tint, base.material);
+                    let (tint, material) = paint(base.tint);
+                    add(*id, body_at * turn, tint, material);
                 }
                 Slot::Glowing(detail, _) => {
                     // La peinture posée sur la voiture ne couvre pas ses feux.
                     let material = shine.map_or(lit(0.0), |s| s.material(detail));
                     add(*id, part_at(*slot), [1.0; 4], Some(material));
                 }
-                Slot::Door { .. } | Slot::Hanging(_) => {
-                    add(*id, part_at(*slot), base.tint, base.material);
+                Slot::Door { .. } | Slot::Lid { .. } | Slot::Hanging(_) => {
+                    let (tint, material) = paint(base.tint);
+                    add(*id, part_at(*slot), tint, material);
                 }
                 Slot::Wheel(_) | Slot::Hub(_) | Slot::Blades(_) => {}
             }
@@ -607,19 +713,7 @@ impl CarViews {
                     continue;
                 };
                 let seat = wheel.center;
-                let mut at = bent(seat, &wreck.dents, wreck.center);
-                at.y = seat.y + view.motion.sink[i];
-                let steer = if i < 2 { view.motion.steer } else { 0.0 };
-                // Une roue touchée se couche.
-                let lean = if wreck.loose.has(role) || wreck.broken.has(role) {
-                    0.2 * seat.x.signum()
-                } else {
-                    0.0
-                };
-                let hub = car_at
-                    * Mat4::from_translation(at)
-                    * Mat4::from_rotation_y(steer)
-                    * Mat4::from_rotation_z(lean);
+                let hub = car_at * hubs[i] * Mat4::from_translation(seat);
                 let turn = match slot {
                     Slot::Wheel(_) => view.motion.turn[i],
                     _ => 0.0,
@@ -648,7 +742,7 @@ impl CarViews {
         }
         if let (Some(id), Some(slot)) = (body, scene.instances.get_mut(row.place)) {
             slot.model = id;
-            slot.tint = base.tint;
+            (slot.tint, slot.material) = shell;
             slot.transform = body_at;
         }
         if let Some(damage) = damage {
@@ -930,6 +1024,27 @@ impl CarViews {
         }
         self.fallen = views;
     }
+}
+
+/// Teinte et matériau d'une vitre : du vrai verre de près.
+fn pane(
+    car: &CarModel,
+    base: &ModelInstance,
+    distance: f32,
+) -> ([f32; 4], Option<MaterialOverride>) {
+    let glass = car
+        .glass_color()
+        .filter(|_| base.material.is_none() && distance < GLASS_DISTANCE)
+        .map(|base_color| MaterialOverride {
+            shading: ShadingModel::Glass,
+            base_color,
+            roughness: 0.04,
+            opacity: 0.02,
+            ior: 1.52,
+            ..MaterialOverride::default()
+        });
+    let tint = if glass.is_some() { [1.0; 4] } else { base.tint };
+    (tint, glass.or(base.material))
 }
 
 /// Angle (rad) d'une pièce qui pend, à `speed` (m/s).

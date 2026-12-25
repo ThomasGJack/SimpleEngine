@@ -116,6 +116,8 @@ impl Fixture {
     /// en face d'elle.
     fn engine(&self) -> (Engine, EntityId) {
         let assets = &self.dir;
+        // Le break de la démo, pour les fonctions qui visent un bouton de son modèle.
+        se_core::register_asset_root(repo().join("demos/piste-essais/assets"));
         let mut engine = Engine::new(20.0).unwrap();
         se_script::register_script_component(&mut engine.registry).unwrap();
         se_physics::install_physics(&mut engine, se_physics::PhysicsConfig::default()).unwrap();

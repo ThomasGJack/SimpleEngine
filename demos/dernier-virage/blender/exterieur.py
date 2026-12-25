@@ -185,7 +185,7 @@ class Exterieur:
                 z = car.body(f, 8)[2]
                 tall = .030 * (1 - (k / 8) ** 1.6) + .0005
                 wide = .19 - .02 * k / 8
-                sections.append([(wide * p, (.5 - f) * self.s["length"], z - .012 + (tall + .012) * q)
+                sections.append([(wide * p, self.car.y_de(f), z - .012 + (tall + .012) * q)
                                  for p, q in ((1.12, 0), (1.03, .55), (.94, .9), (.8, 1), (.4, 1.04), (0, 1.05))])
             mesh = loft(sections, False, False)
             self.a.ajouter("hood", mesh, "paint", orient=(0, .9, .3), miroir=True)
@@ -403,7 +403,7 @@ class Exterieur:
     def sous_capot(self):
         car, s, a = self.car, self.s, self.a
         a0 = s["cabin"][0]
-        y0, y1 = (.5 - a0) * s["length"] + .02, s["length"] / 2 - .14
+        y0, y1 = car.y_de(a0) + .02, car.y_de(0) - .14
         z = curve(s["bottom"], .15) + .05
         a.ajouter("body", boite((0, (y0 + y1) / 2, z), (s["width"] * .56, y1 - y0, .012), .003), "well")
         middle, top = y0 + (y1 - y0) * .42, curve(s["deck"], .17) - .115
@@ -418,7 +418,7 @@ class Exterieur:
         a.ajouter("body", boite((-.33, middle - .28, top - .10), (.17, .24, .17), .01), "trim")
         a.ajouter("body", boite((0, y1 - .02, z + .20), (s["width"] * .50, .035, .34), .006), "sombre")
         k0 = car.trunk[0]
-        z0, z1 = (.5 - (k0 - 1)) * s["length"] + .05, -s["length"] / 2 + .07
+        z0, z1 = car.y_de(k0 - 1) + .05, car.y_de(1) + .07
         a.ajouter("body", boite((0, (z0 + z1) / 2, .40), (s["width"] * .54, z0 - z1, .015), .003), "moquette")
         for x in (-1, 1):
             a.ajouter("body", boite((x * s["width"] * .27, (z0 + z1) / 2, .56), (.012, z0 - z1, .33), .003), "moquette")

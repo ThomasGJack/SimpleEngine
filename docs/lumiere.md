@@ -261,7 +261,7 @@ Coût sur RTX 5070 Ti, 1920 × 1080, autres réglages en « moyen », 2026-12-24
 | 16 | 159 images/s | 4,85 ms | 299 images/s | 2,42 ms |
 | 32 | 124 images/s | 6,64 ms | 239 images/s | 3,21 ms |
 
-La différence se voit peu à l'œil : « moyen » garde donc l'estimation seule. Défaut connu : une image de 53 à 62 ms, une seule fois, environ 5 s après l'ouverture quand les rebonds sont actifs. Cause probable, corrigée depuis : à chaque image, le moteur ajoutait des fils pour compiler les shaders en attente, jusqu'à prendre tous les cœurs. À remesurer sur le PC fixe.
+La différence se voit peu à l'œil : « moyen » garde donc l'estimation seule. Une image de 38 à 41 ms revenait quelques secondes après l'ouverture quand les rebonds étaient actifs : à chaque image, le moteur ajoutait des fils pour compiler les shaders en attente, jusqu'à prendre tous les cœurs. Corrigé, et mesuré sur le PC fixe (RTX 5070 Ti, « haut ») : 19 à 31 ms. Le reste ne vient pas des nuages (30 à 33 ms en « moyen ») : voir « Ouverture d'un jeu 3D » dans `docs/decisions.md`.
 
 Mêmes vues une fois la correction installée (environ 1 000 rayons par point), et 256 rayons par pixel pour la référence :
 
@@ -373,7 +373,7 @@ Dernière étape, le même soir : deux pixels par exécution dans la liste (`6b8
 - **Temps :** le but de ÷2 est tenu dans les sept scènes mesurées aux deux dates. La pièce noire n'a pas été remesurée.
 - **Écart :** à l'arrêt, les huit scènes passent sous 0,05. Les techniques coûtent encore de 0,001 à 0,005 à l'arrêt, et jusqu'à 0,007 en mouvement (rue).
 - **Arêtes :** les points clairs isolés passent de 138 à 2 à l'arrêt et de 129 à 14 en mouvement (vue de la boule chromée). Il en reste surtout au bord droit de l'écran quand la caméra bouge.
-- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais elle reste bien plus granuleuse que la référence, à l'arrêt comme en mouvement.
+- **Boule chromée :** son grain mesuré baisse d'un tiers (0,145 → 0,093), mais elle reste bien plus granuleuse que la référence. Suite dans le conteneur (240 × 135, `--start game`, boule seule, écart moyen à une médiane 3 × 3 sur 255) : 7,2 → 4,4 après 60 images à l'arrêt, 2,5 → 1,4 en marchant lentement. Sur la RTX en 1080p, même mesure : 2,23 → 1,39 à l'arrêt et 1,39 → 1,02 en mouvement, sans coût mesurable (7,07 et 7,08 ms de lumière en moyenne sur huit scènes). Des carrés se voyaient alors dans le reflet, près de l'angle des murs ; le décalage de la lecture les efface, vérifié sur la RTX (grain 1,33 à l'arrêt et 1,03 en mouvement ; 7,11 ms de lumière contre 7,03 en moyenne, soit 0,2 ms de plus dans la rue mouillée). Il reste une petite marche sombre et floue près de cet angle. Un panoramique très rapide montre encore du grain : la boule vient d'entrer dans l'image.
 
 ```
 cargo run --release -p client --example banc_ecart_lumiere -- --scenes verre --size 1920x1080 --references references

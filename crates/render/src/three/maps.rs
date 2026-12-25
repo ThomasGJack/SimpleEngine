@@ -7,10 +7,13 @@
 
 use std::collections::HashMap;
 
-use glam::{Mat3, Mat4, Vec2, Vec3};
+use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 
 use super::model::{MeshData, ModelData, Vertex3d};
 use crate::ImageData;
+
+/// Écart à une surface fermée (part de son aire) à partir duquel un maillage est ouvert.
+const OPEN_SHARE: f64 = 0.02;
 
 /// Façon de poser une image : jeu de coordonnées, puis déplacement, rotation et échelle
 /// (extension `KHR_texture_transform`, nœud « Mapping » de Blender).
@@ -391,6 +394,41 @@ impl MeshData {
         }
     }
 
+    /// Vrai si la surface ne renferme pas de volume : une vitre en simple feuille, par exemple.
+    ///
+    /// Sur une surface fermée, la somme des aires orientées est nulle, et celle des `x ⊗ aire` vaut
+    /// le volume fois l'identité (théorème de la divergence). La seconde reconnaît aussi deux
+    /// feuilles qui se font face, comme les vitres gauche et droite d'une voiture.
+    pub(crate) fn is_open(&self) -> bool {
+        let Some(origin) = self.vertices.first().map(|v| Vec3::from(v.position)) else {
+            return false;
+        };
+        let (mut area, mut sum) = (0.0_f64, DVec3::ZERO);
+        let mut moment = DMat3::ZERO;
+        let mut size = 0.0_f64;
+        for t in self.indices.as_chunks::<3>().0 {
+            let [Some(a), Some(b), Some(c)] = t.map(|i| self.vertices.get(i as usize)) else {
+                continue;
+            };
+            let [p, q, r] = [a, b, c].map(|v| (Vec3::from(v.position) - origin).as_dvec3());
+            let side = (q - p).cross(r - p) * 0.5;
+            let middle = (p + q + r) / 3.0;
+            area += side.length();
+            sum += side;
+            moment += DMat3::from_cols(middle * side.x, middle * side.y, middle * side.z);
+            size = size.max(middle.length());
+        }
+        let volume = (moment.x_axis.x + moment.y_axis.y + moment.z_axis.z) / 3.0;
+        let rest = moment - DMat3::from_diagonal(DVec3::splat(volume));
+        let rest = rest
+            .to_cols_array()
+            .iter()
+            .map(|v| v * v)
+            .sum::<f64>()
+            .sqrt();
+        sum.length() > OPEN_SHARE * area || rest > OPEN_SHARE * area * size
+    }
+
     /// Couleur moyenne des sommets (linéaire), sans l'alpha ; blanc si le maillage n'en a pas.
     pub(crate) fn mean_color(&self) -> [f32; 4] {
         let mut sum = [0.0_f32; 3];
@@ -526,6 +564,38 @@ mod tests {
             normal: [0.0, 0.0, 1.0],
             uv: [u, v],
         }
+    }
+
+    #[test]
+    fn a_sheet_is_open_and_a_block_is_closed() {
+        let mesh = |m: &ModelData| m.meshes[0].clone();
+        let cube = mesh(&ModelData::cube(2.0, [1.0; 4]));
+        assert!(!cube.is_open());
+        assert!(!mesh(&ModelData::sphere(0.3, [1.0; 4])).is_open());
+        // Vitre épaisse de 4 mm, loin de l'origine de son maillage.
+        let mut pane = cube.clone();
+        for v in &mut pane.vertices {
+            v.position = [v.position[0], v.position[1], 40.0 + v.position[2] * 0.002];
+        }
+        assert!(!pane.is_open());
+        assert!(mesh(&ModelData::plane(1.0, [1.0; 4])).is_open());
+        // Deux feuilles face à face : les aires s'annulent, pas le moment.
+        let mut pair = cube;
+        let keep: Vec<u32> = pair
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|t| {
+                t.iter()
+                    .all(|&i| pair.vertices[i as usize].normal[0].abs() > 0.5)
+            })
+            .flatten()
+            .copied()
+            .collect();
+        assert_eq!(keep.len(), 12);
+        pair.indices = keep;
+        assert!(pair.is_open());
     }
 
     fn relief() -> MaterialMaps {

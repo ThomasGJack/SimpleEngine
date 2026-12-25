@@ -7,11 +7,14 @@ struct Panel {
     // x, y : P22 et P32 de la projection (distance d'après la profondeur) ; z : opacité ;
     // w : projection orthographique (0/1).
     params: vec4<f32>,
+    // x : une caméra est affichée derrière le contenu (0/1) ; y : image retournée (0/1).
+    feed: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> panel: Panel;
 @group(0) @binding(1) var panel_tex: texture_2d<f32>;
 @group(0) @binding(2) var panel_sampler: sampler;
+@group(0) @binding(3) var feed_tex: texture_2d<f32>;
 @group(1) @binding(0) var depth_tex: texture_2d<f32>;
 
 struct VsOut {
@@ -45,7 +48,12 @@ fn distance_of(depth: f32) -> f32 {
 @fragment
 fn fs_panel(in: VsOut) -> @location(0) vec4<f32> {
     // Échantillonné avant tout rejet : les dérivées choisissent le niveau de réduction.
-    let c = textureSample(panel_tex, panel_sampler, in.uv);
+    var c = textureSample(panel_tex, panel_sampler, in.uv);
+    let feed_uv = vec2<f32>(mix(in.uv.x, 1.0 - in.uv.x, panel.feed.y), in.uv.y);
+    let feed = textureSample(feed_tex, panel_sampler, feed_uv).rgb;
+    if panel.feed.x > 0.5 {
+        c = vec4<f32>(c.rgb + feed * (1.0 - c.a), 1.0);
+    }
     let ndc = in.clip.xyz / in.clip.w;
     let dims = vec2<i32>(textureDimensions(depth_tex));
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);

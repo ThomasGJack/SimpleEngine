@@ -39,6 +39,8 @@ def doux(x, a, b):
 
 
 class Habitacle:
+    GOBELETS = ((0, -.045), (0, -.125))  # porte-gobelets de la console, (x, y)
+
     def __init__(self, tole):
         self.t, self.car, self.a, self.s = tole, tole.car, tole.a, tole.car.s
         self.name = self.car.name
@@ -75,7 +77,7 @@ class Habitacle:
     def toit(self, y):
         """Hauteur du ciel de toit sur l'axe."""
         a, _, _, d = self.s["cabin"]
-        return curve(self.car._roof(), min(max(.5 - y / self.s["length"], a), d)) - .02
+        return curve(self.car._roof(), min(max(self.car.f_de(y), a), d)) - .02
 
     def nappe(self, part, points, choix, orient, miroir=False, ferme=False, angle=math.radians(40)):
         """Grille de points répartie entre matières par `choix(i, j)` ; None : pas de face."""
@@ -125,7 +127,7 @@ class Habitacle:
         self.nappe("body.carpet", rows, "moquette", ("vers", (0, -.2, 1)), True)
         # Tablier : ferme l'habitacle vers le moteur.
         a0 = s["cabin"][0]
-        yw = (.5 - a0) * s["length"]
+        yw = car.y_de(a0)
         wall = [[(x * .60, y, z) for x in (0, .5, .9)] + [(self.paroi(min(y, arch - .06), z) - .05 if y < arch - .05 else .56, y, z)]
                 for y, z in ((front + .02, z0 + .40), (front + .02, z0 + .47), (max(yw, front - .3) + .01, c["planche"] - .12), (yw + .02, curve(s["belt"], a0) + .01))]
         self.nappe("body.carpet", wall, "well", ("vers", (0, -1, 0)), True)
@@ -155,7 +157,7 @@ class Habitacle:
         """Cloison et plage à bagages derrière les deux sièges."""
         s, c = self.s, self.c
         d = s["cabin"][3]
-        end = (.5 - d) * s["length"] + .04
+        end = self.car.y_de(d) + .04
         rows = []
         prof = [(-.575, c["plancher"]), (-.60, .42), (-.70, .70), (-.735, .745), (-.79, .76), (-1.05, .765), (-1.30, .785), (end, curve(s["deck"], d) - .055)]
         for y, z in prof:
@@ -168,7 +170,7 @@ class Habitacle:
     def _plage_arriere(self):
         s = self.s
         d = s["cabin"][3]
-        end = (.5 - d) * s["length"] + .04
+        end = self.car.y_de(d) + .04
         z1 = curve(s["deck"], d) - .05
         y0 = -1.44
         rows = [[(x * (self.paroi(y, z - .02) - .06), y, z) for x in (0, .5, .8, 1)] for y, z in ((y0, z1 - .05), (y0 - .03, z1 - .02), (end, z1))]
@@ -227,7 +229,7 @@ class Habitacle:
         car, a = self.car, self.a
         for k, (u0, u1) in enumerate(car.doors):
             part = ("door_f*", "door_r*")[k] + ".panel"
-            y0, y1 = ((1.5 - u) * self.s["length"] - e for u, e in ((u0, .008), (u1, -.008)))
+            y0, y1 = (car.y_de(u - 1) - e for u, e in ((u0, .008), (u1, -.008)))
             pts = self._garniture(part, y0, y1, 1)
             cols, at = len(pts) - 1, lambda i, j, d=0: Vector(pts[i][j]) + Vector((-d, 0, 0))
             seam = [at(i, 16, .001) for i in range(1, cols)]
@@ -239,8 +241,7 @@ class Habitacle:
             a.ajouter(part, deplacer(tube(lisse([(-.040, 0, .003), (-.028, 0, .013), (.020, 0, .017), (.044, 0, .014)], 4), .0052, 8), m), "satin")
             # Commandes de vitres sur l'accoudoir.
             arm = at(int(cols * .50), 12)
-            for q in range(2 if k == 0 else 1):
-                a.ajouter(part, boite((arm.x + .024, arm.y - .040 * q, arm.z + .012), (.022, .028, .010), .003), "trim")
+            self.leve_vitres(part, k, arm)
             # Haut-parleur : bague et grille bombée.
             f = int(cols * .15)
             c = at(f, 6, .001)
@@ -254,23 +255,28 @@ class Habitacle:
                 a.ajouter(part, deplacer(tour([(r * ring, .0095 - .004 * ring**2), (r * ring + .0022, .0105 - .004 * ring**2), (r * ring + .0044, .0092 - .004 * ring**2)], 22), m),
                           "laque", orient=("vers", n))
         # Joues fixes : pied avant, puis panneau derrière la dernière portière.
-        first = (1.5 - car.doors[0][0]) * self.s["length"]
+        first = car.y_de(car.doors[0][0] - 1)
         arch = self.s["wheelbase"] / 2 - car.arch
         self._garniture("interior", min(arch - .03, first + .28), first - .004, 0, cols=4)
-        last = (1.5 - car.doors[-1][1]) * self.s["length"]
+        last = car.y_de(car.doors[-1][1] - 1)
         end = -arch + .03
         if last - end > .06:
             self._garniture("interior", last + .004, end, 0, cols=6)
         # Au-dessus du passage de roue arrière.
         rows = []
         low = self.s["wheel"] + car.arch + .015
-        stop = (.5 - self.s["cabin"][3]) * self.s["length"] + .10
+        stop = car.y_de(self.s["cabin"][3]) + .10
         for k in range(7):
             y = end + .004 + (stop - end) * k / 6
             high = car.surface(car.along(y), T_GLASS)[2] - .004
             z0 = min(low, high - .03)
             rows.append([(self.paroi(y, z0 + (high - z0) * v) - .06 + .015 * doux(v, .8, 1), y, z0 + (high - z0) * v) for v in np.linspace(0, 1, 6)])
         self.nappe("interior", rows, lambda i, j: "tableau" if j > 2 else "bas", ("vers", (-1, 0, 0)), True)
+
+    def leve_vitres(self, part, k, arm):
+        """Commandes de vitres de la portière k (0 à l'avant), posées sur l'accoudoir."""
+        for q in range(2 if k == 0 else 1):
+            self.a.ajouter(part, boite((arm.x + .024, arm.y - .040 * q, arm.z + .012), (.022, .028, .010), .003), "trim")
 
     # --- Planche de bord ---
     def _sous_vitre(self, xi):
@@ -287,7 +293,7 @@ class Habitacle:
         """Coupe de la planche à la place xi (-1 à 1) : liste (y, z), de la vitre aux genoux."""
         c, s = self.c, self.s
         zt, yl = c["planche"], c["levre"]
-        yf = (.5 - s["cabin"][0]) * s["length"] - .015
+        yf = self.car.y_de(s["cabin"][0]) - .015
         side = abs(xi) ** 3
         zt -= .035 * side
         yl += .03 * abs(xi) ** 2 + .03 * side
@@ -558,10 +564,13 @@ class Habitacle:
             g = repere(hub0 + d * k, -d, (1, 0, 0))
             sections.append([g @ Vector((x, y, 0)) for x, y in rond(rx, ry, 18, 3)])
         a.ajouter("interior", loft(sections), "trim")
+        self.commodos(hub0 + d * .085, d)
+
+    def commodos(self, root, axis):
+        """Manettes de part et d'autre de la colonne, d'axe `axis`."""
         for s in (-1, 1):
-            root = hub0 + d * .085
             path = [root + Vector((s * .04, 0, 0)), root + Vector((s * .085, -.004, .008)), root + Vector((s * .150, -.012, .022))]
-            a.ajouter("interior", tube(lisse(path, 4), .0062, 8, scale=lambda k: .8 + .45 * k), "trim")
+            self.a.ajouter("interior", tube(lisse(path, 4), .0062, 8, scale=lambda k: .8 + .45 * k), "trim")
 
     def embleme_volant(self, part, m):
         from exterieur import Exterieur
@@ -595,8 +604,8 @@ class Habitacle:
         a.ajouter("interior", ([(-.099, -.47, zc - .03), (.099, -.47, zc - .03), (.099, -.48, zc - .045), (-.099, -.48, zc - .045)], [(0, 1, 2, 3)]), "bas", orient=("vers", (0, -1, 1)))
         # Porte-gobelets : anneaux et fonds sombres.
         top = seat + .035
-        for y in (-.045, -.125):
-            m = Matrix.Translation((.0, y, top + .0006))
+        for x, y in self.GOBELETS:
+            m = Matrix.Translation((x, y, top + .0006))
             a.ajouter("interior", deplacer(tour([(.0335, -.001), (.034, .003), (.037, .0036), (.0385, 0)], 26), m), "satin", orient="auto")
             a.ajouter("interior", deplacer(tour([(0, .0004), (.034, .0004)], 26), m), "well", orient=("vers", (0, 0, 1)))
         self._levier(Vector((0, .075, top + .002)))
@@ -892,9 +901,9 @@ class Habitacle:
     # --- Ceintures ---
     def ceintures(self):
         a, car, c = self.a, self.car, self.c
-        door = (1.5 - car.doors[0][1]) * self.s["length"]
+        door = car.y_de(car.doors[0][1] - 1)
         y = door - .035
-        f = .5 - y / self.s["length"]
+        f = self.car.f_de(y)
         lo = Vector(car.cabin(f, 1.45))
         top = Vector((lo.x - .045, y, lo.z))
         bottom = Vector((self.paroi(y, c["plancher"] + .22) - .10, y + .01, c["plancher"] + .20))
@@ -941,7 +950,7 @@ class Habitacle:
             pts = arrondir([(-.155, -.062), (.155, -.062), (.155, .062), (-.155, .062)], .022, 4)
             a.ajouter("interior", deplacer(plaque(pts, .012, chamfer=.004), g @ Matrix.Translation((0, 0, -.004))), "ciel")
             a.ajouter("interior", deplacer(plaque(arrondir([(-.05, -.030), (.05, -.030), (.05, .030), (-.05, .030)], .008, 3), .0025, chamfer=.001), g @ Matrix.Translation((0, 0, .0078))), "trim")
-        y = (.5 - fb - .02) * s["length"] - .16
+        y = car.y_de(fb + .02) - .16
         z = self.toit(y)
         a.ajouter("interior", boite((0, y, z - .010), (.13, .085, .020), .008), "ciel")
         for x in (-.030, .030):

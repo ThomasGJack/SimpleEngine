@@ -1,0 +1,924 @@
+{
+ "version": 1,
+ "name": "ecran",
+ "root": {
+  "type": "panel",
+  "children": [
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "map",
+      "id": "ecran.carte",
+      "follow": "Cévenne",
+      "rotate": true,
+      "shape": "square",
+      "value": 95,
+      "width": 532,
+      "height": 360
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "{}",
+        "size": 17,
+        "color": "#f3f5f8",
+        "bind": "Jeu.Data.lane"
+       }
+      ],
+      "absolute": true,
+      "left": 14,
+      "top": 14,
+      "padding": [
+       7,
+       12,
+       7,
+       12
+      ],
+      "background": "#0a0d12@0.85",
+      "radius": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Vitesse maximale : {} km/h",
+        "size": 14,
+        "color": "#f3f5f8",
+        "bind": "Jeu.Data.top"
+       }
+      ],
+      "absolute": true,
+      "left": 14,
+      "bottom": 14,
+      "padding": [
+       6,
+       11,
+       6,
+       11
+      ],
+      "background": "#0a0d12@0.85",
+      "radius": 8
+     }
+    ],
+    "absolute": true,
+    "left": 108,
+    "top": 0,
+    "width": 532,
+    "height": 360,
+    "padding": 0,
+    "gap": 10,
+    "background": "#0a0d12",
+    "visible_if": "Jeu.Data.page == carte"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "text",
+      "text": "Musique",
+      "size": 22,
+      "color": "#f3f5f8"
+     },
+     {
+      "type": "panel",
+      "children": [],
+      "height": 22
+     },
+     {
+      "type": "text",
+      "text": "{}",
+      "size": 30,
+      "color": "#f2782a",
+      "bind": "Jeu.Data.title"
+     },
+     {
+      "type": "text",
+      "text": "Composée et jouée par la démo",
+      "size": 14,
+      "color": "#a9b3c0"
+     },
+     {
+      "type": "panel",
+      "children": [],
+      "height": 26
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Lecture",
+        "action": "music_play",
+        "height": 52,
+        "variant": "primary",
+        "width": 170,
+        "visible_if": "!Jeu.Data.playing"
+       },
+       {
+        "type": "button",
+        "text": "Pause",
+        "action": "music_play",
+        "height": 52,
+        "variant": "primary",
+        "width": 170,
+        "visible_if": "Jeu.Data.playing"
+       },
+       {
+        "type": "button",
+        "text": "Morceau suivant",
+        "action": "music_next",
+        "height": 52,
+        "width": 200
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 14
+     }
+    ],
+    "absolute": true,
+    "left": 108,
+    "top": 0,
+    "width": 532,
+    "height": 360,
+    "padding": 16,
+    "gap": 10,
+    "background": "#0a0d12",
+    "visible_if": "Jeu.Data.page == musique"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "gauge",
+          "bind": "Jeu.Data.rpm",
+          "max": 5000,
+          "step": 1000,
+          "unit": 1000,
+          "red": 4600,
+          "needle": true,
+          "width": 116,
+          "height": 116,
+          "color": "#f2782a"
+         }
+        ]
+       },
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "text",
+          "text": "{} tr/min",
+          "size": 24,
+          "color": "#f3f5f8",
+          "bind": "Jeu.Data.rpm"
+         },
+         {
+          "type": "text",
+          "text": "Rapport {}",
+          "size": 17,
+          "color": "#f3f5f8",
+          "bind": "Jeu.Data.gear_text"
+         },
+         {
+          "type": "text",
+          "text": "{}",
+          "size": 14,
+          "color": "#a9b3c0",
+          "bind": "Jeu.Data.box"
+         },
+         {
+          "type": "text",
+          "text": "Gazole : {} L",
+          "size": 14,
+          "color": "#a9b3c0",
+          "bind": "Jeu.Data.fuel"
+         }
+        ],
+        "gap": 6
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 22
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "panel",
+          "children": [
+           {
+            "type": "text",
+            "text": "Avant gauche",
+            "size": 13,
+            "color": "#a9b3c0"
+           },
+           {
+            "type": "text",
+            "text": "{} °C",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.temp_fl"
+           },
+           {
+            "type": "text",
+            "text": "{} bar",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.air_fl"
+           }
+          ],
+          "direction": "row",
+          "align": "center",
+          "justify": "between"
+         },
+         {
+          "type": "bar",
+          "bind": "Jeu.Data.bar_fl",
+          "max": 240,
+          "height": 12,
+          "width": 218,
+          "color": "#f2782a"
+         },
+         {
+          "type": "text",
+          "text": "Suspension : {} mm",
+          "size": 13,
+          "color": "#f3f5f8",
+          "bind": "Jeu.Data.travel_fl"
+         }
+        ],
+        "width": 240,
+        "padding": [
+         8,
+         11,
+         8,
+         11
+        ],
+        "gap": 6,
+        "background": "#161b23",
+        "radius": 10
+       },
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "panel",
+          "children": [
+           {
+            "type": "text",
+            "text": "Avant droite",
+            "size": 13,
+            "color": "#a9b3c0"
+           },
+           {
+            "type": "text",
+            "text": "{} °C",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.temp_fr"
+           },
+           {
+            "type": "text",
+            "text": "{} bar",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.air_fr"
+           }
+          ],
+          "direction": "row",
+          "align": "center",
+          "justify": "between"
+         },
+         {
+          "type": "bar",
+          "bind": "Jeu.Data.bar_fr",
+          "max": 240,
+          "height": 12,
+          "width": 218,
+          "color": "#f2782a"
+         },
+         {
+          "type": "text",
+          "text": "Suspension : {} mm",
+          "size": 13,
+          "color": "#f3f5f8",
+          "bind": "Jeu.Data.travel_fr"
+         }
+        ],
+        "width": 240,
+        "padding": [
+         8,
+         11,
+         8,
+         11
+        ],
+        "gap": 6,
+        "background": "#161b23",
+        "radius": 10
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 12
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "panel",
+          "children": [
+           {
+            "type": "text",
+            "text": "Arrière gauche",
+            "size": 13,
+            "color": "#a9b3c0"
+           },
+           {
+            "type": "text",
+            "text": "{} °C",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.temp_rl"
+           },
+           {
+            "type": "text",
+            "text": "{} bar",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.air_rl"
+           }
+          ],
+          "direction": "row",
+          "align": "center",
+          "justify": "between"
+         },
+         {
+          "type": "bar",
+          "bind": "Jeu.Data.bar_rl",
+          "max": 240,
+          "height": 12,
+          "width": 218,
+          "color": "#f2782a"
+         },
+         {
+          "type": "text",
+          "text": "Suspension : {} mm",
+          "size": 13,
+          "color": "#f3f5f8",
+          "bind": "Jeu.Data.travel_rl"
+         }
+        ],
+        "width": 240,
+        "padding": [
+         8,
+         11,
+         8,
+         11
+        ],
+        "gap": 6,
+        "background": "#161b23",
+        "radius": 10
+       },
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "panel",
+          "children": [
+           {
+            "type": "text",
+            "text": "Arrière droite",
+            "size": 13,
+            "color": "#a9b3c0"
+           },
+           {
+            "type": "text",
+            "text": "{} °C",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.temp_rr"
+           },
+           {
+            "type": "text",
+            "text": "{} bar",
+            "size": 13,
+            "color": "#f3f5f8",
+            "bind": "Jeu.Data.air_rr"
+           }
+          ],
+          "direction": "row",
+          "align": "center",
+          "justify": "between"
+         },
+         {
+          "type": "bar",
+          "bind": "Jeu.Data.bar_rr",
+          "max": 240,
+          "height": 12,
+          "width": 218,
+          "color": "#f2782a"
+         },
+         {
+          "type": "text",
+          "text": "Suspension : {} mm",
+          "size": 13,
+          "color": "#f3f5f8",
+          "bind": "Jeu.Data.travel_rr"
+         }
+        ],
+        "width": 240,
+        "padding": [
+         8,
+         11,
+         8,
+         11
+        ],
+        "gap": 6,
+        "background": "#161b23",
+        "radius": 10
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 12
+     }
+    ],
+    "absolute": true,
+    "left": 108,
+    "top": 0,
+    "width": 532,
+    "height": 360,
+    "padding": 16,
+    "gap": 9,
+    "background": "#0a0d12",
+    "visible_if": "Jeu.Data.page == etat"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Portières",
+        "size": 13,
+        "color": "#a9b3c0"
+       },
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "button",
+          "text": "Avant gauche",
+          "action": "car_door_fl",
+          "height": 36,
+          "width": 117
+         },
+         {
+          "type": "button",
+          "text": "Avant droite",
+          "action": "car_door_fr",
+          "height": 36,
+          "width": 117
+         },
+         {
+          "type": "button",
+          "text": "Arrière gauche",
+          "action": "car_door_rl",
+          "height": 36,
+          "width": 117
+         },
+         {
+          "type": "button",
+          "text": "Arrière droite",
+          "action": "car_door_rr",
+          "height": 36,
+          "width": 117
+         }
+        ],
+        "direction": "row",
+        "align": "center",
+        "gap": 8
+       }
+      ],
+      "gap": 5
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Vitres",
+        "size": 13,
+        "color": "#a9b3c0"
+       },
+       {
+        "type": "panel",
+        "children": [
+         {
+          "type": "button",
+          "text": "Avant gauche",
+          "action": "car_window_fl",
+          "height": 36,
+          "width": 117
+         },
+         {
+          "type": "button",
+          "text": "Avant droite",
+          "action": "car_window_fr",
+          "height": 36,
+          "width": 117
+         },
+         {
+          "type": "button",
+          "text": "Arrière gauche",
+          "action": "car_window_rl",
+          "height": 36,
+          "width": 117
+         },
+         {
+          "type": "button",
+          "text": "Arrière droite",
+          "action": "car_window_rr",
+          "height": 36,
+          "width": 117
+         }
+        ],
+        "direction": "row",
+        "align": "center",
+        "gap": 8
+       }
+      ],
+      "gap": 5
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Tout ouvrir",
+        "action": "windows_down",
+        "height": 38,
+        "width": 117
+       },
+       {
+        "type": "button",
+        "text": "Tout fermer",
+        "action": "windows_up",
+        "height": 38,
+        "width": 117
+       },
+       {
+        "type": "button",
+        "text": "Coffre",
+        "action": "car_trunk",
+        "height": 38,
+        "width": 117
+       },
+       {
+        "type": "button",
+        "text": "Capot",
+        "action": "car_hood",
+        "height": 38,
+        "width": 117
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Phares",
+        "action": "car_lights",
+        "height": 38,
+        "width": 117
+       },
+       {
+        "type": "button",
+        "text": "Détresse",
+        "action": "car_hazard",
+        "height": 38,
+        "width": 117
+       },
+       {
+        "type": "button",
+        "text": "Essuie-glaces",
+        "action": "car_wipers",
+        "height": 38,
+        "width": 117
+       },
+       {
+        "type": "button",
+        "text": "Moteur",
+        "action": "car_start",
+        "height": 38,
+        "width": 117
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     }
+    ],
+    "absolute": true,
+    "left": 108,
+    "top": 0,
+    "width": 532,
+    "height": 360,
+    "padding": 16,
+    "gap": 12,
+    "background": "#0a0d12",
+    "visible_if": "Jeu.Data.page == commandes"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "image",
+      "path": "ui/recul_0.png",
+      "alt": "",
+      "absolute": true,
+      "left": 0,
+      "top": 0,
+      "width": 532,
+      "height": 360,
+      "visible_if": "Jeu.Data.guide == -2"
+     },
+     {
+      "type": "image",
+      "path": "ui/recul_1.png",
+      "alt": "",
+      "absolute": true,
+      "left": 0,
+      "top": 0,
+      "width": 532,
+      "height": 360,
+      "visible_if": "Jeu.Data.guide == -1"
+     },
+     {
+      "type": "image",
+      "path": "ui/recul_2.png",
+      "alt": "",
+      "absolute": true,
+      "left": 0,
+      "top": 0,
+      "width": 532,
+      "height": 360,
+      "visible_if": "Jeu.Data.guide == 0"
+     },
+     {
+      "type": "image",
+      "path": "ui/recul_3.png",
+      "alt": "",
+      "absolute": true,
+      "left": 0,
+      "top": 0,
+      "width": 532,
+      "height": 360,
+      "visible_if": "Jeu.Data.guide == 1"
+     },
+     {
+      "type": "image",
+      "path": "ui/recul_4.png",
+      "alt": "",
+      "absolute": true,
+      "left": 0,
+      "top": 0,
+      "width": 532,
+      "height": 360,
+      "visible_if": "Jeu.Data.guide == 2"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Caméra de recul",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "absolute": true,
+      "left": 14,
+      "top": 12,
+      "padding": [
+       5,
+       10,
+       5,
+       10
+      ],
+      "background": "#0a0d12@0.8",
+      "radius": 8
+     }
+    ],
+    "absolute": true,
+    "left": 108,
+    "top": 0,
+    "width": 532,
+    "height": 360,
+    "padding": 0,
+    "gap": 10,
+    "background": "#000000@0.0",
+    "visible_if": "Jeu.Data.page == recul"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "text",
+      "text": "{}",
+      "size": 34,
+      "color": "#f3f5f8",
+      "bind": "Jeu.Data.speed",
+      "align": "center"
+     },
+     {
+      "type": "text",
+      "text": "km/h",
+      "size": 12,
+      "color": "#a9b3c0"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Carte",
+        "action": "page_carte",
+        "height": 44,
+        "variant": "primary",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page == carte"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Carte",
+        "action": "page_carte",
+        "height": 44,
+        "variant": "ghost",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page != carte"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Musique",
+        "action": "page_musique",
+        "height": 44,
+        "variant": "primary",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page == musique"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Musique",
+        "action": "page_musique",
+        "height": 44,
+        "variant": "ghost",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page != musique"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Voiture",
+        "action": "page_etat",
+        "height": 44,
+        "variant": "primary",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page == etat"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Voiture",
+        "action": "page_etat",
+        "height": 44,
+        "variant": "ghost",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page != etat"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Commandes",
+        "action": "page_commandes",
+        "height": 44,
+        "variant": "primary",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page == commandes"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Commandes",
+        "action": "page_commandes",
+        "height": 44,
+        "variant": "ghost",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page != commandes"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Recul",
+        "action": "page_recul",
+        "height": 44,
+        "variant": "primary",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page == recul"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "button",
+        "text": "Recul",
+        "action": "page_recul",
+        "height": 44,
+        "variant": "ghost",
+        "width": 92
+       }
+      ],
+      "visible_if": "Jeu.Data.page != recul"
+     }
+    ],
+    "absolute": true,
+    "left": 0,
+    "top": 0,
+    "width": 108,
+    "height": 360,
+    "padding": [
+     10,
+     8,
+     8,
+     8
+    ],
+    "gap": 8,
+    "background": "#161b23"
+   }
+  ],
+  "width": "100%",
+  "height": "100%"
+ },
+ "transition": "none"
+}

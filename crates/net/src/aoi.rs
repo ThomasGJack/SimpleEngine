@@ -25,6 +25,8 @@ pub type Cell = (i32, i32);
 pub struct AoiGrid {
     cell_size: f32,
     cells: HashMap<Cell, Vec<(u32, Vec2)>>,
+    /// Vecteurs des cellules quittées, repris par les prochaines cellules occupées.
+    spare: Vec<Vec<(u32, Vec2)>>,
 }
 
 impl AoiGrid {
@@ -34,6 +36,7 @@ impl AoiGrid {
         Self {
             cell_size: cell_size.max(1.0),
             cells: HashMap::new(),
+            spare: Vec::new(),
         }
     }
 
@@ -43,11 +46,19 @@ impl AoiGrid {
         self.cell_size
     }
 
-    /// Vide la grille (les vecteurs sont gardés pour éviter des allocations).
+    /// Vide la grille. Les vecteurs sont gardés pour éviter des allocations, mais une cellule
+    /// restée vide depuis le dernier appel est oubliée : sinon la mémoire et la durée du tick
+    /// suivraient toute la carte déjà parcourue, et non les entités présentes.
     pub fn clear(&mut self) {
-        for entries in self.cells.values_mut() {
+        let spare = &mut self.spare;
+        self.cells.retain(|_, entries| {
+            if entries.is_empty() {
+                spare.push(std::mem::take(entries));
+                return false;
+            }
             entries.clear();
-        }
+            true
+        });
     }
 
     /// Cellule contenant `position`.
@@ -68,7 +79,11 @@ impl AoiGrid {
     /// Ajoute une entité.
     pub fn insert(&mut self, net_id: u32, position: Vec2) {
         let cell = self.cell_of(position);
-        self.cells.entry(cell).or_default().push((net_id, position));
+        let spare = &mut self.spare;
+        self.cells
+            .entry(cell)
+            .or_insert_with(|| spare.pop().unwrap_or_default())
+            .push((net_id, position));
     }
 
     /// Entités des cellules à au plus `radius` cellules de `center`.
@@ -108,5 +123,24 @@ mod tests {
         assert_eq!(AoiGrid::cell_distance((0, 0), (2, -1)), 2);
         grid.clear();
         assert_eq!(grid.around(center, 5).count(), 0);
+    }
+
+    /// Une entité qui traverse la carte ne laisse rien derrière elle.
+    #[test]
+    fn cells_left_behind_are_reused() {
+        let mut grid = AoiGrid::new(50.0);
+        for step in 0..10_000 {
+            grid.clear();
+            grid.insert(1, Vec2::new(step as f32 * 50.0, 0.0));
+            grid.insert(2, Vec2::ZERO);
+        }
+        assert!(
+            grid.cells.len() + grid.spare.len() <= 4,
+            "{} cellules, {} en réserve",
+            grid.cells.len(),
+            grid.spare.len()
+        );
+        assert_eq!(grid.around((9_999, 0), 0).count(), 1);
+        assert_eq!(grid.around((0, 0), 0).count(), 1);
     }
 }

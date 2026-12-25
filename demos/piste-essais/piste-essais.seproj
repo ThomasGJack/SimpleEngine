@@ -1,0 +1,10 @@
+# Démo technique SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.2.2"
+name = "Piste d'essai"
+description = "Un break à la mécanique complète sur un centre d'essai : ville, pavés, tremplins, pente, gué et virage relevé."
+game_version = "0.1.0"
+executable = "PisteEssai"
+assets = "assets"
+start_scene = "scenes/piste.sescene"
+filter = "linear"

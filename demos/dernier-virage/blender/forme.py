@@ -127,7 +127,14 @@ class Car:
 
     def along(self, y):
         """Place u, sur le flanc, d'un point à y mètres du centre."""
-        return 1.5 - y / self.s["length"]
+        return 1 + self.f_de(y)
+
+    def y_de(self, f):
+        """Place y (m) de la part f de la longueur ; `recul` décale la caisse sur ses roues."""
+        return (0.5 - f) * self.s["length"] + self.s.get("recul", 0.0)
+
+    def f_de(self, y):
+        return 0.5 - (y - self.s.get("recul", 0.0)) / self.s["length"]
 
     def part_of(self, u, t):
         """Pièce à laquelle appartient un point de la tôle ; `*` : une à droite, une à gauche."""
@@ -166,7 +173,7 @@ class Car:
             (.4 * half, belt + .93 * (deck - belt)), (0, deck),
         ]
         x, z = spline(section, t)
-        y = (0.5 - f) * s["length"]
+        y = self.y_de(f)
         for t0, wide, high, f0, f1 in s["flank"]:
             x += high * math.exp(-((t - t0) / wide) ** 2) * window(f, f0, f1)
         for t0, wide, high, f0, f1 in s["deck_lines"]:
@@ -294,7 +301,7 @@ class Car:
                    (head, belt + (top - belt) * .87), (.8 * head, belt + (top - belt) * .965),
                    (.42 * head, belt + (top - belt) * .995), (0, top)]
         x, z = spline(section, t)
-        return (max(x, 0.0), (0.5 - f) * s["length"], z)
+        return (max(x, 0.0), self.y_de(f), z)
 
     def cabin_normal(self, f, t):
         e = 1e-3

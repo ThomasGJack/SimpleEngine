@@ -510,6 +510,7 @@ impl Renderer3d {
             effects,
             style_target: None,
             panels: None,
+            feed_histories: Vec::new(),
             upscaler,
             shadow_pipeline,
             skinned_shadow_pipeline,
@@ -603,6 +604,8 @@ impl Renderer3d {
                 * 1024,
             budget: BudgetController::default(),
             split: (0, 1),
+            borrows_light: false,
+            main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
             origin: DVec3::ZERO,
@@ -621,6 +624,9 @@ impl Renderer3d {
             background_planned: false,
             spare: BackgroundWork::default(),
             spare_planned: false,
+            spare_sources: Vec::new(),
+            spare_liquids: Vec::new(),
+            drawn_rays: true,
             drawn_source: None,
             loading_frame: true,
             warming: false,
@@ -764,7 +770,8 @@ impl Renderer3d {
         self.background.run(jobs, hurry);
     }
 
-    /// Lance à côté du jeu la création des variantes des matières qui manquent encore.
+    /// Lance la création de tout ce qui manque encore, même ce que les réglages n'utilisent pas :
+    /// derrière un écran d'attente, ou hors écran. En jeu : [`Self::plan_source`].
     pub(super) fn start_spare(&mut self) {
         if !std::mem::take(&mut self.spare_planned) {
             return;

@@ -315,3 +315,33 @@ fn a_puncture_slowly_changes_the_handling() {
     // Au début de la fuite, presque rien ne change.
     assert!(drive(0, 60, 20).position.x.abs() < 0.2);
 }
+
+/// Tourner le volant redresse une voiture couchée, mais ne la fait pas voler.
+#[test]
+fn steering_rights_a_car_on_the_ground_and_never_in_the_air() {
+    let params = VehicleParams::RealCar(car("berline"));
+    let run = |height: f32, pitch: f32, seconds: f32| {
+        let mut s = initial_state(&params, &SimpleGround::flat(), Vec2::ZERO, None, 0.0);
+        s.position.y = height;
+        s.pitch = pitch;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        for _ in 0..(seconds / TICK) as u32 {
+            s = step(
+                &params,
+                &s,
+                drive_input(0, 1, 0),
+                &SimpleGround::flat(),
+                TICK,
+            );
+        }
+        s
+    };
+    let falling = run(30.0, 1.45, 1.5);
+    assert!(falling.position.y < 25.0, "{falling:?}");
+    let standing = run(2.4, 1.45, 5.0);
+    assert!(
+        standing.pitch.abs() < 0.3 && standing.roll.abs() < 0.3,
+        "{standing:?}"
+    );
+    assert!(standing.position.y < 1.5, "{standing:?}");
+}

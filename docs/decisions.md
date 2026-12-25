@@ -1713,6 +1713,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Ultra | Lumière de chaque pixel calculée par les mêmes rayons que la référence, un chemin par pixel et par image, puis débruitée | Même calcul des deux côtés : l'écart restant ne vient que du débruitage |
 | Haute | Reflets par rayons avec le vrai matériau, Lueur pour l'indirect, occlusion sur la lumière indirecte seulement | L'occlusion assombrissait aussi la lumière directe |
 | Verre | Chaque face laisse (1 − reflet) × (1 − opacité) × √couleur, partout : ombres par rayons, carte de teinte du soleil sans ray tracing, fond vu à travers | Même calcul que la référence ; la carte de teinte et la passe de filtre n'existent que si la scène montre du verre |
+| Vitre sans épaisseur | En « ultra », le verre d'un maillage ouvert est une feuille : le rayon la traverse sans être dévié, dans les deux sens. Un maillage est ouvert quand la somme de ses aires orientées, ou leur moment, n'est pas celle d'un volume fermé | Les vitres des voitures sont de simples feuilles : prises pour la sortie d'un bloc de verre, elles réfléchissaient tout au-delà de 41°. Le calcul se fait une fois, au chargement, sans chercher les bords |
 | Lissage entre images | En ultra, vue immobile : vraie moyenne ; ailleurs, un point très lumineux pèse moins | La moyenne pondérée perdait jusqu'à un quart de la lumière des petites lampes, mais elle évite le scintillement en mouvement |
 | Sonde de réflexion | Posée seule hors des objets quand la scène n'en choisit pas la place | Un métal reflétait l'intérieur de l'objet où la sonde tombait |
 | Sondes de Lueur | Place arrondie au quart de voxel ; une sonde à égale distance de deux murs ne bouge pas | Les cartes graphiques ne lisent pas une texture avec la même finesse : une sonde décalée d'un rien voyait d'autres voxels, et la façade changeait de teinte d'une carte à l'autre |
@@ -2271,6 +2272,21 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Compte-tours des autres | Régime déduit de la vitesse et de la boîte de leur voiture | Rien de plus sur le réseau |
 | Niveaux de détail | Calculés pour chaque pièce découpée, hors du fil d'affichage | Les pièces séparées n'en avaient pas : une voiture proche restait à pleine finesse jusqu'à 70 m |
 
+## Mécanique visible et piste d'essai — 2026-12-24
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Mouvement des pièces | Calculé à l'affichage d'après les noms du modèle, sans simulation des pièces une par une | Un pignon tourne exactement au régime de la physique, et cent pièces ne coûtent presque rien |
+| `VehicleEquipment` | Un seul composant répliqué, absent par défaut | Une voiture sans équipement n'envoie rien et se conduit comme avant |
+| Ralenti | L'image de la mécanique seulement | La voiture garde sa conduite, et la partie en ligne son horloge |
+| Boîte manuelle | Rapport imposé par le jeu ; l'embrayage patine seul au démarrage | Conduire sans pédale d'embrayage reste possible au clavier |
+| Lecture du sol | Deux sondes de plus par roue et par pas ; une vingtaine de points seulement si le sol est bosselé | Une route plate coûte comme avant |
+| Caméra dans un panneau | 480 lignes, vingt images par seconde, sans rayons ni flou | Assez pour un écran de bord, sans dessiner la scène deux fois à pleine taille |
+| Lumière de cette caméra | Celle que l'image du joueur a déjà calculée (Lueur, sondes) ; une capture isolée la recalcule | Tout recommencer à chaque image coûtait 150 ms sur une RTX 5070 Ti ; la caméra de recul est toujours près du joueur |
+| Jours de carrosserie | Chant des tôles en noir mat, à part de la peinture | Peint, il renvoyait le ciel en pointillés |
+| Voiture de la démo | Ligne, nom et logo inventés | Le dépôt est public : aucune marque |
+| Collines de la piste | Un modèle à part du sol | La carte du jeu écarte un décor immense, et garde la piste |
+
 ## Refonte de l'éditeur — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2471,6 +2487,8 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Liquides | L'écran d'attente ne compile que ceux que la scène montre ; un liquide apparu avant l'heure se montre quand il est prêt | Eau, écoulement et cuves prennent 5 à 7 s chacun (RTX, pilote sans cache). Mesuré ensuite : l'attente ne raccourcit pas |
 | Changement de qualité avant la fin | L'ancien réglage d'ombres par rayons et de MSAA reste jusqu'à ce que les pipelines du nouveau sachent dessiner le décor | Sinon l'image s'arrêterait plusieurs secondes |
 | Shaders et modèles | La compilation commence dès que les réglages de la scène sont là (1 s d'attente au plus), sur la moitié des cœurs, pendant que les modèles se lisent | L'une attendait l'autre sans raison |
+| Shaders préparés à côté du jeu (2026-12-24) | Pour les réglages en cours : les variantes des modèles chargés, un verre simple, et les liquides dès que la scène en montre un. Le reste (couches, style, verre animé, reflets tracés, autre MSAA, autre sorte d'ombres) se compile quand un objet ou un réglage le demande ; l'ancien réglage reste jusqu'à ce que tout ce que montre la scène soit prêt. Un écran d'attente qui prépare tout (téléphone) et un rendu hors écran compilent encore tout | Avec les ombres par rayons, huit variantes des matières prennent 6,5 à 6,8 s chacune (RTX 5070 Ti, « haut », pilote sans cache), et une image de 21 à 33 ms revient pendant qu'elles se compilent. Contrepartie, au premier lancement : ce qui apparaît pour la première fois arrive quelques secondes plus tard (une première eau : 2 s) ; un objet mouillé ou enneigé se montre d'abord sec. Mesuré (RTX 5070 Ti, 1080p, sans cache, pire image des 25 premières secondes, médiane) : averse « haut » 28,2 → 15,3 ms, orage « haut » 24,3 → 17,9 ms, averse « moyen » 21,5 → 8,7 ms. Des images isolées de 26 à 28 ms restent, et un gel de 263 ms, 1 fois sur 8 sous l'orage, n'a pas de cause connue |
+| Tombée de la nuit et aube (2026-12-25) | Une image garde les matières de la précédente, avec ou sans ombres par rayons, jusqu'à ce que celles qu'il lui faut soient prêtes pour tout ce que montre la scène | Sans ombre du soleil ni d'une lampe, le dessin se passe des rayons et demande d'autres pipelines : le jeu gelait 2,4 s (RTX, première version de la règle ci-dessus). Mesuré ensuite, sans cache : pire image de 33 à 34 ms à la tombée de la nuit, de 13 à 21 ms à l'aube. Contrepartie acceptée, au premier lancement : dans une scène ouverte de nuit, l'ombre d'un verre n'apparaît qu'environ 7 s après l'aube ou l'allumage d'une lampe |
 | Durée de la barre d'attente | Elle suit la scène : 20 s au plus par étape, 3 images de préparation au plus | Un monde qui ne cesse d'arriver se joue quand même |
 | Champs de plantes | Un modèle préparé une fois par espèce et partagé (`FieldModel`) ; en jeu, les champs se créent en 3 ms par image environ, une capture les a tous | Chaque petit champ refaisait ses niveaux de détail et son image lointaine : 0,6 s d'affilée. Images identiques à l'octet (essai) |
 | Fusion du décor lointain (HLOD) | Une fenêtre n'attend jamais une fusion ; un rendu hors écran l'attend au bout de 8 images | L'attente figeait l'image jusqu'à 1,6 s sur un petit processeur. Les objets séparés restent affichés en attendant |
@@ -2632,7 +2650,9 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Variance de la lumière diffuse dans le débruitage | Un quart au moins de la variance des voisins est gardé à chaque passage (`KEPT_GRAIN`) | Les voisins partagent une partie de leur grain : le lissage le croyait éteint trop tôt et laissait des taches larges. Les reflets, eux, y perdaient en netteté : ils gardent l'ancien calcul |
 | Pixels par exécution dans la liste | Deux, comme sans liste | Avec un seul, une vue où 90 % des pixels sont à éclairer coûtait un tiers de rayons en plus. Mesuré sur RTX 5070 Ti : 8,2 → 7,1 ms de lumière en moyenne, image identique |
 | Bord où le rayon et la scène tramée ne voient pas le même objet | Le rayon l'emporte si les deux objets sont connus des deux côtés dans les pixels voisins (`shared_edge`) | La scène tramée y restait et laissait des points clairs. Un objet absent des rayons (personnage, herbe) la garde |
-| Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit fois plus larges, sans l'éclairage direct (`CACHE_WIDE`). Un troisième niveau, encore quatre fois plus large, a été essayé et retiré | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais. Le troisième niveau ne baissait le grain que de 0,7 % sur RTX et effaçait le reflet d'un angle de mur en mouvement |
+| Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit puis trente-deux fois plus larges, sans l'éclairage direct (`CACHE_WIDE`, `CACHE_WIDER`) ; les autres cases ne sont lues qu'après 256 tirages ; toutes sont lues avec un décalage au hasard, la plus large au point même quand la lecture décalée tombe à côté de l'objet (sans décalage, ses cases se voyaient en carrés près de l'angle des murs) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
+| Moyenne d'un reflet net | Chaque nouveau tirage compte double (`SHARP_GROWTH`) | Les tirages des premières images, faits avant que la mémoire de lumière soit remplie, restaient en points clairs à l'arrêt |
+| Départ des essais du banc | `--start game` commence comme un jeu | L'image isolée du départ (64 tirages sans mémoire de lumière) pesait dans la moyenne et cachait l'effet de ces réglages |
 
 ## Démos techniques dans le dépôt — 2026-12-24
 

@@ -1,0 +1,527 @@
+{
+ "version": 1,
+ "name": "hud",
+ "root": {
+  "type": "panel",
+  "children": [
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "{}",
+        "size": 54,
+        "color": "#f3f5f8",
+        "bind": "Jeu.Data.speed"
+       },
+       {
+        "type": "text",
+        "text": "km/h",
+        "size": 16,
+        "color": "#a9b3c0"
+       }
+      ],
+      "direction": "row",
+      "align": "end",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Rapport",
+        "size": 14,
+        "color": "#a9b3c0"
+       },
+       {
+        "type": "text",
+        "text": "{}",
+        "size": 26,
+        "color": "#f2782a",
+        "bind": "Jeu.Data.gear_text"
+       },
+       {
+        "type": "text",
+        "text": "{} tr/min",
+        "size": 14,
+        "color": "#a9b3c0",
+        "bind": "Jeu.Data.rpm"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 10
+     },
+     {
+      "type": "bar",
+      "bind": "Jeu.Data.rpm",
+      "max": 5000,
+      "width": 210,
+      "height": 7,
+      "color": "#f2782a"
+     },
+     {
+      "type": "text",
+      "text": "Moteur coupé : I pour démarrer",
+      "size": 13,
+      "color": "#ffb38a",
+      "visible_if": "!Jeu.Data.engine"
+     }
+    ],
+    "absolute": true,
+    "right": 24,
+    "bottom": 22,
+    "padding": [
+     10,
+     18,
+     14,
+     18
+    ],
+    "gap": 6,
+    "background": "#0a0d12@0.72",
+    "radius": 14,
+    "visible_if": "Jeu.Data.view != ecran"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "text",
+      "text": "{}",
+      "size": 20,
+      "color": "#f3f5f8",
+      "bind": "Jeu.Data.lane"
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "{}",
+        "size": 13,
+        "color": "#a9b3c0",
+        "bind": "Jeu.Data.view_name"
+       },
+       {
+        "type": "text",
+        "text": "{}",
+        "size": 13,
+        "color": "#f2782a",
+        "bind": "Jeu.Data.slow_text"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 12
+     }
+    ],
+    "absolute": true,
+    "left": 24,
+    "top": 20,
+    "padding": [
+     9,
+     16,
+     10,
+     16
+    ],
+    "gap": 3,
+    "background": "#0a0d12@0.72",
+    "radius": 12
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Z Q S D",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Conduire",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Espace",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Frein à main",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "E / A",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Rapport + / −",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "G",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Boîte manuelle ou automatique",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "C",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Changer de vue",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "X",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Carrosserie transparente",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "V",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Ralentir la mécanique",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "1 à 4",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Portières",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "5 à 8",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Vitres",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "9 / 0",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Coffre / capot",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "L / H / W",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Phares / détresse / essuie-glaces",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "F",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Appuyer sur le bouton regardé",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Clic droit",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Tourner la tête (poste de conduite)",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "I / M / R",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Moteur / musique / remettre en place",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     },
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "Tab",
+        "size": 14,
+        "color": "#f2782a",
+        "width": 86
+       },
+       {
+        "type": "text",
+        "text": "Cacher cette aide",
+        "size": 14,
+        "color": "#f3f5f8"
+       }
+      ],
+      "direction": "row",
+      "align": "center",
+      "gap": 8
+     }
+    ],
+    "absolute": true,
+    "left": 24,
+    "bottom": 22,
+    "padding": [
+     12,
+     18,
+     12,
+     16
+    ],
+    "gap": 5,
+    "background": "#0a0d12@0.72",
+    "radius": 14,
+    "visible_if": "Jeu.Data.tips"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "panel",
+      "children": [],
+      "width": 6,
+      "height": 6,
+      "radius": 3,
+      "background": "#ffffff@0.75"
+     }
+    ],
+    "absolute": true,
+    "left": 0,
+    "top": 0,
+    "width": "100%",
+    "height": "100%",
+    "align": "center",
+    "justify": "center",
+    "visible_if": "Jeu.Data.view == conducteur"
+   },
+   {
+    "type": "panel",
+    "children": [
+     {
+      "type": "panel",
+      "children": [
+       {
+        "type": "text",
+        "text": "F : {}",
+        "size": 15,
+        "color": "#f3f5f8",
+        "bind": "Jeu.Data.target"
+       }
+      ],
+      "padding": [
+       5,
+       12,
+       5,
+       12
+      ],
+      "background": "#0a0d12@0.8",
+      "radius": 8
+     }
+    ],
+    "absolute": true,
+    "left": 0,
+    "top": "54%",
+    "width": "100%",
+    "align": "center",
+    "visible_if": "Jeu.Data.target"
+   }
+  ],
+  "width": "100%",
+  "height": "100%"
+ },
+ "transition": "none",
+ "hud": true,
+ "overlay": true
+}

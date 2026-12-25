@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use glam::{Mat4, Quat, Vec3};
 use se_render::{
     Camera3d, DirectionalLight, Frame3d, ImageData, LueurMode, ModelData, ModelId, ModelInstance,
-    OffscreenRenderer, PathTraceSettings, PostSettings, Quality, Sky, Tonemap,
+    OffscreenRenderer, Panel3d, PanelFeed, PathTraceSettings, PostSettings, Quality, Sky, Tonemap,
 };
 
 const W: u32 = 192;
@@ -283,6 +283,59 @@ fn opening_the_shutter_changes_light_in_under_a_second() {
     let stats = renderer.renderer_3d().unwrap().lueur_stats().clone();
     // Le champ de la scène n'est refait que quand la scène change (pas à chaque image).
     assert_eq!(stats.rebuilds, rebuilds + 1, "{stats:?}");
+}
+
+/// Une caméra montrée dans un panneau (écran de recul) profite de la lumière déjà calculée : elle
+/// ne la fait pas recommencer pour l'image principale, ce qui coûtait 150 ms par image.
+#[test]
+fn a_camera_on_a_panel_reuses_the_light_of_the_main_view() {
+    let (mut renderer, cube) = setup();
+    let open = room(cube, false);
+    let mut post = settings(true, LueurMode::Software);
+    post.gi.enabled = true;
+    let mut lit = 0.0;
+    for _ in 0..90 {
+        let image = renderer.render_3d(&frame(&open, 9.0, post.clone(), true));
+        lit = west_wall(&image.unwrap());
+    }
+    let rebuilds = renderer.renderer_3d().unwrap().lueur_stats().rebuilds;
+    let white = se_render::Camera2d::default();
+    let id = renderer.update_panel(None, (W, H), (&white, &[])).unwrap();
+    // Le panneau remplit l'image, et montre ce que voit la même caméra.
+    let eye = camera();
+    let near = 0.5;
+    let height = 2.0 * near * (eye.fov_y * 0.5).tan();
+    let size = Vec3::new(height * W as f32 / H as f32, height, 1.0);
+    let panels = [Panel3d {
+        id,
+        transform: eye.view().inverse()
+            * Mat4::from_translation(Vec3::NEG_Z * near)
+            * Mat4::from_scale(size),
+        opacity: 1.0,
+        feed: Some(PanelFeed {
+            camera: eye,
+            mirror: false,
+        }),
+    }];
+    let mut shown = 0.0;
+    for _ in 0..12 {
+        let view = Frame3d {
+            panels: &panels,
+            ..frame(&open, 9.0, post.clone(), true)
+        };
+        shown = west_wall(&renderer.render_3d(&view).unwrap());
+    }
+    let stats = renderer.renderer_3d().unwrap().lueur_stats().clone();
+    assert!(stats.active, "{stats:?}");
+    assert_eq!(stats.rebuilds, rebuilds, "lumière recommencée : {stats:?}");
+    assert!(
+        (shown - lit).abs() < 0.15 * lit,
+        "panneau {shown}, image {lit}"
+    );
+    // Le panneau fermé, l'image principale n'a pas changé.
+    let image = renderer.render_3d(&frame(&open, 9.0, post, true)).unwrap();
+    let after = west_wall(&image);
+    assert!((after - lit).abs() < 0.12 * lit, "{lit} puis {after}");
 }
 
 /// Une voiture qui roule sans arrêt ne garde pas Lueur dans sa convergence rapide, la plus chère ;

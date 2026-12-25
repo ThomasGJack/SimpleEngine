@@ -13,6 +13,7 @@ use se_command::{Command, EntityId};
 use se_ecs::{Name, Transform3d};
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::damage::tools::mend_commands;
+use se_vehicle::equipment::tools;
 use se_vehicle::real::bench::{Bench, Road};
 use se_vehicle::seats::{entity_of, plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::workshop::edit;
@@ -87,6 +88,33 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                             "turn": { "type": "string", "enum": ["none", "left", "right", "hazard"] }
                         }
                     }
+                }),
+                &["id"],
+            ),
+            permission: Scenes,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
+            name: "vehicle_equip",
+            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : off, pause, slow, fast ; `rear_wiper` ; `parking_brake`. `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "doors": {},
+                    "windows": {},
+                    "hood": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "trunk": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "wipers": { "type": "string", "enum": ["off", "pause", "slow", "fast"] },
+                    "rear_wiper": { "type": "boolean" },
+                    "parking_brake": { "type": "boolean" },
+                    "gearbox": { "type": "string", "enum": ["automatic", "manual"] },
+                    "gear": { "type": "integer", "minimum": -1, "maximum": 8 },
+                    "engine": { "type": "boolean" },
+                    "switches": { "type": "object" },
+                    "knobs": { "type": "object" },
+                    "press": { "type": "string" },
+                    "cutaway": { "type": "boolean" },
+                    "slow_motion": { "type": "number", "minimum": 0.001, "maximum": 1 }
                 }),
                 &["id"],
             ),
@@ -518,6 +546,7 @@ impl ToolContext<'_> {
             "vehicle_status" => self.vehicle_status(args),
             "vehicle_bench" => self.vehicle_bench(args),
             "vehicle_damage" => self.vehicle_damage(args),
+            "vehicle_equip" => self.vehicle_equip(client, args),
             "vehicle_damage_settings" => self.vehicle_damage_settings(client, args),
             "vehicle_crash" => self.vehicle_crash(client, args),
             other => return self.call_workshop(client, other, args),
@@ -654,6 +683,28 @@ impl ToolContext<'_> {
             "summary": out["summary"],
         });
         let summary = format!("{} « {name} » créé (entité {id})", kind.name());
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_equip(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        let id = arg_entity(args, "id")?;
+        let mut asked = args.clone();
+        asked.remove("id");
+        let done = if asked.is_empty() {
+            None
+        } else {
+            let command = tools::equip_command(&mut self.engine.world, id, &asked)?;
+            Some(self.execute(client, "vehicle_equip", command)?)
+        };
+        let mut value = tools::report(&mut self.engine.world, id)?;
+        value["id"] = json!(id.0);
+        let summary = match done {
+            Some(out) => {
+                value["summary"] = out["summary"].clone();
+                format!("véhicule {id} équipé")
+            }
+            None => format!("équipement du véhicule {id}"),
+        };
         Ok((vec![json_text(&value)], summary))
     }
 

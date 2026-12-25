@@ -19,6 +19,8 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`lights`] : phares, clignotants, feux de frein et de recul.
+//! - [`equipment`] : portières, vitres, capot, essuie-glaces, boîte manuelle, boutons.
+//! - [`mechanism`] : moteur, boîte, direction et suspension animés d'après les noms du modèle.
 //! - [`righting`] : remettre sur ses roues une voiture retournée.
 //! - [`hull`] : forme de collision tirée du modèle ; [`flat`] : contours vus de dessus.
 //! - [`sway`] : plongée et roulis de la caisse.
@@ -34,6 +36,7 @@ pub mod components;
 pub mod controls;
 pub mod damage;
 pub mod dashboard;
+pub mod equipment;
 pub mod error;
 pub mod file;
 pub mod flat;
@@ -45,6 +48,7 @@ pub mod instruments;
 pub mod land;
 pub mod lights;
 pub mod machine;
+pub mod mechanism;
 pub mod models;
 pub mod naval;
 pub mod net;
@@ -80,6 +84,7 @@ pub use damage::{
     step::{Crashes, damage_system},
 };
 pub use dashboard::Dashboard;
+pub use equipment::{Gearbox, VehicleEquipment, Wipers};
 pub use error::VehicleError;
 pub use file::{VEHICLE_TYPE_EXTENSION, VEHICLE_TYPE_VERSION, VehicleType, default_model_path};
 pub use ground::{Ground, GroundResource, Lake, SimpleGround, Wall, water_depth};

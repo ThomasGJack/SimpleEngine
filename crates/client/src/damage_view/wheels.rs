@@ -66,6 +66,8 @@ fn blend(dt: f32, rate: f32) -> f32 {
 pub(super) struct Motion {
     last: Option<(DVec3, f32, f64)>,
     pub(super) turn: [f64; 4],
+    /// Tour de chaque roue depuis l'image d'avant (rad, positif en marche avant).
+    pub(super) rolled: [f32; 4],
     pub(super) steer: f32,
     pub(super) sink: [f32; 4],
     /// Vitesse vers l'avant (m/s).
@@ -77,6 +79,8 @@ pub(super) struct Motion {
     pub(super) doors: [f32; 4],
     /// Hélices et rotors.
     pub(super) blades: BladeSpin,
+    /// Durée depuis l'image d'avant (s).
+    pub(super) dt: f32,
     sway: Sway,
 }
 
@@ -141,6 +145,7 @@ impl Motion {
         self.last = Some((position, yaw, scene.instant));
         let moved = (position - last).as_vec3();
         let dt = (scene.instant - then) as f32;
+        self.dt = dt;
         let open = world.get::<OpenDoors>(entity).map_or([0.0; 4], |d| d.0);
         for (door, wanted) in self.doors.iter_mut().zip(open) {
             let follow = if dt == 0.0 {
@@ -173,6 +178,7 @@ impl Motion {
         } else {
             self.sway.advance(params, moved, yaw, dt);
         }
+        self.rolled = [0.0; 4];
         if moved.length() < JUMP {
             let along = moved.dot(ahead);
             // Rayon simulé : celui du modèle peut différer un peu, le pneu ne doit pas glisser.
@@ -190,6 +196,7 @@ impl Motion {
                 let turn = rolled / wheel.radius;
                 // Vers l'avant (−Z), le haut de la roue avance : tour négatif autour de X.
                 self.turn[i] -= f64::from(turn);
+                self.rolled[i] = turn;
             }
             if dt.abs() > 1e-4 {
                 let blend = 1.0 - (-8.0 * dt.abs()).exp();

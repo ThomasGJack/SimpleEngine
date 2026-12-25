@@ -171,6 +171,7 @@ Appuie sur [icon=ui/e.png] pour [b]ouvrir[/b] [color=#f2782a]la porte[/color]
 - « Ajoute une minimap » : `ui_add_minimap` la pose et elle suit le joueur. Avec `full_map`, le jeu reçoit aussi une grande carte, ouverte par `ui.open("carte")`.
 - « Montre la boulangerie sur la carte » : `add_map_marker`. Avec `edge`, le repère reste au bord quand le lieu est loin, comme un objectif de quête.
 - « Pose un panneau Ouvert devant la porte » ou « affiche son nom au-dessus du marchand » : `add_world_panel`. Un écran `.seui` avec des boutons devient un écran cliquable dans la scène.
+- « Ajoute une caméra de recul » ou « un écran de surveillance » : `add_world_panel` avec `camera`, le nom d'un objet. Le panneau montre en direct ce que cet objet voit devant lui (vers son −Z), derrière le contenu de l'écran. `mirror` retourne l'image comme un rétroviseur, `camera_fov` règle l'angle. L'image fait 480 lignes et se redessine vingt fois par seconde, seulement quand le panneau est assez près.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/carte.jpg" alt="La grande carte de la ville avec les commerces nommés, une légende et un réglage de zoom" width="760"></p>
 

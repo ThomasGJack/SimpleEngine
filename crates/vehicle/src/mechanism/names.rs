@@ -1,0 +1,373 @@
+//! Rôle d'une pièce mécanique, d'après le nom de son objet (`engine.piston_2`).
+
+use crate::damage::Role;
+use crate::damage::parts::{Named, named};
+
+/// Arbre à cames : admission ou échappement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Cams {
+    /// Admission.
+    Intake,
+    /// Échappement.
+    Exhaust,
+}
+
+/// Pédale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[allow(missing_docs)]
+pub enum Pedal {
+    Gas,
+    Brake,
+    Clutch,
+}
+
+/// Bras de suspension ou de direction : du châssis au porte-moyeu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Link {
+    /// Triangle ou bras tiré ; à l'avant, sa rotule porte l'axe de pivot de la roue.
+    Arm,
+    /// Bras qui porte le ressort arrière.
+    Spring,
+    /// Bras supérieur.
+    Upper,
+    /// Barre de pince.
+    Toe,
+    /// Biellette de direction : son bout intérieur suit la crémaillère.
+    Steering,
+}
+
+/// Rôle d'une pièce. Les numéros de cylindre, de rapport et de roue partent de 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Part {
+    /// Vilebrequin, volant moteur, poulies et courroies qui tournent avec lui.
+    Crank,
+    /// Bielle ; origine sur le maneton.
+    Rod(u8),
+    /// Piston ; origine sur son axe.
+    Piston(u8),
+    /// Arbre à cames.
+    Camshaft(Cams),
+    /// Soupapes d'un cylindre ; axe dans le sens de l'ouverture.
+    Valve(Cams, u8),
+    /// Poulie d'accessoire, entraînée par celle du vilebrequin.
+    Pulley,
+    /// Poulie du vilebrequin.
+    CrankPulley,
+    /// Arbre du turbo.
+    Turbo,
+    /// Ventilateur du radiateur.
+    Fan,
+    /// Arbre primaire de la boîte.
+    ShaftIn,
+    /// Arbre secondaire.
+    ShaftOut,
+    /// Pignon fou d'un rapport.
+    Gear(u8),
+    /// Crabot entre deux rapports ; le plus petit des deux.
+    Dog(u8),
+    /// Fourchette du même crabot.
+    Fork(u8),
+    /// Couronne et différentiel.
+    Differential,
+    /// Carter : transparent en vue éclatée.
+    Casing,
+    /// Pièce interne ou accessoire qui suit le moteur.
+    Block,
+    /// Crémaillère.
+    Rack,
+    /// Pignon ou arbre de la colonne de direction.
+    Column,
+    /// Bras vers la roue.
+    Link(Link, u8),
+    /// Ressort.
+    Spring(u8),
+    /// Corps d'amortisseur, tenu par la roue.
+    Damper(u8),
+    /// Tige d'amortisseur, tenue par la caisse.
+    Strut(u8),
+    /// Arbre de transmission.
+    Driveshaft(u8),
+    /// Pièce fixe du châssis, visible en vue éclatée.
+    Frame,
+    /// Pédale.
+    Pedal(Pedal),
+    /// Levier de vitesses.
+    GearLever,
+    /// Frein à main.
+    Handbrake,
+    /// Manette du volant : gauche (clignotants) ou droite (essuie-glaces).
+    Stalk(bool),
+    /// Bouton, qui s'enfonce.
+    Button,
+    /// Bouton qui tourne.
+    Knob,
+    /// Écran que le jeu dessine.
+    Screen,
+    /// Vitre d'une portière.
+    Window(u8),
+    /// Poignée d'une portière.
+    Handle(u8),
+    /// Essuie-glace du pare-brise.
+    Wiper,
+    /// Essuie-glace de la lunette.
+    RearWiper,
+    /// Corps d'un vérin de capot (`false`) ou de coffre (`true`).
+    GasTube(bool),
+    /// Tige d'un vérin.
+    GasRod(bool),
+}
+
+impl Part {
+    /// Caché par les carters : dessiné seulement en vue éclatée.
+    #[must_use]
+    pub fn inside(self) -> bool {
+        matches!(
+            self,
+            Self::Crank
+                | Self::Rod(_)
+                | Self::Piston(_)
+                | Self::Camshaft(_)
+                | Self::Valve(..)
+                | Self::Turbo
+                | Self::ShaftIn
+                | Self::ShaftOut
+                | Self::Gear(_)
+                | Self::Dog(_)
+                | Self::Fork(_)
+                | Self::Differential
+        )
+    }
+
+    /// Pièce du groupe moteur, qui bascule avec lui.
+    #[must_use]
+    pub fn on_engine(self) -> bool {
+        self.inside()
+            || matches!(
+                self,
+                Self::Casing | Self::Block | Self::Pulley | Self::CrankPulley
+            )
+    }
+
+    /// Pièce de la carrosserie, transparente avec elle en vue éclatée.
+    #[must_use]
+    pub fn on_body(self) -> bool {
+        matches!(
+            self,
+            Self::Casing
+                | Self::Window(_)
+                | Self::Handle(_)
+                | Self::Wiper
+                | Self::RearWiper
+                | Self::Button
+        )
+    }
+
+    /// Ne bouge pas par elle-même.
+    #[must_use]
+    pub fn is_still(self) -> bool {
+        matches!(
+            self,
+            Self::Casing | Self::Block | Self::Frame | Self::Screen
+        )
+    }
+
+    /// Distance (m) jusqu'à laquelle on la dessine.
+    #[must_use]
+    pub fn seen_from(self) -> f32 {
+        match self {
+            Self::Pedal(_)
+            | Self::GearLever
+            | Self::Handbrake
+            | Self::Stalk(_)
+            | Self::Button
+            | Self::Knob => 14.0,
+            Self::Window(_) | Self::Handle(_) => f32::INFINITY,
+            _ => 40.0,
+        }
+    }
+}
+
+/// Roue dite par la fin d'un nom : `fl`, `fr`, `rl`, `rr` ; `l` et `r` : à l'avant.
+fn wheel(word: &str) -> Option<u8> {
+    match word {
+        "fl" | "l" => Some(0),
+        "fr" | "r" => Some(1),
+        "rl" => Some(2),
+        "rr" => Some(3),
+        _ => None,
+    }
+}
+
+/// Numéro écrit à partir de 1, rendu à partir de 0.
+fn number(word: &str, most: u8) -> Option<u8> {
+    let n: u8 = word.parse().ok()?;
+    (1..=most).contains(&n).then(|| n - 1)
+}
+
+fn cams(word: &str) -> Option<Cams> {
+    match word {
+        "in" => Some(Cams::Intake),
+        "ex" => Some(Cams::Exhaust),
+        _ => None,
+    }
+}
+
+fn engine(text: &str) -> Part {
+    let (word, rest) = text.split_once('_').unwrap_or((text, ""));
+    let found = match word {
+        "crankshaft" | "flywheel" => Some(Part::Crank),
+        "rod" => number(rest, 16).map(Part::Rod),
+        "piston" => number(rest, 16).map(Part::Piston),
+        "camshaft" => cams(rest).map(Part::Camshaft),
+        "valve" => rest
+            .split_once('_')
+            .and_then(|(side, n)| Some(Part::Valve(cams(side)?, number(n, 16)?))),
+        "pulley" if rest == "crank" => Some(Part::CrankPulley),
+        "pulley" => Some(Part::Pulley),
+        "turbo" if rest == "shaft" => Some(Part::Turbo),
+        "fan" => Some(Part::Fan),
+        "shaft" if rest == "in" => Some(Part::ShaftIn),
+        "shaft" if rest == "out" => Some(Part::ShaftOut),
+        "gear" => number(rest, 8).map(Part::Gear),
+        // `dog_34` : entre la troisième et la quatrième.
+        "dog" => rest.get(..1).and_then(|n| number(n, 8)).map(Part::Dog),
+        "fork" => rest.get(..1).and_then(|n| number(n, 8)).map(Part::Fork),
+        "differential" => Some(Part::Differential),
+        "block" | "head" | "rocker" | "sump" | "timing" | "cover" | "gearbox" | "case"
+            if rest != "belt" =>
+        {
+            Some(Part::Casing)
+        }
+        _ => None,
+    };
+    found.unwrap_or(Part::Block)
+}
+
+fn chassis(text: &str) -> Part {
+    let (word, rest) = text.rsplit_once('_').unwrap_or((text, ""));
+    let at = |make: fn(u8) -> Part| wheel(rest).map(make);
+    let found = match word {
+        "arm" => at(|w| Part::Link(Link::Arm, w)),
+        "link" => at(|w| Part::Link(Link::Spring, w)),
+        "upper" => at(|w| Part::Link(Link::Upper, w)),
+        "toe" => at(|w| Part::Link(Link::Toe, w)),
+        "tie_rod" => at(|w| Part::Link(Link::Steering, w)),
+        "spring" => at(Part::Spring),
+        "damper" => at(Part::Damper),
+        "strut" => at(Part::Strut),
+        "driveshaft" => at(Part::Driveshaft),
+        "column" => Some(Part::Column),
+        "pinion" => Some(Part::Column),
+        "rack" if rest.is_empty() => Some(Part::Rack),
+        _ => None,
+    };
+    found.unwrap_or(Part::Frame)
+}
+
+/// Rôle mécanique désigné par le nom d'un objet ; `None` : il suit sa pièce de carrosserie.
+#[must_use]
+pub fn part(name: &str) -> Option<Part> {
+    let (owner, text) = name.split_once('.')?;
+    // Blender numérote les doubles : `piston_1.001`.
+    let text = text.split('.').next().unwrap_or(text);
+    if owner.eq_ignore_ascii_case("chassis") {
+        return Some(chassis(text));
+    }
+    let Named::One(role) = named(owner)? else {
+        return None;
+    };
+    if let Some(name) = text.strip_prefix("button_") {
+        return (!name.is_empty()).then_some(Part::Button);
+    }
+    match role {
+        Role::Engine => Some(engine(text)),
+        Role::Interior => match text {
+            "pedal_gas" => Some(Part::Pedal(Pedal::Gas)),
+            "pedal_brake" => Some(Part::Pedal(Pedal::Brake)),
+            "pedal_clutch" => Some(Part::Pedal(Pedal::Clutch)),
+            "gear_lever" => Some(Part::GearLever),
+            "handbrake" => Some(Part::Handbrake),
+            "stalk_l" => Some(Part::Stalk(false)),
+            "stalk_r" => Some(Part::Stalk(true)),
+            "screen" => Some(Part::Screen),
+            _ => text
+                .strip_prefix("knob_")
+                .filter(|n| !n.is_empty())
+                .map(|_| Part::Knob),
+        },
+        Role::Trunk if text == "wiper" => Some(Part::RearWiper),
+        Role::Body => {
+            if matches!(text, "wiper" | "wiper_l" | "wiper_r") {
+                Some(Part::Wiper)
+            } else if let Some(rest) = text.strip_prefix("gas_tube_") {
+                Some(Part::GasTube(rest.starts_with("trunk")))
+            } else {
+                text.strip_prefix("gas_rod_")
+                    .map(|rest| Part::GasRod(rest.starts_with("trunk")))
+            }
+        }
+        r if r.is_door() && text == "handle" => Some(Part::Handle(r as u8 - Role::DoorFl as u8)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_name_has_its_role() {
+        for (name, wanted) in [
+            ("engine.crankshaft", Part::Crank),
+            ("engine.flywheel", Part::Crank),
+            ("engine.piston_4", Part::Piston(3)),
+            ("moteur.rod_1.001", Part::Rod(0)),
+            ("engine.camshaft_ex", Part::Camshaft(Cams::Exhaust)),
+            ("engine.valve_in_2", Part::Valve(Cams::Intake, 1)),
+            ("engine.pulley_crank", Part::CrankPulley),
+            ("engine.pulley_ac", Part::Pulley),
+            ("engine.turbo", Part::Block),
+            ("engine.turbo_shaft", Part::Turbo),
+            ("engine.gear_6", Part::Gear(5)),
+            ("engine.dog_34", Part::Dog(2)),
+            ("engine.shaft_out", Part::ShaftOut),
+            ("engine.gearbox_case", Part::Casing),
+            ("engine.timing_cover", Part::Casing),
+            ("engine.timing_belt", Part::Block),
+            ("engine.springs", Part::Block),
+            ("chassis.tie_rod_l", Part::Link(Link::Steering, 0)),
+            ("chassis.arm_fr", Part::Link(Link::Arm, 1)),
+            ("chassis.link_rl", Part::Link(Link::Spring, 2)),
+            ("chassis.spring_rr", Part::Spring(3)),
+            ("chassis.driveshaft_fl", Part::Driveshaft(0)),
+            ("chassis.column_2", Part::Column),
+            ("chassis.rack", Part::Rack),
+            ("chassis.rack_housing", Part::Frame),
+            ("chassis.exhaust", Part::Frame),
+            ("interior.gear_lever", Part::GearLever),
+            ("interior.button_sport", Part::Button),
+            ("door_fl.button_window_rr", Part::Button),
+            ("interior.knob_volume", Part::Knob),
+            ("door_rr.handle", Part::Handle(3)),
+            ("body.wiper_l", Part::Wiper),
+            ("trunk.wiper", Part::RearWiper),
+            ("body.gas_rod_trunk_l", Part::GasRod(true)),
+            ("body.gas_tube_hood_r", Part::GasTube(false)),
+        ] {
+            assert_eq!(part(name), Some(wanted), "{name}");
+        }
+        for name in [
+            "engine",
+            "body.floor",
+            "interior",
+            "interior.dial",
+            "interior.steering_wheel",
+            "door_fl.panel",
+            "body.wipers",
+            "wheel_fl",
+            "trunk.brake",
+        ] {
+            assert_eq!(part(name), None, "{name}");
+        }
+    }
+}

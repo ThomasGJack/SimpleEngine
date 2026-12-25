@@ -1,7 +1,7 @@
 //! Moteur et boîte de vitesses.
 
 use super::params::RealCarParams;
-use super::state::CarState;
+use super::state::{CarState, ENGINE_CUT, NEUTRAL};
 
 /// Tours par minute pour un radian par seconde.
 pub const RPM: f32 = 9.549_297;
@@ -59,11 +59,15 @@ pub fn gear_count(p: &RealCarParams) -> i8 {
     i8::try_from(n).unwrap_or(1).max(1)
 }
 
-/// Démultiplication totale du rapport `gear` (négative en marche arrière).
+/// Démultiplication totale du rapport `gear` (négative en marche arrière,
+/// nulle au point mort).
 #[must_use]
 pub fn total_ratio(p: &RealCarParams, gear: i8) -> f32 {
     if gear < 0 {
         return -p.reverse_gear * p.final_drive;
+    }
+    if gear == 0 {
+        return 0.0;
     }
     let index = usize::try_from(gear.clamp(1, gear_count(p)) - 1).unwrap_or(0);
     gears(p)[index] * p.final_drive
@@ -73,11 +77,57 @@ pub fn total_ratio(p: &RealCarParams, gear: i8) -> f32 {
 /// conduite normale. Pour le compte-tours d'une voiture dont on ne reçoit que la place.
 #[must_use]
 pub fn likely_rpm(p: &RealCarParams, speed: f32) -> f32 {
-    let rpm = |gear: i8| speed.abs() / p.wheel_radius.max(0.05) * total_ratio(p, gear).abs() * RPM;
+    rpm_at(p, speed, likely_gear(p, speed)).clamp(p.idle_rpm, p.redline_rpm)
+}
+
+/// Rapport probable d'une conduite normale à `speed` (m/s).
+#[must_use]
+pub fn likely_gear(p: &RealCarParams, speed: f32) -> i8 {
     let up = p.idle_rpm + (p.redline_rpm - p.idle_rpm) * 0.62;
     let last = gear_count(p);
-    let gear = (1..last).find(|g| rpm(*g) < up).unwrap_or(last);
-    rpm(gear).clamp(p.idle_rpm, p.redline_rpm)
+    (1..last)
+        .find(|g| rpm_at(p, speed, *g) < up)
+        .unwrap_or(last)
+}
+
+/// Régime (tr/min) du moteur embrayé sur `gear` à `speed` (m/s).
+fn rpm_at(p: &RealCarParams, speed: f32, gear: i8) -> f32 {
+    speed.abs() / p.wheel_radius.max(0.05) * total_ratio(p, gear).abs() * RPM
+}
+
+/// Rapport que la boîte manuelle accepte : celui demandé, sauf s'il ferait exploser le moteur ou
+/// s'il part à l'opposé du mouvement.
+fn accepted(p: &RealCarParams, car: &CarState, forward: f32) -> i8 {
+    let wanted = match car.asked {
+        NEUTRAL | ENGINE_CUT => return 0,
+        n => n.clamp(-1, gear_count(p)),
+    };
+    let against = if wanted < 0 {
+        forward > 1.5
+    } else {
+        forward < -1.5
+    };
+    let too_fast = rpm_at(p, forward, wanted) > p.redline_rpm * 1.05;
+    // Le rapport déjà engagé reste, même en descente.
+    if wanted != car.gear && (against || too_fast) {
+        car.gear
+    } else {
+        wanted
+    }
+}
+
+/// Boîte manuelle : engage le rapport demandé, le temps d'un débrayage.
+pub fn shift_by_hand(p: &RealCarParams, car: &mut CarState, forward: f32, dt: f32) {
+    if car.shift > 0.0 {
+        car.shift = (car.shift - dt).max(0.0);
+        return;
+    }
+    let gear = accepted(p, car, forward);
+    if gear != car.gear {
+        // Passer au point mort ne demande pas d'attendre.
+        car.shift = if gear == 0 { 0.0 } else { p.shift_time };
+        car.gear = gear;
+    }
 }
 
 /// Boîte automatique : choisit le rapport d'après la vitesse de la voiture (pas des roues :
@@ -141,6 +191,28 @@ mod tests {
         let e = RealCarParams::preset("electrique").unwrap();
         assert_eq!(full_torque(&e, 0.0), e.torque_nm);
         assert!((full_torque(&e, 10_000.0) * 10_000.0 / RPM - e.power_kw * 1000.0).abs() < 5.0);
+    }
+
+    #[test]
+    fn a_manual_gearbox_obeys_unless_it_would_break_the_engine() {
+        let p = RealCarParams::default();
+        let mut car = CarState::default();
+        let mut ask = |asked: i8, forward: f32| {
+            car.asked = asked;
+            for _ in 0..40 {
+                shift_by_hand(&p, &mut car, forward, 0.05);
+            }
+            car.gear
+        };
+        assert_eq!(ask(3, 0.0), 3);
+        assert_eq!(ask(NEUTRAL, 20.0), 0);
+        assert_eq!(ask(1, 45.0), 0, "la première à 160 km/h est refusée");
+        assert_eq!(ask(5, 45.0), 5);
+        assert_eq!(ask(-1, 45.0), 5);
+        assert_eq!(ask(-1, 0.0), -1);
+        assert_eq!(ask(8, 0.0), gear_count(&p));
+        assert_eq!(ask(ENGINE_CUT, 0.0), 0);
+        assert_eq!(total_ratio(&p, 0), 0.0);
     }
 
     #[test]

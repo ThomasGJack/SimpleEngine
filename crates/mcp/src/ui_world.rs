@@ -112,7 +112,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "add_world_panel",
-            description: "Pose un écran d'interface dans la scène 3D : panneau, enseigne, écran d'ordinateur cliquable, nom au-dessus d'un personnage. Donner `text` (crée un écran simple) ou `screen` (écran .seui existant). Le placer avec `position` + `yaw` en degrés (0 = face vers +Z), ou sur une entité avec `on` (id) et `above` (m), auquel cas il la suit et regarde le joueur. Annulable.",
+            description: "Pose un écran d'interface dans la scène 3D : panneau, enseigne, écran d'ordinateur cliquable, nom au-dessus d'un personnage. Donner `text` (crée un écran simple) ou `screen` (écran .seui existant). Le placer avec `position` + `yaw` en degrés (0 = face vers +Z), ou sur une entité avec `on` (id) et `above` (m), auquel cas il la suit et regarde le joueur. `camera` : nom d'une entité dont la vue (vers son −Z) s'affiche en direct derrière le contenu : rétroviseur, caméra de recul, vidéosurveillance. Annulable.",
             schema: object(
                 json!({
                     "text": { "type": "string" },
@@ -123,7 +123,10 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "above": { "type": "number", "description": "Hauteur au-dessus de l'origine de l'entité (défaut 2,2 m)" },
                     "size": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Largeur et hauteur en mètres (défaut [1.6, 0.9] ; [1.2, 0.3] avec `on`)" },
                     "billboard": { "type": "boolean", "description": "Tourné vers la caméra" },
-                    "range": { "type": "number", "description": "Distance d'affichage en mètres (défaut 40)" }
+                    "range": { "type": "number", "description": "Distance d'affichage en mètres (défaut 40)" },
+                    "camera": { "type": "string", "description": "Entité dont la vue est montrée ; suffit sans `text` ni `screen`" },
+                    "camera_fov": { "type": "number", "description": "Champ de vision vertical en degrés, de 5 à 150 (défaut 60)" },
+                    "mirror": { "type": "boolean", "description": "Image retournée, comme dans un rétroviseur" }
                 }),
                 &[],
             ),
@@ -628,14 +631,31 @@ impl ToolContext<'_> {
         if !size.iter().all(|s| (0.05..=50.0).contains(s)) {
             return Err(format!("« size » = {size:?} : de 0,05 à 50 m"));
         }
+        let feed = args.get("camera").and_then(Value::as_str);
+        if let Some(name) = feed {
+            self.check_panel_camera(name)?;
+        }
         let mut docs = Vec::new();
         let screen = match (args.get("screen").and_then(Value::as_str), text) {
+            (None, None) if feed.is_some() => {
+                if self.find_screen(CAMERA_SCREEN)?.is_none() {
+                    docs.push(parse(
+                        "panneau",
+                        json!({
+                            "version": 1, "name": CAMERA_SCREEN, "transition": "none",
+                            "root": { "type": "panel", "width": "100%", "height": "100%" }
+                        }),
+                    )?);
+                }
+                CAMERA_SCREEN.to_owned()
+            }
             (Some(_), Some(_)) => {
                 return Err("donner « text » ou « screen », pas les deux".into());
             }
             (None, None) => {
                 return Err(
-                    "donner « text » (texte du panneau) ou « screen » (écran .seui)".into(),
+                    "donner « text » (texte du panneau), « screen » (écran .seui) ou « camera »"
+                        .into(),
                 );
             }
             (Some(_), None) => {
@@ -674,6 +694,11 @@ impl ToolContext<'_> {
         if let Some(range) = number(args, "range", (1.0, 1000.0))? {
             panel.range = range as f32;
         }
+        panel.camera = feed.unwrap_or_default().to_owned();
+        if let Some(fov) = number(args, "camera_fov", (5.0, 150.0))? {
+            panel.camera_fov = fov as f32;
+        }
+        panel.mirror = args.get("mirror").and_then(Value::as_bool) == Some(true);
         let yaw = number(args, "yaw", (-3600.0, 3600.0))?.unwrap_or(0.0) as f32;
         let above = number(args, "above", (-100.0, 100.0))?.unwrap_or(2.2) as f32;
         let offset = position.unwrap_or([0.0, above, 0.0]);
@@ -723,6 +748,26 @@ impl ToolContext<'_> {
         Ok((
             vec![json_text(&out)],
             format!("panneau « {label} » posé dans la scène"),
+        ))
+    }
+
+    /// L'entité dont un panneau montre la vue existe.
+    fn check_panel_camera(&mut self, name: &str) -> Result<(), String> {
+        let world = &mut self.engine.world;
+        let mut names: Vec<String> = world
+            .query::<&se_ecs::Name>()
+            .iter(world)
+            .map(|n| n.0.clone())
+            .collect();
+        if names.iter().any(|n| n == name) {
+            return Ok(());
+        }
+        names.sort();
+        names.dedup();
+        names.truncate(20);
+        Err(format!(
+            "« camera » : aucune entité nommée « {name} » ; noms existants : {}",
+            names.join(", ")
         ))
     }
 
@@ -837,6 +882,9 @@ fn srgb(text: &str) -> Result<[f32; 4], String> {
     let [_, r, g, b] = n.to_be_bytes();
     Ok([r, g, b, 255].map(|c| f32::from(c) / 255.0))
 }
+
+/// Écran vide des panneaux qui ne montrent qu'une caméra.
+const CAMERA_SCREEN: &str = "camera";
 
 /// Panneau d'une ligne de texte, centrée.
 fn sign(name: &str, text: &str) -> Result<ScreenDoc, String> {

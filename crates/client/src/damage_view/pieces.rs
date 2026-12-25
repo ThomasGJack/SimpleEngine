@@ -11,6 +11,7 @@ use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Verte
 use se_vehicle::damage::details::detail;
 use se_vehicle::damage::parts::{Named, Place, hinge, named, usual_place};
 use se_vehicle::damage::{Axle, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal};
+use se_vehicle::mechanism::{Part, Rig};
 
 use super::lamps::Sockets;
 
@@ -45,6 +46,16 @@ pub(super) enum Slot {
     /// Portière (avant gauche, avant droite, arrière gauche, arrière droite), avec son
     /// rétroviseur ; `glass` : sa vitre.
     Door { index: usize, glass: bool },
+    /// Capot (`false`) ou coffre (`true`), avec sa vitre à part.
+    Lid { trunk: bool, glass: bool },
+    /// Pièce mécanique qui bouge, rang dans [`CarModel::rig`].
+    Moving(usize),
+    /// Accessoires et pièces internes fixés au moteur.
+    Block,
+    /// Carters du moteur et de la boîte.
+    Casing,
+    /// Pièces fixes du châssis : berceau, échappement, réservoir.
+    Frame,
 }
 
 /// Ce qui porte un feu.
@@ -52,6 +63,7 @@ pub(super) enum Slot {
 pub(super) enum On {
     Body,
     Door(usize),
+    Lid(bool),
     Hanging(Role),
 }
 
@@ -92,6 +104,10 @@ pub(super) struct CarModel {
     places: HashMap<Role, Place>,
     /// Pièces lues dans l'en-tête du fichier, avec leurs charnières.
     layout: Layout,
+    /// Pièces mécaniques.
+    pub(super) rig: Rig,
+    /// La lunette est montée sur le coffre : c'est un hayon.
+    tailgate: bool,
 }
 
 /// Dégâts tels qu'ils changent la forme.
@@ -309,6 +325,10 @@ impl CarModel {
                 ..MaterialData::default()
             },
         ]);
+        let tailgate = match (places.get(&Role::Trunk), places.get(&Role::RearWindow)) {
+            (Some(trunk), Some(glass)) => trunk.high.y > glass.high.y - 0.03,
+            _ => false,
+        };
         Some(Self {
             sockets: sockets(&pieces, (low, high)),
             pieces,
@@ -323,7 +343,36 @@ impl CarModel {
             high,
             places,
             layout,
+            rig: Rig::default(),
+            tailgate,
         })
+    }
+
+    /// Le même, avec ses pièces mécaniques.
+    pub(super) fn with_rig(mut self, rig: Rig) -> Self {
+        self.rig = rig;
+        self
+    }
+
+    /// Pièce de carrosserie qui emmène `role` avec elle.
+    pub(super) fn holder(&self, role: Role) -> Role {
+        if role == Role::RearWindow && self.tailgate {
+            return Role::Trunk;
+        }
+        role.carrier().unwrap_or(role)
+    }
+
+    /// Pièce mécanique de l'objet `name`, si elle est dessinée à part.
+    fn mechanical(&self, name: &str) -> Option<Slot> {
+        let index = self.rig.index(name)?;
+        match self.rig.items[index].part {
+            Part::Screen => None,
+            Part::Frame => Some(Slot::Frame),
+            Part::Casing if self.rig.has_engine() => Some(Slot::Casing),
+            Part::Block if self.rig.has_engine() => Some(Slot::Block),
+            part if part.is_still() => None,
+            _ => Some(Slot::Moving(index)),
+        }
     }
 
     /// Le modèle a des roues, des hélices ou des rotors à part.
@@ -338,12 +387,13 @@ impl CarModel {
 
     /// Couleur du verre, s'il y en a : part de lumière qui traverse une vitre.
     pub(super) fn glass_color(&self) -> Option<[f32; 4]> {
-        let used = |i: usize| self.pieces.iter().any(|p| p.mesh.material == i);
-        let i = self
-            .glass
-            .iter()
-            .enumerate()
-            .position(|(i, g)| *g && used(i))?;
+        let clear = |i: usize| self.glass.get(i).copied().unwrap_or(false);
+        let used = |p: &&Piece| clear(p.mesh.material);
+        let panes = self.pieces.iter().filter(|p| p.role.is_glass());
+        // Le verre des vitres, pas celui, rouge, d'un feu.
+        let first = |list: &mut dyn Iterator<Item = &Piece>| list.map(|p| p.mesh.material).min();
+        let i = first(&mut panes.filter(used))
+            .or_else(|| first(&mut self.pieces.iter().filter(used)))?;
         let [r, g, b, a] = self.data.materials[i].base_color;
         // Une vitre teintée garde la nuance de sa couleur ; une face laisse √couleur.
         let through = (1.0 - a).clamp(0.05, 0.98);
@@ -397,12 +447,16 @@ impl CarModel {
         if let Some(i) = p.role.wheel() {
             return Some(Slot::Wheel(i));
         }
-        let holder = p.role.carrier().unwrap_or(p.role);
+        if let Some(slot) = self.mechanical(&p.mesh.name) {
+            return Some(slot);
+        }
+        let holder = self.holder(p.role);
         let hangs = wreck.loose.has(holder);
         let door = DOORS
             .iter()
             .position(|d| p.role == *d || p.role.carrier() == Some(*d))
             .filter(|i| self.places.contains_key(&DOORS[*i]));
+        let lid = matches!(holder, Role::Hood | Role::Trunk).then_some(holder == Role::Trunk);
         match p.detail {
             Some(d) if d.turns() => return Some(Slot::Turning(d)),
             // Un feu cassé ne s'allume plus : il suit sa pièce comme le reste.
@@ -410,6 +464,7 @@ impl CarModel {
                 let on = match door {
                     _ if hangs => On::Hanging(holder),
                     Some(i) => On::Door(i),
+                    None if lid.is_some() => On::Lid(holder == Role::Trunk),
                     None => On::Body,
                 };
                 return Some(Slot::Glowing(d, on));
@@ -423,6 +478,12 @@ impl CarModel {
         if let Some(index) = door {
             return Some(Slot::Door {
                 index,
+                glass: clear,
+            });
+        }
+        if let Some(trunk) = lid {
+            return Some(Slot::Lid {
+                trunk,
                 glass: clear,
             });
         }
@@ -440,7 +501,12 @@ impl CarModel {
                 continue;
             }
             // Un volant garde sa forme ; il se déplace avec la tôle.
-            let turns = matches!(slot, Slot::Turning(_));
+            let turns = match slot {
+                Slot::Turning(_) => true,
+                // Une vitre plie avec sa portière.
+                Slot::Moving(i) => !matches!(self.rig.items[i].part, Part::Window(_)),
+                _ => false,
+            };
             let mut mesh = if turns {
                 p.mesh.clone()
             } else {
@@ -847,8 +913,13 @@ mod tests {
             assert_eq!(w.center.z > 0.0, i > 1);
         }
         let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
-        assert_eq!(slots.len(), 6, "{slots:?}");
+        assert_eq!(slots.len(), 7, "{slots:?}");
         assert!(slots.contains(&Slot::Glass));
+        // Le capot s'ouvre : il est dessiné à part de la caisse.
+        assert!(slots.contains(&Slot::Lid {
+            trunk: false,
+            glass: false
+        }));
     }
 
     /// Relief et couleurs de sommets suivent chaque pièce, découpée ou regroupée.

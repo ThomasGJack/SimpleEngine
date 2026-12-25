@@ -1118,6 +1118,12 @@ fn view_of(world: &mut World, flow: &UiFlow, request: &MapRequest<'_>) -> MapVie
     }
 }
 
+/// Tient à jour le fond des cartes : écran posé dans la scène, sans carte à l'écran du joueur.
+pub(crate) fn keep_ground(world: &mut World, assets: &Path) {
+    follow_race(world);
+    refresh_ground(world, assets, false);
+}
+
 /// Remplit les cartes d'un écran posé dans la scène.
 pub(crate) fn update_layer(world: &mut World, flow: &UiFlow, layer: &mut Layer) {
     layer.update_maps(&mut |request| view_of(world, flow, request));

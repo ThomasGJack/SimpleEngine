@@ -586,10 +586,18 @@ impl Renderer3d {
 
         // GI par sondes : grille ajustée à la scène, mise à jour progressive.
         let gi_on = settings.gi.enabled && !empty;
+        if !self.borrows_light {
+            self.main_probes = [gi_on, settings.reflections.enabled && !empty];
+        }
+        let [borrowed_gi, borrowed_env] = self.main_probes.map(|on| on && self.borrows_light);
+        // Une caméra de panneau garde les siennes d'une image à l'autre.
+        let unused = self.borrows_light || self.feed_histories.is_empty();
         let mut gi_probes = Vec::new();
         let mut gi_blend = 0.0;
         let mut gi_reset = false;
-        if gi_on {
+        if borrowed_gi {
+            // Les sondes de l'image principale, telles quelles.
+        } else if gi_on {
             let grid = ProbeGrid::fit(min, max, settings.gi.probe_spacing);
             let changed = grid_changed(self.gi_grid.as_ref(), &grid);
             if changed {
@@ -611,14 +619,16 @@ impl Renderer3d {
             if self.gi_capture.is_none() {
                 self.gi_capture = Some(GiCapture::new(device));
             }
-        } else {
+        } else if unused {
             self.gi_grid = None;
         }
 
         // Sonde de réflexion.
         let reflections_on = settings.reflections.enabled && !empty;
         let mut env_faces = Vec::new();
-        if reflections_on {
+        if borrowed_env {
+            // Les reflets de l'image principale, tels quels.
+        } else if reflections_on {
             let size = settings.reflections.resolution.clamp(8, 1024);
             if self.env.as_ref().is_none_or(|e| e.size != size) {
                 self.env = Some(EnvCube::new(device, size));
@@ -657,7 +667,7 @@ impl Renderer3d {
                 env_faces = vec![self.env_cursor];
                 self.env_cursor = (self.env_cursor + 1) % 6;
             }
-        } else if self.env.is_some() {
+        } else if self.env.is_some() && unused {
             self.env = None;
             self.env_position = None;
             self.groups_dirty = true;
