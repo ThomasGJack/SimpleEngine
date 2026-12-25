@@ -15,8 +15,8 @@ const MOST: usize = 64;
 
 /// Durées d'un premier lancement (s), quand rien n'a encore été mesuré.
 const FIRST: [(&str, f64); 9] = [
+    (steps::DOWNLOAD, 8.0),
     (steps::CONNECT, 0.5),
-    (steps::DOWNLOAD, 4.0),
     (steps::SCENE, 0.3),
     (steps::ENGINE, 1.0),
     (steps::MODELS, 3.0),

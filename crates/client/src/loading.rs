@@ -127,6 +127,8 @@ pub(crate) struct LoadingScreen {
     ticks_until: u64,
     /// L'étape de connexion est comptée par la partie en ligne.
     online: bool,
+    /// Des mods du serveur se téléchargent avant de s'y connecter.
+    mods: bool,
     /// Scènes ouvertes au dernier passage.
     opened: u64,
     music: Option<Option<PathBuf>>,
@@ -172,6 +174,7 @@ impl LoadingScreen {
             held: false,
             ticks_until: 0,
             online: false,
+            mods: false,
             opened: se_script_api::scene_turn(world).opened,
             music: None,
             sounds: Vec::new(),
@@ -273,14 +276,19 @@ impl LoadingScreen {
         self.show_now(&mut engine.world);
     }
 
-    /// Entrée sur le serveur `address`.
-    pub fn join(&mut self, engine: &mut Engine, address: &str) {
+    /// Entrée sur le serveur `address` ; `mods` : ses mods sont à télécharger d'abord.
+    pub fn join(&mut self, engine: &mut Engine, address: &str, mods: bool) {
         self.online = true;
+        self.mods = mods;
         let key = format!("online:{address}");
         self.begin(engine, &key, "");
         self.show_now(&mut engine.world);
         if let Some(mut loading) = engine.world.get_resource_mut::<Loading>() {
-            loading.start(steps::CONNECT);
+            loading.start(if mods {
+                steps::DOWNLOAD
+            } else {
+                steps::CONNECT
+            });
         }
     }
 
@@ -295,7 +303,21 @@ impl LoadingScreen {
             return;
         };
         match state {
-            Online::Connecting => loading.start(steps::CONNECT),
+            Online::Downloading(bytes) => {
+                loading.start(steps::DOWNLOAD);
+                if let Some((done, total)) = bytes {
+                    // Le téléchargement coupé a repris seul.
+                    loading.resume();
+                    let total = Some(total as f64);
+                    loading.count(steps::DOWNLOAD, Unit::Bytes, done as f64, total);
+                }
+            }
+            Online::Connecting => {
+                if self.mods {
+                    loading.finish(steps::DOWNLOAD);
+                }
+                loading.start(steps::CONNECT);
+            }
             Online::Receiving => {
                 // La réponse est arrivée après le message « serveur injoignable ».
                 loading.resume();
@@ -319,6 +341,7 @@ impl LoadingScreen {
         let guide = self.timings.guide(key);
         let mut planned: Vec<&str> = Vec::new();
         if self.online {
+            planned.extend(self.mods.then_some(steps::DOWNLOAD));
             planned.extend([steps::CONNECT, steps::SCENE]);
         }
         if self.download.is_some() {
@@ -738,8 +761,8 @@ impl LoadingScreen {
                                 streamer.sync_now();
                             }
                         } else if self.online {
-                            loading.redo(steps::CONNECT);
-                            loading.start(steps::CONNECT);
+                            loading.redo(&failure.step);
+                            loading.start(&failure.step);
                             return Turn::Reconnect;
                         }
                     }
@@ -985,6 +1008,8 @@ pub(crate) fn translator(world: &World) -> Result<Translator> {
 
 /// Où en est la partie en ligne.
 pub(crate) enum Online {
+    /// Mods du serveur : (octets reçus, à recevoir), `None` tant que la liste n'est pas là.
+    Downloading(Option<(u64, u64)>),
     Connecting,
     /// Le serveur a répondu, son monde arrive.
     Receiving,

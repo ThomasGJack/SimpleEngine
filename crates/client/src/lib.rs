@@ -63,6 +63,7 @@ pub mod mod_browser;
 mod model_cache;
 mod model_dates;
 mod model_notes;
+mod mods_fetch;
 pub mod name_tags;
 pub mod net_camera;
 pub mod net_game;

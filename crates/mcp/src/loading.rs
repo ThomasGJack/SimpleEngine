@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{FileChange, Out, arg_str, confirmed, json_text};
 use crate::tools::object;
-use crate::{Permission, ToolContext, ToolDef, ToolHints};
+use crate::{Permission, ToolContent, ToolContext, ToolDef, ToolHints};
 
 /// Noms des outils de ce module (groupe « écran de chargement » du catalogue).
 pub(crate) const TOOLS: &[&str] = &[
@@ -358,6 +358,7 @@ impl ToolContext<'_> {
             .get_resource_or_insert_with(LoadingOrders::default)
             .0
             .push(LoadingOrder::Answer(answer));
-        Ok((Vec::new(), format!("réponse « {name} » donnée à l'écran")))
+        let summary = format!("réponse « {name} » donnée à l'écran ; suivre avec loading_status");
+        Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 }

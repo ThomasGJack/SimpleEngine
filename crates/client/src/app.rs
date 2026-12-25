@@ -2170,7 +2170,7 @@ impl App {
                     .as_ref()
                     .context("jeu introuvable")
                     .and_then(|game| crate::net_game::phone_options(game, ready.args))
-                    .and_then(crate::net_game::NetSession::new)
+                    .and_then(crate::net_game::NetSession::behind_screen)
                     .map(|session| self.online = Some(Box::new(session)))
             } else {
                 let window = self.window.as_deref();
@@ -2994,7 +2994,7 @@ pub fn run_android(
     let closed: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(closed);
     let multiplayer = game.project.multiplayer.as_ref();
     if multiplayer.is_some_and(|m| !m.menu) {
-        let session = crate::net_game::NetSession::new(crate::net_game::phone_options(
+        let session = crate::net_game::NetSession::behind_screen(crate::net_game::phone_options(
             &game,
             crate::net_game::online_args(Some(&game), None)?,
         )?)?;

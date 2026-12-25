@@ -101,6 +101,7 @@ use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
 use crate::loading::{LoadingScreen, Online, Stage, Turn};
+use crate::mods_fetch::{FetchState, ModsFetch};
 use crate::name_tags::NameTags;
 use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
@@ -126,6 +127,9 @@ const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-
                            --view-height, --admin-token, --mods-url, --quality, --size, \
                            --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
                            --vr-screenshot, --car, --color, --hosted";
+
+/// Mods des serveurs, gardés d'une partie à l'autre.
+const MODS_CACHE: &str = ".simpleengine/mods_cache";
 
 /// Phase 164 : dans le chat, rouvre l'écran de l'accord ; jamais envoyé au serveur.
 const PRIVACY_COMMAND: &str = "/vieprivee";
@@ -661,29 +665,9 @@ impl NetOptions {
             return Ok(Vec::new());
         };
         let url = &public_mods_url(url, self.server);
-        let list = se_mods::fetch_mod_list(url).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let summary = list.join_summary(&|m| se_mods::cached_archive(cache, m).is_file());
-        let got =
-            se_mods::download_mods(url, &list, cache, true).map_err(|e| anyhow::anyhow!("{e}"))?;
-        self.mods = got
-            .hello_mods()
-            .into_iter()
-            .map(|(id, version, hash)| se_net::HelloMod {
-                id,
-                version,
-                hash,
-                native: false,
-            })
-            .collect();
-        Ok(vec![
-            format!("serveur {summary}"),
-            format!(
-                "mods prêts : {} téléchargé(s) ({} Ko), {} déjà en cache",
-                list.mods.len() - got.reused,
-                got.downloaded_bytes / 1024,
-                got.reused
-            ),
-        ])
+        let (mods, lines) = crate::mods_fetch::fetch(url, cache, &mut |_, _| ())?;
+        self.mods = mods;
+        Ok(lines)
     }
 }
 
@@ -851,6 +835,8 @@ pub struct NetSession {
     pub player: Option<PlayerScreens>,
     /// Joueurs de la partie, même loin.
     pub roster: se_net::roster::Roster,
+    /// Mods du serveur encore attendus : la connexion ne part qu'après.
+    fetching: Option<ModsFetch>,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -864,11 +850,51 @@ impl NetSession {
     /// # Errors
     /// Socket impossible à ouvrir.
     pub fn new(mut options: NetOptions) -> Result<Self> {
-        for line in
-            options.download_server_mods(std::path::Path::new(".simpleengine/mods_cache"))?
-        {
+        for line in options.download_server_mods(Path::new(MODS_CACHE))? {
             println!("{line}");
         }
+        Self::connect(options)
+    }
+
+    /// Pour une fenêtre : les mods du serveur se téléchargent derrière l'écran de chargement, et
+    /// la connexion part quand ils sont là.
+    ///
+    /// # Errors
+    /// Comme [`Self::new`].
+    pub fn behind_screen(options: NetOptions) -> Result<Self> {
+        let mut session = Self::connect(options)?;
+        session.fetch_mods()?;
+        Ok(session)
+    }
+
+    fn fetch_mods(&mut self) -> Result<()> {
+        if let Some(url) = &self.options.mods_url {
+            let url = public_mods_url(url, self.options.server);
+            self.fetching = Some(ModsFetch::start(url, Path::new(MODS_CACHE))?);
+        }
+        Ok(())
+    }
+
+    /// Les mods du serveur sont encore attendus. Quand ils arrivent, la connexion part.
+    fn waits_for_mods(&mut self) -> bool {
+        let Some(fetch) = &mut self.fetching else {
+            return false;
+        };
+        let Some((mods, lines)) = fetch.poll() else {
+            return true;
+        };
+        for line in lines {
+            println!("{line}");
+        }
+        self.fetching = None;
+        self.options.mods = mods;
+        if let Err(e) = self.reconnect() {
+            eprintln!("connexion au serveur : {e:#}");
+        }
+        false
+    }
+
+    fn connect(options: NetOptions) -> Result<Self> {
         let mut net = NetClient::connect(options.client_options())?;
         let walk = se_walk::ClientCharacters::new();
         net.set_walker(walk.walker());
@@ -973,6 +999,7 @@ impl NetSession {
             audio_warnings: std::collections::BTreeSet::new(),
             player: None,
             roster: se_net::roster::Roster::default(),
+            fetching: None,
             net,
             engine,
             scripts,
@@ -1026,6 +1053,23 @@ impl NetSession {
     /// Où en est l'entrée sur le serveur, pour l'écran de chargement.
     pub(crate) fn arrival(&self) -> Online {
         let address = self.options.server.to_string();
+        match self.fetching.as_ref().map(ModsFetch::state) {
+            Some(FetchState::Running(bytes)) => return Online::Downloading(*bytes),
+            Some(FetchState::Failed { cut, detail }) => {
+                return Online::Failed(Failure {
+                    step: steps::DOWNLOAD.to_owned(),
+                    kind: if *cut {
+                        FailureKind::Cut
+                    } else {
+                        FailureKind::Unreachable { address }
+                    },
+                    detail: detail.clone(),
+                    can_continue: false,
+                    can_menu: self.has_menu(),
+                });
+            }
+            None => {}
+        }
         let failed = |kind, detail: &str| {
             Online::Failed(Failure {
                 step: steps::CONNECT.to_owned(),
@@ -1059,6 +1103,9 @@ impl NetSession {
 
     /// Nouvelle connexion au même serveur : le joueur a demandé « Réessayer ».
     fn reconnect(&mut self) -> Result<()> {
+        if let Some(fetch) = &mut self.fetching {
+            return fetch.again(false);
+        }
         self.net.disconnect();
         self.net = NetClient::connect(self.options.client_options())?;
         self.net.set_walker(self.walk.walker());
@@ -1122,6 +1169,9 @@ impl NetSession {
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
     /// du regard, pas de la caméra de rue).
     pub fn advance(&mut self, dt: Duration, input: MoveInput) {
+        if self.waits_for_mods() {
+            return;
+        }
         // Phase 115 : la prédiction du joueur se heurte aux obstacles du monde miroir.
         self.walk
             .lend(&mut self.engine.world, self.net.mirror_entities());
@@ -3229,7 +3279,7 @@ impl ApplicationHandler for NetApp {
 
 fn run_window(options: NetOptions) -> Result<()> {
     se_starter::check_window_libraries()?;
-    let session = NetSession::new(options)?;
+    let session = NetSession::behind_screen(options)?;
     let mut event_loop =
         EventLoop::new().context("création de la boucle d'événements impossible")?;
     run_session(session, &mut event_loop, None, false)
@@ -3289,7 +3339,7 @@ pub fn run_session(
     let mut loading = LoadingScreen::new(&session.engine.world, &assets, &title, Some(&durations))?
         .automatic(limited);
     let address = session.options.server.to_string();
-    loading.join(&mut session.engine, &address);
+    loading.join(&mut session.engine, &address, session.fetching.is_some());
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
     let mut app = NetApp {

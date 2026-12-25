@@ -715,6 +715,7 @@ impl SceneModels {
         for name in arrivals.failed() {
             // Dessiné entre-temps, il a pris l'apparence du modèle de remplacement.
             self.by_path.remove(name);
+            self.missing.found(name);
         }
         arrivals.forget_failed();
         self.preload_seen = None;
