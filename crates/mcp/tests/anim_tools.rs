@@ -291,7 +291,7 @@ fn ai_checks_how_a_character_walks() {
     // Un personnage qui glisse sans bouger les jambes : l'outil dit ce qui cloche.
     h.ok("anim_stride", json!({ "id": id, "enabled": false }));
     h.ok("gait_watch", json!({ "id": id, "seconds": 2.0 }));
-    let mut walk = |h: &mut Harness| {
+    let walk = |h: &mut Harness| {
         for _ in 0..60 {
             h.engine
                 .world
