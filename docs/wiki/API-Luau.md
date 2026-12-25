@@ -19,6 +19,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (21)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
@@ -1534,6 +1535,33 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## detail
+
+Budget de temps : limiter une simulation, voir ce qui est allégé.
+
+### detail.settings
+
+`detail.settings(args: {frame_ms: number?, game_ms: number?, system: string?, ms: number?, everything: boolean?}): {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}}`
+
+Limite le temps d'une image (frame_ms), des règles du jeu (game_ms) ou d'une famille de simulations (system et ms) ; 0 retire la limite. eased dit ce qui est allégé et l'erreur que cela coûte.
+
+```lua
+local etat = detail.settings({ system = "physics", ms = 3 })
+log.info("allégé :", etat.eased)
+```
+
+### detail.state
+
+`detail.state(args: {}): {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}}`
+
+Coût, niveau et erreur de chaque simulation à détail variable, et ce qui est allégé faute de temps.
+
+```lua
+for _, systeme in detail.state({}).systems do
+    log.info(systeme.label, systeme.planned_ms, "ms")
+end
 ```
 
 ## space

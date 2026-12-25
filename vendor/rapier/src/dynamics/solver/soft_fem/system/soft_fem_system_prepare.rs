@@ -119,6 +119,12 @@ impl SoftFemSystem {
         }
         self.old_cells = old;
 
+        // SimpleEngine: another slack starts from an exact state.
+        if sb.elastic_slack != self.slack {
+            self.slack = sb.elastic_slack;
+            self.kept.clear();
+        }
+
         self.prepare_springs(sb);
         #[cfg(feature = "dim3")]
         self.prepare_dihedrals(sb);

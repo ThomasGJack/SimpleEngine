@@ -52,6 +52,20 @@ pub struct PoolReport {
     pub tolerance: f32,
 }
 
+/// Un système qui tient lui-même son temps (image, scripts…) et annonce ce qu'il coûte.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Other {
+    /// Nom stable.
+    pub name: &'static str,
+    /// Nom en clair.
+    pub label: &'static str,
+    /// Coût mesuré (ms).
+    pub ms: f32,
+    /// Ce qu'il a allégé pour tenir ; absent si rien.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eased: Option<String>,
+}
+
 /// Rapport complet.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DetailReport {
@@ -64,6 +78,21 @@ pub struct DetailReport {
 }
 
 impl Detail {
+    /// Annonce le coût d'un système qui n'a pas de zones ici. Son temps compte déjà dans le reste
+    /// du moteur ([`Self::measured`]) : l'annonce sert à dire où il passe.
+    pub fn announce(&mut self, other: Other) {
+        match self.others.iter_mut().find(|o| o.name == other.name) {
+            Some(known) => *known = other,
+            None => self.others.push(other),
+        }
+    }
+
+    /// Systèmes annoncés par [`Self::announce`].
+    #[must_use]
+    pub fn others(&self) -> &[Other] {
+        &self.others
+    }
+
     /// Rapport du dernier partage.
     #[must_use]
     pub fn report(&self) -> DetailReport {
@@ -121,7 +150,7 @@ impl Detail {
                     _ => "pixels",
                 };
                 format!(
-                    "{} : {} allégés sur {eased} zone(s), erreur de {worst:.1} {unit} au plus",
+                    "{} : {} en baisse sur {eased} zone(s), erreur de {worst:.1} {unit} au plus",
                     s.spec.label, s.spec.eases
                 )
             }),

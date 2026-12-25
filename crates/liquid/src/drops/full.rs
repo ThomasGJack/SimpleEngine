@@ -612,7 +612,7 @@ fn system(detail: &mut Detail) -> SystemId {
     detail.join(
         Spec::new("poured_liquids", "liquides versés", Share::Cpu, law)
             .group("physics")
-            .eases("taille des cellules des liquides versés")
+            .eases("finesse des liquides versés")
             .reference(0.5),
     )
 }

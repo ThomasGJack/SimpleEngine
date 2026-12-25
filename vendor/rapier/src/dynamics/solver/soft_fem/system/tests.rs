@@ -4,6 +4,7 @@ use super::SoftFemSystem;
 use crate::alloc_prelude::*;
 use crate::dynamics::SoftFemParameters;
 use crate::dynamics::{SoftBodyBuilder, SoftBodyCellModel, SoftBodyMaterial};
+use crate::dynamics::solver::soft_constraint::narrow::widen;
 use crate::math::Vector;
 
 /// A response solves `A_step u = Jᵀ` (checked against the matrix), is zero at the pinned
@@ -82,13 +83,13 @@ fn response_solves_the_step_matrix() {
         system.load_particle(1);
         system.load_particle(2);
         system.compute_columns(&params);
-        let mut combined = vec![Vector::ZERO; n];
+        let mut combined = vec![[0.0; 4]; n];
         let gain_columns = system
             .response_from_columns(entries.iter().copied(), &mut combined)
             .unwrap();
         assert!((gain - gain_columns).abs() < 1.0e-5 * gain.max(1.0e-6));
         for (a, b) in direct.iter().zip(&combined) {
-            assert!((*a - *b).length() < 1.0e-5 * (1.0 + a.length()));
+            assert!((*a - widen(*b)).length() < 1.0e-5 * (1.0 + a.length()));
         }
         assert!(
             system

@@ -29,6 +29,7 @@ mod code;
 mod collab;
 mod deploy;
 mod destruction;
+mod detail;
 mod electric;
 mod gas;
 mod heat;
@@ -905,6 +906,9 @@ impl EditorUi {
             PaletteAction::Settings => self.show_settings = true,
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
+            }
+            PaletteAction::DetailZones => {
+                se_detail::DetailView::toggle(&mut state.engine.world);
             }
             PaletteAction::Learn => self.open_learn(),
             PaletteAction::Help(id) => self.open_help(id),

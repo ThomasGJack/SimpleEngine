@@ -139,6 +139,9 @@ pub struct SoftBody {
     pub(crate) contact_load: Real,
     #[cfg_attr(feature = "serde-serialize", serde(default))]
     pub(crate) load_extra_substeps: u8,
+    /// SimpleEngine: see [`Self::set_elastic_slack`].
+    #[cfg_attr(feature = "serde-serialize", serde(default))]
+    pub(crate) elastic_slack: Real,
     /// The soft body this one was split off from by a tear or a cut (see
     /// [`Self::origin`]).
     #[cfg_attr(feature = "serde-serialize", serde(default))]

@@ -1563,6 +1563,8 @@ impl Physics3d {
         // Rapier serre quatre fois plus les contacts des corps mous : plus vite que les sous-pas, ce
         // ressort rend plus qu'il n'a reçu, et une balle de mousse roulait des minutes.
         p.soft_bodies.contact_stiffening = 1.0;
+        // Résolution directe jusqu'aux plus gros maillages permis : elle est gardée d'un pas à l'autre.
+        p.soft_bodies.fem.max_dense_dofs = 4000;
         self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();

@@ -113,6 +113,8 @@ pub enum PaletteAction {
     Settings,
     /// Formes de collision par-dessus les modèles.
     Collisions,
+    /// Zones de la simulation à détail variable dans la vue.
+    DetailZones,
     /// Panneau « Apprendre ».
     Learn,
     /// Article d'aide.
@@ -278,6 +280,7 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Cadrer la scène", "Scène", A::Frame),
         entry("Cadrer la sélection", "Scène", A::FrameSelection),
         entry("Montrer les collisions", "Scène", A::Collisions),
+        entry("Montrer le détail des simulations", "Scène", A::DetailZones),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Avancer d'un pas", "Lecture", A::Step),
