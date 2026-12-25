@@ -85,7 +85,7 @@ impl LoadingPage {
             .and_then(|text| Timings::parse(&text))
             .unwrap_or_default();
         let key = format!("online:{address}");
-        let guide = timings.guide(&key);
+        let guide = timings.guide(&key, "");
         let known = [steps::CONNECT, steps::SCENE, steps::MODELS];
         let mut page = Self {
             base: base.to_owned(),
@@ -371,7 +371,7 @@ impl LoadingPage {
         self.over = true;
         self.loading.close();
         self.timings
-            .record(self.loading.key(), self.loading.timeline());
+            .record(self.loading.key(), "", self.loading.timeline());
         if let (Some(storage), Ok(text)) = (
             crate::browser::settings(),
             serde_json::to_string(&self.timings),

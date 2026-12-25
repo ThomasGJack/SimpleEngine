@@ -22,6 +22,6 @@ pub use progress::{
     Answer, Failure, FailureKind, Loading, LoadingLook, LoadingOrder, LoadingOrders,
     LoadingPreview, Step, StepState, Unit, steps,
 };
-pub use timings::{Moment, StepTiming, TIMINGS_FILE, Timeline, Timings};
+pub use timings::{Guide, Moment, StepTiming, TIMINGS_FILE, Timeline, Timings};
 #[cfg(feature = "render")]
 pub use view::LoadingView;

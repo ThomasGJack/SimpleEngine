@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use se_ecs::world::World;
 use glam::Vec2;
 use se_access::{ReaderAction, ReaderActions};
 use se_assets::{AssetEvent, AssetStreamer, DownloadProgress, SyncReport};
 use se_audio::{AudioEngine, DecodedSound};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_i18n::{Translator, engine_translator};
 use se_input::{Gamepads, InputState};
 use se_loading::{
@@ -105,6 +105,8 @@ pub(crate) struct LoadingScreen {
     pointer_moved: bool,
     click: bool,
     timings: Timings,
+    /// Ce programme-ci, à cette version : la carte graphique garde ses shaders d'une fois à l'autre.
+    stamp: String,
     file: Option<PathBuf>,
     /// Essai borné (`--seconds`, `--ticks`) : personne ne répondra à l'écran.
     automatic: bool,
@@ -165,6 +167,7 @@ impl LoadingScreen {
             pointer_moved: false,
             click: false,
             timings: file.as_deref().map(Timings::load).unwrap_or_default(),
+            stamp: program_stamp(),
             file,
             automatic: false,
             state: State::Idle,
@@ -346,7 +349,7 @@ impl LoadingScreen {
         let world = &mut engine.world;
         self.speak(world);
         self.read_config();
-        let guide = self.timings.guide(key);
+        let guide = self.timings.guide(key, &self.stamp);
         let mut planned: Vec<&str> = Vec::new();
         if self.online {
             planned.extend(self.mods.then_some(steps::DOWNLOAD));
@@ -568,7 +571,8 @@ impl LoadingScreen {
         self.held = false;
         self.preload = None;
         loading.close();
-        self.timings.record(loading.key(), loading.timeline());
+        self.timings
+            .record(loading.key(), &self.stamp, loading.timeline());
         if let Some(file) = &self.file
             && let Err(e) = self.timings.save(file)
         {
@@ -1093,6 +1097,22 @@ fn keep_image(
 }
 
 /// Ligne de la console : durée totale et de chaque étape.
+/// Emplacement, taille et date du programme : les pilotes rangent leurs shaders par programme.
+fn program_stamp() -> String {
+    let Ok(path) = std::env::current_exe() else {
+        return String::new();
+    };
+    let meta = std::fs::metadata(&path).ok();
+    let date = meta.as_ref().and_then(|m| m.modified().ok());
+    let date = date.and_then(|d| d.duration_since(std::time::UNIX_EPOCH).ok());
+    format!(
+        "{} {} {}",
+        path.display(),
+        meta.map_or(0, |m| m.len()),
+        date.map_or(0, |d| d.as_secs())
+    )
+}
+
 fn report(loading: &Loading, longest: Duration) -> String {
     let steps: Vec<String> = loading
         .steps()
