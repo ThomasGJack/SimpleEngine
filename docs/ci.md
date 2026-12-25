@@ -185,10 +185,12 @@ avec le même label : même environnement que la CI GitHub, aucune fenêtre sur 
 
 ### Place sur le disque
 
-Cargo garde tous les anciens binaires de test : le dossier `se-target` d'un runner grossit
-d'environ 15 Go par version testée. Au début de chaque job, la CI le mesure et l'allège s'il
-atteint 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`) : nos crates partent, les dépendances restent
-(`scripts/ci-alleger-target.sh`). Si elles pèsent encore 30 Go, le dossier est vidé en entier. Compter environ 75 Go par runner au maximum.
+Une suite complète laisse environ 80 Go de binaires dans le dossier `se-target` du runner. À la
+fin de chaque suite, la CI retire ce qui vient de nos crates et garde les dépendances compilées
+(`scripts/ci-alleger-target.sh`). Au début de la suivante, elle mesure le dossier : s'il atteint
+encore 60 Go (`SE_TARGET_MAX_GB` dans `ci.yml`, suite interrompue par exemple), elle l'allège de
+nouveau, et le vide en entier si les dépendances pèsent à elles seules 30 Go. Prévoir 100 Go libres
+par runner pendant une suite.
 
 ### Ajouter un runner
 
