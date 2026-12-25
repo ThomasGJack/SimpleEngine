@@ -143,6 +143,28 @@ electric.cable({ from = secteur, to = lampe, section = 1.5 })
 
 Pour un cordon qui peut casser, ajoute `flexible = true` et une longueur (`length`, en mètres). Si l'appareil s'éloigne trop, ses brins lâchent un à un ; avec moins de cuivre, le même courant chauffe le cordon jusqu'à faire fondre sa gaine. `repair = true` en pose un neuf.
 
+## Cordes, câbles et ponts suspendus
+
+Demande simplement : « attache la caisse à la grue avec un câble », « un pont suspendu sur le ravin », puis « combien de voitures avant qu'il casse ? ».
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `rope_create` | Tend une ficelle, une corde, un câble d'acier, une chaîne, un élastique ou un tuyau entre deux objets ou deux points |
+| `rope_set` | Change la longueur, le genre, le diamètre, ou met le treuil en marche (`winch`) |
+| `rope_state` | Donne la tension, la charge en kilos, l'usure et la part de la rupture |
+| `bridge_create` | Crée un pont suspendu entre deux points, pour voitures ou pour piétons |
+| `bridge_load` | Dit combien de voitures il tient |
+
+Une corde pèse, s'enroule autour d'un poteau, frotte, s'use sur les arêtes et casse à sa vraie charge. Passée dans plusieurs poulies (`via`), elle démultiplie l'effort. Depuis un script, tout se règle par le composant `Rope` :
+
+```lua
+local corde = entity.get(id, "Rope")
+corde.winch = -0.5 -- remonte la charge de 50 cm par seconde
+entity.set(id, "Rope", corde)
+```
+
+Le pont se creuse sous les charges et se balance sous les pas et le vent. Trop chargé, ses câbles lâchent et le tablier tombe. Essaie le projet `demos/pont-suspendu`.
+
 ## Gaz et pression
 
 `gas_volume` crée l'air d'une pièce (`room`), un réservoir (`tank`), un ballon d'hélium (`balloon`) ou une cabine (`cabin`). `gas_link` les relie par une vanne, `gas_piston` pousse un vérin.

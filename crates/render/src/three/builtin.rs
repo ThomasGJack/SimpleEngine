@@ -58,7 +58,10 @@ impl ModelData {
             "@cone" => Some(Self::cone()),
             "@planete_bleue" => Some(super::planet::planet(name, true)),
             "@planete_grise" => Some(super::planet::planet(name, false)),
-            _ => furniture::furniture(name).or_else(|| wildlife(name)),
+            _ => (furniture::furniture(name))
+                .or_else(|| wildlife(name))
+                // Morceaux de corde : personne ne les choisit, le client les met bout à bout.
+                .or_else(|| super::cordage::cordage(name)),
         }
     }
 

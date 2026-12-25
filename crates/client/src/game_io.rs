@@ -864,6 +864,21 @@ impl GameIo {
         self.input.as_mut().map(|i| &mut i.players)
     }
 
+    /// Moteur audio, ouvert au besoin ; `None` si la carte son est inutilisable.
+    pub fn open_audio(&mut self, world: &World) -> Option<&mut AudioEngine> {
+        if self.audio.is_none() && !self.audio_failed {
+            match AudioEngine::new_or_silent() {
+                Ok(engine) => self.audio = Some(engine),
+                Err(err) => {
+                    self.messages.push(err.to_string());
+                    self.audio_failed = true;
+                }
+            }
+        }
+        self.apply_volumes(world);
+        self.audio.as_mut()
+    }
+
     /// Remplace le moteur audio (tests : moteur muet).
     pub fn set_audio(&mut self, audio: AudioEngine) {
         self.spatial = SpatialAudio::new();

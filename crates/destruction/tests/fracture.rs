@@ -354,3 +354,30 @@ fn the_ball_loses_what_the_fracture_takes() {
         }
     }
 }
+
+#[test]
+fn a_violent_shock_crumbles_a_wall_and_a_slow_one_cracks_it() {
+    let pieces = |name: &str, mass: f32, speed: f32| {
+        let mut e = engine();
+        let foot = Breakable {
+            anchors: Anchors::Bottom,
+            ..Breakable::default()
+        };
+        let wall = object(&mut e, Vec3::new(4.0, 3.0, 0.2), name, foot);
+        // Une boule d'acier de cette masse.
+        let radius = (mass / 7850.0 * 0.75 / std::f32::consts::PI).cbrt();
+        let impact = Impact {
+            radius,
+            ..blow(mass, speed)
+        };
+        let hit = strike(&mut e, wall, impact);
+        println!("{name}, {mass} kg à {speed} m/s : {:?}", hit.first());
+        hit.first().map_or(0, |r| r.pieces)
+    };
+    // Une demi-tonne lancée à 90 km/h : 156 kJ, le mur part en gravats et non en grandes dalles.
+    for name in ["brick", "concrete"] {
+        assert!(pieces(name, 500.0, 25.0) > 50, "{name}");
+    }
+    // La même masse poussée au pas : quelques pans.
+    assert!((1..=20).contains(&pieces("brick", 500.0, 2.0)));
+}

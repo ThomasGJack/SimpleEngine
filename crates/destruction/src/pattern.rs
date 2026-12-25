@@ -283,8 +283,9 @@ fn cube_root(x: f32) -> f32 {
     r
 }
 
-/// Morceaux découpés d'affilée par un même cœur.
-const CELLS_PER_TASK: usize = 4;
+/// Morceaux découpés d'affilée par un même cœur : en dessous, en réveiller un autre coûte plus
+/// qu'il ne fait gagner.
+const CELLS_PER_TASK: usize = 16;
 
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
 fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
@@ -314,8 +315,9 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             let other = sites[j as usize];
             let normal = (other - site) * metric * metric;
             let offset = normal.dot((other + site) * 0.5);
-            cell.clip(normal, offset, first + j);
-            radius = reach(&cell, site);
+            if cell.clip(normal, offset, first + j) {
+                radius = reach(&cell, site);
+            }
         }
         cell
     })
@@ -508,7 +510,7 @@ impl Pattern {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn wall(pieces: u16) -> Rubble {

@@ -3,7 +3,8 @@
 //!
 //! Rien ne vient du serveur ni n'y va : chaque client calcule la chair de ce qu'il montre.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -40,6 +41,16 @@ const SETTLE: u32 = 45;
 /// Au-delà (m), la chair change de point de mesure : les nombres restent fins.
 const ANCHOR_REACH: f32 = 500.0;
 
+/// Images entre deux vérifications complètes (décor, muscles, finesse) d'un corps immobile : un
+/// objet qui le touche le fait bouger, et le réveille aussitôt.
+const REST_TURN: u8 = 120;
+/// Images entre deux partages du temps quand tous les corps sont immobiles.
+const PLAN_TURN: u8 = 16;
+/// Images dont les cellules sont gardées pour la suivante : celle qui se dessine et la prochaine.
+const PAGES: usize = 3;
+/// Écart entre deux matrices d'os (m, ou sans unité) invisible à l'écran.
+const SAME: f32 = 2e-5;
+
 /// Cellules à calculer jusqu'où un seul cœur suffit.
 const ALONE: usize = 400;
 
@@ -58,6 +69,65 @@ struct Held {
     study: Option<Study>,
     /// Chair mesurée par le jeu (`BodyGauges`) : une capture isolée la montre telle quelle.
     gauged: Option<FleshBody>,
+    shown: Shown,
+    rest: Option<Rest>,
+    /// Immobile à la dernière lecture : rien n'est à refaire tant que sa pose reste la même.
+    still: bool,
+}
+
+/// Un corps dont la chair et les muscles se sont arrêtés.
+struct Rest {
+    root: Mat4,
+    pose: Vec<Mat4>,
+    /// Images avant la prochaine vérification complète.
+    left: u8,
+}
+
+fn same(a: &Mat4, b: &Mat4) -> bool {
+    a.abs_diff_eq(*b, SAME)
+}
+
+fn same_pose(a: &[Mat4], b: &[Mat4]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+}
+
+impl Rest {
+    fn holds(&self, root: &Mat4, pose: &[Mat4]) -> bool {
+        same(&self.root, root) && same_pose(&self.pose, pose)
+    }
+}
+
+/// Ce que la dernière image a montré d'une chair.
+#[derive(Default)]
+struct Shown {
+    pose: Vec<Mat4>,
+    /// Chair au format du shader.
+    cells: Vec<Mat4>,
+    /// Voir [`FleshCells::key`].
+    key: u64,
+}
+
+/// Une clé qui n'a jamais servi, même à une autre fenêtre.
+fn fresh_key() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+impl Shown {
+    /// Range la chair à montrer dans la pose `pose` ; la clé ne change que si l'une des deux a
+    /// changé.
+    fn update(&mut self, flesh: &FleshBody, pose: &[Mat4]) {
+        let before = std::mem::take(&mut self.cells);
+        self.cells.reserve(before.len());
+        if flesh.shows() {
+            flesh.pack(&mut self.cells);
+        }
+        if self.key == 0 || !same_pose(&self.pose, pose) || before != self.cells {
+            self.key = fresh_key();
+            self.pose.clear();
+            self.pose.extend_from_slice(pose);
+        }
+    }
 }
 
 /// Ce qui tend les muscles.
@@ -89,6 +159,19 @@ impl Held {
         self.flesh.pull(torques, &self.skin, root, pose, mass, dt);
         self.flesh.step(&self.skin, root, pose, dt);
     }
+
+    /// Note que le corps s'est arrêté dans cette pose, ou qu'il bouge encore.
+    fn settle(&mut self, root: &Mat4, pose: &[Mat4], turn: u8) {
+        if !self.flesh.settled() || self.view != StudyView::Skin {
+            self.rest = None;
+        } else if self.rest.as_ref().is_none_or(|r| !r.holds(root, pose)) {
+            self.rest = Some(Rest {
+                root: *root,
+                pose: pose.to_vec(),
+                left: turn,
+            });
+        }
+    }
 }
 
 #[derive(Default)]
@@ -100,6 +183,25 @@ struct Store {
     spent: f32,
     /// Modèles de vues d'étude qui ne servent plus.
     free: Vec<ModelId>,
+    /// Points de vue pour lesquels la finesse des corps immobiles a été choisie.
+    eyes: Vec<Eye>,
+    /// Images sans partage du temps, et leur durée (s).
+    waited: (u8, f32),
+    /// Cellules des dernières images, la plus ancienne d'abord : reprises dès qu'aucune image en
+    /// cours ne s'en sert.
+    past: VecDeque<Arc<Laid>>,
+}
+
+/// Cellules d'une image, et à qui elles sont : clé et nombre de matrices, dans l'ordre.
+#[derive(Clone, Default)]
+struct Laid {
+    cells: Vec<Mat4>,
+    owners: Vec<(u64, usize)>,
+}
+
+/// `true` si `now` voit les corps à peu près comme `before`.
+fn same_eyes(before: &[Eye], now: &[Eye]) -> bool {
+    before.len() == now.len() && before.iter().zip(now).all(|(a, b)| a.alike(b, 0.1))
 }
 
 /// Un personnage de l'image qui a de la chair.
@@ -116,8 +218,7 @@ struct Slot {
 pub struct FleshFrame {
     store: Option<Arc<Mutex<Store>>>,
     slots: Vec<Slot>,
-    /// Cellules au format du shader (`Frame3d::flesh`).
-    pub(crate) cells: Vec<Mat4>,
+    laid: Arc<Laid>,
     /// Objets ajoutés à la fin de chaque liste par les vues d'étude.
     added: usize,
 }
@@ -205,7 +306,13 @@ fn look_around(store: &mut Store, slots: &[Slot], scene: &Scene3d, world: &World
     let places: HashMap<Entity, &Slot> = slots.iter().map(|s| (s.entity, s)).collect();
     for (entity, held) in &mut store.bodies {
         if let Some(slot) = places.get(entity) {
-            wanted.push((*entity, held, slot));
+            let instance = &scene.instances[slot.pieces[0]];
+            let root = from_anchor(&instance.transform, scene.origin, held.anchor);
+            let pose = pose(&scene.joint_palette, slot.joints);
+            let still = held.still && held.rest.as_ref().is_some_and(|r| r.holds(&root, pose));
+            if !still {
+                wanted.push((*entity, held, slot));
+            }
         }
     }
     wanted.par_iter_mut().for_each(|(entity, held, slot)| {
@@ -278,7 +385,7 @@ impl FleshView {
         scene.flesh = FleshFrame {
             store: Some(Arc::clone(&self.store)),
             slots,
-            cells: std::mem::take(&mut scene.flesh.cells),
+            laid: Arc::default(),
             added: 0,
         };
         Ok(())
@@ -343,6 +450,11 @@ fn prepare(
     for held in store.bodies.values_mut() {
         held.unseen += dt.max(1e-3);
     }
+    let seen_alike = same_eyes(&store.eyes, eyes);
+    let mut calm = seen_alike;
+    if !seen_alike {
+        store.eyes = eyes.to_vec();
+    }
     for slot in slots {
         let instance = &scene.instances[slot.pieces[0]];
         let Some(skeleton) = renderer.skeleton(instance.model) else {
@@ -371,6 +483,9 @@ fn prepare(
                 view: StudyView::Skin,
                 study: None,
                 gauged: None,
+                shown: Shown::default(),
+                rest: None,
+                still: false,
             };
             store.bodies.insert(slot.entity, held);
         }
@@ -378,13 +493,27 @@ fn prepare(
             continue;
         };
         held.unseen = 0.0;
-        held.muscles = Effort::of(world, slot.entity);
         held.flesh.set_build(build.build());
         let away = instance.transform.w_axis.truncate() + (scene.origin - held.anchor).as_vec3();
         if away.with_y(0.0).length() > ANCHOR_REACH {
             held.anchor = scene.origin;
         }
         let pose = pose(&scene.joint_palette, slot.joints);
+        let root = from_anchor(&instance.transform, scene.origin, held.anchor);
+        held.still = held.flesh.settled()
+            && (held.rest.as_mut()).is_some_and(|r| {
+                let turn = r.left == 0;
+                r.left = if turn { REST_TURN } else { r.left - 1 };
+                !turn && r.holds(&root, pose)
+            });
+        if held.rest.is_some() && !held.still {
+            held.flesh.doubt();
+        }
+        calm &= held.still;
+        if held.still && seen_alike {
+            continue;
+        }
+        held.muscles = Effort::of(world, slot.entity);
         let zones = detail.zones_mut(system);
         for (i, zone) in held.zones.iter().enumerate() {
             let Some((center, radius)) = held.flesh.ball(&held.skin, i, pose) else {
@@ -413,17 +542,31 @@ fn prepare(
         keep
     });
     detail.spent(system, store.spent);
-    detail.plan_system(system, dt);
+    store.waited.0 += 1;
+    store.waited.1 += dt;
+    if calm && store.waited.0 < PLAN_TURN {
+        return;
+    }
+    detail.plan_system(system, std::mem::take(&mut store.waited).1);
     let zones = detail.zones(system);
     for held in store.bodies.values_mut().filter(|h| h.unseen == 0.0) {
         for (i, zone) in held.zones.iter().enumerate() {
-            held.flesh
-                .set_detail(&held.skin, i, usize::from(zones.level(*zone)));
+            let level = usize::from(zones.level(*zone));
+            if held.flesh.detail(i) != level {
+                held.flesh.set_detail(&held.skin, i, level);
+                held.still = false;
+                held.rest = None;
+            }
         }
     }
 }
 
 impl FleshFrame {
+    /// Cellules au format du shader (`Frame3d::flesh`).
+    pub(crate) fn cells(&self) -> &[Mat4] {
+        &self.laid.cells
+    }
+
     /// Avance la chair de `dt` secondes jusqu'aux places de `lists` (une liste d'objets par vue,
     /// mesurée depuis `origin`) et range les cellules à dessiner. `fresh` : image isolée, où la
     /// chair doit déjà être tassée.
@@ -435,12 +578,12 @@ impl FleshFrame {
         dt: f32,
         fresh: bool,
     ) {
-        self.cells.clear();
         for list in lists.iter_mut() {
             list.truncate(list.len() - self.added.min(list.len()));
         }
         self.added = 0;
         let Some(store) = self.store.as_ref().filter(|_| !self.slots.is_empty()) else {
+            self.laid = Arc::default();
             return;
         };
         let Some(list) = lists.first() else { return };
@@ -457,7 +600,9 @@ impl FleshFrame {
             .filter_map(|(entity, held)| {
                 let (transform, joints) = roots.get(entity)?;
                 let root = from_anchor(transform, origin, held.anchor);
-                Some((held, root, pose(palette, *joints)))
+                let pose = pose(palette, *joints);
+                held.still &= held.rest.as_ref().is_some_and(|r| r.holds(&root, pose));
+                (fresh || !held.still).then_some((held, root, pose))
             })
             .collect();
         let work = |(held, root, pose): &mut (&mut Held, Mat4, &[Mat4])| {
@@ -470,6 +615,9 @@ impl FleshFrame {
             } else {
                 held.step(root, pose, dt.min(LONGEST));
             }
+            held.shown.update(&held.flesh, pose);
+            // Les corps immobiles ne sont pas tous revérifiés à la même image.
+            held.settle(root, pose, held.shown.key as u8 % REST_TURN);
             if let Some(study) = &mut held.study {
                 study.follow(&held.flesh, &held.skin, pose);
             }
@@ -481,17 +629,49 @@ impl FleshFrame {
         } else {
             moving.iter_mut().for_each(work);
         }
+        self.laid = Arc::default();
+        let mut page = store.past.pop_front().unwrap_or_default();
+        if Arc::get_mut(&mut page).is_none() {
+            // Une image pas encore finie s'en sert : une page de plus.
+            store.past.push_front(std::mem::take(&mut page));
+        }
+        let Laid { cells, owners } = Arc::make_mut(&mut page);
+        let mut end = 0;
+        // Tant que tout ce qui précède a gardé sa taille, chacun est resté à sa place.
+        let mut kept = true;
+        let mut laid = Vec::with_capacity(self.slots.len());
         for slot in &self.slots {
             let Some(held) = store.bodies.get(&slot.entity) else {
                 continue;
             };
             let studied = held.view != StudyView::Skin;
             let flesh = (studied || held.flesh.shows()).then(|| {
-                let start = self.cells.len() as u32;
-                held.flesh.pack(&mut self.cells);
+                let start = end;
+                let same = owners.get(laid.len());
+                if held.shown.cells.is_empty() {
+                    // Rien ne dépasse, mais la vue d'étude a besoin des repères.
+                    cells.truncate(start);
+                    held.flesh.pack(cells);
+                    end = cells.len();
+                    kept = false;
+                    laid.push((0, end - start));
+                } else {
+                    let own = &held.shown.cells;
+                    end += own.len();
+                    if cells.len() < end {
+                        cells.resize(end, Mat4::ZERO);
+                    }
+                    // Un corps immobile laisse ses cellules où elles sont.
+                    if !kept || same != Some(&(held.shown.key, own.len())) {
+                        cells[start..end].copy_from_slice(own);
+                    }
+                    kept &= same.is_some_and(|(_, count)| *count == own.len());
+                    laid.push((held.shown.key, own.len()));
+                }
                 FleshCells {
                     look: skin_look(held.view),
-                    ..FleshCells::new(start, self.cells.len() as u32 - start)
+                    key: held.shown.key,
+                    ..FleshCells::new(start as u32, (end - start) as u32)
                 }
             });
             for list in lists.iter_mut() {
@@ -505,6 +685,11 @@ impl FleshFrame {
                 self.added += add_study(lists, slot, held);
             }
         }
+        cells.truncate(end);
+        *owners = laid;
+        self.laid = Arc::clone(&page);
+        store.past.truncate(PAGES - 1);
+        store.past.push_back(page);
         store.spent = start.elapsed().as_secs_f32() * 1e3;
     }
 

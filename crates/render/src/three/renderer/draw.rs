@@ -539,7 +539,11 @@ impl Renderer3d {
         if let Some(mut early) = early.take() {
             self.timer.mark(&mut early, "Lueur (GI dynamique)");
             cpu.mark("Lueur et TLAS");
-            gpu.queue.submit(std::iter::once(early.finish()));
+            if self.warming {
+                self.warm_parts.push(early.finish());
+            } else {
+                gpu.queue.submit(std::iter::once(early.finish()));
+            }
             early_submit_ms = cpu.mark(EARLY_SUBMIT_STAGE);
             self.early_submitted = true;
             self.timer.mark(encoder, EARLY_WAIT_PASS);
@@ -631,12 +635,13 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        self.flesh.record(gpu, encoder, &self.joints, &self.models);
         // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
         Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
         write_slots(&gpu.queue, &self.view_buffer, &views);
         gpu.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::bytes_of(&plan.uniform));
-        self.timer.mark(encoder, "préparation (CPU → GPU)");
+        self.mark_pass(gpu, encoder, "préparation (CPU → GPU)");
         cpu.mark("tri par vue, poses et envoi des instances");
 
         // Maille d'abord : ses clusters retenus pour la caméra projettent aussi leur ombre.
@@ -665,7 +670,7 @@ impl Renderer3d {
             self.nature
                 .prepare(gpu, sky, &frame.camera, size, frame.grass);
         }
-        self.timer.mark(encoder, "Maille et nature (préparation)");
+        self.mark_pass(gpu, encoder, "Maille et nature (préparation)");
         // Phase 106 : sans image précédente, le ciel est calculé en entier.
         let vault = settings.sky.enabled && frame.continuous && frame.sky.is_some();
         match (&frame.sky, frame.clouds) {
@@ -687,7 +692,7 @@ impl Renderer3d {
             }
             _ => self.clouds.rest(gpu),
         }
-        self.timer.mark(encoder, "ombre des nuages");
+        self.mark_pass(gpu, encoder, "ombre des nuages");
         match &frame.sky {
             Some(sky) if vault => {
                 let living = frame.clouds.filter(|_| sky.living);
@@ -722,20 +727,20 @@ impl Renderer3d {
                         ),
                     },
                 );
-                self.timer.mark(encoder, "nuages (Voûte)");
+                self.mark_pass(gpu, encoder, "nuages (Voûte)");
             }
             _ => self.vault.rest(),
         }
         self.shadow_passes(encoder, &culled, &plan, crowd_shadows);
         self.sun_tint_passes(encoder, &culled, &plan);
-        self.timer.mark(encoder, "ombres");
+        self.mark_pass(gpu, encoder, "ombres");
         self.gi_passes(gpu, encoder, frame, &culled, &plan);
-        self.timer.mark(encoder, "sondes GI");
+        self.mark_pass(gpu, encoder, "sondes GI");
         self.env_passes(gpu, encoder, frame, &culled, &plan);
-        self.timer.mark(encoder, "sonde de reflets");
+        self.mark_pass(gpu, encoder, "sonde de reflets");
         if self.volumes.count() > 0 {
             self.light_volumes(gpu, encoder);
-            self.timer.mark(encoder, "lumière dans la fumée");
+            self.mark_pass(gpu, encoder, "lumière dans la fumée");
         }
         cpu.mark("ombres et sondes (enregistrement)");
 
@@ -827,7 +832,7 @@ impl Renderer3d {
         // Phase 93 : pré-passe des occulteurs, pyramide Hi-Z, tri sur le GPU.
         if culled.occlusion.is_some() {
             self.record_occlusion(gpu, encoder, &culled, main_view_proj, (size, msaa));
-            self.timer.mark(encoder, "pré-passe et occlusion (Hi-Z)");
+            self.mark_pass(gpu, encoder, "pré-passe et occlusion (Hi-Z)");
         }
         let rt_frame = RtFrame {
             lod_gap: lod_gap(&settings, focal),
@@ -887,7 +892,7 @@ impl Renderer3d {
             (msaa, late || has_liquid, settings.culling.depth_first),
             rt_group.as_ref(),
         );
-        self.timer.mark(encoder, "scène (opaques, ciel, foules)");
+        self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");
         // Phase 124 : vitesse des objets, pour l'éclairage ultra, la TAA et le flou de mouvement.
         self.velocity_pass(
             gpu,
@@ -903,7 +908,7 @@ impl Renderer3d {
                 frame.continuous && (rt_light || rt_hybrid || taa || settings.motion_blur.enabled),
             ),
         );
-        self.timer.mark(encoder, "vitesse des objets");
+        self.mark_pass(gpu, encoder, "vitesse des objets");
         let mut lit_by_rays = false;
         if rt_light {
             lit_by_rays = self.run_path_light(
@@ -914,7 +919,7 @@ impl Renderer3d {
                 proj * view,
                 !frame.continuous,
             );
-            self.timer.mark(encoder, "éclairage ultra : écriture");
+            self.mark_pass(gpu, encoder, "éclairage ultra : écriture");
         }
         if has_liquid {
             if has_glass {
@@ -927,7 +932,7 @@ impl Renderer3d {
                 self.accumulate_transparent(gpu, encoder, &settings, &culled, view, &rt_group);
             }
             self.draw_liquids(gpu, encoder, frame, msaa, (late, has_glass));
-            self.timer.mark(encoder, "liquides");
+            self.mark_pass(gpu, encoder, "liquides");
         }
         // Passe tardive : décals (profondeur lue), verre et particules (profondeur testée).
         // Maille relit aussi la profondeur (pyramide pour l'image suivante).
@@ -937,12 +942,12 @@ impl Renderer3d {
         }
         if mirrors && !has_liquid {
             self.trace_glass(gpu, encoder, &culled.main, &rt_frame, frame);
-            self.timer.mark(encoder, "reflets des vitres");
+            self.mark_pass(gpu, encoder, "reflets des vitres");
         }
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
         if self.effects.has_particles() {
-            self.bind_particles(gpu);
+            self.bind_particles(gpu, encoder, size);
         }
         if volumes > 0
             && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
@@ -1013,7 +1018,7 @@ impl Renderer3d {
                 self.nature
                     .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
             }
-            self.timer.mark(encoder, "brouillard et pluie");
+            self.mark_pass(gpu, encoder, "brouillard et pluie");
         }
 
         // Phase 104 : reflets / AO ray tracés depuis le G-buffer, ou image path tracée.
@@ -1125,7 +1130,7 @@ impl Renderer3d {
                 &frame.style,
             );
         }
-        self.timer.mark(encoder, "agrandissement FSR et style");
+        self.mark_pass(gpu, encoder, "agrandissement FSR et style");
         if !frame.panels.is_empty() {
             self.post.copy_depth(&gpu.device, encoder);
             if let (Some(panels), Some((depth, _))) = (&self.panels, self.post.scene_views()) {
@@ -1139,7 +1144,7 @@ impl Renderer3d {
                     frame.panels,
                 );
             }
-            self.timer.mark(encoder, "panneaux d'interface");
+            self.mark_pass(gpu, encoder, "panneaux d'interface");
         }
         self.timer.end_frame(encoder);
         cpu.mark("scène et post-traitement (enregistrement)");

@@ -431,6 +431,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
+    defs.extend(crate::ropes::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::lab::defs());
     defs.extend(crate::detail::defs());
@@ -452,6 +453,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::creator::defs());
     // Phase 147 : jeu sur téléphone.
     defs.extend(crate::mobile::defs());
+    // Phase 180 : écran de chargement.
+    defs.extend(crate::loading::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
     defs.extend(crate::mod_tools::defs());

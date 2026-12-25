@@ -108,7 +108,12 @@ impl Renderer3d {
     }
 
     /// Lumières, ombres et profondeur de l'image pour les particules.
-    pub(super) fn bind_particles(&mut self, gpu: &GpuContext) {
+    pub(super) fn bind_particles(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+    ) {
         let Some((depth, _)) = self.post.scene_views() else {
             return;
         };
@@ -121,5 +126,6 @@ impl Renderer3d {
                 depth,
             },
         );
+        self.effects.gather_veils(gpu, encoder, size, depth);
     }
 }

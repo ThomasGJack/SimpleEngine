@@ -803,7 +803,13 @@ impl Renderer3d {
                 let animated =
                     instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated());
                 if animated {
-                    return None;
+                    // Un corps dont la chair et les os n'ont pas changé garde son ombre.
+                    let key = instance.skin_key();
+                    if key == 0 {
+                        return None;
+                    }
+                    sig.add(key as u32);
+                    sig.add((key >> 32) as u32);
                 }
                 sig.add(instance.model.0);
                 sig.add(model.map_or(0, |m| m.revision));

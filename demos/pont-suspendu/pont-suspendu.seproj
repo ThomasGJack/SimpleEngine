@@ -1,0 +1,10 @@
+# Exemple SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.1.0"
+name = "Pont suspendu"
+description = "Un pont suspendu sur un ravin, une grue qui lève une caisse au bout d'un câble, une chaîne et une corde nouée autour d'un poteau. Demande à ton IA combien de voitures le pont tient, puis essaie."
+game_version = "0.1.0"
+executable = "PontSuspendu"
+assets = "assets"
+start_scene = "scenes/pont.sescene"
+filter = "linear"

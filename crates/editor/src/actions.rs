@@ -1321,6 +1321,42 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Patine",
         mcp: tools(&["patine_import"]),
     },
+    // Écran de chargement (phase 180)
+    EditorAction {
+        label: "Écrire les réglages de l'écran de chargement (style, couleurs, logo, astuces…)",
+        place: "Chargement",
+        mcp: tools(&["loading_screen_set"]),
+    },
+    EditorAction {
+        label: "Ajouter une étape",
+        place: "Chargement",
+        mcp: tools(&["loading_screen_set"]),
+    },
+    EditorAction {
+        label: "Retirer l'étape",
+        place: "Chargement",
+        mcp: tools(&["loading_screen_set"]),
+    },
+    EditorAction {
+        label: "Remettre les réglages du moteur",
+        place: "Chargement",
+        mcp: tools(&["loading_screen_set"]),
+    },
+    EditorAction {
+        label: "Dessiner mon écran",
+        place: "Chargement",
+        mcp: tools(&["loading_screen_export"]),
+    },
+    EditorAction {
+        label: "Voir une attente",
+        place: "Chargement",
+        mcp: tools(&["loading_preview"]),
+    },
+    EditorAction {
+        label: "Arrêter l'attente",
+        place: "Chargement",
+        mcp: tools(&["loading_preview"]),
+    },
     EditorAction {
         label: "Charger",
         place: "Semis",

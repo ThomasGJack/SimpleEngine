@@ -28,6 +28,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
 - [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
+- [loading](#loading) : Écran de chargement et étapes du jeu (6)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -2077,6 +2078,74 @@ Scènes du jeu, triées par nom.
 
 ```lua
 log.info(table.concat(scene.list(), ", "))
+```
+
+## loading
+
+Écran de chargement et étapes du jeu.
+
+### loading.show
+
+`loading.show()`
+
+Montre l'écran de chargement jusqu'à loading.hide(). Le jeu tourne derrière.
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.step
+
+`loading.step(id: string, done: number, total: number?, text: string?)`
+
+Avancement d'une étape du jeu : « 34 sur 52 ». Sans total, l'écran dit « en cours ». text = nom montré, ou @clé d'une traduction. L'écran attend loading.finish(id).
+
+```lua
+loading.step("monde", 3, 10, "Génération du monde")
+loading.finish("monde")
+```
+
+### loading.finish
+
+`loading.finish(id: string)`
+
+Termine une étape du jeu. Quand il n'en reste plus, la partie commence.
+
+```lua
+loading.step("monde", 1)
+loading.finish("monde")
+```
+
+### loading.hide
+
+`loading.hide()`
+
+Retire l'écran montré par loading.show().
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.active
+
+`loading.active(): boolean`
+
+Vrai tant que l'écran de chargement cache le jeu.
+
+```lua
+if not loading.active() then log.info("le joueur voit le jeu") end
+```
+
+### loading.progress
+
+`loading.progress(): number`
+
+Avancement de 0 à 1 ; 1 quand rien ne se charge.
+
+```lua
+log.info("chargement", loading.progress())
 ```
 
 ## ui

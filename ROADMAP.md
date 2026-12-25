@@ -560,7 +560,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
 
-**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). Rien de tout cela n'est encore livré.
+**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). La phase 180 est faite ; le reste n'est pas encore livré.
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 
@@ -623,7 +623,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AQ — Habiller son jeu
 
-### [ ] Phase 180 — Écrans de chargement
+### [x] Phase 180 — Écrans de chargement
 - **Vague :** feuille de route 3
 - **Pourquoi :** un créateur ne peut pas choisir ce que son joueur voit pendant une attente, et le joueur ne sait pas où elle en est.
 - **Déjà là, à réutiliser :** au démarrage d'un jeu 3D, `Warmup` (`crates/client/src/warmup.rs`) crée le moteur, lit les modèles et compile les shaders de la scène sur d'autres fils, et mesure la durée de chaque étape ; les écrans `.seui` ont déjà un nœud `bar`, des thèmes et des transitions ; `assets/ui/loading.seui` donne une maquette ; `scene.load` change de scène.
@@ -642,6 +642,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
   - **coût :** l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
   - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
+- **État (2026-12-25) :** fait. Mesuré sur le PC fixe (RTX 5070 Ti, Dernier Virage, 1600 x 900, qualité haute) : l'écran allonge l'attente de 0,7 % au plus ; pire image 98 ms quand tous les shaders se recompilent, 25 ms quand le pilote les a gardés ; barre à 9 points près au plus sur cinq lancements de suite, lents (25,7 s) et rapides (2,8 s) mêlés, sans jamais reculer. Jeu en ligne qui télécharge ses assets : 4,4 points près, mesuré en conteneur, comme les trois échecs et « Réessayer ». Sur le PC fixe, un petit jeu 2D (Pong) est prêt 50 ms après l'ouverture de sa fenêtre : la barre n'a pas le temps de s'y lire. Pas essayé : un téléphone, et la 3D WebGPU dans un navigateur (seule la vue simplifiée l'a été).
 
 ## Bloc AR — Corps en chair et en muscles
 
@@ -931,7 +932,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
 
-### [ ] Phase 190 — Marcher et courir comme une personne
+### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)
 - **Pourquoi :** les personnages marchent, tournent et montent des marches, mais rien ne compare leur vitesse, leurs appuis et leur poids au sol à ceux d'une vraie personne.
 - **Référence :** fiche [`15_marche.md`](docs/references-calculees/docs/15_marche.md), mouvements captés d'une personne de 1,755 m et 80 kg.
@@ -966,6 +967,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** l'analyse fermée ne coûte rien ; la pose des pieds de cent personnages proches prend moins de 0,5 ms par image sur le PC fixe ;
   - **débutant :** un personnage neuf ou importé, de 1,20 à 2,10 m, marche, court, tourne et monte un escalier sans glisser, avec les seules touches du modèle de jeu ;
   - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
+- **État (2026-12-25) :** fait. Le composant `Stride` marche, court, tourne, s'arrête et prend les escaliers dans les tolérances du tableau, à douze moments du pas et de 1,20 à 2,10 m ; `gait_check` (MCP) rend le tableau, ce qui cloche et l'image. Sur le PC fixe (Ryzen 7 9800X3D), les pieds de cent personnages proches prennent 0,06 ms par image. Limites : à 6 m/s, un pied peut glisser de 2,5 cm, et de plus à l'instant où un jeu nerveux change de direction d'un coup ; un modèle Mixamo qui se relève d'une chute physique n'est pas encore retourné.
 
 ### [ ] Phase 191 — Feu comparé aux lois publiées
 - **Vague :** feuille de route 3 (après la phase 184)

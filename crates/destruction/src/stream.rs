@@ -5,7 +5,7 @@
 //! corrigé que lorsqu'il s'écarte de la trajectoire prévue, du plus visible au moins visible,
 //! dans la limite du débit choisi.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use glam::{DVec3, Quat, Vec3};
 use se_core::FixedStep;
@@ -37,6 +37,8 @@ const TOLERANCE: (f32, f32) = (0.02, 0.004);
 const RESERVE: f32 = 1.0;
 /// Octets par seconde tolérés en plus des deux budgets : voix, sons, messages.
 const BESIDES: f32 = 2048.0;
+/// Hausse attendue du débit des entités pendant une cassure (mesurée : 6,5 puis 9,7 Ko/s).
+const GROWTH: f32 = 0.6;
 /// Part de la réserve que les corrections en vol laissent aux annonces d'une cassure.
 const KEPT: f32 = 0.25;
 /// Octets d'une trame, pour tenir dans un paquet.
@@ -75,6 +77,8 @@ struct SentSoft {
 
 #[derive(Default)]
 struct Viewer {
+    /// Octets envoyés à chaque tick de la dernière seconde.
+    recent: VecDeque<u32>,
     allowance: f32,
     rubbles: HashMap<Entity, SentRubble>,
     softs: HashMap<Entity, SentSoft>,
@@ -211,8 +215,17 @@ pub fn send(net: &mut NetServer, world: &mut World) {
         viewer.allowance = (viewer.allowance + rate * dt).min(rate * RESERVE);
         // Pendant un effondrement, les éléments entiers qui tombent prennent aussi leur part :
         // les morceaux attendent, pour que la somme tienne dans les deux budgets.
+        let second = (1.0 / dt).round().max(1.0) as usize;
+        while viewer.recent.len() >= second {
+            viewer.recent.pop_front();
+        }
+        let own: u32 = viewer.recent.iter().sum();
         let room = net.load_of(id).map_or(f32::MAX, |(sent, budget)| {
-            budget as f32 + rate + BESIDES - sent as f32
+            // Ce que les entités pourront encore prendre dans la même seconde : des objets qui
+            // cassent en font envoyer davantage juste après la rafale des morceaux.
+            let entities = sent.saturating_sub(own) as f32;
+            let growth = (GROWTH * entities).min(budget as f32 + BESIDES - entities);
+            budget as f32 + rate + BESIDES - sent as f32 - growth.max(0.0)
         });
         let saved = (viewer.allowance - room.max(0.0)).max(0.0);
         viewer.allowance -= saved;
@@ -250,6 +263,7 @@ pub fn send(net: &mut NetServer, world: &mut World) {
             (tick, gravity, rate * RESERVE),
         );
         viewer.allowance += saved;
+        viewer.recent.push_back(bytes);
         sent |= bytes > 0;
         stream.bytes.insert(id, bytes);
     }
@@ -281,7 +295,7 @@ fn rubbles_now(
                     && stream.last.get(&key).is_some_and(|old| {
                         let k = drag.get(usize::from(s.shard)).copied().unwrap_or(0.0);
                         let air = k * s.velocity.length() * s.velocity.y;
-                        ((s.velocity.y - old.y) / dt + gravity + air).abs() > 0.5 * gravity
+                        ((s.velocity.y - old.y) / dt + gravity + air).abs() > 0.3 * gravity
                     });
                 if !s.resting {
                     speeds.insert(key, s.velocity);
