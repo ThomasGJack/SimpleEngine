@@ -234,3 +234,12 @@ jobs:
         with:
           name: durees-des-tests
           path: durees
+      - name: Rendre la place prise par nos binaires (runner interne)
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        # Une suite laisse environ 80 Go de binaires que la suivante recompile de toute façon.
+        # Rendus dès la fin, ils ne remplissent pas le disque du PC entre deux lots. Un ménage
+        # raté ne change pas le résultat des tests : le début de la suite suivante le refait.
+        continue-on-error: true
+        run: |
+          dir='${{ runner.workspace }}/se-target'
+          scripts/ci-alleger-target.sh "$(cygpath -u "$dir" 2>/dev/null || echo "$dir")"
