@@ -151,13 +151,22 @@ impl Solid {
     }
 
     /// Endroit du trait de `a` à `b` le plus proche du solide : part du trait et surface. Pour une
-    /// forme bombée, la distance n'a qu'un creux.
+    /// forme bombée, la distance n'a qu'un creux. Rien si tout le trait reste plus loin que `limit`.
     #[must_use]
-    pub fn closest_on(&self, pose: &rp::Pose, a: DVec3, b: DVec3) -> Option<(f64, Near)> {
+    pub fn closest_on(
+        &self,
+        pose: &rp::Pose,
+        (a, b): (DVec3, DVec3),
+        limit: f64,
+    ) -> Option<(f64, Near)> {
         let gap = |t: f64| {
             self.nearest(pose, a.lerp(b, t), DVec3::ZERO)
                 .map_or(0.0, |n| n.distance)
         };
+        // La distance ne varie jamais plus vite que la place sur le trait.
+        if gap(0.5) - 0.5 * a.distance(b) > limit {
+            return None;
+        }
         // Premier tri à cinq endroits, puis section dorée autour du meilleur.
         const LOOKS: usize = 4;
         let mut best = (0, f64::MAX);
@@ -166,6 +175,9 @@ impl Solid {
             if g < best.1 {
                 best = (i, g);
             }
+        }
+        if best.1 - a.distance(b) / (2 * LOOKS) as f64 > limit {
+            return None;
         }
         let at = |i: usize| i as f64 / LOOKS as f64;
         let (mut lo, mut hi) = (at(best.0.saturating_sub(1)), at((best.0 + 1).min(LOOKS)));

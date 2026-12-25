@@ -365,6 +365,46 @@ fn glass_tints_the_sun_instead_of_casting_a_full_shadow() {
     }
 }
 
+/// Une vitre debout, soleil de biais : elle ne se fait pas d'ombre à elle-même par petits triangles.
+#[test]
+fn an_upright_pane_does_not_shade_itself() {
+    let Ok(mut renderer) = OffscreenRenderer::new(SIZE, SIZE) else {
+        eprintln!("pas de GPU : test ignoré");
+        return;
+    };
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let mut pane = ModelInstance::new(cube, Mat4::from_scale(Vec3::new(4.0, 4.0, 0.006)));
+    pane.material = Some(MaterialOverride {
+        base_color: [0.6, 0.7, 0.7, 0.5],
+        roughness: 1.0,
+        ..MaterialOverride::default()
+    });
+    let instances = [pane];
+    let camera = Camera3d::look_at(Vec3::new(0.0, 0.0, 3.0), Vec3::ZERO);
+    let mut f = frame(&instances, &[], camera, Quality::Low);
+    f.light.intensity = 3.0;
+    f.light.direction = Vec3::new(0.7, -0.8, -0.35);
+    let image = renderer.render_3d(&f).unwrap();
+    save("vitre_debout", &image);
+    let green = |x: u32, y: u32| image.rgba()[((y * SIZE + x) * 4 + 1) as usize];
+    // La lumière varie doucement d'un bord à l'autre : on juge l'écart entre pixels voisins.
+    let (mut least, mut step) = (u8::MAX, 0);
+    for y in SIZE / 4..SIZE * 3 / 4 {
+        for x in SIZE / 4..SIZE * 3 / 4 {
+            let here = green(x, y);
+            least = least.min(here);
+            step = step
+                .max(here.abs_diff(green(x + 1, y)))
+                .max(here.abs_diff(green(x, y + 1)));
+        }
+    }
+    println!("vitre debout : au moins {least}, {step} d'écart entre voisins");
+    assert!(least > 20, "vitre non éclairée : {least}");
+    assert!(step <= 4, "vitre tachée : {step} d'écart entre voisins");
+}
+
 /// Un feu de voiture : la lumière du modèle, éteinte, telle quelle ou à moitié.
 #[test]
 fn a_model_glows_as_much_as_asked() {

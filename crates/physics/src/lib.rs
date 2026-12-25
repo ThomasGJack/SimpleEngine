@@ -93,7 +93,8 @@ pub use physics3d::{
 };
 pub use points::Shared;
 pub use query3d::{
-    QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape, surface_in,
+    QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape, sunk_in,
+    surface_in,
 };
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
@@ -101,6 +102,7 @@ pub use statics::{StaticCollider3d, StaticShape3d};
 pub use touch::touch_point;
 pub use view::CollisionView;
 pub use walls::{SolidShape, WallContact};
+pub use workers::share;
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,

@@ -47,13 +47,18 @@ fn vs_occluder(in: VertexIn) -> @builtin(position) vec4<f32> {
 
 fn placed_skinned(in: VertexIn, skin: SkinIn) -> vec4<f32> {
     let base = in.joint_info.x;
-    let m = joints[base + skin.joint_ids.x] * skin.weights.x
-        + joints[base + skin.joint_ids.y] * skin.weights.y
-        + joints[base + skin.joint_ids.z] * skin.weights.z
-        + joints[base + skin.joint_ids.w] * skin.weights.w;
-    let model = mat4x4<f32>(in.model_0, in.model_1, in.model_2, in.model_3);
-    let p = (m * vec4<f32>(in.position, 1.0)).xyz;
     let up = vec3<f32>(0.0, 1.0, 0.0);
+    let model = mat4x4<f32>(in.model_0, in.model_1, in.model_2, in.model_3);
+    if (in.joint_info.w & FLESH_READY) != 0u {
+        let f = flesh(in.joint_info.w, base, in.position, up, skin.joint_ids, skin.weights, up, up);
+        return shadow_pass.light_view_proj * model * vec4<f32>(f.position, 1.0);
+    }
+    let ids = flesh_bones(skin.joint_ids);
+    let m = joints[base + ids.x] * skin.weights.x
+        + joints[base + ids.y] * skin.weights.y
+        + joints[base + ids.z] * skin.weights.z
+        + joints[base + ids.w] * skin.weights.w;
+    let p = (m * vec4<f32>(in.position, 1.0)).xyz;
     let f = flesh(in.joint_info.w, base, in.position, up, skin.joint_ids, skin.weights, p, up);
     return shadow_pass.light_view_proj * model * vec4<f32>(f.position, 1.0);
 }

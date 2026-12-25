@@ -22,6 +22,7 @@ use crate::hull::{SIDES, VehicleHull, turned};
 use crate::impact::{BODY_FRICTION, Body, collide};
 use crate::params::VehicleParams;
 use crate::physics::wrap_angle;
+use crate::solid::kept;
 use crate::state::VehicleState;
 
 /// Écart de position (m) entre deux instants essayés le long d'un pas.
@@ -387,40 +388,26 @@ pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>,
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
-    let mut query = world.query::<(
-        Entity,
-        &EntityId,
-        &Vehicle,
-        &VehicleState,
-        Option<&ScriptedMotion>,
-        Option<&VehicleShell>,
-        Option<&VehicleHull>,
-    )>();
     // Les places d'abord : une voiture loin des autres n'est pas recopiée.
-    let mut found: Vec<_> = query
-        .iter(world)
-        .map(|(entity, id, v, state, driven, shell, hull)| {
-            let boxed;
-            let reach = if let Some(hull) = hull {
-                hull.reach()
-            } else {
-                boxed = VehicleHull::of_params(&v.params);
-                boxed.reach()
-            };
-            (
-                *id,
-                Spot::new(state, reach),
-                entity,
-                v,
-                state,
-                driven,
-                shell,
-                hull,
-            )
-        })
-        .collect();
+    type Shape = (
+        Entity,
+        &'static EntityId,
+        &'static Vehicle,
+        &'static VehicleState,
+        Option<&'static VehicleHull>,
+    );
+    let mut found: Vec<(EntityId, Entity, Spot)> = kept::<Shape, (), _>(world, |query, world| {
+        let spot = |(entity, id, v, state, hull): (_, &EntityId, &Vehicle, _, Option<_>)| {
+            let reach = hull.map_or_else(
+                || VehicleHull::of_params(&v.params).reach(),
+                VehicleHull::reach,
+            );
+            (*id, entity, Spot::new(state, reach))
+        };
+        query.iter(world).map(spot).collect()
+    });
     found.sort_unstable_by_key(|f| f.0);
-    let spots: Vec<Spot> = found.iter().map(|f| f.1).collect();
+    let spots: Vec<Spot> = found.iter().map(|f| f.2).collect();
     let pairs = near_pairs(&spots, dt);
     let mut hits = Vec::new();
     let mut crashes = Vec::new();
@@ -434,18 +421,24 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
             *p = rank;
         }
         let pairs: Vec<_> = pairs.iter().map(|&(i, j)| (place[i], place[j])).collect();
+        let shared = &*world;
         let mut cars: Vec<Car> = found
-            .into_iter()
+            .iter()
             .zip(&place)
             .filter(|(_, p)| **p != usize::MAX)
-            .map(|(car, _)| car)
-            .map(|(_, _, entity, v, state, driven, shell, hull)| {
-                let hull = hull
+            .filter_map(|(&(_, entity, _), _)| {
+                let v = shared.get::<Vehicle>(entity)?;
+                let hull = shared
+                    .get::<VehicleHull>(entity)
                     .cloned()
                     .unwrap_or_else(|| VehicleHull::of_params(&v.params));
-                let mut car = Car::new(entity, v.params.clone(), hull, *state, driven.is_some());
-                car.stiffness = shell.map_or(1.0, |s| s.stiffness);
-                car
+                let state = *shared.get::<VehicleState>(entity)?;
+                let driven = shared.get::<ScriptedMotion>(entity).is_some();
+                let mut car = Car::new(entity, v.params.clone(), hull, state, driven);
+                car.stiffness = shared
+                    .get::<VehicleShell>(entity)
+                    .map_or(1.0, |s| s.stiffness);
+                Some(car)
             })
             .collect();
         // Tour où chaque voiture a bougé pour la dernière fois, et où chaque paire a été vue :

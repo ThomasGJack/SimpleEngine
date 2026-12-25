@@ -788,6 +788,11 @@ impl ToolContext<'_> {
             report.window,
             report.budget_ms
         )];
+        lines.push(format!(
+            "ECS, autour des systèmes (lancement, conditions, commandes) : {:.3} ms, {:.1} % du tick",
+            report.ecs_ms,
+            report.ecs_share * 100.0
+        ));
         if let Some(lod) = self.engine.world.get_resource::<se_core::SimLodStats>()
             && lod.entities > 0
         {
@@ -1348,6 +1353,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,
+            other if let Some(out) = self.call_rain(client, other, args) => out,
             other if let Some(out) = self.call_heavens(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_gas(client, other, args) => out,

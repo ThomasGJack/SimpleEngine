@@ -635,6 +635,7 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        self.flesh.record(gpu, encoder, &self.joints, &self.models);
         // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
         Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
         write_slots(&gpu.queue, &self.view_buffer, &views);
@@ -685,12 +686,27 @@ impl Renderer3d {
                     gpu,
                     encoder,
                     self.nature.shared().1,
-                    (sky, clouds),
+                    (sky, clouds, frame.camera.position),
                     (steps, frame.continuous),
                 );
             }
             _ => self.clouds.rest(gpu),
         }
+        let rain = frame.sky.as_ref().map(|sky| RainInput {
+            sky,
+            wheels: frame.clouds.map_or(&[], |c| c.water.wheels.as_slice()),
+            cabin: frame.clouds.and_then(|c| c.water.cabin),
+            lamps: frame.point_lights,
+            eye: frame.camera.position,
+            size,
+            dt: if frame.continuous { frame.dt } else { 0.0 },
+            detail: match settings.quality {
+                Quality::Low => 0.3,
+                Quality::Medium => 0.6,
+                Quality::High | Quality::Ultra => 1.0,
+            },
+        });
+        self.rain.prepare(gpu, self.nature.over_layouts(), rain);
         self.mark_pass(gpu, encoder, "ombre des nuages");
         match &frame.sky {
             Some(sky) if vault => {
@@ -946,7 +962,7 @@ impl Renderer3d {
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
         if self.effects.has_particles() {
-            self.bind_particles(gpu);
+            self.bind_particles(gpu, encoder, size);
         }
         if volumes > 0
             && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
@@ -1014,8 +1030,13 @@ impl Renderer3d {
                     self.clouds
                         .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
                 }
-                self.nature
-                    .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
+                self.nature.draw_post(
+                    gpu,
+                    encoder,
+                    (targets, depth),
+                    self.cover.bindings(),
+                    &self.rain,
+                );
             }
             self.mark_pass(gpu, encoder, "brouillard et pluie");
         }

@@ -57,8 +57,9 @@ fn lanes() -> Vec<Lane> {
             "poteau de béton",
             s,
             post("concrete", [0.25, 5.0, 0.25]),
-            // 780 kg de béton : la voiture en pousse la moitié devant elle.
-            (0.7, 1.2),
+            // 780 kg de béton. Un seul choc dépend de quelques centimètres : de 0,43 à 0,96 sur
+            // 80 départs. La limite de 0,7 porte sur leur moyenne, dans l'essai suivant.
+            (0.35, 1.2),
         ),
         one(
             "poteau d'acier",
@@ -246,4 +247,62 @@ fn une_voiture_lancee_casse_le_decor_devant_tous_les_joueurs() {
     }
     println!("{:.1} Ko/s au plus par joueur", peak as f32 / 1024.0);
     assert!(peak < LIMIT, "{peak} octets/s");
+}
+
+/// Une voiture garde en moyenne au moins 0,7 de sa vitesse contre un poteau de béton : elle en
+/// pousse la moitié devant elle.
+#[test]
+fn un_poteau_de_beton_freine_la_voiture_sans_l_arreter() {
+    let lanes = lanes();
+    let post = lanes.iter().find(|l| l.name == "poteau de béton").unwrap();
+    let (tool, part, _) = &post.parts[0];
+    let mut kept = Vec::new();
+    for run in 0..2 {
+        let mut table = Table::on_ground(&MemoryWorldStore::new(), 200.0);
+        let mut cars = Vec::new();
+        for i in 0..10 {
+            let x = 10.0 * f64::from(i) - 45.0;
+            let mut part = part.clone();
+            part["position"] = json!([x, 0.0, LINE]);
+            table.call(tool, part);
+            // Un départ différent pour chacune, de quelques centimètres.
+            let at = [
+                x + 0.03 * f64::from(run),
+                0.0,
+                52.0 + 0.1 * f64::from(i) + 0.05 * f64::from(run),
+            ];
+            let car = json!({"preset": "berline", "position": at, "yaw": 0});
+            cars.push(id(&table.call("vehicle_spawn", car)));
+        }
+        for _ in 0..60 {
+            table.game.tick();
+        }
+        for car in &cars {
+            table.call("vehicle_drive", json!({"id": car, "throttle": 1}));
+        }
+        let mut speeds = vec![(0.0_f32, 0_u32, 0.0_f32); cars.len()];
+        for _ in 0..200 {
+            table.game.tick();
+            for (id, (before, since, after)) in cars.iter().zip(&mut speeds) {
+                let car = state(&mut table, *id);
+                if car.position.z > Z + 5.0 {
+                    *before = car.speed;
+                    continue;
+                }
+                *since += 1;
+                if *since == 12 {
+                    *after = car.speed;
+                    let stop = json!({"id": id, "throttle": 0, "buttons": ["handbrake"]});
+                    table.call("vehicle_drive", stop);
+                }
+            }
+        }
+        for (before, since, after) in speeds {
+            assert!(before > 17.0 && since >= 12, "{before} m/s, {since} ticks");
+            kept.push(after / before);
+        }
+    }
+    let mean = kept.iter().sum::<f32>() / kept.len() as f32;
+    println!("vitesse gardée : {mean:.2} en moyenne, {kept:.2?}");
+    assert!((0.7..1.0).contains(&mean), "{mean:.2} : {kept:.2?}");
 }

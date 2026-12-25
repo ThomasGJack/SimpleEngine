@@ -10,6 +10,8 @@ struct Params {
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<storage, read> joints: array<mat4x4<f32>>;
 @group(0) @binding(2) var depth_tex: texture_2d<f32>;
+// Os de la scène, où se trouvent les peaux déjà calculées (`FLESH_READY`).
+@group(0) @binding(3) var<storage, read> solved: array<mat4x4<f32>>;
 
 struct Instance {
     // Modèle → écran de cette image, gigue comprise.
@@ -97,7 +99,8 @@ fn vs_rigid(@location(0) position: vec3<f32>, in: Instance) -> Out {
     return transform(in, p, p);
 }
 
-fn skin(base: u32, ids: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
+fn skin(base: u32, packed: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
+    let ids = flesh_bones(packed);
     return joints[base + ids.x] * weights.x
         + joints[base + ids.y] * weights.y
         + joints[base + ids.z] * weights.z
@@ -107,6 +110,10 @@ fn skin(base: u32, ids: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
 //#flesh
 
 fn fleshed(start: u32, base: u32, position: vec3<f32>, ids: vec4<u32>, weights: vec4<f32>) -> vec4<f32> {
+    if (start & FLESH_READY) != 0u {
+        let at = (start & ~FLESH_MARKS) + flesh_number(ids);
+        return vec4<f32>(solved[at / 4u][at % 4u].xyz, 1.0);
+    }
     let p = (skin(base, ids, weights) * vec4<f32>(position, 1.0)).xyz;
     let up = vec3<f32>(0.0, 1.0, 0.0);
     return vec4<f32>(flesh(start, base, position, up, ids, weights, p, up).position, 1.0);

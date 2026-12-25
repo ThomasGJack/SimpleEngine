@@ -113,7 +113,7 @@ impl VehicleEquipment {
             "start" => self.engine = !self.engine,
             "wipers" => {
                 self.wipers = match self.wipers {
-                    Wipers::Off => Wipers::Pause,
+                    Wipers::Auto | Wipers::Off => Wipers::Pause,
                     Wipers::Pause => Wipers::Slow,
                     Wipers::Slow => Wipers::Fast,
                     Wipers::Fast => Wipers::Off,

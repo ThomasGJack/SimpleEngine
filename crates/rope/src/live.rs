@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use glam::{DMat3, DQuat, DVec3};
-use se_core::{par_for_each_mut, par_map};
+use se_core::par_map;
 use se_ecs::entity::Entity;
 use se_physics::PhysicsDriver;
 use se_physics::rapier3d::prelude as rp;
@@ -39,6 +39,9 @@ const DRAG: f64 = 1.1;
 const DRY: f64 = 0.02;
 /// Changement de vitesse (m/s) qui vaut un choc.
 const SHOCK: f64 = 0.05;
+
+/// Cordes éveillées qui occupent bien un fil.
+const PER_THREAD: usize = 8;
 
 /// Rang d'un corps, pour un ordre fixe.
 pub(crate) type Rank = (u32, u32);
@@ -134,9 +137,12 @@ struct Memory {
     used: u32,
 }
 
-/// Îlot d'un sous-pas.
+/// Îlot d'un sous-pas. Se réemploie d'un sous-pas à l'autre.
+#[derive(Default)]
 struct Isle {
-    strands: Vec<(usize, Strand)>,
+    strands: Vec<(usize, Box<Strand>)>,
+    /// Corps libres, puis ce qu'ils valent au début du sous-pas.
+    handles: Vec<rp::RigidBodyHandle>,
     bodies: Vec<Carried>,
     solids: Vec<Solid>,
     web: Web,
@@ -171,15 +177,21 @@ struct Rest {
 
 /// Toutes les cordes d'une partie.
 #[derive(Default)]
+#[expect(
+    clippy::vec_box,
+    reason = "un îlot emprunte ses cordes à chaque sous-pas : déplacer une adresse coûte moins"
+)]
 pub(crate) struct Live {
-    pub strands: Vec<Strand>,
+    pub strands: Vec<Box<Strand>>,
     /// Masse (kg) et demi-taille (m) des véhicules, qui se laissent tirer.
     pub carts: BTreeMap<Rank, (f64, f64, Entity)>,
     memory: BTreeMap<Rank, Memory>,
     round: u32,
     fresh_tick: bool,
     tick: f64,
-    webs: Vec<Web>,
+    isles: Vec<Isle>,
+    /// Cordes vides, à la place de celles qu'un îlot emprunte.
+    blanks: Vec<Box<Strand>>,
     /// Cordes endormies, en petit : la seule chose lue quand tout dort.
     resting: Vec<Rest>,
     /// La liste des endormies est à refaire.
@@ -622,7 +634,7 @@ impl Live {
     }
 
     /// Regroupe les cordes éveillées et leurs corps en îlots.
-    fn gather(&mut self, world: &rp::PhysicsWorld, h: f64) -> Vec<Isle> {
+    fn gather(&mut self, world: &rp::PhysicsWorld, h: f64) -> (Vec<Isle>, usize) {
         let active: Vec<usize> = (0..self.strands.len())
             .filter(|i| !self.strands[*i].asleep)
             .collect();
@@ -703,38 +715,28 @@ impl Live {
             }
         }
         let mut place = vec![usize::MAX; active.len()];
-        let mut isles: Vec<Isle> = Vec::new();
+        let (mut isles, mut count) = (std::mem::take(&mut self.isles), 0);
         for (k, (solids, bodies)) in seen.into_iter().enumerate() {
             let first = find(&mut root, k);
             if place[first] == usize::MAX {
-                place[first] = isles.len();
-                let mut web = self.webs.pop().unwrap_or_default();
-                web.clear();
-                web.gravity = d(world.gravity);
-                isles.push(Isle {
-                    strands: Vec::new(),
-                    bodies: Vec::new(),
-                    solids: Vec::new(),
-                    web,
-                    steps: 0,
-                    work: 0,
-                });
+                place[first] = count;
+                if count == isles.len() {
+                    isles.push(Isle::default());
+                }
+                isles[count].web.gravity = d(world.gravity);
+                count += 1;
             }
             let isle = &mut isles[place[first]];
             let i = active[k];
-            let blank = Strand::new(
-                self.strands[i].entity,
-                Form::default(),
-                self.strands[i].law,
-                [Anchor::Free; 2],
-            );
-            isle.strands
-                .push((i, std::mem::replace(&mut self.strands[i], blank)));
+            let mut strand = self.blanks.pop().unwrap_or_else(|| {
+                let (entity, law) = (self.strands[i].entity, self.strands[i].law);
+                Box::new(Strand::new(entity, Form::default(), law, [Anchor::Free; 2]))
+            });
+            std::mem::swap(&mut self.strands[i], &mut strand);
+            isle.strands.push((i, strand));
             for b in bodies {
-                if !isle.bodies.iter().any(|x| x.handle == b)
-                    && let Some(carried) = self.enter(world, b, h)
-                {
-                    isle.bodies.push(carried);
+                if !isle.handles.contains(&b) {
+                    isle.handles.push(b);
                 }
             }
             for s in solids {
@@ -743,31 +745,36 @@ impl Live {
                 }
             }
         }
-        for isle in &mut isles {
-            isle.solids.sort_by_key(|s| s.key);
-            for solid in &mut isle.solids {
-                if let Some(b) = isle.bodies.iter().position(|x| {
-                    world
-                        .bodies
-                        .get(x.handle)
-                        .is_some_and(|b| b.user_data as u64 == solid.owner)
-                }) {
-                    let body = &isle.bodies[b].body;
-                    solid.body = Some(b as u32);
-                    let back = body.turn.inverse();
-                    solid.local = (
-                        back * (d(solid.at.translation) - body.at),
-                        (back * turn(solid.at.rotation)).normalize(),
-                    );
-                }
+        (isles, count)
+    }
+
+    /// Relève les corps d'un îlot, et les solides qu'ils portent.
+    fn board(&self, world: &rp::PhysicsWorld, isle: &mut Isle, h: f64) {
+        let bodies = isle.handles.iter();
+        isle.bodies
+            .extend(bodies.filter_map(|b| self.enter(world, *b, h)));
+        isle.solids.sort_by_key(|s| s.key);
+        for solid in &mut isle.solids {
+            if let Some(b) = isle.bodies.iter().position(|x| {
+                world
+                    .bodies
+                    .get(x.handle)
+                    .is_some_and(|b| b.user_data as u64 == solid.owner)
+            }) {
+                let body = &isle.bodies[b].body;
+                solid.body = Some(b as u32);
+                let back = body.turn.inverse();
+                solid.local = (
+                    back * (d(solid.at.translation) - body.at),
+                    (back * turn(solid.at.rotation)).normalize(),
+                );
             }
         }
-        isles
     }
 
     /// Corps tel que l'îlot le voit au début du sous-pas, et l'accélération prise pour ses contacts.
     fn enter(
-        &mut self,
+        &self,
         world: &rp::PhysicsWorld,
         handle: rp::RigidBodyHandle,
         h: f64,
@@ -843,13 +850,21 @@ impl Live {
             return;
         }
         self.round += 1;
-        let mut isles = self.gather(world, h);
         let view = &*world;
         let place = |a: &Anchor| hold_place(view, a, h);
+        let awake = self.strands.len() - self.resting.len();
+        let threads = (awake / PER_THREAD).next_power_of_two();
+        let threads = threads.min(se_core::worker_threads());
+        // Trop court pour réveiller d'autres fils.
+        let (mut isles, count) = self.gather(view, h);
         let ready = lap();
-        par_for_each_mut(&mut isles, 4, |_, isle| isle.advance(h, &place));
+        let live = &*self;
+        se_physics::share(threads, &mut isles[..count], 2, |isle| {
+            live.board(view, isle, h);
+            isle.advance(h, &place);
+        });
         let solved = lap();
-        for mut isle in isles {
+        for isle in &mut isles[..count] {
             self.steps += isle.steps;
             self.work += isle.work;
             let quiet = isle.is_quiet();
@@ -868,10 +883,12 @@ impl Live {
                         *p += *v * h;
                     }
                 }
-                self.strands[i] = strand;
+                std::mem::swap(&mut self.strands[i], &mut strand);
+                self.blanks.push(strand);
             }
-            self.webs.push(isle.web);
+            isle.clear();
         }
+        self.isles = isles;
         // Un corps qu'aucune corde ne tient plus garde l'élan qu'elle lui a donné.
         let round = self.round;
         let gone: Vec<_> = self
@@ -980,6 +997,16 @@ fn hold_place(world: &rp::PhysicsWorld, a: &Anchor, h: f64) -> Hold {
 }
 
 impl Isle {
+    /// Vide l'îlot en gardant sa mémoire.
+    fn clear(&mut self) {
+        self.strands.clear();
+        self.handles.clear();
+        self.bodies.clear();
+        self.solids.clear();
+        self.web.clear();
+        (self.steps, self.work) = (0, 0);
+    }
+
     /// Attache telle que l'îlot la calcule.
     fn hold(&self, a: &Anchor, place: &impl Fn(&Anchor) -> Hold) -> Hold {
         if let Anchor::Body(b, local) = a
@@ -1071,6 +1098,10 @@ impl Isle {
             Hold::World(p, v) => Hold::World(p + v * t, v),
             other => other,
         };
+        // Chaînes et cordes vont dans le même ordre, sans les palans.
+        let named: Vec<usize> = (0..self.strands.len())
+            .filter(|i| matches!(self.strands[*i].1.form, Form::Chain(_)))
+            .collect();
         for k in 0..cuts as usize {
             let passed = step * k as f64;
             web.chains.clear();
@@ -1121,10 +1152,6 @@ impl Isle {
             web.bodies
                 .iter_mut()
                 .for_each(|b| b.felt = [DVec3::ZERO; 2]);
-            // Chaînes et cordes vont dans le même ordre, sans les palans.
-            let named: Vec<usize> = (0..self.strands.len())
-                .filter(|i| matches!(self.strands[*i].1.form, Form::Chain(_)))
-                .collect();
             let mut old = Vec::new();
             for (c, i) in named.iter().enumerate() {
                 for (other, knot) in std::mem::take(&mut self.strands[*i].1.knots) {

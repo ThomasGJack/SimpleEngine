@@ -250,7 +250,7 @@ impl<'a> FastColliderInfo<'a> {
             FastShapeKind::Convex(FastSubShape {
                 proxy,
                 sweep: Sweep::from_poses(start, end, local_com),
-                local_centroid: shape.mass_properties(1.0).local_com,
+                local_centroid: collider.known.unit_mass(shape).local_com,
                 min_extent: shape.ccd_thickness(),
             })
         } else if let TypedShape::Compound(compound) = shape.as_typed_shape() {

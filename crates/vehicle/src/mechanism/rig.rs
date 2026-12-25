@@ -34,6 +34,8 @@ pub struct Item {
     pub radius: f32,
     /// Milieu de sa boîte.
     pub center: Vec3,
+    /// Du pivot au coin de sa boîte le plus loin de l'axe (m).
+    pub span: f32,
 }
 
 impl Item {
@@ -136,8 +138,9 @@ impl Rig {
                 pivot: world.w_axis.truncate(),
                 axis: world.y_axis.truncate().normalize_or(Vec3::Y),
                 reach: (low.y * size, high.y * size),
-                radius: wide.fold(0.0, f32::max) * size * std::f32::consts::FRAC_1_SQRT_2,
+                radius: wide.clone().fold(0.0, f32::max) * size * std::f32::consts::FRAC_1_SQRT_2,
                 center: world.transform_point3((low + high) * 0.5),
+                span: wide.fold(0.0, f32::max) * size,
             });
         }
         items.sort_by(|a, b| a.name.cmp(&b.name));

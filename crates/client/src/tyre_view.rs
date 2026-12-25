@@ -13,7 +13,7 @@ use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_render::{DecalInstance, DecalKind, EmitterKind, ParticleParams, ParticleSystem};
-use se_vehicle::{Surface, TyreContact, TyreEffects, Tyres};
+use se_vehicle::{Puddles, Surface, TyreContact, TyreEffects, Tyres};
 
 use crate::view3d::Scene3d;
 
@@ -161,7 +161,11 @@ impl TyreView {
                 state.heat += (wanted - state.heat) * (1.0 - (-dt / pace).exp());
                 let heat = state.heat;
                 if contact.touches {
+                    let rained = lifts_rain(world, &contact);
                     for kind in KINDS {
+                        if kind == Kind::Spray && rained {
+                            continue;
+                        }
                         if let Some(params) = thrown(kind, &contact, heat, tyres, &effects) {
                             self.emit((*entity, i, kind), &contact, params, tyres.radius);
                         }
@@ -334,6 +338,16 @@ impl TyreView {
     }
 }
 
+/// L'eau de pluie sous cette roue est connue : `rain_view` en dessine déjà la gerbe et la brume,
+/// d'après l'eau vraiment déplacée. Une rivière ou un temps sans ciel vivant restent à nous.
+fn lifts_rain(world: &World, c: &TyreContact) -> bool {
+    c.depth <= 0.004
+        && world
+            .get_resource::<Puddles>()
+            .and_then(|p| p.at(c.at + DVec3::Y * 0.2))
+            .is_some_and(|under| under.film > 0.0 || under.depth > 0.0)
+}
+
 /// Couleur (linéaire) et opacité de la trace que laisse un pneu.
 fn trace_color(c: &TyreContact) -> Option<[f32; 4]> {
     let slide = (c.slide.length() / 4.0).min(1.0) * c.loose;
@@ -412,6 +426,7 @@ fn thrown(
                 size: [0.38, 2.3 + 0.7 * thick.min(1.5)],
                 color_start: [0.80, 0.81, 0.84, 0.04 + 0.15 * thick.min(1.5)],
                 color_end: [0.86, 0.87, 0.90, 0.0],
+                veil: true,
                 soft: 0.35,
                 ..base
             })
@@ -434,6 +449,7 @@ fn thrown(
                 size: [0.35, 2.6],
                 color_start: [rgb[0], rgb[1], rgb[2], 0.10 + 0.32 * raised.min(1.4)],
                 color_end: [rgb[0], rgb[1], rgb[2], 0.0],
+                veil: true,
                 soft: 0.35,
                 ..base
             })
@@ -490,6 +506,7 @@ fn thrown(
                     color_start: [0.80, 0.85, 0.90, 0.05 + 0.13 * thrown],
                     color_end: [0.85, 0.89, 0.93, 0.0],
                     streak: 0.05,
+                    veil: true,
                     soft: 0.15,
                     ..base
                 }

@@ -307,6 +307,10 @@ fn get_tick_profile_reports_stages() {
     let json_line = text.lines().last().unwrap();
     let report: Value = serde_json::from_str(json_line).unwrap();
     assert_eq!(report["ticks"], 12);
+    assert!(text.contains("ECS, autour des systèmes"), "{text}");
+    let share = report["ecs_share"].as_f64().unwrap();
+    assert!(report["ecs_ms"].as_f64().unwrap() > 0.0, "{report}");
+    assert!((0.0..=1.0).contains(&share), "{report}");
     let top = rig.call("get_tick_profile", json!({ "top": 1 })).unwrap();
     let report: Value = serde_json::from_str(top.lines().last().unwrap()).unwrap();
     assert_eq!(report["stages"].as_array().unwrap().len(), 1);

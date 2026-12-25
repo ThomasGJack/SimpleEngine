@@ -18,6 +18,7 @@ se_ecs.workspace = true
 se_liquid.workspace = true
 se_matter.workspace = true
 se_physics.workspace = true
+se_sky.workspace = true
 se_rope.workspace = true
 se_trials.workspace = true
 se_vcs.workspace = true

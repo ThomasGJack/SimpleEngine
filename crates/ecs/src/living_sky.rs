@@ -9,8 +9,11 @@ use crate::{Environment, Weather};
 
 /// Durée (s) que met le ciel à passer d'une météo demandée à une autre.
 const SETTLE: f32 = 90.0;
-/// Durée (s) pendant laquelle un phénomène fini reste connu : le sol qu'il a mouillé sèche.
-pub const WET_MEMORY: f32 = 9000.0;
+/// Durée (s) pendant laquelle un phénomène fini reste connu : le sol qu'il a mouillé sèche. Une
+/// flaque de quelques millimètres met des heures à partir.
+pub const WET_MEMORY: f32 = 21_600.0;
+/// Plus long écart (s) entre deux points du passé gardés dans [`LivingSky::falls`].
+const FALL_STEP: f64 = 600.0;
 
 /// Phénomène local qui traverse la carte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -167,6 +170,13 @@ impl CloudCover {
         }
     }
 
+    /// Pluie (mm/h) qui tombe vraiment de la couche basse : encore mince, elle ne pleut pas.
+    #[must_use]
+    pub fn layer_rain(&self) -> f32 {
+        let t = ((self.stratus - 0.4) / 0.4).clamp(0.0, 1.0);
+        self.rain * t * t * (3.0 - 2.0 * t)
+    }
+
     fn step(&mut self, goal: Self, part: f32) {
         let mix = |a: &mut f32, b: f32| *a += (b - *a) * part;
         mix(&mut self.cumulus, goal.cumulus);
@@ -174,6 +184,45 @@ impl CloudCover {
         mix(&mut self.cirrus, goal.cirrus);
         mix(&mut self.rain, goal.rain);
     }
+}
+
+/// Un point du passé de la couche de nuages, partout la même. Sans lui, un joueur qui arrive après
+/// la pluie ne saurait pas que le sol est mouillé.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fall {
+    /// Horloge du ciel (s).
+    pub at: f64,
+    /// Pluie de la couche basse à cet instant (mm/h).
+    pub rain: f32,
+    /// Eau (mm) qu'un sol toujours mouillé aurait rendue à l'air depuis le début du ciel.
+    pub dried: f64,
+}
+
+/// Pression de vapeur saturante (hPa) à `celsius` (Bolton, 1980).
+#[must_use]
+pub fn saturation_pressure(celsius: f32) -> f32 {
+    6.112 * (17.67 * celsius / (celsius + 243.5)).exp()
+}
+
+/// Évaporation d'un sol mouillé (mm/h) sous un ciel couvert à `cover` : formule de Penman
+/// (1948), une part pour le soleil, une part pour le vent et l'air sec.
+#[must_use]
+pub fn evaporation(sky: &LivingSky, env: &Environment, cover: f32) -> f32 {
+    let t = sky.temperature;
+    let full = saturation_pressure(t);
+    // Pente de la pression de vapeur (hPa/°C) et constante psychrométrique.
+    let slope = full * 17.27 * 237.3 / (t + 237.3).powi(2);
+    let share = slope / (slope + 0.66);
+    let height = ((env.time_of_day - 6.0) / 12.0 * std::f32::consts::PI)
+        .sin()
+        .max(0.0);
+    let sun = 700.0 * height * (1.0 - 0.75 * cover.clamp(0.0, 1.0));
+    // 2,45 MJ évaporent 1 mm d'eau par mètre carré.
+    let by_sun = sun * 3600.0 / 2.45e6;
+    let wind = env.wind[0].hypot(env.wind[1]);
+    let by_air = 0.26 * (1.0 + 0.54 * wind) * full * (1.0 - sky.humidity) / 24.0;
+    share * by_sun + (1.0 - share) * by_air
 }
 
 /// Ciel vivant d'une scène ou d'un serveur, sur l'entité de l'[`Environment`].
@@ -202,6 +251,9 @@ pub struct LivingSky {
     pub current: Option<CloudCover>,
     /// Chemin parcouru par l'air (X, Z, en m) à basse, moyenne et haute altitude.
     pub drift: [[f64; 2]; 3],
+    /// Pluie et séchage des dernières heures, du plus ancien au plus récent ; s'écrit seul.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub falls: Vec<Fall>,
 }
 
 impl Default for LivingSky {
@@ -217,6 +269,7 @@ impl Default for LivingSky {
             clock: 0.0,
             current: None,
             drift: [[0.0; 2]; 3],
+            falls: Vec::new(),
         }
     }
 }
@@ -266,9 +319,84 @@ impl LivingSky {
             drift[0] += f64::from(wind[0] * dt);
             drift[1] += f64::from(wind[1] * dt);
         }
+        self.remember(env);
         let clock = self.clock;
         self.systems
             .retain(|s| s.life <= 0.0 || clock - s.born < f64::from(s.life + WET_MEMORY));
+    }
+
+    /// Note la pluie de la couche basse et le séchage du dernier pas. Le dernier point avance avec
+    /// l'horloge ; il se fige quand la pluie change ou au bout de dix minutes.
+    fn remember(&mut self, env: &Environment) {
+        let clock = self.clock;
+        let cover = self.now(env);
+        let rain = cover.layer_rain();
+        let Some(last) = self.falls.last().copied() else {
+            let first = Fall {
+                at: clock,
+                rain,
+                dried: 0.0,
+            };
+            // Deux points : le début, et celui qui avance.
+            self.falls = vec![first, first];
+            return;
+        };
+        let passed = clock - last.at;
+        // Un joueur qui se recale recule d'un rien : le passé est déjà écrit.
+        if passed <= 0.0 {
+            return;
+        }
+        let rate = f64::from(evaporation(self, env, cover.stratus)) / 3600.0;
+        let dried = last.dried + if rate.is_finite() { rate * passed } else { 0.0 };
+        let now = Fall {
+            at: clock,
+            rain,
+            dried,
+        };
+        let fixed = self
+            .falls
+            .len()
+            .checked_sub(2)
+            .and_then(|i| self.falls.get(i));
+        let moved = fixed.is_none_or(|f| {
+            clock - f.at > FALL_STEP || (rain - f.rain).abs() > 0.2 + 0.05 * f.rain
+        });
+        if moved {
+            self.falls.push(now);
+        } else if let Some(end) = self.falls.last_mut() {
+            *end = now;
+        }
+        let old = clock - f64::from(WET_MEMORY) - FALL_STEP;
+        let gone = self.falls.iter().take_while(|f| f.at < old).count();
+        // Celui qui précède sert encore à lire entre deux points.
+        self.falls.drain(..gone.saturating_sub(1));
+    }
+
+    /// Pluie de la couche basse (mm/h) et séchage cumulé (mm) à l'horloge `at`. Avant les points
+    /// connus, le premier tient : un ciel qui commence sous la pluie a déjà mouillé le sol.
+    #[must_use]
+    pub fn fall_at(&self, at: f64) -> Fall {
+        let next = self.falls.partition_point(|f| f.at <= at);
+        let (before, after) = (
+            next.checked_sub(1).and_then(|i| self.falls.get(i)),
+            self.falls.get(next),
+        );
+        match (before, after) {
+            (Some(a), Some(b)) => {
+                let part = ((at - a.at) / (b.at - a.at).max(1e-9)).clamp(0.0, 1.0);
+                Fall {
+                    at,
+                    rain: a.rain + (b.rain - a.rain) * part as f32,
+                    dried: a.dried + (b.dried - a.dried) * part,
+                }
+            }
+            (Some(a), None) => Fall { at, ..*a },
+            (None, Some(b)) => Fall { at, ..*b },
+            (None, None) => Fall {
+                at,
+                ..Fall::default()
+            },
+        }
     }
 
     /// Horloge à part, ce ciel est-il un autre que `expected`, calculé ailleurs depuis le même
@@ -332,6 +460,11 @@ impl LivingSky {
             within("cover.cirrus", c.cirrus, 0.0, 1.0)?;
             within("cover.rain", c.rain, 0.0, 200.0)?;
         }
+        if !(self.falls.iter())
+            .all(|f| f.at.is_finite() && f.rain.is_finite() && f.dried.is_finite())
+        {
+            return Err("falls : valeur non finie".to_owned());
+        }
         for s in &self.systems {
             within("systems.radius", s.radius, 200.0, 20_000.0)?;
             within("systems.length", s.length, 0.0, 200_000.0)?;
@@ -394,5 +527,36 @@ mod tests {
         let json = r#"{"cover":{"cumulus":0.4},"systems":[{"position":[1,2],"kind":"front"}]}"#;
         let sky: LivingSky = serde_json::from_str(json).unwrap();
         assert!(sky.validate().is_ok());
+    }
+
+    #[test]
+    fn past_rain_stays_known_after_it_stops() {
+        let mut env = Environment {
+            weather: Weather::Rain,
+            ..Environment::default()
+        };
+        let mut sky = LivingSky::default();
+        let mut fallen = 0.0;
+        for i in 0..7200 {
+            if i == 1800 {
+                env.weather = Weather::Clear;
+            }
+            sky.advance(1.0, &env);
+            fallen += f64::from(sky.now(&env).layer_rain()) / 3600.0;
+        }
+        assert_eq!(sky.now(&env).layer_rain(), 0.0);
+        let read: f64 = (0..7200)
+            .map(|i| f64::from(sky.fall_at(f64::from(i) + 0.5).rain) / 3600.0)
+            .sum();
+        assert!(
+            (read / fallen - 1.0).abs() < 0.02,
+            "{read} contre {fallen} mm"
+        );
+        assert!(sky.falls.len() < 40, "{} points", sky.falls.len());
+        let dried = sky.fall_at(7200.0).dried;
+        assert!((0.3..2.0).contains(&dried), "{dried} mm");
+        // Rechargé depuis un fichier, le même ciel.
+        let text = serde_json::to_string(&sky).unwrap();
+        assert_eq!(serde_json::from_str::<LivingSky>(&text).unwrap(), sky);
     }
 }

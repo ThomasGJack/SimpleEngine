@@ -1,6 +1,6 @@
 //! Sol et murs de la ville, partagés par le serveur et la prédiction des clients.
 
-use std::collections::HashMap;
+use se_core::CellMap;
 #[cfg(feature = "play")]
 use std::sync::Arc;
 
@@ -26,7 +26,7 @@ const EDGE_WALL_HEIGHT: f32 = 60.0;
 /// Hauteur (m) des lampadaires et des troncs.
 const POST_HEIGHT: f32 = 5.0;
 
-type Grid = HashMap<(i32, i32), Vec<u32>>;
+type Grid = CellMap<(i32, i32), Vec<u32>>;
 
 /// Sol de la ville : chaussée à 0, trottoirs à [`SIDEWALK_HEIGHT`], murs des bâtiments,
 /// lampadaires et troncs.
@@ -92,13 +92,13 @@ impl CityGround {
     #[must_use]
     pub fn new(plan: &LivingPlan) -> Self {
         let blocks: Vec<Rect> = plan.city.blocks.iter().map(|b| b.rect).collect();
-        let mut block_grid = Grid::new();
+        let mut block_grid = Grid::default();
         for (i, b) in blocks.iter().enumerate() {
             insert(&mut block_grid, i as u32, b.min, b.max);
         }
         // `City::obstacles` : les bâtiments d'abord, puis le décor solide.
         let walls = plan.city.obstacles(&plan.kit);
-        let mut wall_grid = Grid::new();
+        let mut wall_grid = Grid::default();
         for (i, w) in walls.iter().enumerate() {
             let (min, max) = w.aabb(MAX_RADIUS);
             insert(&mut wall_grid, i as u32, min, max);

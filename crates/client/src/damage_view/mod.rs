@@ -75,6 +75,9 @@ pub(crate) struct Look {
     wait: bool,
 }
 
+/// Distance (m) jusqu'à laquelle une vitre balayée se distingue d'une vitre mouillée.
+const WIPE_DISTANCE: f32 = 15.0;
+
 impl Look {
     /// `eye` : caméra choisie hors de la scène, sinon celles de la scène.
     pub(crate) fn of(scene: &Scene3d, eye: Option<Vec3>, alpha: f32, wait: bool) -> Self {
@@ -511,6 +514,29 @@ impl CarViews {
         let dt = view.motion.dt;
         view.mechanism
             .advance(&car.rig, own, vehicle.params.real_car(), &drive, dt);
+        // La pluie ne tombe pas dans l'habitacle d'où l'on regarde.
+        if row.distance < 0.5 * high.distance(low) {
+            let middle = Mat4::from_translation((low + high) * 0.5);
+            let half = (high - low).max(Vec3::splat(0.1)) * 0.5;
+            let inside = (body_at * middle * Mat4::from_scale(half)).inverse();
+            if look.eyes.iter().any(|eye| {
+                let at = inside.transform_point3(*eye).abs();
+                at.max_element() < 1.0
+            }) {
+                scene.cabin = Some(inside);
+            }
+        }
+        let sweeps: Vec<_> = view.mechanism.sweeps(&car.rig).collect();
+        for s in sweeps.into_iter().filter(|_| row.distance < WIPE_DISTANCE) {
+            scene.wipers.push(se_render::WiperArm {
+                pivot: body_at.transform_point3(s.pivot),
+                axis: body_at.transform_vector3(s.axis).normalize_or_zero(),
+                arm: body_at.transform_vector3(s.arm),
+                most: s.most,
+                turn: s.turn,
+                speed: s.speed,
+            });
+        }
         let turned_on = |role: Role, angle: f32| {
             let Some((point, axis)) = car.hinge(role, wreck) else {
                 return Mat4::IDENTITY;

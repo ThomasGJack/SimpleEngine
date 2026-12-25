@@ -140,6 +140,7 @@ impl PhysicsPipeline {
                         let co = colliders.index_mut_internal(*co_handle);
                         let new_pos = rb.pos.position * co.parent.as_ref().unwrap().pos_wrt_parent;
                         co.pos = crate::geometry::ColliderPosition(new_pos);
+                        co.refresh_bounds();
                         if co.is_enabled() {
                             let aabb = collider_aabb(co, rb);
                             if aabb.mins.is_finite() && aabb.maxs.is_finite() {
@@ -202,6 +203,7 @@ impl PhysicsPipeline {
                                 let new_pos =
                                     rb.pos.position * co.parent.as_ref().unwrap().pos_wrt_parent;
                                 co.pos = crate::geometry::ColliderPosition(new_pos);
+                                co.refresh_bounds();
                                 if co.is_enabled() {
                                     let aabb = collider_aabb(co, rb);
                                     if aabb.mins.is_finite() && aabb.maxs.is_finite() {

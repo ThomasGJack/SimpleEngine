@@ -478,7 +478,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 var radiance = vec3<f32>(0.0);
                 ao.y += select(FAR, hit.t, hit.found) / f32(rays);
                 if hit.found {
-                    radiance = seen_or_shaded(origin + d * hit.t, d, hit, full);
+                    radiance = seen_or_shaded(origin + d * hit.t, d, hit, full, vec2<f32>(0.15, 0.15));
                     // Émission négative : surface d'une lampe, dont le reflet est
                     // calculé sur les surfaces mates (`lamp_seen_share`).
                     if min(hit.material.emission.r, min(hit.material.emission.g, hit.material.emission.b)) < 0.0 {
@@ -501,6 +501,10 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
 // Vitre la plus proche : profondeur, puis normale tournée vers la caméra et rugosité.
 @group(1) @binding(0) var glass_depth: texture_2d<f32>;
 @group(1) @binding(1) var glass_normal: texture_2d<f32>;
+
+// Une vitre montre des façades mouillées, dont chaque coulure brille un peu plus que sa voisine :
+// passer d'un coup de l'image au calcul y dessinait une mosaïque.
+const GLASS_SHINE: vec2<f32> = vec2<f32>(0.3, 0.8);
 
 // Reflet des vitres : un rayon dans la direction du miroir. Alpha : distance de la vitre.
 @compute @workgroup_size(8, 8)
@@ -535,7 +539,7 @@ fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
     } else {
         // Le point touché est le même à chaque tour : seuls les tirages de lampes changent.
         for (var k = 0u; k < rays; k++) {
-            radiance += seen_or_shaded(origin + d * hit.t, d, hit, full) / f32(rays);
+            radiance += seen_or_shaded(origin + d * hit.t, d, hit, full, GLASS_SHINE) / f32(rays);
         }
     }
     textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0)), dist));
@@ -555,8 +559,11 @@ fn corrected(p: vec3<f32>, n: vec3<f32>, pixel: vec2<i32>) -> vec3<f32> {
     return textureLoad(indirect_tex, pixel, 0).rgb * (min(better.rgb / rough.rgb, vec3<f32>(BOUNCE_MAX)) - 1.0);
 }
 
-// Couleur du point touché `hp`.
-fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>) -> vec3<f32> {
+// Couleur du point touché `hp`. `shine` : brillance jusqu'où l'image suffit, puis à partir d'où
+// tout est calculé.
+fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>, shine: vec2<f32>) -> vec3<f32> {
+    var seen = vec3<f32>(0.0);
+    var share = 1.0;
     let clip = params.view_proj * vec4<f32>(hp, 1.0);
     if clip.w > 0.0 {
         let ndc = clip.xyz / clip.w;
@@ -567,10 +574,17 @@ fn seen_or_shaded(hp: vec3<f32>, d: vec3<f32>, hit: Hit, full: vec2<f32>) -> vec
             let s = textureLoad(specular_tex, sp, 0).rgb;
             // Le point touché est bien celui que la caméra voit (pas caché), et sa couleur ne
             // dépend pas de l'endroit d'où on le regarde (ni métal ni reflet rasant).
-            if sd < 1.0 && max(s.r, max(s.g, s.b)) < 0.15 && distance(world_at(suv, sd), hp) < 0.05 + 0.02 * hit.t {
-                return textureLoad(hdr_tex, sp, 0).rgb + corrected(hp, normalize(textureLoad(normal_tex, sp, 0).xyz), sp);
+            let shines = max(s.r, max(s.g, s.b));
+            if sd < 1.0 && shines < shine.y && distance(world_at(suv, sd), hp) < 0.05 + 0.02 * hit.t {
+                seen = textureLoad(hdr_tex, sp, 0).rgb + corrected(hp, normalize(textureLoad(normal_tex, sp, 0).xyz), sp);
+                if shines <= shine.x {
+                    return seen;
+                }
+                share = (shines - shine.x) / (shine.y - shine.x);
             }
         }
     }
-    return shade(hp, d, hit);
+    // Un seul appel : le compilateur recopie tout l'éclairage à chaque endroit qui le demande,
+    // et le calcul entier ralentit, même là où il ne sert pas.
+    return mix(seen, shade(hp, d, hit), share);
 }

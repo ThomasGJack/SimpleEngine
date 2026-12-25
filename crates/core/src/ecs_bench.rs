@@ -318,6 +318,24 @@ pub fn ecs_bench(
     done.map(|()| b.lines)
 }
 
+/// Les lignes à un seul fil et le lancement des systèmes, avec les fils déjà en place. Contrairement
+/// à [`ecs_bench`], ne fixe pas la réserve de fils : utilisable dans un éditeur ouvert.
+///
+/// # Errors
+/// Moteur de mesure impossible à créer.
+pub fn ecs_bench_here(objects: usize, passes: usize) -> Result<Vec<EcsBenchLine>, CoreError> {
+    let mut b = Bench {
+        objects,
+        threads: crate::worker_threads(),
+        passes: passes.max(1),
+        lines: Vec::new(),
+    };
+    single(&mut b);
+    b.objects = 0;
+    systems(&mut b)?;
+    Ok(b.lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +344,8 @@ mod tests {
     fn every_line_is_measured() {
         let lines = ecs_bench(&[200], 1, 1).unwrap();
         assert_eq!(lines.len(), 13);
+        let here = ecs_bench_here(200, 1).unwrap();
+        assert!(here.iter().all(|l| lines.iter().any(|o| o.name == l.name)));
         for l in &lines {
             assert!(l.best_ms <= l.median_ms, "{}", l.name);
             assert!(l.ns_each.is_finite(), "{}", l.name);
