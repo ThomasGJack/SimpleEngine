@@ -292,6 +292,12 @@ impl LiquidDrops {
         self.full.as_ref().map(full::Full::cost)
     }
 
+    /// Écoulement complet : côté d'une cellule (m).
+    #[must_use]
+    pub fn cell(&self) -> Option<f32> {
+        self.full.as_ref().map(full::Full::cell)
+    }
+
     /// `true` si l'eau s'est arrêtée : elle ne coûte plus rien.
     #[must_use]
     pub fn is_asleep(&self) -> bool {

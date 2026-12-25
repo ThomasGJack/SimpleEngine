@@ -13,7 +13,8 @@ const NONE: u32 = u32::MAX;
 const ROUNDS: usize = 200;
 /// Erreur acceptée, rapportée au but.
 const ERROR: f64 = 1e-2;
-/// Diffusion par pas (en cellules carrées) sous laquelle la viscosité ne changerait rien.
+/// Diffusion par pas (en cellules carrées) sous laquelle chaque face se calcule seule, sans tenir
+/// compte du mouvement que ses voisines auront à la fin du pas.
 const FLUID: f32 = 1e-2;
 /// Part de liquide sous laquelle une face ne compte pas.
 const LEAST: f32 = 0.02;
@@ -91,12 +92,46 @@ impl Grid {
         self.thick = thick;
     }
 
+    /// Viscosité d'un liquide très fluide, `numbers` cellules carrées par pas : presque rien à chaque
+    /// pas, mais c'est elle qui calme une fine couche d'eau, retenue par le fond.
+    fn rub(&mut self, numbers: f32) {
+        for a in AXES {
+            let from = std::mem::take(&mut self.velocity[a]);
+            let mut next = from.clone();
+            let grid = &*self;
+            let weight = &grid.weight[a];
+            se_core::par_for_each_mut(&mut next, CELLS, |i, out| {
+                if weight[i] <= 0.0 || i < BLOCK {
+                    return;
+                }
+                let own = from[i];
+                let mut sum = 0.0;
+                for b in AXES {
+                    for near in [grid.down(b, i), grid.up(b, i)] {
+                        let change = from[near] - own;
+                        // La paroi passe à mi-chemin d'une face qui la longe. L'air, lui, ne retient rien.
+                        sum += if weight[near] > 0.0 || (weight[near] < 0.0 && a == b) {
+                            change
+                        } else if weight[near] < 0.0 {
+                            2.0 * change
+                        } else {
+                            0.0
+                        };
+                    }
+                }
+                *out += numbers * sum;
+            });
+            self.velocity[a] = next;
+        }
+    }
+
     /// Applique la viscosité, après une poussée de `push` (m/s). Rend le nombre de tours du calcul.
     pub fn thicken(&mut self, liquid: &Liquid, dt: f32, push: Vec3) -> usize {
         let usual = liquid.thickness.at(liquid.kelvin);
         let numbers = usual * dt / (liquid.density * self.cell * self.cell);
         self.held = Default::default();
         if numbers < FLUID && liquid.yield_stress <= 0.0 && liquid.cooling.is_none() {
+            self.rub(numbers);
             return 0;
         }
         let grid = &*self;

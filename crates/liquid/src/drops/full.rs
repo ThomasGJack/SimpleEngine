@@ -52,15 +52,14 @@ const MOST_NOTCHES: u8 = 12;
 const BLUNT: f32 = 0.35;
 /// Un versement ne redevient fin que si la scène garde cette part de ses cellules libre.
 const SPARE: f32 = 0.2;
+/// Combien de fois plus visible qu'un liquide grossi il doit l'être pour redevenir fin quand même.
+const PLAIN: f32 = 1.4;
+/// Écart à l'écran (pixels) à partir duquel un liquide endormi se réveille pour redevenir fin.
+const ROUGH: f32 = 2.0;
 /// Secondes de calcul bien au large avant de rendre un cran à un versement allégé, et part de tick
 /// sous laquelle il l'est : un cran de plus coûte deux fois et demie le temps.
 const EASED: f32 = 2.0;
 const EASY: f32 = 0.22;
-
-/// Côté des cellules au cran `notch`.
-fn cell_at(finest: f32, notch: u8) -> f32 {
-    finest * (f32::from(notch) / 3.0).exp2()
-}
 
 /// Cellules dans le rayon d'un filet.
 const ACROSS: f32 = 3.3;
@@ -175,6 +174,10 @@ impl Full {
         self.grains * f64::from(self.cell.powi(3) / 8.0)
     }
 
+    pub fn cell(&self) -> f32 {
+        self.cell
+    }
+
     pub fn cost(&self) -> (f32, usize) {
         self.cost
     }
@@ -235,12 +238,15 @@ struct Outcome {
     lost: bool,
 }
 
+/// Particules voisines dont la vitesse est moyennée pour savoir si le liquide va quelque part.
+const GROUP: usize = 32;
+
 /// Place et vitesses du liquide.
 #[derive(Clone, Copy)]
 struct Extent {
     low: Vec3,
     high: Vec3,
-    /// Plus grande vitesse, et moyenne quadratique (m/s).
+    /// Plus grande vitesse, et moyenne quadratique de celles des groupes de particules (m/s).
     pace: f32,
     mean: f32,
     /// Volume, en particules ordinaires.
@@ -248,16 +254,31 @@ struct Extent {
 }
 
 impl Extent {
+    /// Boule qui contient tout le liquide.
+    fn ball(&self) -> (Vec3, f32) {
+        if self.low.cmpgt(self.high).any() {
+            return (Vec3::ZERO, 0.0);
+        }
+        let middle = (self.low + self.high) / 2.0;
+        (middle, self.low.distance(self.high) / 2.0)
+    }
+
     fn of(parcels: &[Parcel]) -> Self {
         let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
         let (mut most, mut sum, mut grains) = (0.0_f32, 0.0, 0.0);
-        for p in parcels {
-            low = low.min(p.at);
-            high = high.max(p.at);
-            let pace = p.velocity.length_squared();
-            most = most.max(pace);
-            sum += f64::from(pace * p.weight);
-            grains += f64::from(p.weight);
+        // Rangées par blocs, celles d'un même groupe sont voisines. La tension fait frémir les
+        // particules d'une eau posée, chacune de son côté : ensemble, elles ne vont nulle part.
+        for group in parcels.chunks(GROUP) {
+            let (mut way, mut weight) = (Vec3::ZERO, 0.0);
+            for p in group {
+                low = low.min(p.at);
+                high = high.max(p.at);
+                most = most.max(p.velocity.length_squared());
+                way += p.velocity * p.weight;
+                weight += p.weight;
+            }
+            sum += f64::from(way.length_squared() / weight);
+            grains += f64::from(weight);
         }
         Self {
             low,
@@ -420,8 +441,6 @@ pub(super) fn step(
                 full.shown = Arc::new(result.shown);
                 full.held = false;
                 full.cost = (result.seconds, bulk.effort().cells);
-                let (low, high) = (result.extent.low, result.extent.high);
-                full.ball = ((low + high) / 2.0, low.distance(high) / 2.0);
                 full.slow = if live && result.seconds > SHARE * dt {
                     full.slow + 1
                 } else {
@@ -490,6 +509,12 @@ pub(super) fn step(
             continue;
         }
         let extent = extent.unwrap_or_else(|| Extent::of(&bulk.parcels));
+        if let Some(full) = &mut blob.full {
+            full.ball = match bulk.nozzles.first() {
+                Some(nozzle) if bulk.parcels.is_empty() => (nozzle.at, 0.0),
+                _ => extent.ball(),
+            };
+        }
         let region = region(&bulk, extent, dt);
         let solids = world
             .get_resource::<Physics3d>()
@@ -586,7 +611,7 @@ fn choose(world: &mut World, blobs: &[(Entity, LiquidDrops)], budget: usize, dt:
         });
         let asleep = blob.is_asleep();
         // Endormi, il ne coûte rien : inutile de le grossir, ou de lui compter des cellules.
-        let cells = if asleep { 0.0 } else { cells };
+        let (cells, idle) = if asleep { (0.0, cells) } else { (cells, 0.0) };
         if !asleep {
             spent += blob.full.as_ref().map_or(0.0, |f| f.cost.0);
         }
@@ -598,7 +623,7 @@ fn choose(world: &mut World, blobs: &[(Entity, LiquidDrops)], budget: usize, dt:
                 work: cells * (f32::from(notch) - coarsest).exp2() / 1000.0,
             },
         );
-        seen.push((zone, notch, cells, pixels, asleep));
+        seen.push((zone, notch, cells, pixels, asleep.then_some(idle)));
     }
     detail.spent(own, spent * 1e3);
     detail.plan(Share::Cpu, dt);
@@ -612,20 +637,37 @@ fn choose(world: &mut World, blobs: &[(Entity, LiquidDrops)], budget: usize, dt:
     };
     let total = |out: &[u8]| (0..out.len()).map(|n| at(n, out[n])).sum::<f32>();
     let budget = budget as f32;
+    // Écart à l'écran à ce cran (pixels).
+    let blunt = |n: usize, notch: u8| seen[n].3 * (f32::from(notch) / 3.0).exp2();
     while total(&out) > budget {
-        let error = |n: usize| seen[n].3 * (f32::from(out[n]) / 3.0).exp2();
         let least = (0..out.len())
             .filter(|n| out[*n] < MOST_NOTCHES && seen[*n].2 > 0.0)
-            .min_by(|a, b| error(*a).total_cmp(&error(*b)));
+            .min_by(|a, b| blunt(*a, out[*a]).total_cmp(&blunt(*b, out[*b])));
         let Some(n) = least else { break };
         out[n] += 1;
     }
-    // Un versement juste à la limite changerait de finesse à chaque tick.
+    // Un versement juste à la limite changerait de finesse à chaque tick : quand la scène est pleine,
+    // il ne redevient fin que s'il se voit nettement plus que ceux qu'elle grossit.
+    let full = total(&out) > (1.0 - SPARE) * budget;
+    let accepted = (0..out.len())
+        .filter(|n| out[*n] > 0 && seen[*n].2 > 0.0)
+        .map(|n| blunt(n, out[n]))
+        .fold(0.0, f32::max);
+    let mut spare = (1.0 - SPARE) * budget - total(&out);
     for n in 0..out.len() {
-        if seen[n].4 {
-            out[n] = out[n].min(seen[n].1);
-        } else if out[n] < seen[n].1 && total(&out) > (1.0 - SPARE) * budget {
-            out[n] = seen[n].1;
+        let now = seen[n].1;
+        if let Some(idle) = seen[n].4 {
+            // Le rendre fin le réveille : seulement si ses facettes se voient, un à la fois, et si la
+            // scène a la place.
+            let awake = idle * (f32::from(now) - f32::from(out[n])).exp2();
+            let shows = eye.is_some() && blunt(n, now) > ROUGH;
+            if out[n] >= now || !shows || spare < awake {
+                out[n] = now;
+            } else {
+                spare = 0.0;
+            }
+        } else if out[n] < now && full && blunt(n, now) < PLAIN * accepted {
+            out[n] = now;
         }
     }
     world.insert_resource(detail);
