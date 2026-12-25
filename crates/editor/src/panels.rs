@@ -23,6 +23,7 @@ use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
+mod blind;
 mod brain;
 mod cine;
 mod code;
@@ -47,6 +48,7 @@ mod smoke_fire;
 mod structure;
 mod talk;
 mod wind;
+pub use blind::BlindPanel;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -437,6 +439,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Essai « lequel est le vrai ? » (phase 195).
+    pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
     /// Panneau cinématique.
@@ -587,6 +591,7 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),

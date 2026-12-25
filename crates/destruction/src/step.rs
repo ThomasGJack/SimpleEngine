@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use glam::{DVec3, Quat, Vec3};
-use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, WorldSounds};
+use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, Support, WorldSounds};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::change_detection::{DetectChanges, DetectChangesMut, Tick};
@@ -786,6 +786,8 @@ fn sounding_shard(material: &str, shard: &Shard, density: f32) -> BodySpec {
         outline: Outline::Box(size),
         mass: Some((density * shard.volume).max(1e-4)),
         wall: None,
+        support: Support::Dropped,
+        fill: 0.0,
     }
 }
 

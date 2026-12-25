@@ -26,7 +26,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
 
+- **Des sons comparés à de vrais objets.** « Compare le bruit de ce verre à la référence » (`sound_reference`) juge le calcul contre cinq objets frappés en laboratoire, dont les notes sont publiées, et rend l'écart, les deux spectres et les deux sons. Le même outil juge vos propres enregistrements d'objets, de pas et de moteurs, posés dans `references/sons` avec une courte fiche.
+- **« Lequel est le vrai ? »** : dans le panneau « Fidélité », dix paires à écouter, l'enregistrement contre le calcul. L'IA prépare le même essai avec `sound_blind_test`.
+- **Des pas qui ont un talon, une pointe, une semelle et un poids.** Le composant `ContactSound` d'un personnage règle la semelle (`material`) et le poids (`weight`) ; un plancher résonne sous le corps, une dalle non.
+- **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
+
 ### Modifié
+- **Le bruit des chocs est plus juste.** Une plaque jetée vibre par ses bords libres : ses notes sont à 1 à 3 % près de celles mesurées, au lieu de 45 à 96 %. Un verre ou un bol sonne comme un verre. Un objet tenu, posé ou en vol s'éteint différemment, le choc lui-même s'entend, et une plaque est plus forte de face que par la tranche.
+- **Cent bruits de choc à la fois**, au lieu de 32, pour deux fois et demie moins de calculs : les 16 plus forts gardent tout leur relief au casque, les autres leur volume, leur distance et leur côté.
 - **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
 
 ### Interne

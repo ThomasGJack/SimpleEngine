@@ -146,3 +146,38 @@ tolerance = "0.2 %"
 probe = "sound"
 measure = "relief/doppler"
 source = "Doppler"
+
+[[line]]
+id = "plaque-dural"
+title = "Plaque de duralumin frappée : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/plaque_dural_1_9mm/pitch"
+source = "Ege, Boutillon et David (2009), arXiv:0909.0885, tableau 2 ; critère de la phase 195"
+
+[[line]]
+id = "plaque-acier"
+title = "Plaque d'acier frappée : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/plaque_acier_5mm/pitch"
+source = "Free Vibration of Steel Plate Under Free-Free Condition ; critère de la phase 195"
+
+[[line]]
+id = "verre-a-pied"
+title = "Verre à pied frappé : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/verre_a_pied/pitch"
+source = "Acta Acustica 10 (2026), aacus250111, tableau 1 ; critère de la phase 195"
+
+[[line]]
+id = "verre-a-pied-duree"
+title = "Verre à pied frappé : écart moyen des durées"
+accept = [0.0, 25.0]
+unit = "%"
+source = "Acta Acustica 10 (2026), aacus250111, tableau 1 ; critère de la phase 195"
+phase = 195

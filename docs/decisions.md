@@ -2758,3 +2758,23 @@ Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign
 | Ralenti | Le jeu entier, en solo seulement ; les ticks restent identiques | En ligne, le serveur décide du temps |
 | Mesures par roue | Relues dans l'état de la voiture quand on les demande | Rien de plus sur le réseau ni en mémoire |
 | Sol de la démo | Quadrillage dessiné par un shader, fondu dans l'horizon selon l'inclinaison du regard | Une texture scintillait au loin |
+
+## Sons de référence (phase 195) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| RealImpact | Rien n'en est repris, ni dans le dépôt ni pour régler | Son code est sous licence MIT, mais aucune licence n'est donnée pour ses données ; la question posée aux auteurs est sans réponse |
+| Références à la place | Notes et amortissements publiés dans des articles : plaques d'aluminium, de MDF, de duralumin et d'acier, verre à pied | Des nombres cités avec leur source, aucun enregistrement |
+| Ce qui a réglé le calcul | Aluminium et MDF (amortissement, contact de l'air). Pour le verre, l'épaisseur et la hauteur, non publiées, sont retrouvées par ses quatre premières notes | Les autres valeurs servent de preuve. `tuned` et `fitted` le disent dans `objets_mesures.toml` |
+| Plaque d'aluminium | Dimensions de l'article gardées, pas sa masse (190,5 g) | Avec ces dimensions elle pèserait 756 g : les deux ne vont pas ensemble |
+| Son « mesuré » d'un de ces objets | Refait à partir des nombres, et annoncé comme tel | Ce n'est pas un enregistrement : il n'entre pas dans l'essai à l'aveugle |
+| Appui | Quatre cas : en vol, lâché, posé, tenu | Les pertes ajoutées par un appui et par une main sont des valeurs choisies, pas mesurées |
+| Pas | Poids posé en 30 ms, plancher quatre fois plus lourd que ses planches ; 75 kg et semelle de caoutchouc par défaut | *Acta Acustica* 2021, plancher de bois. Sur une dalle, 110 kg ne sonnent pas plus fort que 50 : le choc dure plus longtemps |
+| Cent chocs à la fois | Les 16 plus forts passent par les filtres d'oreille ; les autres gardent volume, distance, air et côté | Sous 16 sons plus forts, le relief fin ne se distingue pas ; c'est un choix, pas une mesure d'écoute |
+| Enregistrements d'un projet | Fiche obligatoire avec la source et sa licence ; niveau comparé seulement si le micro est étalonné | Un son sans origine ne doit pas entrer dans un jeu ; un niveau de téléphone ne veut rien dire |
+
+**Écarts mesurés.** Hauteur des notes, en moyenne, avec l'ancien calcul entre parenthèses : aluminium 2,0 % (91), MDF 2,7 % (96), duralumin 0,9 % (45), acier 2,6 % (92), verre 2,9 %. Durée : aluminium 13 %, MDF 10 %, verre 50 %, duralumin 356 %.
+
+**Écarts expliqués.** Les notes graves du verre durent 8 à 66 % de trop, les plus aiguës plus du double. La plaque de duralumin était tenue par des élastiques, qui l'amortissent ; le calcul la laisse libre. La ligne « durées » du verre reste en attente dans le tableau de fidélité.
+
+**Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). La limite de 1 ms se juge sur le PC fixe : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
