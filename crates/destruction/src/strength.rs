@@ -20,6 +20,9 @@ use crate::pattern::{half_extents, thinnest};
 /// Part de l'énergie d'un choc qui ouvre des fissures ; le reste part en mouvement, en son et
 /// en chaleur. Valeur estimée : elle ne règle que le nombre de morceaux.
 const CRACK_SHARE: f64 = 0.05;
+/// La même, pour ce qu'un choc écrase en traversant une paroi. Estimée aussi, plus faible :
+/// l'essentiel part en poussière et en chaleur.
+const CRUSH_SHARE: f64 = 0.01;
 /// Gain de résistance le plus fort sous un choc : 1,5 à 2 mesuré à 100 /s.
 const DYNAMIC: f64 = 2.0;
 /// Résistance gardée par un objet déjà fissuré, morceaux encore coincés entre eux (estimée).
@@ -46,8 +49,12 @@ pub struct Brittle {
     pub crack_energy: f64,
     /// Densité (kg/m³).
     pub density: f64,
+    /// Résistance à la compression (Pa).
+    pub compression: f64,
     /// Compression de surface d'un verre trempé (Pa), comprise dans `bending` ; 0 ailleurs.
     pub temper: f64,
+    /// Matière à grains (béton, pierre, brique) : ses fissures ne courent pas comme dans le verre.
+    pub grainy: bool,
     /// Verre feuilleté : ses éclats restent collés à un film.
     pub laminated: bool,
     /// Bois : résistance à la traction en travers des fibres (Pa).
@@ -110,7 +117,7 @@ impl Brittle {
     /// départ (Döll, 1975 : 2 à 4) : elle coûte alors quatre fois plus.
     #[must_use]
     pub fn running(&self) -> f64 {
-        let glassy = matches!(self.family.as_str(), "glass" | "ceramic" | "ice");
+        let glassy = !self.grainy && matches!(self.family.as_str(), "glass" | "ceramic" | "ice");
         self.crack_energy * if glassy { 4.0 } else { 1.0 }
     }
 
@@ -189,12 +196,20 @@ impl Brittle {
             bending: bending + temper,
             shear: shear + temper,
             temper,
+            grainy: matches!(material.family.as_str(), "concrete" | "stone")
+                || material
+                    .tags
+                    .iter()
+                    .any(|t| t == "brick" || t == "concrete"),
             laminated: material.tags.iter().any(|t| t == "laminated_glass"),
             across,
             young,
             poisson: material.value(Property::PoissonRatio).unwrap_or(0.25),
             crack_energy: toughness * toughness / young,
             density,
+            compression: material
+                .value(Property::CompressiveStrength)
+                .map_or(10.0 * bending, |v| v * 1e6),
             assumptions: notes,
         })
     }
@@ -284,6 +299,9 @@ pub struct Failure {
     pub energy: f32,
     /// Énergie prise au corps qui frappe avant la rupture (J).
     pub absorbed: f32,
+    /// Énergie (J) qui écrase la matière sous un choc trop violent pour la faire fléchir. Elle
+    /// ne règle que le nombre de morceaux.
+    pub crushed: f32,
 }
 
 /// Coefficients β (contrainte) et α (flèche) de Roark selon grand côté / petit côté.
@@ -551,6 +569,7 @@ impl Resistance {
             radius: radius.min(1e6) as f32,
             energy: energy as f32,
             absorbed: absorbed as f32,
+            crushed: 0.0,
         }
     }
 
@@ -566,10 +585,33 @@ impl Resistance {
         // La fissure met du temps à courir : sous un choc vif, la charge monte encore pendant ce
         // temps, au plus au double (résistance dynamique du verre et du béton).
         let taken = absorbed(force.min(DYNAMIC * limit), stiffness).min(energy);
-        let failure = self.failure(force, r0, energy, taken);
+        let mut failure = self.failure(force, r0, energy, taken);
+        // Au-delà, la matière cède avant d'avoir fléchi autant que le choc le demande : ce qui
+        // frappe s'ouvre un passage en l'écrasant.
+        let beyond = 1.0 - (taken / absorbed(force, stiffness)).min(1.0);
+        failure.crushed = (beyond * self.piercing(impact).min(energy)) as f32;
         // Une force brève ne suffit pas : il faut aussi l'énergie d'ouvrir la première fissure
         // traversante (Griffith).
         (energy >= self.crack_energy(f64::from(failure.radius))).then_some(failure)
+    }
+
+    /// Énergie (J) qu'il faut à un corps pour traverser une paroi de béton, de pierre ou de
+    /// brique ; 0 pour le reste. Loi CEA-EDF (Berriaud, 1978), mesurée sur du béton armé de 20 à
+    /// 200 m/s : `V = 1,3·ρ^⅙·√fc·(d·e²/m)^⅔`. Prolongée ici à la brique et à la pierre.
+    fn piercing(&self, impact: &Impact) -> f64 {
+        let Form::Plate { thick, .. } = self.form else {
+            return 0.0;
+        };
+        if !self.matter.grainy {
+            return 0.0;
+        }
+        let mass = f64::from(impact.mass.max(1e-6));
+        let width = 2.0 * f64::from(impact.radius.max(1e-4));
+        let speed = 1.3
+            * self.matter.density.powf(1.0 / 6.0)
+            * self.matter.compression.sqrt()
+            * (width * thick * thick / mass).powf(2.0 / 3.0);
+        0.5 * mass * speed * speed
     }
 
     /// Part de la charge de rupture atteinte par un choc (1 : il casse).
@@ -643,6 +685,7 @@ impl Resistance {
             radius: radius as f32,
             energy: energy as f32,
             absorbed: 0.0,
+            crushed: 0.0,
         })
     }
 
@@ -734,12 +777,14 @@ impl Resistance {
         (self.limit * self.limit / (18.0 * self.matter.young) * f64::from(volume)) as f32
     }
 
-    /// Nombre de morceaux d'une rupture : toute l'énergie prise à ce qui frappe ouvre des
-    /// fissures. Une onde de choc ou une charge posée n'en donne qu'une part.
+    /// Nombre de morceaux d'une rupture : toute l'énergie prise à ce qui frappe avant de céder
+    /// ouvre des fissures. L'écrasement, une onde de choc ou une charge posée n'en donnent
+    /// qu'une part.
     #[must_use]
     pub fn shards(&self, failure: &Failure, max: u16) -> u16 {
         if failure.absorbed > 0.0 {
-            self.paid(f64::from(failure.absorbed), max)
+            let crushing = CRUSH_SHARE * f64::from(failure.crushed);
+            self.paid(f64::from(failure.absorbed) + crushing, max)
         } else {
             self.pieces(failure.energy, max)
         }

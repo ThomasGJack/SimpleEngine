@@ -32,6 +32,9 @@ const HURRY: f32 = 1.0;
 /// nerveux fait demi-tour d'un coup : elle emmène le corps entier, pieds compris, et la foulée
 /// continue de l'autre côté sans croiser les jambes.
 const WHIP: f32 = 8.0;
+/// Durée (s) du petit saut d'un appui emmené par ce demi-tour, et sa hauteur (m), corps de
+/// référence : il change de place en l'air au lieu de pivoter au ras du sol.
+const HOP: (f32, f32) = (0.12, 0.035);
 /// Saut de vitesse (m/s) qu'aucune jambe ne donne en un pas de temps : le contrôleur nerveux.
 const JOLT: f32 = 1.2;
 /// Un appui resté en arrière de sa place de plus que `.0` presse le pas, tout à fait `.1`
@@ -142,6 +145,49 @@ pub(super) struct Foot {
     tread: f32,
     /// Départ en l'air (saut, chute) : écart à la position tenue en l'air.
     drift: Vec3,
+    hop: Option<Hop>,
+}
+
+/// Petit saut d'un appui que le corps emmène en tournant d'un coup, voir [`WHIP`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Hop {
+    /// Avancement, de 0 à 1.
+    done: f32,
+    /// Chemin (m) et angle (rad) de l'ancien appui au nouveau.
+    way: Vec3,
+    turn: f32,
+}
+
+impl Hop {
+    const START: Self = Self {
+        done: 0.0,
+        way: Vec3::ZERO,
+        turn: 0.0,
+    };
+
+    /// Ce qui reste à parcourir, de 1 à 0.
+    fn left(&self) -> f32 {
+        1.0 - smoothstep(self.done)
+    }
+
+    /// Hauteur, de 0 à 1.
+    fn height(&self) -> f32 {
+        (std::f32::consts::PI * self.done).sin().max(0.0)
+    }
+
+    /// L'appui bouge encore. Un saut qui redescendait remonte, sans changer de place ni de
+    /// hauteur.
+    fn further(&mut self, way: Vec3, turn: f32) {
+        if self.done > 0.5 {
+            let left = self.left();
+            self.done = 1.0 - self.done;
+            let part = left / self.left();
+            self.way *= part;
+            self.turn *= part;
+        }
+        self.way += way;
+        self.turn += turn;
+    }
 }
 
 /// État à un instant.
@@ -269,6 +315,7 @@ impl StrideState {
                 tread: 0.0,
                 chosen: None,
                 drift: Vec3::ZERO,
+                hop: None,
             }
         });
         let now = Moment {
@@ -333,6 +380,9 @@ impl StrideState {
             {
                 at.at = from.bring(&to, at.at);
                 at.yaw += turn;
+            }
+            if let Some(hop) = &mut foot.hop {
+                hop.way = turned(turn, hop.way);
             }
         }
         m.velocity = turned(turn, m.velocity);
@@ -784,6 +834,7 @@ impl Moment {
         };
         let (from, to) = (around(0.0), around(angle));
         for foot in &mut self.feet {
+            let left = foot.from.at;
             let places = [
                 Some(&mut foot.from),
                 Some(&mut foot.to),
@@ -797,6 +848,10 @@ impl Moment {
                 .ground
                 .map(|(y, slope, by)| (y, slope, turned(angle, by)));
             foot.drift = turned(angle, foot.drift);
+            if foot.planted || foot.hop.is_some() {
+                let way = (foot.from.at - left).as_vec3();
+                foot.hop.get_or_insert(Hop::START).further(way, angle);
+            }
         }
         self.effort = turned(angle, self.effort);
     }
@@ -826,6 +881,12 @@ impl Moment {
         } else {
             spin
         };
+        for foot in &mut self.feet {
+            foot.hop = foot.hop.and_then(|mut hop| {
+                hop.done += h / (HOP.0 * time);
+                (hop.done < 1.0).then_some(hop)
+            });
+        }
         // Lancé puis arrêté net : les pieds en l'air visaient bien plus loin que lui.
         let lost = self.velocity.with_y(0.0).length() - velocity.with_y(0.0).length();
         self.whirled |= lost > JOLT * time;
@@ -1208,6 +1269,18 @@ impl Moment {
             let at = self.hanging(body, side) + foot.drift.as_dvec3();
             return (at, -0.35, self.yaw, 0.0);
         }
+        let (mut at, pitch, mut yaw, slope) = self.tread(body, side);
+        if let Some(hop) = foot.hop {
+            at -= (hop.way * hop.left()).as_dvec3();
+            at.y += f64::from(HOP.1 * body.size() * hop.height());
+            yaw -= hop.turn * hop.left();
+        }
+        (at, pitch, yaw, slope)
+    }
+
+    /// Même chose pour un corps au sol, sans le petit saut d'un demi-tour ([`Hop`]).
+    fn tread(&self, body: &Body<'_>, side: usize) -> (DVec3, f32, f32, f32) {
+        let foot = &self.feet[side];
         let g = body.gait;
         let size = body.size();
         let back = (-self.ahead).clamp(0.0, 1.0);
@@ -1331,7 +1404,7 @@ impl Moment {
         if self.air {
             0.0
         } else if self.feet[side].planted {
-            1.0
+            1.0 - self.feet[side].hop.map_or(0.0, |hop| hop.height())
         } else {
             let s = self.swing(side);
             smoothstep((s - 0.5) / 0.5).max(1.0 - smoothstep(s / 0.2))
