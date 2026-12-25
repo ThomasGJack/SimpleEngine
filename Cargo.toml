@@ -387,6 +387,11 @@ debug = "line-tables-only"
 [profile.dev.package.se_proc]
 opt-level = 2
 
+# Phase 205 : les cordes se calculent à chaque sous-pas ; sans optimisation, leurs tests durent
+# des minutes.
+[profile.dev.package.se_rope]
+opt-level = 2
+
 [profile.dev.package.se_terrain]
 opt-level = 2
 

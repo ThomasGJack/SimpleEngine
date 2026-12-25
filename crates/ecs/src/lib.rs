@@ -69,6 +69,7 @@ mod real_material;
 mod registry;
 mod removals;
 mod render_settings;
+mod rope;
 mod scatter;
 mod seasons;
 mod smoke_fire;
@@ -156,6 +157,7 @@ pub use render_settings::{
     ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
     StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
+pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
 pub use seasons::{
     BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,

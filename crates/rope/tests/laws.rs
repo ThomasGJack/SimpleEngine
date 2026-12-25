@@ -2,8 +2,9 @@
 #![allow(clippy::unwrap_used)]
 
 use glam::{DMat3, DQuat, DVec3};
+use se_ecs::RopeKind;
 use se_physics::rapier3d::prelude as rp;
-use se_rope::matter::RopeKind;
+use se_rope::matter::RopeMatter;
 use se_rope::mesh::Grain;
 use se_rope::reeve::{Reeve, Wheel};
 use se_rope::solid::Solid;
@@ -17,6 +18,7 @@ fn cable() -> Law {
         stretch: 3.67e6,
         bend: 0.0,
         lag: 1e-4,
+        loss: 0.0,
         radius: 0.005,
         firmness: 2e9,
         friction: 0.3,
@@ -154,6 +156,7 @@ fn a_wrapped_rope_holds_as_the_capstan_law_says() {
             mass: 0.1,
             stretch: 1.5e5,
             lag: 2e-3,
+            loss: 0.0,
             firmness: 5e7,
             ..cable()
         };
@@ -370,6 +373,8 @@ fn four_strands_share_the_load() {
             side: Wheel::side(path[i], path[i + 1], path[i + 2], DVec3::Z),
             friction: loss,
             tangents: [still; 2],
+            center: still,
+            turned: DVec3::Z,
         });
         // Le dernier brin descend au treuil : il ne porte pas le crochet.
         let mut reeve = Reeve::new(

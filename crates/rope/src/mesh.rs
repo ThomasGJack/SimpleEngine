@@ -9,7 +9,7 @@ use crate::web::{Body, Chain, Node, Segment, TOUCHES, Touch};
 /// Angle (rad) dont la corde peut tourner entre deux points posés sur une surface.
 const TURN: f64 = 0.5;
 /// En dessous, un point posé entre deux autres ne sert plus.
-const FLAT: f64 = 0.3;
+const FLAT: f64 = 0.45;
 /// Raccourcissement admis (part de la longueur) quand un point est retiré d'une corde lâche.
 const SHORTER: f64 = 1e-4;
 /// Même chose pour une corde tendue, en part de son allongement.
@@ -97,6 +97,21 @@ impl Chain {
                 }
             }
         }
+    }
+
+    /// Un solide qui va à `speed` peut-il rencontrer la corde pendant un pas de `h` secondes ?
+    #[must_use]
+    pub fn meets(&self, solid: &Solid, speed: DVec3, h: f64) -> bool {
+        let radius = self.laws[0].radius;
+        self.segments.iter().any(|s| {
+            let [a, b] = s.ends.map(|e| &self.nodes[e as usize]);
+            let quick = (a.velocity - speed)
+                .length()
+                .max((b.velocity - speed).length());
+            let far = reach(radius, quick, h) + 0.01;
+            let (low, high) = (a.at.min(b.at) - far, a.at.max(b.at) + far);
+            solid.low.cmple(high).all() && solid.high.cmpge(low).all()
+        })
     }
 
     /// Chemin (m) parcouru au plus en `h` secondes par un point près d'un solide, par rapport à lui.
@@ -404,6 +419,7 @@ impl Chain {
         let (before, after) = (&self.segments[i - 1], &self.segments[i]);
         let together = before.rest + after.rest;
         if node.held
+            || node.crossed
             || before.cut()
             || after.cut()
             || before.whole != after.whole

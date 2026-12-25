@@ -190,6 +190,29 @@ fn cable_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
     }
 }
 
+/// Un objet attaché qui n'est pas copié avec la corde laisse ce bout libre.
+fn rope_links(value: &mut Value, map: &mut dyn FnMut(u64) -> Option<u64>) {
+    for (end, free) in [("from", "from_free"), ("to", "to_free")] {
+        if let Some(old) = value.get(end).and_then(Value::as_u64) {
+            match map(old) {
+                Some(new) => value[end] = Value::from(new),
+                None => {
+                    value[end] = Value::Null;
+                    value[free] = Value::Bool(true);
+                }
+            }
+        }
+    }
+    if let Some(via) = value.get_mut("via").and_then(Value::as_array_mut) {
+        via.retain_mut(|id| {
+            id.as_u64().and_then(&mut *map).is_some_and(|new| {
+                *id = Value::from(new);
+                true
+            })
+        });
+    }
+}
+
 /// Registre des composants que le moteur sait lire et écrire en JSON.
 ///
 /// Seuls les composants enregistrés sont sauvegardés dans les scènes ; les autres
@@ -294,6 +317,13 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::Power>("Power");
         let _ = registry.register::<crate::Shock>("Shock");
         let _ = registry.register::<crate::Bolt>("Bolt");
+        // Phase 205 : cordes, câbles et ponts suspendus.
+        let _ = registry.register::<crate::Rope>("Rope");
+        registry.link_entities("Rope", rope_links);
+        let _ = registry.register::<crate::RopeState>("RopeState");
+        let _ = registry.register::<crate::RopeLine>("RopeLine");
+        let _ = registry.register::<crate::Pulley>("Pulley");
+        let _ = registry.register::<crate::SuspensionBridge>("SuspensionBridge");
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");

@@ -6018,6 +6018,7 @@ dependencies = [
 name = "se_ecs"
 version = "0.2.2"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "bevy_platform",
  "bevy_tasks",
@@ -6650,8 +6651,10 @@ dependencies = [
  "se_ecs",
  "se_matter",
  "se_physics",
+ "se_wind",
  "serde",
  "serde_json",
+ "web-time",
 ]
 
 [[package]]

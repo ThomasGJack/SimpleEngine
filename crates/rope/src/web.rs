@@ -35,6 +35,8 @@ const HALVINGS: usize = 4;
 const OVERSHOOT: f64 = 0.5;
 /// Contacts gardés par point : un mur, un sol et une corde voisine.
 pub const TOUCHES: usize = 3;
+/// Vitesse (m/s) sous laquelle un point posé perd son élan.
+const CALM: f64 = 0.05;
 /// Passages pendant lesquels les surfaces sont relevées à nouveau.
 const FOLLOWED: usize = 4;
 
@@ -49,6 +51,8 @@ pub struct Law {
     pub bend: f64,
     /// Temps de retard de la traction (s) : elle amortit.
     pub lag: f64,
+    /// Part de l'énergie d'un rebond perdue par radian dans les fils qui frottent.
+    pub loss: f64,
     /// Rayon (m).
     pub radius: f64,
     /// Fermeté du contact par mètre (N/m²).
@@ -67,6 +71,19 @@ pub struct Law {
     pub sheath: Option<(f64, f64)>,
     /// Résiste aussi à la compression (tablier d'un pont).
     pub rigid: bool,
+}
+
+impl Law {
+    /// Retard de la traction (s) d'une corde longue de `rest` qui porte `tension` : la perte par
+    /// oscillation d'un câble ne dépend pas de sa fréquence, tirée de l'allongement sous la charge.
+    #[must_use]
+    pub fn delay(&self, tension: f64, rest: f64) -> f64 {
+        self.lag
+            + self.loss
+                * (tension * rest / (self.stretch.max(1.0) * 9.81))
+                    .sqrt()
+                    .min(1.0)
+    }
 }
 
 /// Contact d'un point avec un solide.
@@ -114,6 +131,8 @@ pub struct Node {
     pub fresh: bool,
     /// Tenu par une attache : ne peut pas être retiré.
     pub held: bool,
+    /// Touche une autre corde, ou la même plus loin.
+    pub crossed: bool,
     /// Raideur de ses contacts pendant le pas (N/m).
     firm: f64,
     /// Contacts.
@@ -134,6 +153,7 @@ impl Node {
             load: DVec3::ZERO,
             fresh: true,
             held: false,
+            crossed: false,
             firm: 0.0,
             touch: [None; TOUCHES],
         }
@@ -231,6 +251,8 @@ pub struct Chain {
     pub laws: Vec<Law>,
     /// Corde simple : le brin `i` va du point `i` au suivant.
     pub line: bool,
+    /// Retard de la traction pendant ce pas (s).
+    delay: f64,
 }
 
 /// Où s'applique une force.
@@ -345,11 +367,15 @@ pub struct Crossing {
     pub rub: DVec3,
     /// Force normale à la fin du pas précédent (N).
     pub load: f64,
+    /// Écart voulu (m) : la somme des rayons, sauf si elles se chevauchaient déjà.
+    pub gap: f64,
 }
 
 /// Ce que le pas a coûté.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Effort {
+    /// Pas restés loin de l'équilibre.
+    pub rough: u32,
     /// Passages de Newton.
     pub passes: u32,
     /// Points × passages.
@@ -575,7 +601,7 @@ impl Web {
             let ends = self.chains[chain as usize].segments[segment as usize].ends;
             let t = c.shares[k];
             Site::Nodes([
-                (base + ends[0] as usize, 1.0 - t),
+                (base + ends[0] as usize, (1.0 - t).max(1e-9)),
                 (base + ends[1] as usize, t.max(1e-9)),
             ])
         })
@@ -658,6 +684,9 @@ impl Web {
         self.lay_out(solids);
         self.starts.clear();
         let segments = self.chains.iter().map(|c| c.segments.len()).sum();
+        for chain in &mut self.chains {
+            chain.delay = chain.laws[0].delay(chain.tension(), chain.rest());
+        }
         self.pulls.clear();
         self.pulls.resize(segments, (DVec3::ZERO, 0.0, f64::NAN));
         let nodes = self.chains.iter().flat_map(|c| &c.nodes);
@@ -731,7 +760,40 @@ impl Web {
         }
         // Efforts à la place trouvée.
         self.assemble(h, solids, passed + h, PASSES);
+        if last > ROUGH {
+            self.rein_in(h);
+            effort.rough += 1;
+        }
         self.finish(h);
+    }
+
+    /// L'équilibre n'a pas été trouvé : aucun point ne sort du pas plus vite que ce qui l'entoure
+    /// n'allait en y entrant, à la pesanteur près.
+    fn rein_in(&mut self, h: f64) {
+        let bodies = self
+            .bodies
+            .iter()
+            .map(|b| b.velocity.length() + b.spin.length());
+        let around = bodies.fold(0.0, f64::max);
+        let mut i = 0;
+        for chain in &self.chains {
+            let own = chain.nodes.iter().map(|n| n.velocity.length());
+            let most = own.fold(around, f64::max) + 2.0 * self.gravity.length() * h;
+            for node in &chain.nodes {
+                let (s, from, _) = self.starts[i];
+                let speed = (self.next[i] - from) / s;
+                if speed.length() > most || !speed.is_finite() {
+                    let speed = if speed.is_finite() {
+                        speed
+                    } else {
+                        DVec3::ZERO
+                    };
+                    self.next[i] = node.at + speed.clamp_length_max(most) * h;
+                    self.starts[i] = (h, node.at, node.velocity);
+                }
+                i += 1;
+            }
+        }
     }
 
     fn touches(&mut self) -> impl Iterator<Item = &mut Touch> {
@@ -741,8 +803,8 @@ impl Web {
 
     /// Déplace points et corps d'une part de la correction trouvée.
     fn shift(&mut self, share: f64) {
-        for (next, d) in self.next.iter_mut().zip(self.moves.chunks_exact(3)) {
-            *next += DVec3::from_slice(d) * share;
+        for (next, d) in self.next.iter_mut().zip(self.moves.as_chunks::<3>().0) {
+            *next += DVec3::from_array(*d) * share;
         }
         let mut rank = 0;
         for (chain, base) in self.chains.iter().zip(&self.offsets) {
@@ -757,7 +819,7 @@ impl Web {
             }
         }
         let base = 3 * self.next.len();
-        let bodies = self.moves[base..].chunks_exact(6);
+        let bodies = self.moves[base..].as_chunks::<6>().0;
         for (turned, d) in self.turned.iter_mut().zip(bodies) {
             turned[0] += DVec3::from_slice(d) * share;
             turned[1] += DVec3::from_slice(&d[3..]) * share;
@@ -821,6 +883,7 @@ impl Web {
         let mut pulls = std::mem::take(&mut self.pulls);
         let mut rank = 0;
         for (chain, base) in self.chains.iter_mut().zip(&self.offsets) {
+            let common = chain.delay;
             for s in &mut chain.segments {
                 let pull = &mut pulls[rank];
                 rank += 1;
@@ -838,8 +901,9 @@ impl Web {
                 let rate = (length - p.distance(q)) * s.arc / (s.rest * h);
                 let strain = length * s.arc / s.rest - 1.0;
                 let stiff = law.stretch * s.whole;
-                let mut tension = stiff * (strain + law.lag * rate);
-                let mut slope = stiff * (1.0 + law.lag / h);
+                let delay = if chain.line { common } else { law.lag };
+                let mut tension = stiff * (strain + delay * rate);
+                let mut slope = stiff * (1.0 + delay / h);
                 if let Some((from, sheath)) = law.sheath
                     && strain > from
                 {
@@ -1066,15 +1130,16 @@ impl Web {
                 _ => DVec3::ZERO,
             };
             let mut old = [DVec3::ZERO; 2];
-            let (mut radius, mut firmness, mut friction) = (0.0, f64::MAX, 0.0);
+            let (mut firmness, mut friction) = (f64::MAX, 0.0);
             for (k, old) in old.iter_mut().enumerate() {
                 let chain = &self.chains[c.sides[k].0 as usize];
                 let segment = &chain.segments[c.sides[k].1 as usize];
                 let law = &chain.laws[usize::from(segment.law)];
                 let [a, b] = segment.ends.map(|e| chain.nodes[e as usize].at);
                 *old = a.lerp(b, c.shares[k]);
-                radius += law.radius;
-                firmness = f64::min(firmness, law.firmness * segment.rest.min(8.0 * law.radius));
+                // Un nœud serré ne doit pas s'écraser au point que ses brins passent au travers.
+                let own = law.firmness * segment.rest.min(8.0 * law.radius);
+                firmness = firmness.min(own.max(HARD * segment.tension / law.radius));
                 friction += 0.5 * law.friction;
             }
             let [a, b] = sites.map(place);
@@ -1083,7 +1148,7 @@ impl Web {
                 c.normal = away.normalize_or(c.normal);
             }
             let n = c.normal;
-            let depth = radius - n.dot(away);
+            let depth = c.gap - n.dot(away);
             if depth <= 0.0 {
                 c.push = 0.0;
                 if pass == PASSES {
@@ -1120,6 +1185,17 @@ impl Web {
 
     /// Frottement des croisements à la place trouvée, puis vitesses et places neuves.
     fn finish(&mut self, h: f64) {
+        for p in 0..self.pins.len() {
+            let pin = self.pins[p];
+            for (hold, force) in pin.ends.into_iter().zip([pin.force, -pin.force]) {
+                if let Hold::Body(b, local) = hold {
+                    let b = b as usize;
+                    let arm = self.turn_of(b) * local;
+                    self.bodies[b].felt[0] += force;
+                    self.bodies[b].felt[1] += arm.cross(force);
+                }
+            }
+        }
         for (b, body) in self.bodies.iter_mut().enumerate() {
             let s = body.step(h);
             let k = if body.fresh { 0.0 } else { 1.0 / 3.0 };
@@ -1142,6 +1218,13 @@ impl Web {
                 (node.at, node.velocity) = (self.next[i], speed);
                 let changed = |t: &Touch| (t.push > 0.0) != t.was;
                 node.fresh = node.touch.iter().flatten().any(changed);
+                // Posé et presque immobile : les fils frottent, il ne vibre pas sans fin.
+                if speed.length_squared() < CALM * CALM
+                    && node.touch.iter().flatten().any(|t| t.push > 0.0 || t.was)
+                {
+                    node.velocity *= 0.5;
+                    node.fresh = true;
+                }
                 i += 1;
             }
             for s in &mut chain.segments {
@@ -1230,6 +1313,7 @@ impl Chain {
                 .collect(),
             bends: Vec::new(),
             laws: vec![law],
+            delay: 0.0,
             line: true,
         };
         chain.renew();

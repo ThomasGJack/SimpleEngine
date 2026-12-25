@@ -7,7 +7,7 @@
 use glam::{DMat3, DVec3};
 
 use crate::skyline::Skyline;
-use crate::web::{Hold, Law, Site, Web, couple, outer};
+use crate::web::{Chain, Hold, Law, Site, Web, couple, outer};
 
 /// Vitesse de défilement (m/s) où le frottement d'une poulie est établi.
 const ROLLING: f64 = 0.02;
@@ -27,6 +27,10 @@ pub struct Wheel {
     pub friction: f64,
     /// Points de tangence, entrée puis sortie, à la fin du dernier pas.
     pub tangents: [DVec3; 2],
+    /// Centre et axe dans le monde à la fin du dernier pas.
+    pub center: DVec3,
+    /// Axe dans le monde.
+    pub turned: DVec3,
 }
 
 /// Corde passée dans des poulies (ou tendue droit, sans poulie).
@@ -46,8 +50,12 @@ pub struct Reeve {
     pub tension: Vec<f64>,
     /// Longueur géométrique au dernier pas (m) ; zéro : inconnue.
     pub length: f64,
+    /// Bouts et points de tangence, dans l'ordre, à la fin du dernier pas.
+    pub points: Vec<DVec3>,
     /// Longueur déroulée au second bout, là où est le treuil, pendant le pas (m).
     fed: f64,
+    /// Plus forte tension au dernier pas (N).
+    held: f64,
     /// Part de la tension du premier brin gardée par chacun.
     share: Vec<f64>,
     spans: Vec<f64>,
@@ -97,10 +105,28 @@ impl Reeve {
             whole: 1.0,
             tension: vec![0.0; strands],
             length: 0.0,
+            points: Vec::new(),
             fed: 0.0,
+            held: 0.0,
             share: vec![1.0; strands],
             spans: vec![0.0; strands],
         }
+    }
+
+    /// Corde ordinaire à la même place, coupée là où elle tirait le plus.
+    #[must_use]
+    pub fn fall(&self) -> Chain {
+        let mut chain = Chain::line(&self.points, self.law, Some(self.rest));
+        let worst = (0..self.tension.len())
+            .max_by(|a, b| self.tension[*a].total_cmp(&self.tension[*b]))
+            .unwrap_or(0);
+        if self.cut()
+            && let Some(s) = chain.segments.get_mut(2 * worst)
+        {
+            s.whole = 0.0;
+        }
+        chain.renew();
+        chain
     }
 
     /// Déroule (`metres` > 0) ou enroule la corde au second bout, avant un pas.
@@ -108,6 +134,61 @@ impl Reeve {
         let rest = (self.rest + metres).max(1e-3);
         self.fed = rest - self.rest;
         self.rest = rest;
+    }
+
+    /// Prend la corde par l'autre bout.
+    pub fn turn_round(&mut self) {
+        self.ends.reverse();
+        self.wheels.reverse();
+        for w in &mut self.wheels {
+            w.side = -w.side;
+            w.tangents.reverse();
+        }
+        self.points.reverse();
+        self.tension.reverse();
+    }
+
+    /// Points à dessiner : brins droits (ou qui pendent, corde molle) et arcs sur les poulies.
+    #[must_use]
+    pub fn outline(&self) -> Vec<DVec3> {
+        let mut out = Vec::new();
+        let slack = (self.rest - self.length).max(0.0) / self.tension.len() as f64;
+        let spans = self.points.as_chunks::<2>().0;
+        for (i, [a, b]) in spans.iter().enumerate() {
+            if i > 0
+                && let Some(w) = self.wheels.get(i - 1)
+            {
+                // Arc de la sortie du brin précédent à l'entrée de celui-ci.
+                let from = spans[i - 1][1];
+                let (r, center) = (w.radius, w.center);
+                let (p, q) = (from - center, *a - center);
+                let axis = p.cross(q).normalize_or(w.turned);
+                let axis = if axis.dot(w.turned) * w.side < 0.0 {
+                    -axis
+                } else {
+                    axis
+                };
+                let turn = axis.dot(p.cross(q)).atan2(p.dot(q));
+                let turn = if turn < -0.5 {
+                    turn + std::f64::consts::TAU
+                } else {
+                    turn.max(0.0)
+                };
+                let n = (turn / 0.35).ceil() as usize;
+                for k in 1..n {
+                    let q = glam::DQuat::from_axis_angle(axis, turn * k as f64 / n as f64);
+                    out.push(center + (q * p).normalize_or_zero() * r);
+                }
+            }
+            let span = a.distance(*b);
+            let depth = (0.375 * span * slack.min(span)).sqrt();
+            let n = if depth > 0.01 { 12 } else { 1 };
+            for k in 0..=n {
+                let t = f64::from(k) / f64::from(n);
+                out.push(a.lerp(*b, t) - DVec3::Y * (4.0 * depth * t * (1.0 - t)));
+            }
+        }
+        out
     }
 
     /// Coupée ?
@@ -149,7 +230,9 @@ impl Reeve {
         }
         let mut length = 0.0;
         let spans = points
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|p| {
                 let away = p[1] - p[0];
                 let far = away.length();
@@ -218,12 +301,12 @@ impl Web {
             let wheels = self.wheels(reeve, h);
             let path = reeve.path(reeve.ends.map(|e| self.reached(e, h)), &wheels);
             let law = &reeve.law;
+            let strain = path.length / reeve.rest - 1.0;
             let rate = if reeve.length > 0.0 {
-                (path.length - reeve.length) / (reeve.rest * h)
+                (strain - (reeve.length / (reeve.rest - reeve.fed) - 1.0)) / h
             } else {
                 0.0
             };
-            let strain = path.length / reeve.rest - 1.0;
             let mean = path
                 .spans
                 .iter()
@@ -231,12 +314,13 @@ impl Web {
                 .fold(1e-9, |sum, (s, share)| sum + s.2 * share)
                 / path.spans.iter().fold(1e-9, |sum, s| sum + s.2);
             let stiff = law.stretch * reeve.whole / mean;
+            let delay = law.delay(reeve.held, reeve.rest);
             let mut pull = if strain > 0.0 {
-                stiff * (strain + law.lag * rate)
+                stiff * (strain + delay * rate)
             } else {
                 0.0
             };
-            let mut slope = stiff * (1.0 + law.lag / h) / reeve.rest;
+            let mut slope = stiff * (1.0 + delay / h) / reeve.rest;
             if let Some((from, sheath)) = law.sheath
                 && strain > from
             {
@@ -268,15 +352,30 @@ impl Web {
                 m.tie(&sites, &along, slope);
             }
             if last {
+                reeve.points.clear();
+                for (from, unit, far) in &path.spans {
+                    reeve.points.extend([*from, *from + *unit * *far]);
+                }
+                for (hold, along) in holds.iter().zip(&along) {
+                    if let Hold::Body(b, local) = hold {
+                        let arm = self.turn_of(*b as usize) * *local;
+                        let force = *along * pull;
+                        let felt = &mut self.bodies[*b as usize].felt;
+                        felt[0] += force;
+                        felt[1] += arm.cross(force);
+                    }
+                }
                 for (i, w) in reeve.wheels.iter_mut().enumerate() {
                     let (from, unit, far) = path.spans[i];
+                    (w.center, w.turned) = wheels[i];
                     w.tangents = [from + unit * far, path.spans[i + 1].0];
                 }
                 // La corde qui défile vers un brin y est retenue par la poulie qu'elle passe.
                 if reeve.length > 0.0 {
                     let mut flow = -reeve.fed / h;
                     for (i, span) in path.spans.iter().enumerate().skip(1).rev() {
-                        flow += (span.2 - reeve.spans[i]) / h;
+                        // Longueur sans effort qui s'ajoute à ce brin.
+                        flow += (span.2 - reeve.spans[i]) / h - span.2 * rate;
                         let drag = reeve.wheels[i - 1].friction * path.angles[i - 1];
                         reeve.share[i] = drag * (flow / ROLLING).tanh();
                     }
@@ -291,6 +390,7 @@ impl Web {
                 }
                 reeve.length = path.length;
                 reeve.fed = 0.0;
+                reeve.held = reeve.most();
             }
         }
         self.reeves = reeves;
