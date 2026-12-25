@@ -2772,7 +2772,7 @@ Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign
 | Rayon d'une poulie posée d'office | Taille de l'objet cité dans `via` | Un débutant ne règle rien |
 | Dimensions d'un pont | Câbles à 40 % de leur rupture sous la charge prévue, suspentes à 30 % | Choix de départ ; un pont réel garde un peu plus de marge |
 | Tablier | Panneaux menés par le calcul, lâchés dans la physique quand il casse | Voitures et piétons roulent sur des solides ordinaires |
-| Retenues derrière les pylônes | Cordes ordinaires qui ne cassent pas ; pylônes rigides | La rupture se joue dans la travée |
+| Retenues derrière les pylônes | Dessinées, non calculées ; pylônes rigides | La rupture se joue dans la travée |
 | Voitures de l'essai | Serrées à partir du milieu, deux essieux chacune | Le cas le plus défavorable, et le même en jeu |
 | Luau | Composants `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` lus et réglés par `entity.get` et `entity.set` | Pas de module à apprendre |
 

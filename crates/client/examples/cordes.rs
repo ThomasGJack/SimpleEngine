@@ -19,11 +19,12 @@ use serde_json::{Value, json};
 /// Nom de l'image, œil et point regardé.
 type View = (&'static str, [f32; 3], [f32; 3]);
 
-const VIEWS: [View; 5] = [
+const VIEWS: [View; 6] = [
     ("pont", [-46.0, 16.0, 34.0], [2.0, 9.0, 0.0]),
     ("tablier", [-34.0, 12.2, 1.2], [0.0, 11.5, 0.0]),
     ("grue", [-43.0, 14.0, 23.5], [-49.0, 12.6, 14.0]),
     ("chaine", [-35.4, 12.3, 9.6], [-36.0, 11.9, 7.5]),
+    ("torons", [-36.25, 12.35, 8.15], [-36.25, 12.2, 7.5]),
     ("poteau", [-38.4, 11.9, 9.4], [-39.0, 11.0, 7.6]),
 ];
 
@@ -197,7 +198,7 @@ impl Ai<'_> {
         path.push(json!([-38.8, 10.1, 9.2]));
         self.call(
             "rope_create",
-            json!({"from": [-38.83, 11.0, 5.5], "to": [-37.9, 10.05, 10.0], "path": path,
+            json!({"from": [-38.83, 10.05, 5.5], "to": [-37.9, 10.05, 10.0], "path": path,
                 "diameter": 0.03}),
         )?;
         Ok(())
@@ -230,6 +231,7 @@ fn main() -> Result<()> {
     }
     let mut capturer = Capturer::new(&assets, TextureFilter::Linear);
     std::fs::create_dir_all(folder)?;
+    println!("{}", ai.call("rope_state", json!({}))?);
     let mut now = 0;
     for time in times {
         while now < (time * 20.0) as u32 {

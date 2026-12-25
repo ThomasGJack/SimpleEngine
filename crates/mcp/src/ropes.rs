@@ -721,25 +721,16 @@ impl ToolContext<'_> {
             let beam = Vec3::new(leg, 0.6 * leg, 2.0 * aside - leg);
             let center = at(out, tower - 0.3 * leg - 0.02, 0.0);
             commands.push(create(solid("traverse", center, beam, steel)));
-            // Retenue : le câble redescend derrière le pylône jusqu'à son ancrage.
-            let back = 2.5 * tower;
+            // Massif où s'ancre le câble de retenue, qui descend derrière le pylône.
+            let back = x + x.signum() * 2.0 * tower;
             for z in [-0.5 * width, 0.5 * width] {
-                let end = at(x + x.signum() * back, 0.0, z);
                 let block = Vec3::new(3.0 * leg, 2.0 * leg, 2.0 * leg);
-                let sunk = end - Vec3::Y * 0.6 * leg;
-                commands.push(create(solid("ancrage", sunk, block, CONCRETE)));
-                let top = at(x, tower, z);
-                let mut c = se_ecs::SerializedComponents::new();
-                c.insert("Name".into(), json!("câble de retenue"));
-                c.insert("Transform3d".into(), json!({ "translation": top }));
-                c.insert(
-                    "Rope".into(),
-                    json!({
-                        "kind": "steel_cable", "diameter": p.cable as f32,
-                        "to_anchor": end - top, "unbreakable": true,
-                    }),
-                );
-                commands.push(create(c));
+                commands.push(create(solid(
+                    "ancrage",
+                    at(back, -0.6 * leg, z),
+                    block,
+                    CONCRETE,
+                )));
             }
         }
         let name: Option<String> = arg(args, "name")?;
