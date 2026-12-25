@@ -12,6 +12,7 @@ use se_ecs::resource::Resource;
 use se_ecs::schedule::passes::AutoInsertApplyDeferredPass;
 use se_ecs::schedule::{
     IntoScheduleConfigs, NodeId, Schedule, SingleThreadedExecutor, Stepping, SystemSet,
+    measure_launch_cost,
 };
 use se_ecs::system::{ResMut, ScheduleSystem};
 use se_ecs::world::{World, WorldId};
@@ -131,6 +132,9 @@ const BUILTIN: [&str; BUILTIN_STAGES] = [
     "sim_lod",
 ];
 const BUILTIN_STAGES: usize = 3;
+
+/// Un tick sur combien mesure le coût du lancement des systèmes ([`TickProfile::record_launch`]).
+const LAUNCH_SAMPLE_TICKS: u64 = 10;
 
 /// Gain attendu à partir duquel le réglage automatique lance les systèmes en parallèle (ms par
 /// tick) : la répartition elle-même coûte quelques dizaines de microsecondes.
@@ -735,6 +739,12 @@ impl Engine {
                 allocs: Vec::with_capacity(self.stages),
             }),
         }
+        // Deux lectures d'horloge par système : de temps en temps suffit.
+        let sample_launch = self
+            .world
+            .get_resource::<TickProfile>()
+            .is_none_or(|p| p.ticks().is_multiple_of(LAUNCH_SAMPLE_TICKS));
+        let mut launch_cost = None;
         let world = &mut self.world;
         if paused {
             let schedule = &mut self.paused;
@@ -743,7 +753,14 @@ impl Engine {
             }
         } else {
             let fixed = &mut self.fixed;
-            if !run_ticking(|| fixed.run(world)) {
+            let fine = if sample_launch {
+                let (fine, cost) = measure_launch_cost(|| run_ticking(|| fixed.run(world)));
+                launch_cost = Some(cost);
+                fine
+            } else {
+                run_ticking(|| fixed.run(world))
+            };
+            if !fine {
                 self.reset_executor();
             }
         }
@@ -784,6 +801,9 @@ impl Engine {
             &self.stage_allocs,
             total,
         );
+        if let Some(cost) = launch_cost {
+            profile.record_launch(cost);
+        }
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;
         self.record_after();

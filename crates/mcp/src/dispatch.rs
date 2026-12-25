@@ -788,6 +788,11 @@ impl ToolContext<'_> {
             report.window,
             report.budget_ms
         )];
+        lines.push(format!(
+            "ECS, autour des systèmes (lancement, conditions, commandes) : {:.3} ms, {:.1} % du tick",
+            report.ecs_ms,
+            report.ecs_share * 100.0
+        ));
         if let Some(lod) = self.engine.world.get_resource::<se_core::SimLodStats>()
             && lod.entities > 0
         {

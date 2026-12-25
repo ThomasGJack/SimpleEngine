@@ -69,7 +69,7 @@ Une brique extérieure est choisie de préférence en Rust. Les exceptions sont 
 
 | Bibliothèque | Son rôle | Pourquoi elle |
 |---|---|---|
-| [`bevy_ecs`](https://bevyengine.org) | Range les entités et lance les systèmes | Éprouvé, et utilisable sans le reste de Bevy |
+| `se_ecs` | Range les entités et lance les systèmes | À nous : une copie améliorée de [`bevy_ecs`](https://bevyengine.org) (licence MIT ou Apache 2.0), réglée pour SimpleEngine |
 | [`rapier`](https://rapier.rs) | Physique 2D et 3D | Même résultat sur toutes les machines. Le dépôt contient une copie corrigée pour les grands mondes |
 | [Luau](https://luau.org) par [`mlua`](https://github.com/mlua-rs/mlua) | Les scripts des jeux | Simple à apprendre, rapide, isolé du système |
 | [`notify`](https://github.com/notify-rs/notify) | Repère les fichiers modifiés | Un script enregistré est rechargé tout de suite |
