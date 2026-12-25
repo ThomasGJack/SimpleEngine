@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **L'eau qui tombe d'un bord devient une vraie chute.** Une nappe qui passe une marche tombe en volume, éclabousse, puis redevient une nappe, sans perdre d'eau.
+- **Verser un liquide sans rien régler.** « Verse du miel ici » : l'endroit et le nom suffisent, pour un filet comme pour un pot renversé. Un second liquide peut être versé à côté du premier.
+- **Le coût des liquides se lit par MCP** : `cost` dans `liquid_state`, par tick et par image.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
@@ -15,6 +18,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 
 ### Corrigé
+- **Liquides versés plus légers.** Leur finesse suit la taille à l'écran, le cœur utilise de plus grosses particules et la pression se calcule bien plus vite. Une flaque posée s'endort au lieu de trembler.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.

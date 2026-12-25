@@ -35,8 +35,11 @@ const BEST: f32 = 3.0;
 const WORST: f32 = 1.5;
 /// Place prise par une chute, rapportée à l'eau qui est en l'air.
 const LOOSE: f32 = 1.5;
-/// Épaisseur à l'écran sous laquelle la nappe suffit (pixels).
-const SMALL: f32 = 2.0;
+/// Épaisseur au bord d'une chute, rapportée à la hauteur critique (Rouse, 1936).
+const BRINK: f32 = 0.715;
+/// Hauteur ou largeur à l'écran sous laquelle la nappe suffit (pixels) ; une chute déjà ouverte
+/// reste jusqu'à la moitié, pour ne pas clignoter à la limite.
+const SMALL: f32 = 24.0;
 /// Un bec change de forme par pas de cette part : à chaque tick, il ferait relever les parois.
 const NOTCH: f32 = 0.12;
 
@@ -290,7 +293,15 @@ fn spill_of(
         }
         let one = depth * speed * cell;
         rate += one;
-        pace += one * speed.max((gravity * depth).sqrt());
+        // Au bord d'une chute, l'eau calme n'a plus que 0,715 fois sa hauteur critique (Rouse,
+        // 1936) ; la case du bord, plus large que ce creux, la donne trop mince et trop rapide.
+        let behind = (2 * up.0 - down.0, 2 * up.1 - down.1);
+        let through = depth * speed;
+        let coming = water
+            .at(behind.0, behind.1)
+            .map_or(speed, |c| c.flow.dot(way));
+        let critical = (through * through / gravity).cbrt();
+        pace += one * coming.max(through / (BRINK * critical));
         deep = deep.max(depth);
         drop = drop.max(fall);
         top = a.bed;
@@ -325,7 +336,7 @@ fn spill_of(
     let middle = (edge + 0.5 + along * (first + last) as f32 / 2.0) * cell + way * radius;
     let at = water.origin() + Vec3::new(middle.x, top + radius, middle.y);
     let half = along * (wide / 2.0 - radius).max(0.0);
-    let pixels = eye.pixels(at.as_dvec3(), wide / 2.0, 2.0 * radius);
+    let pixels = eye.pixels(at.as_dvec3(), wide / 2.0, wide.min(drop));
     Some(Spill {
         name: lip.name,
         shape: Shape {
@@ -390,7 +401,10 @@ pub(super) fn step(world: &mut World, (dt, gravity): (f32, Vec3), takes: bool) {
                 (falls.lips.iter())
                     .filter(|lip| lip.name.flow == *entity)
                     .filter_map(|lip| spill_of(lip, water, gravity.length(), budget, &eye))
-                    .filter(|s| s.pixels > SMALL)
+                    .filter(|s| {
+                        let open = falls.shapes.contains_key(&s.name);
+                        s.pixels > if open { SMALL / 2.0 } else { SMALL }
+                    })
                     .map(|s| (s, liquid.clone())),
             );
         }

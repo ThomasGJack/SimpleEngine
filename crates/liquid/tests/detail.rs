@@ -6,7 +6,7 @@ use glam::Vec3;
 use se_core::Engine;
 use se_detail::Eye;
 
-use se_ecs::{EntityId, FlowEdge, FlowPool, LiquidFlow, Transform3d};
+use se_ecs::{EntityId, FlowEdge, FlowPool, LiquidFlow, LiquidSource, Transform3d};
 use se_liquid::{FlowField, LiquidDetail, LiquidDrops, LiquidEye, install_liquids};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d, ShapePart3d,
@@ -263,4 +263,48 @@ fn a_sheet_falls_as_a_volume_and_becomes_a_sheet_again() {
     let mut left = engine.world.query::<&LiquidDrops>();
     let still: f64 = left.iter(&engine.world).map(LiquidDrops::volume).sum();
     assert!(still < 0.1 * most, "la nappe n'a pas tout repris : {still}");
+}
+
+/// Un ruisseau de 8 l/s, mince au bord de sa marche, tombe lui aussi en volume, même vu sur un
+/// petit écran.
+#[test]
+fn a_shallow_stream_falls_too() {
+    let mut engine = engine(16_000);
+    let stones = [
+        ([0.0, -0.51, 0.0], [10.0, 0.5, 10.0]),
+        ([-0.75, 0.25, 0.0], [0.75, 0.25, 0.25]),
+        ([0.75, 0.0, 0.0], [0.75, 0.01, 0.25]),
+        ([-1.525, 0.33, 0.0], [0.025, 0.33, 0.3]),
+        ([0.0, 0.33, 0.275], [1.5, 0.33, 0.025]),
+        ([0.0, 0.33, -0.275], [1.5, 0.33, 0.025]),
+    ];
+    for (place, half) in stones {
+        block(&mut engine, Vec3::from(place), Vec3::from(half));
+    }
+    let flow = LiquidFlow {
+        edges: [FlowEdge::Wall; 4],
+        ..LiquidFlow::new([3.0, 0.5], 0.05)
+    };
+    engine.world.spawn((flow, at(Vec3::ZERO)));
+    let source = LiquidSource {
+        radius: 0.15,
+        ..LiquidSource::new(0.008)
+    };
+    engine.world.spawn((source, at(Vec3::new(-0.6, 0.55, 0.0))));
+    engine.world.insert_resource(LiquidEye(Some(Eye::new(
+        glam::DVec3::new(1.2, 1.15, -1.05),
+        Vec3::new(-1.0, -0.7, 0.8),
+        1.0,
+        640.0,
+        360.0,
+    ))));
+    for _ in 0..80 {
+        engine.tick();
+    }
+    let mut query = engine.world.query::<&LiquidDrops>();
+    let falling: f64 = query.iter(&engine.world).map(LiquidDrops::volume).sum();
+    // Le débit pendant les 0,32 s d'une chute de 50 cm ; à 4 s, le haut se remplit encore.
+    println!("{falling:.5} m³ en l'air");
+    assert!(falling > 0.3 * 0.008 * 0.32, "{falling}");
+    assert!(falling < 2.0 * 0.008 * 0.32, "{falling}");
 }

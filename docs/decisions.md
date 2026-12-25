@@ -967,6 +967,20 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Limites de l'écoulement complet | Un film plus mince qu'une cellule n'est pas suivi ; la croûte de lave est étalée sur une cellule ; deux versements s'ignorent ; un corps mobile écarte le liquide mais n'en reçoit pas encore la poussée ; angle de contact unique (46°) faute de mesures par matière ; absent du navigateur | À reprendre |
 | Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
 
+## Liquides à détail variable (phase 185) — 2026-12-25
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| « 3 ms par image » | Lu comme le temps que les liquides **ajoutent** à l'image du banc. L'image entière et ce que coûte le décor seul sont toujours donnés à côté | Le décor du banc prend à lui seul 5 à 6,7 ms sur le PC fixe : l'image entière ne peut pas passer sous 3 ms, même sans liquide |
+| Gros au cœur | Les particules du cœur fusionnent par huit, là où le remplissage est régulier, et se divisent dès qu'elles approchent de la surface, d'un objet ou d'un écoulement brusque ; masse et élan exacts. La grille garde une seule taille de cellule | Aux budgets du jeu (16 000 cellules au plus en haute), le vrai cœur est petit : une grille plus grosse au milieu ferait gagner moins de 20 % et ajouterait des raccords. Partout ailleurs, la fusion rendait les éclaboussures 8 à 10 % trop basses |
+| Pression | Gradient conjugué préconditionné par niveaux (McAdams et al., 2010), à partir de 1 000 cellules | 94 tours ramenés à 5 dans une cuve de 36 000 cellules, pour le même résultat |
+| Pas de temps | 1/120 s au plus ; 1/60 s pour les liquides épais seulement | À 1/60 s, l'eau perdait de l'énergie et manquait deux lois |
+| Finesse | Choisie d'après la taille à l'écran, par crans d'un tiers d'octave ; quand le budget manque, ce qui se voit le moins grossit d'abord | Avant, tout devenait deux fois plus gros d'un coup |
+| Nappe, chute, nappe | Au bord d'une marche de plus de 12 cm, près d'un œil, l'eau de la nappe passe par un bec en fente, tombe en volume complet, puis revient à la nappe. En solo, l'eau est vraiment retirée puis rendue ; en ligne, le serveur garde tout dans la nappe et chaque client n'ajoute que l'image de la chute | Une seule quantité d'eau, comptée une fois. Les niveaux en ligne ne dépendent pas du détail affiché |
+| Grandes chutes | Une chute dont les cellules seraient plus grosses que les deux tiers de l'épaisseur de la lame reste une nappe | Trop grossière, elle serait plus laide que la nappe ; les grandes rivières sont à la phase 197 |
+| Verser sans réglage | Un liquide nommé, sans jet, tombe en filet droit dont le débit suit la grosseur. Sur un sol sec, un verre ou un liquide épais garde le calcul complet au lieu d'une nappe de cases de 10 cm. Un autre liquide versé là où l'étendue est sèche a sa propre étendue | « Verse du miel sur la table puis inonde la rue » : avant, le miel devenait une nappe grossière et l'eau était refusée |
+| Vidéo de référence | Pas encore reçue : les lois publiées servent de juge. Elle permettra de régler le grain de la surface, la mousse, la teinte et la vitesse des filets | Les lois donnent le mouvement, pas le goût de l'image |
+
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
 | Sujet | Décision | Raison |

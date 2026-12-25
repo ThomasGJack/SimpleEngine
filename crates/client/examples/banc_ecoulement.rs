@@ -4,8 +4,11 @@
 //! ```text
 //! cargo run --release -p client --example banc_ecoulement -- [--liquids honey,water]
 //!     [--seconds 6] [--rate 15] [--quality ultra] [--size 1280x720] [--cells 40000]
-//!     [--png dossier]
+//!     [--png dossier] [--scene cascade]
 //! ```
+//!
+//! `--scene cascade` : au lieu des becs, un ruisseau de 8 l/s tombe d'une marche de 50 cm, de la
+//! nappe au volume et du volume à la nappe.
 //!
 //! `--rate` : débit de chaque bec (ml/s). Sans `--png`, le banc tient le rythme de 60 images par
 //! seconde et mesure ; avec, il enregistre chaque image à la place.
@@ -43,6 +46,7 @@ struct Options {
     /// Cellules de liquide au plus ; sans lui, la qualité décide.
     cells: Option<usize>,
     png: Option<PathBuf>,
+    cascade: bool,
 }
 
 fn parse() -> Result<Options> {
@@ -54,6 +58,7 @@ fn parse() -> Result<Options> {
         size: (1280, 720),
         cells: None,
         png: None,
+        cascade: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -73,8 +78,13 @@ fn parse() -> Result<Options> {
             }
             "--cells" => o.cells = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--scene" => match value.as_str() {
+                "cascade" => o.cascade = true,
+                "becs" => o.cascade = false,
+                _ => bail!("scène « {value} » inconnue ; scènes : becs, cascade"),
+            },
             other => bail!(
-                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png"
+                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene"
             ),
         }
     }
@@ -129,6 +139,51 @@ fn block(engine: &mut Engine, at: [f32; 3], size: [f32; 3], matter: Option<&str>
             json!({ "id": id, "material": matter }),
         )?;
     }
+    Ok(())
+}
+
+/// Un ruisseau, une marche, et la suite du ruisseau en bas.
+fn cascade(engine: &mut Engine, o: &Options) -> Result<()> {
+    create(
+        engine,
+        json!({ "Environment": { "time_of_day": 10.5, "season": "summer" } }),
+    )?;
+    let stone = Some("granite");
+    block(engine, [0.0, -0.51, 0.0], [20.0, 1.0, 20.0], Some("terre"))?;
+    block(engine, [-0.75, 0.25, 0.0], [1.5, 0.5, 0.5], stone)?;
+    block(engine, [0.75, 0.0, 0.0], [1.5, 0.02, 0.5], stone)?;
+    for side in [-1.0, 1.0] {
+        block(
+            engine,
+            [-0.75, 0.33, side * 0.275],
+            [1.5, 0.66, 0.05],
+            stone,
+        )?;
+        block(engine, [0.75, 0.05, side * 0.275], [1.5, 0.1, 0.05], stone)?;
+    }
+    block(engine, [-1.525, 0.33, 0.0], [0.05, 0.66, 0.6], stone)?;
+    create(
+        engine,
+        json!({ "Transform3d": { "translation": [0.0, 0.0, 0.0] },
+                "LiquidFlow": { "size": [3.0, 0.5], "cell": 0.05,
+                                "edges": ["wall", "open", "wall", "wall"] } }),
+    )?;
+    create(
+        engine,
+        json!({ "Transform3d": { "translation": [-0.6, 0.55, 0.0] },
+                "LiquidSource": { "rate": 0.008, "radius": 0.15 } }),
+    )?;
+    create(
+        engine,
+        json!({ "Camera3d": {},
+                "Transform3d": { "translation": [1.2, 1.15, -1.05],
+                                 "rotation": [-32.0, 128.0, 0.0] } }),
+    )?;
+    call(
+        engine,
+        "set_render_quality",
+        json!({ "quality": o.quality }),
+    )?;
     Ok(())
 }
 
@@ -240,7 +295,11 @@ fn main() -> Result<()> {
     engine.world.insert_resource(LiquidDetail::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     let mut models = SceneModels::new(std::env::temp_dir());
-    stage(&mut engine, &o)?;
+    if o.cascade {
+        cascade(&mut engine, &o)?;
+    } else {
+        stage(&mut engine, &o)?;
+    }
     for _ in 0..WARMUP {
         view3d::draw_offscreen(&mut renderer, o.size, &mut engine, &mut models)?;
     }

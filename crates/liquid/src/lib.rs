@@ -68,7 +68,7 @@ pub use flow::{
     MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying,
 };
 pub use flow_authoring::{
-    EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,
+    EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest, describe_cost,
     describe_drops, describe_flows, flow_command, gate_command, source_command, spill_command,
 };
 pub use geometry::{Cut, Solid};
