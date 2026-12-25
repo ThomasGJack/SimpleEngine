@@ -2825,6 +2825,7 @@ fn check_loads(
                         radius: f32::MAX,
                         energy: 0.0,
                         absorbed: 0.0,
+                        crushed: 0.0,
                     };
                     (failure, frame.center, Vec3::ZERO)
                 },
@@ -2840,6 +2841,7 @@ fn check_loads(
                     radius: 0.5 * half_extents(&frame.shape).max_element(),
                     energy: 0.0,
                     absorbed: 0.0,
+                    crushed: 0.0,
                 };
                 (failure, frame.center, Vec3::ZERO)
             })

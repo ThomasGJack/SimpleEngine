@@ -36,6 +36,8 @@ struct Past {
     joints: (u32, u32),
     /// Matrices de chair rangées après les os.
     flesh: u32,
+    /// Peau déjà calculée.
+    skin: Option<flesh_cache::SkinKey>,
 }
 
 /// Mouvement des objets, propre à chaque vue d'un écran partagé.
@@ -162,6 +164,7 @@ impl VelocityPass {
                     wgpu::TextureSampleType::Float { filterable: false },
                     wgpu::TextureViewDimension::D2,
                 ),
+                buffer_entry(3, wgpu::ShaderStages::VERTEX, read_only),
             ],
         });
         let boxes_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -350,6 +353,8 @@ impl Renderer3d {
             let distance = sphere.center.distance(eye);
             let mut kept = (palette.len() as u32, 0);
             let mut flesh = 0;
+            let skin = flesh_cache::SkinKey::of(&self.models, instance);
+            let mut ready = None;
             if seen
                 && distance < SKINNED_DISTANCE
                 && let Some(skeleton) = &model.skeleton
@@ -377,7 +382,10 @@ impl Renderer3d {
                     }
                 }
                 kept.1 = palette.len() as u32 - kept.0;
-                if let Some((cells, _)) = frame.flesh(instance) {
+                ready = self.flesh.find(skin);
+                if ready.is_none()
+                    && let Some((cells, _)) = frame.flesh(instance)
+                {
                     palette.extend_from_slice(cells);
                     flesh = cells.len() as u32;
                 }
@@ -389,6 +397,7 @@ impl Renderer3d {
                     transform: instance.transform,
                     joints: kept,
                     flesh,
+                    skin: ready.map(|_| skin),
                 },
             );
             let Some(before) = before.filter(|_| seen) else {
@@ -399,7 +408,9 @@ impl Renderer3d {
                 .as_ref()
                 .is_some_and(MaterialOverride::is_transparent);
             let hidden = instance.flesh.is_some_and(|f| f.look == FleshLook::Hidden);
-            if transparent || hidden || (kept.1 == 0 && before.transform == instance.transform) {
+            // Rien de lui n'a bougé : une peau de même clé est la même.
+            let same = kept.1 == 0 || (ready.is_some() && before.skin == Some(skin));
+            if transparent || hidden || (same && before.transform == instance.transform) {
                 continue;
             }
             if model.skeleton.is_some() && kept.1 == 0 {
@@ -431,6 +442,19 @@ impl Renderer3d {
                     offsets[3] = cells(offsets[1], kept.1, before.flesh);
                     joints.extend_from_slice(old);
                 }
+            }
+            if let Some(now) = ready {
+                offsets[2] = self.flesh.mark(now);
+                offsets[3] = offsets[2];
+            }
+            // Sans peau calculée à l'image d'avant, ses os et ses cellules sont encore là.
+            if let Some(skin) = before.skin {
+                let old = self.flesh.find(skin);
+                offsets[3] = old.map_or(offsets[2], |at| self.flesh.mark(at));
+            } else if before.joints.1 == kept.1 && before.flesh > 0 {
+                offsets[3] = offsets[1] + kept.1;
+            } else if ready.is_some() {
+                offsets[3] = 0;
             }
             let raw = matrices.motion(&instance.transform, &before.transform, offsets);
             let lod = metric.pick(model, &sphere);
@@ -550,6 +574,10 @@ impl Renderer3d {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(depth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.joints.as_entire_binding(),
                 },
             ],
         });

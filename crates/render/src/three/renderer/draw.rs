@@ -635,6 +635,7 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        self.flesh.record(gpu, encoder, &self.joints, &self.models);
         // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
         Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
         write_slots(&gpu.queue, &self.view_buffer, &views);
@@ -946,7 +947,7 @@ impl Renderer3d {
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
         if self.effects.has_particles() {
-            self.bind_particles(gpu);
+            self.bind_particles(gpu, encoder, size);
         }
         if volumes > 0
             && let Some(depth) = self.post.scene_views().map(|(d, _)| d)

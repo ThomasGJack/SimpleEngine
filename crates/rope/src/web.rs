@@ -18,6 +18,8 @@ use crate::solid::Solid;
 const SECOND_ORDER: f64 = 2.0 / 3.0;
 /// Passages de Newton au plus.
 const PASSES: usize = 12;
+/// Relevé des efforts, une fois les places trouvées.
+const LAST: usize = PASSES + 1;
 /// Un point qui bouge moins que cela (m) au dernier passage est à sa place.
 const SETTLED: f64 = 1e-5;
 /// Même chose pour une corde qui ne touche rien : la correction suivante serait mille fois moindre.
@@ -259,6 +261,16 @@ pub struct Bend {
     pub rest: DVec3,
 }
 
+impl Bend {
+    /// Part de chaque point dans l'angle, et longueur courbée (m).
+    #[inline(always)]
+    fn weights(&self) -> ([f64; 3], f64) {
+        let [la, lb] = self.lengths.map(|l| 1.0 / l);
+        let span = 0.5 * (self.lengths[0] + self.lengths[1]);
+        ([la, -la - lb, lb], span)
+    }
+}
+
 /// Une corde, ou un pont : des points dans un ordre où les voisins sont proches.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Chain {
@@ -425,10 +437,24 @@ pub struct Web {
     next: Vec<DVec3>,
     starts: Vec<(f64, DVec3, DVec3)>,
     turned: Vec<[DVec3; 2]>,
+    /// Rotation des corps au passage en cours.
+    spun: Vec<DQuat>,
+    /// Ce qui ne change pas pendant le pas : part de pas, inertie et déplacement sans effort.
+    carried: Vec<Carried>,
     /// Par brin : direction, raideur, et effort prévu par la dernière correction.
     pulls: Vec<(DVec3, f64, f64)>,
-    forces: Vec<f64>,
-    moves: Vec<f64>,
+    forces: Vec<DVec3>,
+    moves: Vec<DVec3>,
+}
+
+/// Mouvement propre d'un corps pendant un pas.
+#[derive(Debug, Clone, Copy)]
+struct Carried {
+    /// Masse et inertie dans le repère du monde, divisées par le carré de la part de pas.
+    mass: f64,
+    inertia: DMat3,
+    /// Déplacement et rotation qu'il aurait sans la corde.
+    goal: [DVec3; 2],
 }
 
 /// Frottement équivalent d'un point où la corde tourne de `angle` : la tension y est multipliée
@@ -442,8 +468,8 @@ pub fn grip_on_bend(friction: f64, angle: f64) -> f64 {
     (friction * half).tanh() / half.min(1.5).tan()
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(a, b)| a * b).sum()
+fn dot(a: &[DVec3], b: &[DVec3]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a.dot(*b)).sum()
 }
 
 pub(crate) fn outer(a: DVec3, b: DVec3) -> DMat3 {
@@ -471,20 +497,12 @@ impl Site {
         Self::Nodes([(n, 1.0), (n, 0.0)])
     }
 
-    /// Première inconnue.
-    fn first(self) -> Option<usize> {
+    /// Lignes de la matrice (blocs de trois inconnues).
+    fn rows(self) -> ([usize; 2], usize) {
         match self {
-            Self::Nodes([(a, _), (b, _)]) => Some(3 * a.min(b)),
-            Self::Body(d, _) => Some(d),
-            Self::Fixed => None,
-        }
-    }
-
-    fn last(self) -> Option<usize> {
-        match self {
-            Self::Nodes([(a, _), (b, _)]) => Some(3 * a.max(b)),
-            Self::Body(d, _) => Some(d + 3),
-            Self::Fixed => None,
+            Self::Nodes([(a, _), (b, _)]) => ([a, b], 2),
+            Self::Body(d, _) => ([d, d + 1], 2),
+            Self::Fixed => ([0; 2], 0),
         }
     }
 
@@ -493,7 +511,7 @@ impl Site {
         let none = (0, DMat3::ZERO);
         match self {
             Self::Nodes([(a, s), (b, t)]) => {
-                let one = |n, w| (3 * n, DMat3::from_diagonal(DVec3::splat(w)));
+                let one = |n, w| (n, DMat3::from_diagonal(DVec3::splat(w)));
                 if t == 0.0 {
                     ([one(a, s), none], 1)
                 } else {
@@ -501,22 +519,10 @@ impl Site {
                 }
             }
             // δ + θ × r = δ − [r] θ
-            Self::Body(d, r) => ([(d, DMat3::IDENTITY), (d + 3, -cross_matrix(r))], 2),
+            Self::Body(d, r) => ([(d, DMat3::IDENTITY), (d + 1, -cross_matrix(r))], 2),
             Self::Fixed => ([none, none], 0),
         }
     }
-}
-
-/// [`couple`] entre deux points entiers : le cas de tous les brins.
-fn couple_nodes(m: &mut Skyline, a: usize, b: usize, k: &DMat3, f: DVec3) {
-    let (i, j) = (3 * a, 3 * b);
-    for r in 0..3 {
-        m.right[i + r] += f[r];
-        m.right[j + r] -= f[r];
-    }
-    m.add_block(i, i, k);
-    m.add_block(j, j, k);
-    m.add_block(i.max(j), i.min(j), &-*k);
 }
 
 /// Force `f` sur `a`, `−f` sur `b` ; `k` : raideur, c'est-à-dire `−∂f/∂(a − b)`.
@@ -526,9 +532,7 @@ pub(crate) fn couple(m: &mut Skyline, a: Site, b: Site, k: &DMat3, f: DVec3) {
         for (i, bi) in &rows[..*n] {
             let turned = bi.transpose();
             let g = turned * f * *s;
-            for r in 0..3 {
-                m.right[i + r] += g[r];
-            }
+            m.right[*i] += g;
             let left = turned * *k;
             for ((columns, n), t) in &sides {
                 for (j, bj) in &columns[..*n] {
@@ -596,12 +600,20 @@ impl Web {
     }
 
     fn body_row(&self, b: usize) -> usize {
-        3 * self.next.len() + 6 * b
+        self.next.len() + 2 * b
     }
 
     /// Rotation d'un corps au passage en cours.
     pub(crate) fn turn_of(&self, b: usize) -> DQuat {
-        DQuat::from_scaled_axis(self.turned[b][1]) * self.bodies[b].turn
+        self.spun[b]
+    }
+
+    /// Les corps ont tourné : relève leur rotation.
+    fn spin(&mut self) {
+        self.spun.clear();
+        let bodies = self.bodies.iter().zip(&self.turned);
+        self.spun
+            .extend(bodies.map(|(b, t)| DQuat::from_scaled_axis(t[1]) * b.turn));
     }
 
     /// Place d'une attache au passage en cours, à la fin du pas de `h`.
@@ -640,22 +652,24 @@ impl Web {
         self.next.resize(total, DVec3::ZERO);
         self.turned.clear();
         self.turned.resize(self.bodies.len(), [DVec3::ZERO; 2]);
-        // Première inconnue de chaque bloc de trois lignes.
-        let blocks = total + 2 * self.bodies.len();
-        let mut first: Vec<usize> = (0..blocks).map(|b| 3 * b).collect();
+        self.spin();
+        let mut m = std::mem::take(&mut self.matrix);
+        m.begin(total + 2 * self.bodies.len());
         for b in 0..self.bodies.len() {
-            first[total + 2 * b + 1] = 3 * (total + 2 * b);
+            m.reach(total + 2 * b + 1, total + 2 * b);
         }
         let mut reach = |sites: &[Site]| {
-            let low = sites.iter().filter_map(|s| s.first()).min();
-            let Some(low) = low else { return };
-            for site in sites {
-                let (blocks, n) = site.blocks();
-                for (row, _) in &blocks[..n] {
-                    first[row / 3] = first[row / 3].min(low);
-                }
-                debug_assert!(site.last().is_none_or(|l| l >= low));
-            }
+            let rows = |s: &Site| {
+                let (rows, n) = s.rows();
+                rows.into_iter().take(n)
+            };
+            let Some(low) = sites.iter().flat_map(rows).min() else {
+                return;
+            };
+            sites
+                .iter()
+                .flat_map(rows)
+                .for_each(|row| m.reach(row, low));
         };
         for (chain, base) in self.chains.iter().zip(&self.offsets) {
             let node = |n: u32| Site::node(base + n as usize);
@@ -691,7 +705,8 @@ impl Web {
             };
             reach(&l.bodies.map(row));
         }
-        self.matrix.shape(3 * blocks, |i| first[i / 3]);
+        m.shape();
+        self.matrix = m;
     }
 
     /// Avance d'un pas de `h` secondes. `passed` : temps déjà écoulé depuis le relevé des solides.
@@ -733,6 +748,21 @@ impl Web {
                 };
             }
         }
+        self.spin();
+        self.carried.clear();
+        self.carried.extend(self.bodies.iter().map(|body| {
+            let s = body.step(h);
+            let k = if body.fresh { 0.0 } else { 1.0 / 3.0 };
+            let axes = DMat3::from_quat(body.turn);
+            let speeds = [body.velocity, body.spin];
+            Carried {
+                mass: body.mass / (s * s),
+                inertia: axes * body.inertia * axes.transpose() * (1.0 / (s * s)),
+                goal: [0, 1].map(|i| {
+                    body.moved[i] * k + (speeds[i] + body.gained[i] * k + body.pull[i] * s) * s
+                }),
+            }
+        }));
         let mut last = f64::MAX;
         for chain in &mut self.chains {
             chain.harden(h);
@@ -746,6 +776,7 @@ impl Web {
             touch.born = (touch.point, touch.normal);
             settled = SETTLED;
         }
+        self.lay_down();
         self.assemble(h, solids, passed + h, 0);
         for pass in 1..=PASSES {
             effort.passes += 1;
@@ -758,7 +789,7 @@ impl Web {
                 .matrix
                 .right
                 .iter()
-                .fold(0.0_f64, |m, x| m.max(x.abs()));
+                .fold(0.0_f64, |m, x| m.max(x.abs().max_element()));
             self.moves.clone_from(&self.matrix.right);
             self.shift(1.0);
             last = moved;
@@ -797,7 +828,7 @@ impl Web {
             return;
         }
         // Efforts à la place trouvée.
-        self.assemble(h, solids, passed + h, PASSES);
+        self.assemble(h, solids, passed + h, LAST);
         if last > ROUGH {
             self.rein_in(h);
             effort.rough += 1;
@@ -841,33 +872,69 @@ impl Web {
 
     /// Déplace points et corps d'une part de la correction trouvée.
     fn shift(&mut self, share: f64) {
-        for (next, d) in self.next.iter_mut().zip(self.moves.as_chunks::<3>().0) {
-            *next += DVec3::from_array(*d) * share;
+        for (next, d) in self.next.iter_mut().zip(&self.moves) {
+            *next += *d * share;
         }
         let mut rank = 0;
         for (chain, base) in self.chains.iter().zip(&self.offsets) {
             for s in &chain.segments {
                 let (unit, along, guess) = &mut self.pulls[rank];
                 rank += 1;
-                let [a, b] = s.ends.map(|e| {
-                    let i = 3 * (base + e as usize);
-                    DVec3::from_slice(&self.moves[i..i + 3])
-                });
+                let [a, b] = s.ends.map(|e| self.moves[base + e as usize]);
                 *guess += *along * unit.dot(b - a) * share;
             }
         }
-        let base = 3 * self.next.len();
-        let bodies = self.moves[base..].as_chunks::<6>().0;
+        let bodies = self.moves[self.next.len()..].as_chunks::<2>().0;
         for (turned, d) in self.turned.iter_mut().zip(bodies) {
-            turned[0] += DVec3::from_slice(d) * share;
-            turned[1] += DVec3::from_slice(&d[3..]) * share;
+            turned[0] += d[0] * share;
+            turned[1] += d[1] * share;
         }
+        self.spin();
+    }
+
+    /// Part de la matrice commune à tous les passages : inerties et flexions.
+    fn lay_down(&mut self) {
+        let mut m = std::mem::take(&mut self.matrix);
+        m.clear();
+        let nodes = self.chains.iter().flat_map(|c| &c.nodes);
+        for (i, (node, (s, ..))) in nodes.zip(&self.starts).enumerate() {
+            m.add_even(i, i, node.mass / (s * s));
+        }
+        for (b, body) in self.carried.iter().enumerate() {
+            let row = self.body_row(b);
+            m.add_even(row, row, body.mass);
+            m.add_block(row + 1, row + 1, &body.inertia);
+        }
+        for (chain, base) in self.chains.iter().zip(&self.offsets) {
+            for b in chain.bends.iter().filter(|b| b.stiffness > 0.0) {
+                let n = b.nodes.map(|n| base + n as usize);
+                let (weights, span) = b.weights();
+                let stiff = b.stiffness / span;
+                for i in 0..3 {
+                    for j in (0..3).filter(|j| n[*j] <= n[i]) {
+                        m.add_even(n[i], n[j], stiff * weights[i] * weights[j]);
+                    }
+                }
+            }
+        }
+        m.keep();
+        self.matrix = m;
     }
 
     /// Matrice et forces au passage en cours. Relève aussi efforts et contacts.
     fn assemble(&mut self, h: f64, solids: &[Solid], now: f64, pass: usize) {
         let mut m = std::mem::take(&mut self.matrix);
-        m.clear();
+        if pass == LAST {
+            // Il ne reste qu'à relever efforts et contacts : la matrice ne sert plus.
+            self.pull_segments(&mut m, h, false);
+            self.hold(&mut m, h, false);
+            self.pull_reeves(&mut m, h, true);
+            self.touch(&mut m, h, solids, now, pass);
+            self.cross(&mut m, pass);
+            self.matrix = m;
+            return;
+        }
+        m.restore();
         let mut i = 0;
         for chain in &self.chains {
             for node in &chain.nodes {
@@ -876,43 +943,26 @@ impl Web {
                 let force = (from + speed * s - self.next[i]) * inertia
                     + self.gravity * node.mass
                     + node.load;
-                for k in 0..3 {
-                    m.add(3 * i + k, 3 * i + k, inertia);
-                    m.right[3 * i + k] += force[k];
-                }
+                m.right[i] += force;
                 i += 1;
             }
         }
-        for (b, body) in self.bodies.iter().enumerate() {
+        for (b, body) in self.carried.iter().enumerate() {
             let row = self.body_row(b);
-            let s = body.step(h);
-            let k = if body.fresh { 0.0 } else { 1.0 / 3.0 };
-            let axes = DMat3::from_quat(body.turn);
-            let inertia = axes * body.inertia * axes.transpose();
-            let speeds = [body.velocity, body.spin];
-            for (i, weight) in [DMat3::from_diagonal(DVec3::splat(body.mass)), inertia]
-                .into_iter()
-                .enumerate()
-            {
-                let goal =
-                    body.moved[i] * k + (speeds[i] + body.gained[i] * k + body.pull[i] * s) * s;
-                let force = weight * (goal - self.turned[b][i]) / (s * s);
-                for r in 0..3 {
-                    m.right[row + 3 * i + r] += force[r];
-                }
-                m.add_block(row + 3 * i, row + 3 * i, &(weight * (1.0 / (s * s))));
-            }
+            let gap = [0, 1].map(|i| body.goal[i] - self.turned[b][i]);
+            m.right[row] += gap[0] * body.mass;
+            m.right[row + 1] += body.inertia * gap[1];
         }
-        self.pull_segments(&mut m, h);
+        self.pull_segments(&mut m, h, true);
         self.bend(&mut m);
-        self.hold(&mut m, h);
-        self.pull_reeves(&mut m, h, pass == PASSES);
+        self.hold(&mut m, h, true);
+        self.pull_reeves(&mut m, h, false);
         self.touch(&mut m, h, solids, now, pass);
         self.cross(&mut m, pass);
         self.matrix = m;
     }
 
-    fn pull_segments(&mut self, m: &mut Skyline, h: f64) {
+    fn pull_segments(&mut self, m: &mut Skyline, h: f64, full: bool) {
         let mut pulls = std::mem::take(&mut self.pulls);
         let mut rank = 0;
         for (chain, base) in self.chains.iter_mut().zip(&self.offsets) {
@@ -946,14 +996,24 @@ impl Web {
                     tension = 0.0;
                 }
                 s.tension = tension;
+                if !full {
+                    continue;
+                }
                 let along = slope * s.arc / s.rest;
                 // Un brin raide qui tourne paraît s'allonger énormément pendant les passages :
                 // l'effort prévu, lui, est déjà le bon, et sert à la raideur en travers.
                 let across = (if pull.2.is_nan() { tension } else { pull.2 } / length).max(0.0);
                 *pull = (unit, along, tension);
-                let line = outer(unit, unit);
-                let k = line * along + (DMat3::IDENTITY - line) * across;
-                couple_nodes(m, a, b, &k, unit * tension);
+                // Raideur `along` le long du brin, `across` en travers.
+                let mut k = outer(unit, unit * (along - across));
+                k.x_axis.x += across;
+                k.y_axis.y += across;
+                k.z_axis.z += across;
+                m.add_block(a, a, &k);
+                m.add_block(b, b, &k);
+                m.add_block(a.max(b), a.min(b), &-k);
+                m.right[a] += unit * tension;
+                m.right[b] -= unit * tension;
             }
         }
         self.pulls = pulls;
@@ -966,34 +1026,59 @@ impl Web {
                     continue;
                 }
                 let n = b.nodes.map(|n| base + n as usize);
-                let [la, lb] = b.lengths;
-                let weights = [1.0 / la, -1.0 / la - 1.0 / lb, 1.0 / lb];
-                let span = 0.5 * (la + lb);
+                let (weights, span) = b.weights();
                 let turn = (0..3).fold(DVec3::ZERO, |t, i| t + self.next[n[i]] * weights[i]);
                 let stiff = b.stiffness / span;
                 let force = (turn - b.rest * span) * stiff;
                 for i in 0..3 {
-                    for r in 0..3 {
-                        m.right[3 * n[i] + r] -= weights[i] * force[r];
-                    }
-                    for j in (0..3).filter(|j| n[*j] <= n[i]) {
-                        m.add_even(3 * n[i], 3 * n[j], stiff * weights[i] * weights[j]);
-                    }
+                    m.right[n[i]] -= force * weights[i];
                 }
             }
         }
     }
 
-    fn hold(&mut self, m: &mut Skyline, h: f64) {
+    fn hold(&mut self, m: &mut Skyline, h: f64, full: bool) {
         let mut pins = std::mem::take(&mut self.pins);
         for pin in &mut pins {
             let [a, b] = pin.ends.map(|e| self.reached(e, h));
             pin.force = (b - a) * pin.firmness;
-            let k = DMat3::from_diagonal(DVec3::splat(pin.firmness));
+            if !full {
+                continue;
+            }
+            let (k, force) = (pin.firmness, pin.force);
             let [a, b] = pin.ends.map(|e| self.site(e));
-            couple(m, a, b, &k, pin.force);
+            if let Site::Nodes([(a, _), _]) = a {
+                match b {
+                    Site::Fixed => {
+                        m.add_even(a, a, k);
+                        m.right[a] += force;
+                        continue;
+                    }
+                    Site::Body(d, arm) => {
+                        // Même chose que `couple`, sans les produits de matrices diagonales.
+                        let turn = cross_matrix(arm * k);
+                        m.add_even(a, a, k);
+                        m.add_even(d, d, k);
+                        m.add_even(d, a, -k);
+                        m.add_block(d + 1, d, &turn);
+                        m.add_block(d + 1, a, &-turn);
+                        let around = DMat3::from_diagonal(DVec3::splat(k * arm.length_squared()));
+                        m.add_block(d + 1, d + 1, &(around - outer(arm, arm * k)));
+                        m.right[a] += force;
+                        m.right[d] -= force;
+                        m.right[d + 1] -= arm.cross(force);
+                        continue;
+                    }
+                    Site::Nodes(_) => {}
+                }
+            }
+            let k = DMat3::from_diagonal(DVec3::splat(k));
+            couple(m, a, b, &k, force);
         }
         self.pins = pins;
+        if !full {
+            return;
+        }
         for link in &self.links {
             // Bien plus ferme que ce que les masses en jeu peuvent bouger en un pas.
             let weigh = |b: Option<u32>| b.map_or(0.0, |b| self.bodies[b as usize].mass);
@@ -1019,13 +1104,11 @@ impl Web {
             let k = link.locked[1] * (1e3 * inertia / (h * h));
             let rows = link
                 .bodies
-                .map(|b| b.map(|b| self.body_row(b as usize) + 3));
+                .map(|b| b.map(|b| self.body_row(b as usize) + 1));
             let torque = k * twist;
             for (i, s) in [(0, 1.0), (1, -1.0)] {
                 let Some(ri) = rows[i] else { continue };
-                for r in 0..3 {
-                    m.right[ri + r] += torque[r] * s;
-                }
+                m.right[ri] += torque * s;
                 for (j, t) in [(0, 1.0), (1, -1.0)] {
                     if let Some(rj) = rows[j] {
                         m.add_block(ri, rj, &(k * (s * t)));
@@ -1085,7 +1168,7 @@ impl Web {
                     let depth = law.radius - touch.normal.dot(here - touch.point);
                     if depth <= 0.0 {
                         (touch.push, touch.slips) = (0.0, false);
-                        if pass == PASSES {
+                        if pass == LAST {
                             touch.rub = DVec3::ZERO;
                         }
                         continue;
@@ -1126,13 +1209,13 @@ impl Web {
                         stiff += (flat - outer(way, way)) * (k * most / size);
                         wish * (most / size)
                     };
-                    if pass == PASSES {
+                    if pass == LAST {
                         touch.rub = rub;
                         touch.slid = slide.length();
                     }
                     let force = n * touch.push + rub;
                     couple(m, Site::node(base + i), site, &stiff, force);
-                    if pass == PASSES
+                    if pass == LAST
                         && let Some(b) = solid.body
                     {
                         let r = arm(self.bodies[b as usize].at + self.turned[b as usize][0]);
@@ -1177,7 +1260,7 @@ impl Web {
             let depth = c.gap - n.dot(away);
             if depth <= 0.0 {
                 c.push = 0.0;
-                if pass == PASSES {
+                if pass == LAST {
                     c.rub = DVec3::ZERO;
                     c.load = 0.0;
                 }
@@ -1200,7 +1283,7 @@ impl Web {
                 stiff += flat * (firmness * most / size);
                 way * most
             };
-            if pass == PASSES {
+            if pass == LAST {
                 c.rub = rub;
                 c.load = c.push;
             }

@@ -383,10 +383,19 @@ fn transform_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>, outlin
 
 fn skin_matrix(in: VertexIn, skin: SkinIn) -> mat4x4<f32> {
     let base = in.joint_info.x;
-    return joints[base + skin.joint_ids.x] * skin.weights.x
-        + joints[base + skin.joint_ids.y] * skin.weights.y
-        + joints[base + skin.joint_ids.z] * skin.weights.z
-        + joints[base + skin.joint_ids.w] * skin.weights.w;
+    let ids = flesh_bones(skin.joint_ids);
+    return joints[base + ids.x] * skin.weights.x
+        + joints[base + ids.y] * skin.weights.y
+        + joints[base + ids.z] * skin.weights.z
+        + joints[base + ids.w] * skin.weights.w;
+}
+
+// Os d'un sommet, inutiles si sa peau est déjà calculée.
+fn posing_matrix(in: VertexIn, skin: SkinIn) -> mat4x4<f32> {
+    if (in.joint_info.w & FLESH_READY) != 0u {
+        return mat4x4<f32>();
+    }
+    return skin_matrix(in, skin);
 }
 
 // Peau placée par les os `m`, puis par la chair.
@@ -410,7 +419,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
 // Sommet déformé par jusqu'à 4 os (skinning linéaire).
 @vertex
 fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
-    let m = skin_matrix(in, skin);
+    let m = posing_matrix(in, skin);
     let f = flesh_over(in, skin, m, in.position, in.normal);
     var out = transform_vertex(in, f.position, f.normal, 0.0);
     out.tint = flesh_tint(f, out.tint);
@@ -499,7 +508,7 @@ fn vs_outline(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_outline_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
-    let m = skin_matrix(in, skin);
+    let m = posing_matrix(in, skin);
     let f = flesh_over(in, skin, m, in.position, in.normal);
     return transform_vertex(in, f.position, f.normal, overrides[7u * in.joint_info.z + 5u].w);
 }
@@ -552,7 +561,7 @@ fn vs_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
 @vertex
 fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
     let morphed = apply_morphs(in, vertex);
-    let m = skin_matrix(in, skin);
+    let m = posing_matrix(in, skin);
     let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
     var out = transform_vertex(in, f.position, f.normal, 0.0);
     out.tint = flesh_tint(f, out.tint);
