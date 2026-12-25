@@ -15,6 +15,9 @@ const ERROR: f64 = 1e-3;
 /// Part d'un tassement rattrapée à chaque pas, et tassement compté au plus.
 const CATCH_UP: f32 = 0.2;
 const CROWDED: f32 = 0.3;
+/// Un creux dans le liquide se referme plus vite : sinon l'eau brassée gonfle.
+const HOLLOW: f32 = 2.5;
+const VOID: f32 = 0.5;
 /// Plus petite distance à la surface, en cellules.
 const NEAREST: f32 = 0.1;
 
@@ -251,9 +254,9 @@ impl Grid {
                 }
             }
             // Des particules trop serrées ou trop espacées reprennent peu à peu leur place.
-            let crowd = (grid.full[i] - 1.0).clamp(-CROWDED, CROWDED);
+            let crowd = (grid.full[i] - 1.0).clamp(-VOID, CROWDED);
             if inside || crowd > 0.0 {
-                goal += catch_up * crowd / dt;
+                goal += catch_up * if crowd < 0.0 { HOLLOW * crowd } else { crowd } / dt;
             }
             row.inverse = if row.diagonal > 0.0 {
                 1.0 / row.diagonal

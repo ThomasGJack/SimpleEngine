@@ -26,6 +26,8 @@ pub(super) const CELLS: usize = 16_384;
 const SKIN: f32 = 0.1;
 /// Part de noyau hors des parois sous laquelle une cellule est dans la paroi.
 const LEAST_ROOM: f32 = 0.12;
+/// Écart de remplissage accepté pour réunir des particules ; au double, elles se séparent.
+const EVEN: f32 = 0.05;
 /// Poids à partir duquel une particule se dépose sur toute sa largeur.
 const BROAD: f32 = 4.0;
 /// Bloc absent.
@@ -674,12 +676,24 @@ impl Grid {
         };
         let inner = shrink(full);
         let core = shrink(inner.clone());
+        // Étirées par le mouvement, de grosses particules laisseraient des vides entre elles : là où le
+        // liquide n'est plus régulier, il redevient fin.
+        let even = |far: f32| {
+            self.full.as_chunks::<BLOCK>().0.iter().map(move |full| {
+                (full.iter().enumerate()).fold(0, |bits, (l, c)| {
+                    bits | u64::from((c - 1.0).abs() < far) << l
+                })
+            })
+        };
         self.ease.clear();
-        self.ease
-            .extend(core.iter().zip(&inner).map(|(core, inner)| Ease {
-                fuse: *core,
-                split: !inner,
-            }));
+        self.ease.extend(
+            (core.iter().zip(&inner))
+                .zip(even(EVEN).zip(even(2.0 * EVEN)))
+                .map(|((core, inner), (even, fair)): (_, (u64, u64))| Ease {
+                    fuse: core & even,
+                    split: !(inner & fair),
+                }),
+        );
     }
 
     /// Change la taille des particules selon leur profondeur : au cœur, huit d'une même cellule n'en
