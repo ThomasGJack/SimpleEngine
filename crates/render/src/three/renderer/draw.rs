@@ -635,6 +635,7 @@ impl Renderer3d {
         if self.groups_dirty {
             self.rebuild_groups(&gpu.device);
         }
+        self.flesh.record(gpu, encoder, &self.joints, &self.models);
         // Phase 95 : une carte gardée se lit avec la matrice qui l'a dessinée.
         Self::apply_reused_shadows(&mut plan, &culled.reused, &mut views);
         write_slots(&gpu.queue, &self.view_buffer, &views);

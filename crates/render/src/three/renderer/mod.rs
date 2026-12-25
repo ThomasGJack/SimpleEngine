@@ -3,6 +3,7 @@
 mod bindings;
 mod draw;
 mod feeds;
+mod flesh_cache;
 mod frame;
 mod hlod_pass;
 mod instances;
@@ -192,7 +193,8 @@ pub struct Renderer3d {
     shadow_layout: wgpu::BindGroupLayout,
     shadow_sampler: wgpu::Sampler,
     joints: wgpu::Buffer,
-    joint_capacity: usize,
+    /// Peaux déformées déjà calculées, rangées après les os.
+    flesh: flesh_cache::FleshCache,
     material_layout: wgpu::BindGroupLayout,
     /// Vues des passes (caméra principale, faces des sondes) : un [`SceneUniform`] par
     /// emplacement, à décalage dynamique.

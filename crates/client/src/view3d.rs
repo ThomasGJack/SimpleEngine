@@ -1722,7 +1722,7 @@ impl Scene3d {
                     dt: settings.dt,
                     continuous: settings.continuous,
                     joint_palette: &self.joint_palette,
-                    flesh: &self.flesh.cells,
+                    flesh: self.flesh.cells(),
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
                     clouds: self.clouds.as_ref(),
