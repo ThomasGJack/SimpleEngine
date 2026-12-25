@@ -2,7 +2,7 @@
 version = 1
 engine = "0.2.2"
 name = "Voiture de référence"
-description = "Une berline à propulsion refait les essais de la vidéo de référence : accélération, freinage, braquage, virages et dos-d'âne, roue par roue."
+description = "Une berline à propulsion refait les essais de la vidéo de référence : accélération, freinage, braquage, virages et dos-d'âne, roue par roue, puis trois chocs comparés à de vraies voitures."
 game_version = "0.1.0"
 executable = "VoitureReference"
 assets = "assets"

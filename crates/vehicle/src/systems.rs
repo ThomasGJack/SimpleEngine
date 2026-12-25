@@ -137,7 +137,7 @@ fn crash_of(state: &VehicleState, felt: &Reaction, felt_by: &Recoil) -> Option<C
         energy: felt_by.energy * SHEET_SHARE,
         jolt: felt_by.change.length(),
         reach: (-DEBRIS_REACH, DEBRIS_REACH),
-        band: None,
+        ..Crash::default()
     })
 }
 
@@ -576,6 +576,7 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",
+    "BlackBox",
     "Seated",
 ];
 

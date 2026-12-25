@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des chocs de voiture comme en vrai (phase 187).** Contre un mur à 50 km/h, une voiture du catalogue freine, rebondit et se plie comme de vraies voitures d'essai, sans réglage : l'avant s'écrase, l'habitacle tient, l'arrière reste droit. Citadine, berline et utilitaire réagissent selon leur masse et la longueur de leur avant (`front_length`). La tôle se plie peu à peu à l'écran, même entre deux pas du jeu.
+- **Une boîte noire dans chaque voiture** : décélération, vitesse, force, enfoncement et énergie de ses quatre derniers chocs, avec leurs courbes. Outil MCP `vehicle_black_box`, `vehicle.black_box` en Luau, atelier de l'éditeur.
+- **« Lance cette voiture contre un mur à 50 km/h »** : `trial` de `vehicle_crash` joue un essai normalisé et rend le tableau face aux vrais essais, avec une image. Trois scènes au ralenti dans `demos/voiture-reference`, et vingt et une lignes au tableau de fidélité.
 - **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
 - **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
 - **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.
@@ -83,6 +86,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
+- **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.
 - **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
 - **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
