@@ -47,6 +47,7 @@ pub mod emote;
 pub mod error;
 pub mod eval;
 pub mod foot_ik;
+pub mod gait;
 pub mod gale;
 pub mod getup;
 pub mod glb;
@@ -60,6 +61,7 @@ pub mod ragdoll;
 pub mod retarget;
 pub mod sitting;
 pub mod skeleton;
+pub mod stride;
 pub mod system;
 
 pub use action::{AnimEvent, AnimEvents, ClipEvent, RootKey, RootMotion, RootMotionRule, RootPose};
@@ -102,7 +104,7 @@ pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip, st
 pub use sitting::{SittingReport, sitting_report};
 pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
-    load_skeleton_glb, original_curves, sample_poses,
+    load_skeleton_glb, original_curves, sample_poses, skeleton_from_glb_bytes,
 };
 pub use system::{
     AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,

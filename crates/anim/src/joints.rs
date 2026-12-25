@@ -194,24 +194,63 @@ pub(crate) fn segment_axis(
     }
 }
 
+/// Masses des membres d'un squelette, préparées pour mesurer beaucoup de poses.
+#[derive(Debug, Clone)]
+pub struct MassModel {
+    rest: Vec<Mat4>,
+    /// Os, centre de masse du membre dans le repère de l'os, part de la masse.
+    parts: Vec<(usize, Vec3, f32)>,
+}
+
+impl MassModel {
+    /// Membres reconnus de `skeleton`.
+    #[must_use]
+    pub fn of(skeleton: &Skeleton) -> Self {
+        let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+        let mut parts = Vec::new();
+        for (i, node) in skeleton.nodes.iter().enumerate() {
+            let Some(part) = part_of(&node.name) else {
+                continue;
+            };
+            let segment = part.segment();
+            let [a, b] = segment_axis(skeleton, &rest, i, part);
+            let local = rest[i]
+                .inverse()
+                .transform_point3(a.lerp(b, segment.center));
+            parts.push((i, local, segment.mass));
+        }
+        Self { rest, parts }
+    }
+
+    /// Centre de masse de la pose `globals` (l'origine sans membre reconnu).
+    #[must_use]
+    pub fn center(&self, globals: &[Mat4]) -> Vec3 {
+        let (mut sum, mut mass) = (Vec3::ZERO, 0.0);
+        for (i, local, m) in &self.parts {
+            if let Some(now) = globals.get(*i) {
+                sum += now.transform_point3(*local) * *m;
+                mass += m;
+            }
+        }
+        if mass > 0.0 { sum / mass } else { Vec3::ZERO }
+    }
+
+    /// Rotation d'un os depuis le repos.
+    pub(crate) fn turned(&self, node: usize, globals: &[Mat4]) -> Quat {
+        rotation(&globals[node]) * rotation(&self.rest[node]).inverse()
+    }
+
+    /// Vecteur d'un os à un autre au repos.
+    pub(crate) fn rest_direction(&self, from: usize, to: usize) -> Vec3 {
+        position(&self.rest[to]) - position(&self.rest[from])
+    }
+}
+
 /// Centre de masse d'une pose (matrices monde par nœud) ; `None` sans bassin.
 #[must_use]
 pub fn mass_center(skeleton: &Skeleton, globals: &[Mat4]) -> Option<Vec3> {
-    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
-    let (mut sum, mut mass) = (Vec3::ZERO, 0.0);
-    for (i, node) in skeleton.nodes.iter().enumerate() {
-        let (Some(part), Some(now)) = (part_of(&node.name), globals.get(i)) else {
-            continue;
-        };
-        let segment = part.segment();
-        let [a, b] = segment_axis(skeleton, &rest, i, part);
-        let local = rest[i]
-            .inverse()
-            .transform_point3(a.lerp(b, segment.center));
-        sum += now.transform_point3(local) * segment.mass;
-        mass += segment.mass;
-    }
-    (mass > 0.0).then(|| sum / mass)
+    let model = MassModel::of(skeleton);
+    (!model.parts.is_empty()).then(|| model.center(globals))
 }
 
 #[cfg(test)]

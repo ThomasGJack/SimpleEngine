@@ -19,6 +19,7 @@ use bevy_ecs::resource::Resource;
 
 use crate::AnimError;
 use crate::clip_store;
+use crate::gait::{Sole, sole_of_glb};
 use crate::graph::AnimGraphAsset;
 use crate::pantin::{AuthoredClip, bake};
 use crate::retarget::{BoneMap, retarget_clip};
@@ -33,6 +34,7 @@ pub struct AnimAssets {
     root: PathBuf,
     skeletons: RwLock<HashMap<String, Result<Arc<Skeleton>, AnimError>>>,
     clips: RwLock<ClipCache>,
+    soles: RwLock<HashMap<String, Option<Sole>>>,
     graphs: RwLock<HashMap<String, GraphEntry>>,
     authored: RwLock<HashMap<String, Option<SystemTime>>>,
 }
@@ -92,6 +94,23 @@ impl AnimAssets {
             map.insert(model.to_owned(), loaded.clone());
         }
         loaded
+    }
+
+    /// Semelle mesurée sur le modèle `model` (phase 190), lue une fois ; `None` sans pieds
+    /// habillés d'une peau.
+    #[must_use]
+    pub fn sole(&self, model: &str) -> Option<Sole> {
+        if let Some(found) = self.soles.read().ok().and_then(|m| m.get(model).copied()) {
+            return found;
+        }
+        let skeleton = self.skeleton(model).ok()?;
+        let sole = std::fs::read(se_core::asset_path(&self.root, model))
+            .ok()
+            .and_then(|bytes| sole_of_glb(&bytes, &skeleton).ok().flatten());
+        if let Ok(mut map) = self.soles.write() {
+            map.insert(model.to_owned(), sole);
+        }
+        sole
     }
 
     /// Clip `name` pour le modèle `model` : un clip du modèle, ou `autre.glb#clip`
