@@ -4,13 +4,15 @@
 //! Une pièce est une instance d'un modèle partagé : deux pistons, deux billes ou deux voitures du
 //! même type ne sont envoyés qu'une fois au GPU. Capot fermé et sans vue, rien n'est calculé.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
 use glam::{Mat4, Vec3};
+use se_audio::EngineSound;
 use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_render::{
     GpuContext, MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,
     Renderer3d, Skeleton, Vertex3d,
@@ -34,9 +36,11 @@ const HOOD_DISTANCE: f32 = 30.0;
 /// Une pièce plus petite que cet angle (rad) tient dans un pixel.
 const PIXEL: f32 = 0.0011;
 /// Carters vus en transparence.
-const GHOST: [f32; 4] = [0.03, 0.033, 0.038, 0.07];
+const GHOST: [f32; 4] = [0.16, 0.165, 0.175, 0.16];
+/// Tubes d'échappement quand rien ne demande à voir dedans.
+const PIPE: [f32; 4] = [0.2, 0.175, 0.155, 1.0];
 /// Pièces traversées par le couple.
-const FLOW: ([f32; 4], [f32; 3]) = ([0.95, 0.36, 0.03, 1.0], [0.55, 0.16, 0.01]);
+const FLOW: ([f32; 4], [f32; 3]) = ([0.9, 0.17, 0.012, 1.0], [0.1, 0.016, 0.0]);
 /// Noms affichés au plus.
 const LABELS: usize = 40;
 
@@ -78,6 +82,8 @@ pub struct PartLabel {
     pub number: Option<u8>,
     /// Où elle est, dans le repère de l'image.
     pub at: Vec3,
+    /// Rayon de la pièce (m).
+    pub reach: f32,
 }
 
 /// Ce qu'une voiture montre de sa mécanique.
@@ -109,11 +115,11 @@ fn replaces(car: &CarModel, m: Option<&VehicleMechanics>) -> bool {
 
 /// Moteur, boîte et place de la mécanique d'une voiture.
 fn plan(
-    vehicle: &Vehicle,
+    (vehicle, sound): (&Vehicle, EngineSound),
     car: &CarModel,
     m: Option<&VehicleMechanics>,
 ) -> Option<(Option<EnginePlan>, GearPlan, Place)> {
-    let (engine, mut gears) = mechanics::plans(vehicle, m)?;
+    let (engine, mut gears) = mechanics::plans(vehicle, sound, m)?;
     gears.chipped = m.map_or(0, |m| m.faults.gear);
     let p = mechanics::car_params(vehicle)?;
     let wheels = car.wheels.map(|w| w.map(|w: Wheel| (w.center, w.radius)));
@@ -171,16 +177,16 @@ fn reach(solid: &Solid) -> f32 {
 /// Couleur d'un temps du moteur.
 fn stroke_color(stroke: Stroke) -> [f32; 3] {
     match stroke {
-        Stroke::Intake => [0.12, 0.48, 0.85],
-        Stroke::Compression => [0.22, 0.16, 0.72],
-        Stroke::Power => [1.0, 0.34, 0.03],
-        Stroke::Exhaust => [0.3, 0.3, 0.31],
+        Stroke::Intake => [0.02, 0.2, 0.55],
+        Stroke::Compression => [0.08, 0.04, 0.48],
+        Stroke::Power => [0.8, 0.1, 0.01],
+        Stroke::Exhaust => [0.09, 0.085, 0.08],
     }
 }
 
 /// Couleur des gaz à `heat` degrés : jaune, orange, puis gris.
 fn gas_color(heat: f32) -> ([f32; 3], f32) {
-    let t = ((heat - 200.0) / 600.0).clamp(0.0, 1.0);
+    let t = ((heat - 40.0) / 700.0).clamp(0.0, 1.0);
     let hot = Vec3::new(1.0, 0.62, 0.16);
     let warm = Vec3::new(0.95, 0.24, 0.03);
     let cool = Vec3::new(0.3, 0.3, 0.32);
@@ -189,7 +195,7 @@ fn gas_color(heat: f32) -> ([f32; 3], f32) {
     } else {
         cool.lerp(warm, t * 2.0)
     };
-    (color.into(), 5.0 * t * t)
+    (color.into(), 4.0 * t)
 }
 
 impl WorksViews {
@@ -204,7 +210,7 @@ impl WorksViews {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn of(
         &mut self,
-        vehicle: &Vehicle,
+        (world, entity, vehicle): (&World, Entity, &Vehicle),
         car: &CarModel,
         (own, m): (&VehicleEquipment, Option<&VehicleMechanics>),
         (hood, distance): (f32, f32),
@@ -216,7 +222,8 @@ impl WorksViews {
         if !(is_open(own, m) || lifted || labels) || !replaces(car, m) {
             return None;
         }
-        let (engine, gears, place) = plan(vehicle, car, m)?;
+        let (engine, gears, place) =
+            plan((vehicle, mechanics::base_sound(world, entity)?), car, m)?;
         let key = Works::key(engine.as_ref(), &gears, &place);
         if !self.known.contains_key(&key) {
             self.request(&key, (engine, gears, place), wait)?;
@@ -347,6 +354,8 @@ impl WorksViews {
         let works = shown.works.clone();
         let rig = &works.rig;
         let open = is_open(own, Some(m));
+        // Voir à travers les carters : un groupe montré seul reste plein, comme sur un établi.
+        let clear = own.cutaway || m.flow;
         let eye = eye.map(|e| body_at.inverse().transform_point3(e));
         let crank = mechanism.crank_angle();
         // Deux positions plus tôt, pour ce qui va et vient plus vite que l'image.
@@ -360,7 +369,8 @@ impl WorksViews {
         let Some(loaded) = self.known.get(&shown.key) else {
             return;
         };
-        let mut named: HashSet<(&str, Option<u8>)> = HashSet::new();
+        // Le nom d'une sorte de pièce se pose sur la plus proche de l'œil.
+        let mut named: BTreeMap<(&str, Option<u8>), (f32, PartLabel)> = BTreeMap::new();
         let instance = |model, transform, tint, material| ModelInstance {
             model,
             transform,
@@ -428,25 +438,37 @@ impl WorksViews {
                     });
                 }
             }
+            let blur = if spares.contains_key(item.name.as_str()) {
+                Blur::Sharp
+            } else {
+                mechanism.blur(rig, i)
+            };
             // Un cylindre mort reste froid et noir de suie.
             let tint = if dead {
                 [0.14, 0.13, 0.13, 1.0]
+            } else if item.part == Part::Fan && blur == Blur::Swept {
+                // On voit à travers un ventilateur lancé.
+                [1.0, 1.0, 1.0, 0.3]
             } else {
                 [1.0; 4]
             };
             // En transparence, les carters ne gardent que leurs reflets.
-            if piece.half.is_some() && open && !m.section && m.exploded < 0.02 {
+            if piece.group == Group::Exhaust {
+                if !clear && !m.section {
+                    material = Some(MaterialOverride {
+                        base_color: PIPE,
+                        metallic: 0.7,
+                        roughness: 0.3,
+                        ..MaterialOverride::default()
+                    });
+                }
+            } else if piece.half.is_some() && clear && !m.section && m.exploded < 0.02 {
                 material = Some(MaterialOverride {
                     base_color: GHOST,
                     roughness: 0.3,
                     ..MaterialOverride::default()
                 });
             }
-            let blur = if spares.contains_key(item.name.as_str()) {
-                Blur::Sharp
-            } else {
-                mechanism.blur(rig, i)
-            };
             let sharp = loaded.sharp[piece.shape];
             let (id, rest) = match spares.get(item.name.as_str()) {
                 Some(id) => (*id, Mat4::from_translation(item.pivot)),
@@ -473,21 +495,25 @@ impl WorksViews {
                 push(instance(id, place * rest, tint, material));
             }
             if m.labels
-                && named.len() < LABELS
                 && let Some(text) = label(&item.name)
-                && named.insert(text)
             {
-                scene.part_labels.push(PartLabel {
-                    key: text.0,
-                    number: text.1,
-                    at: place.transform_point3(rest.w_axis.truncate()),
-                });
+                let at = place.transform_point3(rest.w_axis.truncate());
+                let far = eye.map_or(0.0, |e| e.distance(body_at.inverse().transform_point3(at)));
+                if named.get(&text).is_none_or(|(old, _)| far < *old) {
+                    let label = PartLabel {
+                        key: text.0,
+                        number: text.1,
+                        at,
+                        reach: loaded.reach[piece.shape],
+                    };
+                    named.insert(text, (far, label));
+                }
             }
         }
-        if !open
-            || m.focus
-                .is_some_and(|f| !matches!(f, Group::Engine | Group::Exhaust))
-        {
+        let labels = named.into_values().map(|(_, l)| l);
+        scene.part_labels.extend(labels.take(LABELS));
+        let shown = m.focus.is_none_or(|f| f == Group::Exhaust);
+        if !(clear || m.section) || !shown {
             return;
         }
         let (Some(plan), Some(ball), true) = (&rig.engine, ball, mechanism.is_firing()) else {
@@ -515,7 +541,7 @@ impl WorksViews {
                 body_at * at,
                 [1.0; 4],
                 Some(MaterialOverride {
-                    base_color: [r, g, b, 0.12 + 0.6 * puff.strength],
+                    base_color: [r, g, b, 0.35 + 0.6 * puff.strength],
                     emissive: [r, g, b].map(|c| c * glow * puff.strength),
                     roughness: 1.0,
                     ..MaterialOverride::default()

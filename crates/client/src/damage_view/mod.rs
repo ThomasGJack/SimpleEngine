@@ -517,7 +517,7 @@ impl CarViews {
         let mechanics = world.get::<VehicleMechanics>(row.entity);
         let hood = view.mechanism.hood.max(own.hood);
         let shown = (self.works).of(
-            vehicle,
+            (world, row.entity, vehicle),
             &car,
             (own, mechanics),
             (hood, row.distance),

@@ -10,7 +10,7 @@ pub mod tools;
 use std::collections::BTreeMap;
 
 use glam::Vec3;
-use se_audio::{EngineLayout, EngineSound};
+use se_audio::{EngineLayout, EngineSound, MotorFaults};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -213,6 +213,12 @@ impl VehicleMechanics {
         self.section || self.exploded > 0.0 || self.focus.is_some()
     }
 
+    /// Une panne ou une pièce démontée change peut-être la conduite ou le bruit.
+    #[must_use]
+    pub fn touches(&self) -> bool {
+        self.faults != Faults::default() || !self.removed.is_empty()
+    }
+
     /// La pièce `name` est démontée.
     #[must_use]
     pub fn lacks(&self, name: &str) -> bool {
@@ -253,20 +259,6 @@ impl VehicleMechanics {
             cross_plane: layout == EngineLayout::V && cylinders == 8 && base.redline_rpm < 7500.0,
             ..base
         }
-    }
-
-    /// Effet sur la conduite de `vehicle`.
-    #[must_use]
-    pub fn of(&self, vehicle: Option<&Vehicle>) -> Health {
-        if *self == Self::default() {
-            return Health::default();
-        }
-        let sound = vehicle.and_then(crate::sound::engine_sound_of);
-        let cylinders = sound.map_or(0, |s| match self.sound(s) {
-            s if s.layout == EngineLayout::Electrique => 0,
-            s => s.cylinders as usize,
-        });
-        self.health(cylinders)
     }
 
     /// Effet sur la conduite d'un moteur de `cylinders` cylindres.
@@ -365,15 +357,15 @@ impl VehicleGears {
     }
 }
 
-/// Tient [`VehicleGears`] à jour pour une voiture dont on règle la boîte ou la mécanique : les
-/// autres se devinent assez bien à leur vitesse.
+/// Tient [`VehicleGears`] à jour pour une voiture dont on règle la boîte ou dont on voit la
+/// mécanique : les autres se devinent assez bien à leur vitesse.
 pub(crate) fn tell(world: &mut World, vehicle: Entity) {
     let Ok(e) = world.get_entity(vehicle) else {
         return;
     };
     let watched = e.contains::<VehicleMechanics>()
         || e.get::<crate::VehicleEquipment>()
-            .is_some_and(|q| q.gearbox == crate::Gearbox::Manual);
+            .is_some_and(|q| q.gearbox == crate::Gearbox::Manual || q.cutaway || q.hood > 0.0);
     let real = e
         .get::<Vehicle>()
         .is_some_and(|v| v.params.real_car().is_some());
@@ -402,17 +394,80 @@ pub fn car_params(vehicle: &Vehicle) -> Option<RealCarParams> {
     Some(vehicle.params.real_car().copied().unwrap_or_default())
 }
 
-/// Moteur et boîte de `vehicle`. `None` : ce n'est pas une voiture. Le moteur manque en
-/// électrique.
+/// Bruit du moteur de la voiture `entity`, avant ce qu'en change [`VehicleMechanics`] : le
+/// composant `EngineSound` s'il est là, sinon celui que ses réglages laissent deviner. L'image,
+/// le bruit et les pannes partent tous de là.
+#[must_use]
+pub fn base_sound(world: &World, entity: Entity) -> Option<EngineSound> {
+    let vehicle = world.get::<Vehicle>(entity)?;
+    match world.get::<EngineSound>(entity) {
+        Some(own) => Some(own.safe()),
+        None => crate::sound::engine_sound_of(vehicle),
+    }
+}
+
+/// Effet sur la conduite des pannes et des pièces démontées de `entity`.
+#[must_use]
+pub fn health_of(world: &World, entity: Entity) -> Health {
+    let Some(own) = world.get::<VehicleMechanics>(entity) else {
+        return Health::default();
+    };
+    if !own.touches() {
+        return Health::default();
+    }
+    let cylinders = base_sound(world, entity).map_or(0, |s| match own.sound(s) {
+        s if s.electric() => 0,
+        s => s.cylinders as usize,
+    });
+    own.health(cylinders)
+}
+
+/// Moteur et boîte de `vehicle`, dont le bruit de base est `sound`. `None` : ce n'est pas une
+/// voiture. Le moteur manque en électrique.
 #[must_use]
 pub fn plans(
     vehicle: &Vehicle,
+    sound: EngineSound,
     own: Option<&VehicleMechanics>,
 ) -> Option<(Option<EnginePlan>, GearPlan)> {
     let p = car_params(vehicle)?;
-    let base = crate::sound::engine_sound_of(vehicle)?;
-    let sound = own.map_or(base.clone(), |o| o.sound(base));
+    let sound = match own {
+        Some(own) => own.sound(sound),
+        None => sound,
+    };
     Some((EnginePlan::of_sound(&sized(&sound, &p)), GearPlan::of(&p)))
+}
+
+/// Ce que les pannes de `own` font entendre d'un moteur `design`, au régime `rpm` et au rapport
+/// `gear`.
+#[must_use]
+pub fn heard_faults(
+    own: &VehicleMechanics,
+    design: &EngineSound,
+    p: Option<&RealCarParams>,
+    (rpm, gear): (f32, i8),
+) -> MotorFaults {
+    let mut out = MotorFaults {
+        belt: own.faults.belt || own.lacks("engine.belt"),
+        mount: own.faults.mount,
+        ..MotorFaults::default()
+    };
+    if let Some(plan) = EnginePlan::of_sound(design) {
+        for (rank, (at, _)) in design.firing().iter().enumerate().take(16) {
+            let dead = (plan.cylinders.iter().enumerate())
+                .any(|(i, c)| (c.fire - at).abs() < 0.01 && own.is_dead(i));
+            out.dead |= u16::from(dead) << rank;
+        }
+    }
+    if let Some(p) = p
+        && gear != 0
+        && gear == own.faults.gear
+    {
+        // La dent cassée passe une fois par tour de l'arbre de sortie.
+        let ratio = crate::real::engine::total_ratio(p, gear) / p.final_drive;
+        out.chip_hz = (rpm / 60.0 / ratio.abs().max(0.1)).abs();
+    }
+    out
 }
 
 /// Place de la mécanique dans la voiture. `wheels` : centres des roues du modèle, s'il en a.
@@ -478,5 +533,102 @@ mod tests {
         let plan = EnginePlan::of_sound(&sound).unwrap();
         assert_eq!(plan.cylinders.len(), sound.firing().len());
         assert!(VehicleMechanics { cylinders: 13, ..m }.checked().is_err());
+    }
+}
+
+#[cfg(test)]
+mod sound_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use se_audio::motor::{MotorState, Synth, spectrum_peak};
+
+    use super::*;
+    use crate::VehicleKind;
+
+    fn play(design: &EngineSound, state: MotorState) -> Vec<f32> {
+        let mut synth = Synth::new(design);
+        synth.set(state);
+        let mut out = vec![0.0; 48_000 * 3];
+        synth.render(&mut out);
+        out.split_off(48_000)
+    }
+
+    fn loud(samples: &[f32]) -> f32 {
+        (samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32).sqrt()
+    }
+
+    /// Voiture de référence et son moteur.
+    fn reference() -> (EngineSound, EnginePlan, RealCarParams) {
+        let p = RealCarParams::preset("propulsion").unwrap();
+        let mut vehicle = Vehicle::new(VehicleKind::Car);
+        vehicle.params = crate::VehicleParams::RealCar(p);
+        let sound = crate::sound::engine_sound_of(&vehicle).unwrap();
+        let (plan, _) = plans(&vehicle, sound.clone(), None).unwrap();
+        (sound, plan.unwrap(), p)
+    }
+
+    #[test]
+    fn the_ear_and_the_pistons_agree_on_the_combustions() {
+        let (sound, plan, _) = reference();
+        for rpm in [861.0, 3000.0, 5890.0] {
+            // Une explosion par cylindre tous les deux tours du vilebrequin dessiné.
+            let shown = rpm / 60.0 * plan.cylinders.len() as f32 / 2.0;
+            let state = MotorState {
+                rpm,
+                load: 0.8,
+                ..MotorState::default()
+            };
+            let peak = spectrum_peak(&play(&sound, state), 48_000, shown * 0.85, shown * 1.15);
+            assert!((peak.hz / shown - 1.0).abs() < 0.01, "{rpm} : {peak:?}");
+        }
+    }
+
+    #[test]
+    fn a_lifted_foot_is_clearly_quieter_at_the_same_revs() {
+        let (sound, ..) = reference();
+        let at = |load| {
+            let state = MotorState {
+                rpm: 4000.0,
+                load,
+                ..MotorState::default()
+            };
+            loud(&play(&sound, state))
+        };
+        // Moitié moins fort : 6 dB.
+        assert!(at(0.0) < 0.5 * at(1.0), "{} {}", at(0.0), at(1.0));
+    }
+
+    #[test]
+    fn a_dead_cylinder_limps_at_the_cycle_rate() {
+        let (sound, plan, p) = reference();
+        let own = VehicleMechanics {
+            faults: Faults {
+                dead_cylinders: vec![3],
+                gear: 2,
+                ..Faults::default()
+            },
+            ..VehicleMechanics::default()
+        };
+        let faults = heard_faults(&own, &sound, Some(&p), (3000.0, 2));
+        // Le cylindre 3 est le deuxième à allumer (1-3-4-2).
+        assert_eq!((faults.dead, plan.firing_order()[1]), (0b10, 3));
+        assert!((faults.chip_hz - 25.0).abs() < 0.3, "{}", faults.chip_hz);
+        let cycle = 3000.0 / 120.0;
+        let peak = |faults| {
+            let state = MotorState {
+                rpm: 3000.0,
+                load: 0.8,
+                faults,
+                ..MotorState::default()
+            };
+            spectrum_peak(&play(&sound, state), 48_000, cycle * 0.9, cycle * 1.1)
+        };
+        let faults = MotorFaults {
+            chip_hz: 0.0,
+            ..faults
+        };
+        let (sick, well) = (peak(faults), peak(MotorFaults::default()));
+        assert!((sick.hz / cycle - 1.0).abs() < 0.02, "{sick:?}");
+        assert!(sick.db > well.db + 6.0, "{sick:?} {well:?}");
     }
 }

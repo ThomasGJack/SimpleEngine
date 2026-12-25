@@ -43,17 +43,17 @@ impl Finish {
     #[must_use]
     pub fn look(self) -> ([f32; 4], f32, f32) {
         match self {
-            Self::Steel => ([0.62, 0.63, 0.65, 1.0], 1.0, 0.28),
-            Self::Forged => ([0.24, 0.245, 0.26, 1.0], 0.9, 0.42),
-            Self::Cast => ([0.36, 0.37, 0.385, 1.0], 0.6, 0.55),
+            Self::Steel => ([0.4, 0.405, 0.415, 1.0], 1.0, 0.3),
+            Self::Forged => ([0.1, 0.103, 0.11, 1.0], 0.8, 0.42),
+            Self::Cast => ([0.165, 0.17, 0.18, 1.0], 0.35, 0.5),
             Self::Red => ([0.45, 0.012, 0.012, 1.0], 0.1, 0.32),
             Self::Black => ([0.018, 0.018, 0.02, 1.0], 0.4, 0.4),
             Self::Rubber => ([0.012, 0.012, 0.013, 1.0], 0.0, 0.8),
-            Self::Gold => ([0.72, 0.42, 0.09, 1.0], 1.0, 0.3),
+            Self::Gold => ([0.52, 0.29, 0.05, 1.0], 1.0, 0.35),
             Self::Blue => ([0.02, 0.09, 0.42, 1.0], 0.3, 0.35),
             Self::Scarlet => ([0.55, 0.02, 0.015, 1.0], 0.2, 0.35),
             Self::Cut => ([0.5, 0.06, 0.03, 1.0], 0.0, 0.7),
-            Self::Pipe => ([0.42, 0.38, 0.35, 0.42], 0.7, 0.3),
+            Self::Pipe => ([0.2, 0.175, 0.155, 0.55], 0.7, 0.3),
             Self::Copper => ([0.7, 0.26, 0.1, 1.0], 1.0, 0.35),
         }
     }
@@ -504,7 +504,9 @@ impl Solid {
                 at(inner[i], x0),
             ];
             let q = if first { q } else { [q[3], q[2], q[1], q[0]] };
-            self.quad(Finish::Cut, q);
+            // Dans le plan de coupe seulement : un bord posé sur une autre coque n'est pas scié.
+            let sawn = line[i].y.abs() < thick;
+            self.quad(if sawn { Finish::Cut } else { finish }, q);
         }
     }
 }

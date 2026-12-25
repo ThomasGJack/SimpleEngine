@@ -8,7 +8,7 @@
 //! sabots (cheval).
 
 use crate::real::RealCarParams;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use serde_json::{Value, json};
 
 use crate::ground::Ground;
@@ -284,6 +284,7 @@ fn by_color(parts: &[Part]) -> Vec<(Mesh, [f32; 4])> {
 const BLACK: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 const GLASS: [f32; 4] = [0.05, 0.09, 0.16, 1.0];
 const WHITE: [f32; 4] = [0.85, 0.85, 0.82, 1.0];
+const RIM: [f32; 4] = [0.5, 0.51, 0.53, 1.0];
 const GREY: [f32; 4] = [0.35, 0.35, 0.37, 1.0];
 
 /// Rang de l'hélice dans les pavés de l'avion par défaut.
@@ -499,6 +500,54 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
     parts
 }
 
+/// Roue ronde de la place et de la taille d'un pavé : pneu, flancs et jante en creux.
+fn round_wheel(place: &Part) -> Vec<(Mesh, [f32; 4])> {
+    const SIDES: u32 = 32;
+    let (half, radius) = (place.size.x * 0.5, place.size.y * 0.5);
+    let (rim, deep) = (radius * 0.66, half * 0.75);
+    // Contour d'un demi-pneu, du milieu de la bande de roulement au bord de la jante.
+    let tyre = [
+        (0.0, radius),
+        (half * 0.8, radius),
+        (half, radius * 0.94),
+        (half, rim),
+        (deep, rim),
+    ];
+    let disc = [(deep, rim), (deep * 0.9, 0.0)];
+    let mut groups = Vec::new();
+    for (outline, color) in [(&tyre[..], BLACK), (&disc[..], RIM)] {
+        let mut mesh = Mesh::default();
+        for side in [-1.0, 1.0] {
+            for pair in outline.windows(2) {
+                let ((x0, r0), (x1, r1)) = (pair[0], pair[1]);
+                // Le contour tourne autour de X : sa normale est à sa gauche.
+                let normal = Vec2::new(r0 - r1, x1 - x0).normalize_or(Vec2::Y);
+                let base = mesh.positions.len() as u32;
+                for k in 0..=SIDES {
+                    let (s, c) = (k as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+                    for (x, r) in [(x0, r0), (x1, r1)] {
+                        let at = place.center + Vec3::new(side * x, r * c, r * s);
+                        mesh.positions.push(at.into());
+                        let n = Vec3::new(side * normal.x, normal.y * c, normal.y * s);
+                        mesh.normals.push(n.into());
+                    }
+                }
+                for k in 0..SIDES {
+                    let a = base + k * 2;
+                    let (b, c, d) = (a + 1, a + 2, a + 3);
+                    mesh.indices.extend(if side < 0.0 {
+                        [a, b, c, b, d, c]
+                    } else {
+                        [a, c, b, b, c, d]
+                    });
+                }
+            }
+        }
+        groups.push((mesh, color));
+    }
+    groups
+}
+
 /// Largeur de la baie du moteur, en part de celle de la voiture.
 const BAY: f32 = 0.74;
 
@@ -548,7 +597,7 @@ pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
             (false, true) => "wheel_rl",
             (false, false) => "wheel_rr",
         };
-        objects.push((word, by_color(std::slice::from_ref(wheel))));
+        objects.push((word, round_wheel(wheel)));
     }
     if let Some(hood) = real_car_hood(p, color) {
         objects.push(("hood", by_color(&[hood])));

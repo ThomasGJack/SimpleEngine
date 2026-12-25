@@ -4,7 +4,7 @@
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_vehicle::equipment::Gearbox;
-use se_vehicle::mechanics::STOPPED;
+use se_vehicle::mechanics::{STOPPED, health_of};
 use se_vehicle::mechanism::Drive;
 use se_vehicle::real::engine::likely_gear;
 use se_vehicle::real::state::ENGINE_CUT;
@@ -34,12 +34,11 @@ pub(super) fn drive(
         .filter(|(e, _)| *e == car)
         .map(|(_, state)| state);
     let state = driven.or_else(|| world.get::<VehicleState>(car).copied());
+    let health = health_of(world, car);
     let running = own.engine
         && lights.running
         && state.is_none_or(|s| s.flags & FLAG_ENGINE_OFF == 0 && s.car.asked != ENGINE_CUT)
-        && world
-            .get::<VehicleMechanics>(car)
-            .is_none_or(|m| !m.of(Some(vehicle)).has(STOPPED));
+        && !health.has(STOPPED);
     let manual = own.gearbox == Gearbox::Manual;
     let real = vehicle.params.real_car();
     let (gas, brake, gear, shifting) = match (&state, real) {
@@ -78,7 +77,7 @@ pub(super) fn drive(
         rolled: motion.rolled,
         turn: lights.turn,
         faults: own_mechanics.map(|m| m.faults.clone()).unwrap_or_default(),
-        dead: own_mechanics.map_or(0.0, |m| 1.0 - m.of(Some(vehicle)).power()),
+        dead: 1.0 - health.power(),
         inertia: real.map_or(0.15, |p| p.engine_inertia),
     }
 }

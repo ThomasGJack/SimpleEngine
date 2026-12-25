@@ -28,7 +28,6 @@ use crate::land::dig;
 use crate::land::rail::RailTrack;
 use crate::land::{Rigging, refresh, refresh_rails};
 use crate::lights;
-use crate::mechanics::{Health, VehicleMechanics};
 use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
 use crate::parked::{Parked, has_stopped};
@@ -110,9 +109,7 @@ fn ready(world: &mut World, entity: Entity) -> Option<VehicleState> {
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
         let own = world.get::<VehicleEquipment>(entity);
         state.car.asked = own.map_or(0, VehicleEquipment::asked);
-        state.car.health = world
-            .get::<VehicleMechanics>(entity)
-            .map_or_else(Health::default, |m| m.of(world.get::<Vehicle>(entity)));
+        state.car.health = crate::mechanics::health_of(world, entity);
         if own.is_none_or(|e| e.aids) {
             state.flags &= !FLAG_AIDS_OFF;
         } else {
