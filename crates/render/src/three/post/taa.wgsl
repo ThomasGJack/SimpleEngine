@@ -117,6 +117,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     var m2 = vec3<f32>(0.0);
     var closest = 1.0;
     var closest_texel = center;
+    var own_sample = vec3<f32>(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let texel = clamp(center + vec2<i32>(x, y), vec2<i32>(0), in_dims - vec2<i32>(1));
@@ -133,6 +134,7 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
             if w > best {
                 best = w;
                 alpha = c.a;
+                own_sample = rgb;
             }
             let y_c = rgb_to_ycocg(rgb);
             m1 += y_c;
@@ -160,8 +162,12 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     // Phase 121 : ni la vue, ni la scène ne changent, et la lumière vient des rayons. Vraie moyenne
     // des images, comme la référence : aucun historique à corriger.
     if post.exposure2.w > 0.0 {
+        // L'échantillon le plus proche seul : la gigue le promène dans tout le pixel, et leur moyenne
+        // couvre exactement ce pixel. Le noyau, plus large, faisait déborder le côté clair d'un
+        // contour sur son côté sombre. Scène rendue plus petite : il comble les trous, on le garde.
         let kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
-        return vec4<f32>(mix(kept, current, post.exposure2.w), alpha);
+        let now = select(current, own_sample, max(out_per_in.x, out_per_in.y) < 1.01);
+        return vec4<f32>(mix(kept, now, post.exposure2.w), alpha);
     }
     let mean = m1 / 9.0;
     let sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3<f32>(0.0)));
