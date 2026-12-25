@@ -263,6 +263,7 @@ fn same_image(a: f32, b: f32) -> bool {
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.6;
 const STILL_GRAIN: f32 = 0.15;
+const STILL_DRAWS: f32 = 48.0;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
 const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
@@ -324,10 +325,11 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
-    // Vue immobile : un pixel au grain moyen garde un tirage sur deux, sinon ce grain reste en taches
-    // larges et pâles dans la moyenne.
-    let grainy = params.pace.y == 1u && spread.x + spread.y > STILL_GRAIN * (l.x + l.y);
-    if count < 12.0 || grainy {
+    // Vue immobile : l'image finale est la moyenne de toutes. Un tirage sur deux plus longtemps, ou
+    // tant qu'il reste du grain, sinon les pièces peu éclairées gardent des taches larges et pâles.
+    let still = params.pace.y == 1u;
+    let grainy = still && spread.x + spread.y > STILL_GRAIN * (l.x + l.y);
+    if count < select(12.0, STILL_DRAWS, still) || grainy {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
     return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
@@ -858,7 +860,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     // Vue immobile : l'image finale est la moyenne de toutes, où le grain fin s'efface seul. Le
     // lissage s'y resserre donc peu à peu et rend les ombres de contact. Pas sur un pixel encore
     // très bruité : son grain large, lui, resterait en taches.
-    let calm = 1.0 - smoothstep(vec2<f32>(0.05), vec2<f32>(0.2), grain / max(l, vec2<f32>(1e-4)));
+    let calm = 1.0 - smoothstep(vec2<f32>(0.02), vec2<f32>(0.08), grain / max(l, vec2<f32>(1e-4)));
     let tolerance = 4.0 - 3.0 * calm * min(f32(params.pace.w) / 32.0, 1.0);
     let full_sun = sunlight(g.normal);
     let own_sun = sun_part(state);
