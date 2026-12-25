@@ -7,6 +7,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
+- **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
+- **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.
+- **Des éclairs en plusieurs décharges**, dont la lumière tremble, et **le bruit de la pluie** : gouttes, averse, tambour sur un toit ou dans l'habitacle.
+- **Essai de pluie mesuré** : `rain_trial` donne minute par minute l'eau au sol, l'adhérence, la distance d'arrêt et le temps de séchage.
 - **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
 - **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
 - **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.

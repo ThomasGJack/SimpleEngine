@@ -5,7 +5,7 @@
 use glam::{DVec2, DVec3, Vec3};
 use se_ecs::world::World;
 use se_ecs::{Environment, LivingSky};
-use se_sky::{Budget, FILM, GroundKind, Puddle, evaporation};
+use se_sky::{Budget, FILM, Puddle, evaporation};
 
 use crate::puddles::{TILE, kind_of, patch};
 use crate::real::RealCarParams;

@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use client::capture::Capturer;
 use se_command::CommandHistory;
@@ -26,7 +27,11 @@ struct Session {
 
 impl Session {
     fn new() -> Self {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        // Modèles et vidéo s'écrivent dans un dossier d'essai.
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("se-pluie-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
         let mut s = Self {
             engine: Engine::new(20.0).unwrap(),
             history: CommandHistory::default(),
@@ -94,7 +99,7 @@ impl Session {
     /// Capture depuis `eye` vers `look` ; `None` sans GPU.
     fn shot(&mut self, name: &str, eye: [f32; 3], look: [f32; 3]) -> Option<ImageData> {
         let args = json!({
-            "width": 960, "height": 540, "eye": eye, "look_at": look
+            "width": 640, "height": 360, "eye": eye, "look_at": look
         });
         let reply = match self.call("screenshot", args) {
             Ok(reply) => reply,
@@ -124,21 +129,108 @@ impl Session {
     }
 }
 
-/// Images de contrôle : averse, ronds dans une flaque, gerbe d'une voiture, route qui sèche.
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// Part des pixels du sol (bas de l'image) bien plus clairs que le sol ordinaire : l'eau y
+/// renvoie le ciel.
+fn mirrors(image: &ImageData) -> f32 {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let mut lights: Vec<f32> = (image
+        .rgba()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .skip(w * (h * 57 / 100)))
+    .map(|p| f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2]))
+    .collect();
+    lights.sort_unstable_by(f32::total_cmp);
+    let usual = lights[lights.len() / 4].max(1.0);
+    let bright = lights.iter().filter(|l| **l > 1.4 * usual).count();
+    bright as f32 / lights.len() as f32
+}
+
+/// « Fais tomber 10 mm/h pendant dix minutes sur cette route puis laisse sécher » : le tableau,
+/// l'adhérence et le bilan d'eau, puis la scène elle-même qui se mouille et sèche.
+#[test]
+fn ten_minutes_of_rain_on_a_road_are_measured() {
+    let mut s = Session::new();
+    s.ok("set_time_of_day", json!({"hour": 13, "day_length": 0}));
+    s.ok("set_wind", json!({"x": 3, "z": 0}));
+    let trial = s.ok(
+        "rain_trial",
+        json!({"x": 5, "z": 30, "mm_h": 10, "minutes": 10, "dry_minutes": 90}),
+    );
+    let table = trial["table"].as_array().unwrap();
+    let of = |row: &Value, key: &str| row[key].as_f64().unwrap();
+    let (first, last) = (&table[0], &table[table.len() - 1]);
+    let soaked = (table.iter())
+        .min_by(|a, b| of(a, "grip").total_cmp(&of(b, "grip")))
+        .unwrap();
+    println!("sec {first}\ntrempé {soaked}\nfin {last}");
+    assert!(table.len() > 20);
+    assert!(of(soaked, "grip") < 0.85 * of(first, "grip"));
+    assert!(of(soaked, "stop_m") > 1.15 * of(first, "stop_m"));
+    assert!(of(last, "grip") > of(soaked, "grip"));
+    assert!(of(&trial, "balance_gap") < 0.01, "{trial}");
+    let dry_after = of(&trial, "dry_after_minutes");
+    assert!((15.0..120.0).contains(&dry_after), "{dry_after} min");
+
+    // La même pluie pour de vrai, une heure de ciel par minute de jeu.
+    let plan = s.ok(
+        "make_it_rain",
+        json!({"mm_h": 10, "minutes": 10, "x": 5, "z": 30, "wait": 60}),
+    );
+    assert!((of(&plan, "total_mm") - 1.67).abs() < 0.3, "{plan}");
+    assert!(of(&plan, "wind_rises") < of(&plan, "rain_starts"), "{plan}");
+    assert!(
+        of(&plan, "first_thunder") < of(&plan, "rain_ends"),
+        "{plan}"
+    );
+    s.ok("set_sky", json!({"speed": 60}));
+    let water = |s: &mut Session| {
+        let sky = s.ok("get_sky", json!({"x": 5, "z": 30}));
+        let here = &sky["here"];
+        (of(here, "rain"), of(here, "ground_water_mm"))
+    };
+    let start = of(&plan, "rain_starts") as f32;
+    let end = of(&plan, "rain_ends") as f32;
+    s.wait(0.5 * (start + end) / 60.0);
+    let (rain, _) = water(&mut s);
+    assert!(rain > 3.0, "{rain} mm/h au milieu de l'averse");
+    s.wait((0.5 * (end - start) + 60.0) / 60.0);
+    let (rain, film) = water(&mut s);
+    assert!(rain < 0.5 && film > 0.2, "{rain} mm/h, {film} mm");
+    let dry = of(&plan, "road_dry") as f32;
+    s.wait((dry - end) / 60.0 + 2.0);
+    let (_, film) = water(&mut s);
+    assert!(film < 0.03, "{film} mm une fois sec");
+}
+
+/// Ce qui se voit : un sol sec, la courte vidéo de l'averse qui arrive, les flaques, une voiture
+/// qui lève l'eau.
 #[test]
 fn rain_puddles_and_spray_are_shown() {
     let mut s = Session::new();
     s.ok("set_time_of_day", json!({"hour": 15, "day_length": 0}));
     s.ok(
         "set_sky",
-        json!({"stratus": 1, "cumulus": 0, "cirrus": 0, "rain": 20}),
+        json!({"stratus": 1, "cumulus": 0, "cirrus": 0, "rain": 0, "speed": 60}),
     );
-    s.wait(600.0);
     let road = ([0.0, 1.7, 6.0], [0.0, 1.0, -14.0]);
-    if s.shot("averse", road.0, road.1).is_none() {
+    let Some(dry) = s.shot("sec", road.0, road.1) else {
         return;
-    }
-    s.shot("flaque", [0.0, 1.1, 6.0], [0.5, 0.0, 3.5]);
+    };
+    s.ok("set_sky", json!({"rain": 20}));
+    s.wait(10.0);
+    s.ok("set_sky", json!({"speed": 1}));
+    let wet = s.shot("averse", road.0, road.1).unwrap();
+    let (before, after) = (mirrors(&dry), mirrors(&wet));
+    println!("reflets : {before} puis {after}");
+    assert!(before < 0.01 && after > 0.02, "{before} puis {after}");
     let car = s.ok(
         "vehicle_spawn",
         json!({"preset": "berline", "position": [0, 0, 80], "yaw": 0}),
@@ -147,14 +239,14 @@ fn rain_puddles_and_spray_are_shown() {
     s.ok("vehicle_drive", json!({"id": car, "throttle": 1}));
     s.wait(5.0);
     let at = s.ok("vehicle_status", json!({"id": car}));
-    println!("{at}");
-    let z = at["position"][2].as_f64().unwrap_or(0.0) as f32;
-    s.shot("gerbe", [5.0, 1.3, z - 9.0], [0.0, 0.6, z]);
+    let z = at["position"][2].as_f64().unwrap() as f32;
     s.shot("gerbe-arriere", [2.5, 1.5, z + 12.0], [0.0, 0.6, z]);
-    s.ok(
-        "set_sky",
-        json!({"stratus": 0.1, "cumulus": 0.2, "rain": 0}),
-    );
-    s.wait(1200.0);
-    s.shot("seche-20-min", road.0, road.1);
+    let film = s
+        .call(
+            "record_video",
+            json!({"target": car, "ticks": 20, "frames": 4, "width": 320, "height": 180}),
+        )
+        .unwrap();
+    assert!(film.iter().any(|c| matches!(c, ToolContent::Png(_))));
+    assert!(s.root.join("captures/video.gif").is_file());
 }

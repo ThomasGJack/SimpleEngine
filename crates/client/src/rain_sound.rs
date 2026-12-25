@@ -181,11 +181,7 @@ impl RainVoices {
 /// Pluie à l'oreille du joueur.
 fn heard(world: &mut World) -> RainSound {
     let mut skies = world.query::<(&LivingSky, &Environment)>();
-    let Some((sky, env)) = skies
-        .iter(world)
-        .next()
-        .map(|(s, e)| (s.clone(), e.clone()))
-    else {
+    let Some((sky, env)) = skies.iter(world).next().map(|(s, e)| (s.clone(), *e)) else {
         return RainSound::default();
     };
     let ear = se_audio::find_listener(world).position;
