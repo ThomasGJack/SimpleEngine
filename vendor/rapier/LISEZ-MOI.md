@@ -64,6 +64,10 @@ Plusieurs corps se répartissent mieux entre les fils :
 - la préparation des systèmes et la mise à jour des formes de contact se font corps par corps, côte à
   côte.
 
+Un choc demande jusqu'à quatre sous-pas de plus : `SoftBody::set_impact_substeps` en borne le nombre
+par corps, pour les niveaux de détail les plus grossiers. `extra_substeps` et `is_touching` disent ce
+que le dernier pas a réclamé, et donc ce que le corps coûte.
+
 Avec une marge nulle (la valeur par défaut), les forces restent exactes à chaque sous-pas. La marge
 est choisie par le détail variable (`crates/destruction/src/soft.rs`). L'idée de ne pas recalculer ce
 qui bouge comme un solide est aussi celle de « Adaptive Rigidification of Elastic Solids »

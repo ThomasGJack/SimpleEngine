@@ -49,15 +49,22 @@ const ABYSS: f32 = -2000.0;
 pub const DETAIL_NAME: &str = "soft_bodies";
 /// Déformation (ou rotation, en radians) qu'une cellule peut prendre avant d'être recalculée, du
 /// niveau le plus grossier au calcul complet. En dessous, sa force suit sa tangente.
-const SLACK: [f32; 4] = [0.06, 0.03, 0.015, 0.0];
-/// Travail de chaque niveau, relevé par `banc_corps_mous`.
-const WORK: [f32; 4] = [1.0, 1.1, 1.25, 1.9];
+const SLACK: [f32; 6] = [0.25, 0.12, 0.06, 0.03, 0.015, 0.0];
+/// Sous-pas ajoutés au plus pendant un choc, à chaque niveau : le rebond y perd en exactitude.
+const IMPACT: [u8; 6] = [0, 1, 2, 4, 4, 4];
+/// Travail de chaque niveau pendant un choc, relevé par `banc_corps_mous --double`.
+const WORK: [f32; 6] = [1.0, 1.12, 1.2, 1.32, 1.44, 2.4];
+/// Ce que coûte un corps qui touche quelque chose, en multiple du même corps en vol : posé ou qui
+/// roule doucement, puis en plein choc.
+const TOUCHING: [f32; 2] = [2.5, 4.3];
+/// Part gardée d'un tick à l'autre : un corps qui rebondit ne rend pas son temps à chaque envol.
+const CALMING: f32 = 0.85;
 /// Écart de forme admis (m) : un cinquième de millimètre, qui laisse la place finale d'une balle dans
 /// ce que vaut le calcul complet lui-même.
 const TOUCH: f32 = 0.0002;
 /// Temps d'une cellule éveillée par tick au niveau le plus grossier, sur la machine de référence
 /// (ms).
-const CELL_MS: f32 = 0.0015;
+const CELL_MS: f32 = 0.0008;
 
 /// Grandeurs physiques d'un corps mou.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -162,6 +169,8 @@ struct Live {
     zone: Option<ZoneId>,
     /// Écart de forme (m) au niveau le plus grossier.
     gap: f32,
+    /// Travail d'une cellule au dernier tick, un vol valant 1.
+    effort: f32,
 }
 
 /// Cache des corps mous (ressource). Tout se reconstruit à partir de l'ECS.
@@ -343,13 +352,19 @@ fn share(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, dt: f32)
             let zone = *live.zone.get_or_insert_with(|| zones.add());
             let body = physics.rapier_mut().soft_bodies.get(live.handle);
             let awake = body.is_some_and(|b| !b.is_sleeping());
+            let effort = match body.filter(|_| awake) {
+                None => 0.0,
+                Some(b) if !b.is_touching() => 1.0,
+                Some(b) => TOUCHING[usize::from(b.extra_substeps() > 0)],
+            };
+            live.effort = if awake {
+                effort.max(live.effort * CALMING)
+            } else {
+                0.0
+            };
             let need = Need {
                 error: touch_error(live.gap, TOUCH),
-                work: if awake {
-                    live.mesh.cells.len() as f32
-                } else {
-                    0.0
-                },
+                work: live.effort * live.mesh.cells.len() as f32,
             };
             zones.set(zone, need);
             if let Some(body) = body.filter(|_| awake || zones.placed(zone).is_none()) {
@@ -367,7 +382,9 @@ fn share(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, dt: f32)
                 .zone
                 .map_or(SLACK.len() - 1, |z| usize::from(zones.level(z)));
             if let Some(body) = physics.rapier_mut().soft_bodies.get_mut(live.handle) {
-                body.set_elastic_slack(SLACK[level.min(SLACK.len() - 1)].into());
+                let level = level.min(SLACK.len() - 1);
+                body.set_elastic_slack(SLACK[level].into());
+                body.set_impact_substeps(IMPACT[level]);
             }
         }
     });
@@ -453,6 +470,7 @@ fn build(
         seen: stamps(world, entity),
         zone: None,
         gap: 0.5 * SLACK[0] * SLACK[0] * size,
+        effort: 0.0,
     })
 }
 

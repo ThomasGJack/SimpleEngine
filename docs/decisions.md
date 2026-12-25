@@ -2561,6 +2561,8 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Temps d'une image | Un seul réglage pour le rendu et les simulations ; tiré de l'écran d'office, et un tick entier y est compté | Deux budgets séparés se disputeraient la même image |
 | Limite impossible | Appliquée au mieux, et la réponse dit ce que coûte le calcul le plus grossier | La refuser laisserait sans limite ; la promettre serait faux |
 | Vue des zones | Une boîte par zone, du bleu (grossier) au vert (au plus fin) ; rouge quand la limite fait dépasser l'erreur permise | Se lit sans légende, et le rouge ne sert qu'aux vrais défauts |
+| Objets mous sous un budget trop court (phase 184) | Deux niveaux de secours de plus : moins de sous-pas pendant un choc, forces plus approchées. Le coût prévu compte 2,5 fois un vol pour un objet posé, 4,3 fois pour un choc | Un choc coûte cinq fois un vol et le budget l'ignorait. Mesuré : pires pointes divisées par 2,6 ; ces niveaux ne servent que si une limite l'exige |
+| Limite impossible à tenir | La tolérance s'arrête là où plus rien ne s'allège, et la limite manquée est annoncée | Tolérer davantage ne ferait rien gagner et retarderait le retour au détail normal |
 
 ## Scripts en ligne — 2026-12-23
 
