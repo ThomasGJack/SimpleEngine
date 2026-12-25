@@ -390,7 +390,7 @@ fn every_zone_has_the_same_sky() {
     // Un orage réglé à l'est, par le même chemin que les outils.
     let world = &mut cluster.zones[2].engine.world;
     let mut query =
-        world.query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<Environment>>();
+        world.query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<Environment>>();
     let entity = query.single(world).unwrap();
     let mut sky = LivingSky::default();
     sky.add(WeatherSystem::of_kind(

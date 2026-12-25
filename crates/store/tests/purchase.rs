@@ -66,11 +66,11 @@ fn catalog() -> StoreCatalog {
     c
 }
 
-fn wallet(world: &mut bevy_ecs::world::World) -> i64 {
+fn wallet(world: &mut se_ecs::world::World) -> i64 {
     world.query::<&Wallet>().single(world).unwrap().coins
 }
 
-fn owned(world: &mut bevy_ecs::world::World, item: &str) -> u64 {
+fn owned(world: &mut se_ecs::world::World, item: &str) -> u64 {
     world
         .query::<&Inventory>()
         .single(world)

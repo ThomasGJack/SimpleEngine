@@ -10,13 +10,13 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use anyhow::Result;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::With;
-use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_core::PreviousTransform3d;
 use se_detail::{Detail, DetailView};
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::With;
+use se_ecs::world::World;
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, CollisionView, RigidBody3d};
 use se_race::ground::RaceGround;
 use se_race::settings::RaceGame;

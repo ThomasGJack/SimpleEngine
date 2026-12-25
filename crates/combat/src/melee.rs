@@ -8,13 +8,13 @@
 //! Aucun script n'est nécessaire ; un jeu qui veut sa propre règle donne un autre nom à
 //! l'événement et le lit en Luau.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_anim::{AnimEvent, AnimEvents};
 use se_command::{Signal, Signals};
 use se_core::Engine;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{EcsError, EntityId, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d};
 use serde::{Deserialize, Serialize};

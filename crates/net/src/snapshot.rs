@@ -6,9 +6,9 @@
 
 use std::path::Path;
 
-use bevy_ecs::world::World;
 use se_core::{Tick, scene_entities, scene_with_ids};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_ecs::{EntityId, IdAllocator};
 
 use crate::{NetError, Player, Replicated, WorldIds};

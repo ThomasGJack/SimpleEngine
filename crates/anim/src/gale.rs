@@ -1,9 +1,9 @@
 //! Un corps animé dans le vent : il se penche pour garder l'équilibre, et une rafale trop forte
 //! pour ses semelles l'emporte (voir [`WindStance`] pour les lois).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{EntityRef, World};
 use glam::{DVec3, Mat4, Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::{EntityRef, World};
 use se_ecs::{AttachedTo, Transform3d};
 use se_physics::{CharacterController, Collider3d, CollisionLayer, WindStance};
 use se_wind::WindField;

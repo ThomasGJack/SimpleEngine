@@ -1,7 +1,7 @@
 //! Phase 144 : interface reliée au monde. [`MapMarker`] montre une entité sur la minimap et la
 //! carte ; [`WorldPanel`] pose un écran `.seui` dans la scène 3D.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Forme d'un repère de carte.

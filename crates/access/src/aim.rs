@@ -4,9 +4,9 @@
 //! actions comme d'habitude, et le moteur corrige le mouvement avant de le lui donner. L'aide
 //! reste du côté du joueur : le serveur décide toujours si le tir touche.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{AimTarget, Camera3d, PlayerView, Transform3d};
 use se_physics::Physics3d;
 

@@ -13,7 +13,6 @@ se_command.workspace = true
 se_nav.workspace = true
 se_senses.workspace = true
 se_script.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

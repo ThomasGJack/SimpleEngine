@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Without;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::query::Without;
+use se_ecs::world::World;
 use se_ecs::{
     EffectPreview, EffectStart, Heat, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
     Transform3d, WildfireView,
@@ -56,7 +56,7 @@ impl EffectClock {
 }
 
 /// Feux de l'image d'avant.
-#[derive(bevy_ecs::resource::Resource, Debug, Default)]
+#[derive(se_ecs::resource::Resource, Debug, Default)]
 struct ShownFires(se_look::HeatFires);
 
 /// Flammes, fumée et vapeur des objets chauds de la scène (phase 154).

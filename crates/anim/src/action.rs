@@ -17,11 +17,11 @@
 
 use std::collections::VecDeque;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_command::EntityId;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

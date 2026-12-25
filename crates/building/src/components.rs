@@ -8,8 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 

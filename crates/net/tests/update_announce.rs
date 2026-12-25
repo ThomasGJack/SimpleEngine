@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_net::{
     ClientOptions, ClientState, MoveInput, NetClient, NetServer, ReplicationRegistry, ServerConfig,
 };

@@ -2,11 +2,11 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_audio::{AudioEmitter, AudioOccluder};
 use se_command::{EntityId, Noise, Noises, SenseEvent, Signal, Signals, assign_ids};
 use se_core::{Engine, ReplayOptions, Session};
+use se_ecs::entity::Entity;
 use se_ecs::{Transform, Transform3d};
 use se_nav::{CrowdSettings, NavConfig, build_nav_world};
 use se_physics::{

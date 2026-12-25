@@ -8,10 +8,10 @@
 //!
 //! Longueurs en mètres, angles en degrés, forces en newtons, couples en newtons-mètres.
 
-use bevy_ecs::component::Component;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -987,12 +987,12 @@ fn rapier2d(
 mod deep {
     use std::collections::{BTreeMap, HashMap};
 
-    use bevy_ecs::entity::Entity;
-    use bevy_ecs::query::QueryState;
-    use bevy_ecs::world::{World, WorldId};
     use glam::{EulerRot, Quat};
     use rapier3d::prelude as rp;
     use se_ecs::Transform3d;
+    use se_ecs::entity::Entity;
+    use se_ecs::query::QueryState;
+    use se_ecs::world::{World, WorldId};
 
     use super::*;
     use crate::PhysicsError;
@@ -1167,11 +1167,11 @@ mod deep {
 mod flat {
     use std::collections::{BTreeMap, HashMap};
 
-    use bevy_ecs::entity::Entity;
-    use bevy_ecs::query::QueryState;
-    use bevy_ecs::world::{World, WorldId};
     use rapier2d::prelude as rp;
     use se_ecs::Transform;
+    use se_ecs::entity::Entity;
+    use se_ecs::query::QueryState;
+    use se_ecs::world::{World, WorldId};
 
     use super::*;
     use crate::PhysicsError;

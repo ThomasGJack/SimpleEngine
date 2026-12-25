@@ -8,8 +8,8 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use serde_json::Value;
 
 use super::{NetServer, PlayerSession, SessionToken, SlotState, plane_pose};

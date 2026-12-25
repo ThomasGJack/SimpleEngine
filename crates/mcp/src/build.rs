@@ -10,9 +10,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use se_build::{BuildOptions, ProjectFile, build};
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use serde_json::{Map, Value, json};
 
 use crate::ToolContent;

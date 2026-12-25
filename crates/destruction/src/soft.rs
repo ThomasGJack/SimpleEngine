@@ -6,16 +6,16 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{QueryState, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::{Mut, World};
 use glam::{DVec3, Vec3};
 use se_command::{EntityId, MatterLibrary};
 use se_core::{Engine, FixedStep};
 use se_detail::{Detail, Law, Need, Pool, Spec, SystemId, ZoneId, touch_error, with_detail};
+use se_ecs::change_detection::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::query::{QueryState, With};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::{Mut, World};
 use se_ecs::{RealMaterial, Transform3d, local_origin};
 use se_liquid::Basins;
 use se_matter::{Library, Property};

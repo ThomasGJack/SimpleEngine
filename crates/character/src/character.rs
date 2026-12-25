@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

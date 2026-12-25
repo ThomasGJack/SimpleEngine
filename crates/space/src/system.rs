@@ -1,12 +1,12 @@
 //! Un pas par tick : l'heure avance, chaque vaisseau vole, s'amarre ou se pose, puis tout est
 //! placé dans le monde du jeu.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{DQuat, DVec3, EulerRot, Vec3};
 use se_core::{Engine, FixedStep, SessionHooks, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{EcsError, EntityId, Model3d, Parent, Transform3d, children_of, find_entity, root_of};
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 
@@ -271,7 +271,7 @@ fn advance(
 
 fn gather(world: &mut World) -> Vec<Flying> {
     let missing: Vec<Entity> = world
-        .query_filtered::<Entity, bevy_ecs::query::With<Spaceship>>()
+        .query_filtered::<Entity, se_ecs::query::With<Spaceship>>()
         .iter(world)
         .collect();
     for entity in missing {
@@ -586,7 +586,7 @@ pub fn ship_entity(world: &mut World, id: EntityId) -> Result<Entity, String> {
         return Ok(entity);
     }
     let mut known: Vec<u64> = world
-        .query_filtered::<&EntityId, bevy_ecs::query::With<Spaceship>>()
+        .query_filtered::<&EntityId, se_ecs::query::With<Spaceship>>()
         .iter(world)
         .map(|i| i.0)
         .collect();

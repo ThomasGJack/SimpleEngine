@@ -7,12 +7,12 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_combat::{BodyAt, Health, Weapon, clip_seconds, eye_of, ray_body};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{Animator, Model3d, PointLight, Sprite, Transform, Transform3d};
 use se_gameplay::{Inventory, ItemStack};
 use se_nav::NavDoor;

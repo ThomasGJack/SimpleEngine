@@ -1,10 +1,10 @@
 //! Chauffer, allumer, éteindre et mesurer : les mêmes demandes servent au MCP, à Luau et à
 //! l'éditeur, et chacune donne une seule commande annulable. Les températures y sont en °C.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Face, Heat, HeatSource, HeatState, LiquidTank, Name, RealMaterial, RoomAir, Spray, SprayAgent,
     Transform3d,

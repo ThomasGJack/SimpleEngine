@@ -5,9 +5,9 @@
 
 use std::time::Duration;
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_net::{NetServer, ReplicationRegistry, ServerConfig};
 
 /// Octets et entités envoyés à chaque bot, tick par tick.

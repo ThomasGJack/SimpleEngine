@@ -13,7 +13,6 @@ online = ["dep:se_net"]
 
 [dependencies]
 base64.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 rapier3d.workspace = true
 se_audio.workspace = true

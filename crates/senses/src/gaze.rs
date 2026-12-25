@@ -3,8 +3,8 @@
 //! Le moteur pose un [`LookAt`] marqué `auto`, que la tête suit (phase 127), et le retire quand
 //! le PNJ se calme. Un regard posé par un script ou par le MCP n'est jamais touché.
 
-use bevy_ecs::prelude::*;
 use glam::Vec3;
+use se_ecs::prelude::*;
 use se_ecs::{LookAt, Model3d};
 
 use crate::{Mood, Perception, Senses};

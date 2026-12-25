@@ -7,14 +7,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_audio::motor::spectrum_peak;
 use se_audio::{
     AudioEngine, ENGINE_SOUND_PRESETS, EngineDrive, EngineSound, Listener, Listening, SpatialAudio,
 };
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 const RATE: usize = 48_000;
 const DT: f32 = 0.05;

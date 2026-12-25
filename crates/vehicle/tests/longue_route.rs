@@ -6,10 +6,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::Engine;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Environment, Transform3d};
 use se_vehicle::ground::{Lake, SimpleGround};
 use se_vehicle::workshop::{EXAMPLES, example};

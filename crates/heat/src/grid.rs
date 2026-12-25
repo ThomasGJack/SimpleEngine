@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Quat, Vec3};
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_physics::{Collider3d, ColliderShape3d, Polyhedron};
 
 /// Plus petite cellule (m) : en dessous, le calcul coûte sans rien montrer de plus.

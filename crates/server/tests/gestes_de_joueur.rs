@@ -4,10 +4,10 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use se_action::Action;
 use se_combat::Health;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_nav::NavDoor;
 use se_net::{ClientOptions, MoveInput, NetClient, NetId, Replicated, ServerConfig};
 use se_xr::Grabbable;
@@ -91,7 +91,7 @@ impl Table {
     fn place(
         &mut self,
         at: glam::Vec3,
-        component: impl bevy_ecs::component::Component,
+        component: impl se_ecs::component::Component,
     ) -> (Entity, u32) {
         let world = &mut self.game.engine.world;
         let pose = Transform3d {

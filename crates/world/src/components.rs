@@ -4,10 +4,10 @@
 //! absent vaut 0 : carte par défaut, monde ouvert (pas d'instance), extérieur. Deux entités
 //! ne se « voient » (requêtes, visibilité, réseau) que si elles sont dans le même espace.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec2;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 

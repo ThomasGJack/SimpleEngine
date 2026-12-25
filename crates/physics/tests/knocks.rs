@@ -2,10 +2,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, ContactKnocks, Knock, Physics3dConfig, RigidBody3d,
     install_physics3d,

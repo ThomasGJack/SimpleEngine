@@ -7,8 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::*;
 use glam::Vec3;
+use se_ecs::prelude::*;
 use se_ecs::{Name, Parent, Transform3d};
 use se_net::{
     ClientOptions, LagSettings, LinkSwitch, MoveInput, NetClient, NetId, Replicated, ServerConfig,

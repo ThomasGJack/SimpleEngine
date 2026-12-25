@@ -20,9 +20,9 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{
     AttachedTo, ComponentRegistry, EntityId, IdAllocator, PARENT, SerializedComponents, ensure_id,
     find_entity, parent_id, parents_first, propagate_attachments, refresh_attachments,
@@ -903,7 +903,7 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::system::{Query, Res};
+    use se_ecs::system::{Query, Res};
     use se_ecs::{Name, Parent, Transform, Transform3d};
 
     use super::*;

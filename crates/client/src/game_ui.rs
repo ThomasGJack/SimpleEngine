@@ -8,9 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_access::{ReaderAction, ReaderActions};
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name};
 use se_input::{Gamepads, InputMap, InputState};
 use se_render::{Camera2d, Sprite};
@@ -59,22 +59,22 @@ pub fn ui_size(screen: (u32, u32)) -> Vec2 {
 }
 
 /// Joueur de cet écran dans une partie en ligne : `@joueur` dans une liaison.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LocalPlayer(pub bevy_ecs::entity::Entity);
+#[derive(se_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalPlayer(pub se_ecs::entity::Entity);
 
 /// Joueur désigné par `@joueur` : celui de la connexion, sinon le premier de la scène.
-fn local_player(world: &mut World) -> Option<bevy_ecs::entity::Entity> {
-    use bevy_ecs::query::{With, Without};
+fn local_player(world: &mut World) -> Option<se_ecs::entity::Entity> {
+    use se_ecs::query::{With, Without};
     if let Some(player) = world.get_resource::<LocalPlayer>() {
         return Some(player.0);
     }
     let player = world
-        .query_filtered::<bevy_ecs::entity::Entity, With<se_script::Player>>()
+        .query_filtered::<se_ecs::entity::Entity, With<se_script::Player>>()
         .iter(world)
         .next();
     player.or_else(|| {
         world
-            .query_filtered::<bevy_ecs::entity::Entity, (
+            .query_filtered::<se_ecs::entity::Entity, (
                 With<se_physics::CharacterController>,
                 Without<se_nav::NavAgent>,
             )>()
@@ -104,7 +104,7 @@ pub fn resolve_path(
     let entity = if entity_name == se_ui::orders::PLAYER {
         local_player(world)?
     } else {
-        let mut query = world.query::<(bevy_ecs::entity::Entity, &Name)>();
+        let mut query = world.query::<(se_ecs::entity::Entity, &Name)>();
         query
             .iter(world)
             .find(|(_, n)| n.0 == entity_name)
@@ -159,7 +159,7 @@ pub fn insert_flow(world: &mut World, assets: &Path, start: Option<&str>) -> (bo
 }
 
 /// Traductions déjà données aux écrans ([`se_i18n::Translator::revision`]).
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct ShownLanguage(u64);
 
 /// Donne aux écrans la langue du jeu et l'accessibilité choisie par le joueur.

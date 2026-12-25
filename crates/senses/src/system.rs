@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_audio::{Acoustics, refresh_acoustics};
 use se_command::{EntityId, Noise, Noises, SenseEvent, Signal, Signals};
 use se_core::{Engine, FixedStep, KnownComponents, SessionHooks, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d, find_entity, root_of};
 use se_nav::{LinkMask, NavAgent, NavWorld};
 use se_physics::{Collider, Collider3d, ColliderShape3d};
@@ -215,7 +215,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
     );
     hooks.reset("noise tracks", |world, _| {
         world.insert_resource(Noises::default());
-        let mut query = world.query_filtered::<Entity, bevy_ecs::query::With<NoiseTrack>>();
+        let mut query = world.query_filtered::<Entity, se_ecs::query::With<NoiseTrack>>();
         let tracked: Vec<Entity> = query.iter(world).collect();
         for e in tracked {
             world.entity_mut(e).remove::<NoiseTrack>();

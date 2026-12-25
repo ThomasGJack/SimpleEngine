@@ -14,11 +14,11 @@
 use std::any::Any;
 use std::path::PathBuf;
 
-use bevy_ecs::component::{Component, Mutable};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{EntityWorldMut, World};
 use se_command::{Command, EntityId, IdAllocator};
 use se_core::Tick;
+use se_ecs::component::{Component, Mutable};
+use se_ecs::resource::Resource;
+use se_ecs::world::{EntityWorldMut, World};
 use se_ecs::{ComponentRegistry, Name, SerializedComponents};
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -9,7 +9,7 @@ pub mod tools;
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::real::state::{ENGINE_CUT, NEUTRAL};

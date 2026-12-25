@@ -4,14 +4,14 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{Mut, World};
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_anim::active_ragdoll::{RagdollSim, step};
 use se_anim::{
     ActiveRagdoll, LocalPose, RagdollState, Skeleton, load_skeleton_glb, mass_center, read_joints,
 };
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::{Mut, World};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig,
     QueryFilter3d, RigidBody3d, physics3d_step,

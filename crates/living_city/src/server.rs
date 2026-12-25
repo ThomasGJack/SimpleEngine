@@ -3,14 +3,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, Or, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Has, Or, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{Animator, CrowdLook, Environment, Model3d, Name, Transform3d};
 use se_gameplay::{Inventory, Shop, ShopEntry, Wallet};
 use se_nav::{

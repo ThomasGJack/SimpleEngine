@@ -20,8 +20,8 @@
 //! retourne voit les entités de derrière rattraper leur retard au tick suivant : leur
 //! priorité accumulée les fait passer devant.
 
-use bevy_ecs::component::Component;
 use glam::Vec2;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Rayon (m) de la couche « proche » : tout y est envoyé à pleine cadence.

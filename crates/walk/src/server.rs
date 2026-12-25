@@ -1,7 +1,7 @@
 //! Marche décidée par le serveur.
 
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::world::World;
 use se_net::{NetId, NetPose, ServerWalker, WalkMove, WalkState};
 use se_physics::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d,

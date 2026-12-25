@@ -13,13 +13,13 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_anim::{
     ActiveRagdoll, AnimAssets, RagdollState, advance_local, register_anim_components,
     sitting_report,
 };
 use se_command::{CommandHistory, EntityId};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, MoveLock, Transform3d};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, LagSettings, MoveInput, NetClient, ServerConfig};

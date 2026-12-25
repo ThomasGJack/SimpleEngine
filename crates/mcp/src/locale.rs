@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_i18n::{
     LocaleFile, SUPPORTED_LANGUAGES, Translator, language_coverage, language_info, placeholders,
     plural_categories, required_keys,

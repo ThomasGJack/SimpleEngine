@@ -3,11 +3,11 @@
 //! voisin le tient d'un autre. Un fait raconté ne se déforme pas : il devient moins sûr, et
 //! finit par ne plus être répété.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_brain::talk::recall::{EventKind, Recollection, Source, Who};
 use se_command::{EntityId, Noise, Noises};
+use se_ecs::component::Component;
+use se_ecs::world::World;
 use se_ecs::{Name, Transform, Transform3d};
 use se_script::Player;
 use se_senses::{Body, Senses, Sight, look};
@@ -271,7 +271,7 @@ pub(super) fn clock(world: &mut World) -> DayCycle {
 }
 
 /// Position d'une entité (2D : z = 0).
-pub(super) fn position_of(world: &World, e: bevy_ecs::entity::Entity) -> Option<Vec3> {
+pub(super) fn position_of(world: &World, e: se_ecs::entity::Entity) -> Option<Vec3> {
     world
         .get::<Transform3d>(e)
         .map(|t| t.translation)
@@ -395,11 +395,11 @@ pub fn report(tx: &mut Tx<'_>, h: &Happening) -> GameResult<Reported> {
         at,
     };
     // Qui l'a vu ?
-    let mut near: Vec<(EntityId, bevy_ecs::entity::Entity, bool)> = Vec::new();
+    let mut near: Vec<(EntityId, se_ecs::entity::Entity, bool)> = Vec::new();
     if !h.secret {
         let mut q = world.query::<(
             &EntityId,
-            bevy_ecs::entity::Entity,
+            se_ecs::entity::Entity,
             &Resident,
             Option<&Transform3d>,
             Option<&Transform>,
@@ -418,7 +418,7 @@ pub fn report(tx: &mut Tx<'_>, h: &Happening) -> GameResult<Reported> {
         }
         near.sort_unstable_by_key(|n| n.0);
     }
-    let sees = |world: &World, watcher, whom: Option<bevy_ecs::entity::Entity>| {
+    let sees = |world: &World, watcher, whom: Option<se_ecs::entity::Entity>| {
         let (Some(eye), Some(body)) = (
             Body::of(world, watcher),
             whom.and_then(|w| Body::of(world, w)),

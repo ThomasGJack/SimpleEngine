@@ -8,10 +8,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_command::{Command, CommandHistory, EntityId, IdAllocator, world_snapshot};
 use se_ecs::ComponentRegistry;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 use crate::wire::{
     IO_TIMEOUT, MAX_COMMANDS, MAX_HELLO, MAX_SCENE, Msg, PROTOCOL_VERSION, PeerInfo, PeerKind,

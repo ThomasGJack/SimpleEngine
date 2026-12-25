@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use web_time::Instant;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{QueryState, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::{Engine, FixedStep, SessionHooks};
+use se_ecs::entity::Entity;
+use se_ecs::query::{QueryState, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{AttachedTo, EntityId, Environment, LivingSky, Transform3d, WindBlocker, WindSource};
 use se_liquid::LiquidReport;
 use se_physics::{
