@@ -1182,8 +1182,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         loop {
             let hit = trace_ray(origin, dir, FAR, select(sight, MASK_ALL, first.seen));
             if leaving {
-                leaving = false;
-                first.reflected_t = select(FAR * 0.5, hit.t, hit.found);
+                first.reflected_t += select(FAR * 0.5, hit.t, hit.found);
+                // À travers une vitre, jusqu'au premier objet qui n'est pas en verre.
+                leaving = first.glass && hit.found;
             }
             if !hit.found {
                 if REUSE && awaiting {
@@ -1263,6 +1264,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 break;
             }
 
+            leaving = leaving && s.shading == 4u;
             if s.shading == 4u {
                 // Verre : reflet ou réfraction selon Fresnel, sur une microfacette.
                 let m = brdf_view(vec3<f32>(0.0), 0.0, max(s.roughness, floor_roughness), dot(s.normal, v));
@@ -1301,6 +1303,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     mirror_through = through * f;
                     through *= 1.0 - f;
                 } else if side.x < f {
+                    if leaving {
+                        // Reflet dans l'épaisseur du verre : la distance ne serait pas la bonne.
+                        leaving = false;
+                        first.reflected_t = 0.0;
+                    }
                     dir = reflect(dir, h);
                     if dot(dir, s.geometric) <= 0.0 {
                         break;
