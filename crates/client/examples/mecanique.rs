@@ -127,9 +127,13 @@ fn car(world: &mut World, assets: &Path, shot: &Shot, at: Vec3) -> Result<Entity
         None => format!("models/{}.glb", shot.car),
     };
     let path = assets.join(&file);
-    if !path.exists() {
-        std::fs::create_dir_all(path.parent().context("dossier")?)?;
-        std::fs::write(&path, kind.default_glb())?;
+    // Le modèle d'une version précédente du moteur ne vaut rien.
+    if shot.model.is_none() {
+        let glb = kind.default_glb();
+        if std::fs::read(&path).ok().as_ref() != Some(&glb) {
+            std::fs::create_dir_all(path.parent().context("dossier")?)?;
+            std::fs::write(&path, glb)?;
+        }
     }
     let up = kind.params.real_car().map_or(0.5, |p| p.ride_height);
     let place = at + Vec3::Y * up;
