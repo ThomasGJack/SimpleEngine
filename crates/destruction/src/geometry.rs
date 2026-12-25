@@ -187,14 +187,14 @@ impl Convex {
             return false;
         }
         let mut rim: Vec<Vec3> = Vec::with_capacity(16);
-        let mut kept = Vec::with_capacity(self.faces.len() + 1);
-        for face in self.faces.drain(..) {
-            if inside(&face) {
-                kept.push(face);
-                continue;
+        // Un seul tampon, échangé avec les sommets de chaque face coupée.
+        let mut points: Vec<Vec3> = Vec::with_capacity(16);
+        self.faces.retain_mut(|face| {
+            if inside(face) {
+                return true;
             }
+            points.clear();
             let n = face.points.len();
-            let mut points = Vec::with_capacity(n + 1);
             for i in 0..n {
                 let (a, b) = (face.points[i], face.points[(i + 1) % n]);
                 let (da, db) = (normal.dot(a) - offset, normal.dot(b) - offset);
@@ -209,14 +209,9 @@ impl Convex {
                     rim.push(a);
                 }
             }
-            if points.len() >= 3 {
-                kept.push(Face {
-                    points,
-                    tag: face.tag,
-                });
-            }
-        }
-        self.faces = kept;
+            std::mem::swap(&mut face.points, &mut points);
+            face.points.len() >= 3
+        });
         if let Some(points) = ordered_rim(&rim, normal) {
             self.faces.push(Face { points, tag });
         }

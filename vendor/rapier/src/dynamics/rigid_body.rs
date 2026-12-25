@@ -10,7 +10,7 @@ use crate::dynamics::{
     RigidBodyIds, RigidBodyMassProps, RigidBodyPosition, RigidBodyType, RigidBodyVelocity,
 };
 use crate::geometry::{
-    ColliderHandle, ColliderMassProps, ColliderParent, ColliderPosition, ColliderSet, ColliderShape,
+    ColliderHandle, ColliderParent, ColliderPosition, ColliderSet, ColliderShape,
 };
 use crate::math::{AngVector, Pose, Real, Rotation, Vector, rotation_from_angle};
 use crate::utils::CrossProduct;
@@ -879,7 +879,7 @@ impl RigidBody {
         co_parent: &ColliderParent,
         co_pos: &mut ColliderPosition,
         co_shape: &ColliderShape,
-        co_mprops: &ColliderMassProps,
+        co_mass: impl FnOnce() -> MassProperties,
     ) {
         self.colliders.attach_collider(
             self.body_type,
@@ -891,7 +891,7 @@ impl RigidBody {
             co_pos,
             co_parent,
             co_shape,
-            co_mprops,
+            co_mass,
         )
     }
 
