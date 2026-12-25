@@ -1,0 +1,609 @@
+{
+  "version": 1,
+  "name": "options.controls",
+  "focus": "options.controls.key.forward",
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "start",
+    "padding": [
+      32,
+      0,
+      0,
+      0
+    ],
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "direction": "row",
+        "width": 1216,
+        "height": 624,
+        "children": [
+          {
+            "type": "panel",
+            "width": 282,
+            "padding": [
+              24,
+              16,
+              24,
+              16
+            ],
+            "gap": 6,
+            "background": "panel_header",
+            "radius": 16,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "padding": [
+                  0,
+                  0,
+                  12,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Options",
+                    "size": 26
+                  },
+                  {
+                    "type": "panel",
+                    "direction": "row",
+                    "gap": 6,
+                    "children": [
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "LB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "panel",
+                        "background": "panel_header",
+                        "radius": 6,
+                        "border": "border",
+                        "padding": [
+                          3,
+                          6,
+                          3,
+                          6
+                        ],
+                        "children": [
+                          {
+                            "type": "text",
+                            "text": "RB",
+                            "size": 12,
+                            "color": "text"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.graphics",
+                "text": "Graphismes",
+                "action": "replace:options.graphics",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.audio",
+                "text": "Audio",
+                "action": "replace:options.audio",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.controls",
+                "text": "Contrôles",
+                "variant": "tab",
+                "active": true,
+                "width": 250
+              },
+              {
+                "type": "button",
+                "id": "options.controls.tab.accessibility",
+                "text": "Accessibilité",
+                "action": "replace:options.accessibility",
+                "variant": "tab",
+                "active": false,
+                "width": 250
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "grow": 1,
+            "padding": [
+              24,
+              28,
+              24,
+              28
+            ],
+            "gap": 4,
+            "children": [
+              {
+                "type": "panel",
+                "direction": "row",
+                "justify": "between",
+                "align": "center",
+                "children": [
+                  {
+                    "type": "text",
+                    "text": "Contrôles",
+                    "size": 22
+                  },
+                  {
+                    "type": "text",
+                    "text": "",
+                    "size": 13,
+                    "color": "warn",
+                    "id": "options.controls.pending"
+                  }
+                ]
+              },
+              {
+                "type": "panel",
+                "direction": "row",
+                "gap": 6,
+                "padding": [
+                  4,
+                  0,
+                  6,
+                  0
+                ],
+                "children": [
+                  {
+                    "type": "button",
+                    "id": "options.controls.dev.kb",
+                    "text": "Clavier et souris",
+                    "variant": "tab",
+                    "active": true
+                  },
+                  {
+                    "type": "button",
+                    "id": "options.controls.dev.pad",
+                    "text": "Manette",
+                    "variant": "tab"
+                  }
+                ]
+              },
+              {
+                "type": "text",
+                "text": "DÉPLACEMENT",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Avancer",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.forward",
+                      "text": "Z",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "LS ↑",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Courir",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.run",
+                      "text": "Maj",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "LS clic",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Sauter",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.jump",
+                      "text": "Espace",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "A",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "text",
+                "text": "ACTIONS",
+                "size": 12,
+                "color": "text_muted",
+                "padding": [
+                  10,
+                  0,
+                  2,
+                  0
+                ]
+              },
+              {
+                "type": "setting",
+                "text": "Interagir",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.use",
+                      "text": "E",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "X",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Inventaire",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.inventory",
+                      "text": "Tab",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "Y",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Roue d'actions",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.radial",
+                      "text": "Alt",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "LB",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Discuter",
+                "control": {
+                  "type": "panel",
+                  "direction": "row",
+                  "gap": 10,
+                  "align": "center",
+                  "children": [
+                    {
+                      "type": "button",
+                      "id": "options.controls.key.chat",
+                      "text": "T",
+                      "action": "rebind",
+                      "width": 110,
+                      "justify": "center"
+                    },
+                    {
+                      "type": "panel",
+                      "background": "panel_header",
+                      "radius": 6,
+                      "border": "border",
+                      "padding": [
+                        3,
+                        6,
+                        3,
+                        6
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "text": "—",
+                          "size": 12,
+                          "color": "text"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Sensibilité de la souris",
+                "control": {
+                  "type": "slider",
+                  "id": "options.controls.mouse",
+                  "value": 35,
+                  "min": 1,
+                  "max": 100,
+                  "step": 1,
+                  "suffix": ""
+                }
+              },
+              {
+                "type": "setting",
+                "text": "Inverser l'axe vertical",
+                "control": {
+                  "type": "toggle",
+                  "id": "options.controls.invert",
+                  "value": false
+                }
+              }
+            ]
+          },
+          {
+            "type": "panel",
+            "width": 310,
+            "padding": [
+              24,
+              20,
+              24,
+              20
+            ],
+            "gap": 10,
+            "border": "border",
+            "children": [
+              {
+                "type": "text",
+                "text": "À PROPOS",
+                "size": 12,
+                "color": "text_muted"
+              },
+              {
+                "type": "text",
+                "text": "Réassigner",
+                "size": 18
+              },
+              {
+                "type": "text",
+                "text": "Valide une touche puis appuie sur la nouvelle. Les conflits sont signalés en rouge. Les touches viennent de input.toml : un script peut les lire.",
+                "size": 14,
+                "color": "text_muted",
+                "wrap": true,
+                "width": 250
+              },
+              {
+                "type": "panel",
+                "grow": 1
+              },
+              {
+                "type": "button",
+                "id": "options.controls.defaults",
+                "text": "Rétablir par défaut",
+                "action": "defaults",
+                "width": 270,
+                "justify": "center"
+              },
+              {
+                "type": "button",
+                "id": "options.controls.apply",
+                "text": "Appliquer",
+                "action": "apply",
+                "variant": "primary",
+                "width": 270,
+                "justify": "center"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Modifier"
+          ],
+          [
+            "X",
+            "Par défaut"
+          ],
+          [
+            "Y",
+            "Appliquer"
+          ],
+          [
+            "B",
+            "Retour"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

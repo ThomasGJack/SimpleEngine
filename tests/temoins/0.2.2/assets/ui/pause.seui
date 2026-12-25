@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "name": "pause",
+  "focus": "pause.resume",
+  "overlay": true,
+  "pause": true,
+  "root": {
+    "type": "panel",
+    "align": "center",
+    "justify": "center",
+    "background": "scrim@0.6",
+    "children": [
+      {
+        "type": "panel",
+        "background": "panel",
+        "radius": 16,
+        "border": "border",
+        "padding": 28,
+        "gap": 6,
+        "children": [
+          {
+            "type": "text",
+            "text": "Pause",
+            "size": 30
+          },
+          {
+            "type": "panel",
+            "gap": 10,
+            "padding": [
+              12,
+              0,
+              0,
+              0
+            ],
+            "children": [
+              {
+                "type": "button",
+                "id": "pause.resume",
+                "text": "Reprendre",
+                "action": "back",
+                "variant": "primary",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.options",
+                "text": "Options",
+                "action": "open:options.graphics",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.map",
+                "text": "Carte",
+                "action": "open:map",
+                "hint": "M",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.help",
+                "text": "Aide et touches",
+                "action": "open:options.controls",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.report",
+                "text": "Signaler un joueur",
+                "action": "report",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.saves",
+                "text": "Parties enregistrées",
+                "action": "saves",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.privacy",
+                "text": "Vie privée",
+                "action": "privacy",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.quit_menu",
+                "text": "Retour au menu",
+                "action": "reset:main",
+                "width": 320
+              },
+              {
+                "type": "button",
+                "id": "pause.quit",
+                "text": "Quitter le jeu",
+                "action": "quit",
+                "variant": "danger",
+                "width": 320
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "hints",
+        "items": [
+          [
+            "A",
+            "Valider"
+          ],
+          [
+            "B",
+            "Reprendre"
+          ]
+        ],
+        "absolute": true,
+        "right": 32,
+        "bottom": 22
+      }
+    ]
+  }
+}

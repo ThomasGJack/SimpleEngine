@@ -1,0 +1,15 @@
+# Projet de démonstration SimpleEngine (build de distribution, phase 16).
+# Build : cargo run -p se_build --bin sebuild -- demo.seproj [--steam]
+version = 1
+engine = "0.1.0"
+name = "SimpleEngine Démo"
+game_version = "0.1.0"
+executable = "SimpleDemo"
+assets = "assets"
+start_scene = "scenes/sprites_1000.sescene"
+filter = "nearest"
+
+# App ID 480 = Spacewar, application de test fournie par Valve (à remplacer par le vrai).
+[steam]
+app_id = 480
+depot_id = 481
