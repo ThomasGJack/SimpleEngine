@@ -494,7 +494,9 @@ pub(super) fn fallen_piece(
         damage.dents.clone()
     };
     let seat = (bent(rest, &dents, center) * 1000.0).round() / 1000.0;
-    let half = ((place.high - place.low) * 0.5).max(Vec3::splat(0.03));
+    // Au millimètre et au centième de degré : l'annonce de la pièce pèse moins.
+    let short = |v: Vec3, unit: f32| (v * unit).round() / unit;
+    let half = short(((place.high - place.low) * 0.5).max(Vec3::splat(0.03)), 1e3);
     let q = at.quat();
     let out = q * Vec3::new((seat - center).x, 0.4, (seat - center).z).normalize_or(Vec3::Y);
     let arm = q * seat;
@@ -536,10 +538,11 @@ pub(super) fn fallen_piece(
     let rotation = q * turn;
     let (yaw, pitch, roll) = rotation.to_euler(glam::EulerRot::YXZ);
     let mut pose = Transform3d {
-        rotation: Vec3::new(pitch, yaw, roll).map(f32::to_degrees),
+        rotation: short(Vec3::new(pitch, yaw, roll).map(f32::to_degrees), 1e2),
         ..Transform3d::IDENTITY
     };
     pose.set_position(at.position() + arm.as_dvec3());
+    pose.translation = short(pose.translation, 1e3);
     let mut mask = CollisionMask::ALL;
     // Ni la voiture dont elle vient, ni les autres : les roues l'écrasent au passage.
     for layer in [CollisionLayer::Vehicle, CollisionLayer::Character] {
