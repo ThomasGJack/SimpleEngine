@@ -120,7 +120,7 @@ hud = cadre([
     cadre([lie("lane", 20), ligne([lie("view_name", 13, DOUX), lie("slow_text", 13, ORANGE)], gap=12)],
           absolute=True, left=24, top=20, padding=[9, 16, 10, 16], gap=3, background="#0a0d12@0.72", radius=12),
     cadre([ligne([texte(k, 14, ORANGE, width=86), texte(v, 14)], gap=8) for k, v in AIDE], absolute=True, left=24, bottom=22,
-          padding=[12, 18, 12, 16], gap=5, background="#0a0d12@0.72", radius=14, visible_if="Jeu.Data.help"),
+          padding=[12, 18, 12, 16], gap=5, background="#0a0d12@0.72", radius=14, visible_if="Jeu.Data.tips"),
     cadre([cadre([], width=6, height=6, radius=3, background="#ffffff@0.75")], absolute=True, left=0, top=0, width="100%", height="100%",
           align="center", justify="center", visible_if="Jeu.Data.view == conducteur"),
     cadre([cadre([lie("target", 15, TEXTE, "F : {}")], padding=[5, 12, 5, 12], background="#0a0d12@0.8", radius=8)], absolute=True, left=0,

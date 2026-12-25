@@ -253,7 +253,7 @@ function on_start(self: number)
         page = "carte", view = "poursuite", view_name = "Poursuite", look = { 0, 0 }, heading = 0,
         manual = true, gear = 0, selector = "P", engine = true, cutaway = false, slow = 1, slow_text = "",
         speed = 0, top = 0, rpm = 800, fuel = 52, gear_text = "N", lane = "Départ", target = "",
-        track = 1, title = TRACKS[1].title, playing = false, help = true, box = "Manuelle 6 rapports",
+        track = 1, title = TRACKS[1].title, playing = false, help = true, tips = true, box = "Manuelle 6 rapports",
     })
     if has_player() then
         ui.open("hud")
@@ -306,6 +306,8 @@ local function keys(car: number, state: any, place: any)
     if input.just_pressed("musique") then toggle_music(state) end
     if input.just_pressed("remettre") then put_back(car, state) end
     if input.just_pressed("aide") then state.help = not state.help end
+    -- La vue rapprochée de l'écran central garde ses boutons dégagés.
+    state.tips = state.help and state.view ~= "ecran"
 end
 
 function on_tick(self: number, dt: number)
