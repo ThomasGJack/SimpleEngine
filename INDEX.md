@@ -373,7 +373,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `web` | `crates/rope/src/web.rs` | `Web`, `Chain`, `Node`, `Segment`, `Law`, `Body`, `Pin`, `Hold` | Le calcul : un seul système implicite pour les brins, les contacts et les objets attachés |
 | `live` | `crates/rope/src/live.rs` | (interne) | Cordes de la scène : îlots, sommeil, finesse, contacts entre cordes |
 | `reeve` | `crates/rope/src/reeve.rs` | `Reeve`, `Wheel` | Corde passée dans des poulies, treuil |
-| `mesh`, `solid`, `knot`, `skyline` | `crates/rope/src/` | `Grain`, `Solid`, `Skyline` | Points ajoutés où la corde se courbe, contact avec les solides et entre cordes, factorisation creuse |
+| `mesh`, `solid`, `knot`, `skyline` | `crates/rope/src/` | `Grain`, `Solid`, `Skyline` | Points ajoutés où la corde se courbe, contact avec les solides et entre cordes, factorisation creuse par blocs de trois inconnues |
 | `matter` | `crates/rope/src/matter.rs` | `RopeMatter` | Masse, raideur, résistance de chaque genre, d'après des fiches de fabricants |
 | `trials` | `crates/rope/src/trials.rs` | `Trial`, `catenary`, `pitch`, `capstan`, `rupture`, `four_strands` | Essais des lois exactes, lus par les tests et le tableau de fidélité |
 
@@ -1286,7 +1286,7 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `load` (phase 117) | `crates/physics/src/load.rs` | `run`, `LoadScene`, `LoadReport` | Banc de charge : durée d'un tick et empreinte de l'état ; exemple `banc_physique`, outil MCP `physics_load` |
 | `boxes` (phase 117) | `crates/physics/src/boxes.rs` | (interne) `Dispatcher` | Contacts entre deux boîtes, plus rapides que ceux de `parry3d` et identiques à l'arrondi près |
 | `convert` (phase 113) | `crates/physics/src/convert.rs` | `v`, `from_v`, `exact`, `from_exact`, `pose`, `pose_of`, `pose_at`, `rotation`, `from_q`, `single` | Passage entre les nombres du moteur (`f32`) et ceux de rapier 3D (`f64`) |
-| `workers` (phase 117) | `crates/physics/src/workers.rs` | (interne) `Workers` | Nombre de fils de calcul selon la charge |
+| `workers` (phase 117) | `crates/physics/src/workers.rs` | `share` ; (interne) `Workers` | Nombre de fils de calcul selon la charge ; `share` : un `PhysicsDriver` qui a beaucoup à calculer répartit son travail |
 | Rapier corrigé (phase 117) | `vendor/rapier/` | `rapier2d`, `rapier3d-f64` | Copie de Rapier 0.36.1 pour les grands mondes : parcours corrigés, contacts 3D en précision mixte (`utils/solver_simd.rs`) ; liste des changements et mise à jour dans `LISEZ-MOI.md` |
 | wgpu-core corrigé (phase 121) | `vendor/wgpu-core/` | `wgpu-core` | Copie de wgpu-core 30.0.2 : l'envoi au GPU ne relit plus tous les objets de la scène à chaque passe de rayons ; changement et mise à jour dans `LISEZ-MOI.md` |
 | `fit` (phase 116) | `crates/physics/src/fit.rs` | `fit_shape`, `FitKind` | Forme de collision tirée des triangles d'un modèle |
