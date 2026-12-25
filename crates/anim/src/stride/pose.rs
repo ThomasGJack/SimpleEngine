@@ -5,7 +5,7 @@ use std::f32::consts::PI;
 use glam::{DVec3, Mat4, Quat, Vec3};
 
 use super::cycle::{ModelGait, STRAIGHT};
-use super::state::{Body, Moment, StrideState};
+use super::state::{Body, Moment, Placed, StrideState};
 use crate::body::rotation;
 use crate::gait::Leg;
 use crate::pose::LocalPose;
@@ -38,7 +38,25 @@ pub fn stride_pose(
         pelvis.y -= 0.02 * gait.walker.leg;
     }
     let up = root.inverse();
-    let near = |p: DVec3| up.transform_point3((p - origin).as_vec3());
+    // Les pieds sont dans le monde. Affiché ailleurs que là où il marche (tir jugé dans le
+    // passé, corps porté), le personnage emmène ses pieds.
+    let here = origin + root.w_axis.truncate().as_dvec3();
+    let place = state.shown(m.place, alpha);
+    let ahead = root.transform_vector3(Vec3::NEG_Z);
+    let from = Placed {
+        at: place,
+        yaw: m.yaw,
+    };
+    let to = Placed {
+        at: here,
+        yaw: (-ahead.x).atan2(-ahead.z),
+    };
+    let away = state.loose || (here - place).with_y(0.0).length() > f64::from(0.5 * size);
+    let near = |p: DVec3| {
+        let p = state.shown(p, alpha);
+        let p = if away { from.bring(&to, p) } else { p };
+        up.transform_point3((p - origin).as_vec3())
+    };
     // Hauteur du corps : celle de ses appuis plutôt que celle de l'entité, qui saute de marche
     // en marche.
     let lift = (m.base - m.place.y) as f32 + m.squash.max(-0.35 * size) - m.low;

@@ -19,6 +19,7 @@
 mod cycle;
 mod pose;
 mod state;
+mod system;
 
 use std::f32::consts::PI;
 
@@ -27,7 +28,9 @@ use serde::{Deserialize, Serialize};
 
 pub use cycle::{GaitCache, ModelGait};
 pub use pose::stride_pose;
+pub(crate) use state::Placed;
 pub use state::{FootPlace, StrideState};
+pub(crate) use system::{standing_now, step_strides};
 
 /// Vitesse où l'on passe de la marche à la course (m/s, taille de référence) : nombre de
 /// Froude 0,5 (Kram 1997, Hreljac 1995), début et fin du passage.

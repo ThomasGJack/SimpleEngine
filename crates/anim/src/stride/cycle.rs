@@ -559,9 +559,12 @@ fn ballistic(x: f32, step: f32, duty: f32) -> f32 {
     (height - mean) * GRAVITY * step * step
 }
 
+/// Cycles d'un modèle, et le squelette dont ils viennent.
+type Prepared = (Arc<Skeleton>, Result<Arc<ModelGait>, AnimError>);
+
 /// Cycles préparés, par modèle (ressource ECS).
 #[derive(Resource, Default)]
-pub struct GaitCache(Mutex<HashMap<String, Result<Arc<ModelGait>, AnimError>>>);
+pub struct GaitCache(Mutex<HashMap<String, Prepared>>);
 
 impl GaitCache {
     /// Cycles du modèle `model`, préparés une fois puis gardés.
@@ -569,14 +572,15 @@ impl GaitCache {
     /// # Errors
     /// Modèle illisible ou sans jambes reconnues.
     pub fn get(&self, assets: &AnimAssets, model: &str) -> Result<Arc<ModelGait>, AnimError> {
-        if let Some(found) = self.0.lock().ok().and_then(|m| m.get(model).cloned()) {
+        // Un modèle rechargé a un nouveau squelette : ses cycles sont à refaire.
+        let skeleton = assets.skeleton(model)?;
+        let known = self.0.lock().ok().and_then(|m| m.get(model).cloned());
+        if let Some((_, found)) = known.filter(|(s, _)| Arc::ptr_eq(s, &skeleton)) {
             return found;
         }
-        let made = assets.skeleton(model).and_then(|skeleton| {
-            ModelGait::build(model, &skeleton, assets.sole(model)).map(Arc::new)
-        });
+        let made = ModelGait::build(model, &skeleton, assets.sole(model)).map(Arc::new);
         if let Ok(mut map) = self.0.lock() {
-            map.insert(model.to_owned(), made.clone());
+            map.insert(model.to_owned(), (skeleton, made.clone()));
         }
         made
     }

@@ -106,6 +106,7 @@ pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
     load_skeleton_glb, original_curves, sample_poses, skeleton_from_glb_bytes,
 };
+pub use stride::{Stride, StrideState};
 pub use system::{
     AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,
     sync_allure_clock,

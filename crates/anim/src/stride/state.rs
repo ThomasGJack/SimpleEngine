@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use glam::{DVec3, Quat, Vec3};
 use se_ecs::component::Component;
+use se_ecs::entity::Entity;
 
 use super::cycle::{ModelGait, STRAIGHT, read, rolled, size_of};
 use super::{CLIMB, Stride, cadence, duty, forefoot, running, smoothstep, wrap};
@@ -103,6 +104,27 @@ pub struct StrideState {
     pub(super) now: Moment,
     /// Durée du pas de temps entre les deux (s).
     pub(super) dt: f32,
+    /// Ce qui porte le personnage, et sa place au dernier pas.
+    pub(crate) floor: Option<(Entity, Placed)>,
+    /// Déplacement du plancher pendant le pas de temps en cours.
+    pub(super) carried: Option<(Placed, Placed)>,
+    /// Corps porté (assis, attaché, en chute) : ses pieds suivent l'entité, pas le sol.
+    pub(super) loose: bool,
+}
+
+/// Place et direction (rad) d'un objet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Placed {
+    pub at: DVec3,
+    pub yaw: f32,
+}
+
+impl Placed {
+    /// `point`, solidaire de l'objet, quand l'objet passe d'ici à `to`.
+    pub(super) fn bring(&self, to: &Self, point: DVec3) -> DVec3 {
+        let turn = glam::DQuat::from_rotation_y(f64::from(to.yaw - self.yaw));
+        to.at + turn * (point - self.at)
+    }
 }
 
 fn toward(rate: f32, h: f32) -> f32 {
@@ -187,7 +209,51 @@ impl StrideState {
             before: now,
             now,
             dt: 0.05,
+            floor: None,
+            carried: None,
+            loose: false,
         }
+    }
+
+    /// Le personnage est porté par autre chose que ses jambes : debout en `place`, au repos.
+    pub(crate) fn rest(&mut self, place: DVec3, yaw: f32, scale: f32) {
+        *self = Self::standing(self.gait.clone(), place, yaw, scale);
+        self.loose = true;
+    }
+
+    /// Le plancher est passé de `from` à `to` : les pieds posés dessus le suivent.
+    pub(crate) fn carry(&mut self, from: Placed, to: Placed) {
+        let m = &mut self.now;
+        let turn = to.yaw - from.yaw;
+        let height = m.place.y;
+        m.place = from.bring(&to, m.place);
+        m.base += m.place.y - height;
+        m.yaw += turn;
+        for foot in &mut m.feet {
+            for at in [
+                Some(&mut foot.from),
+                Some(&mut foot.to),
+                foot.chosen.as_mut(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                at.at = from.bring(&to, at.at);
+                at.yaw += turn;
+            }
+        }
+        m.velocity = turned(turn, m.velocity);
+        self.carried = Some((from, to));
+    }
+
+    /// Point du monde affiché à la part `alpha` du pas de temps, plancher compris.
+    pub(super) fn shown(&self, point: DVec3, alpha: f32) -> DVec3 {
+        self.carried.map_or(point, |(from, to)| {
+            point.lerp(
+                to.bring(&from, point),
+                f64::from(1.0 - alpha.clamp(0.0, 1.0)),
+            )
+        })
     }
 
     /// Avance d'un pas de temps `dt` jusqu'à `place` et `yaw` (rad). `ground` : hauteur du sol
@@ -212,6 +278,9 @@ impl StrideState {
                 foot.to = foot.from;
             }
             self.now.base = place.y;
+        }
+        if self.loose {
+            *self = Self::standing(gait.clone(), place, yaw, scale);
         }
         self.now.lean = stride.lean;
         self.before = self.now;

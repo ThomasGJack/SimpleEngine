@@ -21,6 +21,8 @@ use crate::pose::{BoneMask, LocalPose, palette};
 use crate::ragdoll::{self, Ragdoll};
 use crate::sitting::apply_sitting;
 use crate::skeleton::Skeleton;
+use crate::stride::{Stride, StrideState, standing_now, stride_pose};
+use crate::system::AnimSettings;
 
 /// Résultat de l'évaluation.
 pub struct PoseResult {
@@ -72,6 +74,7 @@ impl PoseResult {
 pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
     entity.contains::<AnimGraph>()
         || entity.contains::<Allure>()
+        || entity.contains::<Stride>()
         || entity.contains::<Emote>()
         || entity.contains::<FootIk>()
         || entity.contains::<Ragdoll>()
@@ -103,6 +106,7 @@ pub fn advanced_anim_entities(
         .query_filtered::<se_ecs::entity::Entity, Or<(
             With<AnimGraph>,
             With<Allure>,
+            With<Stride>,
             With<Emote>,
             With<FootIk>,
             With<Ragdoll>,
@@ -123,13 +127,42 @@ pub fn advanced_anim_entities(
     set
 }
 
-/// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation).
+/// La foulée tient les jambes de `entity` : aucune autre règle ne touche à ses pieds.
+pub(crate) fn strides(entity: &EntityRef<'_>) -> bool {
+    entity.get::<Stride>().is_some_and(|s| s.enabled)
+        && !entity
+            .get::<Interaction>()
+            .is_some_and(Interaction::started)
+}
+
+/// Pose de la foulée, `None` si le modèle n'a pas de jambes reconnues.
+fn striding(
+    (world, assets): (&World, &AnimAssets),
+    model: &str,
+    skeleton: &Skeleton,
+    entity: &EntityRef<'_>,
+    (origin, root, alpha): (DVec3, Mat4, f32),
+) -> Option<LocalPose> {
+    if !strides(entity) {
+        return None;
+    }
+    let place = (origin, root);
+    if let Some(state) = entity.get::<StrideState>() {
+        return Some(stride_pose(state, skeleton, place, alpha));
+    }
+    let state = standing_now(world, assets, model, entity)?;
+    Some(stride_pose(&state, skeleton, place, 1.0))
+}
+
+/// Animation de base + émote, sans IK. `extra` : secondes d'avance (interpolation). `shown` :
+/// origine de la mesure, place du modèle, part écoulée du dernier pas de temps.
 pub(crate) fn base_pose(
-    assets: &AnimAssets,
+    (world, assets): (&World, &AnimAssets),
     model: &str,
     skeleton: &Skeleton,
     entity: &EntityRef<'_>,
     extra: f32,
+    shown: (DVec3, Mat4, f32),
 ) -> LocalPose {
     let clips = |name: &str| assets.clip(model, name).ok();
     let mut pose = if let Some(i) = entity.get::<Interaction>().filter(|i| i.started()) {
@@ -137,6 +170,8 @@ pub(crate) fn base_pose(
             || LocalPose::rest(skeleton),
             |c| LocalPose::sample(skeleton, &c, i.time + extra, false),
         )
+    } else if let Some(pose) = striding((world, assets), model, skeleton, entity, shown) {
+        pose
     } else if let Some(allure) = entity.get::<Allure>() {
         allure.pose(skeleton, &clips, extra)
     } else if let Some(graph) = entity.get::<AnimGraph>() {
@@ -218,7 +253,22 @@ pub fn evaluate_entity(
             globals: bring(globals, rag.origin, origin),
         });
     }
-    let mut pose = base_pose(assets, &model.model, &skeleton, &entity, extra);
+    // Un client avance la foulée à chaque image : elle est déjà à l'instant affiché.
+    let part = alpha
+        .filter(|_| {
+            world
+                .get_resource::<AnimSettings>()
+                .is_none_or(|s| s.authority)
+        })
+        .unwrap_or(1.0);
+    let mut pose = base_pose(
+        (world, assets),
+        &model.model,
+        &skeleton,
+        &entity,
+        extra,
+        (origin, root, part),
+    );
     if let Some(i) = entity.get::<Interaction>().filter(|i| i.started()) {
         let mut i = i.clone();
         i.time += extra;
@@ -241,11 +291,12 @@ pub fn evaluate_entity(
     }
     // Un corps assis a déjà ses pieds au plancher, à l'abri du vent.
     let afoot = sitting.is_none_or(|s| s.space.style == SeatStyle::Free);
-    if let Some(allure) = entity.get::<Allure>().filter(|_| afoot) {
+    let animated = afoot && !strides(&entity);
+    if let Some(allure) = entity.get::<Allure>().filter(|_| animated) {
         let clips = |name: &str| assets.clip(&model.model, name).ok();
         crate::allure::apply_feet(allure, &skeleton, &clips, &mut pose, root, origin, extra);
     }
-    if let Some(fik) = entity.get::<FootIk>().filter(|_| afoot) {
+    if let Some(fik) = entity.get::<FootIk>().filter(|_| animated) {
         foot_ik::apply(fik, &skeleton, &mut pose, root, origin);
     }
     let mut globals = pose.globals(&skeleton, root);
