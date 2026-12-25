@@ -2948,6 +2948,9 @@ pub fn publish_window(
     Ok(())
 }
 
+/// Images dessinées pour une capture lissée dans le temps (TAA) : deux tours de ses huit décalages.
+const CAPTURE_FRAMES: u32 = 16;
+
 /// Rend la scène 3D du monde hors écran (capture MCP).
 ///
 /// `eye` / `look_at` remplacent la caméra de la scène sans la modifier (point de vue libre
@@ -2970,6 +2973,20 @@ pub fn render_offscreen(
         view,
         (true, false),
         |r, rects, f| match f {
+            [frame] if frame.post.anti_aliasing == se_render::AntiAliasing::Taa => {
+                r.draw_3d(frame)?;
+                // Seule, une image n'a qu'un point par pixel : un joint de tôle devenait une ligne
+                // de points. Le temps et les objets restent figés pendant la suite.
+                let mut next = frame.clone();
+                next.continuous = true;
+                next.dt = 0.0;
+                next.movers = &[];
+                for _ in 2..CAPTURE_FRAMES {
+                    r.draw_3d(&next)?;
+                    r.gpu().wait_idle()?;
+                }
+                r.render_3d(&next)
+            }
             [frame] => r.render_3d(frame),
             frames => r.render_split_3d(rects, frames),
         },
