@@ -25,6 +25,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
+- **La part de l'ECS dans le tick** : `get_tick_profile` dit combien de temps prennent le lancement des systèmes, leurs conditions et l'application des commandes. Le tableau de fidélité suit aussi la vitesse de l'ECS sur chaque machine.
 
 ### Modifié
 - **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.

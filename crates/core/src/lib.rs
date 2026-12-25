@@ -36,7 +36,7 @@ pub use asset_ids::{
     is_tracked, meta_path, register_asset_root, scan_assets,
 };
 pub use cell_map::{CellHasher, CellMap};
-pub use ecs_bench::{EcsBenchLine, ecs_bench};
+pub use ecs_bench::{EcsBenchLine, ecs_bench, ecs_bench_here};
 pub use effects::effect_time;
 pub use engine::{
     DEFAULT_TICK_RATE, Engine, FixedStep, GamePaused, GameSpeed, KnownComponents, MousePoint,

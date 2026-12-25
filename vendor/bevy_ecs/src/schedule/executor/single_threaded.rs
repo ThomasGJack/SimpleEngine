@@ -135,9 +135,15 @@ impl SystemExecutor for SingleThreadedExecutor {
             }
 
             let f = |system: &mut _| {
-                if let Err(RunSystemError::Failed(err)) =
+                // SimpleEngine : `measure_launch_cost`.
+                #[cfg(feature = "std")]
+                let result = super::launch_cost::outside_launch_cost(|| {
                     __rust_begin_short_backtrace::run_without_applying_deferred(system, world)
-                {
+                });
+                #[cfg(not(feature = "std"))]
+                let result =
+                    __rust_begin_short_backtrace::run_without_applying_deferred(system, world);
+                if let Err(RunSystemError::Failed(err)) = result {
                     error_handler(
                         err,
                         ErrorContext::System {

@@ -147,7 +147,10 @@ fn speed(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
         );
         if *mode == ParallelSystems::Never {
             let report = game.engine.tick_profile().report();
-            println!("  dont {:.3} ms dans les systèmes :", report.total.mean_ms);
+            println!(
+                "  dont {:.3} ms dans les systèmes, ECS autour d'eux compris ({:.3} ms) :",
+                report.total.mean_ms, report.ecs_ms
+            );
             let mut stages = report.stages;
             stages.sort_by(|a, b| b.mean_ms.total_cmp(&a.mean_ms));
             for stage in stages.iter().filter(|s| s.mean_ms >= 0.02) {

@@ -1,4 +1,6 @@
 #[cfg(feature = "std")]
+mod launch_cost;
+#[cfg(feature = "std")]
 mod multi_threaded;
 mod single_threaded;
 
@@ -8,6 +10,8 @@ use core::any::TypeId;
 
 pub use self::single_threaded::SingleThreadedExecutor;
 
+#[cfg(feature = "std")]
+pub use self::launch_cost::measure_launch_cost;
 #[cfg(feature = "std")]
 pub use self::multi_threaded::{MainThreadExecutor, MultiThreadedExecutor};
 

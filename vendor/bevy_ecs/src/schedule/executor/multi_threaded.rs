@@ -33,7 +33,7 @@ use crate::{
     world::{unsafe_world_cell::UnsafeWorldCell, World},
 };
 
-use super::__rust_begin_short_backtrace;
+use super::{__rust_begin_short_backtrace, launch_cost::outside_launch_cost};
 
 /// Durée (ns) à partir de laquelle un système vaut la peine de réveiller un autre fil.
 const LONG: u32 = 30_000;
@@ -416,7 +416,7 @@ impl<'a> Shared<'a> {
                 if over || !caller {
                     return;
                 }
-                self.wait();
+                outside_launch_cost(|| self.wait());
                 clock = Instant::now();
             }
             decision = self.lock().decide(self, finished, caller);
@@ -455,30 +455,32 @@ impl<'a> Shared<'a> {
                 // SAFETY: `decide` a marqué ce système « en cours » pour ce fil seul : il n'existe
                 // aucune autre référence.
                 let system = unsafe { &mut *self.systems[system_index].get() };
-                let result = if system.access.is_exclusive() {
-                    // SAFETY: système exclusif : aucun autre ne tourne, et `decide` n'en lance ni
-                    // n'évalue aucun avant qu'il soit fini.
-                    let world = unsafe { self.world_cell.world_mut() };
-                    handle_errors(
-                        |system| __rust_begin_short_backtrace::run(system, world),
-                        &mut system.system,
-                        self.error_handler,
-                        "Exclusive system panicked",
-                    )
-                } else {
-                    handle_errors(
-                        // SAFETY:
-                        // - aucun système en conflit ne tourne (`can_run`), donc l'accès au monde
-                        //   que demande celui-ci est libre ;
-                        // - il n'est pas exclusif.
-                        |system| unsafe {
-                            __rust_begin_short_backtrace::run_unsafe(system, self.world_cell)
-                        },
-                        &mut system.system,
-                        self.error_handler,
-                        "System panicked",
-                    )
-                };
+                let result = outside_launch_cost(|| {
+                    if system.access.is_exclusive() {
+                        // SAFETY: système exclusif : aucun autre ne tourne, et `decide` n'en lance ni
+                        // n'évalue aucun avant qu'il soit fini.
+                        let world = unsafe { self.world_cell.world_mut() };
+                        handle_errors(
+                            |system| __rust_begin_short_backtrace::run(system, world),
+                            &mut system.system,
+                            self.error_handler,
+                            "Exclusive system panicked",
+                        )
+                    } else {
+                        handle_errors(
+                            // SAFETY:
+                            // - aucun système en conflit ne tourne (`can_run`), donc l'accès au monde
+                            //   que demande celui-ci est libre ;
+                            // - il n'est pas exclusif.
+                            |system| unsafe {
+                                __rust_begin_short_backtrace::run_unsafe(system, self.world_cell)
+                            },
+                            &mut system.system,
+                            self.error_handler,
+                            "System panicked",
+                        )
+                    }
+                });
                 (system_index, result)
             }
         };

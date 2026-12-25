@@ -14,6 +14,7 @@ le temps de calcul change. Chaque endroit modifié porte un commentaire « Simpl
 |---|---|---|
 | `src/schedule/executor/multi_threaded.rs` | Chaque système devient une tâche confiée à un autre fil, même s'il ne dure rien ; le réveil de ce fil coûte bien plus que le système | Chaque fil prend lui-même le prochain système prêt. Le fil appelant suffit tant que les systèmes sont courts ; il demande de l'aide quand plusieurs systèmes longs (plus de 30 µs) peuvent tourner ensemble, ou quand les courts font assez de travail. La durée retenue est celle des derniers passages |
 | `src/world/entity_access/world_mut.rs`, `src/storage/prefetch.rs` et les `prefetch` de `storage`, `archetype` et `entity` | Supprimer un objet attend plusieurs lectures en mémoire, l'une après l'autre | Au-delà de 16 384 objets de même composition, ces lectures sont demandées ensemble, dès le début (processeurs x86-64 ; sans effet ailleurs) |
+| `src/schedule/executor/launch_cost.rs` | Rien ne dit ce que coûte l'ECS autour des systèmes | `measure_launch_cost` le mesure à la demande ; `get_tick_profile` (MCP) le rend |
 
 Ce que le nouveau répartiteur garde : un système attend ses prédécesseurs, deux systèmes en conflit
 ne tournent jamais ensemble, un système exclusif ou `!Send` reste sur le fil appelant, une panne
@@ -64,7 +65,7 @@ cd vendor/bevy_ecs
 cargo test --lib --features std,debug,bevy_debug_stepping,multi_threaded
 ```
 
-997 essais : ceux de l'original, plus deux du répartiteur. Puis `banc_ecs` (`se_core`) avec
+998 essais : ceux de l'original, plus trois des nôtres. Puis `banc_ecs` (`se_core`) avec
 `--comparer`, et les parties témoins avec `rejeu` (`server`), à 1, 4 et 16 fils.
 
 ## Mettre à jour
