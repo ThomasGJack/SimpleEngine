@@ -151,6 +151,27 @@ L'outil MCP est `vehicle_sound` : `preset` choisit le caractère, `settings` rè
 
 Les pneus, le vent et l'eau sur la route s'entendent aussi. Vu de l'habitacle, tout est plus sourd.
 
+## Les dérapages
+
+Le bruit et la fumée des pneus suivent ce que fait chaque roue : sa vitesse de glissement, sa charge et le sol qu'elle touche. Rien à régler.
+
+| Sol | On entend | On voit |
+|---|---|---|
+| Goudron, béton | un crissement qui baisse quand la voiture ralentit | fumée de gomme, traces noires |
+| Pavés | un crissement haché | fumée, traces |
+| Gravier | des cailloux qui claquent | poussière, cailloux, sillons |
+| Terre, sable, neige | un frottement grave | poussière ou poudre, mottes |
+| Herbe | un frottement sourd, sans crissement | mottes, brins arrachés, terre à nu |
+| Route mouillée | un chuintement | gerbes d'eau, pas de fumée |
+
+Le sol vient de la couche de terrain (`road`, `grass`, `gravel`…) ou du matériau réel de l'objet (`asphalt`, `earth`, `granite`…).
+
+- « Mets plus de fumée à cette voiture. »
+- « Baisse le crissement des pneus. »
+- « Fais-moi écouter un dérapage sur le gravier. »
+
+L'IA utilise `vehicle_tyres`. À la main, le composant **Effets des pneus** (`TyreEffects`) règle `sound`, `smoke`, `dust` et `marks`. Les traces s'effacent au bout d'une minute et demie.
+
 ## Casser le décor
 
 Une voiture lancée brise ce qui est cassable, seule ou en ligne : chaque joueur voit les mêmes morceaux. La voiture perd l'élan qu'elle donne. À 70 km/h, une berline garde presque toute sa vitesse après un poteau ou une clôture, et la moitié après un muret de 1,9 tonne.

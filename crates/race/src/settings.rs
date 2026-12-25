@@ -235,6 +235,9 @@ pub struct CarSpec {
     /// Bruit du moteur ; absent : celui du style.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine_sound: Option<se_audio::EngineSound>,
+    /// Bruit, fumée, poussière et traces des pneus ; absent : ceux de toutes les voitures.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tyre_effects: Option<se_vehicle::TyreEffects>,
 }
 
 impl Default for CarSpec {
@@ -250,6 +253,7 @@ impl Default for CarSpec {
             model: None,
             paint: false,
             engine_sound: None,
+            tyre_effects: None,
         }
     }
 }

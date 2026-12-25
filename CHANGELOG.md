@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des dérapages qui suivent le sol.** Chaque roue a son bruit : la gomme crisse sur le goudron et le béton, saute de pavé en pavé, fait claquer les cailloux, frotte sourdement sur l'herbe et chuinte sur une route mouillée. Le crissement est calculé (la gomme colle, se tend, lâche) et réglé contre de vrais dérapages enregistrés.
+- **Fumée, poussière et traces de pneus.** Fumée de gomme et traces noires sur sol dur, poussière et cailloux sur le gravier, mottes et brins d'herbe sur la pelouse, gerbes d'eau sous la pluie. Toutes les voitures et les motos en profitent sans réglage, en solo comme en ligne. « Mets plus de fumée à cette voiture » : outil MCP `vehicle_tyres`, composant `TyreEffects`.
 - **Marcher et courir comme une personne (phase 190).** Le composant `Stride` (« Marche réaliste ») suffit : le personnage marche, court, tourne, s'arrête et monte un escalier sans que ses pieds glissent, quelle que soit sa taille. Foulée, cadence, appuis et force au sol sont comparés aux mouvements captés d'une vraie personne. En ligne, les joueurs l'ont dès leur arrivée.
 - **Personnage réaliste ou nerveux, au choix.** `motion = "realistic"` (section `[character]`, composant `CharacterController` ou outil `walk_settings`) donne de l'élan, un arrêt en plusieurs pas et un ralentissement avant un virage serré ou dans un escalier. Le réglage de départ reste nerveux.
 - **« Ce personnage marche-t-il bien ? »** Outils MCP `anim_stride`, `gait_check` et `gait_watch`, fonctions Luau `anim.stride` et `anim.gait`, composant `GaitProbe` : tableau de mesures, ce qui cloche en clair et capture.
@@ -62,6 +64,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un sol en terre (`earth`) comptait comme du goudron** : la voiture y adhérait et y crissait comme sur la route. Il glisse maintenant comme de la terre. La pelouse de la piste d'essais est devenue de la vraie herbe.
 - Deux objets mous qui se touchaient ne donnaient pas le même résultat à chaque lancement ; il est maintenant identique, quel que soit le nombre de cœurs.
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
 - **Un corps dont l'appui cède continue de tomber** (caisse qui bascule, bord d'une marche) au lieu de se relever en glissant.

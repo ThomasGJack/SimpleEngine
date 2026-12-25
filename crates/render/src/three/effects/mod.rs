@@ -28,7 +28,7 @@ const BURST_STEP: f32 = 1.0 / 60.0;
 const SORT_LOCAL: u32 = 512;
 /// Particules triées au plus.
 const SORT_MAX: u32 = 1 << 20;
-const SLOT_SIZE: u64 = 256;
+const SLOT_SIZE: u64 = 512;
 /// Pas de simulation à la création d'un émetteur (l'effet est visible dès la 1ʳᵉ image).
 const PREWARM_STEPS: u32 = 24;
 
@@ -106,6 +106,9 @@ pub struct ParticleParams {
     pub streak: f32,
     /// Distance au décor (m) sur laquelle la particule s'efface au lieu d'être coupée net.
     pub soft: f32,
+    /// Chemin (m, monde) parcouru par l'émetteur depuis l'image d'avant, vu de sa place : les
+    /// particules d'une roue qui file naissent tout du long, pas en paquets.
+    pub trail: Vec3,
 }
 
 impl Default for ParticleParams {
@@ -140,6 +143,7 @@ impl Default for ParticleParams {
             lit: false,
             streak: 0.0,
             soft: 0.0,
+            trail: Vec3::ZERO,
         }
     }
 }
@@ -213,6 +217,8 @@ pub enum DecalKind {
     Cracks,
     /// Brûlure.
     Scorch,
+    /// Trace de pneu : bande le long de Z, plus noire au bord des sculptures.
+    Track,
 }
 
 /// Décal : boîte unité placée par `transform` (taille comprise), projetée vers −Y local.
@@ -296,6 +302,7 @@ struct EmitterUniform {
     wind: [f32; 4],
     contact: [f32; 4],
     look: [f32; 4],
+    trail: [f32; 4],
 }
 
 #[repr(C)]
@@ -1396,6 +1403,7 @@ impl EffectsRenderer {
                     p.soft.max(0.0),
                     if slot == 0 { shift.z } else { 0.0 },
                 ],
+                trail: p.trail.extend(0.0).to_array(),
             };
             emitter.cursor = (emitter.cursor + count) % emitter.capacity;
             let offset = slot as u64 * SLOT_SIZE;
@@ -1444,6 +1452,7 @@ impl EffectsRenderer {
                             DecalKind::Splat => 2.0,
                             DecalKind::Cracks => 3.0,
                             DecalKind::Scorch => 4.0,
+                            DecalKind::Track => 5.0,
                         },
                         (d.seed % 1000) as f32 * 0.731,
                         0.0,
@@ -1702,7 +1711,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes() {
-        assert_eq!(std::mem::size_of::<EmitterUniform>(), 256);
+        assert_eq!(std::mem::size_of::<EmitterUniform>(), 272);
         assert!(std::mem::size_of::<EmitterUniform>() as u64 <= SLOT_SIZE);
         assert_eq!(std::mem::size_of::<DecalGpu>(), 160);
         assert_eq!(std::mem::size_of::<StyleUniform>(), 48);

@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 772 outils, en 71 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 773 outils, en 71 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -704,7 +704,7 @@ Elle est produite à partir du moteur : 772 outils, en 71 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
-| `race_cars` | scenes | Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; "all" = toutes, "opponents" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `tuning` (réglages fins d'une voiture réaliste, posés sur ceux du style : {"mass": 1350, "power_kw": 300, "front_drive": 0.4, "tyre_grip": 1.1}, mêmes noms que vehicle_set_params ; null retire un réglage), `vehicle` (fichier .sevehicle des assets : la voiture réaliste reprend tous ses réglages et son modèle), `model` (.glb des assets à la place du modèle fourni, "" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, diesel, electrique, ou un objet `{"preset": "muscle", "crackle": 0.8}` ; détail des réglages dans vehicle_sound) |
+| `race_cars` | scenes | Change les voitures, motos ou bateaux : `count` (nombre sur la grille), et pour la voiture `car` (0 = joueur, défaut ; "all" = toutes, "opponents" = adversaires) : `name`, `style`, `color` (rouge, bleu… ou #rrggbb), `handling` (facile, normale, glissante, realiste : pneus, suspension, freins, moteur, boîte et dégâts simulés), `suspension` (souple : la caisse plonge et penche davantage ; normale ; ferme : elle reste à plat), `max_speed` (km/h), `tuning` (réglages fins d'une voiture réaliste, posés sur ceux du style : {"mass": 1350, "power_kw": 300, "front_drive": 0.4, "tyre_grip": 1.1}, mêmes noms que vehicle_set_params ; null retire un réglage), `vehicle` (fichier .sevehicle des assets : la voiture réaliste reprend tous ses réglages et son modèle), `model` (.glb des assets à la place du modèle fourni, "" pour y revenir ; ses roues tournent et braquent si leurs objets s'appellent wheel_fl, wheel_fr, wheel_rl et wheel_rr), `engine` (bruit du moteur : berline, citadine, sportive, gt, muscle, rallye, police, piste, tout_terrain, camion, moto, diesel, electrique, ou un objet `{"preset": "muscle", "crackle": 0.8}` ; détail des réglages dans vehicle_sound), `tyres` (pneus qui glissent : `{"sound": 0.5, "smoke": 2, "dust": 1, "marks": 1}`, ou "auto" ; voir vehicle_tyres) |
 | `race_control` | run | Conduit la partie comme un joueur : `action` start (départ), menu (retour au menu), pause, resume, autopilot (`on` : l'IA tient le volant du joueur), finish (l'IA termine la course tout de suite et rend le classement) |
 | `race_create` | scenes | Une phrase → un jeu de course complet et jouable, sans code, en voiture, en moto ou en bateau : circuit ou route, relief, décor, véhicules, adversaires, menu, compteur, classement, sons, partie en réseau |
 | `race_rules` | scenes | Change les règles : `title`, `mode`, `laps`, `duration` (s, poursuite), `countdown` (s), `difficulty`, `traffic` (voitures de circulation), `music` (fichier des assets, "" = aucune), `players` (places du serveur en ligne) |
@@ -1116,6 +1116,7 @@ Elle est produite à partir du moteur : 772 outils, en 71 groupes. La colonne «
 | `vehicle_switch` | scenes | Manœuvre les aiguillages qui mènent à la voie `id` : `open: true` envoie les trains vers elle, `false` tout droit ; sans `open`, ils basculent |
 | `vehicle_trailers` | scenes | Attelle au véhicule `id` les remorques ou wagons de `trailers`, à la place de ceux qu'il a, même pendant la partie : noms (remorque, caravane, semi-remorque, wagon, voiture-voyageurs) ou objets {"example": "caravane", "count": 1, "parts": {"chargement": {"position": [0, 0.2, 1.5], "mass": 300}}} |
 | `vehicle_tyre` | scenes | Crève, gonfle ou change un pneu d'une voiture réaliste `id` |
+| `vehicle_tyres` | scenes | Pneus du véhicule `id` quand ils glissent : `sound` (volume du crissement, des graviers, de l'herbe, 0 à 2), `smoke` (fumée de gomme sur sol dur et sec, 0 à 3), `dust` (poussière, cailloux, mottes, brins d'herbe et eau arrachés, 0 à 3), `marks` (traces au sol, 0 à 1) |
 
 ## Vent
 
