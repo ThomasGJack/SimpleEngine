@@ -78,6 +78,14 @@ pub struct VehicleDamage {
     pub cracks: Vec<Vec3>,
     /// Moteur.
     pub engine: EngineTrouble,
+    /// Part de l'avant et de l'arrière déjà écrasée (0 à 1), recopiée de la voiture : un autre
+    /// conducteur, qui prédit son choc contre elle, la touche là où elle est vraiment.
+    #[serde(skip_serializing_if = "intact")]
+    pub lost: [f32; 2],
+}
+
+fn intact(lost: &[f32; 2]) -> bool {
+    *lost == [0.0; 2]
 }
 
 impl VehicleDamage {

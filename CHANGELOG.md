@@ -86,6 +86,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
 - **Un ralenti fluide sur une machine lente.** Au ralenti extrême, l'image restait figée d'un pas du jeu à l'autre quand les pas étaient longs à calculer.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
 - **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.

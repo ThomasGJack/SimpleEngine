@@ -433,13 +433,14 @@ pub(super) fn feel(state: &mut VehicleState, damage: &VehicleDamage, fallen: &[R
 fn settle(
     world: &mut World,
     subject: &Subject,
-    damage: VehicleDamage,
+    mut damage: VehicleDamage,
     fallen: &[Role],
     jolt: f32,
 ) -> f32 {
     let entity = subject.entity;
     if let Some(mut state) = world.get_mut::<VehicleState>(entity) {
         feel(&mut state, &damage, fallen);
+        damage.lost = [state.car.damage[0], state.car.damage[1]];
     }
     let before = world.get::<VehicleDamage>(entity).cloned();
     announce(world, entity, &before.unwrap_or_default(), &damage, jolt);

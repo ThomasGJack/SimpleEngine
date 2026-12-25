@@ -742,6 +742,7 @@ pub fn mend_commands(
             }
         }
     }
+    damage.lost = [state.car.damage[0], state.car.damage[1]];
     let mut commands = Vec::new();
     if known.is_some() {
         commands.push(if damage.is_none() {
