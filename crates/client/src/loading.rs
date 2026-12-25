@@ -114,9 +114,9 @@ pub(crate) struct LoadingScreen {
     /// Dernier passage, et dernière image dessinée.
     last: Instant,
     drawn: Option<Instant>,
-    /// Dernière image réellement montrée, et plus long temps entre deux.
+    /// Dernière image réellement montrée, et plus long temps entre deux, avec son moment (s).
     painted: Option<Instant>,
-    longest: Duration,
+    longest: (Duration, f64),
     /// `SE_LOADING_HIDDEN=1` : même travail sans l'écran, pour mesurer ce qu'il coûte.
     hidden: bool,
     /// Secondes réelles depuis le début de ce chargement.
@@ -174,7 +174,7 @@ impl LoadingScreen {
             last: now,
             drawn: None,
             painted: None,
-            longest: Duration::ZERO,
+            longest: Default::default(),
             hidden: std::env::var_os("SE_LOADING_HIDDEN").is_some(),
             since_begin: 0.0,
             download: None,
@@ -380,7 +380,7 @@ impl LoadingScreen {
         self.state = State::Loading;
         self.last = Instant::now();
         self.drawn = None;
-        (self.painted, self.longest) = (None, Duration::ZERO);
+        (self.painted, self.longest) = Default::default();
         self.since_begin = 0.0;
         self.accepted = false;
         self.preload = None;
@@ -901,7 +901,9 @@ impl LoadingScreen {
                 .context("écran de chargement")?;
             let now = Instant::now();
             if let Some(before) = self.painted.replace(now) {
-                self.longest = self.longest.max(now - before);
+                if now - before > self.longest.0 {
+                    self.longest = (now - before, self.since_begin);
+                }
             }
             Ok(())
         })?;
@@ -1113,7 +1115,7 @@ fn program_stamp() -> String {
     )
 }
 
-fn report(loading: &Loading, longest: Duration) -> String {
+fn report(loading: &Loading, (longest, at): (Duration, f64)) -> String {
     let steps: Vec<String> = loading
         .steps()
         .iter()
@@ -1133,7 +1135,10 @@ fn report(loading: &Loading, longest: Duration) -> String {
         if longest.is_zero() {
             String::new()
         } else {
-            format!(", image la plus longue {} ms", longest.as_millis())
+            format!(
+                ", image la plus longue {} ms, à {at:.1} s",
+                longest.as_millis()
+            )
         }
     )
 }

@@ -21,7 +21,7 @@ use se_ecs::world::World;
 use se_loading::{Loading, Unit, Wait, steps};
 use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};
 
-use crate::view3d::{self, SceneModels, WindowFrame};
+use crate::view3d::{self, SceneModels, Sent, WindowFrame};
 
 /// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
 /// monde qui ne cesse d'arriver se joue quand même.
@@ -39,6 +39,9 @@ pub fn like_a_phone() -> bool {
 
 /// Moteur 3D prêt, et temps passé à compiler ses shaders avant de dessiner.
 type Job = JoinHandle<Result<(Renderer3d, Duration)>>;
+
+/// Moteur 3D rendu avec les modèles qu'il vient de recevoir.
+type Sending = JoinHandle<Result<(Renderer3d, Vec<Sent>)>>;
 
 /// `true` tant que l'image hors écran occupe le GPU. Le verrou est tenu le temps de dessiner la
 /// barre : aucune ne part juste après cette image, pour attendre derrière elle.
@@ -75,6 +78,8 @@ enum Step {
     Opening(Job, Instant),
     /// Le moteur est là : il faut une image de la scène à dessiner hors écran.
     NeedsFrame(Instant),
+    /// Shaders et modèles en route vers le GPU.
+    Sending(Sending, Instant),
     /// Image de préparation, hors écran.
     Drawing(Job, Instant),
     Ready,
@@ -132,20 +137,36 @@ impl Warmup {
                 loading.finish(steps::ENGINE);
                 loading.start(steps::MODELS);
                 loading.start(steps::SHADERS);
+                let mut plan = None;
                 if !self.compiling {
                     let anyway = since.elapsed() >= SETTINGS_PATIENCE;
                     let shaders = renderer.gpu_and_renderer_3d()?.1.shader_count();
                     self.before = shaders.read();
                     self.shaders = Some(shaders);
-                    self.compiling = models.begin_shaders(world, renderer, anyway)?;
+                    plan = models.plan_shaders(world, renderer, anyway)?;
+                    self.compiling = plan.is_some();
                 }
-                let settled = models.settle(world, renderer)?;
                 let patience = match wait {
                     Wait::All => PATIENCE,
                     Wait::Essential => Duration::ZERO,
                 };
+                let patient = since.elapsed() <= patience;
+                if (patient || hold || plan.is_some())
+                    && let Some(delivery) = models.delivery(plan)
+                {
+                    models.look_ahead(world, true);
+                    let gpu = renderer.gpu().clone();
+                    let mut three = taken_3d(renderer)?;
+                    let send = move || {
+                        let sent = delivery.send(&gpu, &mut three);
+                        Ok((three, sent))
+                    };
+                    self.step = Step::Sending(spawn(send)?, since);
+                    return Ok(true);
+                }
+                let settled = models.settle(world, renderer)?;
                 self.count(models, loading);
-                if hold || (!settled && since.elapsed() <= patience) {
+                if hold || (!settled && patient) {
                     Step::NeedsFrame(since)
                 } else {
                     loading.finish(steps::MODELS);
@@ -167,6 +188,13 @@ impl Warmup {
                         hidden_frame(renderer, frame, signs)?
                     }
                 }
+            }
+            Step::Sending(job, since) if job.is_finished() => {
+                let (three, sent) = finish(job)?;
+                renderer.set_3d(three);
+                models.delivered(sent);
+                self.count(models, loading);
+                Step::NeedsFrame(since)
             }
             Step::Drawing(job, since) if job.is_finished() => {
                 let (three, compiling) = finish(job)?;
@@ -248,9 +276,7 @@ fn hidden_frame(
     frame: WindowFrame,
     (gpu_taken, compiled): (&GpuTaken, &Arc<AtomicBool>),
 ) -> Result<Step> {
-    let mut three = renderer
-        .take_3d()
-        .context("moteur 3D absent pendant sa préparation")?;
+    let mut three = taken_3d(renderer)?;
     let gpu: GpuContext = renderer.gpu().clone();
     let size = renderer.size();
     let (gpu_taken, compiled) = (Arc::clone(gpu_taken), Arc::clone(compiled));
@@ -267,14 +293,22 @@ fn hidden_frame(
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
 }
 
-fn spawn(job: impl FnOnce() -> Result<(Renderer3d, Duration)> + Send + 'static) -> Result<Job> {
+fn taken_3d(renderer: &mut WindowRenderer) -> Result<Renderer3d> {
+    renderer
+        .take_3d()
+        .context("moteur 3D absent pendant sa préparation")
+}
+
+fn spawn<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<JoinHandle<Result<T>>> {
     std::thread::Builder::new()
         .name("préparation 3D".to_owned())
         .spawn(job)
         .context("fil de préparation du moteur 3D impossible à créer")
 }
 
-fn finish(job: Job) -> Result<(Renderer3d, Duration)> {
+fn finish<T>(job: JoinHandle<Result<T>>) -> Result<T> {
     job.join()
         .map_err(|_| anyhow!("la préparation du moteur 3D s'est arrêtée"))?
 }

@@ -34,11 +34,26 @@ struct Queue {
     stop: AtomicBool,
 }
 
+/// Les modèles prêts, à prendre d'un fil ou d'un autre.
+#[derive(Clone)]
+pub(crate) struct Ready(Arc<Mutex<Option<Receiver<Arrival>>>>);
+
+impl Ready {
+    /// Un modèle prêt, s'il y en a un. À déclarer ensuite par [`Arrivals::received`].
+    pub(crate) fn next(&self) -> Option<Arrival> {
+        self.lock().as_ref()?.try_recv().ok()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Receiver<Arrival>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// Lecture des modèles sur d'autres fils.
 pub(crate) struct Arrivals {
     queue: Arc<Queue>,
     sender: SyncSender<Arrival>,
-    ready: Option<Receiver<Arrival>>,
+    ready: Ready,
     threads: Vec<JoinHandle<()>>,
     pending: HashSet<String>,
     /// Lecture échouée : le chargement ordinaire dira pourquoi.
@@ -53,7 +68,7 @@ impl Default for Arrivals {
         Self {
             queue: Arc::default(),
             sender,
-            ready: Some(ready),
+            ready: Ready(Arc::new(Mutex::new(Some(ready)))),
             threads: Vec::new(),
             pending: HashSet::new(),
             failed: HashSet::new(),
@@ -123,12 +138,22 @@ impl Arrivals {
 
     /// Un modèle prêt, s'il y en a un.
     pub(crate) fn next(&mut self) -> Option<Arrival> {
-        let arrival = self.ready.as_ref()?.try_recv().ok()?;
-        self.pending.remove(&arrival.name);
-        if arrival.model.is_none() {
-            self.failed.insert(arrival.name.clone());
-        }
+        let arrival = self.ready.next()?;
+        self.received(&arrival.name, arrival.model.is_some());
         Some(arrival)
+    }
+
+    /// Pour prendre les modèles prêts sur un autre fil.
+    pub(crate) fn ready(&self) -> Ready {
+        self.ready.clone()
+    }
+
+    /// `name` n'est plus attendu ; `read` : sa lecture a réussi.
+    pub(crate) fn received(&mut self, name: &str, read: bool) {
+        self.pending.remove(name);
+        if !read {
+            self.failed.insert(name.to_owned());
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<Wanted>> {
@@ -143,7 +168,7 @@ impl Drop for Arrivals {
     fn drop(&mut self) {
         self.queue.stop.store(true, Ordering::Relaxed);
         // Sans destinataire, un fil bloqué sur un envoi repart et s'arrête.
-        self.ready = None;
+        *self.ready.lock() = None;
         for thread in self.threads.drain(..) {
             let _ = thread.join();
         }
@@ -217,6 +242,8 @@ mod tests {
             arrivals.expect(&format!("cube {i}"), || PathBuf::from("@cube"));
         }
         arrivals.work(true);
+        // Un autre fil peut encore tenir de quoi prendre les modèles prêts.
+        let _ready = arrivals.ready();
         // Le canal est plein, les fils attendent : la fermeture les libère.
         std::thread::sleep(Duration::from_millis(100));
         let start = Instant::now();
