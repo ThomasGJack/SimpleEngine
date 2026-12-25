@@ -14,6 +14,7 @@ use super::cycle::size_of;
 use super::{GaitCache, Placed, Stride, StrideState};
 use crate::active_ragdoll::ActiveRagdoll;
 use crate::assets::AnimAssets;
+use crate::emote::Emote;
 use crate::foot_ik::{GroundProvider, GroundQuery, WorldGround};
 use crate::ragdoll::Ragdoll;
 
@@ -62,6 +63,11 @@ fn is_carried(entity: &EntityRef<'_>) -> bool {
             .get::<ActiveRagdoll>()
             .is_some_and(ActiveRagdoll::drives_pose)
         || entity.get::<Ragdoll>().is_some_and(|r| r.active)
+        // Une émote de tout le corps cache les pas : quand elle s'efface, tous les écrans
+        // retrouvent le même personnage debout, quel que soit le pas où elle l'a pris.
+        || entity
+            .get::<Emote>()
+            .is_some_and(|m| m.mask.is_empty() && m.time >= m.fade)
 }
 
 fn whereabouts(entity: &EntityRef<'_>) -> (DVec3, f32, f32) {
