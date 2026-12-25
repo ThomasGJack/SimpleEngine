@@ -697,7 +697,7 @@ impl Renderer3d {
         let uniform = LightsUniform {
             sun_dir: sun_dir.extend(f32::from(u8::from(sun_on))).to_array(),
             sun_color: (light.color * light.intensity.max(0.0))
-                .extend(1.0)
+                .extend(settings.relief.for_shader())
                 .to_array(),
             ambient: light
                 .ambient

@@ -59,6 +59,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "ids": ids(),
                     "resolution": { "type": "integer", "enum": [256, 512, 1024, 2048, 4096], "description": "Pixels par côté (défaut 1024)" },
                     "meters": { "type": "number", "description": "Côté réel couvert par l'image, en mètres" },
+                    "depth": { "type": "number", "minimum": 0, "description": "Vrai creux, en mètres, entre le haut des pierres et le fond des joints (défaut : celui de la matière, ex. 0.03 pour des pavés ; 0 : aucun)" },
                     "confirm": { "type": "boolean", "description": "Obligatoire pour remplacer un fichier existant" }
                 }),
                 &["text"],
@@ -107,7 +108,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "patine_edit",
-            description: "Patine : modifie une matière par une liste d'actions, toutes appliquées ou aucune, puis renvoie l'aperçu. `file` absent du disque : une matière vide (nœud « Material ») est créée. Actions (`do`) : add {type, name?, params?, position?, inside?} ; remove {node} ; move {node, position: [x, y]} (place dans le dessin) ; connect {from, from_port?, to, to_port?} (port : numéro ou nom, ex. to: \"Material\", to_port: \"albedo\") ; disconnect {node, port} ; set {node, params} ; value {name, value} (réglage simple) ; control {name, label?, value?, min?, max?, targets: [{node, param, from, to}]} (crée ou remplace un réglage simple) ; remove_control {name} ; settings {meters?, resolution?, description?}. Entrées du nœud Material : albedo, metallic, roughness, emission, normal, ao, depth, opacity. Relief : relier une hauteur à normal_map2 puis à normal. Un seul undo.",
+            description: "Patine : modifie une matière par une liste d'actions, toutes appliquées ou aucune, puis renvoie l'aperçu. `file` absent du disque : une matière vide (nœud « Material ») est créée. Actions (`do`) : add {type, name?, params?, position?, inside?} ; remove {node} ; move {node, position: [x, y]} (place dans le dessin) ; connect {from, from_port?, to, to_port?} (port : numéro ou nom, ex. to: \"Material\", to_port: \"albedo\") ; disconnect {node, port} ; set {node, params} ; value {name, value} (réglage simple) ; control {name, label?, value?, min?, max?, targets: [{node, param, from, to}]} (crée ou remplace un réglage simple) ; remove_control {name} ; settings {meters?, depth?, resolution?, description?} (depth : vrai creux en mètres, vu de près, tiré de l'entrée depth du nœud Material ; 0 : aucun). Entrées du nœud Material : albedo, metallic, roughness, emission, normal, ao, depth, opacity. Relief : relier une hauteur à normal_map2 puis à normal ; pour un vrai creux, relier aussi son inverse (nœud math, A-B avec A = 1) à depth. Un seul undo.",
             schema: object(
                 json!({
                     "file": file(),
@@ -375,7 +376,14 @@ fn act(document: &mut Document, action: &Map<String, Value>) -> Result<String, S
         }
         "settings" => {
             if let Some(meters) = number("meters") {
+                // Le creux garde ses proportions.
+                if document.meters > 0.0 {
+                    document.depth *= meters / document.meters;
+                }
                 document.meters = meters;
+            }
+            if let Some(depth) = number("depth") {
+                document.depth = depth;
             }
             if let Some(resolution) = action.get("resolution").and_then(Value::as_u64) {
                 document.resolution = u32::try_from(resolution).unwrap_or(u32::MAX);
@@ -529,7 +537,12 @@ impl ToolContext<'_> {
         let text = arg_str(args, "text")?;
         let mut made = recipes::from_text(text).map_err(|e| text_of(&e))?;
         if let Some(meters) = args.get("meters").and_then(Value::as_f64) {
+            // Le creux garde ses proportions.
+            made.document.depth *= meters as f32 / made.document.meters;
             made.document.meters = meters as f32;
+        }
+        if let Some(depth) = args.get("depth").and_then(Value::as_f64) {
+            made.document.depth = depth as f32;
         }
         if let Some(resolution) = args.get("resolution").and_then(Value::as_u64) {
             made.document.resolution = u32::try_from(resolution).unwrap_or(u32::MAX);
@@ -558,6 +571,7 @@ impl ToolContext<'_> {
             "recipe": made.label,
             "understood": made.understood,
             "meters": made.document.meters,
+            "depth": made.document.depth,
             "controls": control_list(&made.document.controls),
             "applied_to": count,
             "warnings": warnings,
@@ -654,6 +668,7 @@ impl ToolContext<'_> {
             "file": file,
             "description": document.description,
             "meters": document.meters,
+            "depth": document.depth,
             "resolution": document.resolution,
             "controls": document.controls,
             "nodes": nodes,

@@ -71,6 +71,8 @@ pub(super) struct PbrVariant {
     pub(super) layers_and_style: bool,
     /// Matières à cartes et couleurs de sommets des modèles glTF.
     pub(super) detail: bool,
+    /// Relief creusé par une carte de hauteur ; seulement avec `detail`.
+    pub(super) relief: bool,
 }
 
 /// Tampons de sommets d'un pipeline : os et cartes seulement s'il les lit.
@@ -201,6 +203,7 @@ pub(crate) fn pbr_source(surface: Option<&str>, ray_traced: bool) -> String {
         &lueur::pbr_block(),
         1,
     );
+    let composed = composed.replacen("//#relief", include_str!("../relief.wgsl"), 1);
     let sky = [
         data_source(0, CLOUD_BINDINGS),
         cover::source(0, COVER_BINDINGS),
@@ -263,6 +266,7 @@ pub(super) fn add_pbr_set(
         samples,
         layers_and_style,
         detail,
+        relief,
     } = variant;
     let make = |label: &'static str, vs: &'static str, skinned: bool, transparent: bool| {
         let vs = match vs {
@@ -290,6 +294,7 @@ pub(super) fn add_pbr_set(
             let constants = [
                 ("LAYERS_AND_STYLE", f64::from(u8::from(layers_and_style))),
                 ("DETAIL", f64::from(u8::from(detail))),
+                ("RELIEF", f64::from(u8::from(relief))),
             ];
             let compilation_options = wgpu::PipelineCompilationOptions {
                 constants: &constants,
