@@ -6,7 +6,7 @@
 //! secoue ; au repos elle garde sa forme sans rien coûter.
 //!
 //! L'image lit la nappe par une surface lisse (B-spline quadratique) : [`FleshBody::displace`] est
-//! la copie sur le processeur de ce que fait le shader.
+//! la copie sur le processeur de ce que fait `flesh.wgsl`.
 
 use std::f32::consts::TAU;
 
@@ -390,6 +390,9 @@ impl FleshBody {
         let skin = at + out;
         for (patch, z, w) in along {
             let mut most = Vec3A::ZERO;
+            if self.patches[patch].reach == 0.0 {
+                continue;
+            }
             for (k, wall) in self.patches[patch].walls.iter().enumerate() {
                 let n = Vec3A::from(wall.truncate());
                 let into = ((wall.w - n.dot(skin)) * fade(k, z.clamp(0.0, 1.0)).max(self.patches[patch].wide[k])).min(RESCUE);
@@ -402,52 +405,57 @@ impl FleshBody {
         out.into()
     }
 
-    /// Ajoute à `out` la chair au format du shader (`flesh.wgsl`) : un en-tête par os, puis les
-    /// cellules. `false` si rien n'est déformé.
-    pub fn pack(&self, out: &mut Vec<Mat4>) -> bool {
-        if self.patches.iter().all(|p| p.reach == 0.0) {
-            return false;
-        }
+    /// `true` si une nappe s'écarte de la peau au repos : il y a quelque chose à dessiner.
+    #[must_use]
+    pub fn shows(&self) -> bool {
+        self.patches.iter().any(|p| p.reach > 0.0)
+    }
+
+    /// Ajoute à `out` la chair au format du shader (`flesh.wgsl`) : deux matrices par os de la
+    /// palette (relevé, puis surfaces du décor), et les cellules, quatre par matrice.
+    pub fn pack(&self, out: &mut Vec<Mat4>) {
         let base = out.len();
-        let mut start = self.joints.len();
+        let mut end = 2 * self.joints.len();
         let starts: Vec<usize> = (self.patches.iter())
             .map(|p| {
-                if p.reach == 0.0 {
-                    return 0;
+                let at = end;
+                if p.reach > 0.0 {
+                    end += p.shift.len().div_ceil(4);
                 }
-                let at = start;
-                start += p.shift.len().div_ceil(4);
                 at
             })
             .collect();
-        out.resize(base + start, Mat4::ZERO);
-        for (slot, joint) in out[base..].iter_mut().zip(&self.joints) {
+        out.resize(base + end, Mat4::ZERO);
+        let (heads, cells) = out[base..].split_at_mut(2 * self.joints.len());
+        for (head, joint) in heads.chunks_exact_mut(2).zip(&self.joints) {
             let Some((k, chart)) = joint else { continue };
-            if starts[*k] == 0 {
+            let p = &self.patches[*k];
+            if p.reach == 0.0 {
                 continue;
             }
-            let p = &self.patches[*k];
-            let rows = Mat4::from(*chart).transpose();
             let [columns, lines] = LEVELS[p.level];
-            *slot = rows;
-            slot.w_axis = Vec4::new(
+            head[0] = Mat4::from(*chart).transpose();
+            head[0].w_axis = Vec4::new(
                 starts[*k] as f32,
                 columns as f32,
                 lines as f32,
                 1.0 / p.length().max(1e-4),
             );
+            head[1] = Mat4::from_cols(
+                p.walls[0],
+                p.walls[1],
+                p.walls[2],
+                Vec3::from(p.wide).extend(0.0),
+            );
         }
-        for (p, at) in self.patches.iter().zip(&starts) {
-            if *at == 0 {
-                continue;
-            }
-            for (slot, cells) in out[base + at..].iter_mut().zip(p.shift.chunks(4)) {
-                for (k, d) in cells.iter().enumerate() {
+        let mut free = cells.iter_mut();
+        for p in self.patches.iter().filter(|p| p.reach > 0.0) {
+            for (four, slot) in p.shift.chunks(4).zip(&mut free) {
+                for (k, d) in four.iter().enumerate() {
                     *slot.col_mut(k) = Vec3::from(*d).extend(0.0);
                 }
             }
         }
-        true
     }
 }
 

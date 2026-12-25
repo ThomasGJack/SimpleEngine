@@ -6594,6 +6594,7 @@ dependencies = [
  "se_anim",
  "se_color",
  "se_ecs",
+ "se_physics",
  "se_shader",
  "se_sky",
  "serde",

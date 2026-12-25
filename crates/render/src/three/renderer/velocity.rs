@@ -7,6 +7,7 @@
 //! n'est ajouté au coût d'une scène immobile.
 
 use super::*;
+use crate::three::brdf::FLESH_WGSL;
 use crate::three::pipelines::RenderPipeline;
 
 /// Format de la vitesse : écart en UV.
@@ -32,6 +33,8 @@ struct Past {
     transform: Mat4,
     /// Os dans [`MotionHistory::palette`] : début, nombre (0 = pas de squelette suivi).
     joints: (u32, u32),
+    /// Matrices de chair rangées après les os.
+    flesh: u32,
 }
 
 /// Mouvement des objets, propre à chaque vue d'un écran partagé.
@@ -166,7 +169,11 @@ impl VelocityPass {
         });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.velocity"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("velocity.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("velocity.wgsl")
+                    .replacen("//#flesh", FLESH_WGSL, 1)
+                    .into(),
+            ),
         });
         const POSITION: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x3];
         const SKIN: [wgpu::VertexAttribute; 2] =
@@ -341,6 +348,7 @@ impl Renderer3d {
                 || frustum.sphere(sphere.center, sphere.radius) != crate::three::Side::Outside;
             let distance = sphere.center.distance(eye);
             let mut kept = (palette.len() as u32, 0);
+            let mut flesh = 0;
             if seen
                 && distance < SKINNED_DISTANCE
                 && let Some(skeleton) = &model.skeleton
@@ -368,6 +376,10 @@ impl Renderer3d {
                     }
                 }
                 kept.1 = palette.len() as u32 - kept.0;
+                if let Some(cells) = frame.flesh(instance) {
+                    palette.extend_from_slice(cells);
+                    flesh = cells.len() as u32;
+                }
             }
             objects.insert(
                 mover.key,
@@ -375,6 +387,7 @@ impl Renderer3d {
                     model: instance.model.0,
                     transform: instance.transform,
                     joints: kept,
+                    flesh,
                 },
             );
             let Some(before) = before.filter(|_| seen) else {
@@ -398,16 +411,22 @@ impl Renderer3d {
             }
             let mut offsets = [0; 4];
             if kept.1 > 0 {
-                let range = |(start, n): (u32, u32)| start as usize..(start + n) as usize;
+                let range = |(start, n): (u32, u32), flesh: u32| {
+                    start as usize..(start + n + flesh) as usize
+                };
+                let cells = |at: u32, n: u32, flesh: u32| if flesh > 0 { at + n } else { 0 };
                 offsets[0] = joints.len() as u32;
+                offsets[2] = cells(offsets[0], kept.1, flesh);
                 // Pose encore à calculer : recopiée à la fin.
-                copies.push((joints.len(), range(kept)));
-                joints.resize(joints.len() + kept.1 as usize, Mat4::IDENTITY);
+                copies.push((joints.len(), range(kept, flesh)));
+                joints.resize(joints.len() + (kept.1 + flesh) as usize, Mat4::IDENTITY);
                 offsets[1] = offsets[0];
+                offsets[3] = offsets[2];
                 if before.joints.1 == kept.1
-                    && let Some(old) = history.palette.get(range(before.joints))
+                    && let Some(old) = history.palette.get(range(before.joints, before.flesh))
                 {
                     offsets[1] = joints.len() as u32;
+                    offsets[3] = cells(offsets[1], kept.1, before.flesh);
                     joints.extend_from_slice(old);
                 }
             }

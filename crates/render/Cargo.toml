@@ -29,6 +29,7 @@ rayon.workspace = true
 
 [dev-dependencies]
 se_ecs.workspace = true
+se_physics.workspace = true
 se_sky.workspace = true
 naga.workspace = true
 texture2ddecoder.workspace = true

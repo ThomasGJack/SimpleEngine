@@ -26,6 +26,9 @@ pub struct ModelInstance {
     /// Poids des blend shapes (phase 32) : `[début, nombre]` dans [`Frame3d::morph_weights`],
     /// dans l'ordre de [`Renderer3d::morph_names`] ; ignoré si le nombre diffère. `None` = 0.
     pub morph_weights: Option<[u32; 2]>,
+    /// Phase 181 : chair déformée, `[début, nombre]` dans [`Frame3d::joint_palette`], rangée
+    /// par `se_anim::flesh::FleshBody::pack`. Demande [`Self::joints`] ; `None` = peau au repos.
+    pub flesh: Option<[u32; 2]>,
 }
 
 impl ModelInstance {
@@ -40,6 +43,7 @@ impl ModelInstance {
             joints: None,
             material: None,
             morph_weights: None,
+            flesh: None,
         }
     }
 }
@@ -144,6 +148,13 @@ pub struct Frame3d<'a> {
 }
 
 impl<'a> Frame3d<'a> {
+    /// Chair de `instance`, si elle en a une.
+    pub(super) fn flesh(&self, instance: &ModelInstance) -> Option<&'a [Mat4]> {
+        let [start, n] = instance.flesh.filter(|[_, n]| *n > 0)?;
+        self.joint_palette
+            .get(start as usize..start as usize + n as usize)
+    }
+
     /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
     /// celle du milieu des yeux en stéréo, sinon la caméra.
     pub(in crate::three) fn shared_camera(&self) -> &Camera3d {

@@ -479,6 +479,10 @@ impl Renderer3d {
                 })
             {
                 pose.extend_from_slice(joints);
+                if let Some(flesh) = frame.flesh(instance) {
+                    r.joints[3] = pose.len() as u32;
+                    pose.extend_from_slice(flesh);
+                }
                 return;
             }
             let p = instance.pose.unwrap_or(AnimationPose {

@@ -1435,6 +1435,7 @@ impl Scene3d {
             joints: None,
             material: None,
             morph_weights: None,
+            flesh: None,
         }));
         out.into()
     }
@@ -1981,6 +1982,7 @@ where
             joints,
             material,
             morph_weights: None,
+            flesh: None,
         });
         scene.entities.push(entity);
         // Sans palette CPU, le GPU échantillonne l'`Animator`.
