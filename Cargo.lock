@@ -6876,6 +6876,7 @@ dependencies = [
  "se_audio",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_gas",
  "se_liquid",

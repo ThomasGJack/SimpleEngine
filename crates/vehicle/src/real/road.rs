@@ -81,6 +81,11 @@ impl Road {
         road
     }
 
+    /// `true` si le sol n'a pas demandé de relecture fine.
+    pub(super) fn is_smooth(&self) -> bool {
+        self.pieces == 1
+    }
+
     /// Hauteur du sol au début du pas.
     pub(super) fn start(&self) -> f32 {
         self.heights[0]
