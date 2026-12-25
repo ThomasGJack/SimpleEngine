@@ -228,7 +228,7 @@ impl ReferenceFall {
                 ],
                 start: Vec3::new(0.0, 1.0, 0.0),
                 launch: Launch {
-                    velocity: [0.0, 1.0, -2.6],
+                    velocity: [0.0, 1.8, -1.9],
                     ..Launch::default()
                 },
                 pelvis_speed: 4.8,
