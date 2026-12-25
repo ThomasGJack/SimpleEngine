@@ -1,3 +1,4 @@
+# Tissu vivant (phase 189). Les drapeaux volent deux minutes : mode complet seulement.
 version = 1
 id = "tissu"
 title = "Tissu"
@@ -13,6 +14,7 @@ unit = "m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
 probe = "cloth"
 measure = "flag7/height"
+full = true
 
 [[line]]
 id = "drapeau-14-hauteur"
@@ -23,6 +25,7 @@ tolerance = "0.05 m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
 probe = "cloth"
 measure = "flag14/height"
+full = true
 
 [[line]]
 id = "drapeau-7-portee"
@@ -33,6 +36,7 @@ tolerance = "0.05 m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
 probe = "cloth"
 measure = "flag7/reach"
+full = true
 
 [[line]]
 id = "drapeau-14-portee"
@@ -43,6 +47,7 @@ tolerance = "0.05 m"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
 probe = "cloth"
 measure = "flag14/reach"
+full = true
 
 [[line]]
 id = "drapeau-7-battement"
@@ -53,6 +58,7 @@ tolerance = "30 %"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
 probe = "cloth"
 measure = "flag7/swing"
+full = true
 
 [[line]]
 id = "drapeau-14-battement"
@@ -63,6 +69,7 @@ tolerance = "30 %"
 source = "calcul de référence 14 ; moyennes, jamais image par image"
 probe = "cloth"
 measure = "flag14/swing"
+full = true
 
 [[line]]
 id = "ourlet-dos"

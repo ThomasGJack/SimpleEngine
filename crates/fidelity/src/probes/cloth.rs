@@ -5,7 +5,9 @@
 //! mouvement est chaotique ; « runner/… » (`back_hem`, `back_rise`, `front_hem`, `front_rise`,
 //! `back_gap`, `belly`, `inside`).
 
+use glam::Mat4;
 use se_cloth::living::trial::{Air, Flag, Runner, flag};
+use se_cloth::living::{Loom, Wear};
 use se_ecs::Environment;
 use se_ecs::world::World;
 use se_wind::WindField;
@@ -83,16 +85,13 @@ impl Probe for Cloths {
         if ask.wants("runner/") {
             let failed = |e: se_cloth::ClothError| ProbeError::Failed(e.to_string());
             let runner = Runner::reference().map_err(failed)?;
-            let found = runner
-                .run(
-                    Air::Headwind,
-                    STRIDES,
-                    [0, 0],
-                    |loom, wears, steps, bones| {
-                        loom.follow(wears, steps, bones);
-                    },
-                )
-                .map_err(failed)?;
+            let (found, ms) = timed(|| {
+                let follow = |loom: &mut Loom, wears: &[Wear], steps, bones: &[Mat4]| {
+                    loom.follow(wears, steps, bones);
+                };
+                runner.run(Air::Headwind, STRIDES, [0, 0], follow)
+            });
+            let found = found.map_err(failed)?;
             for (what, value) in [
                 ("back_hem", found.back_hem[0]),
                 ("back_rise", found.back_hem[1]),
@@ -103,7 +102,7 @@ impl Probe for Cloths {
                 ("inside", (-found.deepest).max(0.0) * 10.0),
             ] {
                 let reading = Reading::new(format!("runner/{what}"), f64::from(value) * 100.0);
-                out.push(reading);
+                out.push(reading.costing(ms / STRIDES as f64, "foulée"));
             }
         }
         Ok(out)
