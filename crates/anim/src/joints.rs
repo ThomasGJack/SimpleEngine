@@ -142,9 +142,10 @@ pub(crate) fn faces_back(skeleton: &Skeleton, rest: &[Mat4]) -> bool {
         .enumerate()
         .filter(|(_, n)| part_of(&n.name) == Some(BodyPart::Foot))
         .filter_map(|(i, _)| {
-            let toe = skeleton.nodes.iter().position(|n| {
-                n.parent == Some(i) && n.name.to_ascii_lowercase().contains("toe")
-            })?;
+            let toe = skeleton
+                .nodes
+                .iter()
+                .position(|n| n.parent == Some(i) && n.name.to_ascii_lowercase().contains("toe"))?;
             Some(position(&rest[toe]).z - position(&rest[i]).z)
         })
         .sum();

@@ -121,7 +121,11 @@ fn within(what: &str, value: f32, range: std::ops::RangeInclusive<f32>) {
 
 /// Les pieds portent sans glisser ni entrer dans le sol, et la force moyenne vaut le poids.
 fn sound(what: &str, r: &GaitReport) {
-    within(&format!("{what}, glissement (cm)"), r.worst_slip_cm, 0.0..=SLIP);
+    within(
+        &format!("{what}, glissement (cm)"),
+        r.worst_slip_cm,
+        0.0..=SLIP,
+    );
     within(&format!("{what}, enfoncement (cm)"), r.sunk_cm, 0.0..=1.2);
 }
 
@@ -177,8 +181,18 @@ fn every_size_and_skeleton_walks_and_runs() {
         for speed in [0.6, 1.11, 2.75, 5.0] {
             let what = format!("{name} à {speed} m/s");
             let r = at_speed(&p, scale, speed);
-            near(&format!("{what}, vitesse"), r.speed_m_s, speed, speed * 0.03);
-            near(&format!("{what}, force"), r.mean_force_bw.unwrap(), 1.0, 0.03);
+            near(
+                &format!("{what}, vitesse"),
+                r.speed_m_s,
+                speed,
+                speed * 0.03,
+            );
+            near(
+                &format!("{what}, force"),
+                r.mean_force_bw.unwrap(),
+                1.0,
+                0.03,
+            );
             sound(&what, &r);
             if speed == 1.11 {
                 strides.push(r.stride_m.unwrap());
@@ -296,7 +310,10 @@ fn stairs_are_climbed_and_descended_on_the_treads() {
                 .fold(0.0, f32::max)
         })
         .collect();
-    assert!(landings.len() >= 4, "descente jusqu'à {start:.1} s : {landings:?}");
+    assert!(
+        landings.len() >= 4,
+        "descente jusqu'à {start:.1} s : {landings:?}"
+    );
     let mean = landings.iter().sum::<f32>() / landings.len() as f32;
     near(&format!("réception {landings:?}"), mean, 1.57, 0.3);
     within("pic", r.peak_force_bw, 1.0..=2.3);

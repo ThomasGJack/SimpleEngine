@@ -12,13 +12,13 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use bevy_ecs::resource::Resource;
 use glam::{Mat4, Quat, Vec3};
+use se_ecs::resource::Resource;
 
+use super::{cadence_of, duty_of, forefoot};
 use crate::assets::AnimAssets;
 use crate::body::{position, rotation};
 use crate::error::AnimError;
-use super::{cadence_of, duty_of, forefoot};
 use crate::gait::{GRAVITY, Leg, REFERENCE_LEG, Sole, Walker, record_clip};
 use crate::joints::MassModel;
 use crate::pose::LocalPose;
@@ -168,8 +168,7 @@ fn extract(skeleton: &Arc<Skeleton>, name: &str) -> Option<Cycle> {
         };
         let stance: Vec<_> = samples(strike, lift).map(at).collect();
         let place = stance.iter().map(|(_, p)| *p).sum::<Vec3>() / stance.len() as f32;
-        cycle.mid +=
-            (place.dot(walker.forward) - speed * (strike + lift) * 0.5) * 0.5;
+        cycle.mid += (place.dot(walker.forward) - speed * (strike + lift) * 0.5) * 0.5;
         cycle.side += place.dot(outward) * 0.5;
         for (sum, (pitch, _)) in curve.stance_pitch.iter_mut().zip(&stance) {
             *sum += pitch * 0.5;
@@ -187,8 +186,7 @@ fn extract(skeleton: &Arc<Skeleton>, name: &str) -> Option<Cycle> {
             let x = i as f32 / POINTS as f32;
             // Départ et arrivée exactement au sol.
             // La correction s'efface vite : le reste du vol est celui de la capture.
-            let fix =
-                |v: f32, a: f32, b: f32| (v - a * (1.0 - x).powi(6) - b * x.powi(6)) * 0.5;
+            let fix = |v: f32, a: f32, b: f32| (v - a * (1.0 - x).powi(6) - b * x.powi(6)) * 0.5;
             curve.swing_pitch[i] += s.0 * 0.5;
             let duty = (lift - strike) / period;
             curve.ahead[i] += (fix(s.1, first.1, last.1 - 1.0) - (1.0 - duty) * x * 0.5) / duty;
@@ -345,9 +343,11 @@ impl ModelGait {
         }
         // Debout : jambes presque tendues, pieds à plat.
         let legs = &gait.walker.legs;
-        gait.stand.pelvis.y += gait
-            .reach(&gait.stand, 0, legs[0].ankle)
-            .min(gait.reach(&gait.stand, 1, legs[1].ankle));
+        gait.stand.pelvis.y += gait.reach(&gait.stand, 0, legs[0].ankle).min(gait.reach(
+            &gait.stand,
+            1,
+            legs[1].ankle,
+        ));
         Ok(gait)
     }
 
@@ -357,7 +357,10 @@ impl ModelGait {
         let to = self.hip(frame, side) - ankle;
         let bones = self.walker.legs[side].bones;
         let long = (bones[0] + bones[1]) * STRAIGHT;
-        (long * long - to.with_y(0.0).length_squared()).max(0.0).sqrt() - to.y
+        (long * long - to.with_y(0.0).length_squared())
+            .max(0.0)
+            .sqrt()
+            - to.y
     }
 
     fn hip(&self, frame: &Frame, side: usize) -> Vec3 {

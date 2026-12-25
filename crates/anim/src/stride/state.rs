@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
 use glam::{DVec3, Quat, Vec3};
+use se_ecs::component::Component;
 
 use super::cycle::{ModelGait, STRAIGHT, read, rolled, size_of};
 use super::{CLIMB, Stride, cadence, duty, forefoot, running, smoothstep, wrap};
@@ -34,7 +34,6 @@ pub struct FootPlace {
     /// Pente du sol sous le pied, de l'arrière vers l'avant (rad).
     pub slope: f32,
 }
-
 
 /// Un pied.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -141,10 +140,7 @@ impl StrideState {
     /// Personnage debout en `place`, pieds au sol.
     #[must_use]
     pub fn standing(gait: Arc<ModelGait>, place: DVec3, yaw: f32, scale: f32) -> Self {
-        let body = Body {
-            gait: &gait,
-            scale,
-        };
+        let body = Body { gait: &gait, scale };
         let feet = [0, 1].map(|side| {
             let at = FootPlace {
                 at: place + turned(yaw, body.stance(side)).as_dvec3(),
@@ -207,10 +203,7 @@ impl StrideState {
             return;
         }
         let gait = self.gait.clone();
-        let body = Body {
-            gait: &gait,
-            scale,
-        };
+        let body = Body { gait: &gait, scale };
         if (place - self.now.place).length() > f64::from(TELEPORT * dt).max(2.0) {
             *self = Self::standing(gait.clone(), place, yaw, scale);
             let stance = [0, 1].map(|s| self.now.feet[s].from.at);
@@ -225,7 +218,13 @@ impl StrideState {
         self.dt = dt;
         self.before.look(&body, place, yaw, dt, ground);
         self.now = self.before;
-        self.now.advance(&body, (self.before.place, place), (self.before.yaw, yaw), dt, dt);
+        self.now.advance(
+            &body,
+            (self.before.place, place),
+            (self.before.yaw, yaw),
+            dt,
+            dt,
+        );
     }
 
     /// État à la part `alpha` (0 à 1) du dernier pas de temps.
@@ -462,11 +461,7 @@ impl Moment {
         let (heel, ball, tip) = (along(leg.heel), along(leg.ball), along(leg.tip));
         let points = [heel, (heel + ball) * 0.5, ball, tip + 0.01 * size];
         let top = self.place.y.max(self.base) + f64::from(0.55 * size);
-        let way = self
-            .velocity
-            .with_y(0.0)
-            .try_normalize()
-            .unwrap_or(ahead);
+        let way = self.velocity.with_y(0.0).try_normalize().unwrap_or(ahead);
         let step = 0.03 * size;
         let level = 0.012 * size;
         let mut best: Option<(f32, (f64, f32, Vec3))> = None;
@@ -542,7 +537,8 @@ impl Moment {
         let offset = stance.lerp(moving, self.gait);
         let turn = |t: f32| (self.spin * t).clamp(-1.2, 1.2);
         let flat = self.velocity.with_y(0.0);
-        let travel = turned(turn(left) * 0.5, flat) * left + turned(turn(left + half * 0.5), flat) * half;
+        let travel =
+            turned(turn(left) * 0.5, flat) * left + turned(turn(left + half * 0.5), flat) * half;
         let yaw = self.yaw + turn(left + half * 0.5);
         FootPlace {
             at: self.place + (travel + turned(yaw, offset)).as_dvec3(),
@@ -595,16 +591,23 @@ impl Moment {
         // Tourner en avançant demande aussi une accélération, vers l'intérieur.
         let pull = change.clamp_length_max(0.45 * GRAVITY);
         // En vol, rien ne redresse ni ne penche le corps.
-        let grip = if self.feet.iter().any(|f| f.planted) { 7.0 } else { 1.0 };
+        let grip = if self.feet.iter().any(|f| f.planted) {
+            7.0
+        } else {
+            1.0
+        };
         self.effort += (pull - self.effort) * toward(grip / time, h);
-        self.squash_speed +=
-            (-180.0 / size * self.squash - 24.0 / time * self.squash_speed) * h;
+        self.squash_speed += (-180.0 / size * self.squash - 24.0 / time * self.squash_speed) * h;
         self.squash += self.squash_speed * h;
         let flat = self.velocity.with_y(0.0);
         let speed = flat.length();
         let forward = turned(self.yaw, body.gait.walker.forward);
         let walking = speed > STILL * time * if self.stepping { 1.0 } else { 1.8 };
-        let ahead = if walking { flat.dot(forward) / speed } else { 1.0 };
+        let ahead = if walking {
+            flat.dot(forward) / speed
+        } else {
+            1.0
+        };
         self.ahead += (ahead - self.ahead) * toward(9.0 / time, h);
         self.run += (running(speed, size) - self.run) * toward(9.0 / time, h);
         let gait = if self.stepping {
@@ -713,9 +716,13 @@ impl Moment {
             // Le corps suit ses appuis avec un peu de retard.
             let base = then.level() + late;
             let (phase, strength) = then.captured();
-            let hips = body
-                .gait
-                .hips(phase, (strength, self.run), pace, (step, self.duty), (lean, tilt));
+            let hips = body.gait.hips(
+                phase,
+                (strength, self.run),
+                pace,
+                (step, self.duty),
+                (lean, tilt),
+            );
             for side in 0..2 {
                 if !then.feet[side].planted {
                     continue;
@@ -910,9 +917,8 @@ impl Moment {
         let split = if side == 0 { 0.10 } else { -0.12 };
         let ahead = split * smoothstep(self.gait);
         let up = if side == 0 { 0.10 } else { 0.05 };
-        let offset = body.stance(side)
-            + body.gait.walker.forward * (ahead * size)
-            + Vec3::Y * (up * size);
+        let offset =
+            body.stance(side) + body.gait.walker.forward * (ahead * size) + Vec3::Y * (up * size);
         self.place + turned(self.yaw, offset).as_dvec3()
     }
 
@@ -964,7 +970,9 @@ impl Moment {
         let (f, b) = (at(s), at(1.0 - s));
         // De côté ou sur place, un simple arc.
         let arc = (1.0 - front - back).max(0.0);
-        let ahead = f.1 * front + (1.0 - b.1) * back + smoothstep(s) * arc;
+        // Course : le pied est au-dessus de sa place un peu avant de toucher le sol.
+        let early = at((s / (1.0 - 0.04 * self.run)).min(1.0));
+        let ahead = early.1 * front + (1.0 - b.1) * back + smoothstep(s) * arc;
         let lift = f.2 * front + b.2 * back + 0.05 * (std::f32::consts::PI * s).sin() * arc;
         let out = (f.3 * front + b.3 * back) * live;
         let human = f.0 * front + b.0 * back * BACK;
@@ -1030,7 +1038,9 @@ impl Moment {
             1.0 - smoothstep(self.swing(side) / 0.5)
         };
         // Pied vertical, se lever encore ne rapproche plus la cheville.
-        (part * 0.9 * (1.0 - (-self.ahead).clamp(0.0, 1.0))).min(1.35 + self.sole(body, side).1).max(0.0)
+        (part * 0.9 * (1.0 - (-self.ahead).clamp(0.0, 1.0)))
+            .min(1.35 + self.sole(body, side).1)
+            .max(0.0)
     }
 
     /// Part d'un pied que le bassin doit atteindre : 1 en appui, 0 en plein vol, sans saut entre les deux.

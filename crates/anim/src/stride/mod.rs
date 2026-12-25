@@ -22,7 +22,7 @@ mod state;
 
 use std::f32::consts::PI;
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 pub use cycle::{GaitCache, ModelGait};

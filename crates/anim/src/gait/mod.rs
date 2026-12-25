@@ -368,9 +368,8 @@ impl GaitRecorder {
             for (from, len) in [(i - before, before), (end, after)] {
                 if len > 1 {
                     // En demi-sinus, comme l'appui lui-même.
-                    let shape = |k: usize| {
-                        (std::f32::consts::PI * (k as f32 + 0.5) / len as f32).sin()
-                    };
+                    let shape =
+                        |k: usize| (std::f32::consts::PI * (k as f32 + 0.5) / len as f32).sin();
                     let total: f32 = (0..len).map(shape).sum();
                     for k in 0..len {
                         force[from + k] += lost * 0.5 * shape(k) / total;
@@ -419,8 +418,7 @@ impl GaitRecorder {
             })
             .collect();
         let mean = |f: &dyn Fn(&(usize, usize, usize)) -> f32| {
-            (!windows.is_empty())
-                .then(|| windows.iter().map(f).sum::<f32>() / windows.len() as f32)
+            (!windows.is_empty()).then(|| windows.iter().map(f).sum::<f32>() / windows.len() as f32)
         };
         let share = |on: &dyn Fn(usize) -> bool| {
             mean(&|&(a, b, _)| (a..b).filter(|&i| on(i)).count() as f32 / (b - a) as f32 * 100.0)
@@ -583,7 +581,10 @@ impl GaitReport {
             ));
         }
         if self.sunk_cm > 2.0 {
-            out.push(format!("un pied entre de {:.1} cm dans le sol", self.sunk_cm));
+            out.push(format!(
+                "un pied entre de {:.1} cm dans le sol",
+                self.sunk_cm
+            ));
         }
         if let Some((bone, over)) = self.worst_joint.as_ref().filter(|(_, o)| *o > OVER) {
             out.push(format!(
@@ -623,10 +624,17 @@ impl GaitReport {
             ));
         }
         if self.kind == GaitKind::Running && self.flight_s > 0.25 * time {
-            out.push(format!("vol de {:.2} s entre deux appuis, trop long", self.flight_s));
+            out.push(format!(
+                "vol de {:.2} s entre deux appuis, trop long",
+                self.flight_s
+            ));
         }
         let knee = self.knee_swing_deg[0].min(self.knee_swing_deg[1]);
-        let least = if self.kind == GaitKind::Running { 70.0 } else { 35.0 };
+        let least = if self.kind == GaitKind::Running {
+            70.0
+        } else {
+            35.0
+        };
         if knee < least {
             out.push(format!(
                 "jambe raide : le genou ne plie que de {knee:.0}° en vol, {least:.0}° au moins attendus"

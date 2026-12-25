@@ -185,9 +185,10 @@ impl Walker {
         let turn = rotation(foot) * leg.foot_rest.inverse();
         let at = position(foot);
         let ball = at + turn * leg.ball * scale;
-        let toes = leg.toe.and_then(|t| globals.get(t)).map_or(turn, |t| {
-            rotation(t) * leg.toe_rest.inverse()
-        });
+        let toes = leg
+            .toe
+            .and_then(|t| globals.get(t))
+            .map_or(turn, |t| rotation(t) * leg.toe_rest.inverse());
         [
             at + turn * leg.heel * scale,
             ball,
@@ -253,7 +254,9 @@ pub fn sole_of_glb(bytes: &[u8], skeleton: &Skeleton) -> Result<Option<Sole>, St
         let points = || low.iter().filter(move |(s, _)| *s == side).map(|(_, p)| *p);
         let floor = points().map(|p| p.y).fold(f32::INFINITY, f32::min);
         let ahead = |p: Vec3| (p - leg.ankle).dot(walker.forward);
-        let on_ground = points().filter(|p| p.y < floor + 0.01 * walker.size()).map(ahead);
+        let on_ground = points()
+            .filter(|p| p.y < floor + 0.01 * walker.size())
+            .map(ahead);
         let (back, front) = on_ground.fold((f32::INFINITY, f32::NEG_INFINITY), |(a, b), x| {
             (a.min(x), b.max(x))
         });

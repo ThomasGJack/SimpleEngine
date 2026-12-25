@@ -77,7 +77,10 @@ fn stand_on(
         (pelvis, at)
     };
     let (_, at) = hips(pose);
-    let long = walker.legs.each_ref().map(|l| l.bones.iter().sum::<f32>() * STRAIGHT);
+    let long = walker
+        .legs
+        .each_ref()
+        .map(|l| l.bones.iter().sum::<f32>() * STRAIGHT);
     // Une jambe n'atteint pas son pied : le talon se lève d'abord, puis le bassin descend. Un
     // pied en l'air vient à la jambe.
     let mut drop = 0.0f32;
@@ -105,7 +108,9 @@ fn stand_on(
     });
     for side in 0..2 {
         let to = at[side] - feet[side].0;
-        let height = (long[side].powi(2) - to.with_y(0.0).length_squared()).max(0.0).sqrt();
+        let height = (long[side].powi(2) - to.with_y(0.0).length_squared())
+            .max(0.0)
+            .sqrt();
         drop = drop.max((to.y - height) * m.holds(side));
     }
     if drop > 0.0 {
@@ -129,7 +134,15 @@ fn stand_on(
             + toes.with_y(0.0).normalize_or_zero())
         .normalize_or(walker.forward);
         let leg = &walker.legs[side];
-        let shank = place_leg(pose, rotation(&pelvis), leg, at[side], ankle, bend, walker.forward);
+        let shank = place_leg(
+            pose,
+            rotation(&pelvis),
+            leg,
+            at[side],
+            ankle,
+            bend,
+            walker.forward,
+        );
         let foot = shank.inverse() * turn * leg.foot_rest;
         // En l'air, la cheville garde l'amplitude d'une cheville.
         let rest = leg.shank_rest.inverse() * leg.foot_rest;
@@ -144,13 +157,14 @@ fn stand_on(
             let hold = if m.feet[side].planted {
                 1.0
             } else {
-                (1.0 - m.swing(side) * 3.0).max(m.swing(side) * 3.0 - 2.0).max(0.0)
+                (1.0 - m.swing(side) * 3.0)
+                    .max(m.swing(side) * 3.0 - 2.0)
+                    .max(0.0)
             };
             let flex = (-pitch).clamp(0.0, 1.1) * hold;
             let across = walker.forward.cross(Vec3::Y);
-            let local = leg.foot_rest.inverse()
-                * Quat::from_axis_angle(across, flex)
-                * leg.toe_rest;
+            let local =
+                leg.foot_rest.inverse() * Quat::from_axis_angle(across, flex) * leg.toe_rest;
             pose.nodes[toe].rotation = local.normalize();
         }
     }

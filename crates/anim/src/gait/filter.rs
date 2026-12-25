@@ -8,7 +8,9 @@ pub(super) fn smooth(values: &mut [f32], rate: f32, cutoff: f32) {
         return;
     }
     // Deux passages : la coupure de chacun est relevée pour que l'ensemble coupe à `cutoff`.
-    let k = (std::f32::consts::PI * cutoff / 0.802 / rate).min(1.4).tan();
+    let k = (std::f32::consts::PI * cutoff / 0.802 / rate)
+        .min(1.4)
+        .tan();
     let q = std::f32::consts::SQRT_2;
     let norm = 1.0 / (1.0 + q * k + k * k);
     let (b0, b1) = (k * k * norm, 2.0 * k * k * norm);
