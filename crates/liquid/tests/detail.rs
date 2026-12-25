@@ -308,3 +308,79 @@ fn a_shallow_stream_falls_too() {
     assert!(falling > 0.3 * 0.008 * 0.32, "{falling}");
     assert!(falling < 2.0 * 0.008 * 0.32, "{falling}");
 }
+
+/// Une heure de jeu : une pompe remonte l'eau d'une cascade, ouverte 10 s toutes les 40 s, si
+/// bien que nappe et volume se relaient sans arrêt. Rien ne se perd, à 0,1 % près.
+#[test]
+#[ignore = "une heure de jeu : environ vingt minutes de calcul, à lancer à part"]
+fn an_hour_of_falls_that_open_and_close_loses_nothing() {
+    let hours = std::env::var("SE_HOURS").map_or(1.0, |h| h.parse::<f64>().unwrap());
+    let mut engine = engine(8_000);
+    let stones = [
+        ([0.0, -0.51, 0.0], [10.0, 0.5, 10.0]),
+        ([-0.75, 0.25, 0.0], [0.75, 0.25, 0.25]),
+        ([0.75, 0.0, 0.0], [0.75, 0.01, 0.25]),
+        ([-1.525, 0.5, 0.0], [0.025, 0.5, 0.3]),
+        ([1.525, 0.5, 0.0], [0.025, 0.5, 0.3]),
+        ([0.0, 0.5, 0.275], [1.55, 0.5, 0.025]),
+        ([0.0, 0.5, -0.275], [1.55, 0.5, 0.025]),
+    ];
+    for (place, half) in stones {
+        block(&mut engine, Vec3::from(place), Vec3::from(half));
+    }
+    let flow = LiquidFlow {
+        edges: [FlowEdge::Wall; 4],
+        pools: vec![FlowPool {
+            level: 0.13,
+            min: [0.0, -0.25],
+            max: [1.5, 0.25],
+        }],
+        ..LiquidFlow::new([3.0, 0.5], 0.05)
+    };
+    let water = engine.world.spawn((flow, at(Vec3::ZERO))).id();
+    // La pompe rend en haut ce qu'elle prend en bas.
+    engine
+        .world
+        .spawn((EntityId(900), at(Vec3::new(-0.6, 0.55, 0.0))));
+    let pump = LiquidSource {
+        radius: 0.15,
+        into: Some(EntityId(900)),
+        ..LiquidSource::new(-0.008)
+    };
+    let pump = engine
+        .world
+        .spawn((pump, at(Vec3::new(1.2, 0.05, 0.0))))
+        .id();
+    engine.world.insert_resource(LiquidEye(Some(Eye::new(
+        glam::DVec3::new(1.2, 1.15, -1.05),
+        Vec3::new(-1.0, -0.7, 0.8),
+        1.0,
+        1920.0,
+        1080.0,
+    ))));
+    let (mut start, mut worst, mut turns, mut open) = (None, 0.0_f64, 0, false);
+    for n in 0..(hours * 72_000.0) as u32 {
+        if n % 200 == 0 {
+            engine.world.get_mut::<LiquidSource>(pump).unwrap().open = n % 800 == 0;
+        }
+        engine.tick();
+        let mut query = engine.world.query::<&LiquidDrops>();
+        let falling: f64 = query.iter(&engine.world).map(LiquidDrops::volume).sum();
+        if (falling > 0.0) != open {
+            (open, turns) = (!open, turns + 1);
+        }
+        if n < 2 {
+            continue;
+        }
+        let sheet = engine.world.get::<FlowField>(water).unwrap().grid();
+        let whole = sheet.volume() + falling;
+        let first = *start.get_or_insert(whole);
+        worst = worst.max((whole / first - 1.0).abs());
+    }
+    println!(
+        "{turns} passages, écart le plus grand {:.5} %",
+        worst * 100.0
+    );
+    assert!(turns > (hours * 150.0) as i32, "{turns} passages");
+    assert!(worst < 1e-3, "{worst}");
+}
