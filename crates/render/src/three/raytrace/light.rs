@@ -211,7 +211,11 @@ struct Pass<'a> {
 
 /// Shader du débruitage et de l'écriture dans la scène.
 pub(crate) fn light_filters_source() -> String {
-    format!("{RELIEF_WGSL}\n{}", include_str!("light.wgsl"))
+    let mut out = format!("{RELIEF_WGSL}\n{}", include_str!("light.wgsl"));
+    if std::env::var("VAR").is_ok_and(|v| v.split(',').any(|v| v == "quart")) {
+        out = out.replace("    if count < FRESH {\n        return NEW;", "    if count >= 0.0 {\n        return vec2<f32>(select(0.0, 4.0, ((u32(p.x) + u32(p.y)) & 1u) + 2u * (u32(p.y) & 1u) == (params.pace.x & 3u)), 0.0);\n    }\n    if count < FRESH {\n        return NEW;");
+    }
+    out
 }
 
 /// Passes du débruitage et écriture dans la scène.
@@ -408,7 +412,7 @@ impl PathLight {
     fn filter_steps(&self, isolated: bool) -> &'static [u32] {
         if isolated {
             &ISOLATED_STEPS
-        } else if self.settled > 0 {
+        } else if self.settled > 0 || std::env::var_os("PASSES5").is_some() {
             &SETTLED_STEPS
         } else {
             &MOVING_STEPS

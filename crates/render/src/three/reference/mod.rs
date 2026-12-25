@@ -370,7 +370,7 @@ pub(crate) struct ReferenceTracer {
 
 /// Source du path tracer avec les formules communes au rendu temps réel.
 fn trace_source(reuse: bool) -> String {
-    se_shader::compose(include_str!("trace.wgsl"), None)
+    let out = se_shader::compose(include_str!("trace.wgsl"), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
         .replacen("//#falloff", brdf::FALLOFF_WGSL, 1)
@@ -378,7 +378,24 @@ fn trace_source(reuse: bool) -> String {
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
         .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
         .replacen("//#kept", &format!("const REUSE: bool = {reuse};"), 1)
-        .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
+        .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1);
+    let mut out = out;
+    let name = std::env::var("VAR").unwrap_or_default();
+    for v in name.split(',') {
+        let (from, to) = match v {
+            "rr2" => ("if bounce >= 3u {", "if bounce >= 2u {"),
+            "rr1" => ("if bounce >= 3u {", "if bounce >= 1u {"),
+            "surf" => ("surface_only = !lit;", "surface_only = true;"),
+            // Vu dans un miroir ou une vitre : lu en entier dans le cache, comme avant.
+            "lu" => ("if bounce > 1u && !through_mirror &&", "if bounce > 1u &&"),
+            // Reflet de vitre faible : suivi une fois sur k, compensé.
+            "ref" => ("mirror_through = through * f;", "let kept = clamp(f * 6.0, 0.25, 1.0); mirror_waits = mirror_waits && rand() < kept; mirror_through = through * f / kept;"),
+            _ => continue,
+        };
+        assert!(out.contains(from), "variante {v}");
+        out = out.replace(from, to);
+    }
+    out
 }
 
 /// Empreinte FNV-1a de mots de 32 bits.
