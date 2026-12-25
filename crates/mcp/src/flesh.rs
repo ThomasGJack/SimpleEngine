@@ -277,7 +277,7 @@ impl ToolContext<'_> {
                     .ok_or("personnage de la chute introuvable")?
             }
         };
-        let ticks = (scene.seconds / 0.05).ceil();
+        let ticks = (scene.seconds / 0.05).ceil() as u32;
         let summary = format!(
             "{} : l'entité {id} tombera dans {} s de simulation",
             fall.label(),

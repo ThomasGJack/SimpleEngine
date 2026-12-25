@@ -89,15 +89,6 @@ impl Session {
         let mut q = world.query::<(&se_command::EntityId, &se_ecs::Name)>();
         q.iter(world).find(|(_, n)| n.0 == name).unwrap().0.0
     }
-
-    fn component(&mut self, id: u64, name: &str) -> Value {
-        let e = se_command::entity_by_id(&mut self.engine.world, se_command::EntityId(id)).unwrap();
-        self.engine
-            .registry
-            .get(&self.engine.world, e, name)
-            .unwrap()
-            .unwrap_or(Value::Null)
-    }
 }
 
 fn session() -> Session {
@@ -133,7 +124,7 @@ fn sun(s: &mut Session) {
 }
 
 /// Un décibel ou un tick de plus change une chute : ces bornes sont celles de la phase.
-fn near(got: &Value, wanted: &Value, part: f64, what: &str) {
+fn near(got: &Value, wanted: &Value, part: f64, what: &str, wrong: &mut Vec<String>) {
     let (got, wanted) = (got.as_f64().unwrap(), wanted.as_f64().unwrap());
     println!(
         "  {what} : {got:.2} pour {wanted:.2} ({:+.0} %)",
@@ -147,6 +138,7 @@ fn near(got: &Value, wanted: &Value, part: f64, what: &str) {
 
 #[test]
 fn the_seven_falls_play_from_one_call() {
+    let mut wrong = Vec::new();
     for fall in se_anim::ReferenceFall::ALL {
         println!("{}", fall.id());
         let mut s = session();
@@ -166,15 +158,18 @@ fn the_seven_falls_play_from_one_call() {
             &m["peak_pelvis_speed"],
             &wanted["pelvis_speed"],
             0.15,
-            "bassin",
+            &format!("{}, bassin", fall.id()),
+            &mut wrong,
         );
         near(
             &m["peak_ground_force_n"],
             &wanted["ground_force_n"],
             0.30,
-            "force",
+            &format!("{}, force", fall.id()),
+            &mut wrong,
         );
         println!("  chair : {} mm", m["peak_deformation_mm"]);
         assert!(m["peak_deformation_mm"].as_f64().unwrap() > 5.0);
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -535,20 +535,26 @@ impl FleshBody {
                 })
             });
             patch.planes = found.map(|f| f.map_or(Vec4::ZERO, |(plane, _)| plane));
-            // Au creux d'un angle (pied d'une pente, d'un mur), les trois points voient souvent la
-            // même surface : celui du milieu regarde alors le sol.
-            let [first, middle, _] = patch.planes;
+            // Au creux d'un angle (pied d'une pente, d'un mur), deux points voisins voient souvent la
+            // même surface : le plus bas des deux regarde alors le sol.
+            let [first, middle, last] = patch.planes;
             let same = |a: Vec4| (a - middle).truncate().length() < 0.05;
-            if middle != Vec4::ZERO && same(first) && middle.y < 0.98 {
+            let twin = [(first, 0), (last, 2)]
+                .into_iter()
+                .filter(|(p, _)| same(*p));
+            let low = twin
+                .map(|(_, k)| if axis[k].y < axis[1].y { k } else { 1 })
+                .min_by(|a, b| axis[*a].y.total_cmp(&axis[*b].y));
+            if let Some(low) = low.filter(|_| middle != Vec4::ZERO && middle.y < 0.98) {
                 let down = RayQuery3d {
-                    origin: axis[1],
+                    origin: axis[low],
                     dir: Vec3::NEG_Y,
                     max_distance: far,
                 };
                 if let Some(hit) = ray_in(world, &down, filter)
                     && !same(hit.normal.extend(0.0))
                 {
-                    let at = axis[1] + Vec3::NEG_Y * hit.distance;
+                    let at = axis[low] + Vec3::NEG_Y * hit.distance;
                     patch.planes[1] = hit.normal.extend(hit.normal.dot(at));
                     found[1] = Some((patch.planes[1], at));
                 }
@@ -557,10 +563,11 @@ impl FleshBody {
             // le long du membre. Sur une arête (nez de marche), elle ne compte que près d'elle.
             patch.wide = found.map(|f| {
                 let hollow = f.is_some_and(|(plane, _)| {
-                    found.iter().zip(&axis).all(|(o, at)| {
-                        o.is_some_and(|(_, q)| {
-                            at.distance(q) <= close && plane.truncate().dot(q) - plane.w > -0.002
-                        })
+                    let above = |p: Vec3| plane.truncate().dot(p) - plane.w;
+                    (found.iter().zip(&axis)).all(|(o, at)| match o {
+                        Some((_, q)) => above(*q) > -0.002,
+                        // Rien près de ce bout du membre : la surface ne doit pas le toucher.
+                        None => above(*at) > widest * scale,
                     })
                 });
                 f32::from(u8::from(hollow))
@@ -650,14 +657,13 @@ impl FleshBody {
             if !self.patches[patch].shows() {
                 continue;
             }
+            // Au creux d'un angle, sortir d'une surface ne doit pas laisser dans l'autre.
             for (k, wall) in self.patches[patch].walls.iter().enumerate() {
                 let n = Vec3A::from(wall.truncate());
-                let into = ((wall.w - n.dot(skin))
+                let into = ((wall.w - n.dot(skin + most))
                     * fade(k, z.clamp(0.0, 1.0)).max(self.patches[patch].wide[k]))
-                .min(RESCUE);
-                if into > most.length() {
-                    most = n * into;
-                }
+                .clamp(0.0, RESCUE);
+                most += n * into;
             }
             out += most * w;
         }
@@ -1010,6 +1016,9 @@ impl Patch {
                 }
                 for i in 0..count {
                     let p = self.sheet.at[i];
+                    // Un os entré dans le décor n'écrase que la moitié qui lui fait face : poussée
+                    // de partout, la chair n'aurait plus où rendre son volume.
+                    let o = o.min(n.z * p.z);
                     let into = (o - n.dot(p + seen[i])) * fade(k, p.z / length).max(self.wide[k]);
                     if into > 0.0 {
                         self.shift[i] += *n * into;
@@ -1042,7 +1051,7 @@ impl Patch {
 
     /// Répartit sur la chair libre, surtout au bord des appuis, le volume perdu.
     fn refill(&mut self, held: &[f32], touch: &[f32], grid: [usize; 2]) {
-        let missing = -self.swollen();
+        let mut missing = -self.swollen();
         if missing.abs() < 1e-9 {
             return;
         }
@@ -1050,20 +1059,37 @@ impl Patch {
         for _ in 0..grid[0] / 3 {
             blur(&mut share, grid, 0.24);
         }
-        let mut width = 0.0;
+        // Membre pris de tous côtés : la peau s'arrête au décor à l'affichage, le volume compte ici.
+        let stuck = held.iter().all(|h| *h > 0.0);
         for i in 0..share.len() {
             let free = (1.0 - held[i]) * (1.0 - touch[i]);
-            let part = free * (share[i].x + 0.05);
-            share[i].x = part;
-            let h = self.shift[i].dot(self.sheet.normal[i]);
-            width += part * self.sheet.area[i] * (1.0 + curl(h, self.sheet.radius[i]));
+            share[i].x = if stuck {
+                1.0
+            } else {
+                free * (share[i].x + 0.05)
+            };
         }
-        if width < 1e-9 {
-            return;
-        }
-        let rise = missing / width;
-        for i in 0..share.len() {
-            self.shift[i] += self.sheet.normal[i] * (rise * share[i].x);
+        // Un membre mince gagne plus de volume que prévu en s'épaississant : on corrige.
+        for _ in 0..4 {
+            let mut width = 0.0;
+            for i in 0..share.len() {
+                let h = self.shift[i].dot(self.sheet.normal[i]);
+                width += share[i].x * self.sheet.area[i] * (1.0 + curl(h, self.sheet.radius[i]));
+            }
+            if width < 1e-9 {
+                return;
+            }
+            let rise = missing / width;
+            for i in 0..share.len() {
+                self.shift[i] += self.sheet.normal[i] * (rise * share[i].x);
+            }
+            missing = -self.swollen();
+            let whole: f32 = (self.sheet.area.iter().zip(&self.sheet.radius))
+                .map(|(a, r)| a * r * 0.5)
+                .sum();
+            if missing.abs() < whole * 0.002 {
+                return;
+            }
         }
     }
 }

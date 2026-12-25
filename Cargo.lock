@@ -1822,6 +1822,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_build",
+ "se_building",
  "se_camera",
  "se_character",
  "se_cine",

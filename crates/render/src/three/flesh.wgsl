@@ -105,15 +105,12 @@ fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec
         if weights[b] <= 0.0 || joints[head][3].y == 0.0 {
             continue;
         }
-        var most = 0.0;
+        // Au creux d'un angle, sortir d'une surface ne doit pas laisser dans l'autre.
         var push = vec3<f32>(0.0);
         for (var k = 0u; k < 3u; k++) {
             let wall = joints[head + 1u][k];
-            let into = min((wall.w - dot(wall.xyz, skin)) * max(flesh_fade(k, along[b]), joints[head + 1u][3][k]), 0.06);
-            if into > most {
-                most = into;
-                push = wall.xyz * into;
-            }
+            let depth = wall.w - dot(wall.xyz, skin + push);
+            push += wall.xyz * clamp(depth * max(flesh_fade(k, along[b]), joints[head + 1u][3][k]), 0.0, 0.06);
         }
         held += push * weights[b];
     }

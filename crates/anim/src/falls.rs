@@ -6,7 +6,7 @@
 
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
-use glam::{DVec3, Quat, Vec3};
+use glam::{DVec3, Mat3, Quat, Vec3};
 use se_command::{Command, EntityId};
 use se_ecs::{Animator, Model3d, Name, SerializedComponents, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
@@ -63,7 +63,7 @@ pub struct FallScene {
     pub stride: f32,
     /// Instant de la chute (s).
     pub at: f32,
-    /// Élan donné à cet instant.
+    /// Élan donné à cet instant ; la vitesse compte celle de la marche.
     pub launch: Launch,
     /// Durée utile (s).
     pub seconds: f32,
@@ -147,14 +147,15 @@ impl ReferenceFall {
             Self::Trip => FallScene {
                 blocks: vec![
                     floor,
-                    block(Vec3::new(0.0, 0.09, -0.3), Vec3::new(0.7, 0.09, 0.18)),
+                    block(Vec3::new(0.0, 0.09, -0.44), Vec3::new(0.7, 0.09, 0.18)),
                 ],
                 walk: 1.1,
-                stride: 2.0 / 3.0,
+                // Le pied qui avance arrive sur la poutre, sans être déjà dedans.
+                stride: 0.7,
                 launch: Launch {
                     velocity: [0.0, 0.0, -1.1],
-                    tone: 0.8,
-                    knees: 0.6,
+                    tone: 0.5,
+                    knees: 0.5,
                     ..Launch::default()
                 },
                 pelvis_speed: 2.1,
@@ -197,7 +198,7 @@ impl ReferenceFall {
                 FallScene {
                     blocks,
                     launch: Launch {
-                        velocity: [0.0, 0.0, -1.4],
+                        velocity: [0.0, 0.0, -1.45],
                         tone: 0.6,
                         knees: 0.4,
                         ..Launch::default()
@@ -248,7 +249,7 @@ impl ReferenceFall {
                 launch: Launch {
                     velocity: [0.0, 0.0, -1.6],
                     spin: [-5.0, 0.0, 0.0],
-                    tone: 0.2,
+                    tone: 0.1,
                     ..Launch::default()
                 },
                 pelvis_speed: 2.9,
@@ -294,7 +295,14 @@ pub struct Staging {
 }
 
 fn degrees(turn: Quat) -> Vec3 {
-    let (y, x, z) = turn.to_euler(glam::EulerRot::YXZ);
+    let m = Mat3::from_quat(turn);
+    let x = (-m.z_axis.y).clamp(-1.0, 1.0).asin();
+    // Couché, les deux autres axes se confondent : tout va sur le premier.
+    let (y, z) = if x.cos() < 1e-3 {
+        ((-m.x_axis.z).atan2(m.x_axis.x), 0.0)
+    } else {
+        (m.z_axis.x.atan2(m.z_axis.z), m.x_axis.y.atan2(m.y_axis.y))
+    };
     Vec3::new(x, y, z).map(f32::to_degrees)
 }
 
@@ -340,9 +348,10 @@ impl FallScene {
         }
         let mut launch = self.launch;
         launch.delay = self.at;
-        launch.velocity = (turn * Vec3::from(launch.velocity)).to_array();
-        launch.spin = (turn * Vec3::from(launch.spin)).to_array();
         let ahead = Vec3::NEG_Z * self.walk;
+        // Le corps garde la vitesse de sa marche : l'élan n'est que ce qui s'y ajoute.
+        launch.velocity = (turn * (Vec3::from(launch.velocity) - ahead)).to_array();
+        launch.spin = (turn * Vec3::from(launch.spin)).to_array();
         launch.approach = (turn * ahead).to_array();
         let mut transform = Transform3d::at(world(self.start - ahead * self.at));
         transform.rotation = degrees(turn * self.rotation());

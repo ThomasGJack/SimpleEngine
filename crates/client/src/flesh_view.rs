@@ -518,16 +518,6 @@ impl FleshFrame {
     pub(crate) fn own<'a>(&self, list: &'a [ModelInstance]) -> &'a [ModelInstance] {
         &list[..list.len().saturating_sub(self.added)]
     }
-
-    /// Chair du personnage `entity`, pour les mesures et les vues d'étude.
-    pub(crate) fn with<R>(
-        &self,
-        entity: Entity,
-        read: impl FnOnce(&FleshBody, &BodySkin) -> R,
-    ) -> Option<R> {
-        let store = open(self.store.as_ref()?);
-        store.bodies.get(&entity).map(|h| read(&h.flesh, &h.skin))
-    }
 }
 
 /// Ajoute à chaque liste les formes et la peau de la vue d'étude de `held`. Renvoie leur nombre.

@@ -821,9 +821,10 @@ impl RagdollSim {
         }
         let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
         let named = skeleton.node_index("bassin").is_some();
-        let start = globals
-            .iter()
-            .fold(Vec3::splat(f32::MIN), |m, g| m.max(g.w_axis.truncate()));
+        // Du plus haut point, au milieu du corps : couché, un coin de sa boîte peut dépasser du sol.
+        let places = || globals.iter().map(|g| g.w_axis.truncate());
+        let top = places().map(|p| p.y).fold(f32::MIN, f32::max);
+        let start = (places().sum::<Vec3>() / n as f32).with_y(top);
         let filter = solid(entity, origin);
         if physics.ground_below(start, GROUND_DEPTH, &filter).is_none() {
             // Scène sans sol solide : un plancher à hauteur des pieds, comme à l'écran.

@@ -67,25 +67,34 @@ pub fn play(scene: &FallScene, skeleton: &Skeleton) -> Run {
     let mut torques = Vec::new();
     let mut touched: Vec<(f32, String)> = Vec::new();
     let start = Mat4::from_rotation_translation(scene.rotation(), scene.start);
-    let standing = if scene.walk > 0.0 {
-        let clip = &skeleton.clips[skeleton.clip_index("marche").unwrap()];
-        LocalPose::sample(skeleton, clip, clip.duration * scene.stride, true)
-    } else {
-        LocalPose::rest(skeleton)
+    let ahead = Vec3::NEG_Z * scene.walk;
+    // Pose animée à `t` secondes du départ de la chute, avec la marche qui la précède.
+    let animated = |t: f32| {
+        let t = t.min(0.0);
+        let pose = if scene.walk > 0.0 {
+            let clip = &skeleton.clips[skeleton.clip_index("marche").unwrap()];
+            LocalPose::sample(skeleton, clip, clip.duration * scene.stride + t, true)
+        } else {
+            LocalPose::rest(skeleton)
+        };
+        let root = Mat4::from_translation(ahead * t) * start;
+        (pose.globals(skeleton, root), root)
     };
     for tick in 0..(scene.seconds / DT) as usize {
         physics3d_step(&mut world);
         if tick == 2 {
-            rag.launch = Some(scene.launch);
+            let mut launch = scene.launch;
+            launch.velocity = (Vec3::from(launch.velocity) - ahead).to_array();
+            rag.launch = Some(launch);
         }
-        let targets = standing.globals(skeleton, start);
+        let (targets, root) = animated((tick as f32 - 2.0) * DT);
         world.resource_scope(|_, mut physics: Mut<Physics3d>| {
             step(
                 &mut rag,
                 &mut sim,
                 skeleton,
                 &targets,
-                start,
+                root,
                 &mut physics,
                 entity,
                 Vec3::ZERO,
