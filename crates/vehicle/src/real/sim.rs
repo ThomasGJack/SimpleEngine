@@ -18,7 +18,7 @@ use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
 use crate::land::trailer::{Convoy, Pull, Trailer};
 use crate::physics::{GRAVITY, wrap_angle};
-use crate::state::{FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
+use crate::state::{FLAG_AIDS_OFF, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
 /// Chaleur massique de la fonte (J/kg/K).
 const IRON_HEAT: f32 = 480.0;
@@ -266,6 +266,14 @@ fn advance(
     ground: &dyn Ground,
     (dt, exact): (f32, bool),
 ) -> VehicleState {
+    let bare;
+    let rolls_back = p.steer_help > 0.0;
+    let p = if s.has(FLAG_AIDS_OFF) {
+        bare = p.without_aids();
+        &bare
+    } else {
+        p
+    };
     let mut n = *s;
     let mut q = Quat::from_euler(EulerRot::YXZ, s.yaw, s.pitch, s.roll);
     let mass = current_mass(p, &s.car);
@@ -511,7 +519,7 @@ fn advance(
     let up = q * Vec3::Y;
     let floor = corners.iter().map(|c| c.road.at(dt).0).sum::<f32>() / WHEELS as f32;
     let low = (com - q * cg).y - floor < 0.5 * p.length.max(p.width) + 0.3;
-    if input.x != 0 && p.steer_help > 0.0 && up.y < 0.5 && velocity.length() < 4.0 && low {
+    if input.x != 0 && rolls_back && up.y < 0.5 && velocity.length() < 4.0 && low {
         spin = if (q * Vec3::NEG_Z).y.abs() > 0.7 {
             // Debout sur son nez ou sa malle : elle bascule par le plus court.
             q.inverse() * up.cross(Vec3::Y).normalize_or(q * Vec3::X) * 2.5

@@ -70,6 +70,7 @@ pub mod sway;
 pub mod systems;
 pub mod wake;
 pub mod wash;
+pub mod wheels;
 mod wind;
 pub mod workshop;
 
@@ -112,12 +113,13 @@ pub use seats::{
 pub use solid::{Recoil, WorldGround, default_collider, ensure_vehicle_bodies, mass, recoil};
 pub use sound::{EngineHint, VehicleHush, engine_sound_of, update_vehicle_sounds};
 pub use state::{
-    FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
-    MAX_PARTS, MachineState, STATE_BYTES, VehicleState,
+    FLAG_AIDS_OFF, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER,
+    FLAG_STALL, MAX_PARTS, MachineState, STATE_BYTES, VehicleState,
 };
 pub use surface::{Surface, SurfaceGrip};
 pub use systems::{
     REPLICATED_COMPONENTS, add_replication, apply_step, install, install_server, place_passengers,
     replicate_vehicles, vehicle_step_system,
 };
+pub use wheels::{WHEEL_LABELS, WheelReport, WheelView, Wheels, compare_to_reference};
 pub use workshop::{Design, PartKind};

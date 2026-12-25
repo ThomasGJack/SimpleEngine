@@ -82,6 +82,7 @@ mod scene3d;
 mod tutorial;
 mod unsaved;
 mod welcome;
+mod wheels;
 pub use unsaved::{DiscardAction, ProjectAction};
 pub use welcome::WelcomePage;
 
@@ -906,6 +907,9 @@ impl EditorUi {
             PaletteAction::Collisions => {
                 se_physics::CollisionView::toggle(&mut state.engine.world);
             }
+            PaletteAction::WheelLoads => {
+                se_vehicle::WheelView::toggle(&mut state.engine.world);
+            }
             PaletteAction::Learn => self.open_learn(),
             PaletteAction::Help(id) => self.open_help(id),
             PaletteAction::Guide(id) => self.open_guide(id, state),
@@ -1084,6 +1088,7 @@ impl EditorUi {
             push(!cmd && shift && k(egui::Key::F), PaletteAction::FrameSelection);
             push(k(egui::Key::F1), PaletteAction::Shortcuts);
             push(k(egui::Key::F9), PaletteAction::Collisions);
+            push(!cmd && k(egui::Key::F4), PaletteAction::WheelLoads);
             push(!shift && k(egui::Key::F5), PaletteAction::Play);
             push(shift && k(egui::Key::F5), PaletteAction::Stop);
             push(k(egui::Key::F6), PaletteAction::Pause);

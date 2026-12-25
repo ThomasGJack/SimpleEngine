@@ -46,6 +46,8 @@ pub const BUTTON_INDICATOR_RIGHT: u8 = BUTTON_YAW_RIGHT;
 pub const BUTTON_LIGHTS: u8 = BUTTON_CONFIG;
 /// Voiture, moto : tenu une seconde, remet sur ses roues un véhicule retourné (touche R).
 pub const BUTTON_RIGHTING: u8 = BUTTON_ENGINE;
+/// Voiture : coupe ou remet les aides à la conduite (front montant ; touche G).
+pub const BUTTON_AIDS: u8 = BUTTON_SLOW;
 
 /// Noms des boutons (outils MCP `vehicle_drive`) → bit.
 pub const BUTTON_NAMES: &[(&str, u8)] = &[
@@ -64,6 +66,7 @@ pub const BUTTON_NAMES: &[(&str, u8)] = &[
     ("indicator_right", BUTTON_INDICATOR_RIGHT),
     ("lights", BUTTON_LIGHTS),
     ("righting", BUTTON_RIGHTING),
+    ("aids", BUTTON_AIDS),
 ];
 
 /// Bit d'un bouton d'après son nom.

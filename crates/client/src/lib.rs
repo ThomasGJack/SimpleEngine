@@ -94,6 +94,7 @@ pub mod view3d_texture;
 pub mod voice_talk;
 pub mod vr;
 mod warmup;
+mod wheel_view;
 pub mod wind_sound;
 pub mod world_map;
 pub mod world_panels;

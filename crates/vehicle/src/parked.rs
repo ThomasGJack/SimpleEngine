@@ -33,6 +33,7 @@ struct Rest {
     /// Dernière écriture de son état et de ses réglages : autre chose l'a touchée si l'une change.
     state: Option<Tick>,
     vehicle: Option<Tick>,
+    equipment: Option<Tick>,
 }
 
 /// Voitures immobiles du monde. Un cache : vidé, elles se rendorment en une seconde.
@@ -62,14 +63,9 @@ impl Parked {
         let touched = world
             .get_resource::<Physics3d>()
             .is_some_and(|p| p.has_reaction(entity));
-        let asked = world
-            .get::<VehicleEquipment>(entity)
-            .map_or(0, VehicleEquipment::asked);
         let same = written::<VehicleState>(world, entity) == rest.state
             && written::<Vehicle>(world, entity) == rest.vehicle
-            && world
-                .get::<VehicleState>(entity)
-                .is_some_and(|s| s.car.asked == asked);
+            && written::<VehicleEquipment>(world, entity) == rest.equipment;
         if touched || !same {
             self.0.remove(&entity);
             return false;
@@ -109,6 +105,7 @@ impl Parked {
             asleep: 0,
             state: written::<VehicleState>(world, entity),
             vehicle: written::<Vehicle>(world, entity),
+            equipment: written::<VehicleEquipment>(world, entity),
         };
         self.0.insert(entity, rest);
     }

@@ -18,7 +18,7 @@ use crate::components::{
 };
 use crate::damage::step::{Crashes, damage_system};
 use crate::damage::{Crash, CrashLog};
-use crate::equipment::VehicleEquipment;
+use crate::equipment::{VehicleEquipment, switch_aids};
 use crate::ground::GroundResource;
 use crate::hull::VehicleHull;
 use crate::land::dig;
@@ -33,7 +33,7 @@ use crate::righting;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
 use crate::solid::{Recoil, WorldGround, ensure_vehicle_bodies, hull_of, recoil};
-use crate::state::VehicleState;
+use crate::state::{FLAG_AIDS_OFF, VehicleState};
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
 const MAX_LOD_SUBSTEP_TICKS: u32 = 4;
@@ -98,9 +98,13 @@ fn ready(world: &mut World, entity: Entity) -> Option<(Vehicle, VehicleState)> {
             .get::<Transform3d>(entity)
             .map_or(Vec3::ZERO, |t| t.translation);
         (state.car.wet, state.car.snow) = road_weather(world, at, state.car.wet);
-        state.car.asked = world
-            .get::<VehicleEquipment>(entity)
-            .map_or(0, VehicleEquipment::asked);
+        let own = world.get::<VehicleEquipment>(entity);
+        state.car.asked = own.map_or(0, VehicleEquipment::asked);
+        if own.is_none_or(|e| e.aids) {
+            state.flags &= !FLAG_AIDS_OFF;
+        } else {
+            state.flags |= FLAG_AIDS_OFF;
+        }
         if let VehicleParams::Built(b) = &vehicle.params
             && b.land.bike.is_some()
         {
@@ -171,6 +175,7 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
     let Some((vehicle, state)) = ready(world, entity) else {
         return;
     };
+    switch_aids(world, entity, &vehicle.params, (input, state.last_buttons));
     let log = CrashLog::default();
     let ground = WorldGround::around(world, Some(entity), state.exact())
         .for_step(&state, vehicle.params.length(), dt)
@@ -341,6 +346,8 @@ pub fn vehicle_step_system(world: &mut World) {
     se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
     for job in jobs {
         settle(world, job.entity, job.state);
+        let buttons = (job.input, job.before.last_buttons);
+        switch_aids(world, job.entity, &job.vehicle.params, buttons);
         righting::update(
             world,
             job.entity,

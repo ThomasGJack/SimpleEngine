@@ -21,6 +21,8 @@ pub const FLAG_CRASHED: u8 = 4;
 pub const FLAG_ENGINE_OFF: u8 = 16;
 /// Aéronef : les ailes décrochent (alarme).
 pub const FLAG_STALL: u8 = 32;
+/// Voiture : aides à la conduite coupées (antiblocage, antipatinage, correcteur de trajectoire).
+pub const FLAG_AIDS_OFF: u8 = 64;
 /// Cheval : épuisé, pas de galop avant d'avoir récupéré.
 pub const FLAG_EXHAUSTED: u8 = 8;
 

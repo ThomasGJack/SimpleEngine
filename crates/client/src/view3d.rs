@@ -39,6 +39,8 @@ pub struct SceneModels {
     pub rubble: se_look::RubbleViews,
     /// Formes de collision affichées.
     pub collisions: crate::collision_view::CollisionViews,
+    /// Charge de chaque roue, sous les voitures.
+    pub(crate) wheels: crate::wheel_view::WheelViews,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
@@ -535,6 +537,7 @@ impl SceneModels {
             lamps: crate::lamp_view::ProfileCache::new(asset_root.clone()),
             rubble: se_look::RubbleViews::default(),
             collisions: crate::collision_view::CollisionViews::default(),
+            wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
@@ -2755,6 +2758,9 @@ impl WindowFrame {
         models
             .collisions
             .extract(&mut next, world, (gpu, &mut *three), (None, 1.0))?;
+        models
+            .wheels
+            .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
@@ -2863,6 +2869,9 @@ pub fn extract_window(
         models
             .collisions
             .extract(&mut scene, world, (gpu, &mut *three), (None, alpha))?;
+        models
+            .wheels
+            .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, world, gpu, three)
     };
     for error in resolve_shaders(&mut scene, models, renderer) {
@@ -3236,6 +3245,9 @@ fn offscreen_frame<T>(
             (gpu, &mut *three),
             (eye, alpha),
         )?;
+        models
+            .wheels
+            .extract(&mut scene, &mut engine.world, (gpu, &mut *three), alpha)?;
         models.crowd.extract(&mut scene, &engine.world, gpu, three)
     };
     let shader_errors = resolve_shaders(&mut scene, models, renderer);

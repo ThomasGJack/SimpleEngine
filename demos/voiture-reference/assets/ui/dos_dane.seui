@@ -1,0 +1,440 @@
+{
+ "version": 1,
+ "name": "dos_dane",
+ "hud": true,
+ "overlay": true,
+ "root": {
+  "type": "panel",
+  "children": [
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "left": 36,
+    "top": 30,
+    "padding": [
+     10,
+     18,
+     12,
+     18
+    ],
+    "gap": 4,
+    "children": [
+     {
+      "type": "text",
+      "text": "[b]Suspension sur dos-d'âne[/b]",
+      "size": 36,
+      "color": "#101416",
+      "rich": true
+     },
+     {
+      "type": "text",
+      "text": "Ralenti ×2, caisse transparente",
+      "size": 21,
+      "color": "#3a4043"
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "right": 36,
+    "top": 30,
+    "padding": [
+     12,
+     12,
+     12,
+     16
+    ],
+    "gap": 8,
+    "children": [
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Course av. dr.",
+        "size": 21,
+        "color": "#3a4043",
+        "width": 122
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 30,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.course_fr"
+         },
+         {
+          "type": "text",
+          "text": "mm",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Course ar. dr.",
+        "size": 21,
+        "color": "#3a4043",
+        "width": 122
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 30,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.course_rr"
+         },
+         {
+          "type": "text",
+          "text": "mm",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 6,
+      "children": [
+       {
+        "type": "text",
+        "text": "Vitesse",
+        "size": 21,
+        "color": "#3a4043",
+        "width": 122
+       },
+       {
+        "type": "panel",
+        "direction": "row",
+        "align": "center",
+        "justify": "end",
+        "gap": 5,
+        "width": 150,
+        "children": [
+         {
+          "type": "text",
+          "text": "[b]{}[/b]",
+          "size": 30,
+          "color": "#101416",
+          "rich": true,
+          "bind": "Jeu.Data.vitesse"
+         },
+         {
+          "type": "text",
+          "text": "km/h",
+          "size": 18,
+          "color": "#3a4043"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "right": 36,
+    "bottom": 28,
+    "padding": [
+     10,
+     14,
+     12,
+     14
+    ],
+    "gap": 8,
+    "children": [
+     {
+      "type": "text",
+      "text": "Charge par roue (N)",
+      "size": 20,
+      "color": "#3a4043"
+     },
+     {
+      "type": "panel",
+      "direction": "row",
+      "align": "center",
+      "gap": 8,
+      "children": [
+       {
+        "type": "panel",
+        "gap": 22,
+        "children": [
+         {
+          "type": "panel",
+          "gap": 4,
+          "align": "center",
+          "width": 78,
+          "children": [
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_fl",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#d9430d",
+            "visible_if": "Jeu.Data.etat_fl == lourde"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_fl",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#33393c",
+            "visible_if": "Jeu.Data.etat_fl == normale"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_fl",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#2f6fb5",
+            "visible_if": "Jeu.Data.etat_fl == legere"
+           },
+           {
+            "type": "text",
+            "text": "{}",
+            "size": 20,
+            "color": "#101416",
+            "bind": "Jeu.Data.charge_fl"
+           }
+          ]
+         },
+         {
+          "type": "panel",
+          "gap": 4,
+          "align": "center",
+          "width": 78,
+          "children": [
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_rl",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#d9430d",
+            "visible_if": "Jeu.Data.etat_rl == lourde"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_rl",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#33393c",
+            "visible_if": "Jeu.Data.etat_rl == normale"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_rl",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#2f6fb5",
+            "visible_if": "Jeu.Data.etat_rl == legere"
+           },
+           {
+            "type": "text",
+            "text": "{}",
+            "size": 20,
+            "color": "#101416",
+            "bind": "Jeu.Data.charge_rl"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "panel",
+        "width": 34,
+        "height": 104,
+        "radius": 12,
+        "background": "#33393c@0.25",
+        "children": []
+       },
+       {
+        "type": "panel",
+        "gap": 22,
+        "children": [
+         {
+          "type": "panel",
+          "gap": 4,
+          "align": "center",
+          "width": 78,
+          "children": [
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_fr",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#d9430d",
+            "visible_if": "Jeu.Data.etat_fr == lourde"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_fr",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#33393c",
+            "visible_if": "Jeu.Data.etat_fr == normale"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_fr",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#2f6fb5",
+            "visible_if": "Jeu.Data.etat_fr == legere"
+           },
+           {
+            "type": "text",
+            "text": "{}",
+            "size": 20,
+            "color": "#101416",
+            "bind": "Jeu.Data.charge_fr"
+           }
+          ]
+         },
+         {
+          "type": "panel",
+          "gap": 4,
+          "align": "center",
+          "width": 78,
+          "children": [
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_rr",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#d9430d",
+            "visible_if": "Jeu.Data.etat_rr == lourde"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_rr",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#33393c",
+            "visible_if": "Jeu.Data.etat_rr == normale"
+           },
+           {
+            "type": "bar",
+            "bind": "Jeu.Data.charge_rr",
+            "max": 7000,
+            "width": 74,
+            "height": 12,
+            "color": "#2f6fb5",
+            "visible_if": "Jeu.Data.etat_rr == legere"
+           },
+           {
+            "type": "text",
+            "text": "{}",
+            "size": 20,
+            "color": "#101416",
+            "bind": "Jeu.Data.charge_rr"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "left": 36,
+    "bottom": 28,
+    "padding": [
+     10,
+     18,
+     10,
+     18
+    ],
+    "children": [
+     {
+      "type": "text",
+      "text": "{}",
+      "size": 23,
+      "color": "#101416",
+      "bind": "Jeu.Data.phrase"
+     }
+    ]
+   },
+   {
+    "type": "panel",
+    "absolute": true,
+    "background": "#f1f2ef@0.92",
+    "radius": 6,
+    "left": 36,
+    "bottom": 84,
+    "padding": [
+     8,
+     18,
+     8,
+     18
+    ],
+    "visible_if": "Jeu.Data.aide",
+    "children": [
+     {
+      "type": "text",
+      "text": "1 à 5 : essais   R : recommencer   V : ralenti   X : transparence   F4 : flèches   Z Q S D : prendre le volant   Tab : cacher",
+      "size": 14,
+      "color": "#3a4043"
+     }
+    ]
+   }
+  ]
+ }
+}

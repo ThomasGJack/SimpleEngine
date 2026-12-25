@@ -215,6 +215,19 @@ pub const PRESETS: [(&str, &str); 10] = [
 ];
 
 impl RealCarParams {
+    /// La même voiture, aides à la conduite coupées : ni électronique, ni volant qui se retient et
+    /// contre-braque à la place du conducteur.
+    #[must_use]
+    pub fn without_aids(&self) -> Self {
+        Self {
+            abs: 0.0,
+            traction_control: 0.0,
+            stability_control: 0.0,
+            steer_help: 0.0,
+            ..self.clone()
+        }
+    }
+
     /// Régime tenu au départ, pleins gaz, pendant que l'embrayage patine (tr/min).
     #[must_use]
     pub fn launch_rpm(&self) -> f32 {
@@ -654,9 +667,9 @@ impl RealCarParams {
                 rolling_resistance: 0.012,
                 brake_force: 1.06,
                 brake_bias: 0.7,
-                power_kw: 117.2,
+                power_kw: 118.4,
                 power_rpm: 6000.0,
-                torque_nm: 202.0,
+                torque_nm: 204.0,
                 torque_rpm: 4500.0,
                 torque_idle: 0.8,
                 launch_rpm: 2750.0,

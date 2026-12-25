@@ -21,12 +21,15 @@ Une voiture de SimpleEngine peut être simulée pièce par pièce : pneus, suspe
 | `electrique` | quatre roues motrices, couple immédiat |
 | `piste` | voiture de course légère, pneus lisses, sans aides |
 | `camion` | porteur de 12 tonnes, huit rapports |
+| `propulsion` | berline à propulsion de 1 250 kg, comparée roue par roue à une voiture de référence |
 
 L'IA utilise l'outil `vehicle_spawn` avec le réglage `preset`. Dans un [jeu de voiture](Tutoriel-jeu-de-voiture), le mot « réaliste » suffit.
 
 ## Facile ou réaliste
 
 Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids de la voiture tout en pardonnant les erreurs. Les aides se règlent aussi une par une, de 0 à 1 : `abs`, `traction_control` (antipatinage), `stability_control` (trajectoire), `steer_help` (braquage au clavier).
+
+Pour couper toutes les aides d'un coup : **G** en course (croix du bas sur la manette), ou `vehicle_equip` avec `aids: false`. La voiture ne se retient plus : un coup de volant pied au plancher la met en tête-à-queue. Le même bouton les rend.
 
 ## Régler
 
@@ -64,6 +67,20 @@ Capot ouvert ou carrosserie transparente, on voit tourner le moteur, la boîte e
 Après dix freinages de suite, les disques dépassent 500 °C et la même voiture a besoin de 51 m.
 
 Le banc donne aussi les angles de la caisse (`body_deg`). À 100 km/h, la berline plonge de 1,9° au freinage et penche de 2,6° en virage ; la sportive, de 1,1° et 1,4°.
+
+## Voir ce que fait chaque roue
+
+« Montre la charge des roues », ou la touche **F4** en jeu et dans l'éditeur : une flèche monte sous chaque roue, rouge si elle est surchargée, bleue si elle est allégée. Roues braquées, leurs axes se dessinent et se croisent au centre du virage.
+
+« Compare cette voiture à la référence » : `vehicle_bench` avec `reference: true` joue cinq essais (accélération, freinage, braquage, virages, dos-d'âne) et rend chaque mesure à côté de la valeur attendue. Dans l'éditeur, l'atelier de véhicules fait la même chose et trace la courbe de chaque roue.
+
+| Où | Quoi |
+|---|---|
+| `vehicle_status` | `wheels` : charge, débattement, dérive, glissement, vitesse et angle de chaque roue |
+| Luau | `vehicle.wheels(voiture)`, `vehicle.compare(voiture)` |
+| Ralenti | `scene.speed(0.1)` en Luau, `run` avec `speed` par MCP ; jeu en solo seulement |
+
+La démo [`demos/voiture-reference`](https://github.com/ThomasGJack/SimpleEngine/tree/main/demos/voiture-reference) joue ces cinq essais, une scène par essai.
 
 ## Les roues d'un modèle de Blender
 

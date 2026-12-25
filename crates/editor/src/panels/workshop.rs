@@ -44,6 +44,8 @@ pub struct WorkshopPanel {
     pub part: usize,
     /// Dernier passage au banc.
     pub trial: Option<Trial>,
+    /// Derniers essais de la vidéo de référence.
+    pub reference: Option<super::wheels::ReferenceBench>,
     /// Le clavier conduit le véhicule affiché.
     pub driving: bool,
     /// Dernière erreur, en clair.
@@ -66,6 +68,7 @@ impl Default for WorkshopPanel {
             design: None,
             part: 0,
             trial: None,
+            reference: None,
             driving: false,
             message: String::new(),
             echo: None,
@@ -539,6 +542,7 @@ impl Viewer<'_> {
             ui.label("Choisissez un véhicule de la scène, ou construisez-en un.");
             return;
         };
+        super::wheels::wheels_ui(ui, &mut panel.reference, &mut panel.message, state, id);
         let Some(mut design) = panel.design.clone() else {
             ui.label("Ancien véhicule, sans pièces.");
             if ui.button("Traduire en pièces").clicked() {

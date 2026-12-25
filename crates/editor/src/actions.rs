@@ -387,6 +387,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: Mcp::UiOnly("disposition : montre ou cache les formes de collision dans la vue"),
     },
     EditorAction {
+        label: "Montrer la charge des roues",
+        place: "Affichage",
+        mcp: tools(&["vehicle_show"]),
+    },
+    EditorAction {
         label: "Cadrer la scène",
         place: "Affichage",
         mcp: tools(&["focus_view", "screenshot"]),
@@ -1327,6 +1332,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Essayer au banc",
+        place: "Atelier",
+        mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Comparer à la référence",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),
     },

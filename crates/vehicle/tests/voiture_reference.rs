@@ -6,11 +6,13 @@ use se_command::EntityId;
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::MoveInput;
+use se_vehicle::controls::BUTTON_AIDS;
+use se_vehicle::equipment::VehicleEquipment;
 use se_vehicle::real::reference::compare;
 use se_vehicle::real::sim::{current_mass, step, step_exact};
 use se_vehicle::{
-    GroundResource, RealCarParams, SimpleGround, Vehicle, VehicleControls, VehicleParams,
-    VehicleState, initial_state,
+    FLAG_AIDS_OFF, GroundResource, RealCarParams, SimpleGround, Surface, Vehicle, VehicleControls,
+    VehicleParams, VehicleState, initial_state,
 };
 
 const DT: f32 = 0.05;
@@ -184,4 +186,66 @@ fn brakes_cool_while_it_sleeps() {
         now.brake_temp[0]
     );
     assert!((now.fuel_used - state.car.fuel_used).abs() < 1e-4);
+}
+
+/// Plus grande dérive de la caisse (rad) pour un débutant au clavier : pied au plancher tout du
+/// long, coup de volant à gauche puis à droite.
+fn worst_slide(aids: bool, surface: Surface) -> f32 {
+    let (mut engine, car) = park(SimpleGround {
+        surface,
+        ..SimpleGround::flat()
+    });
+    engine.world.entity_mut(car).insert(VehicleEquipment {
+        aids,
+        ..VehicleEquipment::default()
+    });
+    let mut worst = 0.0f32;
+    for k in 0..260 {
+        let steer = match k {
+            60..85 => 1,
+            85..120 => -1,
+            _ => 0,
+        };
+        engine.world.entity_mut(car).insert(VehicleControls {
+            throttle: 1,
+            steer,
+            ..VehicleControls::default()
+        });
+        engine.tick();
+        let s = engine.world.get::<VehicleState>(car).unwrap();
+        if s.velocity.length() > 4.0 {
+            let local = s.rotation().inverse() * s.velocity;
+            worst = worst.max(local.x.atan2(-local.z).abs());
+        }
+    }
+    worst
+}
+
+#[test]
+fn aids_keep_a_beginner_straight_and_one_button_cuts_them() {
+    for surface in [Surface::Asphalt, Surface::Gravel] {
+        let (kept, cut) = (worst_slide(true, surface), worst_slide(false, surface));
+        assert!(kept < 0.3, "{surface:?}, aides en marche : {kept} rad");
+        assert!(
+            cut > 1.5,
+            "{surface:?}, aides coupées : pas de tête-à-queue, {cut} rad"
+        );
+    }
+
+    let (mut engine, car) = park(SimpleGround::flat());
+    let off = |engine: &Engine| {
+        engine
+            .world
+            .get::<VehicleState>(car)
+            .unwrap()
+            .has(FLAG_AIDS_OFF)
+    };
+    for (press, want) in [(true, true), (true, true), (false, true), (true, false)] {
+        engine.world.entity_mut(car).insert(VehicleControls {
+            buttons: if press { BUTTON_AIDS } else { 0 },
+            ..VehicleControls::default()
+        });
+        engine.run_ticks(3);
+        assert_eq!(off(&engine), want);
+    }
 }

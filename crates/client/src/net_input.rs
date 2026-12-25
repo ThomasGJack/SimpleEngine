@@ -11,8 +11,8 @@ use se_input::{
 };
 use se_net::MoveInput;
 use se_vehicle::controls::{
-    BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_JUMP, BUTTON_RIGHTING, BUTTON_SLOW, BUTTON_SPRINT,
-    BUTTON_USE, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
+    BUTTON_AIDS, BUTTON_CONFIG, BUTTON_ENGINE, BUTTON_JUMP, BUTTON_RIGHTING, BUTTON_SLOW,
+    BUTTON_SPRINT, BUTTON_USE, BUTTON_YAW_LEFT, BUTTON_YAW_RIGHT,
 };
 use se_vehicle::machine::Core;
 use se_vehicle::righting::is_overturned;
@@ -70,7 +70,7 @@ const KEYS: [KeyCode; 26] = [
 
 /// Boutons de la disposition fournie : touche, texte, place. Plusieurs partagent une touche ou
 /// une place : la situation du joueur choisit ([`situation`]).
-const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 39] = [
+const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 40] = [
     (KeyCode::Space, "Sauter", [0.86, 0.84]),
     (KeyCode::Space, "Frein", [0.86, 0.84]),
     (KeyCode::KeyE, "Agir", [0.765, 0.72]),
@@ -91,6 +91,7 @@ const TOUCH_BUTTONS: [(KeyCode, &str, [f32; 2]); 39] = [
     (KeyCode::KeyC, "Volets", [0.68, 0.12]),
     (KeyCode::KeyX, "Moteur", [0.77, 0.12]),
     (KeyCode::KeyC, "Phares", [0.59, 0.12]),
+    (KeyCode::KeyG, "Aides", [0.50, 0.12]),
     (KeyCode::KeyR, "Redresser", [0.945, 0.40]),
     (KeyCode::KeyQ, "Clignotant <", [0.68, 0.12]),
     (KeyCode::KeyE, "Clignotant >", [0.77, 0.12]),
@@ -151,6 +152,11 @@ pub fn player_input(session: &NetSession, pressed: &HashSet<KeyCode>) -> MoveInp
         if pressed.contains(&KeyCode::KeyR) {
             input.buttons |= BUTTON_RIGHTING;
         }
+        // Au volant, Ctrl ne fait rien : G coupe ou remet les aides.
+        input.buttons &= !BUTTON_AIDS;
+        if pressed.contains(&KeyCode::KeyG) {
+            input.buttons |= BUTTON_AIDS;
+        }
     }
     if session.piloted_ship().is_some() {
         input.buttons &= !(BUTTON_SPRINT | BUTTON_SLOW);
@@ -197,17 +203,20 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
             .params
             .built()
             .is_some_and(|b| matches!(&b.core, Core::Machine(m) if m.power > 0.0 && m.has_sails()));
-        (v.params.kind(), sails)
+        (v.params.kind(), sails, v.params.real_car().is_some())
     });
     let state = session.vehicles.predicted_state();
     let overturned = state
         .zip(self::driven(session))
         .is_some_and(|(s, v)| is_overturned(&v.params, &s));
     let world = &mut session.engine.world;
-    if let Some((kind, sails)) = driven {
+    if let Some((kind, sails, realistic)) = driven {
         let mut useful = vec![(KeyF, "Descendre")];
         if overturned {
             useful.push((KeyR, "Redresser"));
+        }
+        if realistic {
+            useful.push((KeyG, "Aides"));
         }
         useful.extend_from_slice(match kind {
             VehicleKind::Car | VehicleKind::Moto if session.city.decor().is_some() => {

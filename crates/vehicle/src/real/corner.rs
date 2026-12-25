@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::engine::{RPM, full_torque};
 use super::params::RealCarParams;
 use super::road::Road;
-use super::sim::brake_heat_factor;
+use super::sim::{brake_heat_factor, current_mass};
 use super::state::{CarState, ENGINE_CUT, WHEELS};
 use super::tyre::{FLAT_DROP, Tyre, flatness};
 use crate::ground::Ground;
@@ -571,6 +571,8 @@ pub fn readings(
     let hang = suspension(p, &corners, &body, &s.car, 0.0);
     let normal = ground.normal(s.position.x, s.position.z);
     let up = q * Vec3::Y;
+    // Le carburant à bord enfonce un peu les ressorts : c'est cette voiture-là qui est au repos.
+    let full = current_mass(p, &s.car) / p.mass;
     std::array::from_fn(|i| {
         let c = &corners[i];
         let arm = hang.arm[i] + up * hang.squash[i].max(0.0);
@@ -581,8 +583,8 @@ pub fn readings(
         let touches = hang.load[i] > 0.0;
         WheelReading {
             load: hang.load[i],
-            rest: c.rest,
-            travel: hang.squash[i],
+            rest: c.rest * full,
+            travel: hang.squash[i] - c.rest * (full - 1.0) / c.stiff,
             slip_angle: if touches { g.angle.atan() } else { 0.0 },
             slip_ratio: if touches { g.ratio } else { 0.0 },
             spin: wheel,

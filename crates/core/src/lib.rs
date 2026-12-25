@@ -35,8 +35,8 @@ pub use asset_ids::{
 };
 pub use effects::effect_time;
 pub use engine::{
-    DEFAULT_TICK_RATE, Engine, FixedStep, GamePaused, KnownComponents, MousePoint, PauseWhen,
-    PressedKeys, SystemStatus, Tick, advance_environment,
+    DEFAULT_TICK_RATE, Engine, FixedStep, GamePaused, GameSpeed, KnownComponents, MousePoint,
+    PauseWhen, PressedKeys, SystemStatus, Tick, advance_environment,
 };
 pub use error::CoreError;
 pub use faults::{SystemFault, SystemFaults, non_send_scope};
