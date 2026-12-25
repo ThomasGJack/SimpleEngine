@@ -1364,13 +1364,14 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             var size = cache_size(s.position) * CACHE_WIDE;
             // Deux largeurs : la plus grande est connue dès les premières images et sert en
             // attendant l'autre.
-            for (var level = 0u; level < 2u; level++) {
+            for (var level = 0u; level < 3u; level++) {
                 if !answered {
                     let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
-                    // La plus grande est lue au point même : décalée, la lecture tomberait souvent à
-                    // côté de l'objet, sans réponse.
+                    // Les cases sont lues avec un décalage au hasard, qui efface leurs bords. Décalée,
+                    // la lecture de la plus grande tombe souvent à côté de l'objet : le dernier tour
+                    // la reprend au point même.
                     let aside = (shake - s.geometric * dot(shake, s.geometric)) * size;
-                    let near = s.position + aside * f32(level == 0u);
+                    let near = s.position + aside * f32(level < 2u);
                     let at = cache_find(cache_place(near, s.geometric, size, 1u), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
@@ -1385,14 +1386,16 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                         }
                     }
                 }
-                if deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
+                if level < 2u && deposit_count < DEPOSITS && min(gain.r, min(gain.g, gain.b)) > 1e-3 {
                     let own = cache_find(cache_place(s.position, s.geometric, size, 1u), true);
                     if own != CACHE_NONE {
                         deposits[deposit_count] = Deposit(own, radiance, gain);
                         deposit_count += 1u;
                     }
                 }
-                size *= CACHE_WIDER;
+                if level == 0u {
+                    size *= CACHE_WIDER;
+                }
             }
             if stop {
                 break;
