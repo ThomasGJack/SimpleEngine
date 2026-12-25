@@ -2792,3 +2792,24 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Ralenti | Le jeu entier, en solo seulement ; les ticks restent identiques | En ligne, le serveur décide du temps |
 | Mesures par roue | Relues dans l'état de la voiture quand on les demande | Rien de plus sur le réseau ni en mémoire |
 | Sol de la démo | Quadrillage dessiné par un shader, fondu dans l'horizon selon l'inclinaison du regard | Une texture scintillait au loin |
+
+## Soleil, lune et étoiles exacts (phase 211) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place des astres | Séries et tables maison (`tools/ciel/ephemerides.py`), ajustées sur l'éphéméride DE423 du JPL | Aucune dépendance de plus. Écart au pire, sur cent lieux et dates de 1950 à 2100 : soleil 0,004°, lune 0,008°, planètes 0,046° ; levers et couchers à 4 s |
+| Référence des essais | DE423 lue par Skyfield, et non le site Horizons | Horizons calcule avec la même famille d'éphémérides du JPL ; le site n'était pas joignable. La différence attendue est bien plus petite que la tolérance |
+| Catalogue d'étoiles | Coordonnées, éclats et couleurs de Wikidata, en CC0 (`tools/ciel/etoiles.py`) | Un jeu fait avec SE doit pouvoir être vendu. Le Bright Star Catalogue interdit de redistribuer une version modifiée, Hipparcos et Gaia interdisent l'usage commercial, HYG impose sa licence |
+| Tri du catalogue | 8 784 étoiles jusqu'à la magnitude 6,5 ; éclat déduit de Gaia ou de l'infrarouge s'il manque en visible, couleur déduite du type spectral ; amas et novas écartés ; une étoile double devient un seul point | Comparé à HYG sans rien en reprendre : 2 % des étoiles manquent, presque toutes plus faibles que 4,5, et 1,5 % ont plus de 0,3 magnitude d'écart |
+| Calcul à chaque image | Oui, sans mémoire d'une seconde | Il prend une dizaine de microsecondes, et une capture ne dépend pas de l'image d'avant |
+| Dessin des étoiles | Rangées dans les cases d'un cube et lues par le shader du ciel | Aucun appel de dessin de plus, rien le jour ; elles passent derrière les nuages et dans les reflets de l'eau |
+| Image de référence `rue_nuit` | Refaite | Seul le ciel change : de vraies étoiles, plus fines, remplacent les points tirés au hasard |
+| Voie lactée | Rangée sur le même cube que les étoiles, lue en une prise lissée ; en plein jour, le shader ne regarde que le disque du soleil | Sur la Radeon 780M, quatre lectures et la trigonométrie coûtaient 1 ms par image la nuit |
+| Coût mesuré | RTX 5070 Ti, 1920×1080, médianes de six passes : nuit étoilée 0,36 → 0,39 ms, clair de lune et nuages 1,15 → 1,18 ms, ciels de jour +0,01 ms au plus | Limite de la phase : 0,1 ms. Le lac agité (3,13 → 3,28 ms) reste incertain : les passes des deux versions se chevauchent |
+| Éclat à l'écran | Points et voie lactée renforcés, œil qui s'ouvre dans le noir | Un écran n'a ni le noir ni la finesse de l'œil : sans cela, Orion ne se reconnaît pas. Les rapports d'éclat entre étoiles restent les vrais |
+| Bleu du crépuscule | Ajouté à la lumière de l'air quand un vrai ciel est choisi | Le calcul de l'air ne suit la lumière que sur un rebond : le ciel devenait brun dès le coucher |
+| Éclipse totale | Le soleil garde 0,6 % de sa force, et la couronne apparaît | L'horizon reste clair autour de l'ombre, et l'œil s'habitue vite |
+| Sans ville choisie | Les étoiles d'une nuit de juillet à 46° nord ; la lumière de nuit ne change pas | Les scènes existantes gardent leur image |
+| Calendrier | Vrai calendrier avec un lieu réel, années de 365 jours sinon ; l'heure mène la date | Les saisons déjà en place ne bougent pas, et la lune ne saute pas à minuit |
+| Heure d'été | Règles d'aujourd'hui, appliquées depuis 1980, pour les villes connues | Les règles anciennes changeaient presque chaque année ; `utc_offset` permet de les donner |
+| Lunes inventées | Elles suivent le chemin du soleil, en retard selon leur âge | Une lune pleine se lève au coucher du soleil, comme la nôtre, sans réglage |

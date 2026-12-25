@@ -3,6 +3,7 @@
 
 mod blades;
 mod fire;
+mod heavens;
 mod image;
 mod lamp;
 mod living;

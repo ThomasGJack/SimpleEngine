@@ -34,6 +34,7 @@ mod electric;
 mod fidelity;
 mod gas;
 mod heat;
+mod heavens;
 mod layers;
 mod liquid;
 mod lives;
@@ -385,6 +386,7 @@ pub struct EditorUi {
     liquid: liquid::LiquidPicker,
     /// Section « Ciel et météo ».
     sky: sky::SkySection,
+    heavens: heavens::HeavensSection,
     /// Puissance choisie dans la section « Chaleur et feu » (W).
     heat_watts: f32,
     /// Appareil d'où part le câble en cours de pose.
@@ -555,6 +557,7 @@ impl Default for EditorUi {
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
+            heavens: heavens::HeavensSection::default(),
             heat_watts: 1000.0,
             cable_from: None,
             json_buffers: std::collections::HashMap::new(),

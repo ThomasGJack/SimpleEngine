@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use se_ecs::{CloudCover, Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_render::{
-    Camera3d, CloudFlash, CloudScene, Frame3d, ImageData, LiquidLook, ModelData, ModelId,
-    ModelInstance, OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
+    Camera3d, CloudFlash, CloudScene, Frame3d, Heavens, ImageData, LiquidLook, ModelData, ModelId,
+    ModelInstance, MoonLook, OffscreenRenderer, PlanetBelow, PostSettings, Quality, Sky, SkyVault,
     WaterSurface,
 };
 
@@ -56,6 +56,8 @@ struct Case {
     vacuum: f32,
     /// Hauteur des vagues d'un lac qui s'étend jusqu'à l'horizon.
     lake: Option<f32>,
+    /// Lune, étoiles (phase 211).
+    heavens: Option<Heavens>,
 }
 
 impl Case {
@@ -71,6 +73,7 @@ impl Case {
             day: 0.0,
             vacuum: 0.0,
             lake: None,
+            heavens: None,
         }
     }
 }
@@ -101,6 +104,26 @@ fn storm() -> LivingSky {
     sky
 }
 
+/// Pleine lune devant la caméra, par une nuit claire.
+fn moonlit() -> Heavens {
+    Heavens {
+        moons: [
+            Some(MoonLook {
+                direction: Vec3::new(0.15, 0.5, -1.0).normalize(),
+                radius: 0.03,
+                north: Vec3::Y,
+                to_sun: Vec3::new(-0.3, -0.2, 1.0).normalize(),
+                color: Vec3::ONE,
+                lux: 0.25,
+                shadow: (Vec3::ZERO, [0.0; 2]),
+            }),
+            None,
+        ],
+        measured: true,
+        ..Heavens::default()
+    }
+}
+
 fn cases() -> Vec<Case> {
     let fair = || Some(still([0.35, 0.0, 0.2, 0.0]));
     vec![
@@ -118,6 +141,21 @@ fn cases() -> Vec<Case> {
             day: 1.0,
             sun: Vec3::new(1.0, 0.15, -0.4),
             ..Case::new("cumulus, soir qui tombe", fair())
+        },
+        Case {
+            sun: Vec3::new(0.3, -0.6, 1.0),
+            turn: 20.0,
+            heavens: Some(Heavens {
+                measured: true,
+                ..Heavens::default()
+            }),
+            ..Case::new("nuit étoilée, regard qui tourne", None)
+        },
+        Case {
+            sun: Vec3::new(0.3, -0.6, 1.0),
+            turn: 20.0,
+            heavens: Some(moonlit()),
+            ..Case::new("clair de lune, regard qui tourne", fair())
         },
         Case {
             sun: Vec3::new(0.3, 0.5, -1.0),
@@ -227,6 +265,7 @@ impl Studio {
             fog_density: 0.0,
             time: 100.0 + time,
             vacuum: case.vacuum,
+            heavens: case.heavens,
             planet: (case.vacuum > 0.0).then(|| PlanetBelow {
                 center: Vec3::new(0.0, -6_360.0 - world.y as f32 / 1_000.0, 0.0),
                 radius: 6_360.0,
@@ -382,16 +421,21 @@ fn the_sky_looks_the_same_while_moving() {
         "simple, regard qui tourne",
         "cumulus, regard qui tourne",
         "avion au-dessus",
+        "nuit étoilée, regard qui tourne",
+        "clair de lune, regard qui tourne",
     ] {
         let case = cases().into_iter().find(|c| c.name == name).unwrap();
         let truth = studio.truth(&case, 20);
+        save(&format!("{name}, référence"), &truth);
         let before = gap(&truth, &studio.sequence(&case, 18, 20, OFF).0);
         for quality in [Quality::Low, Quality::Medium] {
             let vault = SkyVault {
                 bounces: 0,
                 ..PostSettings::preset(quality).sky
             };
-            let after = gap(&truth, &studio.sequence(&case, 0, 20, vault).0);
+            let image = studio.sequence(&case, 0, 20, vault).0;
+            save(&format!("{name}, {quality:?}"), &image);
+            let after = gap(&truth, &image);
             println!("{name}, {quality:?} : avant {before:?}, après {after:?}");
             assert!(
                 after.0 < before.0.max(1.2) * 1.15,

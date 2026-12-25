@@ -1818,6 +1818,7 @@ dependencies = [
  "se_anim",
  "se_assetpipe",
  "se_assets",
+ "se_astro",
  "se_audio",
  "se_brain",
  "se_build",
@@ -5680,6 +5681,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_astro"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "serde_json",
+]
+
+[[package]]
 name = "se_audio"
 version = "0.2.2"
 dependencies = [
@@ -6022,6 +6031,7 @@ dependencies = [
  "bevy_platform",
  "bevy_tasks",
  "glam 0.34.3",
+ "se_astro",
  "se_compat",
  "se_ecs_derive",
  "serde",
@@ -6254,6 +6264,7 @@ name = "se_look"
 version = "0.2.2"
 dependencies = [
  "glam 0.34.3",
+ "se_astro",
  "se_core",
  "se_destruction",
  "se_ecs",
@@ -6287,6 +6298,7 @@ dependencies = [
  "se_anim",
  "se_assetpipe",
  "se_assets",
+ "se_astro",
  "se_audio",
  "se_brain",
  "se_build",
@@ -6598,6 +6610,7 @@ dependencies = [
  "pollster",
  "rayon",
  "se_anim",
+ "se_astro",
  "se_color",
  "se_ecs",
  "se_shader",

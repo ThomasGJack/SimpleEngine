@@ -388,3 +388,10 @@ crate = "se_matter"
 licence = "faits cités, voir chaque source"
 source = "https://github.com/ThomasGJack/SimpleEngine/blob/main/crates/matter/data/sources.toml"
 textes = ["crates/matter/data/sources.toml"]
+
+[[piece]]
+nom = "Catalogue d'étoiles (données de Wikidata)"
+crate = "se_astro"
+licence = "CC0-1.0"
+source = "https://www.wikidata.org"
+textes = ["crates/build/data/licences/textes/wikidata.txt"]

@@ -476,21 +476,12 @@ fn clear_air_light(dir: vec3<f32>, sun: vec3<f32>) -> AirLight {
     return AirLight(sum_r * BETA_R * SUN_POWER, sum_m * BETA_M * SUN_POWER);
 }
 
-// Éclat d'une étoile : assez pour un point net, trop peu pour percer un nuage épais.
-const STAR: f32 = 0.35;
-
 // Ce qui est derrière les nuages : air, étoiles, disque du soleil (`disk`), cirrus (`veil`), sol
 // sous l'horizon et traits des éclairs.
 fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, disk: bool) -> vec3<f32> {
-    let night = nature.sun.w;
     var sky = air;
     if disk {
-        if night > 0.01 && rd.y > 0.0 {
-            sky += vec3<f32>(step(0.9975, hash31(floor(rd * 300.0))) * night * STAR);
-        }
-        if dot(rd, nature.sun.xyz) > 0.99996 && rd.y > -0.01 {
-            sky += nature.sun_color.rgb * 60.0;
-        }
+        sky = celestial(rd, sky, 60.0);
     }
     sky = sky * veil.a + veil.rgb;
     // Sous l'horizon : sol sombre, en général caché par le terrain.
@@ -498,11 +489,6 @@ fn behind_clouds(ro: vec3<f32>, rd: vec3<f32>, air: vec3<f32>, veil: vec4<f32>, 
         sky = mix(sky, cloud_data.ground.rgb, clamp(-rd.y * 8.0, 0.0, 1.0));
     }
     return sky + bolts(ro, rd);
-}
-
-// Lueur de la nuit, ajoutée à l'air.
-fn night_air() -> vec3<f32> {
-    return vec3<f32>(0.004, 0.006, 0.014) * nature.sun.w;
 }
 
 // Ciel vivant complet dans la direction `rd`. `disk` : avec le disque du soleil.
