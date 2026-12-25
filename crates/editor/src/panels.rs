@@ -148,7 +148,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
