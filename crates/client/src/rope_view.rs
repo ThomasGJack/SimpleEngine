@@ -140,7 +140,13 @@ fn round(points: &[Vec3]) -> Vec<Vec3> {
 
 /// Repère d'un morceau : X le long de la corde, tourné le moins possible depuis `side`.
 fn frame(along: Vec3, side: Vec3) -> (Mat3, Vec3) {
-    let y = (side - along * side.dot(along)).normalize_or(along.any_orthonormal_vector());
+    let flat = side - along * side.dot(along);
+    // Presque parallèle à la corde, `side` n'en garde que des arrondis : tout autre axe fera mieux.
+    let y = if flat.length_squared() > 1e-4 {
+        flat.normalize()
+    } else {
+        along.any_orthonormal_vector()
+    };
     (Mat3::from_cols(along, y, along.cross(y)), y)
 }
 
@@ -376,6 +382,19 @@ mod tests {
         assert!(ends[0].0.distance(bow[0]) < 1e-4);
         assert!(ends[ends.len() - 1].1.distance(bow[8]) < 0.01);
         assert!(ends.windows(2).all(|w| w[0].1 == w[1].0));
+    }
+
+    /// Une corde qui pend droit : ses morceaux gardent leur épaisseur.
+    #[test]
+    fn a_plumb_rope_keeps_its_thickness() {
+        for along in [
+            Vec3::NEG_Y,
+            Vec3::new(1e-4, -1.0, 2e-4).normalize(),
+            Vec3::X,
+        ] {
+            let (turn, _) = frame(along, Vec3::Y);
+            assert!((turn.determinant() - 1.0).abs() < 1e-3, "{along}");
+        }
     }
 
     #[test]

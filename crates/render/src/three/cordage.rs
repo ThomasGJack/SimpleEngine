@@ -27,8 +27,8 @@ pub(super) const LINK: &str = "@maillon";
 
 pub(super) fn cordage(name: &str) -> Option<ModelData> {
     let mesh = match name {
-        ROPE => twisted(3, ROPE_LAY, 14, 21),
-        CABLE => twisted(6, CABLE_LAY, 14, 30),
+        ROPE => twisted(3, ROPE_LAY, 20, 12),
+        CABLE => twisted(6, CABLE_LAY, 20, 18),
         CORD => tube(12, 1, 1.0, |_| 0.5),
         LINK => link(),
         _ => return None,
@@ -41,15 +41,15 @@ pub(super) fn cordage(name: &str) -> Option<ModelData> {
     ))
 }
 
-/// Tube le long de X dont le rayon change avec l'angle ; `radius(angle)` tourne d'un tour complet
-/// sur la longueur quand il y a plusieurs anneaux.
+/// Tube le long de X dont le rayon change avec l'angle. Avec plusieurs anneaux, il est tordu d'un
+/// tour complet : ses arêtes suivent les creux entre les torons au lieu de les couper.
 fn tube(around: u32, rings: u32, length: f32, radius: impl Fn(f32) -> f32) -> MeshData {
     let mut mesh = MeshData::empty("cordage", 0);
     let turn = if rings > 1 { TAU } else { 0.0 };
     let at = |i: f32, k: f32| {
         let angle = k / around as f32 * TAU;
-        let r = radius(angle - turn * i / rings as f32);
-        let (s, c) = angle.sin_cos();
+        let r = radius(angle);
+        let (s, c) = (angle + turn * i / rings as f32).sin_cos();
         Vec3::new((i / rings as f32 - 0.5) * length, r * c, r * s)
     };
     for i in 0..=rings {
