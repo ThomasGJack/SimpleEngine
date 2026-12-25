@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 752 outils, en 66 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 756 outils, en 67 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -238,7 +238,7 @@ Elle est produite à partir du moteur : 752 outils, en 66 groupes. La colonne «
 | `export_profile` | run | Écrit l'enregistrement du profileur en trace Chrome JSON dans `profiles/<name>.json` (ouvrable dans https://ui.perfetto.dev ou chrome://tracing) |
 | `fidelity_accept` | run | Accepte exprès l'écart d'aujourd'hui de la ligne `line` (identifiant donné par fidelity_board) : ses mesures passées sont oubliées, et une ligne rouge parce que son écart avait grandi redevient juste |
 | `fidelity_board` | read | Dernier tableau de fidélité : un verdict par sujet (fidèle, proche, à revoir) en une phrase, puis chaque ligne rouge avec sa valeur attendue, sa source, sa mesure, son écart, son coût et les commits qui l'ont probablement causée |
-| `fidelity_check` | run | Le moteur est-il toujours fidèle à la réalité ? |
+| `fidelity_check` | run | Le moteur est-il toujours fidèle à la réalité ? Compare le moteur à toutes ses références (lois de la physique, voiture, sons, liquides, lumière, images, vitesse) en arrière-plan et rend la main tout de suite ; lire le résultat avec fidelity_board |
 | `get_gpu_recovery` | read | Reprises du rendu après une perte du GPU : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente |
 | `get_profile` | read | Statistiques du profileur (en cours ou dernier enregistrement) |
 | `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture et une copie de la scène, que `fidelity_check` redessine) |
@@ -886,9 +886,9 @@ Elle est produite à partir du moteur : 752 outils, en 66 groupes. La colonne «
 | `physics_load` | read | Mesure ce que cette machine peut simuler : `bodies` caisses dont `active` brassées sans arrêt (les autres dorment en piles), sur un seul fil puis sur plusieurs, avec les réglages du projet |
 | `physics_raycast` | read | Lance un rayon dans le monde physique 3D (terrain, bâtiments, personnages, véhicules, ragdolls, objets) de `from` vers `to`, ou dans la direction `dir` sur `max_distance` mètres (1000 par défaut) |
 | `physics_reference` | read | Banc de physique de référence : simule des scènes dont le résultat est connu par la formule (chute, pendule, rebond, plan incliné, choc, pile de 10 caisses pendant 60 s, corps articulé) avec le moteur et les réglages du projet, puis compare |
-| `physics_trials` | read | Vérifie la physique du moteur : rejoue dix essais de référence (chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente et inertie, tir freiné par l'air, choc contre un mur de caisses, flottaison, décollage, décrochage) et les compare image par image |
 | `physics_show` | read | Dessine les formes de collision par-dessus les modèles, ou les cache (touche F9 en jeu et dans l'éditeur) : bleu le décor, orange les véhicules, vert ce qui bouge, violet les zones traversables, rouge les glissières et obstacles d'une course |
 | `physics_sweep` | read | Déplace une forme de `from` à `to` dans le monde physique 3D et renvoie le premier contact : part du trajet parcourue (0 à 1), position atteinte, point, normale, couche et entité ; `hit: null` si le passage est libre |
+| `physics_trials` | read | Vérifie la physique du moteur : rejoue dix essais de référence (chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente et inertie, tir freiné par l'air, choc contre un mur de caisses, flottaison, décollage, décrochage) et les compare image par image |
 | `physics_world` | read | État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles |
 
 ## Pixel art
