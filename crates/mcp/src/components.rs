@@ -180,6 +180,7 @@ pub fn starting_value(name: &str) -> Value {
             json!({"size": [4, 2.5, 4], "shape": "box", "contents": [{"gas": "air", "mass": 48.2}]})
         }
         "GrassField" => json!({"area": [20, 20]}),
+        "PhysicsTrial" => json!({"trial": "04"}),
         "Planting" => {
             json!({"area": [60, 60], "plants": [{"species": "oak", "density": 0.05}]})
         }

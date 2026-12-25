@@ -586,7 +586,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AP — Physique vérifiée
 
-### [ ] Phase 179 — Dix essais de physique de référence
+### [x] Phase 179 — Dix essais de physique de référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** le banc de la phase 150 compare le moteur à des formules, surtout à l'arrivée. Le mainteneur a fourni dix essais complets, avec l'état de chaque objet à chaque image et une vidéo pour l'œil. Ils couvrent aussi ce que ce banc ne teste pas : l'air, l'eau, le roulement, les autres gravités et l'aile.
 - **Référence :** [`docs/reference-physique/`](docs/reference-physique/README.md). Les CSV font foi ; les vidéos servent au contrôle visuel. Le README donne les paramètres, les tolérances et les limites.
@@ -617,6 +617,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** les lois ajoutées ou corrigées pour passer les dix essais allongent de moins de 2 % le calcul de la physique du banc de la phase 117 ; hors essai, les mesures ne coûtent rien ;
   - **débutant :** une balle, une caisse ou un avion posé avec ses réglages de départ se comporte comme dans les essais, sans choisir ni masse volumique, ni frottement, ni sous-pas ;
   - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
+- **État (2026-12-25) :** fait. Les dix essais passent à 60 et à 20 ticks par seconde (`se_trials`, outil MCP `physics_trials`) ; leurs scènes sont dans `demos/essais-physique`, cadrées comme les vidéos. Le vol d'un corps libre est maintenant exact, et le banc de la phase 117 ne ralentit pas (19,5 ms avant, 18,8 ms après). La feuille A4 dans l'air reste indicative. Choix et écarts : `docs/decisions.md`.
 
 ## Bloc AQ — Habiller son jeu
 
