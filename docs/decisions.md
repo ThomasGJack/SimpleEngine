@@ -3009,4 +3009,4 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Hauteur absente d'un modèle | Retrouvée à partir de la normal map (Frankot et Chellappa, 1988) ; sinon une image est demandée | La luminosité d'une photo n'est pas une hauteur : un joint clair ressortirait |
 | Hauteur d'une matière Patine | Étirée du point le plus bas au plus haut avant d'être rangée | La profondeur réglée est la vraie, et le haut des pierres reste au ras du sol |
 
-**Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau.
+**Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau. Le pilote logiciel des conteneurs (lavapipe) n'applique pas l'anisotropie aux images lues au fond du relief : au loin, un mur vu en rasant y paraît lisse, même sans aucun creux.
