@@ -12,7 +12,7 @@ use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
 use crate::cabin::Cabin;
-use crate::damage::{VehicleDamage, VehicleDebris, VehicleShell};
+use crate::damage::{BlackBox, VehicleDamage, VehicleDebris, VehicleShell};
 use crate::error::VehicleError;
 use crate::hull::VehicleHull;
 use crate::land::rail::RailTrack;
@@ -249,7 +249,8 @@ pub fn seat_offset(params: &VehicleParams, seat: usize) -> Vec3 {
 /// Enregistre les composants « Vehicle », « VehicleState », « Seats », « Seated »,
 /// « VehicleControls », « VehicleAi », « VehicleRigging », « VehicleLights »,
 /// « VehicleEquipment »,
-/// « VehicleHull », « VehicleDamage », « VehicleShell », « VehicleDebris » et « RailTrack ». Sans effet s'ils le sont déjà.
+/// « VehicleHull », « VehicleDamage », « VehicleShell », « VehicleDebris », « BlackBox » et
+/// « RailTrack ». Sans effet s'ils le sont déjà.
 ///
 /// # Errors
 /// Nom déjà pris par un autre composant.
@@ -281,6 +282,7 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
     registry.link_entities("VehicleDebris", |v, map| {
         se_ecs::link_id(v.get_mut("owner"), map);
     });
+    registry.register::<BlackBox>("BlackBox")?;
     registry.register::<RailTrack>("RailTrack")?;
     registry.register::<crate::skid::TyreEffects>("TyreEffects")?;
     Ok(())

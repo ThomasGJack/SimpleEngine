@@ -21,11 +21,13 @@ use se_physics::{
     RigidBody3d,
 };
 
+use super::black_box::Shock;
+use super::crush::front_length;
 use super::parts::{Layout, Parts, Role};
 use super::shape::{bent, dents_on};
 use super::strike::{Frame, Outcome, blast, pierce, strike, torn_by_wind};
 use super::tools::announce;
-use super::{Crash, EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell};
+use super::{BlackBox, Crash, EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell};
 use crate::components::Vehicle;
 use crate::hull::VehicleHull;
 use crate::params::{VehicleKind, VehicleParams};
@@ -145,6 +147,8 @@ pub(super) struct Subject {
     shell: VehicleShell,
     pub(super) low: Vec3,
     pub(super) high: Vec3,
+    mass: f32,
+    front: f32,
     layout: std::sync::Arc<Layout>,
     stiffness: f32,
     hold: f32,
@@ -179,6 +183,8 @@ impl Subject {
             entity,
             low,
             high,
+            mass: vehicle.params.mass(),
+            front: front_length(&vehicle.params),
             layout,
             stiffness: stiffness * shell.stiffness,
             hold: hold * shell.hold,
@@ -190,6 +196,8 @@ impl Subject {
         Frame {
             low: self.low,
             high: self.high,
+            mass: self.mass,
+            front: self.front,
             layout: &self.layout,
             stiffness: self.stiffness,
             hold: self.hold,
@@ -362,10 +370,14 @@ fn suffer(world: &mut World, subject: &Subject, blows: Vec<Blow>) {
     let mut all = Outcome::default();
     let mut holes = Vec::new();
     let mut jolt = 0.0f32;
+    let mut shocks = Vec::new();
+    let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     for blow in blows {
         let out = match blow {
             Blow::Crash(crash) => {
                 jolt = jolt.max(crash.jolt);
+                shocks.extend(Shock::of(&crash, tick, dt));
                 strike(&frame, &mut damage, &crash)
             }
             Blow::Bullet(at, way, energy, radius) => {
@@ -388,8 +400,18 @@ fn suffer(world: &mut World, subject: &Subject, blows: Vec<Blow>) {
             state.car.tyre_hole[wheel] = state.car.tyre_hole[wheel].max(hole);
         }
     }
-    if all.changed {
-        settle(world, subject, damage, &all.fallen, jolt);
+    let torn = if all.changed {
+        settle(world, subject, damage, &all.fallen, jolt)
+    } else {
+        0.0
+    };
+    if let Some(last) = shocks.last_mut() {
+        last.parts_kj = (torn / 10.0).round() / 100.0;
+        let mut kept = world.get::<BlackBox>(entity).cloned().unwrap_or_default();
+        for shock in shocks {
+            kept.note(shock);
+        }
+        world.entity_mut(entity).insert(kept);
     }
 }
 
@@ -406,17 +428,24 @@ pub(super) fn feel(state: &mut VehicleState, damage: &VehicleDamage, fallen: &[R
     }
 }
 
-/// Écrit les dégâts, fait tomber les pièces et prévient les scripts.
-fn settle(world: &mut World, subject: &Subject, damage: VehicleDamage, fallen: &[Role], jolt: f32) {
+/// Écrit les dégâts, fait tomber les pièces et prévient les scripts. Renvoie l'énergie (J) que
+/// les pièces emportent en se détachant.
+fn settle(
+    world: &mut World,
+    subject: &Subject,
+    damage: VehicleDamage,
+    fallen: &[Role],
+    jolt: f32,
+) -> f32 {
     let entity = subject.entity;
     if let Some(mut state) = world.get_mut::<VehicleState>(entity) {
         feel(&mut state, &damage, fallen);
     }
     let before = world.get::<VehicleDamage>(entity).cloned();
     announce(world, entity, &before.unwrap_or_default(), &damage, jolt);
-    for role in fallen {
-        drop_piece(world, subject, &damage, *role);
-    }
+    let torn = (fallen.iter())
+        .map(|role| drop_piece(world, subject, &damage, *role))
+        .sum();
     let known = world.get::<Wear>(entity).copied().unwrap_or_default();
     let felt = world
         .get::<VehicleState>(entity)
@@ -424,13 +453,19 @@ fn settle(world: &mut World, subject: &Subject, damage: VehicleDamage, fallen: &
     world
         .entity_mut(entity)
         .insert((damage, Wear { felt, ..known }));
+    torn
 }
 
-/// Une pièce quitte le véhicule et devient un objet de la scène.
-fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role: Role) {
+/// Une pièce quitte le véhicule et devient un objet de la scène. Renvoie l'énergie (J) de son
+/// élan par rapport à lui.
+fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role: Role) -> f32 {
     let Some(piece) = fallen_piece(world, subject, damage, role) else {
-        return;
+        return 0.0;
     };
+    let away = world
+        .get::<VehicleState>(subject.entity)
+        .map_or(Vec3::ZERO, |s| piece.3.velocity - s.velocity);
+    let torn = 0.5 * piece_mass(role) * away.length_squared();
     let order = next_order(world);
     let left = subject.shell.debris_seconds;
     let age = Age {
@@ -439,6 +474,18 @@ fn drop_piece(world: &mut World, subject: &Subject, damage: &VehicleDamage, role
         order,
     };
     world.spawn((piece, age, Replicated));
+    torn
+}
+
+/// Masse d'une pièce tombée (kg).
+fn piece_mass(role: Role) -> f32 {
+    match role {
+        _ if role.wheel().is_some() => 20.0,
+        Role::Hood | Role::Trunk => 16.0,
+        _ if role.is_door() => 28.0,
+        Role::MirrorL | Role::MirrorR => 1.5,
+        _ => 6.0,
+    }
 }
 
 fn next_order(world: &mut World) -> u64 {
@@ -499,25 +546,16 @@ pub(super) fn fallen_piece(
     let out = q * Vec3::new((seat - center).x, 0.4, (seat - center).z).normalize_or(Vec3::Y);
     let arm = q * seat;
     let velocity = state.velocity + Vec3::Y.cross(arm) * state.yaw_rate + out * 1.6;
-    let (shape, turn, mass) = if wheel {
+    let mass = piece_mass(role);
+    let (shape, turn) = if wheel {
         // Le cylindre de la physique est debout : la roue roule sur son axe.
         let shape = ColliderShape3d::Cylinder {
             half_height: half.x,
             radius: half.y.max(half.z),
         };
-        (shape, WHEEL_TURN, 20.0)
+        (shape, WHEEL_TURN)
     } else {
-        let mass = match role {
-            Role::Hood | Role::Trunk => 16.0,
-            _ if role.is_door() => 28.0,
-            Role::MirrorL | Role::MirrorR => 1.5,
-            _ => 6.0,
-        };
-        (
-            ColliderShape3d::Box { half_extents: half },
-            Quat::IDENTITY,
-            mass,
-        )
+        (ColliderShape3d::Box { half_extents: half }, Quat::IDENTITY)
     };
     let volume = match &shape {
         ColliderShape3d::Cylinder {
@@ -602,7 +640,9 @@ fn live_on(world: &mut World, dt: f32) {
         };
         if wear.felt > 0.0 && now == 0.0 && wear.seen == changed(world) {
             // Réparée ou remise en piste par une autre voie : la tôle suit.
-            world.entity_mut(entity).remove::<(VehicleDamage, Wear)>();
+            world
+                .entity_mut(entity)
+                .remove::<(VehicleDamage, Wear, BlackBox)>();
             continue;
         }
         if engine != EngineTrouble::Fire {

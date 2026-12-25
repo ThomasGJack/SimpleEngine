@@ -14,9 +14,10 @@ use super::crush::absorbed;
 use super::parts::{Layout, Named, Parts, Role, named};
 use super::step::{Subject, bends, fallen_piece, feel, mend, metal};
 use super::strike::{dent_of, strike};
-use super::{Crash, EngineTrouble, VehicleDamage, VehicleDebris, VehicleShell};
+use super::trials::{Trial, TrialReport, WALL};
+use super::{BlackBox, Crash, EngineTrouble, Shock, VehicleDamage, VehicleDebris, VehicleShell};
 use crate::components::Vehicle;
-use crate::impact::hit_wall;
+use crate::impact::{Obstacle, WallHit, hit_wall};
 use crate::params::VehicleParams;
 use crate::seats::{ensure_id, vehicle_ids, vehicle_of};
 use crate::state::{MachineState, VehicleState};
@@ -26,8 +27,6 @@ pub const DAMAGE_MESSAGE: &str = "vehicle_damage";
 
 /// Vitesse la plus grande d'un choc d'essai (km/h).
 const MOST_KMH: f32 = 400.0;
-/// Largeur de l'obstacle par défaut : un mur (m).
-const WALL: f32 = 4.0;
 
 /// Nombre arrondi au centième, sans les chiffres en trop d'un `f32`.
 fn short(v: f32) -> f64 {
@@ -369,6 +368,9 @@ pub struct CrashWish {
     pub energy_kj: Option<f32>,
     /// Largeur de l'obstacle (m) : 4 un mur (défaut), 0,3 un poteau.
     pub width: Option<f32>,
+    /// Essai normalisé ([`Trial`]), à la place de tout le reste : le rapport compare la
+    /// voiture à de vrais essais.
+    pub trial: Option<String>,
 }
 
 /// Côtés d'un choc d'essai : nom, nom français, et vers où la tôle est poussée.
@@ -396,6 +398,12 @@ pub struct CrashReport {
     pub face: &'static str,
     /// Enfoncement ajouté par ce choc (cm) ; 0 : une éraflure.
     pub depth_cm: f64,
+    /// Ce que la voiture a mesuré : décélération, durée, rebond, énergies, courbes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub black_box: Option<Shock>,
+    /// Comparaison à de vrais essais, si un essai normalisé était demandé.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<TrialReport>,
     /// Ce qui a cassé.
     #[serde(flatten)]
     pub news: News,
@@ -463,15 +471,18 @@ fn aim(wish: &CrashWish, low: Vec3, high: Vec3) -> Result<(Vec3, Vec3), String> 
     Ok((point.clamp(low, high), push))
 }
 
-/// Lance le véhicule à `speed` m/s contre un obstacle fixe, sans le déplacer : énergie que la
-/// tôle absorbe (J), changement de vitesse (m/s) et état avec les dégâts de conduite. C'est le
-/// calcul des vrais chocs ([`hit_wall`]).
+/// Lance le véhicule à `speed` m/s contre un obstacle fixe large de `width` m, sans le déplacer.
+/// `at`, `push`, `way` : point touché, poussée de la tôle et sens du mouvement, dans son repère.
+/// Renvoie ce que la tôle encaisse, et l'état avec les dégâts de conduite. C'est le calcul des vrais
+/// chocs ([`hit_wall`]).
 fn hit(
     params: &VehicleParams,
     state: &VehicleState,
-    (at, push): (Vec3, Vec3),
+    body: (Vec3, Vec3),
+    (at, push, way): (Vec3, Vec3, Vec3),
+    width: f32,
     speed: f32,
-) -> (f32, f32, VehicleState) {
+) -> (WallHit, VehicleState) {
     let level = VehicleState {
         pitch: 0.0,
         roll: 0.0,
@@ -483,14 +494,25 @@ fn hit(
     let flat = Vec2::new(out.x, out.z).try_normalize();
     let (Some(normal), true) = (flat.filter(|_| push.y.abs() <= 0.7), params.breaks()) else {
         // Chute sur le toit, ou véhicule sans dégâts de conduite.
-        return (absorbed(speed, 1.0 / params.mass().max(1.0)), speed, *state);
+        let hit = WallHit {
+            closing: speed,
+            energy: absorbed(speed, 1.0 / params.mass().max(1.0)),
+            jolt: speed,
+            told: None,
+        };
+        return (hit, *state);
     };
     let mut trial = VehicleState {
-        velocity: Vec3::new(-normal.x, 0.0, -normal.y) * speed,
+        velocity: turn * way * speed,
         ..level
     };
     let point = trial.position + turn * at;
-    let (energy, jolt) = hit_wall(params, &mut trial, Vec2::new(point.x, point.z), normal);
+    let wall = Obstacle {
+        point: Vec2::new(point.x, point.z),
+        normal,
+        reach: (-0.5 * width, 0.5 * width),
+    };
+    let hit = hit_wall(params, &mut trial, body, wall);
     let mut hurt = *state;
     hurt.car.damage = trial.car.damage;
     hurt.car.burst = trial.car.burst;
@@ -498,7 +520,36 @@ fn hit(
         spin: state.machine.spin,
         ..trial.machine
     };
-    (energy, jolt, hurt)
+    (hit, hurt)
+}
+
+/// Essai normalisé demandé par `wish`.
+fn trial_of(
+    world: &World,
+    entity: Entity,
+    id: EntityId,
+    wish: &CrashWish,
+) -> Result<Option<Trial>, String> {
+    let Some(name) = &wish.trial else {
+        return Ok(None);
+    };
+    let trial = Trial::named(name)?;
+    let alone = CrashWish {
+        trial: wish.trial.clone(),
+        ..CrashWish::default()
+    };
+    if *wish != alone {
+        return Err("`trial` fixe déjà le côté, la vitesse et la largeur : le donner seul".into());
+    }
+    if world
+        .get::<VehicleDamage>(entity)
+        .is_some_and(|d| !d.is_none())
+    {
+        return Err(format!(
+            "un essai se fait sur une voiture neuve : réparer d'abord le véhicule {id}"
+        ));
+    }
+    Ok(Some(trial))
 }
 
 /// Frappe le véhicule `id` pour essai, sans le conduire ni le déplacer. Passer ensuite
@@ -517,21 +568,30 @@ pub fn crash_command(
     }
     let subject =
         Subject::of(world, entity).ok_or_else(|| format!("le véhicule {id} ne se casse pas"))?;
-    let aimed = aim(wish, subject.low, subject.high)?;
-    let width = within("width", wish.width.unwrap_or(WALL), 0.05, 20.0)?;
-    let try_at = |speed: f32| hit(&vehicle.params, &state, aimed, speed);
+    let trial = trial_of(world, entity, id, wish)?;
+    let aimed = match trial {
+        Some(t) => t.aim(subject.low, subject.high),
+        None => {
+            let (at, push) = aim(wish, subject.low, subject.high)?;
+            (at, push, -push)
+        }
+    };
+    let wide = trial.map_or(wish.width.unwrap_or(WALL), Trial::width);
+    let width = within("width", wide, 0.05, 20.0)?;
+    let body = (subject.low, subject.high);
+    let try_at = |speed: f32| hit(&vehicle.params, &state, body, aimed, width, speed);
     let speed = match (wish.speed_kmh, wish.energy_kj) {
         (Some(_), Some(_)) => {
             return Err("donner `speed_kmh` ou `energy_kj`, pas les deux".into());
         }
         (None, Some(kj)) => {
             let most = MOST_KMH / 3.6;
-            within("energy_kj", kj, 0.1, try_at(most).0 / 1000.0)?;
+            within("energy_kj", kj, 0.1, try_at(most).0.energy / 1000.0)?;
             // L'énergie croît avec la vitesse : 30 moitiés suffisent.
             let (mut low, mut high) = (0.0, most);
             for _ in 0..30 {
                 let middle = 0.5 * (low + high);
-                if try_at(middle).0 < kj * 1000.0 {
+                if try_at(middle).0.energy < kj * 1000.0 {
                     low = middle;
                 } else {
                     high = middle;
@@ -539,16 +599,22 @@ pub fn crash_command(
             }
             high
         }
-        (kmh, None) => within("speed_kmh", kmh.unwrap_or(50.0), 1.0, MOST_KMH)? / 3.6,
+        (kmh, None) => {
+            let usual = trial.map_or(50.0, Trial::speed_kmh);
+            within("speed_kmh", kmh.unwrap_or(usual), 1.0, MOST_KMH)? / 3.6
+        }
     };
-    let (energy, jolt, mut hurt) = try_at(speed);
+    let (hit, mut hurt) = try_at(speed);
+    let (energy, jolt) = (hit.energy, hit.jolt);
     let crash = Crash {
         at: aimed.0,
         push: aimed.1,
         energy,
         jolt,
         reach: (-0.5 * width, 0.5 * width),
-        band: None,
+        closing: hit.closing,
+        told: hit.told,
+        ..Crash::default()
     };
     let before = world
         .get::<VehicleDamage>(entity)
@@ -559,6 +625,16 @@ pub fn crash_command(
     let out = strike(&subject.frame(), &mut damage, &crash);
     feel(&mut hurt, &damage, &out.fallen);
     let mut commands = vec![set(id, "VehicleState", &hurt)?];
+    let tick = world.get_resource::<se_core::Tick>().map_or(0, |t| t.0);
+    let dt = world
+        .get_resource::<se_core::FixedStep>()
+        .map_or(0.05, |s| s.0);
+    let shock = Shock::of(&crash, tick, dt);
+    if let Some(shock) = &shock {
+        let mut kept = world.get::<BlackBox>(entity).cloned().unwrap_or_default();
+        kept.note(shock.clone());
+        commands.push(set(id, "BlackBox", &kept)?);
+    }
     if out.changed {
         commands.push(set(id, "VehicleDamage", &damage)?);
     }
@@ -578,15 +654,34 @@ pub fn crash_command(
             scene_order: None,
         });
     }
+    let trial = trial.zip(shock.as_ref()).map(|(t, shock)| {
+        let ground = -vehicle.params.standing_height();
+        t.compare(&subject.frame(), ground, shock, &damage)
+    });
     let report = CrashReport {
         speed_kmh: short(speed * 3.6),
         energy_kj: short(energy / 1000.0),
         face: face_name(aimed.1),
         depth_cm: f64::from((depth * 100.0).round()),
+        trial,
+        black_box: shock,
         news: News::between(&before, &damage, &hurt, jolt),
     };
     let label = format!("choc de {:.0} km/h sur le véhicule {id}", speed * 3.6);
     Ok((Command::Batch { label, commands }, report))
+}
+
+/// Chocs notés par la boîte noire du véhicule `id`, du plus ancien au plus récent ; vide :
+/// aucun depuis sa dernière réparation.
+///
+/// # Errors
+/// Véhicule inconnu.
+pub fn black_box(world: &mut World, id: EntityId) -> Result<Vec<Shock>, String> {
+    let (entity, ..) = vehicle_of(world, id).map_err(|e| e.to_string())?;
+    Ok(world
+        .get::<BlackBox>(entity)
+        .map(|b| b.shocks.clone())
+        .unwrap_or_default())
 }
 
 /// Pièces de carrosserie désignées par un nom français ou anglais (`hood`, « portière avant
@@ -632,6 +727,12 @@ pub fn mend_commands(
             }
         } else {
             set(id, "VehicleDamage", &damage)?
+        });
+    }
+    if which.is_none() && world.get::<BlackBox>(entity).is_some() {
+        commands.push(Command::RemoveComponent {
+            id,
+            name: "BlackBox".into(),
         });
     }
     for piece in on_ground(world, id) {

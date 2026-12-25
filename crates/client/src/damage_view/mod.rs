@@ -9,6 +9,7 @@
 mod engine;
 mod lamps;
 mod pieces;
+mod replay;
 mod wheels;
 
 use std::collections::{HashMap, HashSet};
@@ -32,14 +33,16 @@ use se_vehicle::damage::{Detail, Layout, Role, bent};
 use se_vehicle::hull::settle;
 use se_vehicle::mechanism::{Around, Mechanism, Part, Rig};
 use se_vehicle::{
-    EngineTrouble, Seated, Vehicle, VehicleDamage, VehicleDebris, VehicleEquipment, VehicleKind,
-    VehicleLights, VehicleState,
+    BlackBox, EngineTrouble, Seated, Vehicle, VehicleDamage, VehicleDebris, VehicleEquipment,
+    VehicleKind, VehicleLights, VehicleState,
 };
 
 use crate::model_cache::ModelCache;
 use crate::view3d::Scene3d;
 use lamps::{Halo, Shine, Sockets, Torches, beam_profile, halos, is_dark, lit, shine_of, turned};
 use pieces::{CarModel, DOORS, On, Slot, Wreck};
+pub(crate) use replay::OwnCar;
+use replay::Replay;
 use wheels::Motion;
 pub(crate) use wheels::Rolling;
 
@@ -66,6 +69,9 @@ const MAX_JOBS: usize = 3;
 const SHARDS_LIFE: f64 = 4.0;
 /// Feux simulés en volume au plus ; les autres sont en particules.
 const MAX_FIRES: usize = 2;
+
+/// En deçà (m) du milieu d'une voiture, on la regarde de l'intérieur.
+const INSIDE: f32 = 1.6;
 
 /// D'où et quand on regarde.
 pub(crate) struct Look {
@@ -282,6 +288,29 @@ impl CarViews {
                 seen.kept.will_change(place, *was);
             }
         }
+        let step = world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        let own = world.get_resource::<OwnCar>().copied();
+        for row in &rows {
+            // Du siège du conducteur, la vue suit déjà la voiture.
+            let driven = own.is_some_and(|o| o.entity == row.entity);
+            let Some(shock) = world
+                .get::<BlackBox>(row.entity)
+                .and_then(|b| b.shocks.last())
+                .filter(|_| !driven && row.distance > INSIDE)
+            else {
+                continue;
+            };
+            let lag = shock.lag(shock.since(scene.instant, step), step);
+            if lag != 0.0
+                && let Some(at) = scene.instances.get_mut(row.place)
+            {
+                let way = at.transform.transform_vector3(-shock.push);
+                let way = Vec3::new(way.x, 0.0, way.z).normalize_or_zero();
+                at.transform = Mat4::from_translation(way * lag) * at.transform;
+            }
+        }
         let ids: HashMap<_, Entity> = (rows.iter())
             .filter_map(|r| Some((*world.get::<EntityId>(r.entity)?, r.entity)))
             .collect();
@@ -436,19 +465,41 @@ impl CarViews {
             }
         };
         let (low, high) = body_box(&vehicle.params);
-        let wreck = damage.map(|d| Wreck {
-            dents: d.sound_dents().copied().collect(),
-            broken: d.broken,
-            loose: d.loose,
-            gone: d.gone,
-            cracks: d.cracks.iter().copied().filter(|c| c.is_finite()).collect(),
-            center: (low + high) * 0.5,
+        let step = world
+            .get_resource::<se_core::FixedStep>()
+            .map_or(0.05, |s| s.0);
+        let ahead = world
+            .get_resource::<OwnCar>()
+            .filter(|o| o.entity == row.entity)
+            .map_or(0.0, |o| o.ahead);
+        let known_shocks = world.get::<BlackBox>(row.entity);
+        let replay = Replay::of(known_shocks, scene.instant + ahead, step);
+        // Tant que la tôle n'a pas assez plié, vitres et pièces sont celles d'avant le choc.
+        let holds = replay.is_some_and(|r| r.holds());
+        let wreck = damage.map(|d| {
+            let mut dents: Vec<_> = d.sound_dents().copied().collect();
+            if let Some(replay) = replay {
+                replay.rewind(&mut dents);
+            }
+            let parts = view.before.as_ref().filter(|_| holds).unwrap_or(d);
+            Wreck {
+                dents,
+                broken: parts.broken,
+                loose: parts.loose,
+                gone: d.gone,
+                cracks: (parts.cracks.iter().copied())
+                    .filter(|c| c.is_finite())
+                    .collect(),
+                center: (low + high) * 0.5,
+            }
         });
         self.fold(&mut view, &car, wreck.as_ref(), gpu, paint, look.wait);
-        if known {
-            self.burst(scene, &car, &view, damage, &base);
+        if !holds || view.before.is_none() {
+            if known {
+                self.burst(scene, &car, &view, damage, &base);
+            }
+            view.before = Some(damage.cloned().unwrap_or_default());
         }
-        view.before = Some(damage.cloned().unwrap_or_default());
         if !car.blades().is_empty() && self.disc.is_none() {
             self.disc = ModelData::builtin("@cylindre")
                 .and_then(|disc| gpu.1.load_dynamic_model(gpu.0, &disc, None).ok());

@@ -137,6 +137,43 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("nombre attendu : {v}"))
 }
 
+/// « Lance cette voiture contre un mur à 50 km/h » : un appel rend le tableau, la boîte noire
+/// garde les courbes, réparer la vide et annuler rend tout.
+#[test]
+fn a_wall_trial_returns_the_table_and_fills_the_black_box() {
+    let mut rig = Rig::new("casse_essai");
+    let id = rig.car("casse_essai", 0.0);
+    for trial in ["wall_50", "wall_56", "pole_front_40", "pole_side_32"] {
+        let hit = rig.ok("vehicle_crash", json!({ "id": id, "trial": trial }));
+        assert_eq!(hit["trial"]["ok"], true, "{hit}");
+        assert!(hit["trial"]["rows"].as_array().unwrap().len() >= 2, "{hit}");
+        assert!(hit["black_box"]["decel_g"].is_null(), "{hit}");
+        let read = rig.ok("vehicle_black_box", json!({ "id": id, "curves": true }));
+        let shock = &read["shocks"][0];
+        assert_eq!(shock["peak_g"], hit["black_box"]["peak_g"], "{read}");
+        assert!(shock["decel_g"].as_array().unwrap().len() > 30, "{read}");
+        // Un essai se fait sur une voiture neuve.
+        let error = rig
+            .call("vehicle_crash", json!({ "id": id, "trial": trial }))
+            .unwrap_err();
+        assert!(error.contains("réparer"), "{error}");
+        rig.ok("vehicle_repair", json!({ "id": id }));
+        let read = rig.ok("vehicle_black_box", json!({ "id": id }));
+        assert_eq!(read["shocks"], json!([]), "{read}");
+    }
+    let error = rig
+        .call("vehicle_crash", json!({ "id": id, "trial": "mur" }))
+        .unwrap_err();
+    assert!(error.contains("pole_side_32"), "{error}");
+    let error = rig
+        .call(
+            "vehicle_crash",
+            json!({ "id": id, "trial": "wall_50", "speed_kmh": 70 }),
+        )
+        .unwrap_err();
+    assert!(error.contains("seul"), "{error}");
+}
+
 #[test]
 fn a_test_crash_breaks_the_front_and_undo_gives_the_car_back() {
     let mut rig = Rig::new("casse_choc");
@@ -392,6 +429,7 @@ function on_start(self: EntityId)
     vehicle.shell(auto, { stiffness = 0.8 })
     local coup = vehicle.crash(auto, { side = "front", speed_kmh = 60 })
     local etat = vehicle.damage(auto)
+    local boite = vehicle.black_box(auto)
     local repare = vehicle.repair(auto, "hood")
     local reste = vehicle.damage(auto)
     vehicle.repair(auto)
@@ -399,7 +437,7 @@ function on_start(self: EntityId)
     entity.set(self, "Data", {
         tombees = coup.fallen, creux = etat.dents[1].depth_cm, raideur = etat.shell.stiffness,
         repare = repare, encore = #reste.dents, neuve = vehicle.damage(auto).intact,
-        erreur = tostring(erreur),
+        erreur = tostring(erreur), pic = boite[1].peak_g, points = #boite[1].decel_g,
     })
 end
 function choc(self: EntityId, info: any, auto: EntityId?)
@@ -428,6 +466,8 @@ end
     let logs = rig.call("get_logs", json!({}));
     assert!(has(&found["tombees"], "bumper_front"), "{found} {logs:?}");
     assert!(num(&found["creux"]) > 45.0, "{found}");
+    assert!((20.0..60.0).contains(&num(&found["pic"])), "{found}");
+    assert!(num(&found["points"]) > 30.0, "{found}");
     assert!((num(&found["raideur"]) - 0.8).abs() < 1e-3, "{found}");
     assert_eq!(found["repare"], json!(["hood"]));
     assert_eq!(num(&found["encore"]), 1.0);

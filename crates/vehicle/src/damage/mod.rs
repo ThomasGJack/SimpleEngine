@@ -2,7 +2,9 @@
 //!
 //! - [`details`] : volant, aiguilles, écrans et feux, animés d'après leur nom.
 //! - [`parts`] : les pièces d'un modèle, d'après les noms de ses objets.
-//! - [`crush`] : l'énergie du choc donne l'enfoncement de la tôle.
+//! - [`crush`] : la résistance de la tôle, le déroulé d'un choc, l'enfoncement.
+//! - [`black_box`] : ce qu'une voiture a mesuré de ses chocs.
+//! - [`trials`] : les trois chocs normalisés, comparés aux vrais essais.
 //! - [`shape`] : la forme froissée, la même chez tous les joueurs.
 //! - [`strike`] : ce qu'un choc plie, casse et arrache.
 //! - [`step`] : les chocs du tick, le feu, les pièces tombées.
@@ -12,6 +14,7 @@
 //! dégâts qui changent la conduite restent dans l'état de la voiture
 //! ([`crate::CarState::damage`]) : le conducteur les prédit.
 
+pub mod black_box;
 pub mod crush;
 pub mod details;
 pub mod parts;
@@ -19,14 +22,16 @@ pub mod shape;
 pub mod step;
 pub mod strike;
 pub mod tools;
+pub mod trials;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use glam::Vec3;
 use se_command::EntityId;
 use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
+pub use black_box::{BlackBox, Shock};
 pub use details::{Axle, Detail, Gauge, Lamp, Side};
 pub use parts::{Layout, Named, Parts, Role};
 pub use shape::{Dent, bent, bent_normal, dents_on};
@@ -198,7 +203,7 @@ pub struct VehicleDebris {
 }
 
 /// Choc reçu par un véhicule pendant un pas, dans son repère.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Crash {
     /// Point de contact.
     pub at: Vec3,
@@ -212,6 +217,31 @@ pub struct Crash {
     pub reach: (f32, f32),
     /// Bas et haut touchés (m) ; `None` : toute la hauteur.
     pub band: Option<(f32, f32)>,
+    /// Vitesse d'approche (m/s) ; 0 : inconnue, `jolt` la remplace.
+    pub closing: f32,
+    /// Son déroulé, quand la physique l'a calculé.
+    pub told: Option<Told>,
+}
+
+/// Déroulé d'un choc, vu par un véhicule.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Told {
+    /// Force et enfoncements, instant par instant.
+    pub pulse: Arc<crush::Pulse>,
+    /// Sa tôle, dans `pulse`.
+    pub sheet: usize,
+    /// Enfoncement qui reste (m), réglage `damage_rate` compris.
+    pub depth: f32,
+    /// Raideur de sa tôle prise par le calcul.
+    pub stiffness: f32,
+    /// Sa masse (kg).
+    pub mass: f32,
+    /// Temps entre le premier contact et la fin du pas (s).
+    pub late: f32,
+    /// Énergie de mouvement perdue (J), par les deux véhicules s'ils sont deux.
+    pub lost: f32,
+    /// Part prise par le frottement (J).
+    pub rub: f32,
 }
 
 /// Chocs notés pendant un pas ([`crate::Ground::crash_log`]).
@@ -235,6 +265,9 @@ impl CrashLog {
     }
 }
 
+/// Part de sa longueur qu'une voiture peut perdre à chaque bout.
+pub(crate) const MOST_CRUSHED: f32 = 0.17;
+
 /// Mètres d'avant et d'arrière qu'une voiture réaliste a perdus : elle touche les murs et les
 /// autres d'autant plus tard. Tiré de son état, donc le même pour le conducteur qui prédit.
 #[must_use]
@@ -242,7 +275,7 @@ pub fn crushed(params: &VehicleParams, state: &VehicleState) -> (f32, f32) {
     let Some(p) = params.real_car() else {
         return (0.0, 0.0);
     };
-    let most = 0.17 * p.length;
+    let most = MOST_CRUSHED * p.length;
     (
         state.car.damage[0].clamp(0.0, 1.0) * most,
         state.car.damage[1].clamp(0.0, 1.0) * most,

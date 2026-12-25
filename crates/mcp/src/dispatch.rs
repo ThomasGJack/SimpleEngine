@@ -719,7 +719,7 @@ impl ToolContext<'_> {
         self.screenshot(args)
     }
 
-    fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
+    pub(crate) fn screenshot(&mut self, args: &Map<String, Value>) -> Out {
         let request = screenshot_request(args)?;
         let Some(capture) = self.screenshot.as_mut() else {
             return Err(
