@@ -155,6 +155,8 @@ pub(super) struct GpuMesh {
     pub(super) see_through: bool,
     /// Matière découpée par l'alpha de sa texture.
     pub(super) cut: bool,
+    /// Feuille sans épaisseur ([`MeshData::is_open`]) : le verre n'y a pas de dedans.
+    pub(super) open: bool,
     /// Rien ne se voit à travers la matière.
     pub(super) opaque: bool,
     /// Pareil sans les pipelines des cartes, où l'alpha de la texture compte toujours.
@@ -755,6 +757,7 @@ impl RaySurfaces {
             detail: detail_buffer(device, mesh),
             see_through,
             cut,
+            open: mesh.is_open(),
             opaque: m.base_color[3] >= 1.0 && !see_through && !cut,
             opaque_texture: self.opaque.get(mesh.material).copied().unwrap_or(true),
             morph: None,

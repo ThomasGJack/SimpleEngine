@@ -198,6 +198,60 @@ fn clear_glass_keeps_energy() {
     assert!((got - 1.0).abs() < 0.01, "verre : {got:.4} au lieu de 1");
 }
 
+/// Une vitre en simple feuille laisse voir derrière elle autant d'un côté que de l'autre : prise pour
+/// la sortie d'un bloc de verre, elle réfléchissait tout au-delà de 41° (paysage noir à travers un
+/// pare-brise, vu du volant).
+#[test]
+fn a_glass_sheet_is_clear_from_both_sides() {
+    let mut renderer = OffscreenRenderer::new(SIZE, SIZE).unwrap();
+    let sheet = renderer
+        .load_model(&ModelData::plane(4.0, [1.0; 4]))
+        .unwrap();
+    let cube = renderer
+        .load_model(&ModelData::cube(1.0, [1.0; 4]))
+        .unwrap();
+    let glass = MaterialOverride {
+        shading: ShadingModel::Glass,
+        opacity: 0.0,
+        ior: 1.5,
+        ..white(0.0, 0.0)
+    };
+    let bright = MaterialOverride {
+        base_color: [0.0, 0.0, 0.0, 1.0],
+        emissive: [1.0; 3],
+        ..white(0.0, 1.0)
+    };
+    // Regard à 60° de la normale : une face de verre d'indice 1,5 y reflète 8,9 % de la lumière.
+    let expected = 1.0 - 0.0892;
+    for side in [1.0, -1.0] {
+        let instances = [
+            ModelInstance {
+                material: Some(glass),
+                ..ModelInstance::new(sheet, Mat4::IDENTITY)
+            },
+            ModelInstance {
+                material: Some(bright),
+                ..ModelInstance::new(
+                    cube,
+                    Mat4::from_translation(Vec3::Y * -3.0 * side)
+                        * Mat4::from_scale(Vec3::new(60.0, 0.1, 60.0)),
+                )
+            },
+        ];
+        let eye = Vec3::new(0.0, side, 3.0_f32.sqrt());
+        let f = frame(&instances, Camera3d::look_at(eye, Vec3::ZERO), 0.0);
+        let Some(r) = reference(&mut renderer, &f, 256, 8) else {
+            return;
+        };
+        let got = disk_mean(&r.hdr, 0.03)[1];
+        println!("vitre sans épaisseur, côté {side} : {got:.4}");
+        assert!(
+            (got - expected).abs() < 0.02,
+            "côté {side} : {got:.4} au lieu de {expected}"
+        );
+    }
+}
+
 /// Une boîte blanche fermée ne change pas l'énergie : tous les rebonds comptent.
 #[test]
 fn bounces_add_up_in_a_closed_box() {
