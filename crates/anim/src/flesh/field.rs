@@ -48,6 +48,8 @@ const RESCUE: f32 = 0.06;
 const SEARCH: f32 = 0.4;
 /// Images pendant lesquelles un membre loin de tout est cru sur parole.
 const TRUST: u8 = 16;
+/// Déplacement (m) sous lequel un membre endormi ne regarde pas de nouveau autour de lui.
+const UNMOVED: f32 = 2e-4;
 /// Où chercher le décor, en part de la longueur d'un membre.
 const PROBES: [f32; 3] = [0.15, 0.5, 0.85];
 /// Demi-largeur (part de la longueur) où compte une surface trouvée, et où elle s'efface.
@@ -513,6 +515,11 @@ impl FleshBody {
                 patch.clear = [(Vec3::ZERO, 0.0); 3];
             }
             patch.trust -= 1;
+            // Un membre endormi qui n'a pas bougé garde ce qu'il a vu.
+            let unmoved = |((at, _), now): (&(Vec3, f32), &Vec3)| at.distance(*now) < UNMOVED;
+            if !patch.awake && patch.clear.iter().zip(&axis).all(unmoved) {
+                continue;
+            }
             let clear = &mut patch.clear;
             let mut found = [0, 1, 2].map(|k| {
                 let at = axis[k];
@@ -554,6 +561,28 @@ impl FleshBody {
                     && !same(hit.normal.extend(0.0))
                 {
                     let at = axis[low] + Vec3::NEG_Y * hit.distance;
+                    patch.planes[1] = hit.normal.extend(hit.normal.dot(at));
+                    found[1] = Some((patch.planes[1], at));
+                }
+            }
+            // Couché au pied d'un mur ou d'une marche : partout le sol est le plus près, et le membre
+            // regarde aussi de chaque côté de lui.
+            if patch.planes.iter().all(|p| *p != Vec4::ZERO && same(*p)) {
+                let across = (axis[2] - axis[0]).cross(middle.truncate());
+                let side = [across, -across]
+                    .into_iter()
+                    .filter_map(|dir| {
+                        let sight = RayQuery3d {
+                            origin: axis[1],
+                            dir: dir.try_normalize()?,
+                            max_distance: far,
+                        };
+                        ray_in(world, &sight, filter).map(|hit| (hit, sight))
+                    })
+                    .filter(|(hit, _)| !same(hit.normal.extend(0.0)))
+                    .min_by(|a, b| a.0.distance.total_cmp(&b.0.distance));
+                if let Some((hit, sight)) = side {
+                    let at = sight.origin + sight.dir * hit.distance;
                     patch.planes[1] = hit.normal.extend(hit.normal.dot(at));
                     found[1] = Some((patch.planes[1], at));
                 }
@@ -650,8 +679,10 @@ impl FleshBody {
             }
         }
         // Le décor arrête la peau, même là où une cellule est trop large pour le suivre.
-        let skin = at + out;
+        // Un os qui porte la moitié d'un sommet suffit à le sortir : son voisin ne voit pas
+        // toujours la même surface.
         for (patch, z, w) in along {
+            let skin = at + out;
             let mut most = Vec3A::ZERO;
             if !self.patches[patch].shows() {
                 continue;
@@ -664,7 +695,7 @@ impl FleshBody {
                 .clamp(0.0, RESCUE);
                 most += n * into;
             }
-            out += most * w;
+            out += most * (w * 2.0).min(1.0);
         }
         out.into()
     }

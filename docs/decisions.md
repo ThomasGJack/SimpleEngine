@@ -2789,11 +2789,13 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
 | Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
 | Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
+| Départs du malaise et de la réception roulée | Refaits après la phase 190 (malaise : 0,38 m/s et un tonus de 0,05 ; saut : 1,6 m/s vers l'avant, 1,5 vers le haut) | La hanche et la cheville plient plus loin : le bassin du malaise tombait 24 % trop lentement et la réception perdait 41 % de sa force. Avec les anciennes limites, les sept chutes retrouvent leurs valeurs : la cause est là |
+| Membre couché contre une marche | Deux rayons de côté cherchent la deuxième surface quand les trois sondes voient le même sol | Le bassin couché contre la poutre ne voyait que le sol : sa peau entrait de 9 mm dans le bois, 0,5 mm maintenant |
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
 | Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
-Écarts à la vidéo : le bassin est à 10 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit sur le dos, genoux pliés, là où la vidéo finit assise ; après l'escalier, il finit allongé sur le dos.
+Écarts à la vidéo, avec les limites d'articulation de la phase 190 : le bassin est à 11 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo, dans environ quatre départs sur cinq ; après l'escalier, il finit allongé sur le dos.
 
 ## Tableau de fidélité (phase 192) — 2026-12-25
 
