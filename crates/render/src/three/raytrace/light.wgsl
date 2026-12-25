@@ -338,8 +338,10 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let place = ((at.x + at.y) & 1u) + 2u * (at.y & 1u);
     if !still && count >= QUIET_DRAWS && spread.x + spread.y < QUIET_GRAIN * (l.x + l.y) {
-        let block = ((at.x >> 1u) + (at.y >> 1u)) & 1u;
-        return vec2<f32>(select(0.0, 8.0, place + 4u * block == (turn & 7u)), 0.0);
+        // Par carrés de 8 × 8, quatre images de suite sur huit : un carré éclairé garde assez de
+        // tirages voisins pour voir la lumière changer (`recent`).
+        let resting = ((at.x >> 3u) + (at.y >> 3u) + (turn >> 2u)) & 1u;
+        return vec2<f32>(select(0.0, 8.0, resting == 0u && place == (turn & 3u)), 0.0);
     }
     return vec2<f32>(select(0.0, 4.0, place == (turn & 3u)), 0.0);
 }
