@@ -62,6 +62,8 @@ impl Options {
 pub enum Status {
     /// Dans la tolérance.
     Within,
+    /// Hors de la tolérance, à une qualité qui ne la promet pas : seule une hausse alerte.
+    Followed,
     /// Hors de la tolérance : rouge.
     Outside,
     /// Dans la tolérance, mais l'écart a nettement grandi : rouge.
@@ -86,7 +88,10 @@ impl Status {
     /// `true` si la ligne porte une mesure.
     #[must_use]
     pub fn measured(self) -> bool {
-        matches!(self, Self::Within | Self::Outside | Self::Worse)
+        matches!(
+            self,
+            Self::Within | Self::Followed | Self::Outside | Self::Worse
+        )
     }
 
     /// En français.
@@ -94,6 +99,7 @@ impl Status {
     pub fn text(self) -> &'static str {
         match self {
             Self::Within => "juste",
+            Self::Followed => "suivi",
             Self::Outside => "hors tolérance",
             Self::Worse => "écart en hausse",
             Self::Failed => "essai en échec",
@@ -174,6 +180,12 @@ pub struct Row {
     pub pictures: Vec<Picture>,
     /// Dossiers du code mesuré.
     pub sources: Vec<String>,
+    /// Durée : une hausse n'alerte pas tant que la tolérance tient.
+    #[serde(skip)]
+    pub(crate) noisy: bool,
+    /// Défaut volontaire en cours : c'est lui la cause d'une ligne rouge.
+    #[serde(skip)]
+    pub(crate) simulated: Option<Defect>,
 }
 
 /// Un sujet et ses lignes.
@@ -358,6 +370,7 @@ impl Board {
                 {
                     let mut row = blank(quality);
                     row.sources = probe.sources().iter().map(|s| (*s).to_owned()).collect();
+                    row.simulated = options.defect;
                     row.fill(line, outcome);
                     rows.push(row);
                 }
@@ -415,6 +428,8 @@ impl Row {
             curve: None,
             pictures: Vec::new(),
             sources: Vec::new(),
+            noisy: line.noisy,
+            simulated: None,
         }
     }
 
@@ -459,8 +474,15 @@ impl Row {
             .filter(|e| e.abs() > f64::EPSILON)
             .map(|e| 100.0 * gap / e.abs());
         self.used = Some(used);
+        let promised = line.promised.is_empty()
+            || self
+                .quality
+                .as_ref()
+                .is_none_or(|q| line.promised.contains(q));
         self.status = if used <= 1.0 {
             Status::Within
+        } else if !promised {
+            Status::Followed
         } else {
             Status::Outside
         };
@@ -526,10 +548,9 @@ impl SubjectReport {
         let count = |f: fn(Status) -> bool| self.rows.iter().filter(|r| f(r.status)).count();
         let measured = count(Status::measured) + count(|s| s == Status::Failed);
         let red = count(Status::red);
-        let far = self
-            .rows
-            .iter()
-            .any(|r| r.status == Status::Failed || r.used.is_some_and(|u| u > 2.0));
+        let far = self.rows.iter().any(|r| {
+            r.status == Status::Failed || r.status.red() && r.used.is_some_and(|u| u > 2.0)
+        });
         self.verdict = match (measured, red) {
             (0, _) => Verdict::Unknown,
             (_, 0) => Verdict::Faithful,
@@ -587,6 +608,26 @@ impl SubjectReport {
 }
 
 impl Row {
+    /// Cause probable d'une ligne rouge : ce qui a changé depuis la dernière mesure juste.
+    #[must_use]
+    pub fn cause(&self) -> String {
+        if let Some(defect) = self.simulated {
+            return format!("défaut volontaire « {} »", defect.name());
+        }
+        match &self.change {
+            Some(change) if change.commits.is_empty() => format!(
+                "rien n'a changé dans {} depuis la version {}",
+                self.sources.join(", "),
+                change.version
+            ),
+            Some(change) => change.commits.join(" ; "),
+            None => self.note.clone().unwrap_or_else(|| {
+                "aucune mesure juste gardée sur cette machine : l'écart est peut-être ancien"
+                    .to_owned()
+            }),
+        }
+    }
+
     /// Ce qui ne va pas, en quelques mots.
     #[must_use]
     pub fn complaint(&self) -> String {

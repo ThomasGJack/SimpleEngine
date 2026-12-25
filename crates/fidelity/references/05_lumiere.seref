@@ -1,0 +1,232 @@
+version = 1
+id = "lumiere"
+title = "Lumière"
+order = 5
+sheet = "docs/lumiere.md"
+
+[[line]]
+id = "piece-noire-immobile"
+title = "Pièce noire, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "piece_noire/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "piece-noire-mouvement"
+title = "Pièce noire, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "piece_noire/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "piece-fermee-immobile"
+title = "Pièce fermée, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "piece_fermee/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "piece-fermee-mouvement"
+title = "Pièce fermée, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "piece_fermee/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "piece-fenetre-immobile"
+title = "Pièce à fenêtre, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "piece_fenetre/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "piece-fenetre-mouvement"
+title = "Pièce à fenêtre, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "piece_fenetre/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "miroir-immobile"
+title = "Miroir, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "miroir/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "miroir-mouvement"
+title = "Miroir, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "miroir/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "metal-rugueux-immobile"
+title = "Métaux rugueux, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "metal_rugueux/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "metal-rugueux-mouvement"
+title = "Métaux rugueux, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "metal_rugueux/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "verre-immobile"
+title = "Verre, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "verre/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "verre-mouvement"
+title = "Verre, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "verre/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "exterieur-soleil-immobile"
+title = "Dehors au soleil, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "exterieur_soleil/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "exterieur-soleil-mouvement"
+title = "Dehors au soleil, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "exterieur_soleil/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "salle-lampes-immobile"
+title = "Salle aux lampes, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "salle_lampes/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "salle-lampes-mouvement"
+title = "Salle aux lampes, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "salle_lampes/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "rue-mouillee-nuit-immobile"
+title = "Rue mouillée la nuit, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "rue_mouillee_nuit/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "rue-mouillee-nuit-mouvement"
+title = "Rue mouillée la nuit, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "rue_mouillee_nuit/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "marche-de-nuit-immobile"
+title = "Marché de nuit, caméra immobile : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.05"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "marche_de_nuit/still"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "marche-de-nuit-mouvement"
+title = "Marché de nuit, caméra en mouvement : écart à l'image exacte"
+expected = 0.0
+tolerance = "0.075"
+source = "tracé de chemins du moteur (phase 149), écart FLIP"
+probe = "light"
+measure = "marche_de_nuit/moving"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "plafond"
+title = "Pièce de référence, jour : coin du plafond"
+expected = 1021.0
+unit = "lux"
+tolerance = "5 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+phase = 186
+
+[[line]]
+id = "tapis"
+title = "Pièce de référence, jour : tapis au soleil"
+expected = 56894.0
+unit = "lux"
+tolerance = "2 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+phase = 186
+
+[[line]]
+id = "sous-table"
+title = "Pièce de référence, jour : sous la table"
+expected = 31.9
+unit = "lux"
+tolerance = "5 %"
+source = "calcul de référence 11, docs/references-calculees/docs/11_lumiere.md"
+phase = 186

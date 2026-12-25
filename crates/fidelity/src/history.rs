@@ -107,7 +107,7 @@ impl History {
             std::fs::create_dir_all(folder).map_err(|e| wrong(e.to_string()))?;
         }
         let text = serde_json::to_string_pretty(self).map_err(|e| wrong(e.to_string()))?;
-        std::fs::write(path, text + "\n").map_err(|e| wrong(e.to_string()))
+        se_core::fs::write_atomic(path, text + "\n").map_err(|e| wrong(e.to_string()))
     }
 
     /// Ajoute à chaque ligne mesurée son évolution, et passe au rouge celle dont l'écart a
@@ -127,7 +127,10 @@ impl History {
                 let Some(best) = past.iter().rev().min_by(|a, b| a.used.total_cmp(&b.used)) else {
                     continue;
                 };
-                if row.status == Status::Within && used > best.used + WORSE {
+                if matches!(row.status, Status::Within | Status::Followed)
+                    && !row.noisy
+                    && used > best.used + WORSE
+                {
                     row.status = Status::Worse;
                 }
                 row.change = Some(Change {
@@ -152,7 +155,10 @@ impl History {
         if report.defect.is_some() {
             return;
         }
-        for row in report.rows().filter(|r| r.status == Status::Within) {
+        for row in report
+            .rows()
+            .filter(|r| matches!(r.status, Status::Within | Status::Followed))
+        {
             let (Some(measured), Some(used)) = (row.measured, row.used) else {
                 continue;
             };

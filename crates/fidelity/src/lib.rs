@@ -12,6 +12,7 @@
 
 mod board;
 mod defect;
+mod desk;
 mod error;
 mod file;
 mod history;
@@ -21,6 +22,7 @@ pub mod probes;
 
 pub use board::{Board, Mode, Options, Report, Row, Status, SubjectReport, Verdict};
 pub use defect::Defect;
+pub use desk::{Checked, Desk, PERF_FOLDER, Progress, Setup, check, history_file, system};
 pub use error::FidelityError;
 pub use file::{Line, Scene, Subject, Take, Tolerance};
 pub use history::{Change, Entry, HISTORY_VERSION, History, WORSE};

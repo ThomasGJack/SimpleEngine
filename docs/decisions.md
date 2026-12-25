@@ -2674,3 +2674,9 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | « Proche » | Aucun écart au-delà de deux fois sa tolérance | Au-delà, c'est « à revoir » |
 | Voiture, virage à la limite | 10 % autour de l'équilibre de Coulomb, 5 % pour le freinage | Aucun essai ne portait de seuil. Mesuré : 7 % et 2 % ; la loi ignore le roulis et la dérive des pneus |
 | Courbe mesurée | La ligne porte le point le plus loin de sa loi | Une moyenne cacherait un instant faux |
+| Bancs de lumière, d'images et de vitesse | Leur calcul passe dans `client::fidelity` ; les exemples et le test l'appellent | Une seule mesure : le tableau ne peut pas dire autre chose que le banc |
+| Qualités basse et moyenne | Suivies, sans tolérance promise : seule une hausse alerte | Elles échangent de la justesse contre de la vitesse ; l'écart de 0,05 est promis en haute et en ultra |
+| Défaut « lampe » | Lampes doublées dans la salle aux lampes seulement | Le défaut volontaire doit rougir ses lignes et aucune autre |
+| Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
+| Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |
+| Jeux distribués | Le tableau n'y est pas compilé | Il ne sert qu'à créer |

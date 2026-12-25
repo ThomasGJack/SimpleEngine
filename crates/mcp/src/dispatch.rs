@@ -1280,6 +1280,16 @@ impl ToolContext<'_> {
             {
                 out
             }
+            other
+                if let Some(out) = crate::fidelity::call(
+                    &mut self.engine.world,
+                    self.assets_root,
+                    other,
+                    args,
+                ) =>
+            {
+                out
+            }
             other if let Some(out) = self.call_cine(client, other, args) => out,
             other if let Some(out) = self.call_building(client, other, args) => out,
             other if let Some(out) = self.call_reliability(client, other, args) => out,

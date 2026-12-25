@@ -93,6 +93,13 @@ pub struct Line {
     /// Trop longue pour le mode court.
     #[serde(default)]
     pub full: bool,
+    /// Préréglages de qualité tenus à la tolérance ; les autres sont suivis d'une version à
+    /// l'autre. Vide : tous.
+    #[serde(default)]
+    pub promised: Vec<String>,
+    /// Durée, qui varie d'un passage à l'autre : seule la tolérance alerte, pas une hausse.
+    #[serde(default)]
+    pub noisy: bool,
     /// Vidéo ou image à regarder à côté.
     #[serde(default)]
     pub look: Option<String>,

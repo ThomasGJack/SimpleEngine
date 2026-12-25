@@ -64,6 +64,7 @@ se_race.workspace = true
 se_starter.workspace = true
 se_trail.workspace = true
 se_vcs.workspace = true
+se_fidelity.workspace = true
 se_store.workspace = true
 se_community.workspace = true
 bevy_ecs.workspace = true

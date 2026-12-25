@@ -997,6 +997,17 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Profileur",
         mcp: tools(&["export_profile"]),
     },
+    // Panneau Fidélité (phase 192)
+    EditorAction {
+        label: "Vérifier le moteur",
+        place: "Fidélité",
+        mcp: tools(&["fidelity_check", "fidelity_board"]),
+    },
+    EditorAction {
+        label: "Tout vérifier",
+        place: "Fidélité",
+        mcp: tools(&["fidelity_check"]),
+    },
     // Cinématique (phase 59)
     EditorAction {
         label: "Nouvelle (30 s)",

@@ -255,6 +255,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
 | `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Vehicles`, `Liquids`, `Sounds`, `Scenes` | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
+| `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
 | `page` | `crates/fidelity/src/page.rs` | `page` | Le tableau en Markdown |
 
@@ -965,6 +966,8 @@ Tests, outils et données :
 | `assets/scenes/donjon_2d.sescene`, `exterieur_2d.sescene`, `tuiles_iso_hex.sescene`, `village_25d.sescene` | Démos phase 25 (lumières + ombres + normal maps + auto-tiling ; parallax + pluie + options pixel art ; iso + hex ; 2.5D). Régénérées par `python3 tools/assets2d/gen.py` (assets `assets/2d/`) |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
 | `crates/client/tests/golden_render.rs` | Validation phase 63 : deux rendus GPU identiques sont conformes, une entité déplacée est détectée avec l'image de diff ; `SE_GOLDEN_OUT=d` écrit référence, rendu et diff |
+| `crates/client/src/fidelity/` | `board`, `desk`, `light_trial`, `machine`, `Light`, `Images`, `Speed` ; `light::measure_scene`, `images::{draw, compare}`, `speed::bench` | Phase 192 : sondes du tableau de fidélité qui dessinent ; mêmes calculs que `banc_ecart_lumiere`, `images_reference` et `perf_bench` (feature `mcp`, absent des jeux distribués) |
+| `crates/client/examples/fidelite.rs` | `scripts/fidelite.sh` / `.ps1` : `--full`, `--subject`, `--quality`, `--defect`, `--page`, `--json`, `--accept` | Phase 192 : le tableau en une commande, en erreur si une ligne est rouge ; test `crates/client/tests/fidelite.rs` |
 | `crates/client/examples/perf_bench.rs` | Phase 63 : `cargo run --release -p client --example perf_bench -- [--scene S] [--ticks N] [--out R.seperf] [--check R.seperf] [--threshold P]` (métriques `tick`, `rendu`, `gpu`) |
 | `crates/server/tests/tactile_en_ligne.rs` | Partie en ligne jouée au doigt avec un vrai serveur : marcher, ramasser |
 | `crates/client/examples/banc_jeu.rs` | Temps de chaque passe sur la scène d'un vrai jeu, caméra et voitures en mouvement : `cargo run --release -p client --example banc_jeu -- --project dossier [--scene S] [--quality low,high] [--size 1600x900] [--frames 120] [--set '{json}'] [--png dossier] [--at x,z]` ; `--at` : caméra immobile, pour voir si la mémoire vidéo tient la scène |
@@ -1541,6 +1544,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `world_partition`, `world_open_map`, `world_status` (aperçu PNG), `world_set_source`, `world_add_interior`, `world_create_instance`, `world_list_maps` | `crates/mcp/src/world.rs` | 27 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report` | `crates/mcp/src/play.rs` | 43 |
+| `fidelity_check`, `fidelity_board`, `fidelity_accept` (groupe « debug et performance » ; aussi panneau « Fidélité » de l'éditeur) | `crates/mcp/src/fidelity.rs` ; test `crates/mcp/tests/fidelity_tools.rs` | 192 |
 | `touch_play` (doigts et gyroscope simulés) | `crates/mcp/src/fingers.rs` ; test `crates/mcp/tests/touch_play.rs` | 132 |
 | `list_input_actions`, `set_input_action`, `apply_input_preset`, `set_input_context`, `set_input_settings`, `setup_local_players` | `crates/mcp/src/inputs.rs` | 7 ; 131 |
 | `get_mobile_settings`, `set_mobile_settings`, `set_touch_controls` (groupe « mobile ») ; `build_game` avec `platform: "android"` | `crates/mcp/src/mobile.rs`, `build.rs` | 147 |

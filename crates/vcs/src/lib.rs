@@ -280,11 +280,30 @@ impl Repo {
         if run(&self.root, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
             return Ok(Vec::new());
         }
-        let count = format!("-{}", n.max(1));
-        let out = run(
-            &self.root,
-            &["log", &count, "--format=%h%x1f%an%x1f%aI%x1f%s%x1e"],
-        )?;
+        self.commits(&[&format!("-{}", n.max(1))])
+    }
+
+    /// Commits faits depuis `from` dans `folders` (vide : partout), du plus récent au plus
+    /// ancien.
+    ///
+    /// # Errors
+    /// `from` inconnu, ou échec de git.
+    pub fn since(&self, from: &str, folders: &[String]) -> Result<Vec<CommitInfo>, VcsError> {
+        // `from` vient d'un fichier : jamais lu comme une option.
+        if !from.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(VcsError::BadPath(from.to_owned()));
+        }
+        let range = format!("{from}..HEAD");
+        let mut args = vec![range.as_str(), "--"];
+        args.extend(folders.iter().map(String::as_str));
+        self.commits(&args)
+    }
+
+    /// `git log` avec ces arguments.
+    fn commits(&self, more: &[&str]) -> Result<Vec<CommitInfo>, VcsError> {
+        let mut args = vec!["log", "--format=%h%x1f%an%x1f%aI%x1f%s%x1e"];
+        args.extend(more);
+        let out = run(&self.root, &args)?;
         Ok(out
             .split('\x1e')
             .filter_map(|rec| {

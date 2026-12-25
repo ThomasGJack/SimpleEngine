@@ -10,17 +10,11 @@
 //! `--out` écrit la référence ; `--check` compare et sort en erreur (code 1) en cas de
 //! régression. Utilisé par `scripts/perf-check.sh`.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use client::capture::Capturer;
-use client::demo::spin_scene;
-use se_core::Engine;
+use client::fidelity::speed::bench;
 use se_debug::{PerfBaseline, PerfReport};
-use se_mcp::ScreenshotRequest;
-use se_render::TextureFilter;
 
 struct Options {
     scene: PathBuf,
@@ -63,56 +57,10 @@ fn parse() -> Result<Options> {
 
 fn main() -> Result<()> {
     let o = parse()?;
-    let mut engine = Engine::new(se_core::DEFAULT_TICK_RATE)?;
-    engine.add_fixed_systems(spin_scene);
-    let count = engine
-        .load_scene(&o.scene)
-        .with_context(|| format!("scène « {} »", o.scene.display()))?;
-    let assets = o
-        .scene
-        .parent()
-        .and_then(|p| p.parent())
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let mut capturer = Capturer::new(assets, TextureFilter::Nearest);
-    let request = ScreenshotRequest {
-        width: 1280,
-        height: 720,
-        center: None,
-        view_height: None,
-        eye: None,
-        look_at: None,
-    };
-    let mut gpu = capturer.capture(&mut engine, &request).is_ok();
-    if !gpu {
+    let (current, count) = bench(&o.scene, o.ticks)?;
+    if !current.metrics.contains_key("rendu") {
         println!("pas de GPU : seules les métriques « tick » sont mesurées");
     }
-    let mut samples: BTreeMap<String, Vec<f64>> = BTreeMap::new();
-    for i in 0..o.ticks {
-        let start = Instant::now();
-        engine.tick();
-        samples
-            .entry("tick".into())
-            .or_default()
-            .push(start.elapsed().as_secs_f64() * 1000.0);
-        if gpu && i % 4 == 0 {
-            let start = Instant::now();
-            gpu = capturer.capture(&mut engine, &request).is_ok();
-            samples
-                .entry("rendu".into())
-                .or_default()
-                .push(start.elapsed().as_secs_f64() * 1000.0);
-            if let Some(ms) = capturer.gpu_frame_ms() {
-                samples.entry("gpu".into()).or_default().push(ms);
-            }
-        }
-    }
-    let name = o
-        .scene
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let current = PerfBaseline::from_samples(&name, &samples);
     println!("{count} entités, {} ticks :", o.ticks);
     for (metric, m) in &current.metrics {
         println!(
