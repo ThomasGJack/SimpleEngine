@@ -65,6 +65,7 @@ name = "Verre de cuisine"
 sound = "verre.wav"
 source = "Enregistré par moi, CC0"
 distance = 1.0        # du micro au choc, en mètres
+keep = 0.25           # secondes gardées : arrête avant le premier rebond
 kind = "impact"
 floor = "concrete"
 drop = 0.5            # hauteur de chute, en mètres

@@ -97,6 +97,10 @@ pub struct Recording {
     /// Le micro est étalonné : pression (Pa) d'un échantillon à pleine échelle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_scale: Option<f32>,
+    /// Durée gardée après le choc (s), pour les deux sons : de quoi écarter les rebonds, que
+    /// le calcul d'un seul choc n'a pas. Défaut : tout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<f32>,
     /// Ce qui a été enregistré.
     #[serde(flatten)]
     pub kind: RecordingKind,
@@ -183,6 +187,9 @@ impl Recording {
         if !(recording.distance.is_finite() && recording.distance > 0.0) {
             return Err(wrong("`distance` doit être positive (m)"));
         }
+        if recording.keep.is_some_and(|k| !(k.is_finite() && k > 0.0)) {
+            return Err(wrong("`keep` doit être positif (s)"));
+        }
         Ok(recording)
     }
 
@@ -264,7 +271,11 @@ pub fn check_recording(path: &Path) -> Result<(RecordingCheck, [Clip; 2]), Audio
             *s *= full;
         }
     }
-    let computed = recording.compute()?;
+    let mut computed = recording.compute()?;
+    if let Some(secs) = recording.keep {
+        real.keep(secs);
+        computed.keep(secs);
+    }
     let mut orders = Vec::new();
     if let RecordingKind::Engine {
         preset,

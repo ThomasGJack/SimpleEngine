@@ -144,3 +144,43 @@ fn une_fiche_sans_licence_est_refusee() {
     assert!(err.contains("licence"), "{err}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Un rebond ne compte pas : `keep` coupe les deux sons au même endroit.
+#[test]
+fn un_rebond_est_ecarte() {
+    let dir = folder("rebond");
+    let bounce = |s: &mut Vec<f32>| {
+        let late = RATE as usize * 3 / 10;
+        let first = s.clone();
+        s.resize(first.len().max(late) + late, 0.0);
+        for (o, v) in s[late..].iter_mut().zip(&first) {
+            *o += 0.7 * v;
+        }
+    };
+    let gap = |name: &str, card: &str| {
+        let path = record(&dir, name, card, bounce);
+        check_recording(&path).unwrap().0.comparison.spectral_db
+    };
+    let whole = gap("entier", GLASS);
+    let cut = gap("coupe", &format!("keep = 0.25\n{GLASS}"));
+    assert!(cut < 0.5 && whole > 2.0 * cut, "{cut} dB contre {whole}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Les fiches prêtes à remplir se lisent et donnent toutes un son.
+#[test]
+fn les_fiches_fournies_sont_justes() {
+    let cards = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/sons-a-enregistrer");
+    let found = find_pairs(&cards);
+    assert_eq!(found.len(), 10);
+    for path in found {
+        let sound = Recording::load(&path).unwrap().compute().unwrap();
+        let peak = sound.peak();
+        println!("{} : {peak} Pa", path.display());
+        assert!(
+            peak.is_finite() && peak > 1e-3,
+            "{} : {peak}",
+            path.display()
+        );
+    }
+}

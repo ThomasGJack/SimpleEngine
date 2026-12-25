@@ -55,6 +55,18 @@ impl Clip {
         &self.samples[start..]
     }
 
+    /// Ne garde que `secs` secondes à partir de l'attaque, finies en fondu de 10 ms.
+    pub(super) fn keep(&mut self, secs: f32) {
+        let start = self.samples.len() - self.onward().len();
+        self.samples.drain(..start);
+        self.samples.truncate((secs * self.rate as f32) as usize);
+        let end = self.samples.len();
+        let fade = end.min(self.rate as usize / 100);
+        for (i, s) in self.samples[end - fade..].iter_mut().enumerate() {
+            *s *= 1.0 - i as f32 / fade as f32;
+        }
+    }
+
     /// Plus grande valeur.
     #[must_use]
     pub fn peak(&self) -> f32 {
