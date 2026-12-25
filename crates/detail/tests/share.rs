@@ -258,3 +258,47 @@ fn settings_live_in_the_scene_and_say_what_they_cost() {
     let text = describe(&e.world).to_string();
     assert!(text.contains("fois le seuil physique"), "{text}");
 }
+
+/// Deux systèmes d'une même part, partagés chacun à leur tour, arrivent à la même tolérance que
+/// partagés ensemble.
+#[test]
+fn one_system_at_a_time_shares_like_all_at_once() {
+    let build = || {
+        let mut detail = Detail::default();
+        detail.set_settings(DetailSettings {
+            game_ms: Some(2.0),
+            ..DetailSettings::default()
+        });
+        let ids = ["a", "b"].map(|name| {
+            let spec = Spec::new(name, name, Pool::Game, Law::new(4, 4.0, 8.0)).reference(0.01);
+            let id = detail.join(spec);
+            for k in 1..=20 {
+                let zone = detail.zones_mut(id).add();
+                let need = Need {
+                    error: k as f32,
+                    work: 1.0,
+                };
+                detail.zones_mut(id).set(zone, need);
+            }
+            id
+        });
+        (detail, ids)
+    };
+    let (mut together, ids) = build();
+    let (mut apart, _) = build();
+    for _ in 0..40 {
+        together.plan(Pool::Game, 0.05);
+        for id in ids {
+            apart.plan_system(id, 0.05);
+        }
+    }
+    assert!(together.tolerance(Pool::Game) > 1.0);
+    assert_eq!(together.tolerance(Pool::Game), apart.tolerance(Pool::Game));
+    for id in ids {
+        let levels = |d: &Detail| -> Vec<u8> {
+            let zones = d.zones(id);
+            zones.ids().map(|z| zones.level(z)).collect()
+        };
+        assert_eq!(levels(&together), levels(&apart));
+    }
+}

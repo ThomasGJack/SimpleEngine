@@ -255,6 +255,11 @@ impl StagedIslandSolver {
             // computed by the workers' first stage.
             #[cfg(feature = "fem")]
             self.soft_fem.plan_responses(&mut self.soft_constraints);
+
+            // SimpleEngine: the contacts are chunked and colored once they know their FEM sides. An
+            // impulse on a FEM body moves all its particles: colored before that, two chunks pushing
+            // different particles of one body were solved at once, and the result changed at every run.
+            self.soft_constraints.chunk_contacts();
         }
 
         // Avoid spawning more workers than there is work: soft constraints count like element

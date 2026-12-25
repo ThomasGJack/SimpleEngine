@@ -2536,6 +2536,9 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Rapport avec la phase 99 | Elle reste : fréquence par objet entier. La 184 agit à l'intérieur d'un objet | Les deux gains s'ajoutent |
 | Budgets chiffrés | Objectifs, pas mesures ; les coûts actuels des liquides viennent du PC fixe, le 2026-12-23 | À confirmer au début de chaque phase, dans la même séance que la mesure de départ |
 | Origine des techniques | Les nôtres ou des articles cités, aucun code repris | Règle du mainteneur |
+| Premier système branché | Les objets mous de la phase 119, dans la part « jeu » : le budget compte un coût de référence, pas le temps mesuré | Le serveur doit donner le même résultat sur toutes les machines |
+| Marge des objets mous | 0,06, 0,03, 0,015 ou 0 (calcul complet) ; 0,015 d'office pour un objet de 60 cm, soit 0,2 mm au contact | À 0,03, la place finale de seize objets s'écartait de 12 mm au milieu du classement |
+| Juger un tas | Écart comparé à celui du calcul complet lâché 0,1 mm plus haut | Un tas est chaotique : le calcul complet lui-même ne retrouve pas sa place |
 
 ## Scripts en ligne — 2026-12-23
 
