@@ -6,8 +6,9 @@ use std::f32::consts::TAU;
 use serde::Serialize;
 
 use super::design::EngineSound;
-use super::drive::EarGearbox;
+use super::drive::{EarGearbox, TyreGround};
 use super::synth::{MotorState, Synth};
+use super::tyres::{TYRES, TyreNoise};
 use crate::spectrum::power;
 
 const RATE: u32 = 48_000;
@@ -194,6 +195,110 @@ pub fn demo_drive(design: &EngineSound, top_speed: f32, inside: bool) -> Vec<f32
     out
 }
 
+/// Mesures d'un dérapage sur un sol.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct SkidCheck {
+    /// Raie la plus forte entre 600 et 2 500 Hz : la note du crissement, s'il y en a un.
+    pub note: SoundPeak,
+    /// De combien cette raie sort du bruit qui l'entoure (dB) : plus de 12, on entend une note.
+    pub tone_db: f32,
+    /// Niveau efficace (dB).
+    pub level_db: f32,
+    /// Hauteur moyenne du son (Hz).
+    pub brightness_hz: f32,
+}
+
+/// Roues d'une voiture au frein à main qui glisse à `slide` m/s : l'arrière part, l'avant suit.
+fn skidding(ground: TyreGround, slide: f32) -> [TyreNoise; TYRES] {
+    std::array::from_fn(|i| {
+        let rear = i >= 2;
+        TyreNoise {
+            slide: slide * if rear { 1.0 } else { 0.45 },
+            load: [1.35, 1.05, 0.85, 0.55][i],
+            loose: (slide / 1.5).min(1.0) * if rear { 1.0 } else { 0.6 },
+            ground,
+        }
+    })
+}
+
+/// Mesure un dérapage tenu à `slide` m/s sur `ground`, `water` : eau sur le sol (0 à 1).
+#[must_use]
+pub fn check_skid(ground: TyreGround, slide: f32, water: f32) -> SkidCheck {
+    let mut synth = Synth::new(&EngineSound::default());
+    synth.set(MotorState {
+        running: false,
+        speed: slide,
+        tyres: skidding(ground, slide),
+        ground,
+        wet: water,
+        ..MotorState::default()
+    });
+    synth.render(&mut vec![0.0; RATE as usize]);
+    let mut samples = vec![0.0; POINTS];
+    synth.render(&mut samples);
+    let power = spectrum(&samples);
+    let hz = RATE as f32 / POINTS as f32;
+    // La note tremble : on ramasse l'énergie par bandes d'un douzième d'octave.
+    let band = |f: f32| -> f32 {
+        let (a, b) = ((f * 0.971 / hz) as usize, (f * 1.03 / hz) as usize);
+        power[a..=b.min(power.len() - 1)].iter().sum::<f32>() / f
+    };
+    let bands: Vec<(f32, f32)> = (0..26)
+        .map(|i| 600.0 * 2f32.powf(i as f32 / 12.0))
+        .map(|f| (f, band(f)))
+        .collect();
+    let top = bands
+        .iter()
+        .copied()
+        .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    let mut around: Vec<f32> = bands.iter().map(|b| b.1).collect();
+    around.sort_unstable_by(f32::total_cmp);
+    let total: f32 = power.iter().sum();
+    let weighted: f32 = power
+        .iter()
+        .enumerate()
+        .map(|(i, p)| i as f32 * hz * p)
+        .sum();
+    SkidCheck {
+        note: SoundPeak {
+            hz: top.0,
+            db: db(top.1 * top.0),
+        },
+        tone_db: db(top.1) - db(around[around.len() / 3]),
+        level_db: db(samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32),
+        brightness_hz: weighted / total.max(1e-20),
+    }
+}
+
+/// Dérapage à écouter (48 kHz, mono) : la voiture arrive, part au frein à main et s'arrête en
+/// travers sur `ground`.
+#[must_use]
+pub fn demo_skid(design: &EngineSound, ground: TyreGround, water: f32) -> Vec<f32> {
+    let mut synth = Synth::new(design);
+    let mut block = [0.0; (RATE as f32 * 0.02) as usize];
+    let mut out = Vec::new();
+    for i in 0..230 {
+        let t = i as f32 * 0.02;
+        let speed = (16.0 - (t - 1.0).max(0.0) * 5.5).max(0.0);
+        let slide = if t < 1.0 {
+            0.0
+        } else {
+            speed * ((t - 1.0) / 0.25).min(1.0) * 0.8
+        };
+        synth.set(MotorState {
+            rpm: 1600.0,
+            speed,
+            tyres: skidding(ground, slide),
+            ground,
+            wet: water,
+            ..MotorState::default()
+        });
+        synth.render(&mut block);
+        out.extend_from_slice(&block);
+    }
+    out
+}
+
 /// Niveau de chaque ordre du moteur, tenu à `rpm` : multiples du demi-tour, jusqu'à trois fois
 /// l'ordre des explosions. dB sous le plus fort ; une mesure sans rapport avec la distance.
 #[must_use]
@@ -240,6 +345,56 @@ mod tests {
                 assert!(off < 0.015, "{name} : {c:?}");
                 assert!((-40.0..0.0).contains(&c.level_db), "{name} : {c:?}");
             }
+        }
+    }
+
+    #[test]
+    fn rubber_squeals_on_dry_hard_ground_and_nowhere_else() {
+        for (name, ground) in TyreGround::ALL {
+            for slide in [2.0, 6.0, 12.0] {
+                let c = check_skid(ground, slide, 0.0);
+                assert!(
+                    (-45.0..-6.0).contains(&c.level_db),
+                    "{name} {slide} : {c:?}"
+                );
+                if ground.squeals() && ground != TyreGround::Wood {
+                    // Notes des vrais dérapages enregistrés : 750 à 1 900 Hz.
+                    assert!(c.tone_db > 11.0, "{name} {slide} : {c:?}");
+                    assert!((700.0..2000.0).contains(&c.note.hz), "{name} : {c:?}");
+                } else if !ground.squeals() {
+                    assert!(c.tone_db < 11.0, "{name} {slide} : {c:?}");
+                }
+            }
+        }
+        // L'eau empêche la gomme de coller.
+        let wet = check_skid(TyreGround::Asphalt, 6.0, 1.0);
+        assert!(wet.tone_db < 9.0, "{wet:?}");
+    }
+
+    #[test]
+    fn the_squeal_drops_as_the_car_slows_and_grass_is_duller_than_gravel() {
+        let at = |ground, slide| check_skid(ground, slide, 0.0);
+        let (fast, slow) = (at(TyreGround::Asphalt, 12.0), at(TyreGround::Asphalt, 2.0));
+        assert!(fast.note.hz > 1.12 * slow.note.hz, "{fast:?} {slow:?}");
+        assert!(fast.level_db > slow.level_db + 3.0, "{fast:?} {slow:?}");
+        let (gravel, grass) = (at(TyreGround::Gravel, 6.0), at(TyreGround::Grass, 6.0));
+        assert!(gravel.brightness_hz > 2.5 * grass.brightness_hz);
+        assert!(gravel.level_db > grass.level_db + 3.0);
+        assert!(at(TyreGround::Asphalt, 6.0).brightness_hz > 2.5 * grass.brightness_hz);
+    }
+
+    #[test]
+    fn a_skid_starts_and_ends_without_a_click() {
+        let design = EngineSound::default();
+        for (name, ground) in TyreGround::ALL {
+            let s = demo_skid(&design, ground, 0.0);
+            assert!(s.iter().all(|v| v.is_finite()), "{name}");
+            let peak = s.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+            assert!((0.05..1.6).contains(&peak), "{name} : crête {peak}");
+            // Voiture arrêtée : il ne reste que le ralenti.
+            let end = &s[s.len() - RATE as usize / 4..];
+            let calm = end.iter().fold(0.0_f32, |m, v| m.max(v.abs()));
+            assert!(calm < 0.6 * peak, "{name} : {calm} {peak}");
         }
     }
 

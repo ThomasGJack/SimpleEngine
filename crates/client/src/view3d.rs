@@ -41,6 +41,10 @@ pub struct SceneModels {
     pub collisions: crate::collision_view::CollisionViews,
     /// Charge de chaque roue, sous les voitures.
     pub(crate) wheels: crate::wheel_view::WheelViews,
+    /// Cordes, câbles et chaînes de l'image précédente (phase 205).
+    ropes: crate::rope_view::RopeViews,
+    /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
+    watched_from: Option<Vec3>,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
@@ -514,6 +518,58 @@ pub fn sync_plants(
     models.plants.sync(world, host, dt)
 }
 
+/// Réglages et liquides de la scène, dont dépendent ses shaders.
+pub(crate) type ShaderPlan = (PostSettings, se_render::LiquidKinds);
+
+/// Travail du moteur 3D pendant l'écran d'attente, à faire sur un autre fil : un grand modèle ou
+/// la préparation des shaders prennent plus de temps qu'une image.
+pub(crate) struct Delivery {
+    shaders: Option<ShaderPlan>,
+    first: Option<crate::arrivals::Arrival>,
+    ready: Option<crate::arrivals::Ready>,
+}
+
+/// Modèle passé par [`Delivery::send`].
+pub(crate) struct Sent {
+    name: String,
+    file: PathBuf,
+    /// Le fichier a été lu.
+    read: bool,
+    /// `None` : le chargement ordinaire réessaiera et dira pourquoi.
+    id: Option<ModelId>,
+}
+
+impl Delivery {
+    /// Au-delà, le moteur 3D est rendu : la barre avance avec les modèles envoyés.
+    const TIME: std::time::Duration = std::time::Duration::from_millis(100);
+
+    pub(crate) fn send(mut self, gpu: &GpuContext, three: &mut Renderer3d) -> Vec<Sent> {
+        if let Some((post, liquids)) = &self.shaders {
+            three.begin_pipelines(gpu, post, *liquids);
+        }
+        let start = std::time::Instant::now();
+        let mut sent = Vec::new();
+        while let Some(arrival) = self
+            .first
+            .take()
+            .or_else(|| self.ready.as_ref().and_then(|r| r.next()))
+        {
+            sent.push(Sent {
+                read: arrival.model.is_some(),
+                id: arrival
+                    .model
+                    .and_then(|(model, prep)| three.load_prepared_model(gpu, &model, prep).ok()),
+                name: arrival.name,
+                file: arrival.file,
+            });
+            if start.elapsed() >= Self::TIME {
+                break;
+            }
+        }
+        sent
+    }
+}
+
 impl SceneModels {
     /// Phase 113 : point du monde d'où sont mesurées les positions envoyées au moteur de rendu.
     /// Il suit la caméra loin du centre du monde ([`se_render::render_origin`]).
@@ -541,6 +597,8 @@ impl SceneModels {
             collisions: crate::collision_view::CollisionViews::default(),
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
+            ropes: crate::rope_view::RopeViews::default(),
+            watched_from: None,
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
@@ -664,7 +722,42 @@ impl SceneModels {
         Ok(())
     }
 
-    /// Prépare ce que la scène montre, derrière l'écran d'attente. `true` quand tout est prêt.
+    /// Ce qui est à envoyer au GPU derrière l'écran d'attente : les modèles prêts et `shaders`.
+    /// `None` : rien pour l'instant.
+    pub(crate) fn delivery(&self, shaders: Option<ShaderPlan>) -> Option<Delivery> {
+        let ready = self.arrivals.as_ref().map(|a| a.ready());
+        let first = ready.as_ref().and_then(|r| r.next());
+        (first.is_some() || shaders.is_some()).then_some(Delivery {
+            shaders,
+            first,
+            ready,
+        })
+    }
+
+    /// Range les modèles envoyés par [`Delivery::send`].
+    pub(crate) fn delivered(&mut self, sent: Vec<Sent>) {
+        if !sent.is_empty() {
+            self.kept.forget();
+        }
+        for Sent {
+            name,
+            file,
+            read,
+            id,
+        } in sent
+        {
+            if let Some(arrivals) = &mut self.arrivals {
+                arrivals.received(&name, read);
+            }
+            if let Some(id) = id {
+                self.dates.loaded(&name, &file);
+                self.by_path.insert(name, id);
+            }
+        }
+    }
+
+    /// Prépare ce que la scène montre, derrière l'écran d'attente, une fois les modèles envoyés
+    /// ([`Self::delivery`]). `true` quand tout est prêt.
     ///
     /// # Errors
     /// Moteur 3D impossible à créer.
@@ -673,7 +766,7 @@ impl SceneModels {
         world: &mut World,
         renderer: &mut WindowRenderer,
     ) -> Result<bool> {
-        self.receive(world, renderer, std::time::Duration::from_millis(30), true)?;
+        self.look_ahead(world, true);
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         self.crowd.expect(world, gpu, three);
         self.crowd.receive(gpu, three);
@@ -682,20 +775,66 @@ impl SceneModels {
         Ok(waiting == 0 && !self.crowd.loading() && !self.plants.loading())
     }
 
-    /// Lance la compilation des shaders avec les réglages de la scène, pendant que ses modèles se
-    /// lisent. `false` : ces réglages ne sont pas encore arrivés ; `anyway` : ne les attend plus.
+    /// Nouveau chargement : [`Self::models_count`] repart de zéro.
+    pub(crate) fn recount(&mut self) {
+        if let Some(arrivals) = &mut self.arrivals {
+            arrivals.recount();
+        }
+        self.preload_seen = None;
+    }
+
+    /// Modèles (lus, demandés) depuis [`Self::recount`].
+    pub(crate) fn models_count(&self) -> (usize, usize) {
+        self.arrivals.as_ref().map_or((0, 0), |a| a.count())
+    }
+
+    /// Modèles de la scène dont le fichier manque ou est abîmé, triés.
+    pub(crate) fn failed_models(&mut self, world: &mut World) -> Vec<String> {
+        let failed: std::collections::HashSet<&str> =
+            self.arrivals.iter().flat_map(|a| a.failed()).collect();
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        let mut names: Vec<String> = world
+            .query::<&Model3d>()
+            .iter(world)
+            .filter(|m| failed.contains(m.model.as_str()))
+            .map(|m| m.model.clone())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// Relit les modèles manquants : le joueur a demandé un nouvel essai.
+    pub(crate) fn retry_failed(&mut self) {
+        let Some(arrivals) = &mut self.arrivals else {
+            return;
+        };
+        for name in arrivals.failed() {
+            // Dessiné entre-temps, il a pris l'apparence du modèle de remplacement.
+            self.by_path.remove(name);
+            self.missing.found(name);
+        }
+        arrivals.forget_failed();
+        self.preload_seen = None;
+        self.kept.forget();
+    }
+
+    /// Shaders à compiler avec les réglages de la scène, pendant que ses modèles se lisent.
+    /// `None` : ces réglages ne sont pas encore arrivés ; `anyway` : ne les attend plus.
     ///
     /// # Errors
     /// Moteur 3D impossible à créer.
-    pub(crate) fn begin_shaders(
+    pub(crate) fn plan_shaders(
         &self,
         world: &mut World,
         renderer: &mut WindowRenderer,
         anyway: bool,
-    ) -> Result<bool> {
+    ) -> Result<Option<ShaderPlan>> {
         let settings = world.query::<&RenderSettings>().iter(world).next().cloned();
         if settings.is_none() && !anyway {
-            return Ok(false);
+            return Ok(None);
         }
         let quality = world
             .query::<&se_ecs::AdvancedRendering>()
@@ -718,8 +857,7 @@ impl SceneModels {
         let (gpu, three) = renderer.gpu_and_renderer_3d()?;
         let chosen = (settings.as_ref(), quality.as_ref());
         let post = prepare_post(world, gpu, three, &self.asset_root, chosen);
-        three.begin_pipelines(gpu, &post, liquids);
-        Ok(true)
+        Ok(Some((post, liquids)))
     }
 
     /// Chemins `Model3d` de la scène pas encore chargés, triés et sans doublon (`None` si le
@@ -2065,16 +2203,6 @@ where
             }
         }
     }
-    if crate::electric_view::any(world) {
-        let cube = models.get_or_load("@cube", load)?;
-        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
-        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, scene.origin, cube);
-        scene
-            .entities
-            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
-        scene.instances.extend(wires);
-        scene.point_lights.extend(lights);
-    }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
@@ -2268,7 +2396,36 @@ where
             scene.light = se_look::sun(light);
         }
     }
-    let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+    // L'œil n'est connu qu'une fois la caméra trouvée, sauf si une capture impose le sien.
+    let eye = (models.watched_from)
+        .or(scene.camera.map(|c| c.position))
+        .unwrap_or_default();
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, scene.origin, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
+    }
+    if crate::rope_view::any(world) {
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let pieces = crate::rope_view::Pieces {
+            rope: piece("@corde")?,
+            cable: piece("@cable")?,
+            cord: piece("@cordon")?,
+            link: piece("@maillon")?,
+        };
+        let view = (eye, scene.origin);
+        models
+            .ropes
+            .draw(world, view, scene.instant, pieces, &mut scene.instances);
+        scene
+            .entities
+            .resize(scene.instances.len(), Entity::PLACEHOLDER);
+    }
+    crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
     (scene.water, scene.tanks) =
@@ -2711,7 +2868,7 @@ impl WindowFrame {
     }
 
     /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre, ou tout
-    /// (`everything`). `drawing` est appelée avant de dessiner. Renvoie le temps de compilation.
+    /// (`everything`). `drawing` est appelée une fois les shaders prêts, avant de dessiner. Renvoie le temps de compilation.
     pub(crate) fn warm_up(
         &self,
         gpu: &GpuContext,
@@ -2727,8 +2884,7 @@ impl WindowFrame {
                     three.prepare_pipelines(gpu, &frame.post);
                 }
                 let before = start.elapsed();
-                drawing();
-                Ok(before + three.warm_up(gpu, size, frame)?)
+                Ok(before + three.warm_up_with(gpu, size, frame, &drawing)?)
             }
             None => Ok(std::time::Duration::ZERO),
         })
@@ -3309,13 +3465,16 @@ fn offscreen_frame<T>(
     }
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
-    let mut scene = collect_3d(
+    models.watched_from = eye;
+    let scene = collect_3d(
         &mut engine.world,
         &engine.registry,
         alpha,
         models,
         &mut load,
-    )?;
+    );
+    models.watched_from = None;
+    let mut scene = scene?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
         models.rubble.extract(

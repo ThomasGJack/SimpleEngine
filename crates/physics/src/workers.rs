@@ -83,6 +83,38 @@ impl Workers {
     }
 }
 
+/// Applique `work` à chaque élément sur `threads` fils au plus, depuis un
+/// [`crate::PhysicsDriver`]. Un petit monde tourne sur un seul fil : un pilote qui a beaucoup à
+/// calculer s'y trouverait à l'étroit. Le fil appelant commence aussitôt, sans attendre le réveil
+/// des autres. Chaque élément n'est vu que par un fil : le résultat ne dépend pas de leur nombre.
+pub fn share<T: Send>(threads: usize, items: &mut [T], chunk: usize, work: impl Fn(&mut T) + Sync) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if threads > 1
+        && items.len() > chunk
+        && let Some(pool) = pool(threads)
+    {
+        use std::sync::{Mutex, PoisonError};
+
+        let left = Mutex::new(items.chunks_mut(chunk.max(1)));
+        let help = || {
+            loop {
+                let next = left.lock().unwrap_or_else(PoisonError::into_inner).next();
+                let Some(some) = next else { return };
+                some.iter_mut().for_each(&work);
+            }
+        };
+        pool.in_place_scope(|scope| {
+            for _ in 1..threads {
+                scope.spawn(|_| help());
+            }
+            help();
+        });
+        return;
+    }
+    let _ = (threads, chunk);
+    items.iter_mut().for_each(work);
+}
+
 /// Réserve de `count` fils, partagée par tous les mondes du programme. Celle d'un seul fil
 /// ne l'est pas : deux petits mondes s'attendraient l'un l'autre.
 #[cfg(not(target_arch = "wasm32"))]

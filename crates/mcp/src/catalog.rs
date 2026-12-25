@@ -401,6 +401,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("gaz, pression et vérins", crate::gas::TOOLS),
     ("chaleur et feu", crate::heat::TOOLS),
     ("électricité", crate::electric::TOOLS),
+    ("cordes et ponts suspendus", crate::ropes::TOOLS),
     ("destruction et corps mous", crate::destruction::TOOLS),
     ("laboratoire d'essais", crate::lab::TOOLS),
     ("structures et effondrement", crate::structure::TOOLS),
@@ -411,6 +412,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("qualité du rendu", crate::quality::TOOLS),
     ("créateur et parties", crate::creator::TOOLS),
     ("mobile", crate::mobile::TOOLS),
+    ("écran de chargement", crate::loading::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
     ("Greffe : création de mods", crate::mod_tools::TOOLS),
 ];

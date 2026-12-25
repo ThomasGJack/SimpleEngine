@@ -2770,13 +2770,13 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Essais de la marche | Arrêt, virage et escalier joués à douze moments du pas, sur cinq personnages | Un essai unique passait par chance : trois arrêts sur quatre glissaient de 1 à 3 cm |
 | Dépassement d'une articulation | Signalé au-delà de 5° pendant un dixième de seconde, ou de 30° à tout instant | Un demi-tour en pleine foulée dépasse un instant la moyenne publiée, sans que l'œil le voie |
 | Tirs sur un personnage à `Stride` | Tête, torse et bras jugés sur l'animation commune ; jambes jugées sur quatre moments du pas | Les pas naissent du chemin vu par chaque machine : serveur et tireur n'ont pas les mêmes au même instant. Tout le monde doit juger pareil |
-| Demi-tour instantané du mode nerveux | Au-delà de 460°/s, le corps tourne d'un bloc, pieds compris | Personne ne tourne aussi vite sur ses appuis : garder les pieds au sol croisait les jambes pendant une demi-seconde. Il reste en moyenne moins d'un vingtième de seconde, surtout en pleine course |
+| Demi-tour instantané du mode nerveux | Au-delà de 460°/s, le corps tourne d'un bloc, pieds compris ; ses appuis se lèvent de 3,5 cm pendant 0,12 s pour le suivre | Personne ne tourne aussi vite sur ses appuis : garder les pieds au sol croisait les jambes pendant une demi-seconde, et les faire pivoter au ras du sol traînait la semelle de 20 cm au départ de la course. Il reste en moyenne moins d'un vingtième de seconde, surtout en pleine course |
 | Modèle qui regarde vers +Z (Mixamo) | Retourné par `Stride`, sauf assis ; rien ne change sans `Stride` | Le contrôleur, les PNJ et le réseau dirigent tous l'avant −Z : un personnage importé avançait à reculons. Limite : son geste pour se relever d'une chute physique n'est pas encore retourné |
 | Course nerveuse à 6 m/s, changement de touche | Le glissement n'est pas jugé pendant l'instant où la vitesse saute (0,15 s) ; ailleurs, 2,5 cm au plus à 6 m/s, 1 cm à la marche | Passer de 6 m/s à zéro ou tourner de 90° en un pas de temps n'est faisable par aucune jambe. Un escalier pris à cette allure n'a pas de mesure humaine : la pointe d'un pied en l'air peut y traverser une marche un instant |
 | Émote de tout le corps | Le personnage est debout quand elle s'efface | Deux écrans pouvaient reprendre la marche sur un pied différent |
 | Réception d'un escalier | Moyenne des pics de la descente | La fiche donne une valeur pour l'essai entier, pas marche par marche |
 | Taille | Même nombre de Froude : vitesses en racine de la longueur de jambe | Loi connue de la marche ; aucune animation à refaire |
-| Limites d'articulation | Hanche en extension 23°, pied fléchi à 40°, tourné de 25° à 45° | Valeurs publiées, citées dans `crates/anim/src/anatomy.rs` ; les anciennes coupaient une marche normale |
+| Limites d'articulation | Hanche en extension 23° partout ; pied fléchi à 40° et tourné de 25° à 45° quand il porte le corps, 20° et sans rotation pendant une chute | Valeurs publiées, citées dans `crates/anim/src/anatomy.rs` ; les anciennes coupaient une marche normale. Le poids du corps plie la cheville deux fois plus que ses muscles : laisser 40° à un corps qui tombe envoyait ses pieds dans les marches (24 défauts sur 3 600 chutes, 13 avec 20°) |
 | Joueurs en ligne | `Stride` donné à l'arrivée, retiré si le jeu pose un `AnimGraph` ou `Allure` | Un débutant l'a sans réglage ; un jeu qui a ses propres animations les garde |
 | Recherche du sol | Rien n'est cherché sur un sol plat, au loin ou pour un personnage assis | Le coût ne dépend que des pieds qui vont se poser |
 | Mouvements captés dans le moteur | Trois cycles de la base CMU, 45 Ko, cités dans `LICENCES.txt` | Libres d'usage, y compris dans un jeu vendu ; seule la revente des données elles-mêmes est interdite |
@@ -2793,14 +2793,14 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
 | Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
 | Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
-| Départs du malaise et de la réception roulée | Refaits après la phase 190 (malaise : 0,38 m/s et un tonus de 0,05 ; saut : 1,6 m/s vers l'avant, 1,5 vers le haut) | La hanche et la cheville plient plus loin : le bassin du malaise tombait 24 % trop lentement et la réception perdait 41 % de sa force. Avec les anciennes limites, les sept chutes retrouvent leurs valeurs : la cause est là |
+| Départ de la réception roulée | 1,9 m/s vers l'avant et 1,8 vers le haut, au lieu de 2,6 et 1,0 | L'ancien départ finissait assis 3 fois sur 72, avec le bassin à +10 %. Le nouveau : 49 fois sur 72, bassin à +4 %, force à +2 % |
 | Membre couché contre une marche | Deux rayons de côté cherchent la deuxième surface quand les trois sondes voient le même sol | Le bassin couché contre la poutre ne voyait que le sol : sa peau entrait de 9 mm dans le bois, 0,5 mm maintenant |
 | Test de la chute à 100 km (proposé, remplace les bornes de la phase 113) | 40 chutes lointaines comparées à leur jumelle du centre, et à la même chute du centre dont la poussée change d'un millionième de m/s. Médianes : 0,2 mm au plus tant que les pieds appuient ; ensuite, moins de deux fois l'écart du centre | Une seule direction jugeait le hasard : après les nouvelles limites elle donnait 1,3 mm pour 1 permis au tick 15, et jusqu'à 1,4 m après deux secondes pour 0,6 permis. Mesuré : 0,04 mm au loin et au centre avant les chocs, 12,8 et 8,5 mm ensuite, 0,84 et 0,80 m à deux secondes. La distance n'ajoute presque rien aux chocs |
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
-| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Les corps qui glissaient en se relevant ont, eux, été corrigés |
+| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
-Écarts à la vidéo, avec les limites d'articulation de la phase 190 : le bassin est à 11 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo, dans environ quatre départs sur cinq ; après l'escalier, il finit allongé sur le dos.
+Écarts à la vidéo, relus avec la cheville de la phase 190 : le bassin est à 7 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo dans deux départs sur trois (49 sur 72, vitesse de départ changée de 0,14 m/s au plus), sur le dos sinon ; après l'escalier, il finit sur le dos ou assis, genoux pliés, selon le départ.
 
 ## Tableau de fidélité (phase 192) — 2026-12-25
 
@@ -2857,6 +2857,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Obstacles | Bosse de 80 cm sur 11 cm, passée à 14,5 km/h | La vidéo ne le dit pas : cherché une fois pour que les roues arrière décollent et que l'avant dépasse deux fois sa charge |
 | Finesse du calcul | Choisie roue par roue avec `se_detail`, comparée au calcul le plus fin | Moins de 0,4 % d'écart sur chaque ligne, trois fois moins d'instructions |
 | Voiture garée | Endormie jusqu'à ce qu'on la conduise, la heurte ou change son sol | Un parking ne doit rien coûter |
+| Relecture d'une voiture garée | Un pas entier toutes les deux secondes, au lieu d'une demi-seconde tant que le décor n'a pas changé | Vent, pluie et crue changent lentement ; un pont qui disparaît la réveille toujours dans la demi-seconde |
+| Corps cinématiques seuls éveillés | Posés à leur place sans vrai pas de Rapier, s'ils n'approchent de rien qu'ils pourraient toucher et si rien d'autre ne bouge | Le vrai pas de cent voitures ne se partageait pas entre les cœurs. Mêmes places et mêmes signaux au bit près, vérifiés contre de vrais pas (`crates/physics/tests/glissade.rs`). Quand rien ne bouge, l'arbre des objets est entretenu comme par un vrai pas : sa forme décide de l'ordre des contacts, donc de la chute d'une pile |
 | Couper les aides | Touche G en course ; coupe aussi le volant qui contre-braque tout seul | Sans cela, la voiture se rattrapait encore à la place du conducteur |
 | Flèches de charge | Touche F4 | F9 montre déjà les collisions |
 | Ralenti | Le jeu entier, en solo seulement ; les ticks restent identiques | En ligne, le serveur décide du temps |
@@ -2929,3 +2931,57 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Écarts expliqués.** Les notes graves du verre durent 8 à 66 % de trop, les plus aiguës plus du double. La plaque de duralumin était tenue par des élastiques, qui l'amortissent ; le calcul la laisse libre. Celle de Zenodo porte un capteur, son câble et du ruban adhésif, qui expliquent sans doute une partie de l'écart : ce n'est pas vérifié. La ligne « durées » du verre reste en attente dans le tableau de fidélité.
 
 **Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). Sur le PC fixe (Ryzen 7 9800X3D, 345f74eb) : 0,93 à 0,95 ms en cinq mesures, pour 1 ms permise ; la marge est mince. Refaire la mesure : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
+
+## Dérapages : son, fumée et traces selon le sol
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Crissement | Calculé : une masse de gomme par roue, tirée par un frottement qui faiblit avec la vitesse | La note, ses harmoniques et sa baisse quand la voiture ralentit en sortent seules ; trois notes fixes sonnaient faux |
+| Référence | Huit dérapages réels de FSD50K (Zenodo 4060432, CC BY 3.0), non livrés avec le moteur | Note de 900 à 1 600 Hz, trois à cinq harmoniques, 8 à 15 dB d'écart entre l'octave de la note et la suivante. Le micro, la distance et la voiture ne sont pas étalonnés : la forme du spectre se compare, pas le niveau |
+| Mesure des pneus | Composant `Tyres`, calculé par le client seulement | Rien de plus sur le réseau ni dans le tick du serveur ; le son et l'image lisent la même mesure |
+| Voitures des autres joueurs | Glissement déduit de leur mouvement | Leur physique n'est pas transmise : un dérapage en travers se voit et s'entend, pas des roues qui patinent sur place |
+| Fumée | Particules éclairées, pas le volume simulé de la phase 123 | Quatre roues, seize voitures : des particules suffisent et coûtent bien moins |
+| Émetteur en mouvement | `ParticleParams::trail` : les particules naissent sur tout le chemin parcouru depuis l'image d'avant | Sinon, à 20 m/s, la fumée sort en boules espacées |
+| `earth` | Compte comme de la terre, plus comme du goudron | Adhérence de 0,62 au lieu de 1 : une scène qui posait `earth` sur une route change de conduite |
+| Force des grains, de l'herbe, de la neige | Choisie sur les spectres, pas mesurée | Trois enregistrements de gravier et de terre seulement, aucun d'herbe |
+
+## Cordes, câbles et ponts suspendus (phase 205) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du calcul | Crate `se_rope`, avant et après le pas de Rapier | Les articulations de Rapier ne savent ni s'enrouler, ni frotter, ni répartir une tension |
+| Équations des cordes | Matrice par blocs de trois inconnues ; ce qui ne change pas d'un passage à l'autre (inerties, flexions) n'est posé qu'une fois par pas | Mêmes positions à neuf décimales qu'avec la version terme par terme, et un pont calculé environ deux fois plus vite |
+| Fils de calcul des cordes | `se_physics::share` : un fil pour huit cordes éveillées environ, et le fil appelant commence sans attendre les autres | Un petit monde physique tourne sur un seul fil : les cordes, calculées dedans, n'en avaient qu'un aussi. Le résultat est le même au bit près sur un fil et sur quatre (testé) |
+| 100 cordes qui se balancent | 4,5 ms par tick avant ces deux changements, 2,6 ms après, sur une machine partagée (Xeon à 2,1 GHz, quatre fils) | Objectif : moins de 1 ms sur le PC fixe, pas encore mesuré |
+| Méthode | Un système implicite par îlot, résolu exactement, brins, contacts et objets attachés ensemble | Une tonne au bout d'un câble léger diverge ou s'étire avec un calcul brin par brin |
+| Une seule brique | Le genre ne change que la fiche de matière | Sept cordes, un seul code à tester |
+| Masse, résistance | Fiches de fabricants (Katradis, Crosby, Marlow) et de la FAO | Valeurs publiées |
+| Raideur en flexion, usure, pertes, tuyau | Estimations de notre part | Aucune fiche ouverte trouvée ; à remplacer dès qu'une mesure existe |
+| `mechanism_create` | Garde sa grue, son pont de planches et sa corde de morceaux articulés | Les scènes existantes ne changent pas ; ses descriptions renvoient à `rope_create` et `bridge_create` |
+| Rayon d'une poulie posée d'office | Taille de l'objet cité dans `via` | Un débutant ne règle rien |
+| Dimensions d'un pont | Câbles à 40 % de leur rupture sous la charge prévue, suspentes à 30 % | Choix de départ ; un pont réel garde un peu plus de marge |
+| Tablier | Panneaux menés par le calcul, lâchés dans la physique quand il casse | Voitures et piétons roulent sur des solides ordinaires |
+| Retenues derrière les pylônes | Dessinées, non calculées ; pylônes rigides | La rupture se joue dans la travée |
+| Voitures de l'essai | Serrées à partir du milieu, deux essieux chacune | Le cas le plus défavorable, et le même en jeu |
+| Luau | Composants `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` lus et réglés par `entity.get` et `entity.set` | Pas de module à apprendre |
+
+**Limites.** Un cordon de 6 mm tiré par de violentes secousses peut traverser son propre nœud. Un nœud qui se serre coûte cher tant qu'il glisse. La rupture du tablier en flexion et le poids d'un essieu sur une seule planche ne sont pas calculés.
+
+## Écrans de chargement (phase 180) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où vivent les réglages | Un fichier `loading.toml` dans les assets, lu par le client et par la page web ; absent, l'écran du moteur | Un débutant n'a rien à écrire, une IA modifie un seul fichier lisible |
+| Qui dessine l'écran | Un écran `.seui` fabriqué à partir des réglages ; `ui/loading.seui` le remplace s'il lit au moins une valeur `@loading` | Les mêmes outils que les autres menus. Un écran sans lien afficherait des chiffres faux : il est ignoré, avec un message |
+| Part de chaque étape | Déroulement mesuré la fois précédente pour le même chargement, sinon moyenne du même genre, sinon estimation ; gardé dans `chargement.json` du dossier du joueur | Les durées dépendent de la machine : aucune valeur fixe n'est juste partout |
+| Shaders gardés ou à recompiler | Deux déroulements gardés par chargement, l'un avec les shaders déjà compilés par le pilote, l'autre sans. Si le lancement précédent du même programme n'était pas rapide, la barre suit le moins avancé des deux tant que les étapes n'ont pas dit lequel est le bon | Au PC de mesure, la même course s'ouvre en 3 s ou en 25 s selon ce cache. Avec une moyenne, la barre était presque pleine au cinquième de l'attente |
+| Lancement rapide après un lancement lent | Le déroulement rapide se devine à partir du lent. Seules les étapes que le pilote ralentit (moteur, modèles, shaders, préparation) disent lequel suivre, et la barre se place sans glisser pendant 0,3 s après l'ouverture de l'écran | Les sons durent autant dans les deux cas : ils faisaient passer un lancement de 2,8 s pour un lancement de 25 s, et la barre restait à 10 % |
+| Première image du jeu, derrière l'écran | Enregistrée et envoyée au GPU par morceaux, un à la fois, sans l'attente de `wgpu` (`GpuContext::wait_beside_window`) | `wgpu` tient un verrou pendant qu'il enregistre ou attend, et la fenêtre en a besoin pour se montrer : 100 à 180 ms d'arrêt au PC de mesure |
+| Envoi des modèles et préparation des shaders au GPU | Sur un autre fil derrière l'écran, par paquets de 100 ms environ | Un grand modèle ou la préparation des shaders prennent de 50 à 300 ms : l'écran s'arrêtait pendant ce temps |
+| Coût de l'écran | Mesuré avec et sans dans la même séance : `SE_LOADING_HIDDEN=1` fait le même travail sans rien dessiner ; la console donne l'image la plus longue de chaque attente | Un écran ne doit pas retarder le jeu qu'il fait attendre |
+| Chargement de moins d'un quart de seconde | Pas d'écran | Il ne ferait que clignoter |
+| Jeu derrière l'écran | En pause, sauf le premier tick et les étapes annoncées par un script | Un personnage ne doit pas tomber ni être attaqué avant que le joueur voie |
+| Fichier absent | L'écran s'arrête et propose Réessayer ou Continuer ; `missing = "continue"` ou un essai borné (`--seconds`) passe outre | Le modèle rose de remplacement reste, mais le créateur le sait tout de suite |
+| Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
+| Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
+| Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |

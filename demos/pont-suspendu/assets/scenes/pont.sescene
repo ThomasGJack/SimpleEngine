@@ -1,0 +1,2256 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 16.5,
+          "day_length": 1440.0,
+          "weather": "clear",
+          "wind": [3.0, 1.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 1.0,
+          "roughness": 0.05
+        },
+        "Name": "ciel"
+      }
+    },
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 50.0,
+          "near": 0.1,
+          "far": 500.0,
+          "target": [2.0, 9.0, 0.0]
+        },
+        "Name": "vue",
+        "Transform3d": {
+          "translation": [-46.0, 16.0, 34.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.2, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "rive",
+        "Transform3d": {
+          "translation": [-55.0, 9.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [50.0, 0.5, 80.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.28, 0.25, 0.21, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "falaise",
+        "Transform3d": {
+          "translation": [-55.0, -0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [50.0, 20.0, 80.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.1, 0.1, 0.1, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "route",
+        "Transform3d": {
+          "translation": [-55.0, 9.76, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [50.0, 0.5, 7.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.12, 0.2, 0.06, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "rive",
+        "Transform3d": {
+          "translation": [55.0, 9.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [50.0, 0.5, 80.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.28, 0.25, 0.21, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "falaise",
+        "Transform3d": {
+          "translation": [55.0, -0.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [50.0, 20.0, 80.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.1, 0.1, 0.1, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "route",
+        "Transform3d": {
+          "translation": [55.0, 9.76, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [50.0, 0.5, 7.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.28, 0.25, 0.21, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "fond",
+        "Transform3d": {
+          "translation": [0.0, -10.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [160.0, 0.5, 80.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "rivière",
+        "Transform3d": {
+          "translation": [0.0, -8.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Water": {
+          "kind": "ocean",
+          "size": [60.0, 80.0],
+          "wave_height": 0.6,
+          "flow": [0.0, 0.0],
+          "liquid": "water",
+          "depth": 50.0
+        }
+      }
+    },
+    {
+      "id": 1,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 1",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-28.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 2",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-25.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 3",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-22.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 4",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-19.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 5",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-16.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 6",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-13.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 7",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-10.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 8",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-7.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 9",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-4.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 10,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 10",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-1.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 11,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 11",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [1.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 12,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 12",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 13,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 13",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [7.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 14,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 14",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [10.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 15,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 15",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [13.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 16,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 16",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [16.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 17,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 17",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [19.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 18,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 18",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [22.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 19,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 19",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [25.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "id": 20,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 877.92645,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.13, 0.13, 0.14, 1.0]
+        },
+        "Name": "tablier 20",
+        "RigidBody3d": {
+          "kind": "kinematic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [28.5, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [2.99, 0.4, 7.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.42, 0.13, 0.09, 1.0]
+        },
+        "Name": "pylône",
+        "Transform3d": {
+          "translation": [-30.5, 12.4, -4.05],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 9.2, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.42, 0.13, 0.09, 1.0]
+        },
+        "Name": "pylône",
+        "Transform3d": {
+          "translation": [-30.5, 12.4, 4.05],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 9.2, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.42, 0.13, 0.09, 1.0]
+        },
+        "Name": "traverse",
+        "Transform3d": {
+          "translation": [-30.5, 16.68, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 0.6, 7.1000004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.49, 0.46, 1.0]
+        },
+        "Name": "ancrage",
+        "Transform3d": {
+          "translation": [-44.4, 9.2, -3.5],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [3.0, 2.0, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.49, 0.46, 1.0]
+        },
+        "Name": "ancrage",
+        "Transform3d": {
+          "translation": [-44.4, 9.2, 3.5],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [3.0, 2.0, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.42, 0.13, 0.09, 1.0]
+        },
+        "Name": "pylône",
+        "Transform3d": {
+          "translation": [30.5, 12.4, -4.05],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 9.2, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.42, 0.13, 0.09, 1.0]
+        },
+        "Name": "pylône",
+        "Transform3d": {
+          "translation": [30.5, 12.4, 4.05],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 9.2, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.42, 0.13, 0.09, 1.0]
+        },
+        "Name": "traverse",
+        "Transform3d": {
+          "translation": [30.5, 16.68, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 0.6, 7.1000004]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.49, 0.46, 1.0]
+        },
+        "Name": "ancrage",
+        "Transform3d": {
+          "translation": [44.4, 9.2, -3.5],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [3.0, 2.0, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.5, 0.49, 0.46, 1.0]
+        },
+        "Name": "ancrage",
+        "Transform3d": {
+          "translation": [44.4, 9.2, 3.5],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [3.0, 2.0, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "pont suspendu",
+        "SuspensionBridge": {
+          "span": 60.0,
+          "width": 7.0,
+          "planks": false,
+          "panels": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        },
+        "Transform3d": {
+          "translation": [0.0, 9.8, 0.0],
+          "rotation": [0.0, -0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 198.41272,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.5, 0.03, 0.02, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "voiture",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.0, 10.6, -1.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.2, 1.0, 1.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 198.41272,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.03, 0.1, 0.35, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "voiture",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.0, 10.6, 1.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [4.2, 1.0, 1.8]
+        }
+      }
+    },
+    {
+      "id": 21,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "mât de grue",
+        "Transform3d": {
+          "translation": [-54.0, 14.5, 14.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.5, 9.0, 0.5]
+        }
+      }
+    },
+    {
+      "id": 22,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 800.0,
+          "sensor": false
+        },
+        "Joints3d": {
+          "links": [
+            {
+              "kind": "hinge",
+              "to": 21,
+              "anchor": [-0.2692309, -0.5000019, 0.0],
+              "to_anchor": [0.0, 0.50555545, 0.0],
+              "axis": [0.0, 1.0, 0.0],
+              "motor": {
+                "speed": 15.0,
+                "position": 0.0
+              }
+            }
+          ]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.85, 0.55, 0.05, 1.0]
+        },
+        "Name": "flèche",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-50.85, 19.25, 14.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [11.7, 0.4, 0.4]
+        }
+      }
+    },
+    {
+      "id": 23,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 4000.0,
+          "sensor": false
+        },
+        "Joints3d": {
+          "links": [
+            {
+              "kind": "slider",
+              "to": 22,
+              "anchor": [0.0, 0.74998856, 0.0],
+              "to_anchor": [-0.2692309, -0.5000019, 0.0],
+              "axis": [1.0, 0.0, 0.0],
+              "rest": [0.0, 0.0, 0.0],
+              "limits": [0.8, 8.7],
+              "motor": {
+                "speed": 1.0,
+                "position": 5.4
+              }
+            }
+          ]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "chariot",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-48.6, 18.900002, 14.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.5, 0.2, 0.5]
+        }
+      }
+    },
+    {
+      "id": 24,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.0,
+          "density": 4000.0,
+          "sensor": false
+        },
+        "Joints3d": {
+          "links": [
+            {
+              "kind": "rope",
+              "to": 23,
+              "anchor": [0.0, 0.5000019, 0.0],
+              "to_anchor": [0.0, -0.50001144, 0.0],
+              "axis": [0.0, 1.0, 0.0],
+              "motor": {
+                "speed": 1.0,
+                "position": 4.5
+              },
+              "length": 4.5
+            }
+          ]
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "crochet",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.15,
+          "angular_damping": 0.5,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-48.6, 14.15, 14.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "JointLine": {
+          "joint": 24,
+          "index": 0,
+          "thickness": 0.05
+        },
+        "Model3d": {
+          "model": "models/building/cube.glb",
+          "tint": [0.2, 0.21, 0.23, 1.0]
+        },
+        "Name": "câble",
+        "Transform3d": {
+          "translation": [-48.6, 14.15, 14.0],
+          "rotation": [-0.0, 0.0, 0.0],
+          "scale": [0.05, 0.05, 0.05]
+        }
+      }
+    },
+    {
+      "id": 25,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 231.48146,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.4, 0.24, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "caisse",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-48.6, 11.6, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2, 1.2, 1.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "câble d'acier",
+        "Rope": {
+          "kind": "steel_cable",
+          "diameter": 0.02,
+          "from": 24,
+          "from_anchor": [0.0, -0.5, 0.0],
+          "to": 25,
+          "to_anchor": [0.0, 0.5, 0.0]
+        },
+        "Transform3d": {
+          "translation": [-48.6, 14.0, 14.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "portique",
+        "Transform3d": {
+          "translation": [-36.0, 13.0, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.0, 0.15, 0.15]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "portique",
+        "Transform3d": {
+          "translation": [-37.5, 11.5, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.15, 3.0, 0.15]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "portique",
+        "Transform3d": {
+          "translation": [-34.5, 11.5, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.15, 3.0, 0.15]
+        }
+      }
+    },
+    {
+      "id": 26,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 2222.222,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "bloc",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-36.6, 11.2, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "chaîne",
+        "Rope": {
+          "kind": "chain",
+          "diameter": 0.02,
+          "from_anchor": [0.0, 0.0, 0.0],
+          "to": 26,
+          "to_anchor": [0.0, 0.5, 0.0]
+        },
+        "Transform3d": {
+          "translation": [-36.6, 12.92, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 27,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 1111.111,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "bloc",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-35.9, 11.2, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "corde",
+        "Rope": {
+          "kind": "rope",
+          "diameter": 0.03,
+          "from_anchor": [0.0, 0.0, 0.0],
+          "to": 27,
+          "to_anchor": [0.0, 0.5, 0.0]
+        },
+        "Transform3d": {
+          "translation": [-35.9, 12.92, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": 28,
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 222.2222,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.2, 0.21, 0.23, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "bloc",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-35.3, 11.2, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "élastique",
+        "Rope": {
+          "kind": "bungee",
+          "diameter": 0.014,
+          "from_anchor": [0.0, 0.0, 0.0],
+          "to": 28,
+          "to_anchor": [0.0, 0.5, 0.0]
+        },
+        "Transform3d": {
+          "translation": [-35.3, 12.92, 7.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.5, 0.5, 0.5]
+            }
+          },
+          "friction": 0.8,
+          "restitution": 0.0,
+          "density": 100.0,
+          "sensor": false
+        },
+        "Material3d": {
+          "shading": "standard",
+          "base_color": [0.4, 0.24, 0.11, 1.0],
+          "metallic": 0.0,
+          "roughness": 0.8,
+          "emissive": [0.0, 0.0, 0.0],
+          "subsurface_color": [1.0, 0.35, 0.25],
+          "subsurface": 0.5,
+          "opacity": 1.0,
+          "ior": 1.5,
+          "pattern": "none",
+          "pattern_color": [0.35, 0.12, 0.04],
+          "pattern_scale": 2.0,
+          "pattern_amount": 0.5,
+          "style": "pbr",
+          "style_color": [0.03, 0.03, 0.05],
+          "style_scale": 1.0,
+          "style_amount": 1.0,
+          "outline": 0.0,
+          "outline_color": [0.0, 0.0, 0.0]
+        },
+        "Model3d": {
+          "model": "@cube",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "poteau",
+        "Transform3d": {
+          "translation": [-39.0, 11.0, 7.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 2.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Name": "corde",
+        "Rope": {
+          "kind": "rope",
+          "diameter": 0.03,
+          "length": 8.5259285,
+          "from_anchor": [0.0, 0.0, 0.0],
+          "to_anchor": [0.9300003, 0.0, 4.5]
+        },
+        "RopeState": {
+          "points": [
+            [0.0, 0.0, 0.0],
+            [0.0, 0.039583206, 0.08749962],
+            [0.0, 0.079167366, 0.17500019],
+            [0.0, 0.11874962, 0.2624998],
+            [0.0, 0.15833282, 0.34999943],
+            [0.0, 0.19791698, 0.4375],
+            [0.0, 0.23750019, 0.5250001],
+            [0.0, 0.2770834, 0.6125002],
+            [0.0, 0.3166666, 0.6999998],
+            [0.0, 0.3562498, 0.7874999],
+            [0.0, 0.39583302, 0.875],
+            [0.0, 0.43541622, 0.9624996],
+            [0.0, 0.47499943, 1.0500002],
+            [0.0, 0.51458263, 1.1374998],
+            [0.0, 0.5541668, 1.2249994],
+            [0.0, 0.59375, 1.3125],
+            [0.0, 0.6333332, 1.3999996],
+            [0.0, 0.6729164, 1.4875002],
+            [0.0, 0.7124996, 1.5749998],
+            [0.0, 0.7520838, 1.6625004],
+            [0.0, 0.79166603, 1.75],
+            [0.0, 0.8312502, 1.8375001],
+            [0.0, 0.8708334, 1.9249997],
+            [0.0, 0.91041565, 2.0125003],
+            [0.0, 0.9499998, 2.1],
+            [-0.024894714, 0.9522505, 2.1601038],
+            [-0.04978943, 0.9545002, 2.2202082],
+            [-0.1098938, 0.9567499, 2.2451038],
+            [-0.16999817, 0.95899963, 2.27],
+            [-0.23010254, 0.96124935, 2.2451038],
+            [-0.2902069, 0.9635, 2.2202082],
+            [-0.31510162, 0.96574974, 2.1601038],
+            [-0.33999634, 0.96799946, 2.1],
+            [-0.31510162, 0.9702501, 2.039896],
+            [-0.2902069, 0.97249985, 1.9797916],
+            [-0.23010254, 0.97474957, 1.954896],
+            [-0.16999817, 0.97700024, 1.9299998],
+            [-0.1098938, 0.97924995, 1.954896],
+            [-0.04978943, 0.9814997, 1.9797916],
+            [-0.024894714, 0.98375034, 2.039896],
+            [0.0, 0.98600006, 2.1],
+            [-0.024894714, 0.9882498, 2.1601038],
+            [-0.04978943, 0.9904995, 2.2202082],
+            [-0.1098938, 0.9927492, 2.2451038],
+            [-0.16999817, 0.9949999, 2.27],
+            [-0.23010254, 0.99725056, 2.2451038],
+            [-0.2902069, 0.9995003, 2.2202082],
+            [-0.31510162, 1.00175, 2.1601038],
+            [-0.33999634, 1.0039997, 2.1],
+            [-0.31510162, 1.0062494, 2.039896],
+            [-0.2902069, 1.0085001, 1.9797916],
+            [-0.23010254, 1.0107498, 1.954896],
+            [-0.16999817, 1.0129995, 1.9299998],
+            [-0.1098938, 1.0152502, 1.954896],
+            [-0.04978943, 1.0174999, 1.9797916],
+            [-0.024894714, 1.0197496, 2.039896],
+            [0.0, 1.0219994, 2.1],
+            [-0.024894714, 1.0242491, 2.1601038],
+            [-0.04978943, 1.0264997, 2.2202082],
+            [-0.1098938, 1.0287504, 2.2451038],
+            [-0.16999817, 1.0310001, 2.27],
+            [-0.23010254, 1.0332499, 2.2451038],
+            [-0.2902069, 1.0354996, 2.2202082],
+            [-0.31510162, 1.0377493, 2.1601038],
+            [-0.33999634, 1.04, 2.1],
+            [-0.31510162, 1.0422497, 2.039896],
+            [-0.2902069, 1.0444994, 1.9797916],
+            [-0.23010254, 1.0467501, 1.954896],
+            [-0.16999817, 1.0489998, 1.9299998],
+            [-0.1098938, 1.0512495, 1.954896],
+            [-0.04978943, 1.0535002, 1.9797916],
+            [-0.024894714, 1.0557499, 2.039896],
+            [0.0, 1.0579996, 2.1],
+            [0.00157547, 1.0049477, 2.1842108],
+            [0.0031585693, 0.95189476, 2.2684207],
+            [0.004737854, 0.89884186, 2.3526316],
+            [0.0063171387, 0.84578896, 2.4368415],
+            [0.007896423, 0.792737, 2.5210524],
+            [0.009475708, 0.7396841, 2.6052628],
+            [0.011054993, 0.6866312, 2.6894732],
+            [0.012634277, 0.6335783, 2.7736845],
+            [0.014209747, 0.58052635, 2.857895],
+            [0.015792847, 0.52747345, 2.9421053],
+            [0.017372131, 0.4744215, 3.0263157],
+            [0.018947601, 0.4213686, 3.110526],
+            [0.020526886, 0.3683157, 3.1947365],
+            [0.022109985, 0.3152628, 3.2789478],
+            [0.023685455, 0.26221085, 3.3631573],
+            [0.02526474, 0.20915794, 3.4473686],
+            [0.026844025, 0.156106, 3.531579],
+            [0.02842331, 0.10305214, 3.6157894],
+            [0.030002594, 0.05000019, 3.6999998],
+            [0.09923172, 0.046154022, 3.7615385],
+            [0.16846466, 0.042307854, 3.8230772],
+            [0.23769379, 0.038461685, 3.884615],
+            [0.3069229, 0.034615517, 3.9461536],
+            [0.37615585, 0.030769348, 4.0076923],
+            [0.44538498, 0.02692318, 4.069231],
+            [0.5146179, 0.023077011, 4.1307697],
+            [0.58384705, 0.019230843, 4.1923075],
+            [0.65308, 0.015384674, 4.253846],
+            [0.7223091, 0.011538506, 4.315385],
+            [0.79153824, 0.007692337, 4.3769226],
+            [0.8607712, 0.0038461685, 4.4384613],
+            [0.9300003, 0.0, 4.5]
+          ],
+          "rests": [0.09603652, 0.09603778, 0.09603613, 0.09603652, 0.09603778, 0.096036956, 0.096036956, 0.09603652, 0.096036956, 0.096036956, 0.09603652, 0.096037395, 0.09603652, 0.09603691, 0.096037395, 0.09603652, 0.096037395, 0.09603652, 0.09603778, 0.09603613, 0.09603735, 0.09603652, 0.096037, 0.09603691, 0.06509447, 0.06509488, 0.065095246, 0.06509543, 0.06509543, 0.065095276, 0.06509488, 0.06509444, 0.06509447, 0.06509488, 0.065095246, 0.06509546, 0.06509543, 0.065095246, 0.06509491, 0.06509444, 0.06509444, 0.06509488, 0.065095246, 0.06509546, 0.06509546, 0.065095246, 0.06509488, 0.06509444, 0.06509444, 0.06509491, 0.065095246, 0.06509543, 0.06509546, 0.065095246, 0.06509488, 0.06509444, 0.06509444, 0.06509491, 0.065095276, 0.06509543, 0.06509543, 0.065095246, 0.06509488, 0.06509447, 0.06509444, 0.06509488, 0.065095276, 0.06509543, 0.06509543, 0.065095276, 0.06509488, 0.06509444, 0.099541254, 0.09954108, 0.09954183, 0.09954102, 0.09954132, 0.099541426, 0.099541426, 0.09954223, 0.09954085, 0.099541485, 0.09954092, 0.099541366, 0.099541426, 0.0995423, 0.09954005, 0.09954223, 0.09954092, 0.09954193, 0.09954092, 0.0927064, 0.09270925, 0.092705764, 0.0927064, 0.09270925, 0.0927064, 0.09270925, 0.092705764, 0.09270925, 0.0927064, 0.092705764, 0.09270925, 0.0927064],
+          "wholes": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+          "resting": false
+        },
+        "Transform3d": {
+          "translation": [-38.83, 10.05, 5.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    }
+  ]
+}

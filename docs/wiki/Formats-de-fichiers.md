@@ -12,6 +12,7 @@ assets/
   scenes/               les niveaux et les menus (.sescene)
   scripts/              les scripts (.luau)
   input.toml            les touches
+  loading.toml          l'écran de chargement (absent : celui du moteur)
   ui/                   les écrans (.seui)
   images, sons, modèles rangés comme tu veux
 .simpleengine/          réglages de ta machine, à ne pas partager

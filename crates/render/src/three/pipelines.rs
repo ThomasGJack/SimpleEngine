@@ -104,6 +104,32 @@ pub(crate) fn take() -> (u32, f32) {
     CREATED.with(Cell::take)
 }
 
+/// Compte des shaders demandés à une file de travail et de ceux qui sont prêts, lisible d'un
+/// autre fil pendant que le moteur 3D travaille (phase 180).
+#[derive(Debug, Clone, Default)]
+pub struct ShaderCount(std::sync::Arc<[std::sync::atomic::AtomicU32; 2]>);
+
+impl ShaderCount {
+    /// (prêts, demandés).
+    #[must_use]
+    pub fn read(&self) -> (u32, u32) {
+        let [done, asked] = &*self.0;
+        // Dans cet ordre : un shader fini entre les deux lectures ne dépasse jamais le total.
+        let done = done.load(std::sync::atomic::Ordering::Acquire);
+        (done, asked.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn follow(&self, job: Job) -> Job {
+        self.0[1].fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let count = self.clone();
+        Box::new(move || {
+            job();
+            count.0[0].fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        })
+    }
+}
+
 /// Travail à faire à côté du jeu.
 pub(crate) type Job = Box<dyn FnOnce() + Send>;
 
@@ -120,7 +146,7 @@ mod native {
     use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
     use std::thread::JoinHandle;
 
-    use super::{CREATED, Instant, Job};
+    use super::{CREATED, Instant, Job, ShaderCount};
 
     struct Slot<T> {
         value: OnceLock<T>,
@@ -245,6 +271,7 @@ mod native {
         queue: Queue,
         stop: Arc<AtomicBool>,
         threads: Vec<JoinHandle<()>>,
+        count: ShaderCount,
     }
 
     impl BackgroundWork {
@@ -260,7 +287,9 @@ mod native {
             // autant de fils que de shaders en attente se disputeraient les cœurs du jeu.
             let count = {
                 let mut waiting = lock(&self.queue);
-                waiting.jobs.extend(jobs);
+                waiting
+                    .jobs
+                    .extend(jobs.into_iter().map(|j| self.count.follow(j)));
                 let count = threads
                     .saturating_sub(waiting.workers)
                     .min(waiting.jobs.len());
@@ -281,14 +310,20 @@ mod native {
             }
         }
 
+        /// Shaders prêts et demandés depuis la création de la file.
+        pub(crate) fn count(&self) -> ShaderCount {
+            self.count.clone()
+        }
+
         /// Fait passer `jobs` devant les travaux lancés par [`Self::run`].
         pub(crate) fn first(&mut self, jobs: Vec<Job>) {
             if jobs.is_empty() {
                 return;
             }
+            let jobs: VecDeque<Job> = jobs.into_iter().map(|j| self.count.follow(j)).collect();
             {
                 let mut waiting = lock(&self.queue);
-                let after = std::mem::replace(&mut waiting.jobs, jobs.into());
+                let after = std::mem::replace(&mut waiting.jobs, jobs);
                 waiting.jobs.extend(after);
             }
             self.run(Vec::new(), false);
@@ -560,6 +595,10 @@ mod web {
 
         pub(crate) fn first(&mut self, _jobs: Vec<Job>) {}
 
+        pub(crate) fn count(&self) -> super::ShaderCount {
+            super::ShaderCount::default()
+        }
+
         pub(crate) fn finish(&mut self) {}
     }
 }
@@ -595,6 +634,7 @@ mod tests {
         });
         background.finish();
         assert_eq!(made.load(Ordering::Relaxed), 20);
+        assert_eq!(background.count().read(), (19, 19));
     }
 
     /// Le moteur peut relancer la file à chaque image : les shaders n'occupent pas plus de cœurs.

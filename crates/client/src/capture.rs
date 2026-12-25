@@ -11,6 +11,21 @@ use crate::view2d::{self, Scene2d};
 use crate::view3d::{self, SceneModels};
 use se_render2d::Renderer2d;
 
+/// Écran de chargement à montrer à la place de la scène : aperçu demandé, ou chargement en cours.
+fn loading_shown(world: &mut se_ecs::world::World) -> Option<se_loading::LoadingPreview> {
+    if let Some(asked) = world.remove_resource::<se_loading::LoadingPreview>() {
+        return Some(asked);
+    }
+    let loading = world.get_resource::<se_loading::Loading>()?;
+    let look = world.get_resource::<se_loading::LoadingLook>()?;
+    loading.active().then(|| se_loading::LoadingPreview {
+        seconds: loading.elapsed(),
+        press: loading.is_complete(),
+        loading: loading.clone(),
+        look: look.clone(),
+    })
+}
+
 /// Rend la scène dans une image, avec son propre contexte GPU (indépendant de la fenêtre).
 pub struct Capturer {
     // En boîte : le moteur 3D pèse lourd sur la pile de ce qui contient le `Capturer`.
@@ -27,6 +42,8 @@ pub struct Capturer {
     hud: crate::hud::Hud,
     /// Rendu de l'UI en jeu (écrans `.seui` ouverts), par-dessus la scène.
     ui: se_ui::UiRenderer,
+    /// Écran de chargement, gardé d'une capture à l'autre.
+    loading: crate::loading_preview::LoadingPainter,
     /// Noms au-dessus des joueurs d'une partie en ligne.
     names: Option<crate::name_tags::NameTags>,
 }
@@ -44,6 +61,7 @@ impl Capturer {
             lit2d: None,
             hud: crate::hud::Hud::new(asset_root.clone()),
             ui: se_ui::UiRenderer::new(asset_root.clone()),
+            loading: crate::loading_preview::LoadingPainter::default(),
             names: None,
             asset_root,
             filter,
@@ -139,6 +157,23 @@ impl Capturer {
         Ok(image)
     }
 
+    /// Écran de chargement demandé en aperçu, ou qui cache le jeu.
+    fn capture_loading(
+        &mut self,
+        world: &se_ecs::world::World,
+        preview: &se_loading::LoadingPreview,
+    ) -> Result<Vec<u8>, String> {
+        let Some((width, height, renderer)) = self.renderer.as_mut() else {
+            return Err("capture impossible : pas de rendu".to_owned());
+        };
+        let reading = crate::loading_preview::Reading::of(world)?;
+        let size = (*width, *height);
+        self.loading
+            .paint(renderer, size, &self.asset_root, preview, &reading)?
+            .to_png()
+            .map_err(|e| e.to_string())
+    }
+
     fn lost(&self) -> Option<String> {
         self.renderer
             .as_ref()
@@ -168,11 +203,15 @@ impl Capturer {
             self.hud.gpu_lost();
             self.lit2d = None;
             self.ui = se_ui::UiRenderer::new(self.asset_root.clone());
+            self.loading = crate::loading_preview::LoadingPainter::default();
             if let Some(report) = &self.last_sync {
                 // Aucune texture chargée : seule la résolution vers le cache change.
                 let mut none = |_, _: &std::path::Path| Ok::<(), std::io::Error>(());
                 let _ = self.textures.apply_sync(report, &mut none);
             }
+        }
+        if let Some(preview) = loading_shown(&mut engine.world) {
+            return self.capture_loading(&engine.world, &preview);
         }
         let Some((_, _, renderer)) = self.renderer.as_mut() else {
             return Err("capture impossible : pas de rendu".to_owned());

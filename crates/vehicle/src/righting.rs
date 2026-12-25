@@ -57,6 +57,11 @@ pub fn righted(params: &VehicleParams, state: &VehicleState, ground: &dyn Ground
     up.placed_from(origin)
 }
 
+/// Vrai si le bouton qui redresse `vehicle` est tenu, ou vient d'être lâché.
+pub(crate) fn is_held(world: &World, vehicle: Entity) -> bool {
+    world.get::<Held>(vehicle).is_some()
+}
+
 /// Compte le temps tenu, puis redresse `vehicle`.
 pub(crate) fn update(
     world: &mut World,

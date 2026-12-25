@@ -25,6 +25,7 @@ corps mous et le vol des corps libres en 3D, décrites plus bas. Chaque endroit 
 | `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
 | `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
 | `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` | Le frottement total d'un appui n'était rendu nulle part : la force au sol ne pouvait pas se mesurer | Il est écrit dans `tangent_impulse`, resté inutilisé avec ce frottement (le résultat des chocs ne change pas) |
+| `src/pipeline/physics_pipeline/glide.rs`, `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_world.rs` | Des corps cinématiques seuls éveillés coûtaient un pas entier : solveur, arbres, îlots | `PhysicsWorld::glide` les pose à leur place s'ils n'approchent de rien qu'ils pourraient toucher ; sinon il ne change rien et demande un vrai pas |
 
 ## Contacts 3D : positions en 64 bits, efforts en 32 bits
 

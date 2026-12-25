@@ -11,6 +11,7 @@ publish.workspace = true
 multi_threaded = ["bevy_ecs/multi_threaded", "dep:bevy_tasks"]
 
 [dependencies]
+base64.workspace = true
 se_astro.workspace = true
 se_compat.workspace = true
 se_ecs_derive.workspace = true

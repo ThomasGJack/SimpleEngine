@@ -65,7 +65,7 @@ pub use reader::{AccessNode, AccessRole};
 pub use render::{TextureLoader, UiRenderer};
 pub use rich::{RichText, Span};
 pub use seui::{
-    Bindings, Condition, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc,
+    Bindings, Condition, Fit, MapSource, Node, NodeType, SEUI_EXTENSION, SEUI_VERSION, ScreenDoc,
     build_screen, field_at, parse_color,
 };
 pub use taffy;

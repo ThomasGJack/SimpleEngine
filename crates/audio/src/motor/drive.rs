@@ -5,6 +5,7 @@ use std::sync::Arc;
 use se_ecs::component::Component;
 
 use super::design::EngineSound;
+use super::tyres::{TYRES, TyreNoise};
 
 /// Vitesse à laquelle un moteur sans charge monte et descend, en régimes maximaux par seconde.
 const FREE_REV: f32 = 2.2;
@@ -14,11 +15,63 @@ const FULL_PULL: f32 = 5.0;
 /// Sol sous les pneus, pour leur bruit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TyreGround {
-    /// Goudron, béton : roulement, crissement.
+    /// Enrobé : la gomme crisse.
     #[default]
-    Hard,
-    /// Terre, herbe, gravier, neige : pas de crissement.
-    Loose,
+    Asphalt,
+    /// Béton lisse : crissement plus haut et plus pur.
+    Concrete,
+    /// Pavés, pierre : crissement haché par les joints.
+    Cobbles,
+    /// Gravier : cailloux qui tapent.
+    Gravel,
+    /// Terre.
+    Dirt,
+    /// Herbe : frottement sourd.
+    Grass,
+    /// Sable.
+    Sand,
+    /// Neige tassée.
+    Snow,
+    /// Glace.
+    Ice,
+    /// Planches.
+    Wood,
+    /// Tôle.
+    Metal,
+}
+
+impl TyreGround {
+    /// Tous les sols, et leur nom.
+    pub const ALL: [(&'static str, Self); 11] = [
+        ("enrobe", Self::Asphalt),
+        ("beton", Self::Concrete),
+        ("paves", Self::Cobbles),
+        ("gravier", Self::Gravel),
+        ("terre", Self::Dirt),
+        ("herbe", Self::Grass),
+        ("sable", Self::Sand),
+        ("neige", Self::Snow),
+        ("glace", Self::Ice),
+        ("bois", Self::Wood),
+        ("metal", Self::Metal),
+    ];
+
+    /// `true` si la gomme peut y crisser.
+    #[must_use]
+    pub fn squeals(self) -> bool {
+        self.looseness() == 0.0 && self != Self::Ice
+    }
+
+    /// Terre, cailloux ou neige qui bougent sous le pneu (0 à 1).
+    #[must_use]
+    pub fn looseness(self) -> f32 {
+        match self {
+            Self::Gravel | Self::Dirt => 1.0,
+            Self::Sand => 0.8,
+            Self::Grass | Self::Snow => 0.6,
+            _ => 0.0,
+        }
+    }
 }
 
 /// Ce que le véhicule fait entendre. Posé à chaque pas par le jeu ; jamais enregistré.
@@ -38,7 +91,11 @@ pub struct EngineDrive {
     pub speed: f32,
     /// Glissement des pneus (0 : ils accrochent, 1 : ils hurlent).
     pub slip: f32,
-    /// Sol sous les pneus.
+    /// Ce que fait chaque pneu.
+    pub tyres: [TyreNoise; TYRES],
+    /// Volume des pneus qui glissent (0 à 2).
+    pub tyre_volume: f32,
+    /// Sol sous la voiture.
     pub ground: TyreGround,
     /// Eau sur la route (0 à 1).
     pub wet: f32,
@@ -61,7 +118,9 @@ impl EngineDrive {
             gear: 1,
             speed: 0.0,
             slip: 0.0,
-            ground: TyreGround::Hard,
+            tyres: [TyreNoise::default(); TYRES],
+            tyre_volume: 1.0,
+            ground: TyreGround::Asphalt,
             wet: 0.0,
             contact: 1.0,
             cabin: glam::Vec3::new(0.8, 0.7, 1.2),

@@ -1,0 +1,25 @@
+[package]
+name = "se_loading"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+se_ecs.workspace = true
+se_i18n.workspace = true
+se_render = { workspace = true, optional = true }
+se_ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[features]
+# Dessin de l'écran (se_render). Sans lui : avancement, réglages et description de l'écran.
+render = ["dep:se_render", "se_ui/render"]
+
+[lints]
+workspace = true
