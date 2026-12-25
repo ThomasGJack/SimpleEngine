@@ -448,7 +448,24 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
         // Une vraie baie sous le capot : deux ailes, une face avant, et le vide au milieu.
         let (wing, bumper) = (p.width * 0.5 - BAY * p.width * 0.5, front + 0.16);
         let side = (p.width - wing) * 0.5;
+        // Passages de roue : le pneu ne se voit pas depuis la baie.
+        let inner = (p.track - wheel_width(p)) * 0.5 - 0.03;
+        let arch = (p.width * 0.5 - wing - inner).max(0.01);
+        let (axle, around) = (-p.wheelbase * 0.5, p.wheel_radius + 0.05);
+        let house = |side: f32| {
+            block(
+                side * (inner + arch * 0.5),
+                floor,
+                (p.wheel_radius * 2.0 + 0.05).min(belt - 0.04),
+                (axle - around).max(bumper),
+                (axle + around).min(hood),
+                arch,
+                color,
+            )
+        };
         vec![
+            house(-1.0),
+            house(1.0),
             block(0.0, floor, belt, hood, -front, p.width, color),
             block(-side, floor, belt, front, hood, wing, color),
             block(side, floor, belt, front, hood, wing, color),
@@ -488,16 +505,17 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
                     up(p.wheel_radius),
                     end * p.wheelbase * 0.5,
                 ],
-                [
-                    0.22 + 0.2 * (p.wheel_radius - 0.3).max(0.0),
-                    p.wheel_radius * 2.0,
-                    p.wheel_radius * 2.0,
-                ],
+                [wheel_width(p), p.wheel_radius * 2.0, p.wheel_radius * 2.0],
                 BLACK,
             ));
         }
     }
     parts
+}
+
+/// Largeur d'un pneu du modèle (m).
+fn wheel_width(p: &RealCarParams) -> f32 {
+    0.22 + 0.2 * (p.wheel_radius - 0.3).max(0.0)
 }
 
 /// Roue ronde de la place et de la taille d'un pavé : pneu, flancs et jante en creux.

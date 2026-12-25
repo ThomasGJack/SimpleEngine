@@ -8,7 +8,8 @@
 //! `plan.json` est une liste de vues : `{"name": "boite", "car": "propulsion" ou un .glb, "rpm":
 //! 900, "gear": 3, "gas": 0.2, "kmh": 40, "steer": 0, "equipment": {…}, "mechanics": {…}, "eye":
 //! [x, y, z], "at": [x, y, z], "fov": 35, "seconds": 1, "film": 0}`. `film` : nombre d'images
-//! écrites à la suite, à 30 par seconde.
+//! écrites à la suite, à 30 par seconde ; pendant le film, l'œil tourne de `orbit` degrés autour de
+//! `at`, et `open` écarte peu à peu les pièces.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -16,7 +17,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 use client::flag_view::DisplayClock;
 use client::view3d::{SceneModels, with_offscreen_frame};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use se_core::Engine;
 use se_ecs::prelude::Entity;
 use se_ecs::world::World;
@@ -53,6 +54,10 @@ struct Shot {
     fov: f32,
     seconds: f64,
     film: u32,
+    /// Tour de l'œil pendant le film (degrés).
+    orbit: f32,
+    /// Les pièces s'écartent pendant le film.
+    open: bool,
 }
 
 impl Default for Shot {
@@ -74,6 +79,8 @@ impl Default for Shot {
             fov: 35.0,
             seconds: 0.5,
             film: 0,
+            orbit: 0.0,
+            open: false,
         }
     }
 }
@@ -270,6 +277,16 @@ impl Studio {
         }
         for i in 0..shot.film {
             let out = dir.join(format!("{}_{i:04}.png", shot.name));
+            let done = i as f32 / (shot.film - 1).max(1) as f32;
+            let done = done * done * (3.0 - 2.0 * done);
+            let mut now = shot.clone();
+            now.eye = shot.at
+                + Quat::from_rotation_y((shot.orbit * done).to_radians()) * (shot.eye - shot.at);
+            if shot.open {
+                now.mechanics.exploded = done;
+            }
+            look(&mut engine.world, camera, &now);
+            drive(&mut engine.world, car, &now)?;
             self.frame(
                 &mut engine,
                 &mut models,

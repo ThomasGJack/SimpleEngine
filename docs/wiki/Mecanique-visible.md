@@ -2,6 +2,8 @@
 
 Toute voiture a un vrai moteur sous son capot : le vilebrequin entraîne les bielles et les pistons, les soupapes s'ouvrent au bon moment, les pignons ont le bon nombre de dents. Rien à assembler : ouvre le capot. Capot fermé, la mécanique ne coûte rien.
 
+![Moteur en coupe, avec le nom de ses pièces](images/mecanique-coupe.jpg)
+
 ## Demander une vue
 
 « Montre le moteur de cette voiture en vue éclatée, puis passe la troisième au ralenti » : l'IA utilise l'outil `vehicle_mechanics`. Dans l'éditeur, la section **Mécanique** de l'atelier fait la même chose. Dans un script :

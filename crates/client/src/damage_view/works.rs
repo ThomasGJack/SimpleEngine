@@ -51,6 +51,8 @@ struct Loaded {
     swept: Vec<Option<ModelId>>,
     /// Rayon de chaque forme autour de son origine (m).
     reach: Vec<f32>,
+    /// Point de chaque forme que montre son nom.
+    heart: Vec<Vec3>,
     used: u64,
 }
 
@@ -174,6 +176,21 @@ fn reach(solid: &Solid) -> f32 {
         .sqrt()
 }
 
+/// Point de la forme le plus proche de son milieu : l'origine d'un carter est sur l'axe du
+/// vilebrequin, où il n'y a rien de lui.
+fn heart(solid: &Solid) -> Vec3 {
+    let points =
+        || (solid.groups.iter()).flat_map(|(m, _)| m.positions.iter().map(|p| Vec3::from(*p)));
+    let (low, high) = points().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)));
+    let middle = (low + high) * 0.5;
+    points()
+        .min_by(|a, b| {
+            a.distance_squared(middle)
+                .total_cmp(&b.distance_squared(middle))
+        })
+        .unwrap_or_default()
+}
+
 /// Couleur d'un temps du moteur.
 fn stroke_color(stroke: Stroke) -> [f32; 3] {
     match stroke {
@@ -262,6 +279,7 @@ impl WorksViews {
                     key.to_owned(),
                     Loaded {
                         reach: works.models.iter().map(|m| reach(&m.sharp)).collect(),
+                        heart: works.models.iter().map(|m| heart(&m.sharp)).collect(),
                         works,
                         sharp: Vec::new(),
                         swept: Vec::new(),
@@ -497,7 +515,7 @@ impl WorksViews {
             if m.labels
                 && let Some(text) = label(&item.name)
             {
-                let at = place.transform_point3(rest.w_axis.truncate());
+                let at = (place * rest).transform_point3(loaded.heart[piece.shape]);
                 let far = eye.map_or(0.0, |e| e.distance(body_at.inverse().transform_point3(at)));
                 if named.get(&text).is_none_or(|(old, _)| far < *old) {
                     let label = PartLabel {

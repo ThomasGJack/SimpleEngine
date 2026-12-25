@@ -383,3 +383,20 @@ fn the_block_trembles_at_idle_and_leans_on_a_blip() {
     let [shaken, thrown, _] = rocking(&loose, foot);
     assert!(shaken > idle && thrown > 1.4 * blip, "{shaken}° {thrown}°");
 }
+
+#[test]
+fn pieces_taken_apart_stay_above_the_ground() {
+    for (name, _) in PRESETS {
+        let p = RealCarParams::preset(name).unwrap();
+        let works = built(&p, 6, EngineLayout::V);
+        let floor = place(&p, [None; 4], None).floor;
+        for (item, piece) in works.rig.items.iter().zip(&works.pieces) {
+            for (mesh, _) in &works.models[piece.shape].sharp.groups {
+                for v in &mesh.positions {
+                    let y = piece.rest.transform_point3(Vec3::from(*v)).y + piece.apart.y;
+                    assert!(y > floor, "{name} : {} à {y} sous {floor}", item.name);
+                }
+            }
+        }
+    }
+}

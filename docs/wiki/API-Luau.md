@@ -18,7 +18,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (25)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
@@ -1516,6 +1516,35 @@ vehicle.equip(auto, { gearbox = "manual", gear = 1 })
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "boutons")
+```
+
+### vehicle.show_mechanics
+
+`vehicle.show_mechanics(vehicle: EntityId, settings: {view: string?, gear: number?, slow_motion: number?, focus: string?, exploded: number?, section: boolean?, transparent: boolean?, hood: number?, labels: boolean?, flow: boolean?, bench: boolean?, cylinders: number?, layout: string?, gears: {number}?, gearbox: string?, remove: any?, refit: any?, replace: {[string]: string}?, faults: {dead_cylinders: {number}?, belt: boolean?, timing: boolean?, mount: boolean?, gear: number?}?, repair: boolean?})`
+
+Montre et règle la mécanique d'une voiture : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages. view : closed, hood, transparent, section ou exploded ; focus : engine, gearbox, differential, exhaust, bearings ou all ; gear : -1 à 8 ; labels : noms des pièces ; flow : trajet du couple. cylinders (1 à 12) et layout (en_ligne, v, a_plat, electrique) choisissent le moteur, gears la boîte. remove et refit démontent et remontent une pièce (refit "all" : toutes), replace la remplace par un modèle .glb. faults : pannes qui changent l'image, le bruit et la conduite ; repair remet tout à neuf.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.show_mechanics(auto, { view = "exploded", gear = 3, slow_motion = 0.02 })
+vehicle.show_mechanics(auto, { faults = { dead_cylinders = { 3 } } })
+```
+
+### vehicle.mechanics
+
+`vehicle.mechanics(vehicle: EntityId, parts: string?): {engine: any, gearbox: any, rpm: {crankshaft: number, camshaft: number, input: number, countershaft: number, output: number, wheels: {number}}, health: {running: boolean, torque_percent: number, power_steering: boolean, driveline: boolean, mounts: boolean}, view: any, faults: any, removed: {string}, replaced: {[string]: string}, part_names: {[string]: {string}}?, parts: {{name: string, group: string, state: string, rpm: number?}}?}`
+
+État de la mécanique d'une voiture : cylindrée et ordre d'allumage, dents et démultiplications, vitesse de chaque arbre (tr/min), pannes et noms des pièces. parts : engine, gearbox, differential, exhaust, bearings ou all, donne l'état de chaque pièce (ok, removed, replaced, dead, broken) et sa vitesse.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+local etat = vehicle.mechanics(auto, "engine")
+log.info(etat.rpm.crankshaft, "tr/min")
+for _, piece in etat.parts or {} do
+    if piece.state ~= "ok" then
+        log.info(piece.name, piece.state)
+    end
+end
 ```
 
 ### vehicle.wheels

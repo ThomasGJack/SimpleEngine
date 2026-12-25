@@ -151,6 +151,7 @@ impl Works {
     #[must_use]
     pub fn build(engine: Option<&EnginePlan>, gears: &GearPlan, place: &Place) -> Self {
         let mut works = build::build(engine, gears, place);
+        works.raise(place.floor);
         works.gas.measure(engine);
         works.rig.engine = engine.cloned().map(Arc::new);
         works.rig.gears = Some(Arc::new(gears.clone()));
@@ -160,6 +161,25 @@ impl Works {
             0
         };
         works
+    }
+
+    /// Écartées, les pièces du dessous passeraient sous le sol : toutes montent d'autant.
+    fn raise(&mut self, floor: f32) {
+        let lowest = (self.pieces.iter())
+            .flat_map(|p| {
+                let groups = &self.models[p.shape].sharp.groups;
+                let at = |v: &[f32; 3]| p.rest.transform_point3(Vec3::from(*v)).y + p.apart.y;
+                groups
+                    .iter()
+                    .flat_map(move |(m, _)| m.positions.iter().map(at))
+            })
+            .fold(f32::INFINITY, f32::min);
+        let lift = floor + 0.04 - lowest;
+        if lift > 0.0 && lift.is_finite() {
+            for piece in &mut self.pieces {
+                piece.apart.y += lift;
+            }
+        }
     }
 
     /// Range les pièces par nom, comme celles d'un modèle.
