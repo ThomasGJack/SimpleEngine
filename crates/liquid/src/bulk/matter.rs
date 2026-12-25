@@ -1,5 +1,7 @@
 //! Grandeurs réelles d'un liquide, telles que l'écoulement les lit.
 
+use se_matter::Fluid;
+
 /// Viscosité (Pa.s) selon la température.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Thickness {
@@ -81,4 +83,36 @@ pub struct Liquid {
     /// Température à la sortie du bec (K).
     pub kelvin: f32,
     pub cooling: Option<Cooling>,
+}
+
+/// Température (K) au-dessus de laquelle le refroidissement est calculé, et échange avec l'air
+/// d'une surface brûlante (W/(m².K)).
+const HOT: f32 = 500.0;
+const AIR: f32 = 30.0;
+
+impl Liquid {
+    /// Le liquide `fluid` de la bibliothèque, à `kelvin` ou à sa température habituelle.
+    #[must_use]
+    pub fn of(fluid: &Fluid, kelvin: Option<f32>) -> Self {
+        let kelvin = kelvin.unwrap_or(fluid.kelvin as f32);
+        // Seul un liquide brûlant refroidit assez vite pour que cela se voie.
+        let heat = fluid.specific_heat.filter(|_| kelvin > HOT);
+        Self {
+            density: fluid.density as f32,
+            thickness: Thickness::Arrhenius {
+                measured: fluid.viscosity.value as f32,
+                kelvin: fluid.viscosity_kelvin as f32,
+                energy: fluid.viscosity_activation as f32,
+            },
+            yield_stress: fluid.yield_stress as f32,
+            tension: fluid.surface_tension.unwrap_or(0.05) as f32,
+            contact: 0.8,
+            kelvin,
+            cooling: heat.map(|heat| Cooling {
+                heat: heat as f32,
+                emissivity: fluid.emissivity.unwrap_or(0.9) as f32,
+                air: AIR,
+            }),
+        }
+    }
 }

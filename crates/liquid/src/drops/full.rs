@@ -14,12 +14,11 @@ use bevy_ecs::resource::Resource;
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_ecs::{EntityId, Transform3d};
-use se_matter::Fluid;
 use se_physics::{NearSolid, Physics3d, QueryFilter3d};
 
 use super::solver::{Matter, Moving};
 use super::{Droplet, LOST, LiquidDrops, Pool, REST, STILL, land, pools};
-use crate::bulk::{Bulk, Cooling, Liquid, Nozzle, Parcel, Skin, Thickness};
+use crate::bulk::{Bulk, Liquid, Nozzle, Parcel, Skin};
 use crate::{Cache, LiquidReport};
 
 /// Finesse des petits versements.
@@ -47,10 +46,6 @@ const COARSE: f32 = 0.01;
 const PICTURE: f32 = 1.0 / 60.0;
 /// Parois relevées autour du liquide, en cellules.
 const REACH: f32 = 4.0;
-/// Température (K) au-dessus de laquelle le refroidissement est calculé, et échange avec l'air
-/// d'une surface brûlante (W/(m².K)).
-const HOT: f32 = 500.0;
-const AIR: f32 = 30.0;
 /// Part d'un tick que le calcul peut prendre, et ticks de suite au-delà avant de l'alléger.
 const SHARE: f32 = 0.7;
 const SLOW: u32 = 6;
@@ -202,30 +197,6 @@ impl Work {
 #[derive(Resource, Default)]
 struct Works(BTreeMap<Entity, Work>);
 
-/// Le liquide de la bibliothèque, tel que l'écoulement le lit.
-fn matter_of(fluid: &Fluid, kelvin: Option<f32>) -> Liquid {
-    let kelvin = kelvin.unwrap_or(fluid.kelvin as f32);
-    // Seul un liquide brûlant refroidit assez vite pour que cela se voie.
-    let heat = fluid.specific_heat.filter(|_| kelvin > HOT);
-    Liquid {
-        density: fluid.density as f32,
-        thickness: Thickness::Arrhenius {
-            measured: fluid.viscosity.value as f32,
-            kelvin: fluid.viscosity_kelvin as f32,
-            energy: fluid.viscosity_activation as f32,
-        },
-        yield_stress: fluid.yield_stress as f32,
-        tension: fluid.surface_tension.unwrap_or(0.05) as f32,
-        contact: 0.8,
-        kelvin,
-        cooling: heat.map(|heat| Cooling {
-            heat: heat as f32,
-            emissivity: fluid.emissivity.unwrap_or(0.9) as f32,
-            air: AIR,
-        }),
-    }
-}
-
 /// Bec d'un jet : le débit fixe le rayon du filet, sauf s'il devait gonfler à la sortie.
 fn nozzle_of(spout: &super::Spout) -> Nozzle {
     let area = std::f32::consts::PI * spout.radius * spout.radius;
@@ -296,7 +267,7 @@ pub(super) fn step(
             }
         };
         let home = world.get::<Transform3d>(*entity).map(|t| t.translation);
-        let liquid = matter_of(&fluid, blob.kelvin);
+        let liquid = Liquid::of(&fluid, blob.kelvin);
         let mut work = works.0.remove(entity);
         let (mut bulk, shown, seconds) = take_back(blob, work.as_mut(), liquid);
         if let Some(shown) = shown {
