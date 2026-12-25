@@ -7,6 +7,7 @@
 //! grandeurs sont celles du liquide, en unités réelles : rien n'est réglé pour l'image.
 
 mod grid;
+pub mod laws;
 mod matter;
 mod pressure;
 mod skin;

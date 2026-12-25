@@ -6046,6 +6046,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_fidelity"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "se_audio",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_physics",
+ "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_gamegen"
 version = "0.2.2"
 dependencies = [

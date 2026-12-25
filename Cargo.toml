@@ -3,6 +3,7 @@ exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/fidelity",
     "crates/access",
     "crates/destruction",
     "crates/liquid",
@@ -116,6 +117,7 @@ se_mcp = { path = "crates/mcp" }
 se_persist = { path = "crates/persist" }
 se_admin = { path = "crates/admin" }
 se_physics = { path = "crates/physics" }
+se_fidelity = { path = "crates/fidelity" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }
