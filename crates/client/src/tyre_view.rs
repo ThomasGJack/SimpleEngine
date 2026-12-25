@@ -579,7 +579,8 @@ mod tests {
         // 30 m d'un trait, en bouts qui se touchent.
         let long: f64 = view.marks.iter().map(|m| m.from.distance(m.to)).sum();
         assert!((long - 29.7).abs() < 0.01, "{long}");
-        assert!(view.marks.len() < 50, "{}", view.marks.len());
+        // Un bout tous les 60 cm, pas un par image.
+        assert_eq!(view.marks.len(), 50);
         assert!((view.marks.iter().zip(view.marks.iter().skip(1))).all(|(a, b)| a.to == b.from));
         // Replacée ailleurs : pas de trait à travers la carte.
         c.at = DVec3::new(500.0, 0.0, 0.0);
