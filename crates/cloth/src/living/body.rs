@@ -1,7 +1,8 @@
 //! Corps que touche un tissu : ses vrais triangles, avec de quoi retrouver le plus proche sans
 //! les parcourir tous.
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
+use se_render::SkinVertex;
 
 use super::shape::{Links, rings};
 
@@ -25,17 +26,62 @@ pub struct Body {
     pub open: Vec<bool>,
     /// Pose de repos.
     pub rest: Vec<Vec3>,
-    /// Sommets ajoutés au milieu de deux sommets de la peau d'origine.
-    pub middles: Vec<[u32; 2]>,
+    /// Normale au repos.
+    pub rest_normals: Vec<Vec3>,
+    /// Os de chaque sommet.
+    pub skin: Vec<SkinVertex>,
+}
+
+/// Mélange de plusieurs influences, réduit aux quatre os les plus forts.
+fn blend(parts: &[(SkinVertex, f32)]) -> SkinVertex {
+    let mut all: Vec<(u32, f32)> = Vec::new();
+    for (skin, share) in parts {
+        for (joint, weight) in skin.joints.iter().zip(skin.weights) {
+            match all.iter_mut().find(|(j, _)| j == joint) {
+                Some((_, w)) => *w += weight * share,
+                None => all.push((*joint, weight * share)),
+            }
+        }
+    }
+    all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    all.resize(4, (0, 0.0));
+    let sum: f32 = all.iter().map(|a| a.1).sum::<f32>().max(1e-9);
+    SkinVertex {
+        joints: [0, 1, 2, 3].map(|k| all[k].0),
+        weights: [0, 1, 2, 3].map(|k| all[k].1 / sum),
+    }
+}
+
+/// Matrice qui mène un sommet du repos à la pose `bones`.
+#[must_use]
+pub fn bone_of(skin: &SkinVertex, bones: &[Mat4]) -> Mat4 {
+    let mut m = Mat4::ZERO;
+    for (joint, weight) in skin.joints.iter().zip(skin.weights) {
+        if weight > 0.0 {
+            m += bones
+                .get(*joint as usize)
+                .copied()
+                .unwrap_or(Mat4::IDENTITY)
+                * weight;
+        }
+    }
+    m
 }
 
 impl Body {
-    /// Peau de triangles `faces`, dans sa pose de repos `rest`. Les sommets confondus restent
-    /// distincts ; un grand triangle est partagé, et ses nouveaux sommets sont dans `middles`.
+    /// Peau de triangles `faces`, dans sa pose de repos `rest`, que mènent les os de `skin`. Les
+    /// sommets confondus restent distincts ; un grand triangle est partagé.
     #[must_use]
-    pub fn new(rest: &[Vec3], faces: &[[u32; 3]]) -> Self {
+    pub fn new(rest: &[Vec3], faces: &[[u32; 3]], skin: &[SkinVertex]) -> Self {
         let mut points = rest.to_vec();
-        let mut middles: Vec<[u32; 2]> = Vec::new();
+        let mut skin = skin.to_vec();
+        skin.resize(
+            rest.len(),
+            SkinVertex {
+                joints: [0; 4],
+                weights: [1.0, 0.0, 0.0, 0.0],
+            },
+        );
         let mut known = std::collections::HashMap::new();
         let mut open: Vec<[u32; 3]> = faces
             .iter()
@@ -67,7 +113,7 @@ impl Body {
             };
             let middle = *known.entry((p.min(q), p.max(q))).or_insert_with(|| {
                 points.push((points[p as usize] + points[q as usize]) * 0.5);
-                middles.push([p, q]);
+                skin.push(blend(&[(skin[p as usize], 0.5), (skin[q as usize], 0.5)]));
                 (points.len() - 1) as u32
             });
             open.extend([[p, middle, r], [middle, q, r]]);
@@ -123,41 +169,53 @@ impl Body {
                 seeds.push([i as u32, *face]);
             }
         }
+        let rest_normals = smooth(&points, &faces);
         Self {
+            rest_normals,
+            skin,
             count,
             faces,
             rings,
             seeds,
             open,
             rest: points,
-            middles,
         }
     }
 
-    /// Ajoute à `points` les sommets du milieu.
-    pub fn complete(&self, points: &mut Vec<Vec3>) {
-        for [a, b] in &self.middles {
-            points.push((points[*a as usize] + points[*b as usize]) * 0.5);
-        }
-    }
-
-    /// Normales lissées de la peau dans la pose `points` ; les coutures d'image sont ignorées.
+    /// Peau et normales dans la pose `bones`.
     #[must_use]
-    pub fn normals(&self, points: &[Vec3]) -> Vec<Vec3> {
-        let weld = welded(points);
-        let mut sum = vec![Vec3::ZERO; points.len()];
-        for f in &self.faces {
-            let [a, b, c] = f.map(|i| points[i as usize]);
-            let n = (b - a).cross(c - a);
-            for (k, i) in f.iter().enumerate() {
-                let (p, q, r) = ([a, b, c][k], [b, c, a][k], [c, a, b][k]);
-                sum[weld[*i as usize] as usize] +=
-                    n.normalize_or_zero() * (q - p).angle_between(r - p);
-            }
-        }
-        weld.iter()
-            .map(|w| sum[*w as usize].normalize_or(Vec3::Y))
-            .collect()
+    pub fn posed(&self, bones: &[Mat4]) -> (Vec<Vec3>, Vec<Vec3>) {
+        self.skin
+            .iter()
+            .zip(self.rest.iter().zip(&self.rest_normals))
+            .map(|(skin, (p, n))| {
+                let m = bone_of(skin, bones);
+                (
+                    m.transform_point3(*p),
+                    m.transform_vector3(*n).normalize_or(Vec3::Y),
+                )
+            })
+            .unzip()
+    }
+
+    /// Os qu'un point `p` posé près de la peau au repos partage avec elle.
+    #[must_use]
+    pub fn lend(&self, p: Vec3) -> SkinVertex {
+        self.lend_in(&self.rest, p)
+    }
+
+    /// Même chose quand la peau est en `points`.
+    #[must_use]
+    pub fn lend_in(&self, points: &[Vec3], p: Vec3) -> SkinVertex {
+        let Some(face) = self.faces.get(self.closest(points, p) as usize) else {
+            return SkinVertex {
+                joints: [0; 4],
+                weights: [1.0, 0.0, 0.0, 0.0],
+            };
+        };
+        let ids = face.map(|i| i as usize);
+        let bary = nearest(p, ids.map(|i| points[i])).1.to_array();
+        blend(&[0, 1, 2].map(|k| (self.skin[ids[k]], bary[k])))
     }
 
     /// Triangle le plus proche de `p`, en les parcourant tous.
@@ -174,6 +232,23 @@ impl Body {
         }
         best.1
     }
+}
+
+/// Normales lissées ; les coutures d'image sont ignorées.
+fn smooth(points: &[Vec3], faces: &[[u32; 3]]) -> Vec<Vec3> {
+    let weld = welded(points);
+    let mut sum = vec![Vec3::ZERO; points.len()];
+    for f in faces {
+        let [a, b, c] = f.map(|i| points[i as usize]);
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        for (k, i) in f.iter().enumerate() {
+            let (p, q, r) = ([a, b, c][k], [b, c, a][k], [c, a, b][k]);
+            sum[weld[*i as usize] as usize] += n * (q - p).angle_between(r - p);
+        }
+    }
+    weld.iter()
+        .map(|w| sum[*w as usize].normalize_or(Vec3::Y))
+        .collect()
 }
 
 /// Premier sommet confondu avec chacun.

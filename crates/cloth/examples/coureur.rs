@@ -27,17 +27,20 @@ fn main() -> anyhow::Result<()> {
                 let out = out.clone();
                 s.spawn(move || {
                     let mut bytes: Vec<u8> = Vec::new();
-                    let found = runner.run(air, strides, level, level, |loom, skin| {
-                        if out.is_some() && air == Air::Headwind {
-                            for p in skin
-                                .iter()
-                                .chain(&loom.pieces[0].x)
-                                .chain(&loom.pieces[1].x)
-                            {
-                                bytes.extend(p.to_array().iter().flat_map(|c| c.to_le_bytes()));
+                    let found =
+                        runner.run(air, strides, [level, level], |loom, wears, steps, bones| {
+                            loom.follow(wears, steps, bones);
+                            if out.is_some() && air == Air::Headwind {
+                                let (skin, _) = runner.body().posed(bones);
+                                for p in skin
+                                    .iter()
+                                    .chain(&loom.pieces[0].x)
+                                    .chain(&loom.pieces[1].x)
+                                {
+                                    bytes.extend(p.to_array().iter().flat_map(|c| c.to_le_bytes()));
+                                }
                             }
-                        }
-                    });
+                        });
                     if let Some(out) = out.filter(|_| !bytes.is_empty()) {
                         let _ = std::fs::write(out, bytes);
                     }

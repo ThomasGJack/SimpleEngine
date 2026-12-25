@@ -10,19 +10,19 @@ use super::shape::{BUCKLED, Mesh, Shape};
 /// Pas de temps (s).
 pub const STEP: f32 = 1.0 / 900.0;
 /// Rien n'est suivi.
-const NONE: u32 = u32::MAX;
+pub(super) const NONE: u32 = u32::MAX;
 /// Côté des cases où se cherchent les voisins (m).
-const CELL: f32 = 0.05;
+pub(super) const CELL: f32 = 0.05;
 /// Masse volumique de l'air à 20 °C (kg/m³), divisée par deux.
-const HALF_AIR: f32 = 0.602;
+pub(super) const HALF_AIR: f32 = 0.602;
 /// Longueur (en part du repos) sous laquelle un triangle écrasé est traité comme s'il l'avait.
-const SHORTEST: f32 = 0.3;
+pub(super) const SHORTEST: f32 = 0.3;
 /// Coefficient d'une plaque de face.
-const PLATE: f32 = 1.2;
+pub(super) const PLATE: f32 = 1.2;
 /// Part du vent qui reste juste derrière un corps.
-const WAKE: f32 = 0.3;
+pub(super) const WAKE: f32 = 0.3;
 /// Distance au corps (m) où le vent est revenu.
-const WAKE_REACH: f32 = 0.5;
+pub(super) const WAKE_REACH: f32 = 0.5;
 
 /// Air autour d'un tissu.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,13 +75,18 @@ impl Breeze {
     /// Fait avancer le battement de `dt` secondes : les tourbillons descendent le vent à 0,6 fois
     /// sa vitesse, et leur porteur les emmène.
     pub fn advance(&mut self, dt: f32) {
-        if self.flutter > 0.0 {
-            let turn = std::f32::consts::TAU;
-            let flow = self.relative();
-            let along = flow.normalize_or_zero();
-            let speed = 0.6 * flow.length() + self.carried.dot(along);
-            self.phase = (self.phase + turn / self.flutter * speed * dt).rem_euclid(turn);
+        self.phase = (self.phase + self.turning() * dt).rem_euclid(std::f32::consts::TAU);
+    }
+
+    /// Avance du battement (rad/s).
+    #[must_use]
+    pub fn turning(&self) -> f32 {
+        if self.flutter <= 0.0 {
+            return 0.0;
         }
+        let flow = self.relative();
+        let speed = 0.6 * flow.length() + self.carried.dot(flow.normalize_or_zero());
+        std::f32::consts::TAU / self.flutter * speed
     }
 }
 
@@ -168,6 +173,17 @@ impl Piece {
             bend_limit,
             shape,
         }
+    }
+
+    /// Pièce portée `wear`, posée par les os.
+    #[must_use]
+    pub fn worn(wear: &super::Wear, level: usize, bones: &[glam::Mat4]) -> Self {
+        let mut piece = Self::new(Arc::clone(&wear.shape), level, wear.posed(bones));
+        piece.under = wear.under;
+        for (at, face) in piece.skin.iter_mut().zip(wear.starts.iter()) {
+            *at = *face;
+        }
+        piece
     }
 
     /// Où le squelette (ou le mât) veut chaque sommet, à la fin de la prochaine image.
@@ -428,10 +444,10 @@ fn sweep(
 }
 
 /// Longueur que gagne une laisse avant de retenir : l'étoffe a déjà tiré.
-const SLACK: f32 = 1.005;
+pub(super) const SLACK: f32 = 1.005;
 
 /// Plus grande raideur en flexion que le pas de temps supporte.
-fn bend_limit(shape: &Shape, mesh: &Mesh) -> f32 {
+pub(super) fn bend_limit(shape: &Shape, mesh: &Mesh) -> f32 {
     let mut load = vec![0.0f32; mesh.count];
     for fold in &mesh.folds {
         let all: f32 = fold.weights.iter().map(|w| w.abs()).sum();
@@ -529,10 +545,10 @@ pub(crate) fn settle(
 }
 
 /// Deux peaux se font face quand le produit de leurs normales passe sous cette valeur.
-const FACING: f32 = -0.3;
+pub(super) const FACING: f32 = -0.3;
 
 /// Deux points de la peau à plus de cette distance au repos (m) sont de deux membres différents.
-const APART: f32 = 0.1;
+pub(super) const APART: f32 = 0.1;
 
 /// Contact avec un triangle : place où aller et ce qu'il faut savoir de la peau.
 struct Touch {
@@ -671,25 +687,66 @@ impl Loom {
         }
     }
 
+    /// Corps vêtu de `wears`, posé par les os.
+    #[must_use]
+    pub fn dressed(
+        body: &Arc<Body>,
+        wears: &[super::Wear],
+        level: usize,
+        bones: &[glam::Mat4],
+    ) -> Self {
+        let (skin, normals) = body.posed(bones);
+        let pose = Pose {
+            skin: &skin,
+            normals: &normals,
+        };
+        let mut loom = Self::new(Some((Arc::clone(body), pose)));
+        for wear in wears {
+            loom.add(Piece::worn(wear, level, bones));
+        }
+        loom
+    }
+
+    /// Avance d'une image de `steps` pas en suivant les os.
+    pub fn follow(&mut self, wears: &[super::Wear], steps: u32, bones: &[glam::Mat4]) {
+        for (piece, wear) in self.pieces.iter_mut().zip(wears) {
+            piece.set_homes(&wear.posed(bones));
+        }
+        let (skin, normals) = match &self.body {
+            Some(body) => body.posed(bones),
+            None => Default::default(),
+        };
+        let pose = Pose {
+            skin: &skin,
+            normals: &normals,
+        };
+        self.frame(steps, pose);
+    }
+
     /// Ajoute une pièce et cherche ce qu'elle touche. Renvoie sa place.
     pub fn add(&mut self, mut piece: Piece) -> usize {
         if let Some(body) = &self.body {
             for (at, x) in piece.skin.iter_mut().zip(&piece.x) {
-                *at = body.closest(&self.poses[2], *x);
-            }
-        }
-        if let Some(under) = piece.under {
-            let below = &self.pieces[under];
-            for (i, x) in piece.x.iter().enumerate() {
-                piece.layer[i][0] = closest_panel(below, *x);
-            }
-            let found: Vec<u32> = below.x.iter().map(|x| closest_panel(&piece, *x)).collect();
-            for (slot, f) in self.pieces[under].layer.iter_mut().zip(found) {
-                slot[1] = f;
+                if *at == NONE {
+                    *at = body.closest(&self.poses[2], *x);
+                }
             }
         }
         self.pieces.push(piece);
         self.pieces.len() - 1
+    }
+
+    /// Remplace l'état de la pièce `k` par celui d'un autre calcul : positions, vitesses,
+    /// triangles de peau suivis (peau, autre membre).
+    pub fn copy_state(&mut self, k: usize, x: &[Vec3], v: &[Vec3], [skin, limb]: [&[u32]; 2]) {
+        let Some(piece) = self.pieces.get_mut(k) else {
+            return;
+        };
+        let n = piece.x.len();
+        piece.x.copy_from_slice(&x[..n]);
+        piece.v.copy_from_slice(&v[..n]);
+        piece.skin.copy_from_slice(&skin[..n]);
+        piece.limb.copy_from_slice(&limb[..n]);
     }
 
     /// Avance d'une image de `steps` pas, pendant laquelle le corps va de sa pose précédente à
@@ -940,7 +997,7 @@ impl Loom {
 }
 
 /// Vitesse (m/s) à laquelle deux couches trop proches s'écartent, au plus.
-const PART: f32 = 0.3;
+pub(super) const PART: f32 = 0.3;
 
 /// Autre tissu tout près.
 struct Neighbour {
@@ -967,7 +1024,7 @@ impl Neighbour {
 }
 
 /// Profondeur (m) au-delà de laquelle deux couches emmêlées ne sont plus séparées.
-const DEEPEST: f32 = 0.015;
+pub(super) const DEEPEST: f32 = 0.015;
 
 /// Triangle de `other` le plus proche en partant de `face`, et ce qu'il y a là. Rien au-delà du
 /// bord du tissu, ni sur un triangle que `skip` écarte.
@@ -996,16 +1053,4 @@ fn against(
         carried: close - was,
     };
     (face, Some(near))
-}
-
-fn closest_panel(piece: &Piece, p: Vec3) -> u32 {
-    let mut best = (f32::MAX, 0);
-    for (k, panel) in piece.mesh().panels.iter().enumerate() {
-        let corners = panel.corners.map(|i| piece.x[i as usize]);
-        let away = nearest(p, corners).0.distance_squared(p);
-        if away < best.0 {
-            best = (away, k as u32);
-        }
-    }
-    best.1
 }

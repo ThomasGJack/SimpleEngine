@@ -5,9 +5,10 @@
 
 use std::sync::Arc;
 
-use glam::{Mat3, Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
+use se_render::SkinVertex;
 
-use super::{Body, Breeze, Cut, Fabric, Loom, Piece, Pose, STEP, Shape, nearest};
+use super::{Body, Breeze, Cut, Fabric, Loom, Piece, STEP, Shape, Wear, bone_of};
 use crate::ClothError;
 
 /// Vitesse du coureur (m/s).
@@ -29,11 +30,8 @@ struct Garment {
 
 /// Corps, foulée et patrons de l'essai.
 pub struct Runner {
-    rest: Vec<Vec3>,
-    bones: Vec<[u8; 4]>,
-    weights: Vec<[f32; 4]>,
-    /// Une foulée : rotation puis déplacement de chaque os.
-    frames: Vec<Vec<(Mat3, Vec3)>>,
+    /// Une foulée : matrice de chaque os.
+    frames: Vec<Vec<Mat4>>,
     body: Arc<Body>,
     garments: Vec<Garment>,
     /// Peau du milieu du dos, de 0,92 à 1,04 m du sol en moyenne sur la foulée.
@@ -136,9 +134,13 @@ impl Runner {
         let frames = many(frames, || {
             many(bones, || {
                 let v = many(12, || r.number())?;
-                let row = |k: usize| Vec3::new(v[k], v[k + 1], v[k + 2]);
-                let turn = Mat3::from_cols(row(0), row(4), row(8)).transpose();
-                Some((turn, Vec3::new(v[3], v[7], v[11])))
+                let column = |k: usize| Vec3::new(v[k], v[k + 4], v[k + 8]);
+                Some(Mat4::from_cols(
+                    column(0).extend(0.0),
+                    column(1).extend(0.0),
+                    column(2).extend(0.0),
+                    column(3).extend(1.0),
+                ))
             })
         })?;
         let mut garments = Vec::new();
@@ -156,20 +158,25 @@ impl Runner {
                 marks: many(tri, || r.take::<1>().map(|b| b[0]))?,
             });
         }
-        let body = Arc::new(Body::new(&rest, &faces));
+        let skin: Vec<SkinVertex> = held
+            .iter()
+            .zip(&weights)
+            .map(|(joints, weights)| SkinVertex {
+                joints: joints.map(u32::from),
+                weights: *weights,
+            })
+            .collect();
+        let body = Arc::new(Body::new(&rest, &faces, &skin));
         let mut runner = Self {
             waist: Vec::new(),
-            rest,
-            bones: held,
-            weights,
             frames,
             body,
             garments,
         };
         let count = runner.frames.len();
-        let mut mean = vec![Vec3::ZERO; runner.rest.len()];
+        let mut mean = vec![Vec3::ZERO; runner.body.count];
         for n in 0..count {
-            for (m, p) in mean.iter_mut().zip(runner.skin(n)) {
+            for (m, p) in mean.iter_mut().zip(runner.body.posed(runner.bones(n)).0) {
                 *m += p / count as f32;
             }
         }
@@ -182,26 +189,10 @@ impl Runner {
         Some(runner)
     }
 
-    /// Peau à l'image `n` de la foulée (reprise en boucle).
+    /// Os à l'image `n` de la foulée (reprise en boucle).
     #[must_use]
-    pub fn skin(&self, n: usize) -> Vec<Vec3> {
-        let bones = &self.frames[n % self.frames.len()];
-        let mut skin: Vec<Vec3> = self
-            .rest
-            .iter()
-            .zip(self.bones.iter().zip(&self.weights))
-            .map(|(p, (ids, weights))| {
-                ids.iter()
-                    .zip(weights)
-                    .map(|(b, w)| {
-                        let (turn, at) = bones[usize::from(*b)];
-                        (turn * *p + at) * *w
-                    })
-                    .sum()
-            })
-            .collect();
-        self.body.complete(&mut skin);
-        skin
+    pub fn bones(&self, n: usize) -> &[Mat4] {
+        &self.frames[n % self.frames.len()]
     }
 
     /// Corps habillé.
@@ -210,49 +201,25 @@ impl Runner {
         &self.body
     }
 
-    /// Fait courir `strides` foulées et mesure à partir de la quatrième. `seen` reçoit chaque
-    /// image : le coureur, et sa peau.
+    /// Short puis t-shirt, taillés `splits` fois plus fin que le patron.
     ///
     /// # Errors
     /// Patron refusé.
-    pub fn run(
-        &self,
-        air: Air,
-        strides: usize,
-        splits: usize,
-        level: usize,
-        mut seen: impl FnMut(&Loom, &[Vec3]),
-    ) -> Result<Measures, ClothError> {
-        let skip = (POSES / FRAMES) as usize;
-        let around = self.frames.len() / skip;
-        let speed = if air == Air::Calm { PACE } else { 0.0 };
-        let posed = |n: usize| {
-            let ahead = Vec3::Z * (speed * n as f32 / FRAMES);
-            let skin: Vec<Vec3> = self.skin(n * skip).into_iter().map(|p| p + ahead).collect();
-            let normals = self.body.normals(&skin);
-            (skin, normals)
-        };
-        let (skin, normals) = posed(0);
-        let mut loom = Loom::new(Some((
-            Arc::clone(&self.body),
-            Pose {
-                skin: &skin,
-                normals: &normals,
-            },
-        )));
-        let mut belts = Vec::new();
-        // Le short d'abord : le t-shirt tombe par-dessus.
-        for (g, fabric) in [(1, "short"), (0, "jersey")] {
-            let garment = &self.garments[g];
-            let fabric = match fabric {
+    pub fn outfit(&self, splits: usize) -> Result<Vec<Wear>, ClothError> {
+        let bones = self.bones(0);
+        let (skin, _) = self.body.posed(bones);
+        let mut out = Vec::new();
+        for (name, garment) in [("short", &self.garments[1]), ("t-shirt", &self.garments[0])] {
+            let fabric = if name == "short" {
                 // Toile du short de la fiche.
-                "short" => Fabric {
+                Fabric {
                     stretch: [1500.0, 1500.0],
                     coupling: 300.0,
                     shear: 45.0,
                     ..Fabric::named("polyester").unwrap_or_default()
-                },
-                name => Fabric::named(name).unwrap_or_default(),
+                }
+            } else {
+                Fabric::named("jersey").unwrap_or_default()
             };
             let belt: Vec<Vec3> = garment
                 .faces
@@ -261,105 +228,98 @@ impl Runner {
                 .filter(|(_, m)| **m & 2 != 0)
                 .flat_map(|(f, _)| f.map(|i| garment.rest[i as usize]))
                 .collect();
-            let shape = Arc::new(Shape::new(
-                if g == 0 { "t-shirt" } else { "short" },
+            let mut shape = Shape::new(
+                name,
                 fabric,
                 &garment.rest,
                 &garment.faces,
                 |k| {
                     let double = garment.marks[k] & 4 != 0;
-                    (
-                        Cut::Pattern(garment.cuts[k]),
-                        if double { 2.0 } else { 1.0 },
-                    )
+                    let cut = Cut::Pattern(garment.cuts[k]);
+                    (cut, if double { 2.0 } else { 1.0 })
                 },
                 splits,
-                |p| {
-                    if belt.iter().any(|q| q.distance(p) < 1e-5) {
-                        1.0
-                    } else {
-                        0.0
-                    }
-                },
-            )?);
-            let start = shape.rest.clone();
-            let mut piece = Piece::new(Arc::clone(&shape), level, start);
-            let mut wind = Breeze::even(if air == Air::Calm {
-                Vec3::ZERO
-            } else {
-                Vec3::NEG_Z * PACE
-            });
-            wind.carried = Vec3::Z * speed;
-            piece.air = Some(wind);
-            piece.under = (g == 0).then_some(0);
-            loom.add(piece);
-            // La ceinture suit la peau qu'elle serre.
-            belts.push(
-                shape
-                    .rest
-                    .iter()
-                    .zip(&shape.held)
-                    .map(|(p, held)| {
-                        (*held > 0.0).then(|| {
-                            let face = self.body.closest(&skin, *p);
-                            let at = self.body.faces[face as usize].map(|i| skin[i as usize]);
-                            (face, nearest(*p, at).1)
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            );
+                |p| f32::from(belt.iter().any(|q| q.distance(p) < 1e-5)),
+            )?;
+            // Le patron est posé sur la première image : retour au repos du corps.
+            let lent: Vec<SkinVertex> = (shape.rest.iter())
+                .map(|p| self.body.lend_in(&skin, *p))
+                .collect();
+            for (p, lent) in shape.rest.iter_mut().zip(&lent) {
+                *p = bone_of(lent, bones).inverse().transform_point3(*p);
+            }
+            let under = out.len().checked_sub(1);
+            out.push(Wear::new(
+                Arc::new(shape),
+                Some(&self.body),
+                Some(lent),
+                under,
+            ));
         }
-        let kept = 3 * around;
-        let total = strides.max(5) * around;
-        let mut book = Book::default();
-        let shirt = &self.garments[0];
-        let back: Vec<bool> = {
-            let mut back = vec![false; loom.pieces[1].x.len()];
-            for (f, m) in shirt.faces.iter().zip(&shirt.marks) {
-                for i in f {
-                    back[*i as usize] |= m & 1 != 0;
-                }
-            }
-            for (k, [a, b]) in loom.pieces[1].shape.middles[..level]
-                .iter()
-                .flatten()
-                .enumerate()
-            {
-                back[shirt.rest.len() + k] = back[*a as usize] && back[*b as usize];
-            }
-            back
+        Ok(out)
+    }
+
+    /// Air que sent le coureur, et sa vitesse.
+    #[must_use]
+    pub fn breeze(air: Air) -> Breeze {
+        let (wind, pace) = match air {
+            Air::Headwind => (Vec3::NEG_Z * PACE, Vec3::ZERO),
+            Air::Calm => (Vec3::ZERO, Vec3::Z * PACE),
         };
-        for n in 1..=total {
-            let (skin, normals) = posed(n);
-            for (piece, belt) in loom.pieces.iter_mut().zip(&belts) {
-                let homes: Vec<Vec3> = belt
-                    .iter()
-                    .zip(&piece.shape.rest)
-                    .map(|(home, rest)| match home {
-                        Some((face, bary)) => {
-                            let ids = self.body.faces[*face as usize].map(|i| i as usize);
-                            let mix = |v: &[Vec3]| {
-                                v[ids[0]] * bary.x + v[ids[1]] * bary.y + v[ids[2]] * bary.z
-                            };
-                            mix(&skin)
-                                + mix(&normals).normalize_or_zero() * piece.shape.fabric.thickness
-                        }
-                        None => *rest,
-                    })
-                    .collect();
-                piece.set_homes(&homes);
+        let mut wind = Breeze::even(wind);
+        wind.carried = pace;
+        wind
+    }
+
+    /// Fait courir `strides` foulées et mesure à partir de la quatrième. `advance` avance le
+    /// tissu d'une image de `u32` pas jusqu'à la pose donnée : [`Loom::follow`], ou un autre
+    /// calcul qui rend son état au premier.
+    ///
+    /// # Errors
+    /// Patron refusé.
+    pub fn run(
+        &self,
+        air: Air,
+        strides: usize,
+        [splits, level]: [usize; 2],
+        mut advance: impl FnMut(&mut Loom, &[Wear], u32, &[Mat4]),
+    ) -> Result<Measures, ClothError> {
+        let skip = (POSES / FRAMES) as usize;
+        let around = self.frames.len() / skip;
+        let breeze = Self::breeze(air);
+        let ahead = |n: usize| breeze.carried * (n as f32 / FRAMES);
+        let bones = |n: usize| -> Vec<Mat4> {
+            let ahead = Mat4::from_translation(ahead(n));
+            self.bones(n * skip).iter().map(|m| ahead * *m).collect()
+        };
+        let wears = self.outfit(splits)?;
+        let mut loom = Loom::dressed(&self.body, &wears, level, &bones(0));
+        for piece in &mut loom.pieces {
+            piece.air = Some(breeze);
+        }
+        let mut back = vec![false; loom.pieces[1].x.len()];
+        let shirt = &self.garments[0];
+        for (f, m) in shirt.faces.iter().zip(&shirt.marks) {
+            for i in f {
+                back[*i as usize] |= m & 1 != 0;
             }
-            loom.frame(
+        }
+        let added = loom.pieces[1].shape.middles[..level].iter().flatten();
+        for (k, [a, b]) in added.enumerate() {
+            back[shirt.rest.len() + k] = back[*a as usize] && back[*b as usize];
+        }
+        let mut book = Book::default();
+        for n in 1..=strides.max(5) * around {
+            let bones = bones(n);
+            advance(
+                &mut loom,
+                &wears,
                 (1.0 / FRAMES / STEP).round() as u32,
-                Pose {
-                    skin: &skin,
-                    normals: &normals,
-                },
+                &bones,
             );
-            seen(&loom, &skin);
-            if n > kept {
-                let ahead = Vec3::Z * (speed * n as f32 / FRAMES);
-                book.note(self, &loom, &skin, &back, ahead, Vec3::Z * speed);
+            if n > 3 * around {
+                let (skin, _) = self.body.posed(&bones);
+                book.note(self, &loom, &skin, &back, ahead(n), breeze.carried);
             }
         }
         Ok(book.close(around))
