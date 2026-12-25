@@ -6,9 +6,20 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Systèmes en parallèle (phase 112) : demandé par `se_core`, sauf dans le navigateur.
+multi_threaded = ["bevy_ecs/multi_threaded"]
+
 [dependencies]
 se_compat.workspace = true
-bevy_ecs.workspace = true
+se_ecs_derive.workspace = true
+# Phase 218 : la seule mention de l'ECS d'origine dans le moteur (voir `src/door.rs`).
+# `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
+# `bevy_debug_stepping` : sert à ne plus lancer un système qui a paniqué (phase 111) ; aucun coût
+# tant que tous les systèmes sont actifs.
+bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
+# Type cité par l'interface des passes d'ordonnancement (phase 112) ; déjà apporté par `bevy_ecs`.
+bevy_platform = { version = "0.20", default-features = false }
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

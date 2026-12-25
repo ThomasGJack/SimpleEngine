@@ -3,11 +3,11 @@
 //!
 //! Chacun est placé par le `Transform3d` de son entité (ou par le `Transform` 2D, à z = 0).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{EntityRef, World};
 use glam::{DVec3, Quat, Vec2, Vec3};
 use se_command::MatterLibrary;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::{EntityRef, World};
 use se_ecs::{
     Camera3d, ComponentRegistry, EcsError, RealMaterial, Transform, Transform3d, Water,
     local_origin, root_of,

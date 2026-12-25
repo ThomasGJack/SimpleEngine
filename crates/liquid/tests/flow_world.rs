@@ -1,10 +1,10 @@
 //! Phase 161 : l'eau qui coule dans une vraie scène (murs, ponts, barrages, vannes, pompes).
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::IdAllocator;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{
     Climate, EntityId, Environment, FlowEdge, FlowPool, LiquidFlow, LiquidGate, LiquidLayer,
     LiquidSource, LiquidTank, Transform3d, Water, Weather, YearClock,

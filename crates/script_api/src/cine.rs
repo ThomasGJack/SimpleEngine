@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use std::path::{Component as PathPart, Path, PathBuf};
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_cine::Cinematic;
 use se_command::{Command, EntityId, Signal, Signals, assign_ids, entity_by_id};
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, ComponentRegistry, Transform, Transform3d};
 use se_script::{LogLevel, ScriptHost, api};
 use serde::{Deserialize, Serialize};

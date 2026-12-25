@@ -82,7 +82,7 @@ impl Harness {
             .unwrap_or_else(|| panic!("{tool} {args} aurait dû échouer"))
     }
 
-    fn get<T: bevy_ecs::component::Component + Clone>(&mut self, id: u64) -> Option<T> {
+    fn get<T: se_ecs::component::Component + Clone>(&mut self, id: u64) -> Option<T> {
         let e = entity_by_id(&mut self.engine.world, EntityId(id)).unwrap();
         self.engine.world.get::<T>(e).cloned()
     }

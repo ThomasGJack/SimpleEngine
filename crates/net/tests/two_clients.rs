@@ -9,8 +9,8 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use glam::Vec2;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform};
 use se_net::{
     ClientOptions, ClientState, LagSettings, MoveInput, NetClient, NetId, NetServer,

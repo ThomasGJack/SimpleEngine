@@ -51,7 +51,6 @@ se_ui.workspace = true
 se_render2d.workspace = true
 se_cine.workspace = true
 client = { path = "../client" }
-bevy_ecs.workspace = true
 glam.workspace = true
 winit.workspace = true
 wgpu.workspace = true

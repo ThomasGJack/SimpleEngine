@@ -10,8 +10,8 @@
 //! touche, essaie de passer au-dessus de ce qui l'arrête (une marche), puis se repose au sol.
 //! Les balayages viennent de `rapier`.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
+use se_ecs::entity::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::WindStance;

@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 web-time.workspace = true
 se_ecs.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,14 +17,12 @@ rayon.workspace = true
 sha2.workspace = true
 toml.workspace = true
 
-# Phase 112 : types cités par l'interface des passes d'ordonnancement de `bevy_ecs`, qui les
-# apporte déjà.
-bevy_platform = { version = "0.20", default-features = false }
+# Phase 112 : type cité par l'interface des passes d'ordonnancement de l'ECS, qui l'apporte déjà.
 indexmap = { version = "2", default-features = false }
 
 # Le navigateur garde un seul fil.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bevy_ecs = { workspace = true, features = ["multi_threaded"] }
+se_ecs = { workspace = true, features = ["multi_threaded"] }
 
 [lints]
 workspace = true

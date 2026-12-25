@@ -15,7 +15,7 @@ steam = ["dep:steamworks"]
 [dependencies]
 thiserror.workspace = true
 serde.workspace = true
-bevy_ecs.workspace = true
+se_ecs.workspace = true
 steamworks = { workspace = true, optional = true }
 
 [lints]

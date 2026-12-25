@@ -2000,7 +2000,7 @@ impl Viewer<'_> {
         &mut self,
         ui: &mut Ui,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         components: &se_ecs::SerializedComponents,
     ) {
         ui.horizontal(|ui| {
@@ -2079,7 +2079,7 @@ impl Viewer<'_> {
         &mut self,
         ui: &mut Ui,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         name: &str,
         value: &Value,
     ) {
@@ -2206,7 +2206,7 @@ impl Viewer<'_> {
         }
     }
 
-    fn transform_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn transform_fields(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Some(mut t) = self
             .state
             .engine
@@ -2271,7 +2271,7 @@ impl Viewer<'_> {
         self.live_edit(id, entity, "Transform", before, t, &responses);
     }
 
-    fn transform3d_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn transform3d_fields(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Some(mut t) = self
             .state
             .engine
@@ -2321,7 +2321,7 @@ impl Viewer<'_> {
     }
 
     /// Réglages du jeu (`Data`) : un champ par nombre et par valeur vrai / faux.
-    fn data_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn data_fields(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Some(before) = self
             .state
             .engine
@@ -2367,7 +2367,7 @@ impl Viewer<'_> {
         &mut self,
         ui: &mut Ui,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         component: &str,
     ) {
         let world = &self.state.engine.world;
@@ -2396,13 +2396,13 @@ impl Viewer<'_> {
     fn live_edit<T>(
         &mut self,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         component: &'static str,
         before: T,
         after: T,
         responses: &[egui::Response],
     ) where
-        T: bevy_ecs::component::Component<Mutability = bevy_ecs::component::Mutable>
+        T: se_ecs::component::Component<Mutability = se_ecs::component::Mutable>
             + serde::Serialize
             + PartialEq,
     {
@@ -2689,7 +2689,7 @@ fn component_header(
 }
 
 /// Icône d'un objet, d'après ce qu'il porte.
-fn object_icon(world: &bevy_ecs::world::World, entity: bevy_ecs::entity::Entity) -> Icon {
+fn object_icon(world: &se_ecs::world::World, entity: se_ecs::entity::Entity) -> Icon {
     use se_ecs as e;
     if world.get::<e::Camera3d>(entity).is_some() {
         Icon::Camera

@@ -9,11 +9,11 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use client::net_game::{NetOptions, NetSession};
 use glam::{DVec3, Vec2, Vec3};
 use se_command::CommandHistory;
+use se_ecs::entity::Entity;
 use se_ecs::{Name, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientState, MoveInput, ServerConfig};
@@ -121,7 +121,7 @@ impl Party {
         (there.position() - self.origin, here - self.origin)
     }
 
-    fn named(world: &mut bevy_ecs::world::World, name: &str) -> Option<DVec3> {
+    fn named(world: &mut se_ecs::world::World, name: &str) -> Option<DVec3> {
         let mut q = world.query::<(&Name, &Transform3d)>();
         q.iter(world)
             .find(|(n, _)| n.0 == name)

@@ -196,7 +196,7 @@ pub fn workshop_tool_defs() -> Vec<ToolDef> {
 }
 
 /// Aiguillages de la scène.
-fn switches_of(world: &mut bevy_ecs::world::World) -> Vec<Value> {
+fn switches_of(world: &mut se_ecs::world::World) -> Vec<Value> {
     edit::switches(world)
         .iter()
         .map(|s| {

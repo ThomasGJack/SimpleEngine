@@ -6,9 +6,9 @@
 //! l'audit de l'économie reste exact, et il devient une [`Command`] `Batch` : annulable avec
 //! `undo` et journalisée avec sa source. Le client n'envoie qu'une demande.
 
-use bevy_ecs::world::World;
 use se_command::{Command, CommandHistory, CommandSource, EntityId, entity_by_id, existing_ids};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_gameplay::{GameplayError, ItemStack, Tx, Wallet, add_coins, give, note_destroyed, publish};
 use serde::Serialize;
 use serde_json::json;

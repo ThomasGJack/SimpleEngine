@@ -17,7 +17,7 @@ fn state(game: &mut GameServer) -> BTreeMap<String, BTreeMap<String, Value>> {
     let registry = game.engine.registry.clone();
     let world = &mut game.engine.world;
     let named: Vec<_> = world
-        .query::<(bevy_ecs::entity::Entity, &Name)>()
+        .query::<(se_ecs::entity::Entity, &Name)>()
         .iter(world)
         .map(|(e, n)| (n.0.clone(), e))
         .collect();

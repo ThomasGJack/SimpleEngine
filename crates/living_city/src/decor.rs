@@ -3,9 +3,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, MapMarker, Model3d, Name, Transform3d};
 use se_physics::Physics3d;
 use se_populate::{Flight, TrafficParams, TrafficSim, default_kit_models};

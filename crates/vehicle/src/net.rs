@@ -12,9 +12,9 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Sitting, Transform3d};
 use se_net::{ControlHook, ControlState, FLAG_AVATAR, MoveInput, NetClient, NetId, NetServer};
 
@@ -668,7 +668,7 @@ impl VehicleClient {
         // Remorques, wagons et bras suivent la pose qui vient d'être écrite.
         refresh(world);
         // Souffle des rotors, que le vent de l'image emporte.
-        let speeds: HashMap<bevy_ecs::entity::Entity, f32> = self
+        let speeds: HashMap<se_ecs::entity::Entity, f32> = self
             .visuals
             .iter()
             .filter_map(|(id, v)| Some((client.mirror_entity(*id)?, v.velocity.length())))
@@ -934,8 +934,8 @@ fn lead_occupants(client: &NetClient, world: &mut World, led: &[Lead]) {
 }
 
 /// Véhicule conduit par ce client et son état prédit : le braquage et la vitesse de ses roues.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default)]
-pub struct ShownDrive(pub Option<(bevy_ecs::entity::Entity, VehicleState)>);
+#[derive(se_ecs::resource::Resource, Debug, Clone, Copy, Default)]
+pub struct ShownDrive(pub Option<(se_ecs::entity::Entity, VehicleState)>);
 
 /// Entrée locale d'un véhicule conduit sans réseau (jeu solo, éditeur) : écrit
 /// `VehicleControls` sur le véhicule de `driver`.

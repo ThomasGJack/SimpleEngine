@@ -1,7 +1,7 @@
 //! Affichage des formes de collision, demandé par une touche, l'éditeur ou l'IA.
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 
 /// `true` : le rendu dessine les formes de collision par-dessus les modèles.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]

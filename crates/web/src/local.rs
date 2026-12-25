@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{EntityRef, World};
 use se_core::PreviousTransform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::{EntityRef, World};
 use se_ecs::{Environment, Transform, Transform3d};
 use se_net::NetPose;
 

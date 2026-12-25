@@ -149,7 +149,7 @@ impl ToolContext<'_> {
         &mut self,
         id: EntityId,
         me: EntityId,
-    ) -> Result<bevy_ecs::entity::Entity, String> {
+    ) -> Result<se_ecs::entity::Entity, String> {
         if id == me {
             return Err(format!("l'entité {id} ne peut pas se viser elle-même"));
         }

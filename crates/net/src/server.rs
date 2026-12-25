@@ -28,16 +28,16 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use renet2::RenetServer;
 use renet2_netcode::{
     BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
     generate_random_bytes,
 };
+use se_ecs::change_detection::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, Model3d, Name, SerializedComponents, Sprite, Transform, Transform3d,
 };
@@ -384,7 +384,7 @@ pub struct FireRequest {
 }
 
 /// Marque l'entité d'un bot (côté serveur).
-#[derive(bevy_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(se_ecs::component::Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bot;
 
 /// Statistiques d'un spectateur (outil MCP `list_players`).
@@ -2439,8 +2439,8 @@ impl NetServer {
     /// chargée au démarrage), pour qu'elles gardent un ordre d'affichage antérieur aux joueurs.
     pub fn assign_net_ids(&mut self, world: &mut World) {
         let mut query = world.query_filtered::<Entity, (
-            bevy_ecs::query::With<Replicated>,
-            bevy_ecs::query::Without<NetId>,
+            se_ecs::query::With<Replicated>,
+            se_ecs::query::Without<NetId>,
         )>();
         let mut entities: Vec<Entity> = query.iter(world).collect();
         entities.sort_unstable_by_key(|e| e.index_u32());
@@ -3061,7 +3061,7 @@ impl NetServer {
             Option<&NetId>,
             Option<&Transform>,
             Option<&Transform3d>,
-            bevy_ecs::query::Has<Player>,
+            se_ecs::query::Has<Player>,
             Option<&NetImportance>,
             Option<&Layer>,
             Option<&NetAudible>,

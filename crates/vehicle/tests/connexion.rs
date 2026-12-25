@@ -2,10 +2,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_net::{ControlHook, MoveInput, Player};
 use se_vehicle::{
     ScriptedMotion, Vehicle, VehicleControlHook, VehicleKind, VehicleState, enter_vehicle,

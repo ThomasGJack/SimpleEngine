@@ -336,10 +336,10 @@ fn online_scripts_play_on_the_session_audio() {
     std::fs::create_dir_all(&dir).unwrap();
     let music = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/audio/music_menu.ogg");
     std::fs::copy(music, dir.join("theme.ogg")).unwrap();
-    let mut world = bevy_ecs::world::World::new();
+    let mut world = se_ecs::world::World::new();
     let mut io = client::game_io::GameIo::load(&mut world, &dir);
     let mut engine = Some(AudioEngine::new_silent().unwrap());
-    let ask = |world: &mut bevy_ecs::world::World, path: &str| {
+    let ask = |world: &mut se_ecs::world::World, path: &str| {
         let mut queue = world.resource_mut::<se_script::ScriptAudio>();
         queue.push(se_script::AudioRequest::Music { path: path.into() });
     };

@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 use se_net::{ExtensionMessage, NetId, NetPose, NetServer};
 

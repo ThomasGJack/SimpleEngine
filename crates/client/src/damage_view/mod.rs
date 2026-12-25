@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::With;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_core::interpolated_transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::With;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Model3d, Transform3d};
 use se_render::{
     EmitterKind, GpuContext, LightProfileId, LodBuild, LodLevel, MaterialOverride, ModelData,

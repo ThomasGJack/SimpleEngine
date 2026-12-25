@@ -26,8 +26,8 @@ pub use town::{TownOptions, TownPlan, plan_town};
 
 pub(crate) use system::LivesCursor;
 
-use bevy_ecs::component::Component;
 use se_command::EntityId;
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, each, link_id, link_id_keys, link_ids};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

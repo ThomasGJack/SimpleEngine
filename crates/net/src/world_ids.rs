@@ -6,9 +6,9 @@
 //! dernière sauvegarde du monde, et les redonne. Chaque identifiant est donc noté avec la vie du
 //! serveur qui l'a donné ; [`WorldIds`] sait jusqu'où ceux de chaque vie passée comptent.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{EntityId, IdAllocator, find_entity};
 use serde::{Deserialize, Serialize};
 

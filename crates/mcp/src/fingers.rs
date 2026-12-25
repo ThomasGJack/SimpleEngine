@@ -4,8 +4,8 @@
 //! zone de visée ou le bouton qui se trouve sous eux, ou font un geste. Un doigt gardé posé le
 //! reste d'un appel à l'autre, pour corriger une trajectoire en regardant le jeu.
 
-use bevy_ecs::prelude::Resource;
 use se_core::{FixedStep, PressedKeys};
+use se_ecs::prelude::Resource;
 use se_input::{InputMap, InputState, Motion, TouchControls, TouchLayout, TouchShape};
 use se_script::{ScriptActions, ScriptHost};
 use serde::Deserialize;

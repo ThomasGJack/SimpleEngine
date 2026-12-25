@@ -7,12 +7,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use se_core::FixedStep;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{LOCAL_STEP, Transform3d, local_origin};
 use se_net::{NetClient, NetId, NetServer, Replicated};
 use se_physics::{

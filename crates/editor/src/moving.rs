@@ -19,7 +19,7 @@ pub enum Place {
 }
 
 impl Place {
-    fn of(state: &EditorState, entity: bevy_ecs::entity::Entity) -> Option<Self> {
+    fn of(state: &EditorState, entity: se_ecs::entity::Entity) -> Option<Self> {
         let world = &state.engine.world;
         match world.get::<Transform3d>(entity) {
             Some(t) => Some(Self::Solid(*t)),

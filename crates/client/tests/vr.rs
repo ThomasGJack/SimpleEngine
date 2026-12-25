@@ -11,14 +11,14 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use client::net_game::{NetOptions, NetSession};
 use client::view3d::{SceneModels, StereoViews, draw_stereo};
 use client::vr::avatars::XrAvatars;
 use client::vr::net::NetVr;
 use client::vr::{VrFrame, VrHost};
 use glam::{Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Model3d, Transform3d};
 use se_net::{
     ClientState, MoveInput, NetId, NetServer, Replicated, ReplicationRegistry, ServerConfig,

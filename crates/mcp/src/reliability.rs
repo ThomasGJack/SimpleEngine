@@ -3,12 +3,12 @@
 //! rejouables (`session_record`, `session_stop`, `session_replay`). Phase 112 : `tick_threads`
 //! (tick sur plusieurs cœurs, et preuve que le résultat n'en dépend pas).
 
-use bevy_ecs::world::World;
 use se_command::Command;
 use se_core::{
     DEFAULT_SESSION_TICKS, FileKind, ParallelSystems, ReplayOptions, SESSION_EXTENSION, Session,
     SessionReport, SystemFault, TickPlan, upgrade_text,
 };
+use se_ecs::world::World;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, arg_str, confirmed, json_text, safe_path};

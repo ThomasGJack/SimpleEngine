@@ -1,12 +1,12 @@
 //! Tout faire avancer dans le monde : le climat une fois par jour de calendrier, les zones de
 //! végétation proches d'un joueur ou d'un troupeau, et les autres quand on y revient.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{
     Climate, Environment, Herd, IceCover, LivingSky, PlantLife, PlantView, PlantZone, Planting,
     Transform3d, Water, WaterKind, Weather, YearClock,

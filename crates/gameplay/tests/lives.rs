@@ -7,11 +7,11 @@
 
 use std::time::Instant;
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_brain::talk::ecs::{install_talk_engine, talk_ask};
 use se_command::{EntityId, assign_ids};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_ecs::{Name, Transform3d};
 use se_gameplay::{
     DayCycle, Doing, GameplayConfig, LifeMemory, LifePlace, PlaceKind, PlaceState, Resident,
@@ -600,7 +600,7 @@ fn a_death_is_mourned_by_the_family_only() {
 }
 
 /// Santé, telle que `se_combat` l'enregistre.
-#[derive(bevy_ecs::component::Component, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(se_ecs::component::Component, Clone, serde::Serialize, serde::Deserialize)]
 struct Health {
     current: f32,
     max: f32,

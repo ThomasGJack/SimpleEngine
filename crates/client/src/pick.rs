@@ -3,11 +3,11 @@
 //! En 2D, le sprite dessiné le plus en avant. En 3D, le premier collider rencontré par le
 //! rayon qui part de la caméra : un objet cliquable a donc besoin d'un `Collider3d`.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
 use se_command::{EntityId, Signal, Signals};
 use se_core::scene_entities;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Sprite, Transform, Transform3d};
 use se_physics::{Physics3d, RayQuery3d};
 
@@ -152,7 +152,7 @@ pub fn aim(
 /// Signale aux scripts un clic sur `target` (`on_click`). `by` : le joueur local, s'il n'y
 /// en a qu'un dans le monde.
 pub fn send_click(world: &mut World, target: EntityId, button: &str) {
-    let mut players = world.query_filtered::<&EntityId, bevy_ecs::query::With<se_script::Player>>();
+    let mut players = world.query_filtered::<&EntityId, se_ecs::query::With<se_script::Player>>();
     let by = {
         let mut it = players.iter(world);
         it.next().copied().filter(|_| it.next().is_none())

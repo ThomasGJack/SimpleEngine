@@ -5,11 +5,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy_ecs::world::World;
 use client::game_io::GameIo;
 use client::game_ui::{load_flow, on_events, sync_settings};
 use client::player_options::{PlayerOptions, set_background};
 use se_audio::{AudioEngine, Bus};
+use se_ecs::world::World;
 use se_input::PhysicalInput;
 use se_render::{PostSettings, Quality, TextureFilter};
 use se_script::ScriptActions;
@@ -43,7 +43,7 @@ impl Game {
         sync_settings(&mut self.world);
     }
 
-    fn flow(&mut self) -> bevy_ecs::change_detection::Mut<'_, UiFlow> {
+    fn flow(&mut self) -> se_ecs::change_detection::Mut<'_, UiFlow> {
         self.world.get_non_send_mut::<UiFlow>().unwrap()
     }
 

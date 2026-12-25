@@ -8,12 +8,12 @@ use std::f32::consts::PI;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use client::net_game::{NetOptions, NetSession};
 use client::net_input::player_input;
 use client::winit::keyboard::KeyCode;
 use glam::Vec2;
 use se_command::entity_by_id;
+use se_ecs::entity::Entity;
 use se_net::{Player, ServerConfig};
 use se_vehicle::righting::is_overturned;
 use se_vehicle::workshop::{Place, Wish, edit};

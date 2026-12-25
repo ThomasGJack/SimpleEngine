@@ -4,10 +4,10 @@
 //! tick, avant le vol. Le pilote qui part (il quitte les commandes, descend ou perd sa connexion)
 //! ne laisse jamais un ordre derrière lui : l'ordinateur de bord prend la suite.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec2, DVec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Transform3d, find_entity};
 use serde::{Deserialize, Serialize};
 
