@@ -264,8 +264,7 @@ impl Renderer3d {
         });
         let (sh_texture, sh_view) = sh_texture(device);
         let (dummy_cube_texture, dummy_cube) = dummy_cube(device);
-        let joint_capacity = 256;
-        let joints = joint_buffer(device, joint_capacity);
+        let joints = joint_buffer(device, 1);
         let override_capacity = 64;
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
@@ -531,7 +530,7 @@ impl Renderer3d {
             shadow_layout,
             shadow_sampler,
             joints,
-            joint_capacity,
+            flesh: flesh_cache::FleshCache::default(),
             material_layout,
             view_buffer,
             lights_buffer,

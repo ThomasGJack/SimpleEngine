@@ -3,8 +3,10 @@
 //!
 //! ```text
 //! cargo run --release -p client --example banc_chair -- [--bodies 10,100] [--size 1920x1080]
-//!     [--quality high] [--png dossier]
+//!     [--quality high] [--png dossier] [--draw no]
 //! ```
+//!
+//! `--draw no` : sans dessin, pour ne mesurer que le processeur.
 //!
 //! Chaque chute est jouée deux fois, chair montrée puis cachée (`Flesh::shown`) : la physique est
 //! la même, et la différence d'une image à l'autre est le prix entier de la chair (décor lu,
@@ -41,6 +43,7 @@ struct Options {
     size: (u32, u32),
     quality: Quality,
     png: Option<PathBuf>,
+    draw: bool,
 }
 
 fn parse() -> Result<Options> {
@@ -49,6 +52,7 @@ fn parse() -> Result<Options> {
         size: (1920, 1080),
         quality: Quality::High,
         png: None,
+        draw: true,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -72,9 +76,12 @@ fn parse() -> Result<Options> {
                 o.quality = Quality::parse(&value)
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
+            "--draw" => o.draw = value != "no",
             "--png" => o.png = Some(value.into()),
             other => {
-                bail!("option « {other} » inconnue ; options : --bodies, --size, --quality, --png")
+                bail!(
+                    "option « {other} » inconnue ; options : --bodies, --size, --quality, --png, --draw"
+                )
             }
         }
     }
@@ -189,7 +196,9 @@ fn play(
             if shot.is_some() {
                 return r.render_3d(&f).map(Some);
             }
-            r.draw_3d(&f)?;
+            if o.draw {
+                r.draw_3d(&f)?;
+            }
             Ok::<_, RenderError>(None)
         })?;
         let cpu = start.elapsed().as_secs_f64() * 1e3;

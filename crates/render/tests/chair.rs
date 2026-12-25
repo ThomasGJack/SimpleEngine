@@ -13,7 +13,8 @@ use se_physics::{
     Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, QueryFilter3d, physics3d_step,
 };
 use se_render::{
-    Camera3d, FleshCells, Frame3d, ImageData, ModelData, ModelId, ModelInstance, OffscreenRenderer,
+    AntiAliasing, Camera3d, FleshCells, Frame3d, ImageData, ModelData, ModelId, ModelInstance,
+    Mover, OffscreenRenderer, PostSettings, Quality,
 };
 
 const SIZE: (u32, u32) = (640, 360);
@@ -156,6 +157,62 @@ fn drawn_flesh_matches_the_computed_one() {
     let wanted = shot(ModelInstance::new(still, l.root), "calculee");
     let drawn = shot(fleshy, "dessinee");
     let bare = shot(bones, "sans");
+    // Calculée une fois pour toutes les passes : la même image, et une peau de même clé est
+    // reprise sans relire ses cellules.
+    let keyed = |key| ModelInstance {
+        flesh: fleshy.flesh.map(|f| FleshCells { key, ..f }),
+        ..fleshy
+    };
+    let once = shot(keyed(7), "une-fois");
+    let blank = vec![Mat4::ZERO; cells.len()];
+    let again = shoot(&mut r, ground, keyed(7), (&l.pose, &blank), eye, "reprise");
+    let gaps = |a: &ImageData, b: &ImageData| {
+        let gaps = a.rgba().chunks(4).zip(b.rgba().chunks(4));
+        let gap = |(p, q): (&[u8], &[u8])| (0..3).map(|k| p[k].abs_diff(q[k])).max().unwrap();
+        gaps.map(gap).filter(|g| *g > 4).count()
+    };
+    // Quelques bords tombent de l'autre côté d'un pixel : la peau est rangée sur 16 octets.
+    let edges = gaps(&once, &drawn) as f64 / drawn.rgba().chunks(4).len() as f64;
+    println!("calculée une fois : {edges:.5} des pixels changent");
+    assert!(edges < 5e-4, "{edges}");
+    assert_eq!(again.rgba(), once.rgba());
+    // Un corps qui glisse et dont la chair change à chaque image a le même flou de mouvement.
+    let mut post = PostSettings::preset(Quality::Medium);
+    post.anti_aliasing = AntiAliasing::None;
+    post.motion_blur.intensity = 1.0;
+    let mut slide = |keys: [u64; 3], object: u64, blur: bool| {
+        post.motion_blur.enabled = blur;
+        let mut last = None;
+        for (n, key) in keys.into_iter().enumerate() {
+            let mut body = keyed(key);
+            body.transform = Mat4::from_translation(Vec3::X * n as f32 * 0.12) * l.root;
+            let instances = [ModelInstance::new(ground, Mat4::IDENTITY), body];
+            let movers = [Mover {
+                instance: 1,
+                key: object,
+            }];
+            let mut frame = Frame3d::new(Camera3d::look_at(eye, Vec3::Z), &instances);
+            frame.joint_palette = &l.pose;
+            frame.flesh = &cells;
+            frame.movers = &movers;
+            frame.post = post.clone();
+            frame.continuous = true;
+            last = Some(r.render_3d(&frame).unwrap());
+        }
+        last.unwrap()
+    };
+    let plain = slide([0; 3], 1, true);
+    let shared = slide([11, 12, 13], 2, true);
+    let same_key = slide([14; 3], 3, true);
+    let sharp = slide([14; 3], 3, false);
+    let moved = gaps(&plain, &sharp);
+    println!(
+        "flou de {moved} pixels : {} et {} changent",
+        gaps(&plain, &shared),
+        gaps(&plain, &same_key)
+    );
+    assert!(moved > 1000, "{moved}");
+    assert!(gaps(&plain, &shared) < 200 && gaps(&plain, &same_key) < 200);
     let (same, other) = (differing(&drawn, &wanted), differing(&bare, &wanted));
     println!("pixels différents : {same:.4} avec la chair, {other:.4} sans");
     assert!(same < other * 0.4, "{same} contre {other}");
