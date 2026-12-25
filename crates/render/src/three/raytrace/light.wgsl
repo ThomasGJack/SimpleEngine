@@ -780,6 +780,11 @@ const FINE_GRAIN: f32 = 0.02;
 // indépendants le croyait éteint trop tôt et laissait des taches larges sur les murs.
 const KEPT_GRAIN: f32 = 0.25;
 
+// Écart de lumière diffuse, en part du plein soleil, au-delà duquel deux voisins ne se mélangent
+// plus : l'un est au soleil, l'autre à l'ombre. Ce que le soleil apporte est connu d'avance ; mesuré
+// sur le seul grain, le lissage prenait le bord d'une ombre pour du bruit et l'éclaircissait.
+const SHADOW_EDGE: f32 = 0.15;
+
 @compute @workgroup_size(8, 8)
 fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= params.size.xy) {
@@ -823,6 +828,11 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if wide {
         kernel = array<f32, 3>(0.375, 0.25, 0.0625);
     }
+    var sunlight = 0.0;
+    let n_dot_l = dot(g.normal, params.sun_dir.xyz);
+    if params.sun_dir.w > 0.5 && n_dot_l > 0.0 {
+        sunlight = luminance(params.sun_light.rgb) * n_dot_l / 3.14159265;
+    }
     let own = kernel[0] * kernel[0];
     var sum_d = diffuse * vec4<f32>(vec3<f32>(own), own * own);
     var sum_s = specular * vec4<f32>(vec3<f32>(own), own * own);
@@ -845,7 +855,13 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             // voisins autant qu'il en reçoit, et la lumière totale est gardée.
             // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et
             // laissait des taches larges sur les murs peu éclairés.
-            let spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
+            var spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
+            // Un éclat se lisse comme le reste : plus clair que le plein soleil, ou dû à un seul tirage,
+            // et son grain vaut alors presque toute sa lumière.
+            let bright = select(vec2<f32>(l.x, grain.x), vec2<f32>(lq.x, sqrt(dq.a)), lq.x > l.x);
+            if bright.x < 1.6 * sunlight && bright.y < 0.6 * bright.x {
+                spread.x = min(spread.x, SHADOW_EDGE * sunlight + 1e-4);
+            }
             // Aux deux premiers passages seulement : les suivants sautent des pixels, et un éclat y
             // laisserait une grille de points.
             let doubt = f32(wide) * max(grain.y, sqrt(sq.a)) / max(max(l.y, lq.y), 1e-4);
