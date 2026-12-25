@@ -1,6 +1,6 @@
 //! Composant `Script` : relie une entité à un fichier `.luau`.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 

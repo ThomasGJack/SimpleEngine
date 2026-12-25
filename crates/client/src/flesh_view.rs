@@ -8,8 +8,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use anyhow::Result;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4};
 use rayon::prelude::*;
 use se_anim::active_ragdoll::{ActiveRagdoll, RagdollSims};
@@ -18,6 +16,8 @@ use se_anim::flesh::field::LEVELS;
 use se_anim::flesh::muscles::JointTorque;
 use se_anim::flesh::{BodyGauges, BodySkin, BodyStudy, Flesh, FleshBody, StudyView};
 use se_detail::{Detail, Eye, Law, Need, Pool, Spec, SystemId, ZoneId};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_physics::{Physics3d, QueryFilter3d};
 use se_render::{
     Camera3d, FleshCells, GpuContext, ModelId, ModelInstance, RenderError, Renderer3d,
@@ -187,7 +187,7 @@ fn slots(scene: &Scene3d, world: &World, renderer: &Renderer3d) -> Vec<Slot> {
     out
 }
 
-fn pose<'a>(palette: &'a [Mat4], [start, count]: [u32; 2]) -> &'a [Mat4] {
+fn pose(palette: &[Mat4], [start, count]: [u32; 2]) -> &[Mat4] {
     palette
         .get(start as usize..start as usize + count as usize)
         .unwrap_or(&[])

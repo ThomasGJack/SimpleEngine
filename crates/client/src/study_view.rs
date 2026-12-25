@@ -135,7 +135,7 @@ pub(crate) fn skin_piece(view: StudyView, piece: &ModelInstance) -> Option<Model
             },
         ),
     };
-    let mut out = piece.clone();
+    let mut out = *piece;
     out.flesh = out.flesh.map(|f| se_render::FleshCells { look, ..f });
     out.material = Some(material);
     out.tint = [1.0; 4];

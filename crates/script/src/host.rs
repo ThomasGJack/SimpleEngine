@@ -6,13 +6,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::world::World;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, IntoLuaMulti, Lua, LuaOptions, MultiValue, StdLib, Table, Thread, VmState};
 use se_command::{EntityId, SenseEvent, Signal, Signals, assign_ids, entity_by_id};
 use se_core::FixedStep;
 use se_ecs::ComponentRegistry;
+use se_ecs::change_detection::DetectChangesMut;
+use se_ecs::world::World;
 
 use crate::api::{ApiContext, with_api};
 use crate::budget::{ScriptBudget, ScriptProfiler, ScriptReport};
@@ -580,10 +580,7 @@ impl ScriptHost {
     ///
     /// # Errors
     /// [`ScriptError::Lua`] si l'API ne peut pas être construite.
-    pub fn api_names(
-        &self,
-        world: &mut bevy_ecs::world::World,
-    ) -> Result<Vec<String>, ScriptError> {
+    pub fn api_names(&self, world: &mut se_ecs::world::World) -> Result<Vec<String>, ScriptError> {
         let mut logs = ScriptLogs::default();
         let compat = Compat::new(
             se_compat::Replacements::default(),

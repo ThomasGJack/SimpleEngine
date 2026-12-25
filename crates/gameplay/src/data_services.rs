@@ -11,7 +11,7 @@ use crate::service::{Args, ServiceDef, opt, req};
 use crate::tx::Tx;
 use crate::{GameData, GameResult, GameplayError, service};
 
-fn data_mut<'a>(tx: &'a mut Tx<'_>) -> bevy_ecs::world::Mut<'a, GameData> {
+fn data_mut<'a>(tx: &'a mut Tx<'_>) -> se_ecs::world::Mut<'a, GameData> {
     tx.world_mut()
         .get_resource_or_insert_with(GameData::default)
 }

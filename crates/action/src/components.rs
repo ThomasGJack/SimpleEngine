@@ -1,10 +1,10 @@
 //! Objet à ramasser, et recherche de ce qu'un joueur a sous la main. Les mêmes distances sont
 //! calculées chez le joueur (pour choisir) et au serveur (pour vérifier).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
 use se_nav::NavDoor;
 use se_net::NetId;

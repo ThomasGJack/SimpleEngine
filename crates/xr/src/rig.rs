@@ -1,8 +1,8 @@
 //! Le corps VR d'un joueur : tête et mains dans le monde (composant répliqué) et message
 //! envoyé par le client chaque tick.
 
-use bevy_ecs::prelude::Component;
 use glam::Vec3;
+use se_ecs::prelude::Component;
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 

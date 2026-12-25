@@ -1,13 +1,13 @@
 //! « Corps » (phase 181) : corpulence, fermeté et tonus d'un personnage, vues d'étude, chutes de
 //! référence et mesures. Mêmes commandes annulables que les outils MCP `body_*`.
 
-use bevy_ecs::entity::Entity;
 use egui::{RichText, Slider, Ui};
 use se_anim::falls::{FallOrder, ReferenceFall, stride_of};
 use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, StudyView};
 use se_anim::{ActiveRagdoll, AnimAssets};
 use se_command::{Command, EntityId};
 use se_ecs::Model3d;
+use se_ecs::entity::Entity;
 
 use super::Viewer;
 use crate::state::Severity;

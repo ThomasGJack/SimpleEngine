@@ -13,7 +13,6 @@ se_ecs.workspace = true
 se_net = { path = "../net", default-features = false }
 se_physics.workspace = true
 se_wind.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

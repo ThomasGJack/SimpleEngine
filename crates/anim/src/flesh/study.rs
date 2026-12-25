@@ -704,7 +704,7 @@ impl StudyMesh {
     /// gardées du côté où elles étaient.
     fn smooth(&mut self, base: usize, first: usize) {
         let mut sums = vec![Vec3::ZERO; self.vertices.len() - base];
-        for t in self.indices[first..].chunks_exact(3) {
+        for t in self.indices[first..].as_chunks::<3>().0 {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| self.vertices[i as usize].position);
             let n = (b - a).cross(c - a);
             for i in t {

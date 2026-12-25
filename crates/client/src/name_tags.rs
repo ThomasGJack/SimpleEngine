@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
+use se_ecs::world::World;
 use se_net::NetClient;
 use se_net::roster::Roster;
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};

@@ -14,10 +14,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::Result;
-use bevy_ecs::world::World;
 use se_build::ProjectFile;
 use se_creator::{Conflict, CreatorApi, CreatorConfig, CreatorLink, Keep, SaveMeta, SlotSync};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script_api::creator::{PlayerData, load_save, write_save};
 use se_ui::{FlowEvent, ScreenDoc, UiFlow, UiValue};
 use serde_json::{Value, json};
@@ -645,7 +645,7 @@ impl PlayerScreens {
     }
 }
 
-fn player(world: &mut World) -> bevy_ecs::world::Mut<'_, PlayerData> {
+fn player(world: &mut World) -> se_ecs::world::Mut<'_, PlayerData> {
     world.get_resource_or_insert_with(PlayerData::default)
 }
 

@@ -69,7 +69,7 @@ impl Play {
         }
     }
 
-    fn avatar(&self) -> bevy_ecs::entity::Entity {
+    fn avatar(&self) -> se_ecs::entity::Entity {
         let id = self.session.net.player().unwrap();
         self.game.net.entity_of(id).unwrap()
     }
@@ -390,7 +390,7 @@ fn public_city_tick_time() {
 #[test]
 #[ignore = "long, à lancer en release"]
 fn traffic_and_walkers_never_jam() {
-    use bevy_ecs::entity::Entity;
+    use se_ecs::entity::Entity;
     use se_nav::NavAgent;
     use se_populate::TrafficSim;
     let mut game = start(None, "");

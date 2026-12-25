@@ -6,10 +6,10 @@
 //! ([`update`]) ; le rendu applique l'IK avec cet état ([`apply`]), à n'importe quel instant
 //! entre deux ticks.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
 use crate::ik::two_bone_ik;

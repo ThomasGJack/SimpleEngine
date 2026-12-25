@@ -7,10 +7,10 @@
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
 use se_gas::{BlastHit, BlastReport, GasReport};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};

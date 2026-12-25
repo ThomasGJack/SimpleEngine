@@ -110,7 +110,7 @@ fn a_loaded_block_ends_where_the_full_computation_puts_it() {
         e.run_ticks(120);
         let mut query = e
             .world
-            .query::<(bevy_ecs::entity::Entity, &SoftShape, &Transform3d)>();
+            .query::<(se_ecs::entity::Entity, &SoftShape, &Transform3d)>();
         let softs = e.world.resource::<Softs>();
         let mut all: Vec<(f32, Vec3)> = query
             .iter(&e.world)

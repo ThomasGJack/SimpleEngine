@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::{AudioEmitter, collect_acoustics};
 use se_ecs::Transform3d;
+use se_ecs::world::World;
 use se_physics::{CharacterWater, Physics3d};
 
 #[test]

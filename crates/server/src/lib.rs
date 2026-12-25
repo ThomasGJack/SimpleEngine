@@ -39,12 +39,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
-use bevy_ecs::world::World;
 use se_combat::{Combat, CombatConfig};
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
+use se_ecs::world::World;
 use se_net::{
     NetServer, Player, Replicated, ReplicationRegistry, ServerConfig, ServerEvent, WORLD_SAVE_FILE,
     load_world_snapshot, save_world_snapshot,

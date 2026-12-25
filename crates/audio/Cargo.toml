@@ -18,7 +18,6 @@ se_ecs.workspace = true
 se_sky.workspace = true
 se_matter.workspace = true
 se_physics.workspace = true
-bevy_ecs.workspace = true
 cpal = { workspace = true, optional = true }
 glam.workspace = true
 image.workspace = true

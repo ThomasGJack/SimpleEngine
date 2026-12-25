@@ -1,10 +1,10 @@
 //! Foule : chacun choisit son chemin et évite les autres (`se_nav`). Toucher la place y jette un
 //! pétard : tout le monde s'écarte.
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_command::assign_ids;
 use se_core::{Engine, PreviousTransform3d};
+use se_ecs::entity::Entity;
 use se_ecs::{
     CrowdLook, Environment, Material3d, ParticleEmitter, Pattern, PointLight, Transform3d,
 };

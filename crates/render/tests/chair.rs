@@ -8,7 +8,7 @@ use glam::{Mat3, Mat4, Quat, Vec3};
 use se_anim::Skeleton;
 use se_anim::flesh::{Build, FleshBody};
 use se_ecs::Transform3d;
-use se_ecs::bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_physics::{
     Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, QueryFilter3d, physics3d_step,
 };

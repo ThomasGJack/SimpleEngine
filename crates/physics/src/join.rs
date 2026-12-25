@@ -3,11 +3,11 @@
 //! Commun aux outils MCP et aux scripts : ils décrivent l'articulation, ce module calcule les
 //! composants à écrire, et l'appelant les applique à sa façon (commande annulable, script).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, entity_by_id};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 use serde::Serialize;
 use serde::de::DeserializeOwned;

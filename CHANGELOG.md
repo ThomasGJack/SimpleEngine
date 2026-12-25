@@ -16,6 +16,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
 
+### Interne
+- **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
+
 ### Corrigé
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.

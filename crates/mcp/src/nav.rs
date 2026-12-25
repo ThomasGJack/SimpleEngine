@@ -568,8 +568,8 @@ impl ToolContext<'_> {
                 scene_order: None,
             });
         }
-        let ids_of = |world: &mut bevy_ecs::world::World| -> std::collections::BTreeSet<u64> {
-            let mut q = world.query_filtered::<&EntityId, bevy_ecs::query::With<NavAgent>>();
+        let ids_of = |world: &mut se_ecs::world::World| -> std::collections::BTreeSet<u64> {
+            let mut q = world.query_filtered::<&EntityId, se_ecs::query::With<NavAgent>>();
             q.iter(world).map(|id| id.0).collect()
         };
         let before = ids_of(&mut self.engine.world);

@@ -11,11 +11,11 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use client::net_game::{NetOptions, NetSession};
 use glam::Vec3;
 use se_action::{Action, Outcome, Pickup, ShotState};
 use se_combat::{Health, Weapon};
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
 use se_gameplay::{GameData, Inventory, ItemDef};
 use se_nav::NavDoor;
@@ -150,7 +150,7 @@ impl Stage {
     }
 
     /// Pose une entité répliquée ; renvoie son identifiant réseau.
-    fn place(&mut self, bundle: impl bevy_ecs::bundle::Bundle) -> (Entity, u32) {
+    fn place(&mut self, bundle: impl se_ecs::bundle::Bundle) -> (Entity, u32) {
         let entity = self.game.engine.world.spawn((bundle, Replicated)).id();
         self.run(0.6, MoveInput::default());
         let id = self.game.engine.world.get::<NetId>(entity).unwrap().0;

@@ -2,8 +2,6 @@
 
 #![allow(clippy::unwrap_used, dead_code)]
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{Mut, World};
 use glam::{Mat4, Vec3};
 use se_anim::active_ragdoll::{RagdollSim, step};
 use se_anim::flesh::muscles::JointTorque;
@@ -12,6 +10,8 @@ use se_anim::{
     Skeleton, load_skeleton_glb,
 };
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::{Mut, World};
 use se_physics::{
     Collider3d, ColliderShape3d, CollisionLayer, Physics3d, Physics3dConfig, QueryFilter3d,
     physics3d_step,

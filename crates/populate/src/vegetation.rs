@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::prelude::Component;
 use glam::{Vec2, Vec3};
+use se_ecs::prelude::Component;
 use se_nav::{Footprint, Ground, Rng};
 use serde::{Deserialize, Serialize};
 

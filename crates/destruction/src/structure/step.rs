@@ -6,15 +6,15 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use bevy_ecs::change_detection::{DetectChanges, Tick};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{QueryState, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{DMat3, DVec3, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::change_detection::{DetectChanges, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::query::{QueryState, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{Heat, Model3d, RealMaterial, Transform3d};
 use se_matter::Library;
 use se_physics::rapier3d::prelude as rp;
@@ -325,7 +325,7 @@ pub fn structure_step(world: &mut World, any: &mut QueryState<(), With<Structure
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
     let limits = settings(world);
-    world.resource_scope(|world, mut all: bevy_ecs::world::Mut<Structures>| {
+    world.resource_scope(|world, mut all: se_ecs::world::Mut<Structures>| {
         with_ruins(world, |world, physics, ruins| {
             refresh(world, physics, ruins, &mut all);
             solve(world, physics, ruins, &mut all, gravity, &limits);
@@ -488,8 +488,8 @@ fn read_decor(world: &mut World, all: &mut Structures) -> Vec<(DVec3, DVec3)> {
     let seen = all.decor_seen.replace(now);
     let mut query = world.query_filtered::<(
         Entity,
-        bevy_ecs::world::Ref<Transform3d>,
-        bevy_ecs::world::Ref<Collider3d>,
+        se_ecs::world::Ref<Transform3d>,
+        se_ecs::world::Ref<Collider3d>,
         Option<&RigidBody3d>,
     ), (Without<StructurePart>, Without<Breakable>)>();
     let mut present = HashSet::new();

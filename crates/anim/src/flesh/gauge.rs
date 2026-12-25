@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_physics::{Physics3d, QueryFilter3d};
 use serde::Serialize;
 

@@ -1,11 +1,11 @@
 //! Phase 127 : gestes du corps pour les scripts (`anim.look_at`, `anim.reach`, `anim.hold`,
 //! `anim.release`) et choix du point touché, partagé avec les outils MCP.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use mlua::Value as LuaValue;
 use se_command::{Command, EntityId, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{BoneSocket, Parent, Transform3d};
 use serde_json::{Value, json};
 

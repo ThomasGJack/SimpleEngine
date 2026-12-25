@@ -123,17 +123,15 @@ fn sun(s: &mut Session) {
         "DirectionalLight": { "direction": [-0.5, -1.0, -0.4], "intensity": 3.0 } }));
 }
 
-/// Un décibel ou un tick de plus change une chute : ces bornes sont celles de la phase.
+/// Compare une mesure à celle de la vidéo ; `part` : écart admis.
 fn near(got: &Value, wanted: &Value, part: f64, what: &str, wrong: &mut Vec<String>) {
     let (got, wanted) = (got.as_f64().unwrap(), wanted.as_f64().unwrap());
-    println!(
-        "  {what} : {got:.2} pour {wanted:.2} ({:+.0} %)",
-        (got / wanted - 1.0) * 100.0
-    );
-    assert!(
-        (got / wanted - 1.0).abs() <= part,
-        "{what} : {got} pour {wanted}"
-    );
+    let gap = got / wanted - 1.0;
+    let line = format!("{what} : {got:.2} pour {wanted:.2} ({:+.0} %)", gap * 100.0);
+    println!("  {line}");
+    if gap.abs() > part {
+        wrong.push(line);
+    }
 }
 
 #[test]
@@ -146,30 +144,67 @@ fn the_seven_falls_play_from_one_call() {
         let started = s.ok("body_fall", json!({"fall": fall.id()}));
         let id = started["id"].as_u64().unwrap();
         let ticks = started["ticks"].as_u64().unwrap();
-        for n in 0..4 {
-            s.ok("step", json!({"n": ticks / 4}));
+        for n in 0..5 {
+            s.ok("step", json!({"n": ticks / 5}));
             let mut args = started["camera"].clone();
             args["width"] = json!(960);
             s.shot(&format!("{}_{n}", fall.id()), "screenshot", args);
+            for (name, views) in [
+                ("vues", json!(["skin", "muscles", "bones"])),
+                ("dedans", json!(["strain", "inside"])),
+            ] {
+                let args = json!({ "id": id, "views": views, "width": 1280, "height": 720 });
+                s.shot(&format!("{}_{name}_{n}", fall.id()), "body_views", args);
+            }
         }
         let m = s.ok("body_measure", json!({"id": id}));
         let wanted = &started["reference"];
-        near(
-            &m["peak_pelvis_speed"],
-            &wanted["pelvis_speed"],
-            0.15,
-            &format!("{}, bassin", fall.id()),
-            &mut wrong,
-        );
-        near(
-            &m["peak_ground_force_n"],
-            &wanted["ground_force_n"],
-            0.30,
-            &format!("{}, force", fall.id()),
-            &mut wrong,
-        );
+        for (key, video, part) in [
+            ("peak_pelvis_speed", "pelvis_speed", 0.15),
+            ("peak_ground_force_n", "ground_force_n", 0.30),
+        ] {
+            let what = format!("{}, {video}", fall.id());
+            near(&m[key], &wanted[video], part, &what, &mut wrong);
+        }
         println!("  chair : {} mm", m["peak_deformation_mm"]);
         assert!(m["peak_deformation_mm"].as_f64().unwrap() > 5.0);
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// « Fais tomber ce personnage dans l'escalier et montre ses muscles », sur un personnage déjà là.
+#[test]
+fn an_imported_character_falls_and_shows_its_muscles() {
+    let mut s = session();
+    sun(&mut s);
+    let id = s.create(json!({ "Name": "Ana", "Transform3d": {},
+        "Model3d": { "model": "models/personnage.glb" } }));
+    let before = s.call("body_measure", json!({"id": id})).unwrap_err();
+    assert!(before.contains("body_study"), "{before}");
+    let started = s.ok(
+        "body_fall",
+        json!({"fall": "stairs", "id": id, "view": "muscles"}),
+    );
+    assert_eq!(started["id"].as_u64().unwrap(), id);
+    s.ok("step", json!({"n": 24}));
+    s.shot("ana_muscles", "body_views", json!({"id": id}));
+    s.ok("step", json!({"n": 60}));
+    let m = s.ok("body_measure", json!({"id": id, "muscles": 5}));
+    assert!(m["peak_pelvis_speed"].as_f64().unwrap() > 3.0, "{m}");
+    assert!(m["peak_ground_force_n"].as_f64().unwrap() > 3_000.0, "{m}");
+    assert!(m["peak_deformation_mm"].as_f64().unwrap() > 10.0, "{m}");
+    assert_eq!(m["muscles"].as_array().unwrap().len(), 5);
+    assert_eq!(m["limbs"].as_array().unwrap().len(), 15);
+
+    // Corpulence et fermeté se règlent, se relisent et s'annulent.
+    let set = s.ok("body_flesh", json!({"id": id, "corpulence": 1.6}));
+    assert_eq!(set["corpulence"], json!(1.6));
+    let wrong = s.call("body_flesh", json!({"id": id, "corpulence": 9}));
+    assert!(wrong.unwrap_err().contains("corpulence"));
+    s.ok("undo", json!({}));
+    let again = s.ok("body_flesh", json!({"id": id, "firmness": 2}));
+    assert_eq!(again["corpulence"], json!(1.0));
+
+    s.ok("body_study", json!({"id": id, "off": true}));
+    assert!(s.call("body_measure", json!({"id": id})).is_err());
 }

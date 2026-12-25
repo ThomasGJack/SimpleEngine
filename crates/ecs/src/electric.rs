@@ -2,7 +2,7 @@
 //!
 //! Les identifiants cités sont ceux des entités (`EntityId`), comme dans les articulations.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Appareil électrique.

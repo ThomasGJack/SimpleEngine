@@ -505,8 +505,7 @@ impl FleshBody {
             let speed = patch.drift.map_or(0.0, |d| d.translation.length());
             let close = (widest + 0.05) * scale;
             let far = close + (speed * 0.05).min(0.4);
-            let axis =
-                PROBES.map(|along| Vec3::from(place.transform_point3(Vec3::Z * (along * length))));
+            let axis = PROBES.map(|along| place.transform_point3(Vec3::Z * (along * length)));
             // Un objet peut s'être approché : tout est revérifié de temps en temps, chaque membre à
             // son tour.
             if patch.trust == 0 {
@@ -692,7 +691,7 @@ impl FleshBody {
             .collect();
         out.resize(base + end, Mat4::ZERO);
         let (heads, cells) = out[base..].split_at_mut(2 * self.joints.len());
-        for (head, joint) in heads.chunks_exact_mut(2).zip(&self.joints) {
+        for (head, joint) in heads.as_chunks_mut::<2>().0.iter_mut().zip(&self.joints) {
             let Some((k, chart)) = joint else { continue };
             let p = &self.patches[*k];
             if !p.shows() {

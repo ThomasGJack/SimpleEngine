@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use bevy_ecs::prelude::{Component, Mut, Query, Res, ResMut, Resource, World};
 use se_core::FixedStep;
+use se_ecs::prelude::{Component, Mut, Query, Res, ResMut, Resource, World};
 use se_ecs::{ComponentRegistry, EcsError, Sprite};
 use serde::{Deserialize, Serialize};
 

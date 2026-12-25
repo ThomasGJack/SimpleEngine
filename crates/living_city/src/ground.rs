@@ -4,9 +4,9 @@ use std::collections::HashMap;
 #[cfg(feature = "play")]
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_nav::{Footprint, ObstacleShape};
 use se_physics::{CollisionLayer, Physics3d, StaticCollider3d, StaticShape3d};
 use se_populate::{Rect, SIDEWALK_HEIGHT};

@@ -6,9 +6,9 @@
 //! chemin JSON, nombre pour nombre : un `f32` y devient le `f64` de son écriture décimale
 //! la plus courte (ce que fait `serde_json`), et un nombre non fini devient `nil`.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use mlua::{Lua, LuaString, Table, Value as LuaValue};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 
 /// Noms des champs créés une fois par passage de scripts : une chaîne Luau passée par

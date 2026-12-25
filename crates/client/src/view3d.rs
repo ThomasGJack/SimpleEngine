@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_core::interpolated_transform3d;
+use se_ecs::change_detection::DetectChangesMut;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Animator, Billboard, BillboardMode, ComponentRegistry, Maille, Model3d, RenderInfo,
     RenderQuality, RenderSettings, ScatterField, Transform3d,
@@ -994,7 +994,7 @@ pub struct Scene3d {
     /// Animations demandées : (indice dans `instances`, clip, temps, boucle).
     pub animations: Vec<(usize, String, f32, bool)>,
     /// Entité de chaque instance (même ordre que `instances`).
-    pub entities: Vec<bevy_ecs::entity::Entity>,
+    pub entities: Vec<se_ecs::entity::Entity>,
     /// Phase 124 : entités qui bougent ou s'animent (anticrénelage, flou de mouvement).
     pub moving: MovingSet,
     /// Phase 113 : point du monde d'où sont mesurées les positions ci-dessus.
@@ -1010,7 +1010,7 @@ pub struct Scene3d {
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
-    pub(crate) car_lamps: Vec<(usize, bevy_ecs::entity::Entity, u8)>,
+    pub(crate) car_lamps: Vec<(usize, se_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
     pub morph_weights: Vec<f32>,
     /// Sprites 2.5D (phase 25), orientés vers la caméra au moment du dessin.
@@ -1617,28 +1617,28 @@ impl Scene3d {
 #[must_use]
 pub fn has_3d(world: &mut World) -> bool {
     world
-        .query_filtered::<(), bevy_ecs::query::Or<(
-            bevy_ecs::query::With<Model3d>,
-            bevy_ecs::query::With<se_ecs::Camera3d>,
-            bevy_ecs::query::With<se_character::Character>,
-            bevy_ecs::query::With<ScatterField>,
-            bevy_ecs::query::With<Maille>,
-            bevy_ecs::query::With<Billboard>,
-            bevy_ecs::query::With<se_ecs::Environment>,
-            bevy_ecs::query::With<se_ecs::Water>,
-            bevy_ecs::query::With<se_ecs::LiquidTank>,
-            bevy_ecs::query::With<se_ecs::WindCloth>,
-            bevy_ecs::query::Or<(
-                bevy_ecs::query::With<se_ecs::GrassField>,
-                bevy_ecs::query::With<se_ecs::Planting>,
+        .query_filtered::<(), se_ecs::query::Or<(
+            se_ecs::query::With<Model3d>,
+            se_ecs::query::With<se_ecs::Camera3d>,
+            se_ecs::query::With<se_character::Character>,
+            se_ecs::query::With<ScatterField>,
+            se_ecs::query::With<Maille>,
+            se_ecs::query::With<Billboard>,
+            se_ecs::query::With<se_ecs::Environment>,
+            se_ecs::query::With<se_ecs::Water>,
+            se_ecs::query::With<se_ecs::LiquidTank>,
+            se_ecs::query::With<se_ecs::WindCloth>,
+            se_ecs::query::Or<(
+                se_ecs::query::With<se_ecs::GrassField>,
+                se_ecs::query::With<se_ecs::Planting>,
             )>,
-            bevy_ecs::query::With<se_ecs::ParticleEmitter>,
-            bevy_ecs::query::With<se_ecs::SmokeFire>,
-            bevy_ecs::query::With<se_ecs::Decal3d>,
-            bevy_ecs::query::Or<(
-                bevy_ecs::query::With<se_destruction::Breakable>,
-                bevy_ecs::query::With<se_destruction::Rubble>,
-                bevy_ecs::query::With<se_destruction::SoftBody>,
+            se_ecs::query::With<se_ecs::ParticleEmitter>,
+            se_ecs::query::With<se_ecs::SmokeFire>,
+            se_ecs::query::With<se_ecs::Decal3d>,
+            se_ecs::query::Or<(
+                se_ecs::query::With<se_destruction::Breakable>,
+                se_ecs::query::With<se_destruction::Rubble>,
+                se_ecs::query::With<se_destruction::SoftBody>,
             )>,
         )>>()
         .iter(world)
@@ -1651,7 +1651,7 @@ fn scene_eye(world: &mut World, alpha: f32) -> Option<DVec3> {
     let view = crate::split_view::views_3d(world).first().map(|v| v.entity);
     let entity = view.or_else(|| {
         world
-            .query_filtered::<(Entity, Option<&se_core::SceneOrder>), bevy_ecs::query::With<se_ecs::Camera3d>>()
+            .query_filtered::<(Entity, Option<&se_core::SceneOrder>), se_ecs::query::With<se_ecs::Camera3d>>()
             .iter(world)
             .min_by_key(|(e, o)| (o.map_or(u64::MAX, |o| o.0), e.index_u32()))
             .map(|(e, _)| e)
@@ -1838,8 +1838,8 @@ where
             )>,
             Option<&'static se_ecs::CrowdLook>,
         );
-        let mut still = world.query_filtered::<Row, bevy_ecs::query::Without<Animator>>();
-        let mut animated = world.query_filtered::<Row, bevy_ecs::query::With<Animator>>();
+        let mut still = world.query_filtered::<Row, se_ecs::query::Without<Animator>>();
+        let mut animated = world.query_filtered::<Row, se_ecs::query::With<Animator>>();
         // Les modèles animés sont relus à chaque image, après la liste gardée des autres.
         let listed = collected.then(|| still.iter(world));
         let count = listed.as_ref().map_or(0, ExactSizeIterator::len);
@@ -2318,7 +2318,7 @@ impl std::hash::Hasher for Fnv {
 /// Entités de la scène portant un composant de rendu autre que `Model3d`, dans l'ordre de
 /// la scène (comme [`se_core::scene_entities`]).
 fn rare_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
-    use bevy_ecs::query::{Or, With};
+    use se_ecs::query::{Or, With};
     let mut q = world.query_filtered::<(Entity, Option<&se_core::SceneOrder>), Or<(
         With<se_character::Character>,
         With<Billboard>,

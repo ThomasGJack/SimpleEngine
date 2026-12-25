@@ -471,7 +471,7 @@ fn watch_actions(game: &mut GameServer) {
 }
 
 /// Position d'une entité dans le plan de jeu (X, Y en 2D ; X, −Z en 3D).
-fn plane_position(game: &GameServer, entity: bevy_ecs::entity::Entity) -> Option<(f32, f32)> {
+fn plane_position(game: &GameServer, entity: se_ecs::entity::Entity) -> Option<(f32, f32)> {
     let world = &game.engine.world;
     world
         .get::<se_ecs::Transform>(entity)

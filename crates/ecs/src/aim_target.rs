@@ -1,6 +1,6 @@
 //! Phase 165 : cible de l'aide à la visée.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Le joueur vise cette entité : l'aide à la visée, s'il l'a activée, ralentit sur elle et s'en

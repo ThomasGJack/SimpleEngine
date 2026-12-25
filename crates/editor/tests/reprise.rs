@@ -298,7 +298,7 @@ fn components_keep_pointing_at_the_same_entity() {
             let engine = &mut again.engine;
             let mut q = engine
                 .world
-                .query::<(bevy_ecs::entity::Entity, &se_ecs::Name)>();
+                .query::<(se_ecs::entity::Entity, &se_ecs::Name)>();
             let holder = q
                 .iter(&engine.world)
                 .find(|(_, n)| n.0 == "porteur")

@@ -1,11 +1,11 @@
 //! Ce que les joueurs voient et entendent dans une scène en ligne : lampes, feux, eau,
 //! particules, décalques, sons… comme en solo.
 
-use bevy_ecs::prelude::*;
-use bevy_ecs::query::{Changed, Or};
-use bevy_ecs::resource::IsResource;
-use bevy_ecs::world::EntityRef;
 use se_audio::{AudioEmitter, MusicTrigger, ReverbZone};
+use se_ecs::prelude::*;
+use se_ecs::query::{Changed, Or};
+use se_ecs::resource::IsResource;
+use se_ecs::world::EntityRef;
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
 use se_net::{AutoReach, Everywhere, NetReach, Player, Replicated};
 use se_physics::{Collider, Collider3d};

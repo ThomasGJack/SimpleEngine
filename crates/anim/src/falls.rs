@@ -4,10 +4,10 @@
 //! Une scène ne contient aucun mouvement enregistré : un décor de blocs, la pose de départ et
 //! l'élan donné. Le reste, c'est la physique qui le fait.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat3, Quat, Vec3};
 use se_command::{Command, EntityId};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Animator, Model3d, Name, SerializedComponents, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
 use serde::{Deserialize, Serialize};

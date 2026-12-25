@@ -15,10 +15,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy_ecs::world::{Mut, World};
 use se_command::{Command, EntityId, entity_by_id, id_of};
 use se_core::SceneFile;
 use se_ecs::Name;
+use se_ecs::world::{Mut, World};
 use se_world::{
     InstanceId, InstanceTemplate, InteriorDef, PartitionOptions, StreamingConfig, StreamingSource,
     WORLD_EXTENSION, WorldFile, WorldStreamer, parse_tile_scene, partition_scene,
@@ -466,8 +466,7 @@ impl ToolContext<'_> {
 
     fn find_named(&mut self, name: &str, source_only: bool) -> Option<EntityId> {
         let world = &mut self.engine.world;
-        let mut query =
-            world.query::<(bevy_ecs::entity::Entity, &Name, Option<&StreamingSource>)>();
+        let mut query = world.query::<(se_ecs::entity::Entity, &Name, Option<&StreamingSource>)>();
         let entity = query
             .iter(world)
             .find(|(_, n, s)| n.0 == name && (!source_only || s.is_some()))

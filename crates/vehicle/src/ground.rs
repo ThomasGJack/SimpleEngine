@@ -10,8 +10,8 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::resource::Resource;
 use glam::{DVec3, Vec2, Vec3};
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::damage::CrashLog;
@@ -390,7 +390,7 @@ pub struct GroundResource {
     /// Le sol.
     pub ground: Arc<dyn Ground>,
     /// Entité qui l'a apporté (course, ville) : le sol disparaît avec elle.
-    pub owner: Option<bevy_ecs::entity::Entity>,
+    pub owner: Option<se_ecs::entity::Entity>,
 }
 
 impl GroundResource {
@@ -405,7 +405,7 @@ impl GroundResource {
 
     /// Le même sol, qui disparaît avec `owner`.
     #[must_use]
-    pub fn owned_by(self, owner: bevy_ecs::entity::Entity) -> Self {
+    pub fn owned_by(self, owner: se_ecs::entity::Entity) -> Self {
         Self {
             owner: Some(owner),
             ..self
@@ -415,7 +415,7 @@ impl GroundResource {
     /// Sol de repli de `world`. Plat par défaut, et quand l'entité qui l'avait apporté n'est
     /// plus là : une scène vidée ne garde pas le relief de la course d'avant.
     #[must_use]
-    pub fn of(world: &bevy_ecs::world::World) -> Self {
+    pub fn of(world: &se_ecs::world::World) -> Self {
         world
             .get_resource::<Self>()
             .filter(|g| g.owner.is_none_or(|e| world.get_entity(e).is_ok()))

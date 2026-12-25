@@ -1,6 +1,6 @@
 //! Composant `Flesh` : corpulence et fermeté d'un personnage.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use super::Build;

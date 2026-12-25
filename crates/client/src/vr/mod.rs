@@ -28,9 +28,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::entity::Entity;
 use glam::{Quat, Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
+use se_ecs::entity::Entity;
 use se_openxr::{OpenXrHeadset, XrStep};
 use se_render::{EyeImage, GpuContext, ImageData, MirrorWindow, OffscreenRenderer};
 use se_xr::{

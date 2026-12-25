@@ -21,7 +21,6 @@ ed25519-dalek.workspace = true
 getrandom.workspace = true
 se_script.workspace = true
 se_ecs.workspace = true
-bevy_ecs.workspace = true
 mlua.workspace = true
 se_core.workspace = true
 se_assets.workspace = true

@@ -6,10 +6,10 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::entity_by_id;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Model3d};
 use se_net::{ClientOptions, LagSettings, MoveInput, NetClient, Player, ServerConfig};
 use se_vehicle::controls::{BUTTON_SPRINT, drive_input};

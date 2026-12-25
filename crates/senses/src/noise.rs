@@ -1,13 +1,13 @@
 //! Bruits faits par les entités : pas, chocs, sources sonores qui se mettent en marche.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::AudioEmitter;
 use se_audio::contact::{WorldSoundKind, WorldSounds, step_on};
 use se_command::{EntityId, Noise, Noises, SOUND_DB};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With};
+use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d, parent_of};
 use se_physics::{BodyKind, RigidBody, RigidBody3d};
 use se_script::Player;

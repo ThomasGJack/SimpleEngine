@@ -13,15 +13,15 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::{Mut, World};
 use glam::{DVec3, Mat4};
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
 use se_core::{Engine, FixedStep, SimLod, Tick};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::{Mut, World};
 use se_ecs::{
     Animator, ComponentRegistry, EcsError, Model3d, MoveLock, Sitting, Thrown, Transform3d,
 };

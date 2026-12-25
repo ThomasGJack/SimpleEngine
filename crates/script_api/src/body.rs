@@ -1,12 +1,12 @@
 //! `body.*` : chair, muscles et chutes de référence d'un personnage (`se_anim`, phase 181).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::DVec3;
 use se_anim::falls::{FallOrder, ReferenceFall, stride_of};
 use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, StudyView};
 use se_anim::{ActiveRagdoll, AnimAssets};
 use se_command::{Command, EntityId};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Model3d};
 use se_script::api;
 use serde_json::{Value, json};

@@ -14,7 +14,7 @@ use crate::theme;
 const BUCKET: f32 = 50.0;
 
 impl Viewer<'_> {
-    pub(super) fn heat_ui(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    pub(super) fn heat_ui(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let world = &self.state.engine.world;
         let material = match (
             world.get::<LiquidTank>(entity),

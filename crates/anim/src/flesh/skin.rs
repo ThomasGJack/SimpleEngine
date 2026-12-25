@@ -218,7 +218,7 @@ fn triangles(
                 Some(read) => read.into_u32().map(|i| i as usize).collect(),
                 None => (0..points.len()).collect(),
             };
-            for t in indices.chunks_exact(3) {
+            for t in indices.as_chunks::<3>().0 {
                 if let (Some(a), Some(b), Some(c)) =
                     (points.get(t[0]), points.get(t[1]), points.get(t[2]))
                 {

@@ -198,7 +198,7 @@ impl ToolContext<'_> {
     }
 
     /// Vérifie que `id` est un personnage à corps humain.
-    fn human(&mut self, id: EntityId) -> Result<bevy_ecs::entity::Entity, String> {
+    fn human(&mut self, id: EntityId) -> Result<se_ecs::entity::Entity, String> {
         let (entity, model) = self.anim_entity(id)?;
         let skeleton = (self.anim_assets().skeleton(&model)).map_err(|e| e.to_string())?;
         if skeleton.body.is_none() {
@@ -496,7 +496,7 @@ impl ToolContext<'_> {
     }
 
     /// Milieu du corps, où qu'il soit tombé.
-    fn body_middle(&self, entity: bevy_ecs::entity::Entity) -> Vec3 {
+    fn body_middle(&self, entity: se_ecs::entity::Entity) -> Vec3 {
         let joints = se_anim::entity_joint_positions(&self.engine.world, entity);
         let points: Vec<Vec3> = joints.into_iter().flatten().map(|(_, p)| p).collect();
         let start = (Vec3::MAX, Vec3::MIN);

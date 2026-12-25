@@ -131,7 +131,7 @@ fn a_player_hosts_and_the_server_leaves_with_the_game() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-fn model_of(world: &mut bevy_ecs::world::World, slot: u32) -> Option<String> {
+fn model_of(world: &mut se_ecs::world::World, slot: u32) -> Option<String> {
     world
         .query::<(&RaceCar, &Model3d)>()
         .iter(world)

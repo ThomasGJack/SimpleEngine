@@ -72,7 +72,7 @@ impl Pc {
         self.engine.run_ticks(1);
     }
 
-    fn flow(&mut self) -> bevy_ecs::world::Mut<'_, UiFlow> {
+    fn flow(&mut self) -> se_ecs::world::Mut<'_, UiFlow> {
         self.engine.world.get_non_send_mut::<UiFlow>().unwrap()
     }
 
