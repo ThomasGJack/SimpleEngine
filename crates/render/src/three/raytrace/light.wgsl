@@ -855,12 +855,16 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     let grain = sqrt(v / vw);
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
     // Grain invisible : la moyenne des voisins n'enlèverait que du détail.
+    let step = i32(params.size.z);
     if all(grain <= FINE_GRAIN * l + vec2<f32>(1e-4)) {
+        var kept = specular;
+        if step == 1 {
+            kept = soften_reflected_edge(p, g, state.z, specular, specular);
+        }
         textureStore(diffuse_out, p, diffuse);
-        textureStore(specular_out, p, specular);
+        textureStore(specular_out, p, kept);
         return;
     }
-    let step = i32(params.size.z);
     // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
     let wide = step <= 3;
     let reach = select(1, 2, wide);
@@ -941,8 +945,45 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             sum_s *= vec4<f32>(vec3<f32>(keep.y), keep.y * keep.y);
         }
     }
+    if step == 1 {
+        sum_s = soften_reflected_edge(p, g, state.z, specular, sum_s);
+    }
     textureStore(diffuse_out, p, sum_d);
     textureStore(specular_out, p, sum_s);
+}
+
+// Bord d'un objet vu dans un miroir ou une vitre, caméra en mouvement : il glisse sur la surface,
+// donc aucune image d'avant ne l'adoucit et ses pixels restaient en marches d'escalier. Moyenne des
+// neuf pixels, là seulement où le reflet passe d'un objet à un autre.
+fn soften_reflected_edge(p: vec2<i32>, g: Guide, own_z: f32, own: vec4<f32>, filtered: vec4<f32>) -> vec4<f32> {
+    if params.pace.y == 1u || g.roughness >= POLISHED || own_z <= 0.0 {
+        return filtered;
+    }
+    var total = 4.0;
+    var sum = total * own;
+    var edge = false;
+    var range = vec2<f32>(luminance(own.rgb));
+    for (var i = 0; i < 9; i++) {
+        let o = vec2<i32>(i % 3, i / 3) - 1;
+        let q = p + o;
+        if i == 4 || any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+            continue;
+        }
+        let h = read_guide(textureLoad(guide_tex, q, 0));
+        if !h.known || h.glass != g.glass || h.roughness >= POLISHED || dot(h.normal, g.normal) < 0.95 {
+            continue;
+        }
+        let z = textureLoad(state_tex, q, 0).z;
+        edge = edge || (z > 0.0 && !same_image(z, own_z));
+        let light = textureLoad(specular_tex, q, 0);
+        let bright = luminance(light.rgb);
+        range = vec2<f32>(min(range.x, bright), max(range.y, bright));
+        let k = f32(4 >> u32(abs(o.x) + abs(o.y)));
+        sum += k * light;
+        total += k;
+    }
+    // Pas autour d'une lampe reflétée : son éclat déborderait en carré blanc.
+    return select(filtered, sum / total, edge && range.y < 10.0 * range.x);
 }
 
 // --- Écriture dans la scène -----------------------------------------------------------------
