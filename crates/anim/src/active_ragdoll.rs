@@ -387,6 +387,8 @@ const LYING_AREA: f32 = 0.35;
 const REST_TIME: f32 = 0.4;
 /// Au-delà, un corps qui n'arrive pas à s'immobiliser (sur un objet qui bouge) se relève (s).
 const FALL_LIMIT: f32 = 8.0;
+/// Durée au sol avant de guetter un appui qui cède (s) : la physique vient de s'y arrêter.
+const SLIP_WATCH: f32 = 0.1;
 /// Durée du retour à l'animation après s'être rattrapé (s).
 const RECOVER_TIME: f32 = 1.0;
 /// Fréquence des sous-pas de la physique tant qu'un corps est simulé (Hz).
@@ -1991,14 +1993,31 @@ pub fn step(
             let posed = rag.timer > 2.0 && rag.posed.1 > POSED_TIME;
             if still || posed || rag.timer > FALL_LIMIT {
                 rag.state = RagdollState::Down;
+                if !still && !posed {
+                    // Porté par ce qui bouge : inutile d'attendre qu'il s'arrête.
+                    rag.posed.1 = -1.0;
+                }
                 // Après un relevé manqué il n'est plus sonné : il réessaie aussitôt.
                 rag.timer = if rag.tries > 0 { rag.down_time } else { 0.0 };
                 rag.held = s.0.poses(physics.rapier());
             }
         }
         RagdollState::Down if rag.timer < rag.down_time => {
-            // Réveillé par ce qui l'a touché.
-            s.0.supported(physics.rapier_mut(), Rig::hold_still);
+            let fastest = s.0.fastest(physics.rapier());
+            if rag.posed.1 >= 0.0
+                && rag.timer > SLIP_WATCH
+                && (com_vel.length() >= HOLD_SPEED || fastest >= 0.8)
+            {
+                // Son appui a cédé (caisse qui bascule, bord d'une marche) : il tombe encore, et ne
+                // se relèvera qu'une fois arrêté pour de bon.
+                rag.state = RagdollState::Falling;
+                rag.timer = FALL_LIMIT * 0.5;
+                rag.calm = 0.0;
+                rag.posed = (com_now.to_array(), 0.0);
+            } else {
+                // Réveillé par ce qui l'a touché.
+                s.0.supported(physics.rapier_mut(), Rig::hold_still);
+            }
         }
         RagdollState::Down => {
             let bed = Bed::read(skeleton, &globals, root);
@@ -2248,6 +2267,7 @@ fn start_fall(rag: &mut ActiveRagdoll, dir: Vec3) {
     rag.state = RagdollState::Falling;
     rag.timer = 0.0;
     rag.calm = 0.0;
+    rag.posed.1 = 0.0;
     rag.falls += 1;
     rag.tries = 0;
     rag.tone = 1.0;

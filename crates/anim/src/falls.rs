@@ -233,7 +233,7 @@ impl ReferenceFall {
                 },
                 pelvis_speed: 4.8,
                 ground_force: 8_600.0,
-                seconds: 5.0,
+                seconds: 6.0,
                 ..base
             },
             Self::Slope => FallScene {
@@ -254,7 +254,7 @@ impl ReferenceFall {
                 },
                 pelvis_speed: 2.9,
                 ground_force: 2_700.0,
-                seconds: 5.0,
+                seconds: 6.0,
                 ..base
             },
         }

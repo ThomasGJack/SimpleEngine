@@ -38,6 +38,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
+- **Un corps dont l'appui cède continue de tomber** (caisse qui bascule, bord d'une marche) au lieu de se relever en glissant.
 - **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près. Une partie (`.sesession`) enregistrée avant ce changement avec de la physique 3D ne se rejoue plus à l'identique : l'enregistrer de nouveau.
 - **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
 - **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.

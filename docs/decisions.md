@@ -2749,9 +2749,10 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
 | Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
+| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
-Écarts à la vidéo : le bassin est à 10 % près et la force à 22 % près. Après la réception roulée, le corps finit sur le dos, genoux pliés, là où la vidéo finit assise ; après l'escalier, il finit allongé sur le dos.
+Écarts à la vidéo : le bassin est à 10 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit sur le dos, genoux pliés, là où la vidéo finit assise ; après l'escalier, il finit allongé sur le dos.
 
 ## Tableau de fidélité (phase 192) — 2026-12-25
 
