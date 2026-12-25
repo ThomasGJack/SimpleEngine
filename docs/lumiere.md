@@ -409,6 +409,30 @@ Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra e
 
 `get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`).
 
+### Fin des phases 121 et 151 (25 décembre 2026)
+
+RTX 5070 Ti, 1920 × 1080, ultra, `--start game --settle 60 --samples 4096 --bounces 32`, commit `50c73d293`. « Fin de la 121 » est le programme `b4695e869` : la lumière de la fin de la phase 121 avec le banc d'aujourd'hui, mesuré le même soir. Écart moyen à l'image de référence, 0 : identique.
+
+**L'image de référence a changé entre les deux dates.** Depuis la fin de la phase 121, une surface mate renvoie la lumière rasante vers sa source, comme dans la réalité : dehors, le sol passe de 178 à 148 niveaux de vert sur 255, les murs montent, le ciel reste le même (136, 173 et 193 dans les deux images). D'autres corrections (ampoule qui éteignait sa lampe, vitres fines) ont changé les autres scènes. L'ancien programme est donc donné deux fois : face à la référence de son époque, et face à celle d'aujourd'hui.
+
+| Scène | Lumière, fin de la 121 | Lumière, aujourd'hui | Gain | Arrêt : 121, sa référence | Arrêt : 121, référence actuelle | Arrêt : aujourd'hui | Mouvement : 121, sa référence | Mouvement : 121, référence actuelle | Mouvement : aujourd'hui |
+|---|---|---|---|---|---|---|---|---|---|
+| Salle des lampes | 37,5 ms | 7,9 ms | ÷4,8 | 0,113 | 0,136 | 0,045 | 0,077 | 0,110 | 0,048 |
+| Pièce fermée | 28,3 ms | 6,2 ms | ÷4,6 | 0,064 | 0,087 | 0,030 | 0,060 | 0,081 | 0,041 |
+| Pièce noire | 11,6 ms | 3,5 ms | ÷3,4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Métal rugueux | 11,2 ms | 3,9 ms | ÷2,9 | 0,035 | 0,067 | 0,032 | 0,056 | 0,086 | 0,044 |
+| Miroir | 11,0 ms | 4,3 ms | ÷2,6 | 0,029 | 0,045 | 0,019 | 0,035 | 0,057 | 0,023 |
+| Pièce avec fenêtre | 13,0 ms | 5,3 ms | ÷2,5 | 0,177 | 0,198 | 0,045 | 0,167 | 0,187 | 0,057 |
+| Extérieur | 6,7 ms | 2,9 ms | ÷2,3 | 0,030 | 0,171 | 0,033 | 0,040 | 0,174 | 0,044 |
+| Rue mouillée de nuit | 22,0 ms | 10,3 ms | ÷2,1 | 0,069 | 0,096 | 0,038 | 0,110 | 0,139 | 0,063 |
+| Verre | 15,4 ms | 7,6 ms | ÷2,0 | 0,029 | 0,075 | 0,027 | 0,058 | 0,104 | 0,037 |
+
+- **Écart à l'arrêt :** les neuf scènes sont sous 0,05.
+- **Temps :** divisé par 2 au moins partout. Le verre y est de peu (2,03).
+- **Écart depuis la fin de la 121 :** face à la même référence, il baisse dans toutes les scènes éclairées. Face à la référence de chaque époque, il baisse aussi, sauf dehors : 0,003 de plus à l'arrêt et 0,004 en mouvement.
+- **Ville de nuit** en « moyen », 1080p : 82 images par seconde en moyenne, la plus lente en 17,4 ms. Les phares, les néons et la lampe torche y font de l'ombre (images avec et sans).
+- Une mesure isolée du miroir donnait 7,2 ms ; le second passage redonne 4,3, retenu ici.
+
 ### Miroirs et vitres en mouvement (25 décembre 2026)
 
 Écart à la référence, ultra, 480 × 270, 512 rayons par pixel (conteneur) :
