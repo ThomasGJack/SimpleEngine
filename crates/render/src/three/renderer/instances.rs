@@ -233,6 +233,8 @@ impl Renderer3d {
             hits: 0,
             jobs: Vec::new(),
         };
+        let mut skins = Vec::new();
+        self.flesh.begin();
         se_anim::next_clip_frame();
         if self
             .models
@@ -240,17 +242,48 @@ impl Renderer3d {
             .any(|m| m.skeleton.is_some() || !m.morph_names.is_empty())
         {
             for (r, &index) in base.iter_mut().zip(&needed) {
-                self.finish_instance_raw(r, order[index as usize], frame, (&mut pose, &mut poses));
+                let instance = order[index as usize];
+                let skin = flesh_cache::SkinKey::of(&self.models, instance);
+                let ready = self.flesh.find(skin);
+                self.finish_instance_raw(
+                    r,
+                    instance,
+                    frame,
+                    (&mut pose, &mut poses),
+                    ready.is_some(),
+                );
+                if ready.is_some() || (skin.known() && r.joints[3] != 0) {
+                    let job = flesh_cache::SkinJob {
+                        skin,
+                        bones: r.joints[0],
+                        cells: r.joints[3],
+                    };
+                    skins.push((r, job));
+                }
             }
         }
+        let (skins, wanted): (Vec<_>, Vec<_>) = skins.into_iter().unzip();
+        let models = &self.models;
+        let places = self.flesh.reserve(gpu, &wanted, |model| {
+            models
+                .get(model as usize)
+                .map_or(0, GpuModel::skinned_vertices)
+        });
         // Phase 126 : poses calculées sur tous les cœurs, chacune à sa place.
         self.fill_poses(&poses.jobs, &mut pose);
         let poses_shared = poses.hits;
         let mut regroup = false;
-        if pose.len() > self.joint_capacity {
-            self.joint_capacity = pose.len().next_power_of_two();
-            self.joints = joint_buffer(&gpu.device, self.joint_capacity);
+        let room = self
+            .flesh
+            .make_room(&gpu.device, &self.joints, pose.len().max(256));
+        if let Some(joints) = room {
+            self.joints = joints;
             regroup = true;
+        }
+        for (r, place) in skins.into_iter().zip(places) {
+            if let Some(place) = place {
+                r.joints[3] = self.flesh.mark(place);
+            }
         }
         if override_count as usize > self.override_capacity {
             self.override_capacity = (override_count as usize).next_power_of_two();
@@ -451,13 +484,15 @@ impl Renderer3d {
         culled
     }
 
-    /// Complète les données GPU d'une instance animée : os (ajoutés à `pose`), blend shapes.
+    /// Complète les données GPU d'une instance animée : os (ajoutés à `pose`), blend shapes, et
+    /// chair si sa peau n'est pas déjà calculée (`skin_ready`).
     fn finish_instance_raw(
         &self,
         r: &mut InstanceRaw,
         instance: &ModelInstance,
         frame: &Frame3d<'_>,
         (pose, poses): (&mut Vec<Mat4>, &mut PoseCache),
+        skin_ready: bool,
     ) {
         let model = self.models.get(instance.model.0 as usize);
         let morph_count = model.map_or(0, |m| m.morph_names.len());
@@ -479,6 +514,9 @@ impl Renderer3d {
                 })
             {
                 pose.extend_from_slice(joints);
+                if skin_ready {
+                    return;
+                }
                 if let Some((flesh, look)) = frame.flesh(instance) {
                     r.joints[3] = pose.len() as u32 | look.bits();
                     pose.extend_from_slice(flesh);

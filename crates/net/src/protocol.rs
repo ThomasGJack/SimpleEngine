@@ -79,10 +79,11 @@ pub struct AccountProof {
 /// et demande à la boîte dans l'état de la voiture conduite (un octet) ;
 /// 27 = casse comme en laboratoire (phase 204) : verre trempé en dés, sens du fil du bois,
 /// composants `Fissures` et `TestBench` ;
-/// 28 : phase 194 ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
-/// `RopeLine`) ; 30 = phase 189 : tenue d'un personnage (composant `Clothes`), étoffe d'un
-/// drapeau.
-pub const PROTOCOL_VERSION: u32 = 30;
+/// 28 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
+/// glaces automatiques ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
+/// `RopeLine`) ; 30 = phase 187 et 31 = phase 183 (voitures) ; 32 = phase 189 : tenue d'un
+/// personnage (composant `Clothes`), étoffe d'un drapeau.
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -676,7 +676,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AS — La voiture, dehors et dedans
 
-### [ ] Phase 182 — Voiture comparée à une référence
+### [x] Phase 182 — Voiture comparée à une référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** le banc des voitures vérifie l'arrêt et l'adhérence, mais pas ce que fait chaque roue. Une charge fausse sur un pneu ou une suspension trop raide passe inaperçue.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 02 à 05 et 11 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md) pour l'accélération et la boîte.
@@ -719,7 +719,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md), cycle complet d'un 4 cylindres de 2,0 L. Le niveau et le timbre de ses sons ne sont pas des cibles.
 - **Déjà là, à réutiliser :** l'atelier de véhicules et ses pièces (phase 166) ; le son moteur calculé cylindre par cylindre (`crates/audio/src/motor/`) ; la boîte, l'embrayage et le différentiel de `crates/vehicle/src/real/` ; `se_heat` et `se_gas` pour l'échappement ; les capots et portes qui s'ouvrent et les dégâts (phase 118 et voitures déformables).
-- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni vue transparente, ni coupe, ni vue éclatée.
+- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni coupe, ni vue éclatée. La vue transparente existe (`vehicle_equip`, `cutaway`), mais coûte 8,5 ms par image sur la RTX 5070 Ti au dos-d'âne, contre 0,26 ms opaque : chaque couche de tôle est éclairée en entier.
 - **Livrables :** une voiture dont on ouvre le capot, qu'on voit en transparence ou en pièces détachées, et dont chaque pièce bouge selon le vrai calcul du véhicule.
   - **moteur :** de 1 à 12 cylindres, en ligne, en V ou à plat. Pistons, bielles, vilebrequin, soupapes, cames, distribution et accessoires se construisent d'après l'alésage, la course et l'ordre d'allumage ; les cames tournent à demi-vitesse et chaque cylindre montre son temps ;
   - **boîte :** arbres, pignons au bon nombre de dents, crabots, fourchettes et levier. Débrayer, passer le point mort et enclencher se voient, marche arrière comprise, et le chemin du couple s'éclaire ;
@@ -1004,7 +1004,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 *Règles communes aux phases 192 à 218 : chaque nombre attendu porte sa source ; quand aucune mesure publiée n'a été confirmée, la phase le dit et commence par en trouver une. Les coûts en millisecondes et les tolérances sont des choix de départ, pas des mesures. Un jeu de données n'entre dans le dépôt qu'après vérification de sa licence ; sinon, on garde le lien.*
 
-### [ ] Phase 192 — Tableau de fidélité
+### [x] Phase 192 — Tableau de fidélité
 - **Vague :** feuille de route 3 (la première : avant toutes les autres phases de réalisme)
 - **Pourquoi :** les références arrivent en nombre et chaque système a son propre banc. Rien ne dit d'un coup d'œil où le moteur est fidèle, où il s'écarte, ni si une optimisation d'hier vient d'abîmer le réalisme.
 - **Référence :** toutes celles du dépôt ([`reference-physique`](docs/reference-physique/README.md), [`reference-corps-voiture`](docs/reference-corps-voiture/README.md), [`references-calculees`](docs/references-calculees/README.md)), puis celles des phases suivantes.
@@ -1026,7 +1026,12 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le mode court dure moins de 3 minutes sur le PC fixe ; le tableau n'ajoute rien au temps d'image d'un jeu ;
   - **débutant :** le panneau dit en une phrase par sujet « fidèle », « proche » ou « à revoir », avec une image ou une courbe ; aucun réglage n'est demandé ;
   - par MCP, « est-ce que mon moteur est toujours fidèle ? » rend le tableau, les lignes rouges et leur cause probable.
-- **État :** en cours. Le tableau répond par commande, par MCP et dans l'éditeur ; les bancs cités et les dix essais de la phase 179 y sont, et les trois défauts volontaires rougissent leurs lignes. Sur le PC fixe (RTX 5070 Ti, 2026-12-25), deux lancements de suite donnent les mêmes verdicts. Il reste à confirmer que le mode court tient sous 3 minutes depuis que la lumière est mesurée en 1080p (4 min 9 s avant allègement), et à publier la page de résultats.
+- **État (2026-12-25) :** fait. Sur le PC fixe (RTX 5070 Ti, 1920 × 1080), 251 mesures sur 252 sont dans leur tolérance ; la page est dans [`docs/fidelite.md`](docs/fidelite.md).
+  - **Durée :** 85 s en mode court, 19 min en mode complet. Le premier lancement sur une machine, ou après un changement de scène ou du tracé de référence, calcule les images de référence et dure 15 min. Le tableau ne tourne que sur demande : rien n'est ajouté à un jeu.
+  - **Deux lancements de suite :** mêmes verdicts. Un seul écart bouge de plus de 1 % d'un lancement à l'autre : la scène du miroir (0,0204 ou 0,0208 pour une limite de 0,05), cause non trouvée.
+  - **Défauts volontaires :** frottement, lampe et son rougissent leurs lignes, avec la bonne cause ; aucune autre ligne ne change d'état.
+  - **Ligne rouge :** la pièce à fenêtre, caméra immobile, dépasse sa tolérance de 0,28 % (0,0501 pour 0,05). Elle reste rouge jusqu'à ce que la lumière soit corrigée (phases 121 et 151).
+  - **Pas encore branché :** 64 références, qui attendent leur phase (181 à 183, 187 à 189, 191…).
 
 ### [ ] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
@@ -1730,7 +1735,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
-- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Restent le suivi du banc dans le tableau de fidélité (phase 192) et les étapes 3 à 5.
+- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Étape 3 en cours, pour le lot 24 : la copie est dans `vendor/bevy_ecs`, avec un lancement des systèmes récrit et une suppression en masse plus rapide ; restent ses mesures et son rejeu sur le PC fixe. L'outil MCP `get_tick_profile` rend la part de l'ECS, et le tableau de fidélité suit sa vitesse. Étapes 4 et 5 faites : README, wiki, site et `CLAUDE.md` parlent de `se_ecs`, et aucun exemple Rust ne cite plus Bevy.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;

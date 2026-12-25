@@ -55,6 +55,8 @@ pub(crate) struct Stage<'a> {
     pub lit2d: &'a mut Option<(se_render2d::Renderer2d, Scene2d)>,
     pub streamer: Option<&'a AssetStreamer>,
     pub reader: Option<(&'a mut crate::reader::ScreenReader, &'a Window)>,
+    /// Le jeu est en pause : il ne tourne pas derrière l'écran.
+    pub paused: bool,
 }
 
 /// Ce que le jeu fait après une image de l'écran.
@@ -132,6 +134,8 @@ pub(crate) struct LoadingScreen {
     /// Le jeu tourne derrière l'écran jusqu'à ce tick, pour que les scripts annoncent leurs
     /// étapes.
     ticks_until: u64,
+    /// En pause avant ce tick : les scripts ne diront rien, l'écran n'attend que ses étapes.
+    frozen: bool,
     /// L'étape de connexion est comptée par la partie en ligne.
     online: bool,
     /// Des mods du serveur se téléchargent avant de s'y connecter.
@@ -184,6 +188,7 @@ impl LoadingScreen {
             accepted: false,
             held: false,
             ticks_until: 0,
+            frozen: false,
             online: false,
             mods: false,
             opened: se_script_api::scene_turn(world).opened,
@@ -523,6 +528,7 @@ impl LoadingScreen {
     }
 
     fn turn(&mut self, stage: &mut Stage<'_>, loading: &mut Loading, seconds: f64) -> Result<Turn> {
+        self.freeze(stage.engine, stage.paused);
         let mut answer = self.obey_scripts(&mut stage.engine.world, loading);
         self.receive_download(stage, loading);
         if self.state == State::Loading && loading.failure().is_none() {
@@ -549,6 +555,16 @@ impl LoadingScreen {
         }
     }
 
+    /// En pause, le jeu ne fera pas le tick où ses scripts annoncent leurs étapes.
+    fn freeze(&mut self, engine: &Engine, paused: bool) {
+        self.frozen = paused && engine.tick_count() < self.ticks_until;
+    }
+
+    /// Le jeu doit encore tourner derrière l'écran.
+    fn waits_for_ticks(&self, engine: &Engine, loading: &Loading) -> bool {
+        !self.frozen && (engine.tick_count() < self.ticks_until || waits_for_game(loading))
+    }
+
     /// Plus rien à attendre, pas même le joueur.
     fn is_over(&self) -> bool {
         let shown = self.view.as_ref().is_some_and(LoadingView::is_open);
@@ -571,8 +587,11 @@ impl LoadingScreen {
         self.held = false;
         self.preload = None;
         loading.close();
-        self.timings
-            .record(loading.key(), &self.stamp, loading.timeline());
+        // En pause, les étapes des scripts manquent : ce chargement ne dit rien du suivant.
+        if !self.frozen {
+            self.timings
+                .record(loading.key(), &self.stamp, loading.timeline());
+        }
         if let Some(file) = &self.file
             && let Err(e) = self.timings.save(file)
         {
@@ -661,7 +680,7 @@ impl LoadingScreen {
         if !self.preloaded {
             self.prepare_scene(stage, loading);
         }
-        let hold = waits_for_game(loading) || stage.engine.tick_count() < self.ticks_until;
+        let hold = self.waits_for_ticks(stage.engine, loading);
         if let Some(preload) = &mut self.preload {
             let sounds = &mut self.sounds;
             preload.receive(SLICE, |kind, name, decoded| match decoded {
@@ -694,7 +713,9 @@ impl LoadingScreen {
 
     /// Tout est là, ou il manque quelque chose.
     fn check_end(&mut self, stage: &mut Stage<'_>, loading: &mut Loading) {
-        if let Some(step) = loading.stuck(STUCK_AFTER) {
+        if let Some(step) = loading.stuck(STUCK_AFTER)
+            && !self.frozen
+        {
             let failure = Failure {
                 step: step.id.clone(),
                 kind: FailureKind::Stuck,
@@ -711,9 +732,10 @@ impl LoadingScreen {
         }
         let waiting = self.download.is_some()
             || self.online
-            || self.held
-            || stage.engine.tick_count() < self.ticks_until;
-        if waiting || !self.preloaded || !loading.all_done() {
+            || (self.held && !self.frozen)
+            || self.waits_for_ticks(stage.engine, loading);
+        let done = |s: &se_loading::Step| s.custom || s.state == StepState::Done;
+        if waiting || !self.preloaded || !loading.steps().iter().all(done) {
             return;
         }
         let mut files = stage.models.failed_models(&mut stage.engine.world);
@@ -1158,4 +1180,33 @@ fn report(loading: &Loading, longest: Longest) -> String {
             )
         }
     )
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_game_does_not_wait_for_its_scripts() {
+        let mut engine = Engine::new(20.0).unwrap();
+        let assets = std::env::temp_dir();
+        let mut screen = LoadingScreen::new(&engine.world, &assets, "essai", None).unwrap();
+        screen.launch(&mut engine, "essai.sescene", None);
+        screen.ticks_until = engine.tick_count() + 1;
+        let mut loading = engine.world.remove_resource::<Loading>().unwrap();
+        loading.custom("monde", None);
+
+        screen.freeze(&engine, false);
+        assert!(screen.waits_for_ticks(&engine, &loading));
+        screen.freeze(&engine, true);
+        assert!(!screen.waits_for_ticks(&engine, &loading));
+
+        // Les scripts ont parlé : une pause ne fait pas oublier leurs étapes.
+        engine.tick();
+        screen.freeze(&engine, true);
+        assert!(screen.waits_for_ticks(&engine, &loading));
+        loading.finish("monde");
+        assert!(!screen.waits_for_ticks(&engine, &loading));
+    }
 }

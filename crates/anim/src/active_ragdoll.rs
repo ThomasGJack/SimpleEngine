@@ -48,7 +48,7 @@ use se_ecs::resource::Resource;
 use se_physics::convert::{exact, from_exact, pose_at};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d,
-    RayQuery3d, StaticCollider3d, StaticShape3d, nearest_in, ray_in, with_flesh,
+    RayQuery3d, StaticCollider3d, StaticShape3d, nearest_in, ray_in, sunk_in, with_flesh,
 };
 use serde::{Deserialize, Serialize};
 
@@ -343,7 +343,8 @@ const GETUP_GATHER: f32 = 0.9;
 const GETUP_END: f32 = 0.86;
 /// Écart du bassin (m) à partir duquel un relevé est manqué.
 const GETUP_MISS: f32 = 0.2;
-/// Rayon d'une cheville tenue à l'écart du décor (m) : moins que sa hauteur, pied à plat.
+/// Rayon d'une cheville, d'une épaule ou de la tête tenue à l'écart du décor (m) : moins que la
+/// hauteur de la cheville, pied à plat.
 const ANKLE_RADIUS: f32 = 0.04;
 /// Hauteur d'un pas fait en se relevant (m).
 const STEP_CLEARANCE: f32 = 0.06;
@@ -1301,7 +1302,44 @@ impl Rig {
         let bent = self.clear_scenery(world, true);
         let held = self.hold_limits(world);
         let shifted = self.clear_scenery(world, false);
-        bent || held || shifted
+        let parted = self.part_from_objects(world);
+        bent || held || shifted || parted
+    }
+
+    /// Un membre peut rester enfoncé dans un objet qui bouge : pour en sortir, il devrait plier
+    /// au-delà de sa butée. Le corps et l'objet s'écartent alors, chacun selon son poids : leur
+    /// centre de gravité commun ne bouge pas.
+    fn part_from_objects(&self, world: &mut rp::PhysicsWorld) -> bool {
+        let filter = solid(self.entity, self.origin);
+        let mut changed = false;
+        for (k, part) in self.parts.iter().enumerate() {
+            for along in [0.0, 0.5, 1.0] {
+                let (joint, turn) = self.part_pose(world, k);
+                let at = joint + turn * part.tip * along;
+                let Some((object, out)) = sunk_in(world, at, &filter) else {
+                    continue;
+                };
+                let out = out + out.normalize_or_zero() * (SKIN * 0.5);
+                let Some(body) = world.bodies.get_mut(object) else {
+                    continue;
+                };
+                let share = body.mass() as f32 / (body.mass() as f32 + self.total_mass);
+                let place = from_exact(body.translation()) - (out * (1.0 - share)).as_dvec3();
+                body.set_translation(exact(place), true);
+                // Les recherches suivantes du même pas doivent voir l'objet à sa nouvelle place.
+                let (pose, colliders) = (*body.position(), body.colliders().to_vec());
+                for handle in colliders {
+                    if let Some(c) = world.colliders.get_mut(handle)
+                        && let Some(local) = c.position_wrt_parent().copied()
+                    {
+                        c.set_position(pose * local);
+                    }
+                }
+                self.shift(world, out * share);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Un membre léger coincé sous tout le poids du corps finit par être enfoncé dans une marche :
@@ -1812,6 +1850,7 @@ pub fn step(
                     let lifts = &mut rag.lifts;
                     lift_feet(skeleton, &mut globals, &bones.feet, &place, lifts, dt);
                     hold_pose(skeleton, &mut globals);
+                    keep_body_off_walls(skeleton, &mut globals, bones.pelvis, &place);
                     keep_off_walls(skeleton, &mut globals, &bones.feet, &place);
                     write_matrices(rag, &globals);
                 }
@@ -2103,6 +2142,7 @@ pub fn step(
                         let lifts = &mut rag.lifts;
                         lift_feet(skeleton, &mut shown, &bones.feet, &place, lifts, dt);
                         hold_pose(skeleton, &mut shown);
+                        keep_body_off_walls(skeleton, &mut shown, bones.pelvis, &place);
                         keep_off_walls(skeleton, &mut shown, &bones.feet, &place);
                     }
                     write_matrices(rag, &shown);
@@ -2758,14 +2798,7 @@ fn lift_feet(
         let front = rotation(&globals[hip]) * rotation(&rest[hip]).inverse() * Vec3::NEG_Z;
         let bend = position(&globals[knee]) + front * 0.3;
         let (chain, root) = ([hip, knee, foot], Mat4::IDENTITY);
-        // Le genou non plus : la cheville reste à la distance d'un genou plié à fond.
-        let [at_hip, at_knee] = [hip, knee].map(|i| position(&globals[i]));
-        let (thigh, shin) = (at_hip.distance(at_knee), at_knee.distance(ankle));
-        let folded =
-            joints::joint_limits(BodyPart::Shank, 1.0).map_or(-2.4, |l| l[0][0].to_radians());
-        let closest = (thigh * thigh + shin * shin + 2.0 * thigh * shin * folded.cos()).sqrt();
-        let reach = ankle + up - at_hip;
-        let goal = at_hip + reach.normalize_or(Vec3::NEG_Y) * reach.length().max(closest);
+        let goal = within_knee(globals, chain, ankle + up);
         two_bone_ik(skeleton, &mut pose, root, chain, goal, bend, 1.0);
         align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
         // La hanche non plus : une jambe ramenée sous le corps ne se tord pas pour y arriver.
@@ -2819,6 +2852,51 @@ fn hold_pose(skeleton: &Skeleton, globals: &mut [Mat4]) {
     }
 }
 
+/// Écarte tout le corps des murs où l'animation ferait entrer sa tête ou une épaule.
+fn keep_body_off_walls(
+    skeleton: &Skeleton,
+    globals: &mut [Mat4],
+    pelvis: Option<usize>,
+    place: &Place,
+) {
+    let Some(pelvis) = pelvis else { return };
+    let shape = ColliderShape3d::Sphere {
+        radius: ANKLE_RADIUS,
+    };
+    let filter = solid(place.entity, place.origin);
+    for (i, node) in skeleton.nodes.iter().enumerate() {
+        if !matches!(
+            BodyPart::of_bone(&node.name),
+            Some(BodyPart::UpperArm | BodyPart::Head)
+        ) {
+            continue;
+        }
+        let from = position(&globals[pelvis]);
+        let reach = position(&globals[i]) - from;
+        let hit = place
+            .physics
+            .sweep(&shape, from, Quat::IDENTITY, reach, &filter);
+        let Some(hit) = hit else { continue };
+        let out = horizontal(hit.normal).normalize_or_zero();
+        let depth = -(reach * (1.0 - hit.fraction)).dot(out);
+        if depth > 0.0 {
+            for m in globals.iter_mut() {
+                m.w_axis += (out * depth).extend(0.0);
+            }
+        }
+    }
+}
+
+/// Place la plus proche de `ankle` qui ne plie pas le genou plus qu'un humain.
+fn within_knee(globals: &[Mat4], [hip, knee, foot]: [usize; 3], ankle: Vec3) -> Vec3 {
+    let [hip, knee, foot] = [hip, knee, foot].map(|i| position(&globals[i]));
+    let (thigh, shin) = (hip.distance(knee), knee.distance(foot));
+    let folded = joints::joint_limits(BodyPart::Shank, 1.0).map_or(-2.4, |l| l[0][0].to_radians());
+    let closest = (thigh * thigh + shin * shin + 2.0 * thigh * shin * folded.cos()).sqrt();
+    let reach = ankle - hip;
+    hip + reach.normalize_or(Vec3::NEG_Y) * reach.length().max(closest)
+}
+
 /// Ramène dans ses butées la cheville d'un pied, sans déplacer la jambe.
 fn bend_ankle(skeleton: &Skeleton, pose: &mut LocalPose, rest: &[Mat4], [knee, foot]: [usize; 2]) {
     let now = pose.globals(skeleton, Mat4::IDENTITY);
@@ -2870,15 +2948,8 @@ fn keep_off_walls(
         let turn = rotation(&globals[foot]);
         let mut pose = local_pose(skeleton, globals);
         let (chain, root) = ([hip, knee, foot], Mat4::IDENTITY);
-        two_bone_ik(
-            skeleton,
-            &mut pose,
-            root,
-            chain,
-            ankle + hit.normal * depth,
-            bend,
-            1.0,
-        );
+        let goal = within_knee(globals, chain, ankle + hit.normal * depth);
+        two_bone_ik(skeleton, &mut pose, root, chain, goal, bend, 1.0);
         align_hinge(skeleton, &mut pose, root, &rest, chain, -1.0);
         crate::body::set_global_rotation(skeleton, &mut pose, root, foot, turn);
         bend_ankle(skeleton, &mut pose, &rest, [knee, foot]);

@@ -155,7 +155,8 @@ struct Rest {
 /// éclat trop mince pour avoir un volume.
 struct Hulls {
     held: Option<rp::SharedShape>,
-    loose: Option<rp::SharedShape>,
+    /// Avec sa masse pour une densité de 1.
+    loose: Option<(rp::SharedShape, rp::MassProperties)>,
 }
 
 /// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
@@ -185,7 +186,8 @@ fn hulls(pattern: &Pattern) -> Vec<Hulls> {
         let loose = held.as_ref().and_then(|held| {
             let small = held.as_convex_polyhedron()?.clone();
             let small = small.scaled(v(Vec3::splat(SHRINK)))?;
-            Some(rp::SharedShape::new(small))
+            let unit = rp::Shape::mass_properties(&small, 1.0);
+            Some((rp::SharedShape::new(small), unit))
         });
         Hulls { held, loose }
     })
@@ -980,7 +982,7 @@ fn release(
     let collider = hulls[index]
         .loose
         .clone()
-        .map(rp::ColliderBuilder::new)
+        .map(|(shape, unit)| rp::ColliderBuilder::new(shape).unit_mass(unit))
         .unwrap_or_else(|| rp::ColliderBuilder::ball((0.3 * shard.radius).into()))
         .mass((frame.density * shard.volume).into())
         .friction(frame.friction.into())
@@ -2825,6 +2827,7 @@ fn check_loads(
                         radius: f32::MAX,
                         energy: 0.0,
                         absorbed: 0.0,
+                        crushed: 0.0,
                     };
                     (failure, frame.center, Vec3::ZERO)
                 },
@@ -2840,6 +2843,7 @@ fn check_loads(
                     radius: 0.5 * half_extents(&frame.shape).max_element(),
                     energy: 0.0,
                     absorbed: 0.0,
+                    crushed: 0.0,
                 };
                 (failure, frame.center, Vec3::ZERO)
             })

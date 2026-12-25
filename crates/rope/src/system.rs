@@ -308,6 +308,9 @@ fn turn_wheels(
     changed
 }
 
+/// Plus longue corde calculée (m) : au-delà des plus longs câbles de téléphérique.
+const LONGEST: f64 = 10_000.0;
+
 /// Loi d'une corde.
 ///
 /// # Errors
@@ -463,8 +466,22 @@ fn build(
             t.quat().as_dquat() * pulley.axis.as_dvec3().normalize_or(DVec3::Z),
         ));
     }
-    if rope.length.is_some_and(|l| !l.is_finite() || l <= 0.0) {
-        return Err("length : attendu un nombre de mètres supérieur à 0".to_owned());
+    if (rope.length).is_some_and(|l| !l.is_finite() || l <= 0.0 || f64::from(l) > LONGEST) {
+        return Err(format!(
+            "length : attendu un nombre de mètres supérieur à 0, au plus {LONGEST}"
+        ));
+    }
+    // Un bout à des milliards de mètres occuperait le calcul sans fin.
+    let stops: Vec<DVec3> = std::iter::once(places[0])
+        .chain(wheels.iter().map(|w| w.1))
+        .chain(std::iter::once(places[1]))
+        .collect();
+    let span: f64 = stops.windows(2).map(|w| w[0].distance(w[1])).sum();
+    if !span.is_finite() || span > LONGEST {
+        return Err(format!(
+            "les deux bouts sont à {span:.0} m l'un de l'autre, au plus {LONGEST} : rapprocher \
+             from_anchor et to_anchor, donnés en mètres"
+        ));
     }
     let state = world.get::<RopeState>(entity).cloned().unwrap_or_default();
     let mut strand = if wheels.is_empty() {
@@ -719,7 +736,7 @@ fn align(
                 let strand = live.strands.len();
                 let mut new = built.strand;
                 new.entity = *entity;
-                live.strands.push(new);
+                live.strands.push(Box::new(new));
                 live.stale = true;
                 drop(live);
                 let seen = stamps(world, *entity);

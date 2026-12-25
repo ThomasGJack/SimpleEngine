@@ -160,6 +160,8 @@ pub struct FleshBody {
     drawn: [[f32; MUSCLES.len()]; 2],
     /// Centre de gravité et sa vitesse à l'image d'avant (m, m/s) ; accélération lissée.
     balance: Option<[Vec3; 3]>,
+    /// Temps depuis lequel les muscles ont la tension demandée (s).
+    held: f32,
 }
 
 impl FleshBody {
@@ -247,6 +249,7 @@ impl FleshBody {
             tension: [[0.0; MUSCLES.len()]; 2],
             drawn: [[0.0; MUSCLES.len()]; 2],
             balance: None,
+            held: 0.0,
         })
     }
 
@@ -315,6 +318,7 @@ impl FleshBody {
             }
         };
         let mut moved = 0.0f32;
+        let mut left = 0.0f32;
         let now = self.tension.iter_mut().flatten();
         for ((now, wanted), drawn) in now
             .zip(wanted.iter().flatten())
@@ -322,7 +326,9 @@ impl FleshBody {
         {
             muscles::follow(now, *wanted, dt);
             moved = moved.max((*now - drawn).abs());
+            left = left.max((*now - wanted).abs());
         }
+        self.held = if left < 0.005 { self.held + dt } else { 0.0 };
         // Un écart de tension plus petit déplacerait la peau de moins d'un dixième de millimètre.
         if moved > 0.01 {
             self.drawn = self.tension;
@@ -431,6 +437,25 @@ impl FleshBody {
     #[must_use]
     pub fn reach(&self, i: usize) -> f32 {
         self.patches[i].reach
+    }
+
+    /// `true` quand plus rien ne bouge : nappes endormies, muscles à la tension demandée. Tant que
+    /// ni les os ni le décor ne changent, avancer cette chair ne changerait rien.
+    #[must_use]
+    pub fn settled(&self) -> bool {
+        self.held > 0.5 && self.patches.iter().all(|p| !p.awake)
+    }
+
+    /// Fait revérifier tout le décor au prochain [`Self::look_around`], même aux membres endormis.
+    pub fn doubt(&mut self) {
+        self.patches.iter_mut().for_each(|p| p.trust = 0);
+    }
+
+    /// Finesse de la nappe `i`, comme [`Self::set_detail`] la reçoit.
+    #[must_use]
+    pub fn detail(&self, i: usize) -> usize {
+        let patch = &self.patches[i];
+        if patch.off { 0 } else { patch.level + 1 }
     }
 
     /// Cellules calculées à la prochaine image.

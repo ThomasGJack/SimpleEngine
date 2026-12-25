@@ -200,6 +200,28 @@ pub fn surface_in(
     Some((point, near.is_inside))
 }
 
+/// Corps mobile du solide où `at` est enfoncé, et le plus court déplacement qui l'en sort. `None` si
+/// `at` est dehors, ou si le solide ne bouge pas.
+#[must_use]
+pub fn sunk_in(
+    world: &rp::PhysicsWorld,
+    at: Vec3,
+    filter: &QueryFilter3d,
+) -> Option<(rp::RigidBodyHandle, Vec3)> {
+    let place = exact(filter.place(at));
+    // Le plus proche point de surface est à moins d'un mètre dans tout objet qu'un corps déplace.
+    let (collider, near) = filter.with(&|_| true, |mut f| {
+        f.flags |= rp::QueryFilterFlags::EXCLUDE_FIXED;
+        world
+            .query_pipeline_with_filter(f)
+            .project_point(place, 1.0, false)
+    })?;
+    let body = world.colliders.get(collider)?.parent()?;
+    let out = (from_exact(near.point) - from_exact(place)).as_vec3();
+    let mobile = world.bodies.get(body)?.is_dynamic();
+    (near.is_inside && mobile).then_some((body, out))
+}
+
 /// Point de surface le plus proche de `at`, à moins de `reach` mètres. `None` si rien n'est à
 /// portée ou si `at` est déjà dans un solide.
 #[must_use]
