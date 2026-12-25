@@ -53,6 +53,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
+- **La part de l'ECS dans le tick** : `get_tick_profile` dit combien de temps prennent le lancement des systèmes, leurs conditions et l'application des commandes. Le tableau de fidélité suit aussi la vitesse de l'ECS sur chaque machine.
+- **README, wiki et site** : ils présentent `se_ecs`, notre copie améliorée, au lieu de `bevy_ecs`. La licence et les auteurs de Bevy restent cités.
 
 - **Des sons comparés à de vrais objets.** « Compare le bruit de ce verre à la référence » (`sound_reference`) juge le calcul contre six objets frappés en laboratoire, et rend l'écart, les deux spectres et les deux sons. Le même outil juge vos propres enregistrements d'objets, de pas et de moteurs, posés dans `references/sons` avec une courte fiche.
 - **« Lequel est le vrai ? »** : dans le panneau « Fidélité », dix paires à écouter, l'enregistrement contre le calcul. L'IA prépare le même essai avec `sound_blind_test`.
@@ -60,6 +62,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.
+- **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
 - **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
 - **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
 - **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.

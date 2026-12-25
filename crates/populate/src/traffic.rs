@@ -13,6 +13,7 @@
 //! tourne au hasard (à droite, à gauche ou tout droit) en franchissant le carrefour.
 
 use glam::{Vec2, Vec3};
+use se_core::CellMap;
 use se_core::{Engine, FixedStep};
 use se_ecs::prelude::*;
 use se_ecs::{EcsError, Transform3d};
@@ -859,13 +860,12 @@ impl TrafficSim {
 
 /// Occupation des voies (position le long de la rue), pour s'insérer sans chevaucher.
 struct LaneMap {
-    lanes: std::collections::HashMap<(Axis, usize, i8, u8), Vec<f32>>,
+    lanes: CellMap<(Axis, usize, i8, u8), Vec<f32>>,
 }
 
 impl LaneMap {
     fn new(cars: &[Car]) -> Self {
-        let mut lanes: std::collections::HashMap<(Axis, usize, i8, u8), Vec<f32>> =
-            std::collections::HashMap::new();
+        let mut lanes: CellMap<(Axis, usize, i8, u8), Vec<f32>> = CellMap::default();
         for c in cars {
             lanes
                 .entry((c.axis, c.street, c.dir, c.lane))
@@ -902,15 +902,14 @@ impl LaneMap {
 
 /// Piétons rangés par cases de 8 m (recherche des voisins en temps constant).
 struct PedestrianGrid {
-    cells: std::collections::HashMap<(i32, i32), Vec<Vec2>>,
+    cells: CellMap<(i32, i32), Vec<Vec2>>,
 }
 
 const PEDESTRIAN_CELL: f32 = 8.0;
 
 impl PedestrianGrid {
     fn new(points: &[Vec2]) -> Self {
-        let mut cells: std::collections::HashMap<(i32, i32), Vec<Vec2>> =
-            std::collections::HashMap::new();
+        let mut cells: CellMap<(i32, i32), Vec<Vec2>> = CellMap::default();
         for p in points {
             cells.entry(Self::key(*p)).or_default().push(*p);
         }
