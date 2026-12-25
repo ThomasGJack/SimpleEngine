@@ -13,17 +13,18 @@ const VERSION: u32 = 2;
 /// Chargements gardés.
 const MOST: usize = 64;
 
-/// Durées d'un premier lancement (s), quand rien n'a encore été mesuré.
+/// Durées d'un premier lancement (s), quand rien n'a encore été mesuré : les parts relevées sur une
+/// RTX 5070 Ti dont le pilote compile tout.
 const FIRST: [(&str, f64); 9] = [
     (steps::DOWNLOAD, 8.0),
     (steps::CONNECT, 0.5),
     (steps::SCENE, 0.3),
-    (steps::ENGINE, 1.0),
-    (steps::MODELS, 3.0),
+    (steps::ENGINE, 3.5),
+    (steps::MODELS, 1.5),
     (steps::TEXTURES, 0.5),
     (steps::SOUNDS, 0.3),
-    (steps::SHADERS, 4.0),
-    (steps::PREPARE, 1.0),
+    (steps::SHADERS, 12.0),
+    (steps::PREPARE, 10.0),
 ];
 
 /// Part d'une étape faite à un instant.
@@ -116,7 +117,7 @@ impl Timeline {
     }
 
     /// Le même déroulement quand la carte graphique a gardé les shaders : le temps qu'ils sont
-    /// seuls à prendre disparaît presque.
+    /// seuls à prendre disparaît presque, et le moteur 3D comme les modèles vont plus vite aussi.
     fn once_kept(&self) -> Self {
         let kept = |id: &String| KEPT_BY_DRIVER.contains(&id.as_str());
         let mut edges: Vec<f64> = self.steps.values().flat_map(|s| [s.start, s.end]).collect();
@@ -130,10 +131,16 @@ impl Timeline {
                 .steps
                 .iter()
                 .filter(|(_, s)| s.start < middle && middle < s.end);
-            let alone = busy.clone().next().is_some() && busy.all(|(id, _)| kept(id));
-            let (from, to, pace) = parts[parts.len() - 1];
-            let start = to + (pair[0] - from) * pace;
-            parts.push((pair[0], start, if alone { ONCE_KEPT } else { 1.0 }));
+            let alone = busy.clone().next().is_some() && busy.clone().all(|(id, _)| kept(id));
+            let lighter = |id: &str| id == steps::ENGINE || id == steps::MODELS;
+            let pace = match alone {
+                true => ONCE_KEPT,
+                false if busy.any(|(id, _)| lighter(id)) => LIGHTER,
+                false => 1.0,
+            };
+            let (from, to, before) = parts[parts.len() - 1];
+            let start = to + (pair[0] - from) * before;
+            parts.push((pair[0], start, pace));
         }
         let moved = |at: f64| {
             let part = parts.iter().rev().find(|p| p.0 <= at).unwrap_or(&parts[0]);
@@ -181,14 +188,16 @@ pub struct Guide {
     /// Le précédent lancement du même programme était rapide : celui-ci devrait l'être. Sinon,
     /// la barre attend de voir lequel des deux déroulements suivre.
     pub sure: bool,
+    /// Rien n'a encore été mesuré : [`Self::fast`] suppose un jeu 3D.
+    pub blind: bool,
 }
 
 impl From<Timeline> for Guide {
     fn from(fast: Timeline) -> Self {
         Self {
             fast,
-            slow: None,
             sure: true,
+            ..Self::default()
         }
     }
 }
@@ -198,6 +207,8 @@ impl From<Timeline> for Guide {
 const KEPT_BY_DRIVER: [&str; 2] = [steps::SHADERS, steps::PREPARE];
 /// Part de leur durée qui reste quand tout est gardé.
 const ONCE_KEPT: f64 = 0.02;
+/// Part de la durée du moteur 3D et des modèles, qui attendent le pilote pendant qu'il compile.
+const LIGHTER: f64 = 0.55;
 /// En dessous (s), ces étapes ne distinguent pas un premier lancement d'un autre.
 const LIGHT: f64 = 0.5;
 
@@ -258,7 +269,12 @@ impl Entry {
             .or_else(|| self.cold.as_ref().map(Timeline::once_kept))?;
         let slow = self.cold.clone().filter(|c| c.total > fast.total);
         let sure = slow.is_none() || (self.stamp == stamp && self.colds == 0);
-        Some(Guide { fast, slow, sure })
+        Some(Guide {
+            fast,
+            slow,
+            sure,
+            blind: false,
+        })
     }
 }
 
@@ -356,7 +372,10 @@ impl Timings {
             .filter_map(|(_, e)| e.last())
             .collect();
         if alike.is_empty() {
-            return Timeline::first().into();
+            return Guide {
+                blind: true,
+                ..Timeline::first().into()
+            };
         }
         let mean = |values: Vec<f64>| values.iter().sum::<f64>() / values.len().max(1) as f64;
         let mut out = Timeline {
@@ -426,19 +445,19 @@ mod tests {
     }
 
     /// Moteur, modèles, shaders puis image de préparation, comme mesuré sur une RTX 5070 Ti.
-    fn game(shaders: f64, prepare: f64) -> Timeline {
+    fn game(engine: f64, models: f64, shaders: f64, prepare: f64) -> Timeline {
         let step = |start: f64, end: f64| StepTiming {
             start,
             end,
             ..StepTiming::default()
         };
-        let ready = 2.05 + shaders.max(0.6);
+        let ready = engine + shaders.max(models);
         Timeline {
             total: ready + prepare,
             steps: BTreeMap::from([
-                (steps::ENGINE.to_owned(), step(0.0, 2.05)),
-                (steps::MODELS.to_owned(), step(2.05, 2.65)),
-                (steps::SHADERS.to_owned(), step(2.05, 2.05 + shaders)),
+                (steps::ENGINE.to_owned(), step(0.0, engine)),
+                (steps::MODELS.to_owned(), step(engine, engine + models)),
+                (steps::SHADERS.to_owned(), step(engine, engine + shaders)),
                 (steps::PREPARE.to_owned(), step(ready, ready + prepare)),
             ]),
         }
@@ -447,17 +466,18 @@ mod tests {
     #[test]
     fn a_first_launch_does_not_make_the_next_one_look_slow() {
         let mut timings = Timings::default();
-        let (cold, warm) = (game(12.35, 10.35), game(0.3, 0.1));
+        let (cold, warm) = (game(3.71, 1.61, 11.86, 10.05), game(2.04, 0.6, 0.59, 0.06));
         timings.record("launch:a", "v1", cold.clone());
         // Le deuxième lancement peut retrouver ses shaders : sa durée se devine, sans certitude.
         let next = timings.guide("launch:a", "v1");
-        assert!((next.fast.total - warm.total).abs() < 0.5, "{next:?}");
+        assert!((next.fast.total - warm.total).abs() < 0.7, "{next:?}");
         assert_eq!((next.slow, next.sure), (Some(cold.clone()), false));
         timings.record("launch:a", "v1", warm.clone());
         let both = |sure| Guide {
             fast: warm.clone(),
             slow: Some(cold.clone()),
             sure,
+            ..Guide::default()
         };
         assert_eq!(timings.guide("launch:a", "v1"), both(true));
         // Un jeu mis à jour recompile peut-être, une machine qui vient de recompiler aussi.

@@ -205,10 +205,11 @@ impl LoadingView {
     ) -> Result<Option<Answer>, LoadingError> {
         self.seconds += f64::from(seconds);
         self.progress = loading.progress() as f32;
-        self.flow.advance(seconds.min(0.1));
         let values = screen::values(loading, &self.config, tr, self.seconds, press);
+        // Avant d'avancer : à l'ouverture, la barre part de sa valeur et non de zéro.
         self.flow
             .apply_bindings(&|path| screen::resolve(&values, path));
+        self.flow.advance(seconds.min(0.1));
         let events = self.flow.frame(input, size)?;
         let answer = events.iter().find_map(|e| match e {
             FlowEvent::Action { action, .. } => Answer::from_action(action),

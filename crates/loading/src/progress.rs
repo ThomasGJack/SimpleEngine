@@ -303,6 +303,9 @@ impl LoadingPreview {
     }
 }
 
+/// Un jeu qui n'a pas demandé le moteur 3D après ce temps (s) n'en a pas besoin.
+const ONLY_2D: f64 = 0.3;
+
 /// Déroulement attendu, et où en est ce chargement.
 #[derive(Debug, Clone, Default)]
 struct Track {
@@ -331,6 +334,8 @@ pub struct Loading {
     fast: Track,
     slow: Option<Track>,
     pace: Pace,
+    /// Voir [`Guide::blind`].
+    blind: bool,
     /// Barre et part au moment de passer à `slow` : la suite se répartit sur ce qui reste.
     turned: Option<(f64, f64)>,
     shown: f64,
@@ -363,6 +368,7 @@ impl Loading {
             },
             fast: Track::from(guide.fast),
             slow: guide.slow.map(Track::from),
+            blind: guide.blind,
             steps: steps.iter().map(|id| Step::new(id)).collect(),
             active: true,
             ..Self::default()
@@ -498,6 +504,14 @@ impl Loading {
             return;
         }
         self.elapsed += seconds.max(0.0);
+        if self.blind && self.elapsed > ONLY_2D {
+            self.blind = false;
+            if self.step(steps::ENGINE).is_none() {
+                for id in [steps::ENGINE, steps::MODELS, steps::SHADERS, steps::PREPARE] {
+                    self.fast.guide.skip(id);
+                }
+            }
+        }
         let mut share = self.fast.share(&self.steps, self.elapsed, seconds);
         if let Some(track) = &mut self.slow {
             let slow = track.share(&self.steps, self.elapsed, seconds);
@@ -935,6 +949,15 @@ mod tests {
             ("v4", warm, 0.15),
             ("v1", warm, 0.15),
         ];
+        // Des étapes sans compte : seule la durée du moteur annonce un lancement rapide.
+        let (silent, _) = play(cold, timings.guide("launch:a", "v1"));
+        assert!(silent < 0.15, "tout premier lancement : écart {silent}");
+        let mut quiet = Timings::default();
+        let (_, first) = play(cold, Guide::default());
+        quiet.record("launch:a", "v1", first);
+        let mute: Vec<_> = warm.iter().map(|(id, a, b, _)| (*id, *a, *b, 0)).collect();
+        let (gap, _) = play_seen(&mute, quiet.guide("launch:a", "v1"), 2.2);
+        assert!(gap < 0.2, "étapes sans compte : écart {gap}");
         for (rank, (stamp, script, most)) in launches.into_iter().enumerate() {
             let guide = timings.guide("launch:a", stamp);
             let (gap, done) = play_seen(script, guide, 2.2);
