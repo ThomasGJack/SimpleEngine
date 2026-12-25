@@ -125,7 +125,7 @@ fn stand_on(
         drop = drop.max((to.y - height) * m.holds(side));
     }
     #[allow(clippy::print_stdout)]
-    if drop > 0.002 && std::env::var("DBG").is_ok() { println!("   reste {:.3} bas {:.3} besoin {:.3} phase {:.2} {:?} {:?}", drop, m.low, m.need, m.phase, [m.feet[0].planted, m.feet[1].planted], [m.holds(0), m.holds(1)]); }
+    if std::env::var("DBG").is_ok() { println!("   reste {:.3} base {:.3} bas {:.3} besoin {:.3} phase {:.2} {:?} {:?}", drop, m.base-m.place.y, m.low, m.need, m.phase, [m.feet[0].planted, m.feet[1].planted], [m.holds(0), m.holds(1)]); }
     if drop > 0.0 {
         let local = rotation(&above).inverse() * (Vec3::NEG_Y * drop.min(0.35 * walker.leg))
             / above.to_scale_rotation_translation().0;

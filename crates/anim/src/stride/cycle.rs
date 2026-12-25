@@ -66,7 +66,7 @@ pub(super) struct Swing {
     pub out: f32,
 }
 
-fn read(curve: &[f32], x: f32) -> f32 {
+pub(super) fn read(curve: &[f32], x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0) * (curve.len().max(2) - 1) as f32;
     let i = (x as usize).min(curve.len().saturating_sub(2));
     match (curve.get(i), curve.get(i + 1)) {

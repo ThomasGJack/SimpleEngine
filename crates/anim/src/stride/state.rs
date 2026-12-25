@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bevy_ecs::component::Component;
 use glam::{DVec3, Quat, Vec3};
 
-use super::cycle::{ModelGait, STRAIGHT, rolled, size_of};
+use super::cycle::{ModelGait, STRAIGHT, read, rolled, size_of};
 use super::{CLIMB, cadence, duty, forefoot, running, smoothstep, wrap};
 use crate::gait::GRAVITY;
 
@@ -19,6 +19,8 @@ const STILL: f32 = 0.08;
 /// Cadence la plus lente d'un pas commencé : le pied en l'air ne traîne pas.
 const SLOWEST: f32 = 62.0;
 
+/// Points regardés sur le trajet d'un pied en l'air.
+const RELIEF: usize = 9;
 /// À reculons, le pied se lève et roule moins.
 const BACK: f32 = 0.6;
 
@@ -45,6 +47,11 @@ pub(super) struct Foot {
     /// Sol trouvé là où il va se poser : hauteur, pente, et décalage pour poser le pied à plat
     /// sur une marche plutôt que sur son bord.
     ground: Option<(f64, f32, Vec3)>,
+    /// Relief à franchir : hauteurs du sol au-dessus de l'appui quitté, de cet appui jusqu'au
+    /// bout du pied une fois posé, à intervalles égaux.
+    relief: [f32; RELIEF],
+    /// Place choisie pour de bon, dans la seconde moitié du vol.
+    chosen: Option<FootPlace>,
     /// Départ en l'air (saut, chute) : écart à la position tenue en l'air.
     drift: Vec3,
 }
@@ -72,7 +79,6 @@ pub(super) struct Moment {
     /// Hauteur du corps, celle du sol sous un corps debout.
     pub base: f64,
     base_speed: f32,
-    rise: f32,
     /// Flexion d'une réception (m, négative) et sa vitesse.
     pub squash: f32,
     squash_speed: f32,
@@ -148,6 +154,8 @@ impl StrideState {
                 from: at,
                 to: at,
                 ground: None,
+                relief: [0.0; RELIEF],
+                chosen: None,
                 drift: Vec3::ZERO,
             }
         });
@@ -166,7 +174,6 @@ impl StrideState {
             climb: 0.0,
             base: place.y,
             base_speed: 0.0,
-            rise: 0.0,
             squash: 0.0,
             squash_speed: 0.0,
             low: 0.0,
@@ -329,8 +336,16 @@ impl Moment {
             if self.feet[side].planted && !(self.stepping && soon >= self.duty) {
                 continue;
             }
-            let goal = self.goal(body, side);
+            if self.feet[side].chosen.is_some() {
+                continue;
+            }
+            let mut goal = self.goal(body, side);
             self.feet[side].ground = self.footing(body, side, goal, ground);
+            self.settle(side, &mut goal);
+            if !self.feet[side].planted && self.swing(side) > 0.55 {
+                self.feet[side].chosen = Some(goal);
+            }
+            self.feet[side].relief = self.relief(body, side, goal, ground);
         }
         // Il se relève moins vite qu'il ne descend : pas d'aller-retour à chaque pas.
         let kept = self.need - 0.12 * body.size().sqrt() * dt;
@@ -356,12 +371,71 @@ impl Moment {
                 slope: 0.0,
             };
             foot.to = foot.from;
+            foot.chosen = None;
             foot.planted = true;
         }
         self.base = place.y;
         self.base_speed = 0.0;
         self.squash_speed = fall.max(-7.0 * body.size().sqrt());
         self.stepping = false;
+    }
+
+    /// Longueur du trajet d'un pied, bout de la semelle compris (m), et sa direction.
+    fn path(&self, body: &Body<'_>, side: usize, to: FootPlace) -> (Vec3, f32) {
+        let w = &body.gait.walker;
+        let gap = (to.at - self.feet[side].from.at).as_vec3().with_y(0.0);
+        let tip = w.legs[side].tip.dot(w.forward) * body.scale;
+        let way = gap.try_normalize().unwrap_or(turned(self.yaw, w.forward));
+        (way, gap.length() + tip)
+    }
+
+    /// Relief entre l'appui quitté et le prochain : rien à franchir sur un sol plat ou en pente.
+    fn relief(
+        &self,
+        body: &Body<'_>,
+        side: usize,
+        to: FootPlace,
+        ground: &dyn Fn(DVec3) -> Option<f64>,
+    ) -> [f32; RELIEF] {
+        let from = self.feet[side].from;
+        let gap = (to.at.y - from.at.y).abs() as f32;
+        let sloping = from.slope.abs().max(to.slope.abs()) > 0.03;
+        if gap < 0.03 * body.size() || sloping {
+            return [0.0; RELIEF];
+        }
+        let (way, long) = self.path(body, side, to);
+        let top = from.at.y.max(to.at.y) + f64::from(0.3 * body.size());
+        std::array::from_fn(|i| {
+            let at = from.at + (way * (long * i as f32 / (RELIEF - 1) as f32)).as_dvec3();
+            ground(at.with_y(top)).map_or(0.0, |y| (y - from.at.y) as f32)
+        })
+    }
+
+    /// Ce qu'un pied en l'air doit s'élever pour que sa semelle passe au-dessus du relief.
+    fn over(&self, body: &Body<'_>, side: usize, place: DVec3, pitch: f32) -> f32 {
+        let foot = &self.feet[side];
+        if foot.relief.iter().all(|y| y.abs() < 1e-3) {
+            return 0.0;
+        }
+        let w = &body.gait.walker;
+        let leg = &w.legs[side];
+        let (way, long) = self.path(body, side, foot.to);
+        let ankle = rolled(leg, w.forward, pitch);
+        let turn = Quat::from_axis_angle(w.forward.cross(Vec3::Y), pitch);
+        let here = (place - foot.from.at).as_vec3();
+        [leg.heel, leg.ball, leg.tip]
+            .into_iter()
+            .map(|p| {
+                let p = (ankle + turn * p) * body.scale;
+                let along = here.dot(way) + p.dot(w.forward);
+                // Le nez d'une marche s'évite un peu avant et un peu après.
+                let floor = [-0.02, 0.02]
+                    .map(|d| read(&foot.relief, (along + d * body.size()) / long))
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                floor + 0.015 * body.size() - here.y - p.y
+            })
+            .fold(0.0, f32::max)
     }
 
     /// Point du sol sous un pied qui va en `goal`, posé à plat : au bord d'une marche, la place
@@ -514,7 +588,6 @@ impl Moment {
         // Tourner en avançant demande aussi une accélération, vers l'intérieur.
         let pull = change.clamp_length_max(0.45 * GRAVITY);
         self.effort += (pull - self.effort) * toward(7.0 / time, h);
-        self.rise += (velocity.y - self.rise) * toward(9.0 / time, h);
         self.squash_speed +=
             (-180.0 / size * self.squash - 24.0 / time * self.squash_speed) * h;
         self.squash += self.squash_speed * h;
@@ -576,6 +649,7 @@ impl Moment {
         let step = period * 0.5 / body.scale.max(1e-3).sqrt();
         let pace = flat.length() / time;
         let mut need = 0.0f32;
+        let late = self.base - self.level();
         // Une jambe est la plus tendue quand son pied se pose et quand il se lève.
         let mut times = [0.0; 3];
         if self.stepping {
@@ -588,7 +662,7 @@ impl Moment {
                 times[side + 1] = (left * period).max(0.0);
             }
         }
-        for t in times.into_iter().filter(|t| *t <= 0.35 * time) {
+        for t in times.into_iter().filter(|t| *t <= 0.5 * time) {
             let mut then = *self;
             then.place += (flat * t).as_dvec3();
             then.yaw += self.spin * t;
@@ -606,12 +680,8 @@ impl Moment {
                     foot.planted = phase < self.duty && !again;
                 }
             }
-            let base = if then.feet[0].planted && then.feet[1].planted {
-                let [a, b] = then.feet.map(|f| f.from.at.y);
-                (a + b) * 0.5
-            } else {
-                self.base + f64::from(self.base_speed * t)
-            };
+            // Le corps suit ses appuis avec un peu de retard.
+            let base = then.level() + late;
             let (phase, strength) = then.captured();
             let hips = body
                 .gait
@@ -673,6 +743,7 @@ impl Moment {
 
     fn lift(&mut self, body: &Body<'_>, side: usize) {
         self.feet[side].planted = false;
+        self.feet[side].chosen = None;
         let mut goal = self.goal(body, side);
         self.settle(side, &mut goal);
         self.feet[side].to = goal;
@@ -730,27 +801,31 @@ impl Moment {
                 foot.from = foot.to;
                 foot.planted = true;
                 foot.ground = None;
+                foot.chosen = None;
             }
         }
     }
 
-    /// Un pied en l'air suit sa place d'arrivée ; à la fin du vol, elle ne change plus.
+    /// Un pied en l'air suit sa place d'arrivée, et l'atteint exactement.
     fn aim(&mut self, body: &Body<'_>, side: usize, h: f32) {
-        let mut goal = self.goal(body, side);
-        self.settle(side, &mut goal);
-        let k = toward(16.0, h) * (1.0 - smoothstep((self.swing(side) - 0.75) / 0.25));
+        let (goal, k) = if let Some(place) = self.feet[side].chosen {
+            let left = (1.0 - self.swing(side)) * (1.0 - self.duty) * self.period();
+            (place, (h * 2.5 / (left - 0.02).max(h * 2.5)).min(1.0))
+        } else {
+            let mut goal = self.goal(body, side);
+            self.settle(side, &mut goal);
+            (goal, toward(16.0, h))
+        };
         let to = &mut self.feet[side].to;
         to.at += (goal.at - to.at) * f64::from(k);
         to.yaw += wrap(goal.yaw - to.yaw) * k;
         to.slope += (goal.slope - to.slope) * k;
     }
 
-    /// Hauteur du corps au-dessus de ses appuis, et pente suivie.
-    fn balance(&mut self, body: &Body<'_>, h: f32) {
-        let time = body.size().sqrt();
+    /// Appui d'où l'on vient, appui où l'on va, et part du poids déjà passée sur le second.
+    fn support(&self) -> (FootPlace, FootPlace, f32) {
         let [a, b] = &self.feet;
-        // Le pied d'arrivée et celui d'où l'on vient.
-        let (rear, front, part) = match (a.planted, b.planted) {
+        match (a.planted, b.planted) {
             (false, true) => (b.from, a.to, 0.5 * self.swing(0).powi(2)),
             (true, false) => (a.from, b.to, 0.5 * self.swing(1).powi(2)),
             _ => {
@@ -765,7 +840,19 @@ impl Moment {
                 };
                 (held(rear), held(front), part)
             }
-        };
+        }
+    }
+
+    /// Hauteur des appuis, là où se trouve le poids.
+    fn level(&self) -> f64 {
+        let (rear, front, part) = self.support();
+        rear.at.y + (front.at.y - rear.at.y) * f64::from(part)
+    }
+
+    /// Hauteur du corps au-dessus de ses appuis, et pente suivie.
+    fn balance(&mut self, body: &Body<'_>, h: f32) {
+        let time = body.size().sqrt();
+        let (rear, front, part) = self.support();
         let gap = front.at - rear.at;
         let far = gap.as_vec3().with_y(0.0).length();
         let target = rear.at.y + gap.y * f64::from(part);
@@ -781,7 +868,8 @@ impl Moment {
         // Ressort critique qui suit la montée du corps : pas de retard sur une rampe.
         let w = 11.0 / time;
         let error = (target - self.base) as f32;
-        let pull = w * w * error + 2.0 * w * (self.rise - self.base_speed);
+        let rise = self.climb * self.velocity.with_y(0.0).length();
+        let pull = w * w * error + 2.0 * w * (rise - self.base_speed);
         self.base_speed += pull * h;
         self.base += f64::from(self.base_speed * h);
     }
@@ -867,7 +955,7 @@ impl Moment {
         let high = if gap.y > 0.0 {
             1.0 - (1.0 - s).powi(3)
         } else {
-            s.powi(3)
+            smoothstep((s - 0.15) / 0.85)
         };
         let clear = (gap.y.abs() as f32 * 0.3).min(0.07 * size) * (std::f32::consts::PI * s).sin();
         let stride = gap.as_vec3().with_y(0.0).length() / size;
@@ -876,6 +964,8 @@ impl Moment {
         let mut place = foot.from.at + gap.with_y(0.0) * f64::from(ahead);
         place += (across * (out * size)).as_dvec3();
         place.y += gap.y * f64::from(high) + f64::from(lift * size * reach + clear);
+        let free = smoothstep(s / 0.15) * (1.0 - smoothstep((s - 0.85) / 0.15));
+        place.y += f64::from(self.over(body, side, place, pitch) * free);
         let yaw = foot.from.yaw + wrap(foot.to.yaw - foot.from.yaw) * smoothstep(s);
         let slope = foot.from.slope + (foot.to.slope - foot.from.slope) * s;
         (place, pitch, yaw, slope)
@@ -912,14 +1002,15 @@ impl Moment {
         (part * 0.9 * (1.0 - (-self.ahead).clamp(0.0, 1.0))).min(1.35 + self.sole(body, side).1).max(0.0)
     }
 
-    /// Part d'un pied que le bassin doit atteindre : 1 en appui, 0 en plein vol.
+    /// Part d'un pied que le bassin doit atteindre : 1 en appui, 0 en plein vol, sans saut entre les deux.
     pub fn holds(&self, side: usize) -> f32 {
         if self.air {
             0.0
         } else if self.feet[side].planted {
             1.0
         } else {
-            smoothstep((self.swing(side) - 0.9) / 0.1)
+            let s = self.swing(side);
+            smoothstep((s - 0.9) / 0.1).max(1.0 - smoothstep(s / 0.2))
         }
     }
 }

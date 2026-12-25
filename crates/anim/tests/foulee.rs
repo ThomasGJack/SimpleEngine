@@ -204,16 +204,7 @@ fn scenes() {
     show("demi-tour sur place", &drive(&p, 1.0, &spin, &flat, (0.0, 4.0)).report().unwrap());
     // Escalier.
     let g = stairs(8);
-    let climb = |t: f32| {
-        let (mut z, mut x) = (0.0f64, 0.0);
-        while x < t {
-            let here = g(0.0, z);
-            let slope = (g(0.0, z - 0.3) - here).abs().max((g(0.0, z + 0.1) - here).abs());
-            z -= if slope > 0.05 { 0.40 } else { 0.9 } * 0.01;
-            x += 0.01;
-        }
-        (DVec3::new(0.0, g(0.0, z), z), 0.0)
-    };
+    let climb = climbing(&g);
     show("montée", &drive(&p, 1.0, &climb, &g, (2.5, 7.0)).report().unwrap());
     show("escalier", &drive(&p, 1.0, &climb, &g, (2.5, 17.0)).report().unwrap());
     let r = drive(&p, 1.0, &climb, &g, (2.0, 17.0)).report().unwrap();
@@ -254,9 +245,36 @@ fn zoom() {
     let p = reference();
     let what = std::env::var("ZOOM").unwrap_or_default();
     let d = match what.as_str() { "recul" => Vec3::Z, "vite" => Vec3::NEG_Z * 4.0, "marche" => Vec3::NEG_Z * 1.6, _ => Vec3::X };
-    let f = move |t: f32| ((d * t).as_dvec3(), 0.0);
-    let r = drive(&p, 1.0, &f, &flat, (3.0, 4.6));
+    let k = if what == "pente" { 0.268 } else { 0.0 };
+    let d = if what == "pente" { Vec3::NEG_Z } else { d };
+    let f = move |t: f32| ((d * t).as_dvec3() + DVec3::Y * f64::from(t) * k, 0.0);
+    let g = move |_: f64, z: f64| -z * k;
+    let r = drive(&p, 1.0, &f, &g, (3.0, 4.6));
     for ((i, (f, c)), h) in r.forces().iter().enumerate().zip(r.heights()) {
         println!("{:.3} {f:.2} {c:?} {h:.3}", 3.0 + i as f32 / 120.0);
+    }
+}
+
+#[test]
+fn zoom_stairs() {
+    let p = reference();
+    let g = stairs(8);
+    let climb = climbing(&g);
+    let r = drive(&p, 1.0, &climb, &g, (2.0, 16.0));
+    for ((i, (f, c)), h) in r.forces().iter().enumerate().zip(r.heights()) {
+        println!("{:.3} {f:.2} {c:?} {h:.3}", 4.0 + i as f32 / 120.0);
+    }
+}
+
+fn climbing(g: &dyn Fn(f64, f64) -> f64) -> impl Fn(f32) -> (DVec3, f32) {
+    move |t: f32| {
+        let (mut z, mut x) = (0.0f64, 0.0);
+        while x < t {
+            let here = g(0.0, z);
+            let slope = (g(0.0, z - 0.3) - here).abs().max((g(0.0, z + 0.1) - here).abs());
+            z -= if slope > 0.05 { 0.40 } else { 0.9 } * 0.01;
+            x += 0.01;
+        }
+        (DVec3::new(0.0, g(0.0, z), z), 0.0)
     }
 }
