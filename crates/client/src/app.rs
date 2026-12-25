@@ -1565,6 +1565,7 @@ impl App {
             .map_or(DEFAULT_REFRESH, |hz| {
                 Duration::from_secs_f64(1000.0 / f64::from(hz))
             });
+        crate::detail_budget::set_screen(&mut self.engine.world, self.refresh);
     }
 
     fn update_title(&self) {

@@ -32,6 +32,7 @@ pub mod creator;
 pub mod crowd_view;
 pub mod damage_view;
 pub mod demo;
+mod detail_budget;
 mod drops_view;
 pub mod effects3d;
 mod electric_view;

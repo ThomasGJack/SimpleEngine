@@ -1,5 +1,7 @@
 //! Zones d'un système : ce que chacune demande et le niveau que le partage lui donne.
 
+use glam::{DVec3, Vec3};
+
 use crate::law::{Law, exp2, log2};
 
 /// Durée (s) du passage d'un niveau à l'autre à l'image.
@@ -35,6 +37,9 @@ pub struct Zones {
     fresh: Vec<bool>,
     free: Vec<u32>,
     links: Vec<(u32, u32)>,
+    /// Boîte de chaque zone dans le monde (milieu, demi-taille) ; vide tant que le système n'en
+    /// donne pas.
+    places: Vec<Option<(DVec3, Vec3)>>,
     fading: bool,
 }
 
@@ -65,6 +70,9 @@ impl Zones {
         if self.error.get(k).is_some_and(|e| *e != FREE) {
             (self.error[k], self.work[k]) = (FREE, 0.0);
             self.free.push(zone.0);
+            if let Some(place) = self.places.get_mut(k) {
+                *place = None;
+            }
             self.links.retain(|(a, b)| *a != zone.0 && *b != zone.0);
         }
     }
@@ -104,6 +112,25 @@ impl Zones {
                 0.0
             };
         }
+    }
+
+    /// Dit où est la zone, pour la vue en couleurs : milieu de sa boîte dans le monde et
+    /// demi-taille (m). Facultatif.
+    pub fn place(&mut self, zone: ZoneId, middle: DVec3, half: Vec3) {
+        let k = zone.0 as usize;
+        if self.error.get(k).is_none_or(|e| *e == FREE) {
+            return;
+        }
+        if self.places.len() <= k {
+            self.places.resize(self.error.len(), None);
+        }
+        self.places[k] = Some((middle, half));
+    }
+
+    /// Boîte donnée à [`Self::place`].
+    #[must_use]
+    pub fn placed(&self, zone: ZoneId) -> Option<(DVec3, Vec3)> {
+        self.places.get(zone.0 as usize).copied().flatten()
     }
 
     /// Relève la demande de la zone sans jamais la baisser (contact, coup, réveil).

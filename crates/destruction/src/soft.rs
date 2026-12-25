@@ -207,6 +207,8 @@ impl Softs {
 /// Installe les deux systèmes, autour de la physique.
 pub(crate) fn install(engine: &mut Engine) {
     se_detail::install_detail(engine);
+    // Dès maintenant : une limite se pose avant le premier objet mou.
+    with_detail(&mut engine.world, |_, detail| joined(detail));
     engine.world.insert_resource(Softs::default());
     engine
         .world
@@ -322,7 +324,7 @@ fn joined(detail: &mut Detail) -> SystemId {
         detail.join(
             Spec::new(DETAIL_NAME, "objets mous", Pool::Game, law)
                 .group("physics")
-                .eases("les zones qui se déforment peu suivent leur tangente")
+                .eases("précision des forces")
                 .reference(CELL_MS),
         )
     })
@@ -350,6 +352,13 @@ fn share(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, dt: f32)
                 },
             };
             zones.set(zone, need);
+            if let Some(body) = body.filter(|_| awake || zones.placed(zone).is_none()) {
+                let (mut low, mut high) = (DVec3::MAX, DVec3::MIN);
+                for p in body.particle_positions() {
+                    (low, high) = (low.min(from_exact(p)), high.max(from_exact(p)));
+                }
+                zones.place(zone, (low + high) * 0.5, ((high - low) * 0.5).as_vec3());
+            }
         }
         detail.plan_system(system, dt);
         let zones = detail.zones(system);

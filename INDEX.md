@@ -349,14 +349,17 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 |---|---|---|---|
 | racine | `crates/detail/src/lib.rs` | | Mode d'emploi pour brancher un système |
 | `plan` | `crates/detail/src/plan.rs` | `Detail` (ressource : `join`, `find`, `zones`, `zones_mut`, `law`, `plan`, `plan_system`, `spent`, `spent_late`, `measured`, `set_target`, `tolerance`, `tolerance_of`), `Pool` (`Game`, `Cpu`, `Gpu`), `Spec`, `SystemId` | Partage du temps : une seule tolérance pour tous les systèmes d'une part |
-| `zones` | `crates/detail/src/zones.rs` | `Zones` (`add`, `remove`, `clear`, `link`, `set`, `raise`, `level`, `fade`, `ids`, `error`), `ZoneId`, `Need`, `FADE` | Demande et niveau de chaque zone, sans clignotement, un niveau d'écart au plus entre voisines |
+| `zones` | `crates/detail/src/zones.rs` | `Zones` (`add`, `remove`, `clear`, `link`, `set`, `place`, `placed`, `raise`, `level`, `fade`, `ids`, `error`), `ZoneId`, `Need`, `FADE` | Demande et niveau de chaque zone, sans clignotement, un niveau d'écart au plus entre voisines |
 | `law` | `crates/detail/src/law.rs` | `Law` (`new`, `table`, `levels`, `finest`, `work`, `error`), `MAX_LEVELS` | Ce qu'un niveau de plus gagne et coûte |
 | `eye` | `crates/detail/src/eye.rs` | `Eye` (`new`, `pixels`), `touch_error` | Erreur en pixels (client) ou en part d'un seuil physique (serveur) |
 | `clock` | `crates/detail/src/clock.rs` | `Rhythm`, `Beat`, `balance` | Temps local : petits et grands pas, recalés à chaque tick |
 | `weave` | `crates/detail/src/weave.rs` | `Weave` (`push`, `refine`, `gather_mass`, `gather_velocity`) | Passage d'une maille à l'autre, masse et élan conservés |
-| `settings`, `report` | `crates/detail/src/settings.rs`, `report.rs` | `DetailSettings`, `Limit`, `DetailRequest`, `settings_command`, `describe`, `install_detail`, `register_detail_components`, `with_detail` ; `Detail::report`, `DetailReport` | Budget dans la scène (annulable) et ce qui a été allégé |
+| `settings`, `report` | `crates/detail/src/settings.rs`, `report.rs` | `DetailSettings`, `Limit`, `DetailRequest`, `settings_command`, `settle`, `describe`, `install_detail`, `register_detail_components`, `with_detail` ; `Detail::report`, `Detail::announce`, `DetailReport`, `Other` | Budget dans la scène (annulable) et ce qui a été allégé |
+| `view` | `crates/detail/src/view.rs` | `DetailView`, `Mark`, `Detail::marks` | Vue en couleurs : boîte de chaque zone, dessinée par `crates/client/src/collision_view.rs` |
 
-Tests : `crates/detail/tests/share.rs` ; coût du socle : `cargo run --release -p se_detail --example banc_socle`.
+Réglage par le créateur : outils MCP `detail_state`, `detail_settings`, `detail_show` (`crates/mcp/src/detail.rs`), module Luau `detail` (`crates/script/src/detail.rs`), haut du panneau **Profileur** (`crates/editor/src/panels/detail.rs`). Lien avec la cadence de l'écran et la qualité automatique du rendu : `crates/client/src/detail_budget.rs`.
+
+Tests : `crates/detail/tests/share.rs`, `crates/mcp/tests/detail_tools.rs` ; coût du socle : `cargo run --release -p se_detail --example banc_socle`.
 
 ### space (`se_space`)
 
