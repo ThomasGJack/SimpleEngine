@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Corrigé
+- **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : plus de points clairs le long des arêtes** des objets, dans une pièce sombre ou en mouvement.
 - **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 7,1 ms, contre 8,2 dans la 0.2.2.
 
