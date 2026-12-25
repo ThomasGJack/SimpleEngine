@@ -2,9 +2,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::{AudioEngine, Bus, SpatialAudio};
+use se_ecs::world::World;
 use se_ecs::{Environment, LivingSky, WeatherSystem, WeatherSystemKind};
 use se_sky::SkyNow;
 

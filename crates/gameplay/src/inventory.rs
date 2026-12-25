@@ -1,7 +1,7 @@
 //! Inventaires : cases, piles, ajout / retrait atomiques.
 
-use bevy_ecs::component::Component;
 use se_command::EntityId;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

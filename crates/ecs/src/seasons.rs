@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Climat de la carte, porté par l'entité de l'[`crate::Environment`]. Le temps de chaque jour

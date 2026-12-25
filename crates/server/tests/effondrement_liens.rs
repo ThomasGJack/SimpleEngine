@@ -10,7 +10,7 @@ mod ruins;
 use ruins::{LIMIT, Screen, Table, gap, live, ruins as ruins_of, seen};
 use se_command::EntityId;
 use se_ecs::Transform3d;
-use se_net::MoveInput;
+use se_net::{BUTTON_WALK_CROUCH, MoveInput};
 use se_persist::MemoryWorldStore;
 use se_vehicle::VehicleState;
 use serde_json::{Value, json};
@@ -188,13 +188,18 @@ fn le_feu_puis_l_explosion_devant_des_joueurs_dessous() {
     assert!(down(&mut table, slab), "l'abri de bois tient");
     assert!(!down(&mut table, far), "celui de béton, à 30 m, tombe");
     same_for_all(&mut table, &screens);
-    // Chacun peut encore sortir des décombres : un morceau barre un côté, jamais les quatre.
+    // Chacun peut encore sortir des décombres : debout, sinon en se baissant, car une dalle
+    // penchée peut laisser moins que sa hauteur au-dessus de lui.
     let start = spots(&mut table, &screens);
     let mut far = vec![0.0_f32; start.len()];
-    for turn in 0..4 {
+    for turn in 0..8 {
+        if turn == 4 && far.iter().all(|f| *f > 3.0) {
+            break;
+        }
+        let buttons = if turn < 4 { 0 } else { BUTTON_WALK_CROUCH };
         for (i, s) in screens.iter_mut().enumerate() {
             let (x, y) = [(1, 0), (-1, 0), (0, 1), (0, -1)][(i + turn) % 4];
-            s.input = MoveInput::new(x, y);
+            s.input = MoveInput::new(x, y).with_buttons(buttons);
         }
         for _ in 0..6 {
             live(&mut table, &mut screens, 0.5);

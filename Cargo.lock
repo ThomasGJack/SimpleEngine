@@ -1056,7 +1056,6 @@ dependencies = [
  "accesskit_winit",
  "anyhow",
  "base64 0.22.1",
- "bevy_ecs",
  "bytemuck",
  "glam 0.34.3",
  "image 0.25.9",
@@ -1803,7 +1802,6 @@ name = "editor"
 version = "0.2.2"
 dependencies = [
  "anyhow",
- "bevy_ecs",
  "client",
  "egui",
  "egui-wgpu",
@@ -5551,7 +5549,6 @@ name = "se_access"
 version = "0.2.2"
 dependencies = [
  "accesskit",
- "bevy_ecs",
  "glam 0.34.3",
  "se_audio",
  "se_ecs",
@@ -5567,7 +5564,6 @@ dependencies = [
 name = "se_action"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_combat",
  "se_command",
@@ -5634,7 +5630,6 @@ dependencies = [
 name = "se_anim"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "gltf",
  "rapier3d-f64",
@@ -5683,7 +5678,6 @@ name = "se_audio"
 version = "0.2.2"
 dependencies = [
  "anyhow",
- "bevy_ecs",
  "cpal",
  "glam 0.34.3",
  "image 0.25.9",
@@ -5704,7 +5698,6 @@ dependencies = [
 name = "se_brain"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
@@ -5749,7 +5742,6 @@ dependencies = [
 name = "se_building"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -5768,7 +5760,6 @@ dependencies = [
 name = "se_camera"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_core",
  "se_ecs",
@@ -5783,7 +5774,6 @@ dependencies = [
 name = "se_character"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "se_core",
  "se_ecs",
  "serde",
@@ -5807,7 +5797,6 @@ dependencies = [
 name = "se_cine"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "image 0.25.9",
  "se_command",
  "se_core",
@@ -5835,7 +5824,6 @@ dependencies = [
 name = "se_collab"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "se_command",
  "se_core",
  "se_ecs",
@@ -5855,7 +5843,6 @@ dependencies = [
 name = "se_combat"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_anim",
  "se_command",
@@ -5873,7 +5860,6 @@ name = "se_command"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
- "bevy_ecs",
  "glam 0.34.3",
  "se_core",
  "se_ecs",
@@ -5907,8 +5893,6 @@ dependencies = [
 name = "se_core"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
- "bevy_platform",
  "glam 0.34.3",
  "indexmap",
  "rayon",
@@ -5941,8 +5925,8 @@ dependencies = [
 name = "se_debug"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "image 0.25.9",
+ "se_ecs",
  "se_platform",
  "serde",
  "serde_json",
@@ -5956,7 +5940,6 @@ dependencies = [
 name = "se_demos"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "js-sys",
  "se_command",
@@ -5997,7 +5980,6 @@ name = "se_destruction"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
- "bevy_ecs",
  "glam 0.34.3",
  "rapier3d-f64",
  "se_audio",
@@ -6018,8 +6000,10 @@ name = "se_ecs"
 version = "0.2.2"
 dependencies = [
  "bevy_ecs",
+ "bevy_platform",
  "glam 0.34.3",
  "se_compat",
+ "se_ecs_derive",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -6027,10 +6011,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_ecs_derive"
+version = "0.2.2"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "se_electric"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_combat",
  "se_command",
@@ -6070,7 +6062,6 @@ dependencies = [
 name = "se_gameplay"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_brain",
  "se_command",
@@ -6091,7 +6082,6 @@ dependencies = [
 name = "se_gas"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_audio",
  "se_command",
@@ -6130,7 +6120,6 @@ dependencies = [
 name = "se_heat"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6171,7 +6160,6 @@ name = "se_liquid"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6191,7 +6179,6 @@ dependencies = [
 name = "se_living_city"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6227,7 +6214,6 @@ dependencies = [
 name = "se_look"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_core",
  "se_destruction",
@@ -6253,7 +6239,6 @@ version = "0.2.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "bevy_ecs",
  "glam 0.34.3",
  "gltf",
  "image 0.25.9",
@@ -6332,7 +6317,6 @@ name = "se_mods"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
- "bevy_ecs",
  "ed25519-dalek",
  "getrandom 0.2.17",
  "mlua",
@@ -6369,7 +6353,6 @@ name = "se_nav"
 version = "0.2.2"
 dependencies = [
  "anyhow",
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6386,7 +6369,6 @@ dependencies = [
 name = "se_net"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "renet2",
  "renet2_netcode",
@@ -6451,7 +6433,6 @@ name = "se_physics"
 version = "0.2.2"
 dependencies = [
  "anyhow",
- "bevy_ecs",
  "glam 0.34.3",
  "rapier2d",
  "rapier3d-f64",
@@ -6473,7 +6454,6 @@ name = "se_pixel"
 version = "0.2.2"
 dependencies = [
  "asefile",
- "bevy_ecs",
  "image 0.25.9",
  "se_command",
  "se_core",
@@ -6487,7 +6467,7 @@ dependencies = [
 name = "se_platform"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
+ "se_ecs",
  "serde",
  "steamworks",
  "thiserror 2.0.21",
@@ -6497,7 +6477,6 @@ dependencies = [
 name = "se_populate"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6531,7 +6510,6 @@ dependencies = [
 name = "se_proc"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
  "se_ecs",
@@ -6547,7 +6525,6 @@ dependencies = [
 name = "se_race"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
  "se_audio",
@@ -6624,7 +6601,6 @@ name = "se_script"
 version = "0.2.2"
 dependencies = [
  "anyhow",
- "bevy_ecs",
  "glam 0.34.3",
  "mlua",
  "notify",
@@ -6653,7 +6629,6 @@ dependencies = [
 name = "se_script_api"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_cine",
  "se_command",
@@ -6677,7 +6652,6 @@ name = "se_seasons"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6691,7 +6665,6 @@ dependencies = [
 name = "se_senses"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_audio",
  "se_command",
@@ -6715,7 +6688,6 @@ dependencies = [
 name = "se_shard"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_ecs",
  "se_net",
@@ -6739,7 +6711,6 @@ dependencies = [
 name = "se_space"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6767,7 +6738,6 @@ dependencies = [
 name = "se_store"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "se_command",
  "se_core",
  "se_ecs",
@@ -6782,7 +6752,6 @@ name = "se_terrain"
 version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
- "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
  "se_core",
@@ -6812,7 +6781,6 @@ dependencies = [
 name = "se_trail"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6830,11 +6798,11 @@ version = "0.2.2"
 dependencies = [
  "ab_glyph",
  "anyhow",
- "bevy_ecs",
  "glam 0.34.3",
  "parley",
  "se_color",
  "se_core",
+ "se_ecs",
  "se_render",
  "serde",
  "serde_json",
@@ -6856,7 +6824,6 @@ dependencies = [
 name = "se_vehicle"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "gltf",
  "se_anim",
@@ -6897,7 +6864,6 @@ dependencies = [
 name = "se_walk"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_core",
  "se_ecs",
@@ -6912,7 +6878,6 @@ dependencies = [
 name = "se_web"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "getrandom 0.2.17",
  "glam 0.34.3",
  "js-sys",
@@ -6942,7 +6907,6 @@ dependencies = [
 name = "se_wind"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_command",
  "se_core",
@@ -6960,7 +6924,6 @@ dependencies = [
 name = "se_world"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "image 0.25.9",
  "se_command",
@@ -6975,7 +6938,6 @@ dependencies = [
 name = "se_xr"
 version = "0.2.2"
 dependencies = [
- "bevy_ecs",
  "glam 0.34.3",
  "se_ecs",
  "se_input",
@@ -7135,7 +7097,6 @@ version = "0.2.2"
 dependencies = [
  "ab_glyph",
  "anyhow",
- "bevy_ecs",
  "client",
  "editor",
  "glam 0.34.3",

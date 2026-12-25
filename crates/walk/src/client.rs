@@ -3,10 +3,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, Environment, LivingSky, SerializedComponents, Transform, Transform3d,
     WindBlocker, WindSource,

@@ -1,8 +1,8 @@
 //! Saisie à la main : objets que l'on peut prendre, tenir, tendre et donner, décidés par
 //! le serveur (le client n'envoie que ses mains et ses poignées).
 
-use bevy_ecs::prelude::Component;
 use glam::Vec3;
+use se_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::Hand;

@@ -1,8 +1,8 @@
 //! Objets mouillés : le liquide change leur aspect et leur frottement, puis sèche.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_core::FixedStep;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{EntityId, RealMaterial, WetFilm};
 use se_matter::{Library, Property};
 use serde_json::Value;
@@ -76,7 +76,7 @@ pub(crate) fn dry(world: &mut World) {
         return;
     }
     done.sort();
-    world.resource_scope(|world, cache: bevy_ecs::change_detection::Mut<Cache>| {
+    world.resource_scope(|world, cache: se_ecs::change_detection::Mut<Cache>| {
         for entity in done {
             if let Some(library) = &cache.library {
                 set_wet(world, &cache, library, entity, false);

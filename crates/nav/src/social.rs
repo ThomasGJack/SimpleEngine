@@ -11,13 +11,13 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::system::{Commands, Query, Res, ResMut};
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, Signal, Signals};
 use se_core::FixedStep;
 use se_ecs::Transform3d;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::system::{Commands, Query, Res, ResMut};
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{NavAgent, NavMode, NavPath, NavState, NavWorld};
@@ -154,7 +154,7 @@ type QueueAgents<'w, 's> = Query<
 
 /// Système : place, fait avancer et sert ceux qui font la queue.
 pub fn nav_step_queues(
-    mut queues: Query<(&EntityId, &Transform3d, &mut NavQueue), bevy_ecs::query::Without<NavAgent>>,
+    mut queues: Query<(&EntityId, &Transform3d, &mut NavQueue), se_ecs::query::Without<NavAgent>>,
     mut agents: QueueAgents,
     nav: Option<Res<NavWorld>>,
     step: Option<Res<FixedStep>>,

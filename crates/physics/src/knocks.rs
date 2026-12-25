@@ -6,10 +6,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
 use glam::Vec3;
 use rapier3d::prelude as rp;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
 use serde::Serialize;
 
 use crate::physics3d::{from_v, single};

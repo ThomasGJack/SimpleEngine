@@ -8,9 +8,9 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{Climate, Environment, IdAllocator, LivingSky, Name};
 use se_net::{EnvironmentWatch, environment_of, write_environment};
 use serde::{Deserialize, Serialize};

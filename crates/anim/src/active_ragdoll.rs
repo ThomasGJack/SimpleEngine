@@ -40,11 +40,11 @@ use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use rapier3d::prelude as rp;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
 use se_physics::convert::{exact, from_exact, pose_at};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d,

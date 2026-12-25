@@ -1,11 +1,11 @@
 //! Voitures qui se cassent, du choc à la pièce sur la route, dans une vraie partie.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::change_detection::DetectChanges;
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::change_detection::DetectChanges;
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
 use se_vehicle::damage::parts::usual_place;

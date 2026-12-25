@@ -2,7 +2,7 @@
 //!
 //! Repère : Y vers le haut, 1 unité = 1 mètre (voir `CLAUDE.md`).
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 

@@ -15,9 +15,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_render::{
     Camera2d, FrameStatus, GpuContext, ImageData, Renderer3d, Sprite, TextureId, WindowRenderer,
 };

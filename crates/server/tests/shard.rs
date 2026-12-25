@@ -151,8 +151,24 @@ fn displayed(client: &NetClient) -> Option<Vec2> {
     Some(client.display_transform(client.player()?)?.translation)
 }
 
+/// Arrêt de la machine (un seul processus joue les serveurs et le client) à partir duquel la
+/// traversée ne prouve plus rien : les serveurs ne rattrapent pas ce temps, et le ciel recule
+/// d'autant à l'écran.
+const FREEZE: Duration = Duration::from_millis(250);
+
 #[test]
 fn real_client_crosses_border() {
+    for _ in 0..6 {
+        match cross_the_borders() {
+            None => return,
+            Some(gap) => eprintln!("machine figée {gap:?} pendant la traversée : on recommence"),
+        }
+    }
+    panic!("machine figée à chaque essai");
+}
+
+/// Joue et vérifie la traversée ; renvoie l'arrêt si la machine s'est figée plus de [`FREEZE`].
+fn cross_the_borders() -> Option<Duration> {
     // 3 bandes de 40 m : le client apparaît au centre de la zone ouest (x = -40) et marche
     // vers l'est à 6 m/s ; il franchit x = -16 puis x = 24 (frontières + hystérésis).
     let speed = 6.0;
@@ -208,6 +224,10 @@ fn real_client_crosses_border() {
         let now = Instant::now();
         let dt = now - last;
         last = now;
+        if dt > FREEZE {
+            client.disconnect();
+            return Some(dt);
+        }
         let input = if connected {
             MoveInput::new(1, 0)
         } else {
@@ -218,7 +238,7 @@ fn real_client_crosses_border() {
         screen.advance(dt);
         if let Some((env, Some(sky))) = se_net::environment_of(&mut screen.world) {
             if let Some((clock, drift, at)) = weather {
-                let passed = at.elapsed().as_secs_f64();
+                let passed = (now - at).as_secs_f64();
                 let jump = (sky.clock - clock - passed).abs();
                 assert!(
                     jump < 0.35,
@@ -233,7 +253,7 @@ fn real_client_crosses_border() {
                     client.transfers()
                 );
             }
-            weather = Some((sky.clock, env.wind_drift, Instant::now()));
+            weather = Some((sky.clock, env.wind_drift, now));
         } else {
             assert!(weather.is_none(), "le ciel a disparu");
         }
@@ -246,7 +266,7 @@ fn real_client_crosses_border() {
                 &ClientState::Connected,
                 "le client a quitté l'état Connected pendant la traversée"
             );
-            let p = displayed(&client).expect("position affichée perdue");
+            let p = displayed(&client).unwrap_or_else(|| panic!("position affichée perdue"));
             if let Some(q) = prev {
                 let step = q.distance(p);
                 max_step = max_step.max(step);
@@ -315,6 +335,7 @@ fn real_client_crosses_border() {
     );
     assert!(weather.is_some(), "aucun ciel reçu");
     client.disconnect();
+    None
 }
 
 /// Phase 159 : une seule météo pour tout le monde, quelle que soit la zone où on la règle.
@@ -369,7 +390,7 @@ fn every_zone_has_the_same_sky() {
     // Un orage réglé à l'est, par le même chemin que les outils.
     let world = &mut cluster.zones[2].engine.world;
     let mut query =
-        world.query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<Environment>>();
+        world.query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<Environment>>();
     let entity = query.single(world).unwrap();
     let mut sky = LivingSky::default();
     sky.add(WeatherSystem::of_kind(

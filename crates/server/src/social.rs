@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_chat::{ChatChannel, ChatConfig, ChatFilter, ChatHub, VoiceAction};
+use se_ecs::world::World;
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::NetServer;
 use se_voice::{

@@ -260,6 +260,8 @@ fn fly(
 ) -> MoveInput {
     /// Hauteur (m) à partir de laquelle un avion vire sans retenue.
     const FREE_TURN: f32 = 50.0;
+    /// Temps (s) de virage qui reste pendant que les ailes reviennent à plat.
+    const LEVEL_OFF: f32 = 0.8;
     if state.flags & FLAG_GROUNDED != 0 && state.position.y < ai.cruise_altitude - 20.0 {
         // Décollage dans l'axe : plein gaz, manche tiré à la vitesse de rotation.
         let pull = i8::from(state.speed > lift_speed * 0.9);
@@ -267,13 +269,29 @@ fn fly(
     }
     let altitude = state.position.y;
     let climb = ((ai.cruise_altitude - altitude) * 0.01).clamp(-0.15, 0.2);
-    let pitch_cmd = toward(state.pitch, climb, 0.02);
+    // Une impulsion d'un tick bouge le nez d'environ 0,045 rad : une zone morte plus étroite le
+    // ferait trembler sans fin de part et d'autre de sa cible.
+    let pitch_cmd = toward(state.pitch, climb, 0.04);
     // Près du sol, une aile penchée le toucherait : l'avion monte d'abord, puis vire.
     let room = altitude - ground.height(state.position.x, state.position.z);
     let steep = (room / FREE_TURN).clamp(0.05, 1.0) * 0.6;
     let bank = (error * 1.2).clamp(-steep, steep);
     // Roulis positif = virage à gauche ; x = +1 incline à droite.
-    let roll_cmd = -toward(state.roll, bank, 0.05);
+    // Une aile qu'on lâche revient à plat : corriger l'inclinaison à chaque tick ferait trembler
+    // l'avion pendant tout le virage. Haut dans le ciel, il s'incline donc franchement, tient son
+    // virage, puis remet les ailes à plat juste avant son cap.
+    let turning = state.roll * error > 0.0 && state.roll.abs() > 0.1;
+    let roll_cmd = if room >= FREE_TURN {
+        let level_off = state.yaw_rate.abs() * LEVEL_OFF + 0.03;
+        let start = if turning {
+            level_off
+        } else {
+            0.2_f32.max(level_off)
+        };
+        -toward(0.0, error, start)
+    } else {
+        -toward(state.roll, bank, 0.05)
+    };
     let buttons = if state.throttle < 0.75 {
         BUTTON_THROTTLE_UP
     } else if state.throttle > 0.85 {
@@ -456,6 +474,45 @@ mod tests {
                     "{s:?} {ai:?}"
                 );
             }
+        }
+    }
+
+    /// Un avion bot corrige sa route par grands gestes : son nez et ses ailes ne tremblent pas.
+    #[test]
+    fn bot_planes_fly_smoothly() {
+        let g = SimpleGround::flat();
+        let mut kinds = vec![(
+            "avion simple",
+            VehicleParams::default_for(VehicleKind::Plane),
+        )];
+        for name in ["avion", "avion-de-ligne"] {
+            let built = crate::workshop::example(name).unwrap().assemble().unwrap();
+            kinds.push((name, VehicleParams::Built(std::sync::Arc::new(built))));
+        }
+        for (name, params) in &kinds {
+            let mut ai = VehicleAi::new(7, Vec2::splat(-600.0), Vec2::splat(600.0));
+            let (start, yaw) = bot_start(&mut ai, params, &g);
+            let at = Vec2::new(start.x, start.z);
+            let mut s = initial_state(params, &g, at, Some(start.y), yaw);
+            let mut last = MoveInput::default();
+            let (mut pitch, mut roll) = (0, 0);
+            // Une minute pour s'établir, puis deux minutes de vol.
+            for tick in 0..3600 {
+                let input = ai_input(&mut ai, params, &s, &g);
+                s = step(params, &s, input, &g, 0.05);
+                if tick >= 1200 {
+                    pitch += i32::from(input.y != last.y);
+                    roll += i32::from(input.x != last.x);
+                    let off = (s.position.y - ai.cruise_altitude).abs();
+                    assert!(off < 12.0, "{name} : à {off} m de son altitude");
+                }
+                last = input;
+            }
+            // Au plus un geste par seconde sur chaque commande.
+            assert!(
+                pitch < 120 && roll < 120,
+                "{name} : {pitch} gestes en tangage, {roll} en roulis"
+            );
         }
     }
 }

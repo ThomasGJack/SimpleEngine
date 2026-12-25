@@ -7,11 +7,11 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bevy_ecs::entity::Entity;
 use client::game_io::GameIo;
 use glam::Vec2;
 use se_access::PlayerAssist;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Name, Transform};
 use se_input::{Binding, Hand, PhysicalInput};
 use se_script::{Data, ScriptActions, ScriptHost, register_script_component, run_scripts};
@@ -183,7 +183,7 @@ fn the_choice_of_the_player_is_kept() {
     let dir = std::env::temp_dir().join(format!("se_une_main_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/quete/assets");
-    let mut world = bevy_ecs::world::World::new();
+    let mut world = se_ecs::world::World::new();
     let mut io = GameIo::load(&mut world, &assets);
     io.set_user_dir(&mut world, dir.clone());
     {
@@ -192,7 +192,7 @@ fn the_choice_of_the_player_is_kept() {
         assist.settings.game_speed = 0.5;
     }
     io.before_ticks(&mut world, TICK);
-    let mut again = bevy_ecs::world::World::new();
+    let mut again = se_ecs::world::World::new();
     let mut io = GameIo::load(&mut again, &assets);
     io.set_user_dir(&mut again, dir.clone());
     let kept = &again.resource::<PlayerAssist>().settings;

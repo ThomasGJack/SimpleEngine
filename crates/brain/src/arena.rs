@@ -6,11 +6,11 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use mlua::{Function, Lua, LuaOptions, StdLib, Table};
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Name, Transform3d};
 use se_nav::{
     CrowdSettings, FlowField, NavAgent, NavConfig, NavObstacle, NavWorld, ObstacleShape,

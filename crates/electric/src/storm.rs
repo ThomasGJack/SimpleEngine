@@ -4,13 +4,13 @@
 //! l'attire. Un arbre ou un paratonnerre protège donc ce qui l'entoure. Le courant s'étale
 //! ensuite dans le sol : la tension entre deux pieds y baisse avec la distance.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::QueryState;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_combat::Health;
 use se_command::{EntityId, IdAllocator};
 use se_core::FixedStep;
+use se_ecs::entity::Entity;
+use se_ecs::query::QueryState;
+use se_ecs::world::World;
 use se_ecs::{
     Bolt, BulbKind, Device, Electric, Environment, Fault, LivingSky, Name, RealMaterial,
     Transform3d,

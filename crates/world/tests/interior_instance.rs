@@ -137,7 +137,7 @@ fn interior_is_preloaded_and_entered_without_loading() {
         streamer.cell_state(map, 0, CellKey::Interior(1)),
         CellState::Loaded
     );
-    let mut dormant = world.query_filtered::<&Name, bevy_ecs::query::With<Dormant>>();
+    let mut dormant = world.query_filtered::<&Name, se_ecs::query::With<Dormant>>();
     assert_eq!(dormant.iter(&world).count(), 12);
     assert!(entities_in_space(&mut world, interior).is_empty());
     // Un autre joueur au loin ne précharge rien en plus et ne gêne pas.
@@ -231,7 +231,7 @@ fn instances_are_isolated_copies() {
     assert_eq!(in_b.len(), 40);
     assert!(!space_a.sees(space_b));
     // IDs distincts, jamais ceux du modèle.
-    let ids = |list: &[bevy_ecs::entity::Entity], world: &bevy_ecs::world::World| -> Vec<u64> {
+    let ids = |list: &[se_ecs::entity::Entity], world: &se_ecs::world::World| -> Vec<u64> {
         list.iter()
             .map(|e| world.get::<EntityId>(*e).unwrap().0)
             .collect()
@@ -255,12 +255,11 @@ fn instances_are_isolated_copies() {
             },
         )
         .unwrap();
-    let names =
-        |list: &[bevy_ecs::entity::Entity], world: &bevy_ecs::world::World| -> Vec<String> {
-            list.iter()
-                .map(|e| world.get::<Name>(*e).unwrap().to_string())
-                .collect()
-        };
+    let names = |list: &[se_ecs::entity::Entity], world: &se_ecs::world::World| -> Vec<String> {
+        list.iter()
+            .map(|e| world.get::<Name>(*e).unwrap().to_string())
+            .collect()
+    };
     assert!(names(&in_a, &world).contains(&"coffre_ouvert".to_owned()));
     assert!(!names(&in_b, &world).contains(&"coffre_ouvert".to_owned()));
     // Le monde ouvert continue d'exister à côté (plusieurs cartes par serveur), autour du

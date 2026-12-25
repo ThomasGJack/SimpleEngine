@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use se_i18n::Translator;
 
 /// Actions d'un joueur vues par les scripts (voir [`ScriptActions`]).

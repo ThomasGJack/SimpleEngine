@@ -21,12 +21,7 @@ pub struct MatterPicker {
 }
 
 impl Viewer<'_> {
-    pub(super) fn matter_ui(
-        &mut self,
-        ui: &mut Ui,
-        id: EntityId,
-        entity: bevy_ecs::entity::Entity,
-    ) {
+    pub(super) fn matter_ui(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Ok(library) = MatterLibrary::of(&self.state.engine.world) else {
             return;
         };

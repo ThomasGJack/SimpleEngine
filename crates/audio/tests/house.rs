@@ -6,13 +6,13 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::{
     AudioEmitter, AudioEngine, AudioMapOptions, AudioOccluder, Hearing, MapPlane, SpatialAudio,
     hear_all, load_music_director, register_audio_components, render_audio_map,
 };
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name, Transform3d};
 
 fn assets() -> PathBuf {

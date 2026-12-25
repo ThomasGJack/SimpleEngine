@@ -6,10 +6,10 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2};
 use se_command::entity_by_id;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_net::{ClientOptions, LagSettings, NetClient, NetId, Player, ServerConfig};
 use se_vehicle::controls::drive_input;

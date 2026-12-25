@@ -7,9 +7,9 @@
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bevy_ecs::world::World;
 use renet2_netcode::{ClientAuthentication, NativeSocket, NetcodeClientTransport};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_net::{
     ClientOptions, ClientState, MoveInput, NETCODE_PROTOCOL_ID, NetClient, NetServer,
     ReplicationRegistry, ServerConfig,

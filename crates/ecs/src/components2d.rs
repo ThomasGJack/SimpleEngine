@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Réglages d'éclairage 2D de la scène (à poser sur une seule entité).

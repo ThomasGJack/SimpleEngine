@@ -1,10 +1,10 @@
 //! Incendie : la nuit, un marché en bois et en toile. La chaleur se propage pour de vrai
 //! (`se_heat`) ; toucher allume, tenir le doigt arrose.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{EntityId, MatterRequest, assign_ids, matter_command};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{
     Environment, Heat, Material3d, ParticleBlend, ParticleEmitter, Pattern, PointLight, Spray,
     SprayAgent, Transform3d,

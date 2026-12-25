@@ -9,8 +9,8 @@
 
 use std::time::Duration;
 
-use bevy_ecs::world::World;
 use se_command::{CommandHistory, EntityId};
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Heat, find_entity};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};

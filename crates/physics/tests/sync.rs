@@ -17,7 +17,7 @@ fn floor(engine: &mut Engine) {
         .spawn((Transform::from_xy(0.0, -0.5), Collider::cuboid(50.0, 0.5)));
 }
 
-fn pos(engine: &Engine, e: bevy_ecs::entity::Entity) -> Vec2 {
+fn pos(engine: &Engine, e: se_ecs::entity::Entity) -> Vec2 {
     engine.world.get::<Transform>(e).unwrap().translation
 }
 

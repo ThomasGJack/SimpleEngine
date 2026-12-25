@@ -5,7 +5,7 @@
 //! Les rotations sont en **degrés** (angles d'Euler, ordre Y puis X puis Z : lacet, tangage,
 //! roulis), plus simples à écrire pour un humain ou une IA qu'un quaternion.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use glam::{DVec3, EulerRot, Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 

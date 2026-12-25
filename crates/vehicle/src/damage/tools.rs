@@ -2,10 +2,10 @@
 //! réparer. L'éditeur, le MCP et Luau partagent ces fonctions ; chaque changement est une
 //! [`Command`], donc annulable.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId, Signal, Signals};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{SerializedComponents, Transform3d};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

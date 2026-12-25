@@ -5,11 +5,11 @@
 //! [`crate::walk`] quand elle est branchée, sinon [`apply_input`] (monde sans obstacle).
 
 use crate::interpolation::NetPose;
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Transform, Transform3d};
 
 /// Vitesse de déplacement d'un joueur, en mètres par seconde.

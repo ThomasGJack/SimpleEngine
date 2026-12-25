@@ -4,11 +4,11 @@
 
 use std::time::Duration;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use se_camera::solo::{HiddenBody, apply_blur, show_vehicle, vehicle_kind};
 use se_camera::{CameraOptions, CameraPose, CameraRig, Look, Subject, SubjectKind};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, PlayerCamera, Transform3d};
 use se_net::NetClient;
 use se_vehicle::{Vehicle, VehicleClient};

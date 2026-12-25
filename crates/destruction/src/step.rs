@@ -8,17 +8,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use bevy_ecs::change_detection::{DetectChanges, DetectChangesMut, Tick};
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, QueryState, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::{Mut, World};
 use glam::{DVec3, Quat, Vec3};
 use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, WorldSounds};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
+use se_ecs::change_detection::{DetectChanges, DetectChangesMut, Tick};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, QueryState, With};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::{Mut, World};
 use se_ecs::{Heat, Material3d, Model3d, RealMaterial, Transform3d, local_origin};
 use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
@@ -1676,7 +1676,7 @@ pub(crate) fn break_up(
 /// Retire des composants d'autres crates, connus par leur nom.
 pub(crate) fn forget(
     registry: &se_ecs::ComponentRegistry,
-    e: &mut bevy_ecs::world::EntityWorldMut<'_>,
+    e: &mut se_ecs::world::EntityWorldMut<'_>,
     names: &[&str],
 ) {
     for name in names {

@@ -1,8 +1,8 @@
 //! Ce qui arrête le regard : décor, relief et murs du monde physique.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_physics::{BodyKind, Physics3d, QueryFilter3d, RayQuery3d, RigidBody3d};
 use se_vehicle::Vehicle;
 

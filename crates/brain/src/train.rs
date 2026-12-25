@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::arena::{Arena, EVAL_SEED_OFFSET, Episode};

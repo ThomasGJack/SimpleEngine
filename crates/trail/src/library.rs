@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bevy_ecs::prelude::Resource;
+use se_ecs::prelude::Resource;
 
 use crate::{TrailError, TrailFile};
 

@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::component::Component;
-use bevy_ecs::query::{Has, Or, With, Without};
-use bevy_ecs::world::World;
 use joueurs::{differences, poses};
 use se_command::CommandHistory;
 use se_core::TickProfile;
+use se_ecs::component::Component;
+use se_ecs::query::{Has, Or, With, Without};
+use se_ecs::world::World;
 use se_ecs::{EntityId, Heat, LiquidTank, Power, RealMaterial, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContent, ToolContext, handle_request};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};

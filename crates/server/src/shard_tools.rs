@@ -4,8 +4,8 @@
 //! Sans cluster (serveur seul), seuls `set_layer` et `shard_metrics` / `list_shards`
 //! (qui le disent) répondent ; les autres expliquent comment lancer un cluster.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec2;
+use se_ecs::entity::Entity;
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::{Layer, NetId};
 use se_shard::{Ghost, ShardNode};

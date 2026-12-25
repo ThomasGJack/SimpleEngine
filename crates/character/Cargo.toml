@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 se_core.workspace = true
 se_ecs.workspace = true
-bevy_ecs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

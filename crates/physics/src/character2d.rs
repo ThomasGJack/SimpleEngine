@@ -1,11 +1,11 @@
 //! Contrôleur de personnage dans le monde physique 2D (voir [`crate::character`]) : vue de
 //! dessus ou vue de côté selon [`CharacterView`]. La position est le centre du sprite.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use rapier2d::parry::query::{ShapeCastOptions, contact};
 use rapier2d::prelude as rp;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 use crate::RigidBody;
 use crate::character::{

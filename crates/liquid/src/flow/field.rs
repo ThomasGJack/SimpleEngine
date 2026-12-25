@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::entity_by_id;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Climate, EntityId, Environment, FlowEdge, LiquidFlow, LiquidGate, LiquidSource, LiquidTank,
     LivingSky, LocalTransform, Parent, Transform3d, Weather,
@@ -666,7 +666,7 @@ pub(crate) fn step_flows(
         .iter(world)
         .map(|(e, id, flow, t)| (e, id.copied(), flow.clone(), t.translation))
         .collect();
-    let mut old = world.query_filtered::<Entity, bevy_ecs::query::With<FlowField>>();
+    let mut old = world.query_filtered::<Entity, se_ecs::query::With<FlowField>>();
     let orphans: Vec<Entity> = old
         .iter(world)
         .filter(|e| world.get::<LiquidFlow>(*e).is_none())

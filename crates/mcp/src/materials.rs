@@ -319,7 +319,7 @@ impl ToolContext<'_> {
         let world = &mut self.engine.world;
         let targets: Vec<(EntityId, Material3d)> = if all {
             let mut query = world.query::<(
-                bevy_ecs::entity::Entity,
+                se_ecs::entity::Entity,
                 &se_ecs::Model3d,
                 Option<&Material3d>,
             )>();
@@ -479,7 +479,7 @@ impl ToolContext<'_> {
     fn render_style(&mut self) -> Option<(EntityId, RenderStyle)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
-        let mut query = world.query::<(bevy_ecs::entity::Entity, &RenderStyle)>();
+        let mut query = world.query::<(se_ecs::entity::Entity, &RenderStyle)>();
         let (entity, style) = query.iter(world).next().map(|(e, s)| (e, *s))?;
         id_of(world, entity).map(|id| (id, style))
     }
