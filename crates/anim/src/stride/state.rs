@@ -32,6 +32,8 @@ const HURRY: f32 = 1.0;
 /// nerveux fait demi-tour d'un coup : elle emmène le corps entier, pieds compris, et la foulée
 /// continue de l'autre côté sans croiser les jambes.
 const WHIP: f32 = 8.0;
+/// Saut de vitesse (m/s) qu'aucune jambe ne donne en un pas de temps : le contrôleur nerveux.
+const JOLT: f32 = 1.2;
 /// Un appui resté en arrière de sa place de plus que `.0` presse le pas, tout à fait `.1`
 /// plus loin (m, corps de référence).
 const LATE: (f32, f32) = (0.1, 0.1);
@@ -654,7 +656,7 @@ impl Moment {
         };
         let mut best: Option<(f32, (f64, f32, Vec3))> = None;
         for i in 0..=FOOTING {
-            let far = (i + 1) / 2;
+            let far = i.div_ceil(2);
             let shift = way * (step * far as f32 * if i % 2 == 1 { 1.0 } else { -1.0 });
             let near = 0.4 * far as f32;
             if best.as_ref().is_some_and(|(score, _)| *score <= near) {
@@ -799,6 +801,20 @@ impl Moment {
         self.effort = turned(angle, self.effort);
     }
 
+    /// Change la part d'appui du cycle. En ralentissant, elle grandit et rattraperait un pied qui
+    /// vient de décoller : le cycle avance avec elle, et ce pied garde l'avancement de son vol.
+    fn linger(&mut self, more: f32) {
+        let first = (0..2)
+            .filter(|&side| self.stepping && !self.feet[side].planted)
+            .min_by(|&a, &b| self.swing(a).total_cmp(&self.swing(b)));
+        let flown = first.map(|side| (side, self.swing(side)));
+        self.duty += more;
+        if let Some((side, swing)) = flown.filter(|_| more > 0.0) {
+            let phase = self.duty + swing * (1.0 - self.duty);
+            self.phase = (phase - 0.5 * side as f32).rem_euclid(1.0);
+        }
+    }
+
     fn tick(&mut self, body: &Body<'_>, velocity: Vec3, spin: f32, h: f32) {
         let size = body.size();
         let time = size.sqrt();
@@ -810,6 +826,9 @@ impl Moment {
         } else {
             spin
         };
+        // Lancé puis arrêté net : les pieds en l'air visaient bien plus loin que lui.
+        let lost = self.velocity.with_y(0.0).length() - velocity.with_y(0.0).length();
+        self.whirled |= lost > JOLT * time;
         let change = (velocity - self.velocity).with_y(0.0) * 18.0;
         self.velocity += (velocity - self.velocity) * toward(18.0, h);
         self.spin += (spin - self.spin) * toward(16.0, h);
@@ -860,7 +879,7 @@ impl Moment {
         // Pivoter : un pas par radian environ.
         pace = pace.max(60.0 * self.spin.abs().min(3.0));
         self.cadence += (pace - self.cadence) * toward(9.0 / time, h);
-        self.duty += (duty(speed, size) - self.duty) * toward(9.0 / time, h);
+        self.linger((duty(speed, size) - self.duty) * toward(9.0 / time, h));
         if !self.stepping {
             self.start(body, walking);
         }

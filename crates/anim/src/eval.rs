@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use glam::{DVec3, Mat4, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::world::{EntityRef, World};
 use se_ecs::{Animator, Model3d, SeatStyle, Sitting, Transform3d};
@@ -21,7 +21,7 @@ use crate::pose::{BoneMask, LocalPose, palette};
 use crate::ragdoll::{self, Ragdoll};
 use crate::sitting::apply_sitting;
 use crate::skeleton::Skeleton;
-use crate::stride::{Stride, StrideState, standing_now, stride_pose};
+use crate::stride::{GaitCache, Stride, StrideState, standing_now, stride_pose};
 use crate::system::AnimSettings;
 
 /// Résultat de l'évaluation.
@@ -141,6 +141,28 @@ pub(crate) fn strides(entity: &EntityRef<'_>) -> bool {
             .is_some_and(Interaction::started)
 }
 
+/// Un modèle qui regarde vers +Z (Mixamo) avancerait à reculons : quand la foulée le porte, il
+/// se retourne et regarde vers −Z, comme tout ce qui déplace un personnage s'y attend. Assis,
+/// c'est son siège qui l'oriente.
+fn turned(world: &World, assets: &AnimAssets, model: &str, entity: &EntityRef<'_>) -> bool {
+    if entity.get::<Stride>().is_none_or(|s| !s.enabled) || entity.contains::<Sitting>() {
+        return false;
+    }
+    entity.get::<StrideState>().map_or_else(
+        || {
+            world
+                .get_resource::<GaitCache>()
+                .and_then(|c| c.get(assets, model).ok())
+                .is_some_and(|gait| gait.faces_back())
+        },
+        |state| state.gait().faces_back(),
+    )
+}
+
+fn half_turn() -> Quat {
+    Quat::from_rotation_y(std::f32::consts::PI)
+}
+
 /// Pose de la foulée, `None` si le modèle n'a pas de jambes reconnues.
 fn striding(
     (world, assets): (&World, &AnimAssets),
@@ -152,7 +174,12 @@ fn striding(
     if !strides(entity) {
         return None;
     }
-    let place = (origin, root);
+    let front = if turned(world, assets, model, entity) {
+        half_turn()
+    } else {
+        Quat::IDENTITY
+    };
+    let place = (origin, root * Mat4::from_quat(front));
     if let Some(state) = entity.get::<StrideState>() {
         return Some(stride_pose(state, skeleton, place, alpha));
     }
@@ -207,6 +234,14 @@ pub(crate) fn base_pose(
         let t = emote.time + extra * emote.speed;
         let layer = LocalPose::sample(skeleton, &clip, t, false);
         pose.blend_masked(&layer, emote.weight_at(t, clip.duration), &mask);
+    }
+    if turned(world, assets, model, entity) {
+        for (node, trs) in skeleton.nodes.iter().zip(&mut pose.nodes) {
+            if node.parent.is_none() {
+                trs.translation = half_turn() * trs.translation;
+                trs.rotation = half_turn() * trs.rotation;
+            }
+        }
     }
     pose
 }

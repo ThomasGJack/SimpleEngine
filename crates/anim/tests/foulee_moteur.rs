@@ -8,7 +8,7 @@ use se_anim::{Stride, evaluate_entity, install_anim};
 use se_core::Engine;
 use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
-use se_physics::{Collider3d, ColliderShape3d};
+use se_physics::{CharacterController, CharacterMotion, Collider3d, ColliderShape3d};
 
 const FRAMES: usize = 6;
 
@@ -165,6 +165,113 @@ fn a_seated_or_missing_stride_costs_nothing() {
     e.world.get_mut::<Stride>(who).unwrap().enabled = false;
     e.tick();
     assert!(e.world.get::<se_anim::stride::StrideState>(who).is_none());
+}
+
+/// Un personnage neuf ou importé, petit ou grand, conduit comme par le modèle de jeu : la touche
+/// tenue devient la vitesse voulue du contrôleur, rien d'autre. Il monte un escalier, tourne à
+/// l'étage et s'arrête.
+#[test]
+fn keys_alone_make_anyone_walk() {
+    const RISE: f32 = 0.17;
+    const TREAD: f32 = 0.30;
+    const FIRST: f32 = 9.0;
+    let ground = |p: Vec3| {
+        let up = ((-p.z - FIRST) / TREAD).floor() + 1.0;
+        up.clamp(0.0, 8.0) * RISE
+    };
+    let mut bad = Vec::new();
+    for (model, scale) in [
+        ("models/personnage.glb", 0.68),
+        ("models/personnage.glb", 1.2),
+        ("models/mixamo_demo.glb", 1.0),
+    ] {
+        for (speed, motion) in [
+            (1.4, CharacterMotion::Nervous),
+            (1.4, CharacterMotion::Realistic),
+            (6.0, CharacterMotion::Nervous),
+            (6.0, CharacterMotion::Realistic),
+        ] {
+            let mut e = engine();
+            se_physics::install_physics3d(&mut e, se_physics::Physics3dConfig::default()).unwrap();
+            slab(&mut e, Vec3::new(0.0, -0.5, 0.0), [60.0, 0.5, 60.0]);
+            for i in 0..8 {
+                let half = RISE * (i + 1) as f32 / 2.0;
+                let front = FIRST + i as f32 * TREAD;
+                slab(
+                    &mut e,
+                    Vec3::new(0.0, half, -(front + 20.0)),
+                    [40.0, half, 20.0],
+                );
+            }
+            let who = walker(&mut e, Vec3::ZERO);
+            {
+                let mut entity = e.world.entity_mut(who);
+                entity.get_mut::<Model3d>().unwrap().model = model.to_owned();
+                entity.get_mut::<Transform3d>().unwrap().scale = Vec3::splat(scale);
+                let mut keys = CharacterController::default();
+                keys.config.motion = motion;
+                entity.insert(keys);
+            }
+            let step = e.step().as_secs_f32();
+            let up = (FIRST + 8.0 * TREAD + 3.0) / speed + 1.0;
+            let mut recorder: Option<GaitRecorder> = None;
+            let mut backward = 0;
+            for tick in 0..((up + 4.0) / step) as usize {
+                let now = tick as f32 * step;
+                let wish = match now - up {
+                    t if t < 0.0 => Vec3::NEG_Z,
+                    t if t < 2.0 => Vec3::X,
+                    _ => Vec3::ZERO,
+                };
+                let mut keys = e.world.get_mut::<CharacterController>(who).unwrap();
+                keys.input.wish = wish * speed;
+                let was = *e.world.get::<Transform3d>(who).unwrap();
+                e.tick();
+                let is = *e.world.get::<Transform3d>(who).unwrap();
+                for i in 0..FRAMES {
+                    let alpha = i as f32 / FRAMES as f32;
+                    let mut shown = is;
+                    shown.set_position(was.position().lerp(is.position(), f64::from(alpha)));
+                    let turn = (is.rotation.y - was.rotation.y + 540.0).rem_euclid(360.0) - 180.0;
+                    shown.rotation.y = was.rotation.y + turn * alpha;
+                    let pose = evaluate_entity(&e.world, who, alpha * step, Some(shown)).unwrap();
+                    recorder
+                        .get_or_insert_with(|| {
+                            GaitRecorder::new(pose.skeleton.clone(), None, step / FRAMES as f32)
+                                .unwrap()
+                        })
+                        .push(&pose.globals, pose.root, pose.origin, &ground);
+                    let side = |a: &str, b: &str| pose.position(a).or_else(|| pose.position(b));
+                    // Les côtés du personnage du moteur sont nommés comme vus de face.
+                    let left = side("cuisse.D", "mixamorig:LeftUpLeg").unwrap();
+                    let right = side("cuisse.G", "mixamorig:RightUpLeg").unwrap();
+                    let ahead = Vec3::Y.cross(right - left);
+                    backward += usize::from(
+                        wish != Vec3::ZERO && now > 0.5 && now < up && ahead.dot(wish) < 0.0,
+                    );
+                }
+            }
+            let r = recorder.unwrap().report().unwrap();
+            // Une vitesse qui change d'un coup emporte le corps entier, appuis compris.
+            let held = |f: &&se_anim::gait::Footfall| {
+                let end = f.end_s.unwrap_or(f32::MAX);
+                let key = |at: f32| f.start_s < at + 0.15 && end > at - 0.05;
+                motion == CharacterMotion::Realistic || !(key(0.0) || key(up) || key(up + 2.0))
+            };
+            let slip = r.footfalls.iter().filter(held).map(|f| f.slip_cm);
+            let slip = slip.fold(0.0, f32::max);
+            let height = e.world.get::<Transform3d>(who).unwrap().translation.y;
+            // Un escalier pris à 6 m/s n'a pas de mesure humaine : le pied y ripe un peu.
+            let most = if speed < 2.0 { 1.0 } else { 2.5 };
+            if slip > most || backward > 0 || (height - 8.0 * RISE).abs() > 0.05 {
+                bad.push(format!(
+                    "{model} ×{scale}, {speed} m/s, {motion:?} : glisse de {slip:.2} cm, \
+                     {backward} images à reculons, monté à {height:.2} m"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// Coût de 100 personnages : pas de temps et images. Lancé à la main, en version optimisée.

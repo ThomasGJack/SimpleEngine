@@ -58,7 +58,7 @@ cargo run -p client --example character_creator
 
 Trois méthodes, selon ce que tu veux contrôler.
 
-**Marche réaliste** (`Stride`) est le plus simple. Ajoute ce composant, déplace l'entité comme tu veux : les pieds se posent où il faut, sans glisser, sur le plat, en virage, en pente et dans un escalier. La foulée s'adapte à la vitesse et à la taille. Le modèle n'a besoin d'aucune animation, seulement d'un squelette humain (celui de Mixamo convient)..
+**Marche réaliste** (`Stride`) est le plus simple. Ajoute ce composant, déplace l'entité comme tu veux : les pieds se posent où il faut, sans glisser, sur le plat, en virage, en pente et dans un escalier. La foulée s'adapte à la vitesse et à la taille. Le modèle n'a besoin d'aucune animation, seulement d'un squelette humain (celui de Mixamo convient, même s'il regarde de l'autre côté : il est retourné tout seul).
 
 ```lua
 function on_start(self)

@@ -1,5 +1,6 @@
 //! Foulée dans le moteur : chaque personnage avance d'un pas de temps d'après sa place.
 
+use std::f32::consts::PI;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec3};
@@ -11,7 +12,7 @@ use se_ecs::{AttachedTo, Model3d, Sitting, Transform3d};
 use se_physics::{Physics3d, QueryFilter3d};
 
 use super::cycle::size_of;
-use super::{GaitCache, Placed, Stride, StrideState};
+use super::{GaitCache, ModelGait, Placed, Stride, StrideState};
 use crate::active_ragdoll::ActiveRagdoll;
 use crate::assets::AnimAssets;
 use crate::emote::Emote;
@@ -70,9 +71,12 @@ fn is_carried(entity: &EntityRef<'_>) -> bool {
             .is_some_and(|m| m.mask.is_empty() && m.time >= m.fade)
 }
 
-fn whereabouts(entity: &EntityRef<'_>) -> (DVec3, f32, f32) {
+/// Place, lacet du modèle et échelle. Un modèle qui regarde vers +Z est retourné à l'affichage
+/// (voir `eval::turned`) : son lacet aussi.
+fn whereabouts(entity: &EntityRef<'_>, gait: &ModelGait) -> (DVec3, f32, f32) {
     let t = entity.get::<Transform3d>().copied().unwrap_or_default();
-    (t.position(), t.rotation.y.to_radians(), t.scale.y)
+    let back = if gait.faces_back() { PI } else { 0.0 };
+    (t.position(), t.rotation.y.to_radians() + back, t.scale.y)
 }
 
 fn step_one(
@@ -89,7 +93,7 @@ fn step_one(
         .get_resource::<GaitCache>()?
         .get(assets, &model.model)
         .ok()?;
-    let (place, yaw, scale) = whereabouts(&entity);
+    let (place, yaw, scale) = whereabouts(&entity, &gait);
     let mut state = match entity.get::<StrideState>() {
         Some(state) if Arc::ptr_eq(state.gait(), &gait) => state.clone(),
         _ => StrideState::standing(gait, place, yaw, scale),
@@ -152,7 +156,7 @@ pub(crate) fn standing_now(
 ) -> Option<StrideState> {
     entity.get::<Stride>().filter(|s| s.enabled)?;
     let gait = world.get_resource::<GaitCache>()?.get(assets, model).ok()?;
-    let (place, yaw, scale) = whereabouts(entity);
+    let (place, yaw, scale) = whereabouts(entity, &gait);
     let mut state = StrideState::standing(gait, place, yaw, scale);
     state.loose = true;
     Some(state)
