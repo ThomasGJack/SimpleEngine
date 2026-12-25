@@ -29,7 +29,7 @@ use se_render::{
 };
 use se_vehicle::damage::details::axles;
 use se_vehicle::damage::step::{WHEEL_TURN, body_box};
-use se_vehicle::damage::{Detail, Layout, Role, bent};
+use se_vehicle::damage::{Detail, Layout, Parts, Role, bent};
 use se_vehicle::hull::settle;
 use se_vehicle::mechanism::{Around, Mechanism, Part, Rig};
 use se_vehicle::{
@@ -167,6 +167,9 @@ pub struct CarViews {
     /// Boule des feux lointains.
     ball: Option<ModelId>,
     fallen: HashMap<Entity, FallenView>,
+    /// Voitures dont le choc rejoué n'a pas encore arraché de pièce, et ce qui leur manquait
+    /// déjà : leurs pièces neuves au sol attendent.
+    holding: HashMap<EntityId, Parts>,
     shards: Vec<Shards>,
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
@@ -265,6 +268,7 @@ impl CarViews {
             order.then(a.entity.cmp(&b.entity))
         });
         let here: HashSet<Entity> = rows.iter().map(|r| r.entity).collect();
+        self.holding.clear();
         let [fresh, old] = &mut self.retired;
         self.free.append(old);
         std::mem::swap(fresh, old);
@@ -495,13 +499,18 @@ impl CarViews {
                 dents,
                 broken: parts.broken,
                 loose: parts.loose,
-                gone: d.gone,
+                gone: parts.gone,
                 cracks: (parts.cracks.iter().copied())
                     .filter(|c| c.is_finite())
                     .collect(),
                 center: (low + high) * 0.5,
             }
         });
+        if let (true, Some(id)) = (holds, world.get::<EntityId>(row.entity)) {
+            let parts = view.before.as_ref().or(damage);
+            self.holding
+                .insert(*id, parts.map(|d| d.gone).unwrap_or_default());
+        }
         self.fold(&mut view, &car, wreck.as_ref(), gpu, paint, look.wait);
         if !holds || view.before.is_none() {
             if known {
@@ -1079,6 +1088,10 @@ impl CarViews {
             let (Some(model), Ok(entity_ref)) = (view.model, world.get_entity(entity)) else {
                 continue;
             };
+            let held = view.piece.owner.and_then(|o| self.holding.get(&o));
+            if held.is_some_and(|gone| !gone.has(view.piece.part)) {
+                continue;
+            }
             let place: Transform3d =
                 interpolated_transform3d(&entity_ref, look.alpha).unwrap_or_default();
             let mut at = place.seen_from(scene.origin).matrix();

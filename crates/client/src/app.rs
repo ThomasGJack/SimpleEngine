@@ -1996,7 +1996,8 @@ impl App {
     ) {
         let step = self.engine.step();
         let position = self.engine.tick_count() as f64 - 1.0 + f64::from(self.engine.alpha());
-        let after = position + elapsed.as_secs_f64() / step.as_secs_f64();
+        let speed = f64::from(se_core::GameSpeed::of(&self.engine.world));
+        let after = position + speed * elapsed.as_secs_f64() / step.as_secs_f64();
         let goal = self.engine.tick_count() as f64;
         let ready =
             self.shown.is_some() && !self.paused && after >= goal && self.pacing.render_thread();
@@ -2034,7 +2035,7 @@ impl App {
             gap,
             || self.game_logic(elapsed, profiler),
             |at| {
-                let position = clock.shown(after, at.duration_since(now), step);
+                let position = clock.shown(after, at.duration_since(now), step, speed);
                 let dt = at.duration_since(last).as_secs_f32();
                 let lit = lit.as_mut().map(|(r2d, _)| r2d);
                 let status = shown.draw(&mut renderer, lit, position, dt);
@@ -2544,12 +2545,13 @@ impl App {
         // quand les ticks sont longs, pour garder un mouvement régulier).
         let tick = self.engine.tick_count() as f64;
         let position = tick - 1.0 + f64::from(self.engine.alpha());
+        let speed = f64::from(se_core::GameSpeed::of(&self.engine.world));
         let position = match &self.shown {
             Some(shown) if self.paused && shown.at > tick - 1.0 && shown.at <= tick => shown.at,
             _ if self.paused => position,
             _ => self
                 .clock
-                .shown(position, now.elapsed(), self.engine.step())
+                .shown(position, now.elapsed(), self.engine.step(), speed)
                 .clamp(tick - 1.0, tick),
         };
         let alpha = (position - (tick - 1.0)) as f32;
