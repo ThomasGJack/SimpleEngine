@@ -1118,7 +1118,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent sons de contact en même temps prennent moins de 1 ms d'un cœur par bloc de 10 ms de son, sur le PC fixe ;
   - **débutant :** un objet posé dans la scène avec sa matière a le bon son sans fichier audio à chercher ;
   - par MCP, « compare le bruit de ce verre à la référence » rend l'écart, les deux spectres et les deux sons.
-- **État (25 décembre 2026) :** tout est codé, sauf la preuve par de vrais enregistrements. RealImpact ne porte pas de licence sur ses données : rien n'en a été repris. Le calcul est jugé contre six objets mesurés en laboratoire, dont quatre n'ont pas réglé le calcul (`docs/decisions.md`). Reste à faire : dix objets enregistrés, un moteur à régime connu, l'essai à l'aveugle, le coût sur le PC fixe et la durée des notes aiguës d'un verre à pied, encore trop longue.
+- **État (25 décembre 2026) :** tout est codé, sauf la preuve par de vrais enregistrements. RealImpact ne porte pas de licence sur ses données : rien n'en a été repris. Le calcul est jugé contre six objets mesurés en laboratoire, dont quatre n'ont pas réglé le calcul (`docs/decisions.md`). Reste à faire : dix objets enregistrés, un moteur à régime connu, l'essai à l'aveugle, et la durée des notes, encore trop longue pour un verre à pied et une plaque pendue. Coût tenu sur le PC fixe : 0,95 ms au pire.
 
 ## Bloc AW — Nature vérifiée
 
