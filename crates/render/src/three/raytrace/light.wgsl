@@ -849,7 +849,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let step = i32(params.size.z);
     // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
-    let wide = step <= 2;
+    let wide = step <= 3;
     let reach = select(1, 2, wide);
     var kernel = array<f32, 3>(0.5, 0.25, 0.0);
     if wide {
