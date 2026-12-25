@@ -21,6 +21,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, avec le même résultat au bit près. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent environ dix fois moins qu'avant ce changement.
 
 ### Interne
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.

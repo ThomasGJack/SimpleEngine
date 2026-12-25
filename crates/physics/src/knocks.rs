@@ -161,6 +161,13 @@ impl KnockRecorder {
         (knocks.into_values().collect(), rubs)
     }
 
+    /// Tick où rien ne pousse rien : aucun appui à comparer au prochain choc.
+    pub(crate) fn quiet(&mut self) {
+        self.knocks.clear();
+        self.rubs.clear();
+        self.rest.clear();
+    }
+
     /// Retient les vitesses avant un sous-pas : un choc est ce qu'il en reste en moins.
     pub(crate) fn watch(&mut self, world: &rp::PhysicsWorld) {
         self.stamp = self.stamp.wrapping_add(1);

@@ -23,6 +23,7 @@ les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire
 | `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
 | `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
 | `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
+| `src/pipeline/physics_pipeline/glide.rs`, `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_world.rs` | Des corps cinématiques seuls éveillés coûtaient un pas entier : solveur, arbres, îlots | `PhysicsWorld::glide` les pose à leur place s'ils n'approchent de rien qu'ils pourraient toucher ; sinon il ne change rien et demande un vrai pas |
 
 ## Contacts 3D : positions en 64 bits, efforts en 32 bits
 
