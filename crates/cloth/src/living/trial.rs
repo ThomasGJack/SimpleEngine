@@ -21,7 +21,7 @@ struct Garment {
     rest: Vec<Vec3>,
     faces: Vec<[u32; 3]>,
     cuts: Vec<[Vec2; 3]>,
-    /// 1 : dos du t-shirt ; 2 : ceinture du short.
+    /// 1 : dos du t-shirt ; 2 : ceinture du short ; 4 : ourlet ou col, cousu double.
     marks: Vec<u8>,
     /// Ourlets du dos et de devant, bas du dos, ventre.
     points: [usize; 4],
@@ -66,8 +66,10 @@ pub struct Measures {
     pub low_back: f32,
     /// Écart du ventre.
     pub belly: f32,
-    /// Écart de tous les points du t-shirt, foulée moyenne.
+    /// Écart du point le plus enfoncé dans le corps.
     pub deepest: f32,
+    /// Même chose entre deux membres (aisselles, entrejambe), où les peaux se touchent.
+    pub pinched: f32,
     /// Vitesse moyenne du t-shirt, dans le repère du coureur.
     pub speed: f32,
     /// Plus grande vitesse d'un point, en moyenne.
@@ -115,8 +117,9 @@ impl Runner {
     pub fn read(data: &[u8]) -> Result<Self, ClothError> {
         Self::parse(&mut Reader(data)).ok_or_else(|| ClothError::Mesh {
             garment: "coureur de référence".into(),
-            message: "fichier course.bin incomplet ; le refaire avec tools/tissu/reference_course.py"
-                .into(),
+            message:
+                "fichier course.bin incomplet ; le refaire avec tools/tissu/reference_course.py"
+                    .into(),
         })
     }
 
@@ -173,8 +176,8 @@ impl Runner {
         runner.waist = (0..mean.len())
             .filter(|i| (mean[*i].y - 0.98).abs() < 0.06 && mean[*i].x.abs() < 0.03)
             .collect();
-        let middle = runner.waist.iter().map(|i| mean[*i].z).sum::<f32>()
-            / runner.waist.len().max(1) as f32;
+        let middle =
+            runner.waist.iter().map(|i| mean[*i].z).sum::<f32>() / runner.waist.len().max(1) as f32;
         runner.waist.retain(|i| mean[*i].z < middle);
         Some(runner)
     }
@@ -263,7 +266,13 @@ impl Runner {
                 fabric,
                 &garment.rest,
                 &garment.faces,
-                |k| Cut::Pattern(garment.cuts[k]),
+                |k| {
+                    let double = garment.marks[k] & 4 != 0;
+                    (
+                        Cut::Pattern(garment.cuts[k]),
+                        if double { 2.0 } else { 1.0 },
+                    )
+                },
                 splits,
                 |p| {
                     if belt.iter().any(|q| q.distance(p) < 1e-5) {
@@ -281,7 +290,6 @@ impl Runner {
                 Vec3::NEG_Z * PACE
             });
             wind.carried = Vec3::Z * speed;
-            wind.flutter = 0.6;
             piece.air = Some(wind);
             piece.under = (g == 0).then_some(0);
             loom.add(piece);
@@ -312,7 +320,11 @@ impl Runner {
                     back[*i as usize] |= m & 1 != 0;
                 }
             }
-            for (k, [a, b]) in loom.pieces[1].shape.middles[..level].iter().flatten().enumerate() {
+            for (k, [a, b]) in loom.pieces[1].shape.middles[..level]
+                .iter()
+                .flatten()
+                .enumerate()
+            {
                 back[shirt.rest.len() + k] = back[*a as usize] && back[*b as usize];
             }
             back
@@ -362,6 +374,7 @@ struct Book {
     gaps: Vec<[f32; 3]>,
     spots: Vec<[f32; 2]>,
     deepest: f32,
+    pinched: f32,
     speed: Vec<f32>,
     fastest: Vec<f32>,
     stretch: Vec<f32>,
@@ -383,7 +396,8 @@ impl Book {
         };
         let body = &runner.body;
         let away = |piece: &Piece, i: usize| piece.gap(body, skin, i);
-        let all = |piece: &Piece| -> Vec<f32> { (0..piece.x.len()).map(|i| away(piece, i)).collect() };
+        let all =
+            |piece: &Piece| -> Vec<f32> { (0..piece.x.len()).map(|i| away(piece, i)).collect() };
         let (shirts, shorts) = (all(shirt), all(short));
         let mean = |v: &mut dyn Iterator<Item = f32>| {
             let (sum, n) = v.fold((0.0, 0), |(s, n), x| (s + x, n + 1));
@@ -391,19 +405,34 @@ impl Book {
         };
         self.gaps.push([
             mean(&mut shirts.iter().copied()),
-            mean(&mut shirts.iter().zip(back).filter(|(_, b)| **b).map(|(g, _)| *g)),
+            mean(
+                &mut shirts
+                    .iter()
+                    .zip(back)
+                    .filter(|(_, b)| **b)
+                    .map(|(g, _)| *g),
+            ),
             mean(&mut shorts.iter().copied()),
         ]);
         let points = runner.garments[0].points;
         self.spots.push([shirts[points[2]], shirts[points[3]]]);
-        self.deepest = shirts.iter().chain(&shorts).copied().fold(self.deepest, f32::min);
+        for (piece, gaps) in [(shirt, &shirts), (short, &shorts)] {
+            for (i, gap) in gaps.iter().enumerate() {
+                if *gap < 0.0 && piece.between(body, skin, i) {
+                    self.pinched = self.pinched.min(*gap);
+                } else {
+                    self.deepest = self.deepest.min(*gap);
+                }
+            }
+        }
         for (hem, i) in self.hems.iter_mut().zip(points) {
             hem.push(shirt.x[i].y);
         }
         self.waist
             .push(mean(&mut runner.waist.iter().map(|i| skin[*i].y)));
         let speeds: Vec<f32> = shirt.v.iter().map(|v| (*v - pace).length()).collect();
-        self.speed.push(mean(&mut speeds.iter().map(|v| v * v)).sqrt());
+        self.speed
+            .push(mean(&mut speeds.iter().map(|v| v * v)).sqrt());
         self.fastest.push(
             speeds
                 .iter()
@@ -414,7 +443,8 @@ impl Book {
         let mut stretch = shirt.stretch();
         stretch.sort_by(f32::total_cmp);
         self.stretch.push(stretch[stretch.len() * 99 / 100] - 1.0);
-        self.shirts.push(shirt.x.iter().map(|x| *x - ahead).collect());
+        self.shirts
+            .push(shirt.x.iter().map(|x| *x - ahead).collect());
     }
 
     fn close(self, around: usize) -> Measures {
@@ -457,7 +487,11 @@ impl Book {
             .map(|k| k as f32 / 10.0)
             .max_by(|a, b| fit(*a).total_cmp(&fit(*b)))
             .unwrap_or(0.0);
-        let apart: Vec<f32> = self.hems[0].iter().zip(&self.waist).map(|(h, w)| h - w).collect();
+        let apart: Vec<f32> = self.hems[0]
+            .iter()
+            .zip(&self.waist)
+            .map(|(h, w)| h - w)
+            .collect();
         // Raie la plus haute de l'ourlet, en battements par foulée.
         let beats = (1..8)
             .max_by(|a, b| {
@@ -483,9 +517,8 @@ impl Book {
             }
             (sum / n.max(1) as f32).sqrt()
         };
-        let pick = |f: &dyn Fn(&[f32; 3]) -> f32| {
-            mean(&self.gaps.iter().map(f).collect::<Vec<_>>())
-        };
+        let pick =
+            |f: &dyn Fn(&[f32; 3]) -> f32| mean(&self.gaps.iter().map(f).collect::<Vec<_>>());
         Measures {
             back_hem: [mean(&self.hems[0]), swing(&self.hems[0])],
             beats,
@@ -495,6 +528,7 @@ impl Book {
             low_back: mean(&self.spots.iter().map(|s| s[0]).collect::<Vec<_>>()),
             belly: mean(&self.spots.iter().map(|s| s[1]).collect::<Vec<_>>()),
             deepest: self.deepest,
+            pinched: self.pinched,
             speed: mean(&self.speed),
             fastest: mean(&self.fastest),
             stretch: mean(&self.stretch),

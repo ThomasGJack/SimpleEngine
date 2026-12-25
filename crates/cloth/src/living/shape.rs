@@ -21,7 +21,7 @@ pub struct Panel {
     pub corners: [u32; 3],
     /// Inverse de la matrice de repos dans le repère (chaîne, trame) : m00, m10, m01, m11.
     pub inverse: [f32; 4],
-    /// Aire (m²).
+    /// Aire (m²), comptée autant de fois qu'il y a d'épaisseurs cousues ensemble.
     pub area: f32,
 }
 
@@ -83,7 +83,7 @@ pub struct Mesh {
     pub batches: Vec<u32>,
     /// Plis.
     pub folds: Vec<Fold>,
-    /// Aire de chaque sommet (m²).
+    /// Aire de chaque sommet (m²), épaisseurs comprises.
     pub area: Vec<f32>,
     /// Sommet → triangles.
     pub around: Links,
@@ -174,13 +174,13 @@ impl Mesh {
         name: &str,
         rest: &[Vec3],
         faces: &[[u32; 3]],
-        cuts: &[Cut],
+        cuts: &[(Cut, f32)],
     ) -> Result<Self, ClothError> {
         let count = rest.len();
         let mut panels = Vec::with_capacity(faces.len());
         let mut area = vec![0.0f32; count];
         let mut flat = Vec::with_capacity(faces.len());
-        for (k, (face, cut)) in faces.iter().zip(cuts).enumerate() {
+        for (k, (face, (cut, layers))) in faces.iter().zip(cuts).enumerate() {
             let [a, b, c] = face.map(|i| rest[i as usize].as_dvec3());
             let (first, second) = (b - a, c - a);
             let normal = first.cross(second);
@@ -205,14 +205,15 @@ impl Mesh {
             if size < 1e-10 {
                 return Err(fail(name, format!("le triangle {k} n'a pas de surface")));
             }
+            let bulk = size * f64::from(*layers);
             panels.push(Panel {
                 corners: *face,
                 inverse: [d2.y / det, -d1.y / det, -d2.x / det, d1.x / det].map(|x| x as f32),
-                area: size as f32,
+                area: bulk as f32,
             });
             flat.push([glam::DVec2::ZERO, d1, d2]);
             for &i in face {
-                area[i as usize] += (size / 3.0) as f32;
+                area[i as usize] += (bulk / 3.0) as f32;
             }
         }
         // Arête → (triangle, sommet opposé).
@@ -236,7 +237,11 @@ impl Mesh {
             match sides[..] {
                 [(f, _)] => border[f] = true,
                 [(f, p), (g, q)] => {
-                    folds.push(fold(&panels, &flat, [*u, *v, p, q], [f, g]));
+                    // Deux épaisseurs cousues plient quatre fois plus mal, pour deux fois l'aire.
+                    let layers = 0.5 * (cuts[f].1 + cuts[g].1);
+                    let mut fold = fold(&panels, &flat, [*u, *v, p, q], [f, g]);
+                    fold.scale *= layers.powi(3);
+                    folds.push(fold);
                 }
                 _ => {
                     return Err(fail(
@@ -272,10 +277,7 @@ impl Mesh {
         let mut batch_of = vec![0u32; panels.len()];
         let mut most = 0;
         for (k, panel) in panels.iter().enumerate() {
-            let taken = panel
-                .corners
-                .iter()
-                .fold(0, |m, &i| m | used[i as usize]);
+            let taken = panel.corners.iter().fold(0, |m, &i| m | used[i as usize]);
             let batch = (!taken).trailing_zeros().min(63);
             for &i in &panel.corners {
                 used[i as usize] |= 1 << batch;
@@ -353,7 +355,7 @@ fn fold(panels: &[Panel], flat: &[[glam::DVec2; 3]], corners: [u32; 4], sides: [
 
 impl Shape {
     /// Tissu de triangles `faces`, partagés en quatre `splits` fois pour le maillage fin.
-    /// `cut` : coupe de chaque triangle. `held` : part cousue de chaque sommet fin.
+    /// `cut` : coupe de chaque triangle et nombre d'épaisseurs (2 pour un ourlet). `held` : part cousue de chaque sommet fin.
     ///
     /// # Errors
     /// Voir [`Mesh::new`].
@@ -362,13 +364,13 @@ impl Shape {
         fabric: Fabric,
         rest: &[Vec3],
         faces: &[[u32; 3]],
-        cut: impl Fn(usize) -> Cut,
+        cut: impl Fn(usize) -> (Cut, f32),
         splits: usize,
         held: impl Fn(Vec3) -> f32,
     ) -> Result<Self, ClothError> {
         let mut rest = rest.to_vec();
         let mut faces = faces.to_vec();
-        let mut cuts: Vec<Cut> = (0..faces.len()).map(cut).collect();
+        let mut cuts: Vec<(Cut, f32)> = (0..faces.len()).map(cut).collect();
         if let Some(face) = faces
             .iter()
             .find(|f| f.iter().any(|i| *i as usize >= rest.len()))
@@ -385,7 +387,10 @@ impl Shape {
             for [a, b] in &added {
                 rest.push((rest[*a as usize] + rest[*b as usize]) * 0.5);
             }
-            cuts = cuts.iter().flat_map(|c| split_cut(*c)).collect();
+            cuts = cuts
+                .iter()
+                .flat_map(|(c, layers)| split_cut(*c).map(|c| (c, *layers)))
+                .collect();
             faces = finer;
             middles.push(added);
             levels.push(Mesh::new(name, &rest, &faces, &cuts)?);
@@ -538,7 +543,7 @@ mod tests {
             Fabric::default(),
             &points,
             &faces,
-            |_| Cut::Along(Vec3::X),
+            |_| (Cut::Along(Vec3::X), 1.0),
             1,
             |p| if p.x < 1e-4 { 1.0 } else { 0.0 },
         )

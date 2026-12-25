@@ -30,11 +30,11 @@ from patron import Vetement  # noqa: E402
 def body():
     c, d = np.load(REF / "commun/humain/corps.npz"), np.load(REF / "commun/humain/course.npz")
     bones = [str(o) for o in c["os"]]
-    kept = np.array([o in ("Hips", "Spine", "Spine1", "Spine2", "Neck") or o.endswith(("Shoulder", "Arm", "UpLeg", "Leg"))
+    kept = np.array([o in ("Hips", "Spine", "Spine1", "Spine2", "Neck", "Neck1", "Head") or o.endswith(("Shoulder", "Arm", "UpLeg", "Leg"))
                      for o in bones])
     w = c["corps_poids"]
     faces = c["corps_triangles"]
-    inside = w[:, kept].sum(1) > 0.5
+    inside = (w[:, kept].sum(1) > 0.5) & (c["corps_sommets"][:, 1] < 1.62)
     faces = faces[inside[faces].all(1)]
     used, faces = np.unique(faces, return_inverse=True)
     faces = faces.reshape(-1, 3)
@@ -92,7 +92,7 @@ def garments():
         used, faces = np.unique(tri[own], return_inverse=True)
         back = np.array([pieces[i] == ("haut", "dos") for i in cut.idp[own]])
         find = {int(v): i for i, v in enumerate(used)}
-        out.append((x[used], faces.reshape(-1, 3), cut.uvt[own], back, cut.ceinture[own],
+        out.append((x[used], faces.reshape(-1, 3), cut.uvt[own], back, cut.ceinture[own], cut.zone[own] == 1,
                     [find.get(int(m), 0) for m in marks]))
     return out
 
@@ -103,10 +103,10 @@ def main():
     data += rest.astype("<f4").tobytes() + order.astype("u1").tobytes()
     data += np.round(weights * 65535).astype("<u2").tobytes() + faces.astype("<u2").tobytes()
     data += frames.astype("<f4").tobytes()
-    for x, tri, uv, back, belt, marks in garments():
+    for x, tri, uv, back, belt, double, marks in garments():
         data += struct.pack("<6I", len(x), len(tri), *marks)
         data += x.astype("<f4").tobytes() + tri.astype("<u2").tobytes() + uv.astype("<f4").tobytes()
-        data += (back.astype("u1") | belt.astype("u1") << 1).tobytes()
+        data += (back.astype("u1") | belt.astype("u1") << 1 | double.astype("u1") << 2).tobytes()
         print(len(x), "sommets,", len(tri), "triangles")
     OUT.write_bytes(data)
     print(json.dumps({"peau": len(rest), "triangles": len(faces), "octets": len(data)}))

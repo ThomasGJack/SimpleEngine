@@ -21,7 +21,10 @@ fn wind(speed: f32, gusts: f32) -> se_wind::WindField {
 }
 
 fn main() {
-    let args: Vec<f32> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
+    let args: Vec<f32> = std::env::args()
+        .skip(1)
+        .filter_map(|a| a.parse().ok())
+        .collect();
     let seconds = args.first().copied().unwrap_or(130.0);
     let sway = args.get(1).copied().unwrap_or(0.08);
     let runs: Vec<_> = [(3.0, 2.0), (7.0, 1.3), (14.0, 1.3)]
@@ -41,7 +44,7 @@ fn run(speed: f32, gusts: f32, seconds: f32, sway: f32) -> String {
             Fabric::named("polyester").unwrap_or_default(),
             &points,
             &faces,
-            |_| Cut::Along(Vec3::X),
+            |_| (Cut::Along(Vec3::X), 1.0),
             2,
             |p| if p.x < 1e-4 { 1.0 } else { 0.0 },
         )
@@ -54,11 +57,17 @@ fn run(speed: f32, gusts: f32, seconds: f32, sway: f32) -> String {
         .iter()
         .map(|p| place + *p + Vec3::Z * 0.03 * p.x * (7.0 * p.x + 5.0 * p.y).sin())
         .collect();
-    let level = std::env::var("LEVEL").ok().and_then(|l| l.parse().ok()).unwrap_or(2);
+    let level = std::env::var("LEVEL")
+        .ok()
+        .and_then(|l| l.parse().ok())
+        .unwrap_or(2);
     let mut loom = Loom::new(None);
     let mut piece = Piece::new(Arc::clone(&shape), level, start);
     let mut air = Breeze::even(Vec3::ZERO);
-    air.corners = [place + Vec3::new(0.0, -1.2, -0.6), place + Vec3::new(1.5, 0.2, 0.6)];
+    air.corners = [
+        place + Vec3::new(0.0, -1.2, -0.6),
+        place + Vec3::new(1.5, 0.2, 0.6),
+    ];
     air.flutter = 1.5;
     air.sway = sway;
     piece.air = Some(air);
@@ -85,8 +94,11 @@ fn run(speed: f32, gusts: f32, seconds: f32, sway: f32) -> String {
             for k in 0..8 {
                 let pick = |b: usize, lo: f32, hi: f32| if k >> b & 1 == 0 { lo } else { hi };
                 let [a, b] = air.corners;
-                air.wind[k] =
-                    now.at(Vec3::new(pick(0, a.x, b.x), pick(1, a.y, b.y), pick(2, a.z, b.z)));
+                air.wind[k] = now.at(Vec3::new(
+                    pick(0, a.x, b.x),
+                    pick(1, a.y, b.y),
+                    pick(2, a.z, b.z),
+                ));
             }
         }
         loom.frame((1.0 / 60.0 / STEP).round() as u32, Pose::default());
@@ -108,7 +120,8 @@ fn run(speed: f32, gusts: f32, seconds: f32, sway: f32) -> String {
             all.sort_by(f32::total_cmp);
             high += all[all.len() * 99 / 100];
             middle += all[all.len() / 2];
-            energy += loom.pieces[0].v.iter().map(|v| v.length()).sum::<f32>() / loom.pieces[0].v.len() as f32;
+            energy += loom.pieces[0].v.iter().map(|v| v.length()).sum::<f32>()
+                / loom.pieces[0].v.len() as f32;
             stretch = stretch.max(loom.pieces[0].stretch().into_iter().fold(0.0, f32::max));
         }
     }

@@ -21,6 +21,10 @@ pub struct Body {
     pub rings: Links,
     /// Sommets repères, répartis sur la peau, et un de leurs triangles.
     pub seeds: Vec<[u32; 2]>,
+    /// Triangle au bord d'un trou de la peau.
+    pub open: Vec<bool>,
+    /// Pose de repos.
+    pub rest: Vec<Vec3>,
     /// Sommets ajoutés au milieu de deux sommets de la peau d'origine.
     pub middles: Vec<[u32; 2]>,
 }
@@ -84,6 +88,19 @@ impl Body {
         let around = Links::new(count, &pairs);
         let joined: Vec<[u32; 3]> = faces.iter().map(|f| f.map(|i| weld[i as usize])).collect();
         let rings = rings(&joined, &around);
+        let mut pairs: Vec<(u32, u32)> = joined
+            .iter()
+            .flat_map(|f| [(f[0], f[1]), (f[1], f[2]), (f[2], f[0])])
+            .flat_map(|(a, b)| [(a, b), (b, a)])
+            .collect();
+        pairs.sort_unstable();
+        let shared = |a: u32, b: u32| {
+            pairs.partition_point(|p| *p <= (a, b)) - pairs.partition_point(|p| *p < (a, b))
+        };
+        let open = joined
+            .iter()
+            .map(|f| (0..3).any(|k| shared(f[k], f[(k + 1) % 3]) < 2))
+            .collect();
         let mut taken: std::collections::HashMap<[i32; 3], Vec<Vec3>> =
             std::collections::HashMap::new();
         let mut seeds = Vec::new();
@@ -111,6 +128,8 @@ impl Body {
             faces,
             rings,
             seeds,
+            open,
+            rest: points,
             middles,
         }
     }
@@ -146,7 +165,9 @@ impl Body {
     pub fn closest(&self, points: &[Vec3], p: Vec3) -> u32 {
         let mut best = (f32::MAX, 0);
         for (k, f) in self.faces.iter().enumerate() {
-            let away = nearest(p, f.map(|i| points[i as usize])).0.distance_squared(p);
+            let away = nearest(p, f.map(|i| points[i as usize]))
+                .0
+                .distance_squared(p);
             if away < best.0 {
                 best = (away, k as u32);
             }

@@ -8,7 +8,7 @@ use super::body::{Body, nearest};
 use super::shape::{BUCKLED, Mesh, Shape};
 
 /// Pas de temps (s).
-pub const STEP: f32 = 1.0 / 600.0;
+pub const STEP: f32 = 1.0 / 900.0;
 /// Rien n'est suivi.
 const NONE: u32 = u32::MAX;
 /// Côté des cases où se cherchent les voisins (m).
@@ -20,7 +20,7 @@ const SHORTEST: f32 = 0.3;
 /// Coefficient d'une plaque de face.
 const PLATE: f32 = 1.2;
 /// Part du vent qui reste juste derrière un corps.
-const WAKE: f32 = 0.25;
+const WAKE: f32 = 0.3;
 /// Distance au corps (m) où le vent est revenu.
 const WAKE_REACH: f32 = 0.5;
 
@@ -73,12 +73,14 @@ impl Breeze {
     }
 
     /// Fait avancer le battement de `dt` secondes : les tourbillons descendent le vent à 0,6 fois
-    /// sa vitesse.
+    /// sa vitesse, et leur porteur les emmène.
     pub fn advance(&mut self, dt: f32) {
         if self.flutter > 0.0 {
             let turn = std::f32::consts::TAU;
-            self.phase =
-                (self.phase + turn / self.flutter * 0.6 * self.relative().length() * dt) % turn;
+            let flow = self.relative();
+            let along = flow.normalize_or_zero();
+            let speed = 0.6 * flow.length() + self.carried.dot(along);
+            self.phase = (self.phase + turn / self.flutter * speed * dt).rem_euclid(turn);
         }
     }
 }
@@ -117,6 +119,8 @@ pub struct Piece {
     own: Vec<u32>,
     /// Normale de la peau la plus proche, et distance.
     facing: Vec<(Vec3, f32)>,
+    /// Part du dernier déplacement qui n'a fait que sortir de la peau : pas de la vitesse.
+    lifts: Vec<Vec3>,
     /// Attaches au début et à la fin de l'image.
     homes: [Vec<Vec3>; 2],
     bend_limit: f32,
@@ -160,6 +164,7 @@ impl Piece {
             layer: vec![[NONE; 2]; n],
             own: vec![NONE; n],
             facing: vec![(Vec3::Y, f32::MAX); n],
+            lifts: vec![Vec3::ZERO; n],
             bend_limit,
             shape,
         }
@@ -196,25 +201,19 @@ impl Piece {
             .map(|p| {
                 let [a, b, c] = p.corners.map(|i| self.x[i as usize]);
                 let [m00, m10, m01, m11] = p.inverse;
-                let (u, v) = (
-                    (b - a) * m00 + (c - a) * m10,
-                    (b - a) * m01 + (c - a) * m11,
-                );
+                let (u, v) = ((b - a) * m00 + (c - a) * m10, (b - a) * m01 + (c - a) * m11);
                 u.length().max(v.length())
             })
             .collect()
     }
 
-    /// Distance du sommet `i` à la peau `skin` de `body`, négative dedans.
+    /// Distance du sommet `i` à la peau `skin` de `body`, négative dedans. Là où deux parties du
+    /// corps se serrent, la peau cède de chaque côté.
     #[must_use]
     pub fn gap(&self, body: &Body, skin: &[Vec3], i: usize) -> f32 {
         let corners = |f: u32| body.faces[f as usize].map(|c| skin[c as usize]);
         let p = self.x[i];
-        let mut best = (f32::MAX, 0.0);
-        for start in [self.skin[i], self.limb[i]] {
-            if start == NONE {
-                continue;
-            }
+        let feel = |start: u32| {
             let mut face = start;
             let mut close = Vec3::ZERO;
             for _ in 0..8 {
@@ -226,13 +225,43 @@ impl Piece {
                 face = next;
             }
             let [a, b, c] = corners(face);
-            let away = close.distance(p);
-            if away < best.0 {
-                let side = (p - close).dot((b - a).cross(c - a));
-                best = (away, away.copysign(side));
-            }
+            let normal = (b - a).cross(c - a).normalize_or_zero();
+            (close.distance(p).copysign((p - close).dot(normal)), normal)
+        };
+        let (near, normal) = feel(self.skin[i]);
+        if self.limb[i] == NONE {
+            return near;
         }
-        best.1
+        let (far, facing) = feel(self.limb[i]);
+        let closest = if far.abs() < near.abs() { far } else { near };
+        let short = self.shape.fabric.thickness - 0.5 * (near + far);
+        if normal.dot(facing) < FACING && short > 0.0 {
+            near.min(far) + short
+        } else {
+            closest
+        }
+    }
+
+    /// Le sommet `i` passe entre deux membres ou au creux d'un pli de la peau (aisselle,
+    /// entrejambe).
+    #[must_use]
+    pub fn between(&self, body: &Body, skin: &[Vec3], i: usize) -> bool {
+        let corners = |f: u32| body.faces[f as usize].map(|c| skin[c as usize]);
+        let p = self.x[i];
+        let mut face = self.skin[i];
+        let mut folded = false;
+        for _ in 0..8 {
+            face = walk(p, face, &body.rings, corners).0;
+            folded |= body.rings.of(face as usize).iter().any(|f| {
+                let [a, b, c] = corners(*f);
+                (b - a)
+                    .cross(c - a)
+                    .normalize_or_zero()
+                    .dot(self.facing[i].0)
+                    < 0.5
+            });
+        }
+        self.limb[i] != NONE || folded
     }
 
     fn predict(&mut self, s: f32) {
@@ -416,29 +445,36 @@ fn bend_limit(shape: &Shape, mesh: &Mesh) -> f32 {
         .fold(f32::MAX, f32::min)
 }
 
+/// Déformations d'un triangle et leurs dérivées par rapport à ses coins `b` et `c` ; `a` fait
+/// l'opposé des deux. Un triangle écrasé ne donne pas de déplacement démesuré, ce que ferait la
+/// déformation de Green.
+fn strains([a, b, c]: [Vec3; 3], [m00, m10, m01, m11]: [f32; 4]) -> (Vec3, [Vec3; 3], [Vec3; 3]) {
+    let (d1, d2) = (b - a, c - a);
+    let (u, v) = (d1 * m00 + d2 * m10, d1 * m01 + d2 * m11);
+    // Allongement de chaque sens et cosinus de leur angle.
+    let (lu, lv) = (u.length().max(SHORTEST), v.length().max(SHORTEST));
+    let (u, v) = (u / lu, v / lv);
+    let slant = u.dot(v);
+    let (su, sv) = ((v - u * slant) / lu, (u - v * slant) / lv);
+    (
+        Vec3::new(lu - 1.0, lv - 1.0, slant),
+        [u * m00, v * m01, su * m00 + sv * m01],
+        [u * m10, v * m11, su * m10 + sv * m11],
+    )
+}
+
 /// Déplacements des coins d'un triangle qui rendent à l'étoffe sa longueur (XPBD, Macklin et al.,
 /// 2016), les trois déformations résolues ensemble. `taut` : seulement ce qui est trop tendu.
 #[must_use]
 pub(crate) fn settle(
-    [a, b, c]: [Vec3; 3],
+    corners: [Vec3; 3],
     [wa, wb, wc]: [f32; 3],
-    [m00, m10, m01, m11]: [f32; 4],
+    inverse: [f32; 4],
     area: f32,
     fabric: &super::Fabric,
     taut: bool,
 ) -> [Vec3; 3] {
-    let (d1, d2) = (b - a, c - a);
-    let (u, v) = (d1 * m00 + d2 * m10, d1 * m01 + d2 * m11);
-    // Allongement de chaque sens et cosinus de leur angle. Un triangle écrasé ne donne pas de
-    // déplacement démesuré, ce que ferait la déformation de Green.
-    let (lu, lv) = (u.length().max(SHORTEST), v.length().max(SHORTEST));
-    let (u, v) = (u / lu, v / lv);
-    let slant = u.dot(v);
-    let mut strain = Vec3::new(lu - 1.0, lv - 1.0, slant);
-    let (su, sv) = ((v - u * slant) / lu, (u - v * slant) / lv);
-    // Dérivées des trois déformations par rapport à b et à c ; a fait l'opposé des deux.
-    let mut gb = [u * m00, v * m01, su * m00 + sv * m01];
-    let mut gc = [u * m10, v * m11, su * m10 + sv * m11];
+    let (mut strain, mut gb, mut gc) = strains(corners, inverse);
     if taut {
         for (k, slack) in [(0, strain.x <= 0.0), (1, strain.y <= 0.0), (2, true)] {
             if slack {
@@ -451,9 +487,8 @@ pub(crate) fn settle(
         }
     }
     let ga = [-(gb[0] + gc[0]), -(gb[1] + gc[1]), -(gb[2] + gc[2])];
-    let entry = |i: usize, j: usize| {
-        wa * ga[i].dot(ga[j]) + wb * gb[i].dot(gb[j]) + wc * gc[i].dot(gc[j])
-    };
+    let entry =
+        |i: usize, j: usize| wa * ga[i].dot(ga[j]) + wb * gb[i].dot(gb[j]) + wc * gc[i].dot(gc[j]);
     // Souplesse : inverse des raideurs, dix fois plus grande en compression.
     let soft = |e: f32| if e < 0.0 { BUCKLED.sqrt() } else { 1.0 };
     let (su, sv) = (soft(strain.x), soft(strain.y));
@@ -461,22 +496,19 @@ pub(crate) fn settle(
     let (k11, k22, k12) = (warp * su * su, weft * sv * sv, fabric.coupling * su * sv);
     let det = k11 * k22 - k12 * k12;
     let scale = 1.0 / (area * STEP * STEP);
+    let (s00, s01, s11, s22) = (
+        scale * k22 / det,
+        -scale * k12 / det,
+        scale * k11 / det,
+        scale / fabric.shear,
+    );
+    // Un seul passage par pas laisse une étoffe chargée trop souple d'une part de `a` : la moitié
+    // est rendue ici, comparée au calcul à pas trois fois plus fin.
+    let both = |a: f32, s: f32| a + s - 0.5 * a.min(s);
     let m = Mat3::from_cols(
-        Vec3::new(
-            entry(0, 0) + scale * k22 / det,
-            entry(0, 1) - scale * k12 / det,
-            entry(0, 2),
-        ),
-        Vec3::new(
-            entry(0, 1) - scale * k12 / det,
-            entry(1, 1) + scale * k11 / det,
-            entry(1, 2),
-        ),
-        Vec3::new(
-            entry(0, 2),
-            entry(1, 2),
-            entry(2, 2) + scale / fabric.shear,
-        ),
+        Vec3::new(both(entry(0, 0), s00), entry(0, 1) + s01, entry(0, 2)),
+        Vec3::new(entry(0, 1) + s01, both(entry(1, 1), s11), entry(1, 2)),
+        Vec3::new(entry(0, 2), entry(1, 2), both(entry(2, 2), s22)),
     );
     // Inverse d'une matrice symétrique par ses cofacteurs, ramenée à l'unité pour garder la
     // précision en simple.
@@ -495,6 +527,12 @@ pub(crate) fn settle(
     let step = |w: f32, g: [Vec3; 3]| (g[0] * l.x + g[1] * l.y + g[2] * l.z) * w;
     [step(wa, ga), step(wb, gb), step(wc, gc)]
 }
+
+/// Deux peaux se font face quand le produit de leurs normales passe sous cette valeur.
+const FACING: f32 = -0.3;
+
+/// Deux points de la peau à plus de cette distance au repos (m) sont de deux membres différents.
+const APART: f32 = 0.1;
 
 /// Contact avec un triangle : place où aller et ce qu'il faut savoir de la peau.
 struct Touch {
@@ -621,10 +659,7 @@ impl Loom {
         let (body, poses) = match body {
             Some((body, pose)) => {
                 let (skin, normals) = (pose.skin.to_vec(), pose.normals.to_vec());
-                (
-                    Some(body),
-                    [skin.clone(), normals.clone(), skin, normals],
-                )
+                (Some(body), [skin.clone(), normals.clone(), skin, normals])
             }
             None => (None, Default::default()),
         };
@@ -686,8 +721,8 @@ impl Loom {
             for piece in &mut self.pieces {
                 let reach = piece.mesh().edge / STEP;
                 for i in 0..piece.x.len() {
-                    piece.v[i] =
-                        ((piece.next[i] - piece.before[i]) / STEP).clamp_length_max(reach);
+                    piece.v[i] = ((piece.next[i] - piece.before[i] - piece.lifts[i]) / STEP)
+                        .clamp_length_max(reach);
                 }
                 std::mem::swap(&mut piece.x, &mut piece.next);
             }
@@ -703,27 +738,57 @@ impl Loom {
             for piece in &mut self.pieces {
                 for i in 0..piece.x.len() {
                     let p = piece.x[i];
-                    let found = seeds.nearest(p, CELL, |s| {
-                        Some(skin[body.seeds[s as usize][0] as usize].distance(p))
-                    });
-                    let mut face = NONE;
-                    if found != NONE {
-                        face = body.seeds[found as usize][1];
-                        for _ in 0..3 {
-                            face = walk(p, face, &body.rings, corners).0;
-                        }
-                        let close = nearest(p, corners(face)).0;
-                        let known = nearest(p, corners(piece.skin[i])).0;
-                        if close.distance(known) < 0.01 {
-                            face = NONE;
-                        } else if close.distance(p) + 0.03 < known.distance(p) {
-                            // Le tissu a glissé loin de ce qu'il suivait.
-                            piece.skin[i] = face;
-                            face = NONE;
-                        }
+                    let seek = |wanted: &dyn Fn(usize) -> bool| {
+                        let found = seeds.nearest(p, CELL, |s| {
+                            let v = body.seeds[s as usize][0] as usize;
+                            wanted(v).then(|| skin[v].distance(p))
+                        });
+                        (found != NONE).then(|| {
+                            let mut face = body.seeds[found as usize][1];
+                            for _ in 0..3 {
+                                face = walk(p, face, &body.rings, corners).0;
+                            }
+                            (face, nearest(p, corners(face)).0.distance(p))
+                        })
+                    };
+                    let known = nearest(p, corners(piece.skin[i])).0.distance(p);
+                    if let Some((face, away)) = seek(&|_| true)
+                        && away + 0.03 < known
+                    {
+                        // Le tissu a glissé loin de ce qu'il suivait.
+                        piece.skin[i] = face;
                     }
+                    let here = body.rest[body.faces[piece.skin[i] as usize][0] as usize];
+                    let face = seek(&|v| body.rest[v].distance(here) > APART).map_or(NONE, |f| f.0);
                     piece.limb[i] = face;
                 }
+            }
+        }
+        // Couche voisine la plus proche.
+        for k in 0..self.pieces.len() {
+            let over = self.pieces.iter().position(|p| p.under == Some(k));
+            for (slot, other) in [(0, self.pieces[k].under), (1, over)] {
+                let Some(other) = other else { continue };
+                let mut layer = std::mem::take(&mut self.pieces[k].layer);
+                let (piece, other) = (&self.pieces[k], &self.pieces[other]);
+                let mesh = other.mesh();
+                let grid = Grid::new(other.x.iter().copied());
+                let corners = |f: u32| mesh.panels[f as usize].corners.map(|c| other.x[c as usize]);
+                for (p, layer) in piece.x.iter().zip(&mut layer) {
+                    let found = grid.nearest(*p, CELL, |j| Some(other.x[j as usize].distance(*p)));
+                    if found == NONE {
+                        continue;
+                    }
+                    let (face, close, _) =
+                        walk(*p, mesh.around.of(found as usize)[0], &mesh.rings, corners);
+                    let known = layer[slot];
+                    if known == NONE
+                        || close.distance(*p) < nearest(*p, corners(known)).0.distance(*p)
+                    {
+                        layer[slot] = face;
+                    }
+                }
+                self.pieces[k].layer = layer;
             }
         }
         for piece in &mut self.pieces {
@@ -744,18 +809,15 @@ impl Loom {
                 let known = piece.own[i];
                 if known != NONE {
                     let near = mesh.panels[(known & !BEHIND) as usize].corners;
-                    if near
-                        .iter()
-                        .any(|c| shape.rest[*c as usize].distance(shape.rest[found as usize])
-                            < 2.0 * mesh.edge)
-                    {
+                    if near.iter().any(|c| {
+                        shape.rest[*c as usize].distance(shape.rest[found as usize])
+                            < 2.0 * mesh.edge
+                    }) {
                         continue;
                     }
                 }
                 let start = mesh.around.of(found as usize)[0];
-                let corners = |f: u32| {
-                    mesh.panels[f as usize].corners.map(|k| piece.x[k as usize])
-                };
+                let corners = |f: u32| mesh.panels[f as usize].corners.map(|k| piece.x[k as usize]);
                 let (face, close, _) = walk(p, start, &mesh.rings, corners);
                 let [a, b, c] = corners(face);
                 let behind = (p - close).dot((b - a).cross(c - a)) < 0.0;
@@ -772,6 +834,7 @@ impl Loom {
         let mut own = std::mem::take(&mut self.pieces[k].own);
         let mut limb = std::mem::take(&mut self.pieces[k].limb);
         let mut facing = std::mem::take(&mut self.pieces[k].facing);
+        let mut lifts = std::mem::take(&mut self.pieces[k].lifts);
         let piece = &self.pieces[k];
         let shape = &*piece.shape;
         let mesh = piece.mesh();
@@ -785,6 +848,7 @@ impl Loom {
                 continue;
             }
             let start = piece.before[i];
+            lifts[i] = Vec3::ZERO;
             if own[i] != NONE {
                 let side = if own[i] & BEHIND == 0 { 1.0 } else { -1.0 };
                 let (face, d) = against(p, own[i] & !BEHIND, piece, |c| {
@@ -805,20 +869,19 @@ impl Loom {
                 }
                 let (face, d) = against(p, layer[i][slot], other, |_| false);
                 layer[i][slot] = face;
-                if let Some(near) = d {
+                // Plus loin dessous, les deux couches ne se touchent pas : c'est un autre pli.
+                if let Some(near) = d
+                    && near.height * side > -DEEPEST
+                {
                     p += near.part(p - start, side, fabric);
                 }
             }
             if let Some(body) = &self.body {
                 let [skin0, normals0, skin1, normals1] = &self.poses;
                 let at = |f: u32, t: f32| {
-                    body.faces[f as usize]
-                        .map(|c| skin0[c as usize].lerp(skin1[c as usize], t))
+                    body.faces[f as usize].map(|c| skin0[c as usize].lerp(skin1[c as usize], t))
                 };
-                for (own_skin, face) in [(false, &mut limb[i]), (true, &mut skin[i])] {
-                    if *face == NONE {
-                        continue;
-                    }
+                let feel = |face: &mut u32| {
                     let (f, close, bary) = walk(p, *face, &body.rings, |f| at(f, to));
                     *face = f;
                     let normal: Vec3 = (0..3)
@@ -828,16 +891,37 @@ impl Loom {
                         })
                         .sum::<Vec3>()
                         .normalize_or(Vec3::Y);
-                    let t = touch(p, close, normal, fabric.thickness);
-                    if own_skin {
-                        facing[i] = (t.normal, t.away);
-                    } else if t.away < -0.03 {
-                        continue;
+                    let [a, b, c] = at(f, from);
+                    let carried = close - (a * bary.x + b * bary.y + c * bary.z);
+                    let mut t = touch(p, close, normal, fabric.thickness);
+                    // Au-delà du bord d'un trou, il n'y a pas de peau.
+                    if body.open[f as usize] && bary.min_element() <= 1e-4 {
+                        t.push = 0.0;
                     }
+                    (t, carried)
+                };
+                let (mut near, carried) = feel(&mut skin[i]);
+                let mut other = (limb[i] != NONE).then(|| feel(&mut limb[i]));
+                facing[i] = (near.normal, near.away);
+                if let Some((far, _)) = &mut other {
+                    // Bras contre le flanc, cuisse contre cuisse : la chair cède autant des deux
+                    // côtés et le tissu reste au milieu.
+                    let room = near.away + far.away;
+                    if near.normal.dot(far.normal) < FACING && room < 2.0 * fabric.thickness {
+                        let short = fabric.thickness - 0.5 * room;
+                        near.push = (near.push - short).max(0.0);
+                        far.push = (far.push - short).max(0.0);
+                    } else if far.away < -0.03 {
+                        far.push = 0.0;
+                    }
+                }
+                for (t, carried) in other.into_iter().chain([(near, carried)]) {
                     if t.push > 0.0 {
+                        // Le contact arrête le tissu ; le sortir de la peau ne le lance pas.
+                        let leaving = (p - start - carried).dot(t.normal);
+                        let kept = leaving.max(PART * STEP);
+                        lifts[i] += t.normal * (leaving + t.push - kept).max(0.0);
                         p += t.normal * t.push;
-                        let [a, b, c] = at(f, from);
-                        let carried = close - (a * bary.x + b * bary.y + c * bary.z);
                         p += rub(p - start - carried, t.normal, t.push, fabric.grip);
                     }
                 }
@@ -850,6 +934,7 @@ impl Loom {
         piece.own = own;
         piece.limb = limb;
         piece.facing = facing;
+        piece.lifts = lifts;
         next
     }
 }
@@ -880,6 +965,9 @@ impl Neighbour {
         self.normal * (side * push) + rub(slide, self.normal, push, fabric.grip) * 0.5
     }
 }
+
+/// Profondeur (m) au-delà de laquelle deux couches emmêlées ne sont plus séparées.
+const DEEPEST: f32 = 0.015;
 
 /// Triangle de `other` le plus proche en partant de `face`, et ce qu'il y a là. Rien au-delà du
 /// bord du tissu, ni sur un triangle que `skip` écarte.
