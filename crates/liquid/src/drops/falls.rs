@@ -67,6 +67,47 @@ pub(super) struct Falls {
     shapes: BTreeMap<Fall, Shape>,
 }
 
+/// Bord dont l'eau tombe en ce moment en volume complet : la nappe s'y interrompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenLip {
+    /// Axe franchi : 0 pour X, 1 pour Z.
+    pub axis: u8,
+    /// Le bord est entre les cases `rank - 1` et `rank` de cet axe.
+    pub rank: i64,
+    /// Première case le long du bord, et la fin.
+    pub along: [i64; 2],
+}
+
+impl OpenLip {
+    /// `true` si les cases voisines `a` et `b` (X, Z) sont de part et d'autre du bord.
+    #[must_use]
+    pub fn parts(&self, a: (i64, i64), b: (i64, i64)) -> bool {
+        let turned = |(x, z): (i64, i64)| if self.axis == 0 { (x, z) } else { (z, x) };
+        let ((a, near), (b, far)) = (turned(a), turned(b));
+        let within = |n: i64| (self.along[0]..self.along[1]).contains(&n);
+        (a < self.rank) != (b < self.rank) && within(near) && within(far)
+    }
+}
+
+/// Bords de l'étendue `flow` d'où l'eau tombe en volume complet.
+#[must_use]
+pub fn open_lips(world: &World, flow: Entity) -> Vec<OpenLip> {
+    let Some(falls) = world.get_resource::<Falls>() else {
+        return Vec::new();
+    };
+    (falls.lips.iter())
+        .filter(|lip| lip.name.flow == flow && falls.shapes.contains_key(&lip.name))
+        .map(|lip| {
+            let (axis, _, rank, first) = lip.name.edge;
+            OpenLip {
+                axis,
+                rank: i64::from(rank),
+                along: [i64::from(first), i64::from(first + lip.count)],
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Shape {
     at: Vec3,

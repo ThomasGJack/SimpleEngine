@@ -58,8 +58,8 @@ pub use authoring::{
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
 pub use drops::{
-    Dressed, Droplet, LiquidDetail, LiquidDrops, LiquidEye, MAX_DROPS, Shown, SkinDresser,
-    ThreadPoint,
+    Dressed, Droplet, LiquidDetail, LiquidDrops, LiquidEye, MAX_DROPS, OpenLip, Shown, SkinDresser,
+    ThreadPoint, open_lips,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use flow::stream;

@@ -28,6 +28,7 @@ use crate::flow::{FlowField, FlowSheet, FlowView};
 use crate::ripples::TankRipples;
 use crate::tank::pour_into;
 use crate::{Cache, LiquidReport};
+pub use falls::{OpenLip, open_lips};
 pub use full::{Dressed, LiquidDetail, LiquidEye, Shown, SkinDresser};
 use solver::{Matter, Moving, Spout};
 
