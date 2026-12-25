@@ -35,6 +35,8 @@ const STRIDE: f64 = 0.03;
 /// Masse volumique de l'air (kg/m³) et traînée d'un cylindre.
 const AIR: f64 = 1.204_58;
 const DRAG: f64 = 1.1;
+/// Frottement sec des fils entre eux (m/s²) : il éteint les tout petits balancements.
+const DRY: f64 = 0.02;
 /// Changement de vitesse (m/s) qui vaut un choc.
 const SHOCK: f64 = 0.05;
 
@@ -64,6 +66,10 @@ pub(crate) struct Sheave {
 
 /// Forme calculée d'une corde.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "les deux formes sont rangées en liste, et déplacées à chaque sous-pas"
+)]
 pub(crate) enum Form {
     /// Points et brins.
     Chain(Chain),
@@ -154,6 +160,15 @@ struct Carried {
     rubbed: DVec3,
 }
 
+/// Corde endormie : sa boîte, son rang, et si un corps ou un treuil peut la réveiller.
+#[derive(Debug, Clone, Copy)]
+struct Rest {
+    low: DVec3,
+    high: DVec3,
+    strand: usize,
+    tied: bool,
+}
+
 /// Toutes les cordes d'une partie.
 #[derive(Default)]
 pub(crate) struct Live {
@@ -165,11 +180,17 @@ pub(crate) struct Live {
     fresh_tick: bool,
     tick: f64,
     webs: Vec<Web>,
+    /// Cordes endormies, en petit : la seule chose lue quand tout dort.
+    resting: Vec<Rest>,
+    /// La liste des endormies est à refaire.
+    pub stale: bool,
     /// Cordes qui se touchent ou vont se toucher pendant ce tick.
     pairs: Vec<(usize, usize)>,
     /// Points × passages du dernier tick.
     pub work: u64,
     pub steps: u32,
+    /// Durée du calcul pendant le dernier tick : préparation, îlots, retour (ms).
+    pub spent: [f32; 3],
 }
 
 impl Strand {
@@ -181,7 +202,10 @@ impl Strand {
             ends,
             owners: [None; 2],
             turned: false,
-            grain: Grain { longest: 1.0 },
+            grain: Grain {
+                longest: 1.0,
+                shortest: 1.0,
+            },
             finest: 1.0,
             winch: 0.0,
             winch_limits: [0.0, f64::MAX],
@@ -298,6 +322,17 @@ impl Strand {
         };
         let last = (chain.nodes.len() - 1).max(1) as f64;
         let width = 2.0 * self.law.radius;
+        // Ce que ses fils perdent en pliant : part de l'écart au mouvement de ses deux bouts.
+        let sway = (9.81 / chain.rest().max(0.1)).sqrt();
+        let fade = self.law.loss.max(0.1) * sway;
+        let ends = [0, chain.nodes.len() - 1].map(|i| chain.nodes[i].velocity);
+        let ends = match self.ends {
+            // Rien ne la tient : son mouvement d'ensemble ne la fait pas plier.
+            [Anchor::Free, Anchor::Free] => [chain.drift(); 2],
+            [Anchor::Free, _] => [ends[1]; 2],
+            [_, Anchor::Free] => [ends[0]; 2],
+            _ => ends,
+        };
         for i in 0..chain.nodes.len() {
             let before = i.checked_sub(1).unwrap_or(i);
             let after = (i + 1).min(chain.nodes.len() - 1);
@@ -313,6 +348,9 @@ impl Strand {
             // Traînée linéarisée, bornée par ce qui arrêterait le point.
             let load = gust * (0.5 * AIR * DRAG * width * length * gust.length());
             node.load = load.clamp_length_max(node.mass * gust.length() * 120.0);
+            let gap = ends[0].lerp(ends[1], i as f64 / last) - node.velocity;
+            let fade = fade + DRY / (gap.length() + DRY);
+            node.load += gap * (node.mass * fade);
         }
     }
 }
@@ -385,10 +423,36 @@ impl Live {
         self.tick = dt;
         self.work = 0;
         self.steps = 0;
+        self.spent = [0.0; 3];
     }
 
     pub fn is_busy(&self) -> bool {
-        self.strands.iter().any(|s| !s.asleep) || !self.memory.is_empty()
+        self.stale || self.resting.len() < self.strands.len() || !self.memory.is_empty()
+    }
+
+    /// Refait la liste des endormies si une corde s'est endormie, réveillée ou a changé.
+    fn list_resting(&mut self) {
+        if !std::mem::take(&mut self.stale) {
+            return;
+        }
+        self.resting.clear();
+        for (strand, s) in self.strands.iter().enumerate().filter(|(_, s)| s.asleep) {
+            let tied = |a: &Anchor| match a {
+                Anchor::Body(..) => true,
+                Anchor::World(_, v) => *v != DVec3::ZERO,
+                Anchor::Free => false,
+            };
+            let wheels = match &s.form {
+                Form::Reeve(_, w) => w.iter().any(|w| tied(&w.anchor)),
+                Form::Chain(_) => false,
+            };
+            self.resting.push(Rest {
+                low: s.low,
+                high: s.high,
+                strand,
+                tied: wheels || s.winch != 0.0 || s.ends.iter().any(tied),
+            });
+        }
     }
 
     /// Impulsions à rendre aux véhicules à la fin du tick.
@@ -435,39 +499,49 @@ impl Live {
             Anchor::World(_, v) => *v != DVec3::ZERO,
             Anchor::Free => false,
         };
-        for s in self.strands.iter_mut().filter(|s| s.asleep) {
+        self.list_resting();
+        let strands = &mut self.strands;
+        let mut woken = false;
+        for rest in self.resting.iter().filter(|r| r.tied) {
+            let s = &mut strands[rest.strand];
             let wheels = match &s.form {
                 Form::Reeve(_, w) => w.iter().any(|w| awake(&w.anchor)),
                 Form::Chain(_) => false,
             };
             if s.winch != 0.0 || wheels || s.ends.iter().any(&awake) {
                 s.wake();
+                woken = true;
             }
         }
-        if !self.strands.iter().any(|s| s.asleep) {
-            return;
-        }
-        for handle in world.islands.active_bodies() {
-            let Some(body) = world.bodies.get(handle).filter(|b| b.is_moving()) else {
-                continue;
-            };
-            for c in body.colliders() {
-                let Some(collider) = world.colliders.get(*c).filter(|c| !c.is_sensor()) else {
+        if !self.resting.is_empty() {
+            for handle in world.islands.active_bodies() {
+                let Some(body) = world.bodies.get(handle).filter(|b| b.is_moving()) else {
                     continue;
                 };
-                let reach = d(body.linvel()).length() * self.tick + 0.02;
-                let bounds = collider.compute_aabb();
-                let (low, high) = (d(bounds.mins) - reach, d(bounds.maxs) + reach);
-                for s in self.strands.iter_mut().filter(|s| s.asleep) {
-                    if s.low.cmple(high).all() && s.high.cmpge(low).all() {
-                        s.wake();
+                for c in body.colliders() {
+                    let Some(collider) = world.colliders.get(*c).filter(|c| !c.is_sensor()) else {
+                        continue;
+                    };
+                    let reach = d(body.linvel()).length() * self.tick + 0.02;
+                    let bounds = collider.compute_aabb();
+                    let (low, high) = (d(bounds.mins) - reach, d(bounds.maxs) + reach);
+                    for r in &self.resting {
+                        if r.low.cmple(high).all() && r.high.cmpge(low).all() {
+                            strands[r.strand].wake();
+                            woken = true;
+                        }
                     }
                 }
             }
         }
+        self.stale |= woken;
+        self.list_resting();
     }
 
     fn look_around(&mut self, world: &rp::PhysicsWorld) {
+        if self.resting.len() == self.strands.len() {
+            return;
+        }
         let dt = self.tick;
         for s in self.strands.iter_mut().filter(|s| !s.asleep) {
             s.near.clear();
@@ -493,11 +567,14 @@ impl Live {
     /// approche se réveille.
     fn meet(&mut self) {
         self.pairs.clear();
+        if self.resting.len() == self.strands.len() {
+            return;
+        }
         let mut order: Vec<usize> = (0..self.strands.len())
             .filter(|i| matches!(self.strands[*i].form, Form::Chain(_)))
             .filter(|i| self.strands[*i].low.is_finite())
             .collect();
-        if order.len() < 2 || self.strands.iter().all(|s| s.asleep) {
+        if order.len() < 2 {
             return;
         }
         order.sort_by(|a, b| self.strands[*a].low.x.total_cmp(&self.strands[*b].low.x));
@@ -531,6 +608,7 @@ impl Live {
         for (i, j) in &self.pairs {
             for k in [*i, *j] {
                 if self.strands[k].asleep {
+                    self.stale = true;
                     self.strands[k].wake();
                 }
             }
@@ -749,15 +827,23 @@ impl Live {
 
     /// Avance toutes les cordes éveillées d'un sous-pas.
     fn advance(&mut self, world: &mut rp::PhysicsWorld, h: f64) {
+        let mut clock = web_time::Instant::now();
+        let mut lap = || std::mem::replace(&mut clock, web_time::Instant::now()).elapsed();
         if std::mem::take(&mut self.fresh_tick) {
             self.rouse(world);
             self.look_around(world);
+        }
+        self.list_resting();
+        if !self.is_busy() {
+            return;
         }
         self.round += 1;
         let mut isles = self.gather(world, h);
         let view = &*world;
         let place = |a: &Anchor| hold_place(view, a, h);
-        par_for_each_mut(&mut isles, 1, |_, isle| isle.advance(h, &place));
+        let ready = lap();
+        par_for_each_mut(&mut isles, 4, |_, isle| isle.advance(h, &place));
+        let solved = lap();
         for mut isle in isles {
             self.steps += isle.steps;
             self.work += isle.work;
@@ -771,6 +857,7 @@ impl Live {
             }
             for (i, mut strand) in isle.strands.drain(..) {
                 strand.asleep = doze;
+                self.stale |= doze;
                 for end in &mut strand.ends {
                     if let Anchor::World(p, v) = end {
                         *p += *v * h;
@@ -802,6 +889,9 @@ impl Live {
                 rb.set_linvel(r(v), true);
                 rb.set_angvel(r(w), true);
             }
+        }
+        for (total, part) in self.spent.iter_mut().zip([ready, solved, lap()]) {
+            *total += part.as_secs_f32() * 1000.0;
         }
     }
 

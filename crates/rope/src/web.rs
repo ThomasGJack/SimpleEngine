@@ -20,6 +20,8 @@ const SECOND_ORDER: f64 = 2.0 / 3.0;
 const PASSES: usize = 12;
 /// Un point qui bouge moins que cela (m) au dernier passage est à sa place.
 const SETTLED: f64 = 1e-5;
+/// Même chose pour une corde qui ne touche rien : la correction suivante serait mille fois moindre.
+const NEAR: f64 = 2e-4;
 /// Au-delà (m), le pas est refait en plus petit.
 const ROUGH: f64 = 5e-5;
 /// Un point pressé par une corde tendue s'enfonce d'un vingtième de rayon au plus.
@@ -74,15 +76,34 @@ pub struct Law {
 }
 
 impl Law {
-    /// Retard de la traction (s) d'une corde longue de `rest` qui porte `tension` : la perte par
+    /// Retard de la traction (s) dans une corde longue de `rest` qui porte `tension` : la perte par
     /// oscillation d'un câble ne dépend pas de sa fréquence, tirée de l'allongement sous la charge.
     #[must_use]
     pub fn delay(&self, tension: f64, rest: f64) -> f64 {
-        self.lag
-            + self.loss
-                * (tension * rest / (self.stretch.max(1.0) * 9.81))
-                    .sqrt()
-                    .min(1.0)
+        let sway = tension * rest / (self.stretch.max(1.0) * 9.81);
+        self.loss * sway.sqrt().min(1.0)
+    }
+
+    /// Effort et raideur par unité d'allongement, pour un allongement `strain` qui change de `rate`
+    /// par seconde pendant un pas de `h` secondes.
+    pub(crate) fn pull(&self, strain: f64, rate: f64, delay: f64, h: f64) -> (f64, f64) {
+        // Les fils qui frottent entre eux n'ajoutent qu'une part de la tension qui les serre.
+        let most = 2.0 * self.loss * strain.max(0.0);
+        let rubbed = delay * rate;
+        let (rubbed, slope) = if rubbed.abs() < most {
+            (rubbed, delay / h)
+        } else {
+            (most.copysign(rubbed), 0.0)
+        };
+        let mut pull = self.stretch * (strain + self.lag * rate + rubbed);
+        let mut stiff = self.stretch * (1.0 + self.lag / h + slope);
+        if let Some((from, sheath)) = self.sheath
+            && strain > from
+        {
+            pull += sheath * (strain - from);
+            stiff += sheath;
+        }
+        (pull, stiff)
     }
 }
 
@@ -486,21 +507,16 @@ impl Site {
     }
 }
 
-fn add_block(m: &mut Skyline, i: usize, j: usize, k: &DMat3) {
-    if i == j {
-        for c in 0..3 {
-            for r in 0..3 {
-                m.add(i + r, j + c, k.col(c)[r]);
-            }
-        }
-        return;
+/// [`couple`] entre deux points entiers : le cas de tous les brins.
+fn couple_nodes(m: &mut Skyline, a: usize, b: usize, k: &DMat3, f: DVec3) {
+    let (i, j) = (3 * a, 3 * b);
+    for r in 0..3 {
+        m.right[i + r] += f[r];
+        m.right[j + r] -= f[r];
     }
-    for c in 0..3 {
-        let col = k.col(c);
-        for r in 0..3 {
-            m.add(i + r, j + c, col[r]);
-        }
-    }
+    m.add_block(i, i, k);
+    m.add_block(j, j, k);
+    m.add_block(i.max(j), i.min(j), &-*k);
 }
 
 /// Force `f` sur `a`, `−f` sur `b` ; `k` : raideur, c'est-à-dire `−∂f/∂(a − b)`.
@@ -516,7 +532,10 @@ pub(crate) fn couple(m: &mut Skyline, a: Site, b: Site, k: &DMat3, f: DVec3) {
             let left = turned * *k;
             for ((columns, n), t) in &sides {
                 for (j, bj) in &columns[..*n] {
-                    add_block(m, *i, *j, &(left * *bj * (s * t)));
+                    if j > i {
+                        continue;
+                    }
+                    m.add_block(*i, *j, &(left * *bj * (s * t)));
                 }
             }
         }
@@ -533,7 +552,10 @@ impl Skyline {
                 for (b, v) in sites.iter().zip(along) {
                     let (columns, n) = b.blocks();
                     for (j, bj) in &columns[..n] {
-                        add_block(self, *i, *j, &(outer(left, bj.transpose() * *v) * k));
+                        if j > i {
+                            continue;
+                        }
+                        self.add_block(*i, *j, &(outer(left, bj.transpose() * *v) * k));
                     }
                 }
             }
@@ -692,22 +714,37 @@ impl Web {
         let nodes = self.chains.iter().flat_map(|c| &c.nodes);
         for (next, node) in self.next.iter_mut().zip(nodes) {
             let start @ (s, from, speed) = node.start(h);
-            *next = from + speed * s;
+            // Départ de la recherche : la même accélération qu'au pas précédent.
+            *next = if node.fresh {
+                from + speed * s
+            } else {
+                node.at + (node.velocity + node.gained) * h
+            };
             self.starts.push(start);
         }
         for (turned, b) in self.turned.iter_mut().zip(&self.bodies) {
             let s = b.step(h);
             let k = if b.fresh { 0.0 } else { 1.0 / 3.0 };
             for (i, speed) in [b.velocity, b.spin].into_iter().enumerate() {
-                turned[i] = b.moved[i] * k + (speed + b.gained[i] * k + b.pull[i] * s) * s;
+                turned[i] = if b.fresh {
+                    b.moved[i] * k + (speed + b.gained[i] * k + b.pull[i] * s) * s
+                } else {
+                    (speed + b.gained[i]) * h
+                };
             }
         }
         let mut last = f64::MAX;
         for chain in &mut self.chains {
             chain.harden(h);
         }
+        let mut settled = if self.crossings.is_empty() {
+            NEAR
+        } else {
+            SETTLED
+        };
         for touch in self.touches() {
             touch.born = (touch.point, touch.normal);
+            settled = SETTLED;
         }
         self.assemble(h, solids, passed + h, 0);
         for pass in 1..=PASSES {
@@ -725,7 +762,8 @@ impl Web {
             self.moves.clone_from(&self.matrix.right);
             self.shift(1.0);
             last = moved;
-            if moved < SETTLED {
+            if moved < settled {
+                last = 0.0;
                 break;
             }
             self.assemble(h, solids, passed + h, pass);
@@ -862,12 +900,7 @@ impl Web {
                 for r in 0..3 {
                     m.right[row + 3 * i + r] += force[r];
                 }
-                add_block(
-                    &mut m,
-                    row + 3 * i,
-                    row + 3 * i,
-                    &(weight * (1.0 / (s * s))),
-                );
+                m.add_block(row + 3 * i, row + 3 * i, &(weight * (1.0 / (s * s))));
             }
         }
         self.pull_segments(&mut m, h);
@@ -900,16 +933,9 @@ impl Web {
                 let [p, q] = s.ends.map(|e| chain.nodes[e as usize].at);
                 let rate = (length - p.distance(q)) * s.arc / (s.rest * h);
                 let strain = length * s.arc / s.rest - 1.0;
-                let stiff = law.stretch * s.whole;
-                let delay = if chain.line { common } else { law.lag };
-                let mut tension = stiff * (strain + delay * rate);
-                let mut slope = stiff * (1.0 + delay / h);
-                if let Some((from, sheath)) = law.sheath
-                    && strain > from
-                {
-                    tension += sheath * s.whole * (strain - from);
-                    slope += sheath * s.whole;
-                }
+                let delay = if chain.line { common } else { 0.0 };
+                let (tension, slope) = law.pull(strain, rate, delay, h);
+                let (mut tension, slope) = (tension * s.whole, slope * s.whole);
                 if tension <= 0.0 && !law.rigid {
                     s.tension = 0.0;
                     *pull = (unit, slope * s.arc / s.rest, tension);
@@ -927,7 +953,7 @@ impl Web {
                 *pull = (unit, along, tension);
                 let line = outer(unit, unit);
                 let k = line * along + (DMat3::IDENTITY - line) * across;
-                couple(m, Site::node(a), Site::node(b), &k, unit * tension);
+                couple_nodes(m, a, b, &k, unit * tension);
             }
         }
         self.pulls = pulls;
@@ -949,9 +975,9 @@ impl Web {
                 for i in 0..3 {
                     for r in 0..3 {
                         m.right[3 * n[i] + r] -= weights[i] * force[r];
-                        for j in 0..3 {
-                            m.add(3 * n[i] + r, 3 * n[j] + r, stiff * weights[i] * weights[j]);
-                        }
+                    }
+                    for j in (0..3).filter(|j| n[*j] <= n[i]) {
+                        m.add_even(3 * n[i], 3 * n[j], stiff * weights[i] * weights[j]);
                     }
                 }
             }
@@ -1002,7 +1028,7 @@ impl Web {
                 }
                 for (j, t) in [(0, 1.0), (1, -1.0)] {
                     if let Some(rj) = rows[j] {
-                        add_block(m, ri, rj, &(k * (s * t)));
+                        m.add_block(ri, rj, &(k * (s * t)));
                     }
                 }
             }
@@ -1292,6 +1318,14 @@ impl Touch {
 }
 
 impl Chain {
+    /// Vitesse de son centre de masse (m/s).
+    #[must_use]
+    pub fn drift(&self) -> DVec3 {
+        let mass: f64 = self.nodes.iter().map(|n| n.mass).sum();
+        let sum: DVec3 = self.nodes.iter().map(|n| n.velocity * n.mass).sum();
+        sum / mass.max(1e-12)
+    }
+
     /// Corde simple par les points `at`, de loi `law`, de longueur `length` (la distance entre les
     /// points à défaut).
     #[must_use]

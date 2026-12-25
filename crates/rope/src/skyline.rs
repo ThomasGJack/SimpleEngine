@@ -1,24 +1,29 @@
 //! Système linéaire en ligne de ciel : chaque ligne ne garde que ce qui va de son premier terme
 //! non nul à la diagonale. Une corde donne une bande de quelques termes, un corps relié à elle une
-//! ligne pleine en bas : la résolution directe coûte à peine plus que le nombre de points.
+//! ligne pleine en bas : la résolution directe coûte à peine plus que le nombre de points. La
+//! matrice est symétrique : seule sa moitié basse est gardée.
+
+use glam::DMat3;
 
 /// Matrice et second membre. Se réemploie d'un pas à l'autre sans rien allouer.
 #[derive(Debug, Default, Clone)]
 pub struct Skyline {
     /// Première colonne de chaque ligne.
     first: Vec<usize>,
-    /// Début de chaque ligne dans `low` et `up`.
+    /// Début de chaque ligne dans `low`.
     start: Vec<usize>,
     low: Vec<f64>,
-    up: Vec<f64>,
     diagonal: Vec<f64>,
+    inverse: Vec<f64>,
     /// Second membre, puis solution.
     pub right: Vec<f64>,
-    /// Un frottement qui glisse rend la matrice dissymétrique.
-    lopsided: bool,
 }
 
+#[inline(always)]
 fn dot(a: &[f64], b: &[f64]) -> f64 {
+    if a.len() < 8 {
+        return a.iter().zip(b).fold(0.0, |sum, (x, y)| sum + x * y);
+    }
     let mut sums = [0.0; 4];
     let ((a4, a_rest), (b4, b_rest)) = (a.as_chunks::<4>(), b.as_chunks::<4>());
     let rest: f64 = a_rest.iter().zip(b_rest).map(|(x, y)| x * y).sum();
@@ -43,7 +48,6 @@ impl Skyline {
             total += i - f;
         }
         self.low.resize(total, 0.0);
-        self.up.resize(total, 0.0);
         self.diagonal.resize(size, 0.0);
         self.right.resize(size, 0.0);
     }
@@ -51,10 +55,8 @@ impl Skyline {
     /// Remet tout à zéro, sans changer de forme.
     pub fn clear(&mut self) {
         self.low.fill(0.0);
-        self.up.fill(0.0);
         self.diagonal.fill(0.0);
         self.right.fill(0.0);
-        self.lopsided = false;
     }
 
     /// Nombre d'inconnues.
@@ -69,41 +71,66 @@ impl Skyline {
         self.diagonal.is_empty()
     }
 
-    /// Prévient que la matrice n'est pas symétrique.
-    pub fn lopsided(&mut self) {
-        self.lopsided = true;
-    }
-
-    /// Ajoute `value` à la ligne `i`, colonne `j`. Le terme doit tenir sous la ligne de ciel.
+    /// Ajoute `value` à la ligne `i`, colonne `j <= i`. Le terme doit tenir sous la ligne de ciel.
     #[inline]
     pub fn add(&mut self, i: usize, j: usize, value: f64) {
-        use std::cmp::Ordering;
-        match i.cmp(&j) {
-            Ordering::Equal => self.diagonal[i] += value,
-            Ordering::Greater => {
-                debug_assert!(j >= self.first[i], "terme ({i}, {j}) hors de la bande");
-                self.low[self.start[i] + j - self.first[i]] += value;
+        if i == j {
+            self.diagonal[i] += value;
+        } else {
+            debug_assert!(
+                j >= self.first[i] && j < i,
+                "terme ({i}, {j}) hors de la bande"
+            );
+            self.low[self.start[i] + j - self.first[i]] += value;
+        }
+    }
+
+    /// Ajoute un bloc de trois lignes sur trois colonnes. Un bloc au-dessus de la diagonale est le
+    /// jumeau d'un bloc du bas, déjà compté.
+    #[inline]
+    pub fn add_block(&mut self, i: usize, j: usize, k: &DMat3) {
+        if j > i {
+            return;
+        }
+        let k = k.to_cols_array_2d();
+        if i == j {
+            for r in 0..3 {
+                self.diagonal[i + r] += k[r][r];
+                for c in 0..r {
+                    self.low[self.start[i + r] + i + c - self.first[i + r]] += k[c][r];
+                }
             }
-            Ordering::Less => {
-                debug_assert!(i >= self.first[j], "terme ({i}, {j}) hors de la bande");
-                self.up[self.start[j] + i - self.first[j]] += value;
+            return;
+        }
+        for r in 0..3 {
+            let at = self.start[i + r] + j - self.first[i + r];
+            debug_assert!(j >= self.first[i + r], "bloc ({i}, {j}) hors de la bande");
+            if let Some(row) = self.low.get_mut(at..at + 3) {
+                for c in 0..3 {
+                    row[c] += k[c][r];
+                }
             }
+        }
+    }
+
+    /// Ajoute `value` sur la diagonale du bloc (`i`, `j <= i`).
+    #[inline]
+    pub fn add_even(&mut self, i: usize, j: usize, value: f64) {
+        for r in 0..3 {
+            self.add(i + r, j + r, value);
         }
     }
 
     /// Résout le système ; la solution remplace [`Self::right`]. `false` si un pivot est nul.
     pub fn solve(&mut self) -> bool {
-        let sound = if self.lopsided {
-            self.solve_lopsided()
-        } else {
-            self.solve_even()
-        };
-        sound && self.right.iter().all(|x| x.is_finite())
+        self.factor() && self.right.iter().all(|x| x.is_finite())
     }
 
-    /// `L D Lᵀ` : la moitié du travail.
-    fn solve_even(&mut self) -> bool {
+    /// `L D Lᵀ`.
+    fn factor(&mut self) -> bool {
         let n = self.len();
+        // Inverses des pivots : une division par ligne au lieu d'une par terme.
+        self.inverse.clear();
         for i in 0..n {
             let (fi, si) = (self.first[i], self.start[i]);
             let (done, row) = self.low.split_at_mut(si);
@@ -119,7 +146,7 @@ impl Skyline {
             let mut pivot = self.diagonal[i];
             let mut value = self.right[i];
             for (k, g) in row.iter_mut().enumerate() {
-                let l = *g / self.diagonal[fi + k];
+                let l = *g * self.inverse[fi + k];
                 pivot -= *g * l;
                 value -= l * self.right[fi + k];
                 *g = l;
@@ -127,52 +154,17 @@ impl Skyline {
             if pivot.abs() < 1e-30 {
                 return false;
             }
-            self.diagonal[i] = pivot;
+            self.inverse.push(1.0 / pivot);
             self.right[i] = value;
         }
-        for (x, d) in self.right.iter_mut().zip(&self.diagonal) {
-            *x /= d;
+        for (x, d) in self.right.iter_mut().zip(&self.inverse) {
+            *x *= d;
         }
         for i in (0..n).rev() {
             let (fi, si) = (self.first[i], self.start[i]);
             let x = self.right[i];
             for (r, l) in (self.right[fi..i].iter_mut()).zip(&self.low[si..si + i - fi]) {
                 *r -= l * x;
-            }
-        }
-        true
-    }
-
-    fn solve_lopsided(&mut self) -> bool {
-        let n = self.len();
-        for i in 0..n {
-            let (fi, si) = (self.first[i], self.start[i]);
-            let (low, row) = self.low.split_at_mut(si);
-            let (up, column) = self.up.split_at_mut(si);
-            let (row, column) = (&mut row[..i - fi], &mut column[..i - fi]);
-            for j in fi..i {
-                let (fj, sj) = (self.first[j], self.start[j]);
-                let from = fi.max(fj);
-                if from < j {
-                    let (a, b) = (from - fi, j - fi);
-                    let span = sj + from - fj..sj + j - fj;
-                    row[b] -= dot(&row[a..b], &up[span.clone()]);
-                    column[b] -= dot(&column[a..b], &low[span]);
-                }
-                row[j - fi] /= self.diagonal[j];
-            }
-            self.diagonal[i] -= dot(row, column);
-            if self.diagonal[i].abs() < 1e-30 {
-                return false;
-            }
-            self.right[i] -= dot(row, &self.right[fi..i]);
-        }
-        for i in (0..n).rev() {
-            let (fi, si) = (self.first[i], self.start[i]);
-            self.right[i] /= self.diagonal[i];
-            let x = self.right[i];
-            for (r, u) in (self.right[fi..i].iter_mut()).zip(&self.up[si..si + i - fi]) {
-                *r -= u * x;
             }
         }
         true
@@ -185,7 +177,7 @@ mod tests {
 
     /// Matrice de bande irrégulière, avec une ligne pleine en bas ; comparée à son produit.
     #[test]
-    fn both_ways_give_back_the_known_answer() {
+    fn a_known_system_gives_back_the_known_answer() {
         let n = 23;
         let first = |i: usize| {
             if i > 20 {
@@ -194,7 +186,7 @@ mod tests {
                 i.saturating_sub(2 + i % 3)
             }
         };
-        for even in [true, false] {
+        {
             let mut m = Skyline::default();
             m.shape(n, first);
             m.clear();
@@ -202,21 +194,11 @@ mod tests {
             for i in 0..n {
                 for j in first(i)..=i {
                     let a = ((i * 7 + j * 13) % 11) as f64 * 0.1 - 0.4;
-                    let (a, b) = match (i == j, even) {
-                        (true, _) => (9.0 + a, 9.0 + a),
-                        (_, true) => (a, a),
-                        _ => (a, 0.3 - a),
-                    };
+                    let a = if i == j { 9.0 + a } else { a };
                     full[i][j] = a;
-                    full[j][i] = b;
+                    full[j][i] = a;
                     m.add(i, j, a);
-                    if i != j {
-                        m.add(j, i, b);
-                    }
                 }
-            }
-            if !even {
-                m.lopsided();
             }
             let x: Vec<f64> = (0..n).map(|i| (i as f64).sin()).collect();
             for i in 0..n {

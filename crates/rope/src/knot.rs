@@ -88,32 +88,45 @@ struct Found {
 /// `h` secondes. Au-delà de la moitié, le pas doit être coupé pour qu'ils ne se traversent pas.
 #[must_use]
 pub fn rush<'a>(chains: impl Iterator<Item = &'a Chain>, h: f64) -> f64 {
-    let mut spans: Vec<(DVec3, DVec3, DVec3, DVec3, DVec3, DVec3, f64, usize, usize)> = Vec::new();
+    struct Moving {
+        low: DVec3,
+        high: DVec3,
+        at: [DVec3; 2],
+        speed: [DVec3; 2],
+        radius: f64,
+        place: (usize, usize),
+    }
+    let mut spans: Vec<Moving> = Vec::new();
     for (k, chain) in chains.enumerate() {
         for (i, s) in chain.segments.iter().enumerate().filter(|(_, s)| !s.cut()) {
             let [a, b] = s.ends.map(|e| &chain.nodes[e as usize]);
             let radius = chain.laws[usize::from(s.law)].radius;
-            let speed = a.velocity.length().max(b.velocity.length());
-            let wide = radius + speed * h;
-            let (low, high) = (a.at.min(b.at) - wide, a.at.max(b.at) + wide);
-            spans.push((low, high, a.at, b.at, a.velocity, b.velocity, radius, k, i));
+            let wide = radius + a.velocity.length().max(b.velocity.length()) * h;
+            spans.push(Moving {
+                low: a.at.min(b.at) - wide,
+                high: a.at.max(b.at) + wide,
+                at: [a.at, b.at],
+                speed: [a.velocity, b.velocity],
+                radius,
+                place: (k, i),
+            });
         }
     }
-    spans.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    spans.sort_by(|a, b| a.low.x.total_cmp(&b.low.x));
     let mut most = 0.0_f64;
     for (i, a) in spans.iter().enumerate() {
         for b in &spans[i + 1..] {
-            if b.0.x > a.1.x {
+            if b.low.x > a.high.x {
                 break;
             }
-            let neighbours = a.7 == b.7 && a.8.abs_diff(b.8) < 2;
-            if neighbours || !(a.0.cmple(b.1).all() && b.0.cmple(a.1).all()) {
+            let neighbours = a.place.0 == b.place.0 && a.place.1.abs_diff(b.place.1) < 2;
+            if neighbours || !(a.low.cmple(b.high).all() && b.low.cmple(a.high).all()) {
                 continue;
             }
-            let (s, t) = closest(a.2, a.3, b.2, b.3);
-            let away = a.2.lerp(a.3, s) - b.2.lerp(b.3, t);
-            let flow = a.4.lerp(a.5, s) - b.4.lerp(b.5, t);
-            let sum = a.6 + b.6;
+            let (s, t) = closest(a.at[0], a.at[1], b.at[0], b.at[1]);
+            let away = a.at[0].lerp(a.at[1], s) - b.at[0].lerp(b.at[1], t);
+            let flow = a.speed[0].lerp(a.speed[1], s) - b.speed[0].lerp(b.speed[1], t);
+            let sum = a.radius + b.radius;
             let closing = -flow.dot(away.normalize_or_zero()) * h;
             if closing > away.length() - sum {
                 most = most.max(closing / sum);

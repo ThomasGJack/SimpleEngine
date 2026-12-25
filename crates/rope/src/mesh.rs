@@ -16,6 +16,8 @@ const SHORTER: f64 = 1e-4;
 const LOOSER: f64 = 0.02;
 /// Écart au trait (en rayons) en dessous duquel un point ne sert plus.
 const STRAIGHT: f64 = 0.2;
+/// Cosinus de l'angle (0,3 rad) entre deux brins qui pendent au-delà duquel ils sont coupés.
+const SHARP: f64 = 0.955;
 /// Points d'une corde au plus.
 pub const MOST_NODES: usize = 1200;
 
@@ -24,6 +26,8 @@ pub const MOST_NODES: usize = 1200;
 pub struct Grain {
     /// Plus long brin (m).
     pub longest: f64,
+    /// Plus court brin créé là où la corde tourne sans rien toucher (m).
+    pub shortest: f64,
 }
 
 fn pose_now(solid: &Solid, bodies: &[Body], now: f64) -> se_physics::rapier3d::prelude::Pose {
@@ -348,8 +352,8 @@ impl Chain {
         let mut node = Node::between(&self.nodes[i], &self.nodes[i + 1], t);
         // Il reçoit la même force normale que ses voisins, pour ne pas lâcher d'un coup.
         for touch in self.nodes[i].touch.iter().flatten() {
-            let other = self.nodes[i + 1].touch.iter().flatten();
-            if let Some(o) = other.filter(|o| o.key == touch.key).next_back() {
+            let mut other = self.nodes[i + 1].touch.iter().flatten();
+            if let Some(o) = other.rfind(|o| o.key == touch.key) {
                 let mut mean = *touch;
                 mean.push = 0.5 * (touch.push + o.push);
                 mean.rub = 0.5 * (touch.rub + o.rub);
@@ -399,6 +403,7 @@ impl Chain {
             }
             i += 1;
         }
+        changed |= self.round_off(grain);
         let mut i = 1;
         while i + 1 < self.nodes.len() {
             if self.useless(i, grain) {
@@ -412,6 +417,37 @@ impl Chain {
             self.renew();
         }
         changed
+    }
+
+    /// Coupe les brins de part et d'autre d'un angle trop vif pour une corde qui pend.
+    fn round_off(&mut self, grain: Grain) -> bool {
+        let mut cuts = Vec::new();
+        for i in 1..self.nodes.len() - 1 {
+            let [a, b, c] = [i - 1, i, i + 1].map(|k| &self.nodes[k]);
+            let (before, after) = (&self.segments[i - 1], &self.segments[i]);
+            if b.crossed || b.touches() || before.cut() || after.cut() {
+                continue;
+            }
+            let (p, q) = (b.at - a.at, c.at - b.at);
+            if p.dot(q) > SHARP * p.length() * q.length() {
+                continue;
+            }
+            for (k, s) in [(i - 1, before), (i, after)] {
+                if s.rest > 2.0 * grain.shortest && cuts.last() != Some(&k) {
+                    cuts.push(k);
+                }
+            }
+        }
+        if self.nodes.len() + cuts.len() > MOST_NODES {
+            return false;
+        }
+        for k in cuts.iter().rev() {
+            self.split(*k, 0.5, None);
+        }
+        if !cuts.is_empty() {
+            self.renew();
+        }
+        !cuts.is_empty()
     }
 
     fn useless(&self, i: usize, grain: Grain) -> bool {

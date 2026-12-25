@@ -193,7 +193,10 @@ fn a_wrapped_rope_holds_as_the_capstan_law_says() {
         let (mut worst, mut passes, mut start, mut mean) = (0, 0, 0.0, 0.0);
         for step in 0..6000 {
             let c = &mut w.chains[0];
-            let grain = Grain { longest: 0.5 };
+            let grain = Grain {
+                longest: 0.5,
+                shortest: 0.5,
+            };
             c.refine(grain);
             c.watch(std::slice::from_ref(&post), &[], (h, 0.0), [None, None]);
             let n = c.nodes.len() - 1;
@@ -302,7 +305,10 @@ fn a_rope_thrown_at_a_post_never_goes_through() {
                 let (mut deepest, mut nodes) = (0.0f64, 0.0f64);
                 for _ in 0..240 {
                     let c = &mut w.chains[0];
-                    c.refine(Grain { longest: 0.4 });
+                    c.refine(Grain {
+                        longest: 0.4,
+                        shortest: 0.4,
+                    });
                     let cuts = (c.haste(std::slice::from_ref(&post), &[], (h, 0.0)) / 0.03)
                         .ceil()
                         .clamp(1.0, 16.0);

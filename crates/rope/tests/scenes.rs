@@ -37,14 +37,6 @@ fn at(e: &Engine, entity: Entity) -> Vec3 {
     e.world.get::<Transform3d>(entity).unwrap().translation
 }
 
-fn speed(e: &Engine, entity: Entity) -> f32 {
-    e.world
-        .get::<RigidBody3d>(entity)
-        .unwrap()
-        .velocity
-        .length()
-}
-
 fn run(e: &mut Engine, seconds: f32) {
     for _ in 0..(seconds * 20.0) as usize {
         e.tick();
@@ -133,7 +125,7 @@ fn a_winch_lifts_a_crate_over_a_pulley() {
     );
     run(&mut e, 2.0);
     e.world.get_mut::<Rope>(cable).unwrap().winch = -0.5;
-    for i in 0..4 {
+    for _ in 0..4 {
         run(&mut e, 1.0);
     }
     e.world.get_mut::<Rope>(cable).unwrap().winch = 0.0;
@@ -234,7 +226,6 @@ fn a_rope_dropped_on_another_hangs_from_it() {
     );
     for _ in 0..10 {
         run(&mut e, 1.0);
-        let r = e.world.resource::<Ropes>();
     }
     let top = e
         .world
@@ -362,7 +353,8 @@ fn round_turns_hold_a_crate_by_friction_alone() {
                 diameter: Some(0.015),
                 from: Some(EntityId(2)),
                 from_anchor: Vec3::new(0.0, 0.2, 0.0),
-                to_free: true,
+                to: Some(EntityId(9)),
+                to_anchor: Vec3::new(0.0, 0.1, 0.0),
                 length: Some(rests.iter().sum()),
                 ..Rope::default()
             },

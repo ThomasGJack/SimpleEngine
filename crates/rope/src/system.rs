@@ -1,6 +1,6 @@
 //! Des composants au calcul, et retour.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glam::{DVec3, Vec3};
@@ -8,7 +8,7 @@ use se_command::MatterLibrary;
 use se_core::{Engine, FixedStep};
 use se_ecs::change_detection::{DetectChanges, Tick};
 use se_ecs::entity::Entity;
-use se_ecs::query::With;
+use se_ecs::query::{Changed, Or, QueryState, With};
 use se_ecs::resource::Resource;
 use se_ecs::schedule::IntoScheduleConfigs;
 use se_ecs::world::{Mut, World};
@@ -29,6 +29,8 @@ const PIECES: f64 = 16.0;
 const BREEZE: f64 = 0.04;
 /// Une corde endormie regarde ses attaches et le vent un tick sur tant.
 const LISTEN: usize = 4;
+/// Une corde impossible à construire est réessayée un tick sur tant.
+const RETRY: usize = 20;
 /// Une corde plus courte que la distance de ses bouts part tendue de cet allongement au plus.
 const SNUG: f64 = 1e-4;
 
@@ -42,6 +44,8 @@ struct Known {
     /// Dernière forme montrée, et ticks écoulés depuis.
     shown: Vec<Vec<DVec3>>,
     age: u32,
+    /// Endormie, et sa forme de repos est déjà dans l'ECS.
+    stored: bool,
 }
 
 /// Cordes de la scène (ressource). Tout se reconstruit à partir de l'ECS.
@@ -108,6 +112,12 @@ impl Ropes {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Live> {
         self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Durée du calcul au dernier tick : préparation, équilibre, retour (ms).
+    #[must_use]
+    pub fn spent_ms(&self) -> [f32; 3] {
+        self.lock().spent
     }
 
     /// Mesures de la corde `entity`.
@@ -244,30 +254,49 @@ pub fn law_of(rope: &Rope, library: &se_matter::Library) -> Result<Law, String> 
     Ok(law)
 }
 
-/// Points de départ : une parabole de la bonne longueur entre `a` et `b`.
+/// Points de départ : la chaînette de longueur `length` entre `a` et `b`, déjà en équilibre.
 fn drape(a: DVec3, b: DVec3, length: f64) -> Vec<DVec3> {
     let span = a.distance(b);
     let slack = (length - span).max(0.0);
-    let n = if slack > 1e-3 * length {
-        PIECES as usize
-    } else {
-        4
-    };
-    let flat = DVec3::new(b.x - a.x, 0.0, b.z - a.z).length();
-    // Deux bouts l'un au-dessus de l'autre : la corde fait une boucle et non un simple trait.
-    let aside = if flat < 0.3 * length {
-        DVec3::X * (0.25 * slack.min(length))
-    } else {
-        DVec3::ZERO
-    };
-    let depth = (0.375 * span.max(0.3 * length) * slack)
-        .sqrt()
-        .min(0.5 * length);
-    (0..=n)
+    if slack <= 1e-3 * length {
+        return (0..=4).map(|i| a.lerp(b, f64::from(i) / 4.0)).collect();
+    }
+    let pieces = PIECES as usize;
+    let at = |i: usize| length * i as f64 / pieces as f64;
+    let flat = DVec3::new(b.x - a.x, 0.0, b.z - a.z);
+    let (away, rise) = (flat.length(), b.y - a.y);
+    if away < 0.05 * length {
+        // Deux bouts l'un au-dessus de l'autre : la corde fait une boucle étroite.
+        let aside = flat.normalize_or(DVec3::X) * (0.02 * length);
+        let low = 0.5 * (length - rise);
+        return (0..=pieces)
+            .map(|i| {
+                let s = at(i);
+                let y = if s < low { -s } else { s - 2.0 * low };
+                let t = i as f64 / pieces as f64;
+                a + flat * t + DVec3::Y * y + aside * (4.0 * t * (1.0 - t))
+            })
+            .collect();
+    }
+    // sinh(u) / u = √(L² − v²) / d, puis la chaînette y = c · cosh((x − x₀) / c).
+    let ratio = (length * length - rise * rise).max(0.0).sqrt() / away;
+    let (mut below, mut above) = (1e-6, 20.0);
+    for _ in 0..60 {
+        let u = 0.5 * (below + above);
+        if f64::sinh(u) / u < ratio {
+            below = u;
+        } else {
+            above = u;
+        }
+    }
+    let c = away / (below + above);
+    let start = c * ((rise / length).atanh()) - 0.5 * away;
+    let foot = c * (start / c).sinh();
+    (0..=pieces)
         .map(|i| {
-            let t = i as f64 / n as f64;
-            let bow = 4.0 * t * (1.0 - t);
-            a.lerp(b, t) - DVec3::Y * (depth * bow) + aside * bow
+            let x = c * ((foot + at(i)) / c).asinh();
+            let y = c * ((x / c).cosh() - (start / c).cosh());
+            a + flat * ((x - start) / away) + DVec3::Y * y
         })
         .collect()
 }
@@ -376,7 +405,8 @@ fn build(
     };
     strand.unbreakable = rope.unbreakable;
     strand.grain = Grain {
-        longest: (strand.rest() / PIECES).clamp(0.15, 3.0),
+        longest: (strand.rest() / 3.0).clamp(0.15, 12.0),
+        shortest: (0.5 * strand.rest() / PIECES).max(0.03),
     };
     tune(&mut strand, rope);
     strand.asleep = state.resting;
@@ -492,13 +522,17 @@ fn reeved(
     Ok(strand)
 }
 
+type Moved = Or<(Changed<Rope>, Changed<RopeState>, Changed<Transform3d>)>;
+type Touched = QueryState<(Entity, Option<&'static EntityId>), (With<Rope>, Moved)>;
+
 /// Système exclusif : aligne les cordes du calcul sur les composants.
-pub fn ropes_before_physics(world: &mut World) {
-    let any = {
-        let mut query = world.query_filtered::<Entity, With<Rope>>();
-        query.iter(world).next().is_some()
-    };
-    if !any
+pub(crate) fn ropes_before_physics(
+    world: &mut World,
+    all: &mut QueryState<(), With<Rope>>,
+    touched: &mut Touched,
+) {
+    let count = all.iter(world).count();
+    if count == 0
         && world
             .get_resource::<Ropes>()
             .is_none_or(|r| r.known.is_empty() && r.problems.is_empty())
@@ -507,23 +541,25 @@ pub fn ropes_before_physics(world: &mut World) {
     }
     let started = web_time::Instant::now();
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
-    let mut ropes: Vec<(u64, Entity)> = {
-        let mut query = world.query_filtered::<(Entity, Option<&EntityId>), With<Rope>>();
-        query
-            .iter(world)
-            .map(|(e, id)| (id.map_or(e.to_bits(), |id| id.0), e))
-            .collect()
-    };
-    ropes.sort_unstable();
+    let mut ropes: Vec<(u64, Entity)> = touched
+        .iter(world)
+        .map(|(e, id)| (id.map_or(e.to_bits(), |id| id.0), e))
+        .collect();
     with_ropes(world, |world, physics, all| {
-        align(world, physics, all, &ropes);
+        if all.tick.is_multiple_of(RETRY) {
+            let id = |e: Entity| world.get::<EntityId>(e).map_or(e.to_bits(), |id| id.0);
+            ropes.extend(all.problems.keys().map(|e| (id(*e), *e)));
+        }
+        ropes.sort_unstable();
+        ropes.dedup();
+        align(world, physics, all, &ropes, count);
         follow(world, physics, all);
         let shared = Arc::clone(&all.live);
         let mut live = all.lock();
         live.begin_tick(f64::from(dt));
-        let busy = live.is_busy() || !live.strands.is_empty();
+        let any = !live.strands.is_empty();
         drop(live);
-        if busy {
+        if any {
             physics.set_driver(Entity::PLACEHOLDER, Box::new(Tug(shared)));
         } else {
             physics.remove_driver(Entity::PLACEHOLDER);
@@ -532,21 +568,14 @@ pub fn ropes_before_physics(world: &mut World) {
     });
 }
 
-/// Crée, règle et retire les cordes.
-fn align(world: &mut World, physics: &mut Physics3d, all: &mut Ropes, ropes: &[(u64, Entity)]) {
-    if all.known.len() + all.problems.len() > 0 {
-        let here: BTreeSet<Entity> = ropes.iter().map(|r| r.1).collect();
-        let gone: Vec<Entity> = all
-            .known
-            .keys()
-            .filter(|e| !here.contains(e))
-            .copied()
-            .collect();
-        for entity in gone {
-            forget(all, entity);
-        }
-        all.problems.retain(|e, _| here.contains(e));
-    }
+/// Crée, règle et retire les cordes. `ropes` : celles qui ont changé ; `count` : leur nombre total.
+fn align(
+    world: &mut World,
+    physics: &mut Physics3d,
+    all: &mut Ropes,
+    ropes: &[(u64, Entity)],
+    count: usize,
+) {
     let mut mirrored = false;
     let mut library = None;
     for (_, entity) in ropes {
@@ -575,6 +604,7 @@ fn align(world: &mut World, physics: &mut Physics3d, all: &mut Ropes, ropes: &[(
                 }
                 strand.wake();
             }
+            live.stale = true;
             continue;
         }
         if !mirrored && waits_for_a_body(world, physics, &rope) {
@@ -606,6 +636,7 @@ fn align(world: &mut World, physics: &mut Physics3d, all: &mut Ropes, ropes: &[(
                 let mut new = built.strand;
                 new.entity = *entity;
                 live.strands.push(new);
+                live.stale = true;
                 drop(live);
                 let seen = stamps(world, *entity);
                 all.known.insert(
@@ -617,6 +648,7 @@ fn align(world: &mut World, physics: &mut Physics3d, all: &mut Ropes, ropes: &[(
                         held: built.held,
                         shown: Vec::new(),
                         age: 0,
+                        stored: false,
                     },
                 );
             }
@@ -625,6 +657,20 @@ fn align(world: &mut World, physics: &mut Physics3d, all: &mut Ropes, ropes: &[(
             }
         }
     }
+    sweep(world, all, count);
+}
+
+/// Retire les cordes qui ne sont plus dans la scène.
+fn sweep(world: &World, all: &mut Ropes, count: usize) {
+    if all.known.len() + all.problems.len() == count {
+        return;
+    }
+    let here = |e: &Entity| world.get::<Rope>(*e).is_some();
+    let gone: Vec<Entity> = all.known.keys().filter(|e| !here(e)).copied().collect();
+    for entity in gone {
+        forget(all, entity);
+    }
+    all.problems.retain(|e, _| here(e));
 }
 
 fn waits_for_a_body(world: &mut World, physics: &Physics3d, rope: &Rope) -> bool {
@@ -657,6 +703,7 @@ fn forget(all: &mut Ropes, entity: Entity) {
     };
     let mut live = all.lock();
     live.strands.swap_remove(known.strand);
+    live.stale = true;
     let moved = live.strands.get(known.strand).map(|s| s.entity);
     drop(live);
     if let Some(k) = moved.and_then(|e| all.known.get_mut(&e)) {
@@ -674,14 +721,19 @@ fn follow(world: &mut World, physics: &Physics3d, all: &mut Ropes) {
     let wind = world.get_resource::<WindField>().filter(|w| !w.is_calm());
     let mut live = all.live.lock().unwrap_or_else(PoisonError::into_inner);
     live.carts.clear();
+    let mut stale = false;
     for known in all.known.values() {
+        // Endormie, rien ne la tient et pas de vent : rien à relever.
+        if known.stored && wind.is_none() && known.held.iter().all(Option::is_none) {
+            continue;
+        }
         let Some(s) = live.strands.get_mut(known.strand) else {
             continue;
         };
-        let turned = s.turned;
+        let (turned, slept) = (s.turned, s.asleep);
         let anchors = [known.rope.from_anchor, known.rope.to_anchor];
         if !s.asleep || (known.strand + tick).is_multiple_of(LISTEN) {
-            for k in 0..2 {
+            for (k, anchor) in anchors.into_iter().enumerate() {
                 let Some(target) = known.held.get(k).copied().flatten() else {
                     continue;
                 };
@@ -689,7 +741,7 @@ fn follow(world: &mut World, physics: &Physics3d, all: &mut Ropes) {
                 if s.ends[slot] == Anchor::Free {
                     continue;
                 }
-                let mut next = anchor_on(world, physics, target, anchors[k]);
+                let mut next = anchor_on(world, physics, target, anchor);
                 if let (Anchor::World(p, v), Anchor::World(old, _)) = (&mut next, s.ends[slot]) {
                     // Un objet sans corps, déplacé par un script : la corde suit son trajet.
                     let step = p.distance(old);
@@ -724,6 +776,7 @@ fn follow(world: &mut World, physics: &Physics3d, all: &mut Ropes) {
                 s.wake();
             }
         }
+        stale |= slept && !s.asleep;
         if s.asleep {
             continue;
         }
@@ -754,10 +807,11 @@ fn follow(world: &mut World, physics: &Physics3d, all: &mut Ropes) {
             }
         }
     }
+    live.stale |= stale;
 }
 
 /// Système exclusif : rend l'état, la forme à l'écran et les efforts aux véhicules.
-pub fn ropes_after_physics(world: &mut World) {
+pub(crate) fn ropes_after_physics(world: &mut World) {
     if world.get_resource::<Ropes>().is_none_or(Ropes::is_empty) {
         return;
     }
@@ -776,10 +830,10 @@ pub fn ropes_after_physics(world: &mut World) {
             let Some(s) = live.strands.get_mut(known.strand) else {
                 continue;
             };
-            let resting = world.get::<RopeState>(*entity).map(|s| s.resting);
-            if s.asleep && resting == Some(true) && !known.shown.is_empty() {
+            if s.asleep && known.stored {
                 continue;
             }
+            known.stored = s.asleep;
             let base = world
                 .get::<Transform3d>(*entity)
                 .map_or(DVec3::ZERO, Transform3d::position);

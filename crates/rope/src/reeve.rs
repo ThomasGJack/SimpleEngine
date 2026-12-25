@@ -313,20 +313,11 @@ impl Web {
                 .zip(&reeve.share)
                 .fold(1e-9, |sum, (s, share)| sum + s.2 * share)
                 / path.spans.iter().fold(1e-9, |sum, s| sum + s.2);
-            let stiff = law.stretch * reeve.whole / mean;
             let delay = law.delay(reeve.held, reeve.rest);
-            let mut pull = if strain > 0.0 {
-                stiff * (strain + delay * rate)
-            } else {
-                0.0
-            };
-            let mut slope = stiff * (1.0 + delay / h) / reeve.rest;
-            if let Some((from, sheath)) = law.sheath
-                && strain > from
-            {
-                pull += sheath * reeve.whole * (strain - from) / mean;
-                slope += sheath * reeve.whole / (mean * reeve.rest);
-            }
+            let (pull, slope) = law.pull(strain, rate, delay, h);
+            let part = reeve.whole / mean;
+            let (pull, slope) = (pull * part, slope * part / reeve.rest);
+            let pull = if strain > 0.0 { pull } else { 0.0 };
             let pull = pull.max(0.0);
             // Endroits où tirent les brins : les bouts et le centre de chaque poulie.
             let mut holds = Vec::with_capacity(reeve.wheels.len() + 2);

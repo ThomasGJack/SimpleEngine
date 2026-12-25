@@ -11,6 +11,4 @@ pub mod solid;
 mod system;
 pub mod web;
 
-pub use system::{
-    RopeReport, Ropes, install_ropes, law_of, ropes_after_physics, ropes_before_physics,
-};
+pub use system::{RopeReport, Ropes, install_ropes, law_of};
