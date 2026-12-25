@@ -2651,6 +2651,29 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Part de l'ECS dans le tick | Relevée au profileur, en temps de calcul de tous les fils, pas en durée du tick | Le code de l'ECS est fondu dans les systèmes par le compilateur : un chronomètre par étape ne le voit pas |
 | Ordre des améliorations de l'étape 3 | D'abord le lancement des systèmes en parallèle, puis la suppression et l'ajout ou le retrait de composants à un million d'objets | Ce que le premier relevé désigne ; à confirmer sur le PC fixe |
 
+Choix de l'étape 3 (copie dans `vendor/bevy_ecs`), le 25 décembre 2026 :
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Branchement | Dépendance par chemin dans `crates/ecs`, sans `[patch.crates-io]` | Seul `se_ecs` en dépend ; le `Cargo.toml` principal ne cite pas Bevy |
+| Ce qui est copié | `bevy_ecs` seul ; `bevy_ptr`, `bevy_utils`, `bevy_platform`, `bevy_tasks` et `bevy_ecs_macros` restent ceux de crates.io | Rien à y améliorer pour l'instant, donc rien à maintenir |
+| Réduction | Réflexion et dépendances inutiles retirées ; le code désactivé reste en place | La comparaison avec une nouvelle version de l'original reste simple |
+| Répartiteur | Le fil appelant travaille lui-même et n'appelle de l'aide que pour des systèmes longs (30 µs) ou beaucoup de petits (150 µs) | Réveiller un fil coûte cent fois plus qu'un petit système |
+| Systèmes qui s'attendent entre eux | Non garantis, écrit dans le `LISEZ-MOI.md` | Aucun système du moteur ne le fait, et c'est ce qui permet de ne pas réveiller de fil pour rien |
+| Part de l'ECS rendue par MCP | Temps passé autour des systèmes (lancement, conditions, commandes), mesuré un tick sur dix. Le parcours des objets reste compté dans les étapes | Le compilateur fond ce parcours dans chaque système : seul un profileur le sépare |
+| Suppression en masse | Lectures demandées d'avance au-delà de 16 384 objets de même composition | En dessous, tout tient dans le cache |
+
+Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y changeait rien), corrigé le même jour sans changer un bit de l'état du monde :
+
+| Endroit | Choix |
+|---|---|
+| Piétons près des voitures | Seules les cases où une voiture peut toucher le piéton sont lues, une à quatre au lieu de neuf |
+| Grilles de la ville et de la circulation | `CellMap` (`se_core`) au lieu du hachage par défaut de Rust, qui protège contre des clés venues d'un attaquant : ici elles viennent des positions |
+| Portée des objets qui bougent (`update_reach`) | Remesurée seulement si l'échelle change, et une fois toutes les 100 ticks pour suivre un modèle refait pendant la partie |
+| Envoi aux joueurs | Seul le composant écrit est comparé au dernier envoi. L'avance d'une animation, écrite à chaque tick mais jamais envoyée, faisait remettre tout l'objet en JSON |
+
+Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 piétons et 400 voitures, sans joueur : tick médian de 8,0 à 6,1 ms. À confirmer sur le PC fixe. Ce qui reste se répartit entre la navigation (1,9 ms), les véhicules, la circulation et la ville (environ 0,5 ms chacun) et l'envoi aux joueurs.
+
 Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
 
 | Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |

@@ -54,6 +54,12 @@ pub struct TickProfileReport {
     pub budget_ms: f64,
     /// Tick complet : dernier, moyenne, p95, max (millisecondes).
     pub total: StageStats,
+    /// Travail de l'ECS autour des systèmes, moyenne en millisecondes : choisir le suivant,
+    /// évaluer les conditions, appliquer les commandes. Le parcours des objets, fondu dans chaque
+    /// système par le compilateur, est compté dans les étapes.
+    pub ecs_ms: f64,
+    /// Part de `ecs_ms` dans le tick moyen (0..=1).
+    pub ecs_share: f64,
     /// Étapes dans l'ordre d'exécution.
     pub stages: Vec<StageStats>,
 }
@@ -65,6 +71,8 @@ pub struct TickProfile {
     /// Une fenêtre par étape (microsecondes), même ordre que `names`.
     samples: Vec<VecDeque<u32>>,
     totals: VecDeque<u32>,
+    /// Coût du lancement des systèmes (nanosecondes), un tick de temps en temps.
+    launches: VecDeque<u64>,
     /// Allocations par étape (même ordre que `names`) puis tick complet (dernier élément).
     allocs: Vec<VecDeque<AllocCounters>>,
     ticks: u64,
@@ -154,6 +162,7 @@ impl TickProfile {
             self.samples = vec![VecDeque::with_capacity(PROFILE_WINDOW); names.len()];
             self.allocs = vec![VecDeque::with_capacity(PROFILE_WINDOW); names.len() + 1];
             self.totals.clear();
+            self.launches.clear();
         }
         for (window, d) in self.samples.iter_mut().zip(durations) {
             push(window, micros(*d));
@@ -163,6 +172,14 @@ impl TickProfile {
         }
         push(&mut self.totals, micros(total));
         self.ticks += 1;
+    }
+
+    /// Note le temps passé par l'ECS autour des systèmes pendant le dernier tick.
+    pub fn record_launch(&mut self, cost: Duration) {
+        push(
+            &mut self.launches,
+            u64::try_from(cost.as_nanos()).unwrap_or(u64::MAX),
+        );
     }
 
     /// Durée moyenne d'un tick sur la fenêtre (ms), sans calculer le rapport complet.
@@ -190,7 +207,15 @@ impl TickProfile {
             },
             self.allocs.last(),
         );
+        let launches: f64 = self.launches.iter().map(|ns| *ns as f64).sum();
+        let ecs_ms = launches / self.launches.len().max(1) as f64 / 1e6;
         TickProfileReport {
+            ecs_ms,
+            ecs_share: if mean_total > 0.0 {
+                (ecs_ms / mean_total).min(1.0)
+            } else {
+                0.0
+            },
             ticks: self.ticks,
             window: self.totals.len(),
             budget_ms: self.budget.as_secs_f64() * 1000.0,
@@ -255,6 +280,12 @@ mod tests {
         );
         assert!((r.stages[1].share - 0.75).abs() < 0.01, "{:?}", r.stages[1]);
         assert_eq!(p.hottest(1)[0].name, "b");
+        assert_eq!(r.ecs_ms, 0.0);
+        p.record_launch(Duration::from_micros(300));
+        p.record_launch(Duration::from_micros(500));
+        let r = p.report();
+        assert!((r.ecs_ms - 0.4).abs() < 1e-9, "{}", r.ecs_ms);
+        assert!((r.ecs_share - 0.1).abs() < 0.001, "{}", r.ecs_share);
     }
 
     #[test]

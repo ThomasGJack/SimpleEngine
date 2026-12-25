@@ -752,7 +752,7 @@ fn reread(
     // Un décor immobile n'est pas relu : mettre en JSON des milliers d'objets qui n'ont
     // pas changé coûtait plus cher que tout le reste de ce passage.
     if let Some((since, posed)) = tracked.read.filter(|_| !first)
-        && watched.untouched(world, tracked.entity, &tracked.components, since)
+        && watched.untouched(world, registry, tracked.entity, &tracked.components, since)
     {
         // Une pose écrite pendant le mouvement reste à envoyer à l'arrêt.
         let posed = posed && watched.pose_untouched(world, tracked.entity, since);
