@@ -62,6 +62,8 @@ fn file_change(
     Some(match tool {
         "set_translation" => crate::game_data::set_translation(assets, args),
         "set_translations" => crate::locale::set_translations(assets, args),
+        "loading_screen_set" => crate::loading::set(assets, args),
+        "loading_screen_export" => crate::loading::export(assets, args),
         "set_style_guide" => crate::generation::set_style_guide(assets, args),
         _ => return None,
     })
@@ -686,6 +688,15 @@ impl ToolContext<'_> {
             self.engine.tick_count()
         );
         Ok((vec![ToolContent::Text(summary.clone())], summary))
+    }
+
+    /// Image de l'application, sans rien vérifier de la scène.
+    pub(crate) fn capture_png(&mut self, args: &Map<String, Value>) -> Result<Vec<u8>, String> {
+        let request = screenshot_request(args)?;
+        let capture = self.screenshot.as_mut().ok_or_else(|| {
+            "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned()
+        })?;
+        capture(self.engine, &request)
     }
 
     /// Capture (aussi utilisée par `screenshot_path_traced`, phase 24).
@@ -1317,6 +1328,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_inputs(client, other, args) => out,
             other if let Some(out) = self.call_creator(client, other, args) => out,
             other if let Some(out) = self.call_mobile(client, other, args) => out,
+            other if let Some(out) = self.call_loading(other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>

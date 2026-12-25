@@ -48,6 +48,7 @@ se_xr.workspace = true
 se_action.workspace = true
 se_debug.workspace = true
 se_ui.workspace = true
+se_loading.workspace = true
 se_render2d.workspace = true
 se_cine.workspace = true
 client = { path = "../client" }

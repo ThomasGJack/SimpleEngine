@@ -69,6 +69,8 @@ pub use patine::PatinePanel;
 pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
 mod learn;
+mod loading;
+pub use loading::LoadingPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod ai_link;
@@ -130,11 +132,13 @@ pub enum Tab {
     Mods,
     /// Phase 166 : créer un véhicule pièce par pièce.
     Workshop,
+    /// Phase 180 : écran de chargement du jeu.
+    Loading,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -152,6 +156,7 @@ impl Tab {
         Self::Semis,
         Self::Patine,
         Self::Workshop,
+        Self::Loading,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -193,6 +198,7 @@ impl Tab {
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
+            Self::Loading => "Chargement",
         }
     }
 }
@@ -224,6 +230,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Journal,
             Tab::Git,
             Tab::Profiler,
+            Tab::Loading,
         ],
     )
 }
@@ -463,6 +470,8 @@ pub struct EditorUi {
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
     pub mods: ModsPanel,
+    /// Panneau « Chargement » (phase 180).
+    pub loading: LoadingPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -594,6 +603,7 @@ impl Default for EditorUi {
             workshop: WorkshopPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
+            loading: LoadingPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -971,7 +981,15 @@ impl EditorUi {
             Some(path) => {
                 let _ = self.dock.set_active_tab(path);
             }
-            None => self.dock.push_to_first_leaf(tab),
+            // Au centre, comme dans la disposition complète : la première feuille est la colonne
+            // étroite des objets.
+            None => match self.dock.find_tab(&Tab::Viewport) {
+                Some(path) if tab != Tab::Workshop => {
+                    self.dock.set_focused_node_and_surface(path.node_path());
+                    self.dock.push_to_focused_leaf(tab);
+                }
+                _ => self.dock.push_to_first_leaf(tab),
+            },
         }
     }
 
@@ -1415,6 +1433,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
+            Tab::Loading => self.loading_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;

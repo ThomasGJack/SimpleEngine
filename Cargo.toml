@@ -8,6 +8,7 @@ members = [
     "crates/liquid",
     "crates/space",
     "crates/wind",
+    "crates/loading",
     "crates/look",
     "crates/gas",
     "crates/heat",
@@ -180,6 +181,7 @@ se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
+se_loading = { path = "crates/loading" }
 se_look = { path = "crates/look" }
 se_gas = { path = "crates/gas" }
 

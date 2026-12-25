@@ -36,6 +36,7 @@ se_audio = { workspace = true, features = ["device"] }
 se_terrain.workspace = true
 se_walk.workspace = true
 se_ui = { workspace = true, features = ["render"] }
+se_loading = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
 se_mcp = { workspace = true, optional = true }
 se_nav.workspace = true

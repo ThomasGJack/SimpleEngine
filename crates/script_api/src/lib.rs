@@ -21,6 +21,7 @@
 pub mod camera;
 pub mod cine;
 pub mod creator;
+mod loading;
 pub mod nav;
 pub mod net;
 mod physics;
@@ -48,7 +49,10 @@ pub use camera::{Camera2d, CameraFollow, camera_step};
 pub use cine::{CinePlayback, CineStatus, cine_step, start_cinematics};
 pub use nav::NavTrip;
 pub use net::{NetOutbox, NetRole, OutgoingMessage, receive};
-pub use scene::{GameScenes, scene_opened, start_scenes, stop_scenes};
+pub use scene::{
+    GameScenes, SceneTurn, return_to_first_scene, scene_opened, scene_turn, start_scenes,
+    stop_scenes,
+};
 
 /// Implémentation d'une fonction : monde, registre, arguments déjà contrôlés.
 pub(crate) type Call = fn(&mut World, &ComponentRegistry, &Args<'_>) -> Result<Value, String>;
@@ -206,6 +210,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         cine::FUNCTIONS,
         trail::FUNCTIONS,
         creator::FUNCTIONS,
+        loading::FUNCTIONS,
     ]
     .into_iter()
     .flatten()
@@ -293,6 +298,7 @@ mod tests {
             cine::FUNCTIONS,
             trail::FUNCTIONS,
             creator::FUNCTIONS,
+            loading::FUNCTIONS,
         ]
         .into_iter()
         .flatten()

@@ -71,7 +71,7 @@ pub use engine::{
 };
 pub use error::AudioError;
 pub use geometry::Block;
-pub use info::{SoundInfo, sound_envelope, sound_info, sound_samples};
+pub use info::{DecodedSound, SoundInfo, decode_sound, sound_envelope, sound_info, sound_samples};
 pub use limiter::{LimiterConfig, LimiterMeter, gain_to_db};
 pub use map::{AudioMap, AudioMapOptions, MapPlane, render_audio_map};
 pub use microphone::{InputFactory, InputSystem, MicSink, Microphone, SimulatedMicrophone};

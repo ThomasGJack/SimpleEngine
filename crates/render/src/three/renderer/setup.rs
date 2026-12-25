@@ -698,6 +698,13 @@ impl Renderer3d {
         self.start_background(true);
     }
 
+    /// Shaders dont la première image a besoin : prêts et demandés. Se lit d'un autre fil
+    /// pendant [`Self::warm_up`].
+    #[must_use]
+    pub fn shader_count(&self) -> crate::ShaderCount {
+        self.background.count()
+    }
+
     /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
     pub fn finish_pipelines(&mut self) {
         self.background.finish();
@@ -813,6 +820,21 @@ impl Renderer3d {
         size: (u32, u32),
         frame: &Frame3d<'_>,
     ) -> Result<std::time::Duration, RenderError> {
+        self.warm_up_with(gpu, size, frame, || {})
+    }
+
+    /// Comme [`Self::warm_up`] ; `compiled` est appelée une fois les shaders prêts, avant de
+    /// dessiner.
+    ///
+    /// # Errors
+    /// Voir [`Self::draw`].
+    pub fn warm_up_with(
+        &mut self,
+        gpu: &GpuContext,
+        size: (u32, u32),
+        frame: &Frame3d<'_>,
+        compiled: impl FnOnce(),
+    ) -> Result<std::time::Duration, RenderError> {
         let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.warm_up"),
             size: wgpu::Extent3d {
@@ -847,6 +869,7 @@ impl Renderer3d {
             self.background.finish();
         }
         let compiling = start.elapsed();
+        compiled();
         self.warming = true;
         let drawn = self.draw(gpu, &mut encoder, &view, size, frame);
         self.warming = false;

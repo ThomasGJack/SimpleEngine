@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use se_assets::AssetServer;
 use se_command::CommandHistory;
 use se_core::Engine;
-use se_mcp::{McpLog, McpServer, RunState, ToolContext, handle_request};
+use se_mcp::{McpLog, McpRequest, McpServer, RunState, ToolContext, handle_request};
 
 use crate::capture::Capturer;
 
@@ -25,13 +25,41 @@ pub struct McpRuntime {
     pub assets_root: PathBuf,
     /// Serveur de streaming d'assets (`--serve-assets`), utilisé par `push_assets`.
     pub asset_server: Option<AssetServer>,
+    /// Appels reçus pendant un chargement, traités quand la scène est prête.
+    pub waiting: Vec<McpRequest>,
 }
 
 impl McpRuntime {
     /// Traite les appels en attente. Renvoie leur nombre.
     pub fn pump(&mut self, engine: &mut Engine) -> usize {
-        let mut handled = 0;
+        let mut waiting = std::mem::take(&mut self.waiting);
         while let Ok(request) = self.server.requests.try_recv() {
+            waiting.push(request);
+        }
+        self.handle(engine, waiting)
+    }
+
+    /// Pendant un écran de chargement : les outils `loading_*` répondent tout de suite, les autres
+    /// attendent que la scène soit prête, comme le jeu. `all` : un échec est à l'écran, l'IA doit
+    /// pouvoir le voir et le réparer.
+    pub fn pump_loading(&mut self, engine: &mut Engine, all: bool) -> usize {
+        if all {
+            return self.pump(engine);
+        }
+        let mut now = Vec::new();
+        while let Ok(request) = self.server.requests.try_recv() {
+            if request.tool.starts_with("loading_") {
+                now.push(request);
+            } else {
+                self.waiting.push(request);
+            }
+        }
+        self.handle(engine, now)
+    }
+
+    fn handle(&mut self, engine: &mut Engine, requests: Vec<McpRequest>) -> usize {
+        let handled = requests.len();
+        for request in requests {
             let capturer = &mut self.capturer;
             let mut capture = |engine: &mut Engine, req: &se_mcp::ScreenshotRequest| match capturer
             {
@@ -55,7 +83,6 @@ impl McpRuntime {
                     Err(e) => eprintln!("{line} : erreur : {e}"),
                 }
             }
-            handled += 1;
         }
         handled
     }

@@ -106,6 +106,18 @@ impl ScreenReader {
         chat: Option<&String>,
         window: &Window,
     ) {
+        self.frame_over(world, None, labels, chat, window);
+    }
+
+    /// Comme [`Self::frame`], avec `cover` à la place des écrans du jeu : écran de chargement.
+    pub fn frame_over(
+        &mut self,
+        world: &mut World,
+        cover: Option<&UiFlow>,
+        labels: &[PlacedLabel],
+        chat: Option<&String>,
+        window: &Window,
+    ) {
         let (active, fresh, requests) = self.handler.with(|s| {
             (
                 s.active,
@@ -136,7 +148,7 @@ impl ScreenReader {
         let mut texts = vec![chat.cloned().unwrap_or_default()];
         texts.extend(hud_texts(world, labels));
         let hud = self.hud.update(&texts, elapsed.as_secs_f32());
-        let flow = world.get_non_send::<UiFlow>();
+        let flow = cover.or_else(|| world.get_non_send::<UiFlow>());
         let title = window.title();
         let tree = screen_reader::tree(&ReaderView {
             game: &title,

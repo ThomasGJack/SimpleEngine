@@ -676,6 +676,51 @@ impl SceneModels {
         Ok(waiting == 0 && !self.crowd.loading() && !self.plants.loading())
     }
 
+    /// Nouveau chargement : [`Self::models_count`] repart de zéro.
+    pub(crate) fn recount(&mut self) {
+        if let Some(arrivals) = &mut self.arrivals {
+            arrivals.recount();
+        }
+        self.preload_seen = None;
+    }
+
+    /// Modèles (lus, demandés) depuis [`Self::recount`].
+    pub(crate) fn models_count(&self) -> (usize, usize) {
+        self.arrivals.as_ref().map_or((0, 0), |a| a.count())
+    }
+
+    /// Modèles de la scène dont le fichier manque ou est abîmé, triés.
+    pub(crate) fn failed_models(&mut self, world: &mut World) -> Vec<String> {
+        let failed: std::collections::HashSet<&str> =
+            self.arrivals.iter().flat_map(|a| a.failed()).collect();
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        let mut names: Vec<String> = world
+            .query::<&Model3d>()
+            .iter(world)
+            .filter(|m| failed.contains(m.model.as_str()))
+            .map(|m| m.model.clone())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// Relit les modèles manquants : le joueur a demandé un nouvel essai.
+    pub(crate) fn retry_failed(&mut self) {
+        let Some(arrivals) = &mut self.arrivals else {
+            return;
+        };
+        for name in arrivals.failed() {
+            // Dessiné entre-temps, il a pris l'apparence du modèle de remplacement.
+            self.by_path.remove(name);
+        }
+        arrivals.forget_failed();
+        self.preload_seen = None;
+        self.kept.forget();
+    }
+
     /// Lance la compilation des shaders avec les réglages de la scène, pendant que ses modèles se
     /// lisent. `false` : ces réglages ne sont pas encore arrivés ; `anyway` : ne les attend plus.
     ///
@@ -2669,7 +2714,7 @@ impl WindowFrame {
     }
 
     /// Phase 147 : dessine la première vue hors écran, pour compiler ce qu'elle montre, ou tout
-    /// (`everything`). `drawing` est appelée avant de dessiner. Renvoie le temps de compilation.
+    /// (`everything`). `drawing` est appelée une fois les shaders prêts, avant de dessiner. Renvoie le temps de compilation.
     pub(crate) fn warm_up(
         &self,
         gpu: &GpuContext,
@@ -2685,8 +2730,7 @@ impl WindowFrame {
                     three.prepare_pipelines(gpu, &frame.post);
                 }
                 let before = start.elapsed();
-                drawing();
-                Ok(before + three.warm_up(gpu, size, frame)?)
+                Ok(before + three.warm_up_with(gpu, size, frame, &drawing)?)
             }
             None => Ok(std::time::Duration::ZERO),
         })

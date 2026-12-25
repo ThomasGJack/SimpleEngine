@@ -43,6 +43,8 @@ pub(crate) struct Arrivals {
     pending: HashSet<String>,
     /// Lecture échouée : le chargement ordinaire dira pourquoi.
     failed: HashSet<String>,
+    /// Modèles demandés depuis [`Self::recount`].
+    asked: usize,
 }
 
 impl Default for Arrivals {
@@ -55,6 +57,7 @@ impl Default for Arrivals {
             threads: Vec::new(),
             pending: HashSet::new(),
             failed: HashSet::new(),
+            asked: 0,
         }
     }
 }
@@ -69,6 +72,7 @@ impl Arrivals {
             return false;
         }
         self.pending.insert(name.to_owned());
+        self.asked += 1;
         self.lock().push_back((name.to_owned(), file()));
         true
     }
@@ -76,6 +80,26 @@ impl Arrivals {
     /// Modèles demandés et pas encore reçus.
     pub(crate) fn waiting(&self) -> usize {
         self.pending.len()
+    }
+
+    /// (lus, demandés) depuis [`Self::recount`].
+    pub(crate) fn count(&self) -> (usize, usize) {
+        (self.asked.saturating_sub(self.pending.len()), self.asked)
+    }
+
+    /// Nouveau chargement : le compte repart de ce qui est encore en route.
+    pub(crate) fn recount(&mut self) {
+        self.asked = self.pending.len();
+    }
+
+    /// Modèles dont la lecture a échoué.
+    pub(crate) fn failed(&self) -> impl Iterator<Item = &str> {
+        self.failed.iter().map(String::as_str)
+    }
+
+    /// Les redemande à la prochaine occasion.
+    pub(crate) fn forget_failed(&mut self) {
+        self.failed.clear();
     }
 
     /// Lance les fils qui manquent : presque tous les cœurs derrière l'écran d'attente

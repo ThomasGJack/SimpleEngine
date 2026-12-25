@@ -41,6 +41,7 @@ se_creator = { workspace = true, features = ["server"] }
 se_debug.workspace = true
 se_render.workspace = true
 se_ui.workspace = true
+se_loading.workspace = true
 se_gameplay.workspace = true
 se_deploy.workspace = true
 se_cine.workspace = true

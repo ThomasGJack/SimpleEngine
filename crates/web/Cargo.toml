@@ -41,6 +41,8 @@ wgpu = { workspace = true, features = ["webgl"] }
 se_render.workspace = true
 se_look.workspace = true
 se_ui = { workspace = true, features = ["render"] }
+se_loading = { workspace = true, features = ["render"] }
+se_i18n.workspace = true
 url = "2"
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

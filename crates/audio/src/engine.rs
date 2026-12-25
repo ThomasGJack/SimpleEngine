@@ -788,6 +788,12 @@ impl AudioEngine {
         self.sound(path.as_ref()).map(|_| ())
     }
 
+    /// Garde un son décodé d'avance ([`crate::decode_sound`]) : son premier jeu n'attend plus le
+    /// disque.
+    pub fn keep(&mut self, sound: crate::DecodedSound) {
+        self.cache.insert(sound.path, sound.data);
+    }
+
     fn sound(&mut self, path: &Path) -> Result<StaticSoundData, AudioError> {
         if let Some(data) = self.cache.get(path) {
             return Ok(data.clone());
