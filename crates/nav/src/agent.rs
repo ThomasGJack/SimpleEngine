@@ -3083,7 +3083,7 @@ impl Row<'_> {
             }
         }
         // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
-        if agent.stuck_ticks > settings.stuck_repath_ticks {
+        if agent.stuck_ticks > settings.stuck_repath_ticks && !settings.avoidance {
             let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1) + snap.id as u32)
                 .is_multiple_of(2)
             {
