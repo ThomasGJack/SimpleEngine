@@ -6,11 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

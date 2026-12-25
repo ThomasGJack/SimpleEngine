@@ -66,7 +66,7 @@ fn data(value: Value) -> se_script::Data {
     se_script::Data(map)
 }
 
-fn set_pos(game: &mut GameServer, entity: bevy_ecs::entity::Entity, x: f32, y: f32) {
+fn set_pos(game: &mut GameServer, entity: se_ecs::entity::Entity, x: f32, y: f32) {
     if let Some(mut t) = game.engine.world.get_mut::<se_ecs::Transform>(entity) {
         t.translation.x = x;
         t.translation.y = y;
@@ -395,7 +395,7 @@ fn secure_server_refuses_clients_without_connect_token() {
     )
     .unwrap();
     assert!(net.is_secure());
-    let mut world = bevy_ecs::world::World::new();
+    let mut world = se_ecs::world::World::new();
     let registry = se_ecs::ComponentRegistry::new();
     let udp = net.local_addr().unwrap();
     let mut intruder = NetClient::connect(ClientOptions::new(udp, "Intrus")).unwrap();

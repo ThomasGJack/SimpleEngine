@@ -9,11 +9,11 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::With;
-use bevy_ecs::world::World;
 use client::net_game::{NetOptions, NetSession};
 use glam::Vec3;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::With;
+use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use se_net::{MoveInput, NetId, Player, ServerConfig};
 use se_vehicle::cabin::Cabin;

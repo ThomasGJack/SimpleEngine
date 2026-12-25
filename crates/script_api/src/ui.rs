@@ -1,9 +1,9 @@
 //! `ui.*` : écrans `.seui` du jeu ([`se_ui::UiFlow`], présent chez le joueur seulement). Un script
 //! du serveur les commande par messages ([`se_ui::orders`]).
 
-use bevy_ecs::world::World;
 use se_command::{Signal, Signals};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::api;
 use se_ui::{FlowEvent, Subtitles, UiFlow, UiValue, orders};
 use serde_json::{Value, json};

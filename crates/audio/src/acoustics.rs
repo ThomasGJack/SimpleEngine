@@ -12,8 +12,8 @@
 //! Tout est calculé en `f32` à partir des positions : même résultat sur le serveur, dans les
 //! tests, pour l'ouïe des PNJ et pour l'outil MCP `audio_probe`.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
+use se_ecs::entity::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::AudioError;

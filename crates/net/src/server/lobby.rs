@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_lobby::{
     AccountId, AccountProof, Accounts, Authenticator, JoinQueue, LobbyError, Whitelist,
     WhitelistCheck,

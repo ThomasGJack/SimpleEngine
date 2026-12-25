@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
+use crate::component::Component;
+use crate::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 /// Version actuelle du fichier `crowd.toml`.

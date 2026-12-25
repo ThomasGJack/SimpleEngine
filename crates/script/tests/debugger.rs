@@ -54,7 +54,7 @@ fn x(engine: &mut Engine, id: EntityId) -> f32 {
     engine.world.get::<Transform>(e).unwrap().translation.x
 }
 
-fn host(engine: &mut Engine) -> bevy_ecs::world::Mut<'_, ScriptHost> {
+fn host(engine: &mut Engine) -> se_ecs::world::Mut<'_, ScriptHost> {
     engine.world.non_send_mut::<ScriptHost>()
 }
 

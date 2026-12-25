@@ -1,6 +1,6 @@
 //! Composant ECS « Terrain » : relie une entité à un fichier `.seterrain`.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 

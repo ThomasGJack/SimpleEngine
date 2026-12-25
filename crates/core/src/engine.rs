@@ -4,17 +4,17 @@ use std::path::Path;
 use std::time::Duration;
 use web_time::Instant;
 
-use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::error::FallbackErrorHandler;
-use bevy_ecs::query::QueryState;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::passes::AutoInsertApplyDeferredPass;
-use bevy_ecs::schedule::{
+use se_ecs::ComponentRegistry;
+use se_ecs::change_detection::DetectChangesMut;
+use se_ecs::error::FallbackErrorHandler;
+use se_ecs::query::QueryState;
+use se_ecs::resource::Resource;
+use se_ecs::schedule::passes::AutoInsertApplyDeferredPass;
+use se_ecs::schedule::{
     IntoScheduleConfigs, NodeId, Schedule, SingleThreadedExecutor, Stepping, SystemSet,
 };
-use bevy_ecs::system::{ResMut, ScheduleSystem};
-use bevy_ecs::world::{World, WorldId};
-use se_ecs::ComponentRegistry;
+use se_ecs::system::{ResMut, ScheduleSystem};
+use se_ecs::world::{World, WorldId};
 
 use crate::faults::{
     SystemFault, SystemFaults, capture_error, panic_text, run_ticking, take_caught,
@@ -151,7 +151,7 @@ impl GamePaused {
 pub struct PauseWhen(pub fn(&World) -> bool);
 
 /// Étape des systèmes qui tournent pendant la pause.
-#[derive(bevy_ecs::schedule::ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(se_ecs::schedule::ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
 struct PausedTick;
 
 /// Ensemble vide, voir [`Engine::build_order`].
@@ -176,7 +176,7 @@ pub struct SystemStatus {
 /// [`Engine::add_fixed_systems`] forme une étape chronométrée : voir
 /// [`TickProfile`] (ressource) et [`Engine::tick_profile`].
 pub struct Engine {
-    /// Monde `bevy_ecs` : toutes les données du jeu.
+    /// Monde ECS : toutes les données du jeu.
     pub world: World,
     /// Composants sérialisables (scènes, futurs outils MCP).
     pub registry: ComponentRegistry,
@@ -295,7 +295,7 @@ impl Engine {
     /// Construit l'ordonnancement pour un seul fil, ou pour plusieurs.
     fn build_order(&mut self, parallel: bool) {
         self.parallel_now = parallel;
-        // L'ordre des passes compte : les nôtres encadrent celle de `bevy_ecs`.
+        // L'ordre des passes compte : les nôtres encadrent celle de l'ECS.
         let settings = self.fixed.get_build_settings();
         self.fixed.remove_build_pass::<FixedOrder>();
         self.fixed.remove_build_pass::<FixedSync>();
@@ -317,7 +317,7 @@ impl Engine {
         #[cfg(not(target_arch = "wasm32"))]
         if self.parallel_now {
             self.fixed
-                .set_executor(bevy_ecs::schedule::MultiThreadedExecutor::new());
+                .set_executor(se_ecs::schedule::MultiThreadedExecutor::new());
             return;
         }
         self.fixed.set_executor(SingleThreadedExecutor::new());
@@ -805,8 +805,8 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::system::{Query, Res};
     use se_ecs::Transform;
+    use se_ecs::system::{Query, Res};
 
     use super::*;
     use crate::{PreviousTransform, interpolated_transform};

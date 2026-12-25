@@ -3,7 +3,7 @@
 //! jouent les mêmes ticks obtiennent les mêmes stades, et un redémarrage reprend au même
 //! point.
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 
 use crate::catalog;
 use crate::components::{BuildClock, Plant, PlantStage, Tree, TreeState};

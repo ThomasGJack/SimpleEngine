@@ -5,12 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId, MatterLibrary};
 use se_destruction::StructurePart;
 use se_destruction::structure::build::StructureRequest;
 use se_destruction::structure::pieces;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, SerializedComponents};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -486,7 +486,7 @@ impl Ctx<'_> {
         v.iter().map(ToString::to_string).collect()
     }
 
-    fn object<T: bevy_ecs::component::Component>(
+    fn object<T: se_ecs::component::Component>(
         &self,
         uid: u64,
         kind: ObjectKind,

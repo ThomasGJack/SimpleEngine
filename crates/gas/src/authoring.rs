@@ -4,9 +4,9 @@
 //! Unités des demandes : bars **au-dessus de l'air ambiant** (comme un manomètre), °C, mètres,
 //! litres par minute. Les composants gardent des pascals absolus, des kelvins et des kg.
 
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
+use se_ecs::world::World;
 use se_ecs::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
     Transform3d,

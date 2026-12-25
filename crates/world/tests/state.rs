@@ -9,10 +9,10 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{Command, CommandHistory, CommandSource, EntityId, entity_by_id};
 use se_core::{SceneEntity, SceneFile};
+use se_ecs::world::World;
 use se_ecs::{Name, Transform3d};
 use se_world::{
     CellKey, CellState, CustomPiece, PartitionOptions, StreamingConfig, TileContentLoader,
@@ -226,7 +226,7 @@ struct Chunk {
 }
 
 impl CustomPiece for Chunk {
-    fn spawn(self: Box<Self>, world: &mut World) -> Result<Vec<bevy_ecs::entity::Entity>, String> {
+    fn spawn(self: Box<Self>, world: &mut World) -> Result<Vec<se_ecs::entity::Entity>, String> {
         let e = world.spawn(Name::new(format!(
             "terrain_{}_{}",
             self.tile.x, self.tile.z

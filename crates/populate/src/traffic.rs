@@ -12,9 +12,9 @@
 //! ses distances avec celle qui la précède (freinage borné), s'arrête au feu rouge, puis
 //! tourne au hasard (à droite, à gauche ou tout droit) en franchissant le carrefour.
 
-use bevy_ecs::prelude::*;
 use glam::{Vec2, Vec3};
 use se_core::{Engine, FixedStep};
+use se_ecs::prelude::*;
 use se_ecs::{EcsError, Transform3d};
 use se_nav::{NavAgent, Rng};
 use serde::{Deserialize, Serialize};

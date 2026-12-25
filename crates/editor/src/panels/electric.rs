@@ -2,9 +2,9 @@
 //! mettre en marche, le réparer et lire ses mesures. Mêmes commandes annulables que les outils
 //! MCP `electric_device`, `electric_cable`, `electric_magnet` et `electric_strike`.
 
-use bevy_ecs::entity::Entity;
 use egui::Ui;
 use se_command::EntityId;
+use se_ecs::entity::Entity;
 use se_ecs::{Cable, Device, Electric, Magnet, Power, Transform3d};
 use se_electric::{
     CableRequest, DeviceRequest, ElectricReport, MagnetRequest, Plan, StrikeRequest, cable_command,

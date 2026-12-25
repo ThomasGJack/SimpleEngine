@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use accesskit::{ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, TreeUpdate};
 use accesskit_winit::Adapter;
-use bevy_ecs::world::World;
 use se_access::screen_reader::{self, ReaderView};
 use se_access::{ReaderAction, ReaderActions, SpokenHud};
+use se_ecs::world::World;
 use se_script::ScriptI18n;
 use se_ui::{AccessibilitySettings, Subtitles, UiFlow};
 use winit::event::WindowEvent;

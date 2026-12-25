@@ -109,7 +109,7 @@ impl Online {
         let engine = &mut self.player.engine;
         let entities: Vec<_> = engine
             .world
-            .query::<bevy_ecs::entity::Entity>()
+            .query::<se_ecs::entity::Entity>()
             .iter(&engine.world)
             .collect();
         entities
@@ -712,8 +712,8 @@ fn a_grass_fire_is_seen_by_the_players() {
     });
     assert!(burning, "{fire}");
     let world = &mut online.game.engine.world;
-    let mut q = world
-        .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<se_ecs::WildfireView>>();
+    let mut q =
+        world.query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<se_ecs::WildfireView>>();
     let found: Vec<_> = q.iter(world).collect();
     for e in found {
         world

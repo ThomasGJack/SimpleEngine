@@ -52,8 +52,8 @@ fn bots_3d_stable_at_20_hz() {
         .collect();
     // Monde miroir de chaque client (ce que le client graphique affiche).
     let registry = ComponentRegistry::with_base_components();
-    let mut mirrors: Vec<bevy_ecs::world::World> =
-        (0..2).map(|_| bevy_ecs::world::World::new()).collect();
+    let mut mirrors: Vec<se_ecs::world::World> =
+        (0..2).map(|_| se_ecs::world::World::new()).collect();
 
     let (tx, rx) = mpsc::channel::<Value>();
     let ai = thread::spawn(move || {

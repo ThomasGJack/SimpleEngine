@@ -9,13 +9,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{EcsError, Name, Transform3d};
 use se_nav::{FlowField, NavAgent, NavMesh, NavWorld};
 use se_senses::{Landmarks, Perception, Senses};

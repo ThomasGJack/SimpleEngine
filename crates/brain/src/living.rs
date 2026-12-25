@@ -17,11 +17,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, entity_by_id, existing_ids};
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError, Transform, Transform3d};
 use se_nav::{CrowdSettings, NavAgent, NavConfig, NavMode, build_nav_world};
 use se_script::{ApiFunction, ApiSpec, ScriptExtensions, api};
@@ -235,7 +235,7 @@ pub fn living_step(world: &mut World) {
 }
 
 /// Marque : système déjà ajouté.
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct LivingInstalled;
 
 /// Installe les mini vies : composants, système (après les cerveaux) et API Luau
@@ -258,7 +258,7 @@ fn entity_arg(
     world: &mut World,
     args: &Value,
     call: &str,
-) -> Result<bevy_ecs::entity::Entity, String> {
+) -> Result<se_ecs::entity::Entity, String> {
     let id = args
         .get("entity")
         .and_then(Value::as_u64)

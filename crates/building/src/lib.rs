@@ -26,7 +26,7 @@ mod objects;
 mod request;
 mod visual;
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError};
 
 pub use components::{
@@ -98,7 +98,7 @@ pub fn tick(world: &mut World) -> usize {
 }
 
 /// Marque : le système [`tick`] est déjà dans la boucle à pas fixe du moteur.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy)]
+#[derive(se_ecs::resource::Resource, Debug, Clone, Copy)]
 struct TickSystemInstalled;
 
 fn tick_system(world: &mut World) {

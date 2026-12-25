@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_core::PressedKeys;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 

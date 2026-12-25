@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde_json::Value;
 
 use crate::luatype::TypeList;

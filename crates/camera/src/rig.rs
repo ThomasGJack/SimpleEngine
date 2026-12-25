@@ -2,8 +2,8 @@
 //!
 //! Lacet en degrés, 0 vers −Z, positif vers la gauche (comme `Transform3d::rotation.y`).
 
-use bevy_ecs::component::Component;
 use glam::{DVec3, EulerRot, Quat, Vec3};
+use se_ecs::component::Component;
 use se_ecs::{Camera3d, DriveView, FootView, PlayerCamera, Transform3d, look_rotation};
 
 use crate::CameraOptions;

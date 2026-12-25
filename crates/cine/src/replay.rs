@@ -14,10 +14,10 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId, world_snapshot};
 use se_core::{Engine, Tick};
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, SerializedComponents};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

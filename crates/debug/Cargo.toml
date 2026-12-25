@@ -14,7 +14,7 @@ tracy = ["dep:tracing", "dep:tracing-subscriber", "dep:tracing-tracy"]
 
 [dependencies]
 se_platform.workspace = true
-bevy_ecs.workspace = true
+se_ecs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

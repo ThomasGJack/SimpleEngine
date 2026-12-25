@@ -6,10 +6,10 @@
 
 use std::collections::BTreeSet;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{Added, Changed, Or, Query, With};
-use bevy_ecs::system::SystemState;
-use bevy_ecs::world::{World, WorldId};
+use se_ecs::entity::Entity;
+use se_ecs::prelude::{Added, Changed, Or, Query, With};
+use se_ecs::system::SystemState;
+use se_ecs::world::{World, WorldId};
 use se_ecs::{EntityId, Name, Parent};
 
 /// Ligne de l'arbre.

@@ -6,9 +6,9 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_ecs::Model3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_gen::write_glb;
 use se_vehicle::{Cabin, Vehicle, default_collider, paint};
 use serde::{Deserialize, Serialize};

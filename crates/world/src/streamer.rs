@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Without;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{EntityId, IdAllocator};
 use se_ecs::ComponentRegistry;
+use se_ecs::entity::Entity;
+use se_ecs::query::Without;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -2071,7 +2071,7 @@ pub fn stream_world(world: &mut World) {
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
     if world.contains_resource::<WorldStreamer>() {
-        world.resource_scope(|world, mut streamer: bevy_ecs::world::Mut<WorldStreamer>| {
+        world.resource_scope(|world, mut streamer: se_ecs::world::Mut<WorldStreamer>| {
             streamer.update(world, dt);
         });
     }

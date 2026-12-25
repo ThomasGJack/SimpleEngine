@@ -1,7 +1,7 @@
 //! Cuves : couches rangées par densité, niveaux avec les objets plongés, écoulement.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{EntityId, LiquidLayer, LiquidTank, Transform3d};
 use se_matter::{Fluid, PipeFlow, pipe_flow};
 

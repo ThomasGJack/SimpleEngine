@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use bevy_ecs::prelude::Resource;
+use se_ecs::prelude::Resource;
 use serde::Serialize;
 use serde_json::{Value, json};
 

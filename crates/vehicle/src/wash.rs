@@ -1,9 +1,9 @@
 //! Souffle des rotors sur le sol (phase 169) : chaque appareil en vol pousse l'air vers le bas,
 //! et cet air porte les tissus, la fumée et les objets légers (`se_wind::RotorWashes`).
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_ecs::Transform3d;
+use se_ecs::world::World;
 use se_wind::{RotorWash, RotorWashes};
 
 use crate::components::Vehicle;
@@ -72,10 +72,10 @@ fn carried(built: &Built, state: &VehicleState) -> f32 {
 
 /// Relève tous les rotors en marche. Sans `VehicleState` (véhicule vu par un client), il compte
 /// comme en vol dès qu'il a quitté le sol ; `speed` donne alors sa vitesse.
-pub fn update_washes(world: &mut World, speed: impl Fn(bevy_ecs::entity::Entity) -> f32) {
+pub fn update_washes(world: &mut World, speed: impl Fn(se_ecs::entity::Entity) -> f32) {
     let mut washes = Vec::new();
     let mut query = world.query::<(
-        bevy_ecs::entity::Entity,
+        se_ecs::entity::Entity,
         &Vehicle,
         &Transform3d,
         Option<&VehicleState>,

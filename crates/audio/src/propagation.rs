@@ -8,8 +8,8 @@
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
+use se_ecs::entity::Entity;
 
 use crate::acoustics::{Acoustics, HearOptions, distance_attenuation};
 use crate::bands::{BAND_HZ, BANDS, Bands, SPEED_IN_AIR, broadband, from_db};

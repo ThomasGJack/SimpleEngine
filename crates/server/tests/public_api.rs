@@ -11,13 +11,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::world::World;
 use editor::state::EditorState;
 use se_compat::{
     ENGINE_VERSION, FormatSurface, McpSurface, PublicApi, Replacements, breaks, engine_version,
     published_apis,
 };
 use se_core::{Engine, FileKind};
+use se_ecs::world::World;
 use se_mcp::ToolDef;
 use se_net::ServerConfig;
 use se_script::ScriptHost;

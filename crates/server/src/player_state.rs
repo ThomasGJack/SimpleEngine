@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::change_detection::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, ComponentWatch, Transform3d};
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::{PlayerSave, PlayerStateKeeper, give_back_id, remember_id};
@@ -360,7 +360,7 @@ fn player_save(
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::component::Component;
+    use se_ecs::component::Component;
     use serde::{Deserialize, Serialize};
 
     use super::*;

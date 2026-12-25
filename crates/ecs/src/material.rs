@@ -8,7 +8,7 @@
 //!
 //! Tout est en données sérialisables : l'IA les écrit comme n'importe quel composant.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Déclare une énumération de noms (`snake_case`) avec `ALL`, `name` et `parse` (erreur
@@ -972,7 +972,7 @@ impl AdvancedRendering {
 
 /// Phase 24 : ce que le GPU du rendu sait faire (ressource posée par le client au premier
 /// rendu ; lue par l'outil MCP `get_render_capabilities`).
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(crate::resource::Resource, Debug, Clone, Default, PartialEq, Eq)]
 pub struct GpuCapabilities {
     /// Nom et backend de l'adaptateur.
     pub adapter: String,
@@ -985,7 +985,7 @@ pub struct GpuCapabilities {
 }
 
 /// Phase 24 : la prochaine capture doit être path tracée (ressource consommée par la capture).
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(crate::resource::Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PathTraceRequest {
     /// Échantillons par pixel.
     pub samples: u32,
@@ -998,7 +998,7 @@ pub struct PathTraceRequest {
 
 /// Phase 149 : écart entre le rendu temps réel et l'image de référence, posé par la capture et
 /// lu par l'outil MCP `compare_with_reference`.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(crate::resource::Resource, Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ReferenceComparison {
     /// Image de référence (PNG).
     #[serde(skip)]
@@ -1049,16 +1049,16 @@ pub struct ReferenceRegion {
 
 /// Phase 120 : perte du GPU demandée pour un essai (outil MCP `test_gpu_loss`), consommée par
 /// la fenêtre du jeu, ou par la capture sans fenêtre.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(crate::resource::Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GpuLossRequest;
 
 /// Phase 124 : état de la sortie HDR de la fenêtre (JSON de `se_render::HdrStatus`), pour
 /// l'outil MCP `get_hdr_output` ; absent hors fenêtre.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq)]
+#[derive(crate::resource::Resource, Debug, Clone, Default, PartialEq)]
 pub struct HdrOutput(pub serde_json::Value);
 
 /// Phase 120 : reprises du rendu après une perte du GPU.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[derive(crate::resource::Resource, Debug, Clone, Default, PartialEq, serde::Serialize)]
 pub struct GpuRecoveries {
     /// Nombre de reprises réussies depuis le lancement.
     pub count: u32,

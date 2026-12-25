@@ -7,10 +7,10 @@
 
 use std::path::Path;
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{Command, EntityId, assign_ids};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_ecs::{SerializedComponents, Transform3d};
 use se_nav::{Footprint, Ground, NavGroundSource, Rng, collect_obstacles};
 use se_populate::{

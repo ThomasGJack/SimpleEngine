@@ -7,10 +7,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{EntityRef, World};
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use se_core::interpolated_transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::{EntityRef, World};
 use se_ecs::{ComponentRegistry, Name, Parent, Transform3d, WorldPanel};
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 use se_render::{

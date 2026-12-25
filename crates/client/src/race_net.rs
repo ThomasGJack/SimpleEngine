@@ -7,11 +7,11 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2};
 use se_camera::{CameraOptions, CameraPose, CameraRig, Look, Subject};
 use se_core::Engine;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Model3d, PlayerCamera, SerializedComponents, Transform3d};
 use se_net::{MoveInput, NetClient, Player};
 use se_race::camera::{camera_settings, drive_pose};
@@ -486,10 +486,7 @@ impl RaceView {
         let dt = dt.as_secs_f32().max(1e-3);
         // Les pilotes sont dans leur voiture : rien à montrer.
         let avatars: Vec<Entity> = world
-            .query_filtered::<Entity, (
-                bevy_ecs::query::With<Model3d>,
-                bevy_ecs::query::With<Player>,
-            )>()
+            .query_filtered::<Entity, (se_ecs::query::With<Model3d>, se_ecs::query::With<Player>)>()
             .iter(world)
             .collect();
         for avatar in avatars {
@@ -535,7 +532,7 @@ impl RaceView {
             .is_some_and(|s| s.phase == Phase::Countdown);
         self.waiting = if countdown { self.waiting + dt } else { 0.0 };
         let cars: Vec<(Entity, DVec3)> = world
-            .query_filtered::<(Entity, &Transform3d), bevy_ecs::query::With<Vehicle>>()
+            .query_filtered::<(Entity, &Transform3d), se_ecs::query::With<Vehicle>>()
             .iter(world)
             .map(|(e, t)| (e, t.position()))
             .collect();

@@ -22,14 +22,14 @@ mod surround;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Changed, Or, QueryState, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
+use se_ecs::entity::Entity;
+use se_ecs::query::{Changed, Or, QueryState, With};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{
     Bolt, Cable, Device, Electric, ElectricState, HeatSource, Magnet, Power, RealMaterial, Shock,
     Transform3d,
@@ -93,7 +93,7 @@ impl Cache {
     fn refresh(&mut self, world: &World) {
         let changed = world
             .get_resource_ref::<MatterLibrary>()
-            .is_some_and(|l| bevy_ecs::change_detection::DetectChanges::is_changed(&l));
+            .is_some_and(|l| se_ecs::change_detection::DetectChanges::is_changed(&l));
         if self.library.is_none() || changed {
             self.metals.clear();
             self.library = MatterLibrary::of(world).ok();
