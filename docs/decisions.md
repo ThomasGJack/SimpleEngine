@@ -2989,6 +2989,9 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Maillage | Cellules cubiques dans la flamme, de plus en plus larges vers les bords et vers le haut | Même nombre de cellules, flamme deux fois plus fine ; un feu garde sa finesse à toutes les tailles |
 | Finesse par qualité | 6, 7, 8 et 10 cellules par longueur de feu (D*), 4 au loin | À 8, le feu de 60 kW tient toutes les lois ; plus fin coûte deux fois plus cher |
 | Réglages numériques | Deux forces de tourbillons (flamme et panache) et une vitesse de mélange, calées sur les panaches de McCaffrey | La grille ne montre pas les petits tourbillons : il faut les remplacer. Aucune grandeur physique (chaleur, part rayonnée, air) n'a été changée pour cela |
+| Fumées seules et explosions | Gardent les réglages de mélange d'avant | Aucune loi de cette phase ne les concerne ; l'explosion éclaire comme avant à 1 % près |
+| Échange entre cellules | Calculé avant les corrections de masse, comme le voient les voisines | Il créait du combustible : tous les feux dégageaient 5 % de chaleur de trop |
+| Torche et foyers étroits | Force dans la flamme plus grande de 30 % au plus quand la flamme est haute pour son foyer | Une flamme haute et étroite tient sur moins de cellules en largeur |
 | Tout suit la taille du feu | Pas de temps, tourbillons et bouffées varient comme la racine de la longueur du feu | Les mêmes réglages servent de la torche au brasier |
 | Vent | Donné à 2 m, profil logarithmique, sol de rugosité 5 cm ; égal partout quand le feu n'est pas au sol | Un vent presque nul au ras du sol couche la pointe de la flamme, pas son pied |
 | Langues de flamme | Dessinées sous la taille d'une cellule par un bruit que le gaz emporte, de moyenne 1 | Image seulement : la chaleur, la hauteur et les mesures n'en dépendent pas |
@@ -2996,5 +2999,6 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Essai d'un feu | Brûlé à part, seul, dans l'air calme, 30 s simulées par défaut ; il ne touche ni à la scène ni à la partie | Les lois décrivent un feu isolé ; le résultat ne dépend pas du décor |
 | Chaleur reçue par les objets | Reste celle de `se_heat`, sur le serveur | Le détail de l'image ne doit rien décider en jeu |
 | Limite de volumes | 12 au lieu de 8 | Dix feux à la fois, avec leurs fumées |
-| Qualités basse et moyenne | Hauteur et vitesse promises partout ; battement et température à 0,9 et 1,2 m promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes de moitié. En moyenne, la température dépasse la loi de 25 % à 0,9 m |
-| Feu de 300 kW, vitesse à 2,86 m | Tolérance de 20 % au lieu de 15 % | La feuille de route ne fixe que la hauteur et le battement de ce feu ; le haut du panache y est 17 % trop lent |
+| Qualités basse et moyenne | Hauteur et vitesse promises partout ; battement et température à 0,9 et 1,2 m promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes d'un tiers. En moyenne, la température dépasse la loi de 25 à 30 % à 0,9 m |
+| Feu lointain | Hauteur et chaleur de la flamme gardées à 10 % près avec quatre fois moins de cellules ; sa fumée monte jusqu'à 40 % trop vite et ses bouffées sont plus lentes | De loin, seules la hauteur, la lumière et la chaleur se voient |
+| Précision des relevés | Un relevé de 30 s varie de 3 à 5 points d'un essai à l'autre | La flamme est turbulente : un écart d'un point sur la loi ne veut rien dire |

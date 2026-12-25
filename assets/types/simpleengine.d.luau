@@ -214,6 +214,8 @@ declare heat: {
     at: (position: {number}) -> {air_celsius: number, oxygen_percent: number, smoke_g_per_m3: number, radiation_kw_per_m2: number, in_flames: boolean, danger: string},
     -- Couleur d'un objet chauffé à cette température (loi de Planck).
     glow: (celsius: number) -> {celsius: number, color: {number}, luminance_cd_per_m2: number, visible: boolean},
+    -- Un feu (SmokeFire) face aux lois mesurées sur de vrais feux. `measure = true` demande l'essai, prêt quand `ready` est vrai ; il faut un rendu, jamais sur un serveur sans image.
+    fire_profile: (args: {id: EntityId, measure: boolean?, seconds: number?}) -> {ready: boolean, law: {flame_height: number, puffing: number}, flame_height: number?, puffing: number?, heat_kw: number?, points: {any}, checks: {any}},
 }
 
 -- Électricité : brancher, couper, réparer, mesurer

@@ -170,10 +170,28 @@ pub(super) struct GpuVolume {
     report: Option<VolumeReport>,
 }
 
-/// Retard du mélange dans les grosses cellules (voir `unmixed`).
+/// Mélange par les tourbillons plus petits qu'une cellule : fumées et explosions, puis feux, dont la
+/// grille est plus fine et reçoit les forces de `swirl`.
+const EDDIES: f32 = 0.15;
+const FIRE_EDDIES: f32 = 0.05;
+/// Combustible et air d'un feu se mêlent autant de fois plus vite que la seule poussée d'Archimède ne
+/// les brasserait dans une cellule. Avec les forces de `swirl`, ce sont les seuls réglages
+/// numériques du feu : ils sont calés sur les panaches de McCaffrey.
+const MIXING_SPEED: f32 = 3.0;
+/// Retard du mélange dans les grosses cellules (voir `mixing_time`).
 const UNMIXED: f32 = 1.4;
 /// Longueur du feu de 60 kW sur 0,40 m, en diamètres de son foyer.
 const SWIRL_SLENDER: f32 = 0.776;
+
+/// Longueur d'un feu en diamètres de son foyer, rapportée à celle du feu de 60 kW sur 0,40 m.
+fn slender(p: &VolumeParams) -> f32 {
+    gas::fire_length(p.heat_kw) / (2.0 * p.radius.max(1e-3)) / SWIRL_SLENDER
+}
+
+/// Un feu qui brûle en continu, et non une fumée seule ou une explosion.
+fn is_fire(p: &VolumeParams) -> bool {
+    p.heat_kw > 0.0 && p.burst_kg <= 0.0
+}
 
 /// Force des tourbillons × côté d'une cellule, dans la flamme et dans le panache (m/s).
 ///
@@ -182,26 +200,32 @@ const SWIRL_SLENDER: f32 = 0.776;
 /// 6 cellules, la grille mélange déjà trop toute seule : le panache n'en reçoit presque plus.
 fn swirl(p: &VolumeParams, cell: f32) -> [f32; 2] {
     let turbulence = p.turbulence.clamp(0.0, 1.0);
-    if p.heat_kw <= 0.0 || p.burst_kg > 0.0 {
+    if !is_fire(p) {
         return [SWIRL * turbulence * cell; 2];
     }
     let length = gas::fire_length(p.heat_kw);
     let finer = (length / cell / SWIRL_FINENESS).clamp(0.5, 1.7);
     let force = FIRE_SWIRL * turbulence * (9.81 / length).sqrt() * cell;
     // Une flamme haute et étroite (torche) aspire l'air par moins de cellules qu'un large foyer.
-    let narrow = (length / (2.0 * p.radius.max(1e-3)) / SWIRL_SLENDER).clamp(0.7, 1.5);
-    let plume = (0.72 * finer.powf(-1.2)).min(0.64 * finer.powi(5));
-    [0.95 * force * finer.powf(3.5) * narrow, force * plume]
+    let narrow = slender(p).powf(3.3).clamp(0.9, 1.3);
+    let plume = (0.5 * finer.powf(-1.2)).min(0.6 * finer);
+    [
+        0.95 * force * finer.powi(4).min(2.12) * narrow,
+        force * plume,
+    ]
 }
 
-/// Ce que de grosses cellules (feu lointain) retardent le mélange du combustible et de l'air : elles
-/// les étalent l'un dans l'autre trop tôt, et la flamme serait trop courte.
-fn unmixed(p: &VolumeParams, cell: f32) -> f32 {
-    if p.heat_kw <= 0.0 || p.burst_kg > 0.0 {
+/// Durée du mélange du combustible et de l'air dans une cellule, rapportée au temps que met la
+/// poussée d'Archimède à la traverser. De grosses cellules (feu lointain) les étalent l'un dans
+/// l'autre trop tôt, et la flamme serait trop courte : elles attendent davantage.
+fn mixing_time(p: &VolumeParams, cell: f32) -> f32 {
+    if !is_fire(p) {
         return 1.0;
     }
     let coarser = SWIRL_FINENESS * cell / gas::fire_length(p.heat_kw);
-    coarser.clamp(1.0, 2.0).powf(UNMIXED)
+    // Au-dessus d'un large foyer, l'air met plus de temps à gagner le milieu de la flamme.
+    let wide = slender(p).recip().clamp(1.0, 1.6).powf(0.8);
+    coarser.clamp(1.0, 2.0).powf(UNMIXED) * wide / MIXING_SPEED
 }
 
 /// Unités des sommes entières de `sim.wgsl` : la plus grande masse attendue tient largement
@@ -603,6 +627,7 @@ impl GpuVolume {
         // Unité de la quantité de mouvement : tout l'air de la zone lancé à 40 m/s tient dans 32 bits.
         let size = self.grid.size();
         past.lo[3] = 1.0e9 / (size.x * size.y * size.z * gas::AIR_DENSITY * 40.0);
+        past.hi[3] = if is_fire(p) { FIRE_EDDIES } else { EDDIES };
         let swirl = swirl(p, self.grid.cell);
         StepUniform {
             mesh: MeshUniform::from(&self.grid),
@@ -636,7 +661,7 @@ impl GpuVolume {
                 p.soot_yield.clamp(0.0, 0.5),
                 // Mélange du combustible et de l'air sous la taille d'une cellule : temps que met
                 // la poussée d'Archimède à la traverser (FDS).
-                (2.0 * self.grid.cell / 9.81).sqrt() * unmixed(p, self.grid.cell),
+                (2.0 * self.grid.cell / 9.81).sqrt() * mixing_time(p, self.grid.cell),
             ],
             misc: [
                 gas::enthalpy((p.smoke_temperature + 273.15 - gas::AIR_TEMPERATURE).max(0.0)),

@@ -1,23 +1,123 @@
 //! Phase 191 : banc d'un feu face aux lois publiées.
 //! `cargo run --release -p se_render --example banc_feu -- [puissance kW] [diamètre m] [qualité] [secondes] [détail 0 à 1] [vent m/s à 2 m]`
+//!
+//! `-- cout [qualité] [images]` : temps de carte graphique par image en 1920 × 1080, pour un feu de
+//! camp proche puis dix feux, à comparer à la même image sans feu.
 #![allow(clippy::unwrap_used)]
 
-use glam::Vec3;
+use glam::{Mat4, Quat, Vec3};
 use se_ecs::{plume_temperature, plume_velocity, puffing};
 use se_render::{
-    FireTrialAsk, OffscreenRenderer, Quality, VolumeParams, VolumeSystem, flame_height,
+    Camera3d, FireTrialAsk, Frame3d, ModelData, ModelInstance, OffscreenRenderer, PostSettings,
+    Quality, VolumeParams, VolumeSystem, flame_height,
 };
+
+fn quality(name: Option<&String>) -> Quality {
+    name.and_then(|n| Quality::parse(n))
+        .unwrap_or(Quality::High)
+}
+
+fn campfire(key: u64, position: Vec3, detail: f32) -> VolumeSystem {
+    VolumeSystem {
+        key,
+        position,
+        params: VolumeParams {
+            size: Vec3::new(2.4, 3.5, 2.4),
+            radius: 0.23,
+            heat_kw: 100.0,
+            soot_yield: 0.015,
+            detail,
+            ..VolumeParams::default()
+        },
+    }
+}
+
+/// Coût des feux : même image à 60 par seconde, sans feu puis avec, dans la même séance.
+fn cost(quality: Quality, images: u32) {
+    let mut r = OffscreenRenderer::new(1920, 1080).unwrap();
+    println!(
+        "{} ; {quality:?}, {images} images",
+        r.gpu().adapter_summary()
+    );
+    if !r.gpu_timing_supported() {
+        println!("cette carte ne mesure pas ses temps : rien à lire");
+        return;
+    }
+    let cube = r
+        .load_model(&ModelData::cube(1.0, [0.4, 0.4, 0.4, 1.0]))
+        .unwrap();
+    let floor = Mat4::from_scale_rotation_translation(
+        Vec3::new(80.0, 1.0, 80.0),
+        Quat::IDENTITY,
+        Vec3::NEG_Y * 0.5,
+    );
+    let floor = [ModelInstance::new(cube, floor)];
+    let near = campfire(1, Vec3::ZERO, 1.0);
+    // Un feu proche, trois à une dizaine de mètres, six plus loin.
+    let ten = |shared: bool| -> Vec<VolumeSystem> {
+        (0..10)
+            .map(|k| {
+                let (side, away) = ((k * 7 % 10) as f32 - 4.5, k as f32 * 3.0);
+                let detail = match k {
+                    _ if !shared => 1.0,
+                    0 => 1.0,
+                    1..4 => 0.7,
+                    _ => 0.5,
+                };
+                campfire(k + 10, Vec3::new(side * away * 0.12, 0.0, -away), detail)
+            })
+            .collect()
+    };
+    let cases = [
+        ("sans feu", Vec::new()),
+        ("un feu à 3 m", vec![near]),
+        ("dix feux, détail partagé", ten(true)),
+        ("dix feux, tous au plus fin", ten(false)),
+        ("sans feu, de nouveau", Vec::new()),
+    ];
+    let camera = Camera3d::look_at(Vec3::new(0.4, 1.5, 3.0), Vec3::new(0.0, 0.8, 0.0));
+    let warmup = images.min(120);
+    let mut bare = 0.0;
+    for (name, volumes) in cases {
+        let mut costs = Vec::new();
+        // Les premières images préparent les shaders et laissent les feux s'installer.
+        for i in 0..images + warmup {
+            let frame = Frame3d {
+                volumes: &volumes,
+                time: i as f32 / 60.0,
+                dt: 1.0 / 60.0,
+                continuous: true,
+                post: PostSettings::preset(quality),
+                ..Frame3d::new(camera, &floor)
+            };
+            r.draw_3d(&frame).unwrap();
+            r.gpu().wait_idle().unwrap();
+            if i >= warmup {
+                costs.push(r.renderer_3d().unwrap().profile().gpu_ms);
+            }
+        }
+        costs.sort_by(f32::total_cmp);
+        let mean = costs.iter().sum::<f32>() / costs.len() as f32;
+        let slow = costs[costs.len() * 99 / 100];
+        if volumes.is_empty() && bare == 0.0 {
+            bare = mean;
+        }
+        println!(
+            "{name:28} {mean:6.2} ms ({:+.2}), 1 % des images au-dessus de {slow:.2} ms",
+            mean - bare
+        );
+    }
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "cout") {
+        let images = args.get(2).map_or(600, |v| v.parse().unwrap());
+        return cost(quality(args.get(1)), images);
+    }
     let number = |i: usize, d: f32| args.get(i).map_or(d, |v| v.parse().unwrap());
     let (power, diameter) = (number(0, 60.0), number(1, 0.4));
-    let quality = match args.get(2).map(String::as_str) {
-        Some("low") => Quality::Low,
-        Some("medium") => Quality::Medium,
-        Some("ultra") => Quality::Ultra,
-        _ => Quality::High,
-    };
+    let quality = quality(args.get(2));
     let law = flame_height(power, diameter);
     let height = 3.2 * law + 0.5 * diameter;
     let width = (3.0 * diameter).max(0.65 * height + 0.5 * diameter);

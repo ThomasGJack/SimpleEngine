@@ -82,16 +82,10 @@ fn out_of_grid(p: vec3<f32>) -> bool {
     return any(p < vec3<f32>(0.0)) || any(p > grid_size());
 }
 
-// Mélange par les tourbillons plus petits qu'une cellule (voir `mixed`).
-const EDDY_MIXING: f32 = 0.05;
-// Combustible et air se mêlent autant de fois plus vite que la seule poussée d'Archimède ne les
-// brasserait dans une cellule. Avec les deux forces de confinement (gpu.rs), ce sont les seuls
-// réglages numériques du feu : ils sont calés sur les panaches de McCaffrey.
-const MIXING_SPEED: f32 = 3.0;
 // Le combustible sort par bouffées irrégulières : leur rythme suit la taille du foyer (√m/s),
 // leur poussée une part de la gravité (m/s²).
 const FLICKER: f32 = 2.24;
-const STIR: f32 = 2.2;
+const STIR: f32 = 1.2;
 // Au-delà de cet écart avec l'air (K), le gaz est dans la flamme ou juste au-dessus.
 const FLAME_EXCESS: f32 = 250.0;
 // Absorption moyenne (Planck) des gaz brûlés purs, CO₂ et H₂O (1/m).
@@ -228,7 +222,7 @@ fn mixed(c: vec3<i32>, s: vec4<f32>, temperature: f32) -> vec4<f32> {
             continue;
         }
         let other = scal(c + o);
-        let spread = EDDY_MIXING * length(vel(c + o) - u) * P.time.x / w[a / 2];
+        let spread = P.past.hi.w * length(vel(c + o) - u) * P.time.x / w[a / 2];
         // Masse de la face rapportée à celle de la cellule.
         let share = 2.0 * temperature / (temperature + T0 + temperature_excess(other.x));
         sum += (other - s) * min(spread, 0.1) * share;
@@ -264,17 +258,19 @@ fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
         cells[i] = vec4<f32>(cells[i].x, 0.0, 0.0, 0.0);
         return;
     }
-    var s = scal(c);
+    let found = scal(c);
+    let carried = T0 + temperature_excess(found.x);
+    // Les voisines voient l'état d'avant les corrections : l'échange aussi, sans quoi il créerait
+    // du combustible (5 % de chaleur de trop pour un feu).
+    var s = max(found + mixed(c, found, carried), vec4<f32>(0.0));
     // Les corrections portent sur des masses : l'enthalpie se corrige par la part de chaleur que
     // porte un volume, 1 − T0/T, et les autres parts suivent la densité qui en sort.
-    let carried = T0 + temperature_excess(s.x);
-    for (var k = 1u; k < 4u; k++) {
-        s[k] *= bitcast<f32>(atomicLoad(&totals[8u + k]));
-    }
     let gain = bitcast<f32>(atomicLoad(&totals[8]));
     let before = T0 / max(1.0 - gain * (1.0 - T0 / carried), 0.12);
-    s = vec4<f32>(enthalpy(before - T0), s.yzw * before / carried);
-    s = max(s + mixed(c, s, before), vec4<f32>(0.0));
+    s.x = max(s.x + enthalpy(before - T0) - found.x, 0.0);
+    for (var k = 1u; k < 4u; k++) {
+        s[k] *= bitcast<f32>(atomicLoad(&totals[8u + k])) * before / carried;
+    }
     let p = place_of(vec3<f32>(gid) + 0.5);
     // Sources : foyer plat (cylindre bas) et bouffée (boule bosselée).
     let rel = p - P.source.xyz;
@@ -315,7 +311,7 @@ fn cs_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     s.z = clamp(s.z, 0.0, s.w);
     // Combustion : limitée par l'oxygène présent (0,232 de l'air) et par le mélange.
     let oxygen = max(0.232 * (1.0 - s.w) - P.fuel.y * (s.w - s.z), 0.0);
-    let burnt = min(s.z, oxygen / P.fuel.y) * (1.0 - exp(-MIXING_SPEED * dt / P.fuel.w));
+    let burnt = min(s.z, oxygen / P.fuel.y) * (1.0 - exp(-dt / P.fuel.w));
     s.z -= burnt;
     s.x += burnt * P.fuel.x;
     s.y += burnt * P.fuel.z;

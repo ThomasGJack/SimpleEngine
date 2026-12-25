@@ -16,7 +16,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
 - [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
-- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
+- [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (7)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
@@ -1200,6 +1200,21 @@ Couleur d'un objet chauffé à cette température (loi de Planck).
 ```lua
 local rouge = heat.glow(800).color
 log.info(rouge[1], rouge[2], rouge[3])
+```
+
+### heat.fire_profile
+
+`heat.fire_profile(args: {id: EntityId, measure: boolean?, seconds: number?}): {ready: boolean, law: {flame_height: number, puffing: number}, flame_height: number?, puffing: number?, heat_kw: number?, points: {any}, checks: {any}}`
+
+Un feu (SmokeFire) face aux lois mesurées sur de vrais feux. `measure = true` demande l'essai, prêt quand `ready` est vrai ; il faut un rendu, jamais sur un serveur sans image.
+
+```lua
+local feu = entity.create({ Transform3d = {}, SmokeFire = { power = 60 } })
+local essai = heat.fire_profile({ id = feu, measure = true })
+log.info("hauteur attendue", essai.law.flame_height)
+for _, p in essai.points do
+    log.info(p.height, p.celsius, p.law_celsius)
+end
 ```
 
 ## electric

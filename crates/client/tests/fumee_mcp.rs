@@ -189,7 +189,9 @@ fn a_night_explosion_lights_its_smoke_and_its_sparks_bounce() {
     // Sans éclairage par les flammes, la même fumée est sombre.
     s.ok("fire_set", json!({"id": id, "settings": {"light": false}}));
     let (_, unlit) = s.measure("explosion_sans_lumiere", view(0.5)).unwrap();
-    assert!(ground(&unlit) < ground(&bright) - 10.0);
+    let (lit, unlit) = (ground(&bright), ground(&unlit));
+    // La boule éclaire le sol de 10 niveaux sur 255, à un dixième près.
+    assert!(unlit < lit - 9.0, "sol {unlit} sans lumière, {lit} avec");
     s.ok("undo", json!({}));
     let (_, again) = s.measure("explosion_annulee", view(0.5)).unwrap();
     assert!(again.rgba() == bright.rgba(), "mesure non reproductible");

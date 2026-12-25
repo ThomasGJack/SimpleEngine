@@ -17,7 +17,8 @@ struct Mesh {
 
 struct VolumeParams {
     mesh: Mesh,
-    // Maillage de l'état repris (`cs_inherit`).
+    // Maillage de l'état repris (`cs_inherit`) ; lo.w : unité de la quantité de mouvement (entière),
+    // hi.w : mélange par les tourbillons plus petits qu'une cellule (voir `mixed`).
     past: Mesh,
     // xyz : cellules, w : nombre d'obstacles.
     dims: vec4<u32>,
