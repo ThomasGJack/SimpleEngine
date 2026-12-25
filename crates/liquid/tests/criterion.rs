@@ -1,9 +1,9 @@
 //! Critère de la phase 153 dans la simulation : aucune valeur n'est réglée pour l'obtenir.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{
     EntityId, IdAllocator, LiquidLayer, LiquidOutlet, LiquidTank, RealMaterial, Transform3d, Water,
     WetFilm,

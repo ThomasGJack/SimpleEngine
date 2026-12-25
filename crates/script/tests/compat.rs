@@ -3,9 +3,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::world::World;
 use se_compat::{Replacements, Version};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::{LogLevel, ScriptHost, register_script_component};
 
 const TABLE: &str = r#"

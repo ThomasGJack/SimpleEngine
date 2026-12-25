@@ -29,7 +29,6 @@ se_matter.workspace = true
 se_i18n.workspace = true
 # Phase 127 : point de la surface où se pose une main (`anim.reach`).
 se_physics.workspace = true
-bevy_ecs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

@@ -4,11 +4,11 @@
 
 use std::time::Instant;
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, Signal, Signals, assign_ids};
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_nav::{
     CoverState, CrowdSettings, NavAgent, NavConfig, NavCover, NavGroup, NavObstacle, NavQueue,
     NavQueueTicket, NavState, NavWorld, ObstacleShape, build_nav_world, install_nav,

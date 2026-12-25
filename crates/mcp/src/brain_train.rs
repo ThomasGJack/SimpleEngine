@@ -173,7 +173,7 @@ fn report_json(r: &se_brain::EvalReport) -> Value {
 }
 
 impl ToolContext<'_> {
-    fn trainer(&mut self) -> bevy_ecs::world::Mut<'_, BrainTrainer> {
+    fn trainer(&mut self) -> se_ecs::world::Mut<'_, BrainTrainer> {
         self.engine
             .world
             .get_resource_or_insert_with(BrainTrainer::default)

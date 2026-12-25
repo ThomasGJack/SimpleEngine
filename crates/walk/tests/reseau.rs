@@ -5,10 +5,10 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_net::{
     BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, ClientOptions, ClientState, LagSettings, MoveInput,
     NetClient, NetPose, NetServer, Replicated, ReplicationRegistry, ServerConfig,

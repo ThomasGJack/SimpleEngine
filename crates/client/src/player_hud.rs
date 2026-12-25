@@ -3,9 +3,9 @@
 //! Elles vivent à côté de la scène, dans une ressource : rien n'est envoyé sur le réseau ni écrit
 //! dans une sauvegarde. Voir `docs/wiki/Formats-de-fichiers.md`.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Name};
 use se_net::NetClient;
 use se_net::roster::Roster;
@@ -137,7 +137,7 @@ pub fn solo(world: &mut World) {
         .find(|(_, car)| car.slot == 0 && !car.traffic)
         .map(|(e, _)| e);
     let seat = world
-        .query_filtered::<&Seated, bevy_ecs::query::With<se_script::Player>>()
+        .query_filtered::<&Seated, se_ecs::query::With<se_script::Player>>()
         .iter(world)
         .next()
         .copied();

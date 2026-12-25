@@ -22,8 +22,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
 use glam::Vec2;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::blend_tree::{weights_1d, weights_2d};

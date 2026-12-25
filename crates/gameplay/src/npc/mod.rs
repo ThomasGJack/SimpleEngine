@@ -16,15 +16,15 @@ pub use memory::{MEMORY_CAPACITY, MemoryEntry, NpcMemory};
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{Mut, World};
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::FixedStep;
 use se_core::SimLod;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::{Mut, World};
 use se_ecs::{Name, Transform, Transform3d};
 use se_nav::{NavAgent, NavState, NavWorld};
 use se_script::Player;

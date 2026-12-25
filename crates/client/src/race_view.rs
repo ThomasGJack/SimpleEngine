@@ -6,9 +6,9 @@
 
 use std::path::Path;
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_ui::{FlowEvent, UiFlow, UiInput};
 
 use crate::game_ui::{self, GameUi, UI_DIR};

@@ -1,8 +1,8 @@
 //! Créer, régler et lire des liquides : les mêmes demandes servent au MCP, à Luau et à
 //! l'éditeur, et chacune donne une seule commande annulable.
 
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
+use se_ecs::world::World;
 use se_ecs::{LiquidLayer, LiquidOutlet, LiquidTank, Name, Transform3d, Water};
 use se_matter::{Library, Property};
 use serde::Deserialize;

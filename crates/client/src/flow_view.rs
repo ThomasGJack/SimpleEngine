@@ -4,10 +4,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_liquid::{FlowField, FlowSheet, PATCH_SIDE, Patch, PatchKey, Wet};
 use se_render::{FlowMesh, FlowVertex};
 

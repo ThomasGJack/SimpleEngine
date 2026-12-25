@@ -13,15 +13,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use web_time::Instant;
 
-use bevy_ecs::change_detection::Mut;
-use bevy_ecs::prelude::{
-    Component, DetectChanges, Entity, Query, Ref, RemovedComponents, ResMut, Resource, World,
-};
-use bevy_ecs::query::{Changed, Has, Or, QueryState, With, Without};
-use bevy_ecs::schedule::IntoScheduleConfigs;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
+use se_ecs::change_detection::Mut;
+use se_ecs::prelude::{
+    Component, DetectChanges, Entity, Query, Ref, RemovedComponents, ResMut, Resource, World,
+};
+use se_ecs::query::{Changed, Has, Or, QueryState, With, Without};
+use se_ecs::schedule::IntoScheduleConfigs;
 use se_ecs::{ComponentRegistry, EcsError, HandTarget, MoveLock, Reach, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
@@ -824,8 +824,8 @@ type AnyLink = Or<(With<NavLink>, With<NavElevator>)>;
 /// requêtes gardées (phase 101 : aucune allocation par tick une fois chaud).
 #[derive(Resource)]
 struct ObstacleSync {
-    world: bevy_ecs::world::WorldId,
-    last: Option<(bevy_ecs::change_detection::Tick, usize)>,
+    world: se_ecs::world::WorldId,
+    last: Option<(se_ecs::change_detection::Tick, usize)>,
     count: QueryState<(), (With<EntityId>, With<NavObstacle>)>,
     changed: QueryState<(), ObstacleChanged>,
     last_solids: usize,
@@ -2235,7 +2235,7 @@ struct Crowd {
 /// allocation par tick une fois chaud, hors chemins A* nouvellement calculés).
 #[derive(Resource, Default)]
 struct NavScratch {
-    world: Option<bevy_ecs::world::WorldId>,
+    world: Option<se_ecs::world::WorldId>,
     missing: Option<MissingPathQuery>,
     agents: Option<AgentQuery>,
     rows: Vec<Row<'static>>,

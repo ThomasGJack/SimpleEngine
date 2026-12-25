@@ -342,7 +342,7 @@ fn every_collision_shape_heats_with_its_own_mass_and_surface() {
         .collect();
     let bar = json!({ "box": { "half_extents": [0.1, 0.5, 0.2] } });
     let t = se_ecs::Transform3d::default();
-    let of = |v: Value| Block::new(bevy_ecs::entity::Entity::PLACEHOLDER, &t, Some(&shape(v)));
+    let of = |v: Value| Block::new(se_ecs::entity::Entity::PLACEHOLDER, &t, Some(&shape(v)));
     let expected = of(bar.clone());
     for same in [
         json!({ "convex": { "points": corners } }),

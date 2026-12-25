@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::dialogue::DialogueDef;

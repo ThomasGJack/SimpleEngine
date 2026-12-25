@@ -4,10 +4,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, IVec3, Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_liquid::bulk::Skin;
 use se_liquid::{Droplet, LiquidDrops, SkinDresser, ThreadPoint};
 use se_render::{FlowMesh, FlowVertex, fold_normal};

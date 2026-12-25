@@ -15,11 +15,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{
     Camera3d, MapMarker, MarkerShape, Model3d, Name, Sprite, Tilemap, Transform, Transform3d,
 };

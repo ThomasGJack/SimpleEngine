@@ -7,11 +7,11 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_ecs::{LiquidFlow, Transform3d};
 
 use super::full::Full;

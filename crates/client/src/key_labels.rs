@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_input::{Binding, InputDevice, InputMap};
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, PhysicalKey};

@@ -78,7 +78,7 @@ impl Smoothness {
     /// Relève la pose affichée de chaque véhicule distant. Une image est « figée » si le
     /// véhicule ne bouge pas alors qu'il bougeait à l'image d'avant et à celle d'après ; un
     /// « saut » est un déplacement 4 fois plus grand que ses voisins (et > 0,3 m).
-    fn observe(&mut self, client: &NetClient, mirror: &bevy_ecs::world::World, own: Option<u32>) {
+    fn observe(&mut self, client: &NetClient, mirror: &se_ecs::world::World, own: Option<u32>) {
         let mut seen = Vec::new();
         for (net_id, remote) in client.entities() {
             if Some(*net_id) == own || !remote.components.contains_key("Vehicle") {
@@ -219,8 +219,8 @@ fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
         .collect();
     let mut registry = ComponentRegistry::with_base_components();
     register_vehicle_components(&mut registry).unwrap();
-    let mut mirrors: Vec<bevy_ecs::world::World> =
-        (0..2).map(|_| bevy_ecs::world::World::new()).collect();
+    let mut mirrors: Vec<se_ecs::world::World> =
+        (0..2).map(|_| se_ecs::world::World::new()).collect();
     let mut vehicles = [VehicleClient::new(), VehicleClient::new()];
     let ground = world_ground();
 

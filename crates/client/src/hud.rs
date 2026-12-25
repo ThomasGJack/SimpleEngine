@@ -6,10 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_access::{CommandSets, PlayerAssist, SoundRadar};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_ecs::{LabelAnchor, UiLabel};
 use se_render::{Camera2d, Sprite};
 use se_ui::taffy::{

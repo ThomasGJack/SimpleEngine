@@ -1,10 +1,10 @@
 //! Phase 185 : la finesse d'un liquide versé suit ce qu'on en voit, et un liquide posé ne coûte rien.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
 use se_detail::Eye;
+use se_ecs::entity::Entity;
 
 use se_ecs::{EntityId, FlowEdge, FlowPool, LiquidFlow, LiquidSource, Transform3d};
 use se_liquid::{FlowField, LiquidDetail, LiquidDrops, LiquidEye, install_liquids};

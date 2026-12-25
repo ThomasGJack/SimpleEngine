@@ -87,11 +87,8 @@ impl Phone {
         }
     }
 
-    fn find(&mut self, name: &str) -> bevy_ecs::entity::Entity {
-        let mut query = self
-            .engine
-            .world
-            .query::<(bevy_ecs::entity::Entity, &Name)>();
+    fn find(&mut self, name: &str) -> se_ecs::entity::Entity {
+        let mut query = self.engine.world.query::<(se_ecs::entity::Entity, &Name)>();
         query
             .iter(&self.engine.world)
             .find(|(_, n)| n.0 == name)

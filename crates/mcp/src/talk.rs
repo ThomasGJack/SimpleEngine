@@ -8,7 +8,6 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::resource::Resource;
 use se_brain::talk::data::{Exchange, Split, Topic, persona_dataset};
 use se_brain::talk::ecs::{TalkLibrary, TalkLore, TalkNpc, install_talk_engine, talk_ask};
 use se_brain::talk::eval::evaluate;
@@ -16,6 +15,7 @@ use se_brain::talk::file::{TalkSpec, export_talk, load_talk, read_talk_spec};
 use se_brain::talk::iterate::{IterateOptions, TalkJob, eval_lexicon, eval_set};
 use se_brain::talk::world::{Intent, LoreFact, Persona, QuestInfo};
 use se_command::{Command, EntityId};
+use se_ecs::resource::Resource;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, safe_path};
@@ -461,7 +461,7 @@ impl ToolContext<'_> {
         ))
     }
 
-    fn talk_trainer(&mut self) -> bevy_ecs::world::Mut<'_, TalkTrainer> {
+    fn talk_trainer(&mut self) -> se_ecs::world::Mut<'_, TalkTrainer> {
         self.engine
             .world
             .get_resource_or_insert_with(TalkTrainer::default)

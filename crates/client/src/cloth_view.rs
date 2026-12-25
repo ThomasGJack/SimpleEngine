@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Mat4, Vec3};
 use se_character::Cloth;
 use se_cloth::{Capsule, ClothModel, ClothParams, GpuCloth, NedoWeights, SolverKind};
+use se_ecs::entity::Entity;
 use se_render::{GpuContext, ModelData, ModelId, Renderer3d, SkinVertex};
 
 use crate::character_view::CharacterSlot;

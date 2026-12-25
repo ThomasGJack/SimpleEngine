@@ -22,7 +22,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_race::ui::{NAME_KEY, remember};
 

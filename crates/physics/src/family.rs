@@ -4,11 +4,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::relationship::RelationshipTarget;
-use bevy_ecs::world::World;
 use se_ecs::Attachments;
+use se_ecs::entity::Entity;
+use se_ecs::relationship::RelationshipTarget;
 use se_ecs::root_of;
+use se_ecs::world::World;
 
 /// Plus haut ancêtre de chaque entité attachée. Copie gratuite (partagée avec les règles de
 /// contact du pas en cours).

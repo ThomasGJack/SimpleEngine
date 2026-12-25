@@ -1,6 +1,6 @@
 //! Phase 161 : liquide qui coule sur le sol, ses sources et ses vannes.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::EntityId;

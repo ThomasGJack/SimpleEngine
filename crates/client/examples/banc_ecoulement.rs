@@ -148,7 +148,7 @@ fn cascade(engine: &mut Engine, o: &Options) -> Result<()> {
         engine,
         json!({ "Environment": { "time_of_day": 10.5, "season": "summer" } }),
     )?;
-    let stone = Some("granite");
+    let stone = Some("ardoise");
     block(engine, [0.0, -0.51, 0.0], [20.0, 1.0, 20.0], Some("terre"))?;
     block(engine, [-0.75, 0.25, 0.0], [1.5, 0.5, 0.5], stone)?;
     block(engine, [0.75, 0.0, 0.0], [1.5, 0.02, 0.5], stone)?;

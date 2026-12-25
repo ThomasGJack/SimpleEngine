@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use se_vehicle::{CarParams, RealCarParams, VehicleKind, VehicleParams};
 use serde::{Deserialize, Serialize};
 

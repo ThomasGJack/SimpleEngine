@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EntityId, SerializedComponents, find_entity};
 
 use crate::CommandError;
@@ -105,7 +105,7 @@ mod index_tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("10"), "{err}");
-        // Nouvelle entité (index bevy réutilisé) : trouvée après une reconstruction.
+        // Nouvelle entité (index de l'ECS réutilisé) : trouvée après une reconstruction.
         let fresh = world.spawn(EntityId(101)).id();
         assert_eq!(entity_by_id(&mut world, EntityId(101)).unwrap(), fresh);
         // ID déplacé sur une autre entité : la vérification le voit.

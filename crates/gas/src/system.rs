@@ -3,11 +3,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, QueryState, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::contact::{Explosion, WorldRub, WorldSounds, jet_noise};
 use se_command::{MatterLibrary, Noise, Noises, Signal, Signals};
@@ -15,6 +10,11 @@ use se_core::{Engine, FixedStep, SceneLoads, SessionHooks};
 use se_destruction::structure::bearing;
 use se_destruction::structure::step::Structures;
 use se_destruction::{Blow, Breakable, Ruins};
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, QueryState, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{
     AttachedTo, EntityId, GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasVolume, RoomAir,
     SmokeFire, Transform3d, WindSource, WindSourceKind,
@@ -147,7 +147,7 @@ impl Cache {
     fn refresh(&mut self, world: &World) -> Option<Library> {
         let changed = world
             .get_resource_ref::<MatterLibrary>()
-            .is_some_and(|l| bevy_ecs::change_detection::DetectChanges::is_changed(&l));
+            .is_some_and(|l| se_ecs::change_detection::DetectChanges::is_changed(&l));
         if self.library.is_none() || changed {
             self.gases.clear();
             self.library = MatterLibrary::of(world).ok();
@@ -756,7 +756,7 @@ fn write_volume(world: &mut World, placed: &Placed, cell: &Cell) {
 }
 
 /// Un ballon change de taille avec son gaz ; le poids de l'enveloppe reste le même.
-fn inflate(entity: &mut bevy_ecs::world::EntityWorldMut<'_>, volume: &GasVolume, cell: &Cell) {
+fn inflate(entity: &mut se_ecs::world::EntityWorldMut<'_>, volume: &GasVolume, cell: &Cell) {
     let share = if volume.burst {
         0.25
     } else {

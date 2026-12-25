@@ -1,10 +1,10 @@
 //! Poser, régler et mesurer : les mêmes demandes servent au MCP, à Luau et à l'éditeur, et chacune
 //! donne une seule commande annulable.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::DVec3;
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Magnet, Name, Plug, Pole, Power,
     RealMaterial, Shock, Transform3d,

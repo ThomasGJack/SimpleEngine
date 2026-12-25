@@ -3,13 +3,13 @@
 //! La logique tourne à pas fixe (20 Hz par défaut) mais l'écran se rafraîchit plus vite :
 //! on garde le `Transform` du tick précédent et le rendu affiche un mélange des deux.
 
-use bevy_ecs::change_detection::{ContiguousMut, ContiguousRef, DetectChangesMut, Tick};
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{QueryState, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{EntityRef, Ref, World};
 use rayon::prelude::*;
+use se_ecs::change_detection::{ContiguousMut, ContiguousRef, DetectChangesMut, Tick};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{QueryState, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::{EntityRef, Ref, World};
 use se_ecs::{LocalTransform, Transform, Transform3d};
 
 use crate::par::chunk_size;
@@ -30,7 +30,7 @@ const SNAPSHOT_CHUNK: usize = 16_384;
 struct SnapshotQueries<T, P>
 where
     T: Component,
-    P: Component<Mutability = bevy_ecs::component::Mutable>,
+    P: Component<Mutability = se_ecs::component::Mutable>,
 {
     both: QueryState<(Ref<'static, T>, &'static mut P)>,
     missing: QueryState<(Entity, &'static T), Without<P>>,
@@ -38,8 +38,8 @@ where
 
 impl<T, P> SnapshotQueries<T, P>
 where
-    T: Component<Mutability = bevy_ecs::component::Mutable> + Copy + PartialEq,
-    P: Component<Mutability = bevy_ecs::component::Mutable>,
+    T: Component<Mutability = se_ecs::component::Mutable> + Copy + PartialEq,
+    P: Component<Mutability = se_ecs::component::Mutable>,
 {
     fn new(world: &mut World) -> Self {
         Self {
@@ -117,7 +117,7 @@ struct SnapshotState {
 /// chaud (requêtes gardées dans une ressource).
 pub fn snapshot_previous_transforms(world: &mut World) {
     if world.contains_resource::<SnapshotState>() {
-        world.resource_scope(|world, mut state: bevy_ecs::world::Mut<SnapshotState>| {
+        world.resource_scope(|world, mut state: se_ecs::world::Mut<SnapshotState>| {
             let since = Some(state.tick);
             let state = &mut *state;
             state.flat.run(world, since, PreviousTransform, |p| p.0);
@@ -216,7 +216,7 @@ pub fn interpolated_transform(entity: &EntityRef<'_>, alpha: f32) -> Option<Tran
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::change_detection::DetectChanges;
+    use se_ecs::change_detection::DetectChanges;
 
     use super::*;
 

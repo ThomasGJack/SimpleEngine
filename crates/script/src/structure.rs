@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_destruction::structure::build::{
     clear_command, describe_structures, push, structure_command,
 };
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde_json::{Value, json};
 
 use crate::ScriptExtensions;

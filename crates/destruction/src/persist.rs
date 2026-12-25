@@ -6,12 +6,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::query::{Or, With};
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId, assign_ids, entity_by_id};
+use se_ecs::change_detection::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::Resource;
+use se_ecs::query::{Or, With};
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name, RealMaterial, Transform3d};
 use se_physics::Collider3d;
 use serde_json::{Map, Value, json};

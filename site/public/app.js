@@ -262,15 +262,21 @@ function roadmap(r, en) {
     el("div", { class: "fdr__barre" }, el("div", {}, el("h3", { text: T("Par domaine", "By area") }), el("p", { class: "petit", text: T("Touchez un domaine pour voir chaque étape, livrée ou à venir.", "Tap an area to see every phase, delivered or coming.") })), recherche),
     resultats, grille));
 
-  // 3. Horizon : feuille de route suivante, pas commencée
+  // 3. Horizon : feuille de route 3, commencée le 25 décembre 2026.
+  // Phases en cours (vague A et phase 180, voir « Ordre conseillé » dans ROADMAP.md) : à tenir à jour.
   const horizon = r.blocs.filter((b) => b.horizon && b.phases.length);
   if (horizon.length) {
     const ul = el("ul", { class: "horizon__liste" });
-    horizon.forEach((b) => b.phases.forEach((p) => ul.append(el("li", {}, el("b", { text: p.titre }), p.resume ? el("small", { text: p.resume.replace(/^./, (c) => c.toUpperCase()) }) : null))));
+    const enCours = new Set(["192", "218", "184", "179", "180"]);
+    const liste = horizon.flatMap((b) => b.phases);
+    const rang = (p) => (enCours.has(numero(p)) && !p.fait ? 0 : 1);
+    [...liste].sort((a, b) => rang(a) - rang(b)).forEach((p) => ul.append(el("li", {},
+      rang(p) === 0 ? el("span", { class: "fdr3__etat", text: T("en cours", "in progress") }) : null, " ", el("b", { text: p.titre }),
+      p.resume ? el("small", { text: p.resume.replace(/^./, (c) => c.toUpperCase()) }) : null)));
     zone.append(el("div", { class: "horizon" },
       el("p", { class: "surtitre", text: T("À l'horizon", "On the horizon") }),
       el("h3", { text: horizon.map((b) => b.titre).join(" · ") }),
-      el("p", { class: "petit", text: T("Prochaine feuille de route, pas encore commencée.", "Next roadmap, not started yet.") }), ul));
+      el("p", { class: "petit", text: T("Feuille de route 3, commencée le 25 décembre 2026. Les phases en cours sont en tête ; rien n'est encore livré.", "Roadmap 3, started on December 25, 2026. Phases in progress come first; nothing is delivered yet.") }), ul));
   }
 
   // État des technologies maison

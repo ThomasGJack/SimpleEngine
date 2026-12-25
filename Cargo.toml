@@ -16,6 +16,7 @@ members = [
     "crates/anim",
     "crates/core",
     "crates/ecs",
+    "crates/ecs_derive",
     "crates/render",
     "crates/editor",
     "crates/client",
@@ -210,10 +211,12 @@ anyhow = "1"
 thiserror = "2"
 
 # Phase 2 : ECS, scènes
-# Phase 98 : `debug` donne le vrai nom des systèmes (profil du tick, messages d'erreur).
-# `bevy_debug_stepping` : sert à ne plus lancer un système qui a paniqué (phase 111) ; aucun coût
-# tant que tous les systèmes sont actifs.
-bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
+# Phase 218 : seul `se_ecs` cite l'ECS d'origine ; les autres crates passent par lui
+# (test `une_seule_porte`). Dérivations `Component`, `Resource`… : `crates/ecs_derive`.
+se_ecs_derive = { path = "crates/ecs_derive" }
+syn = "3"
+quote = "1"
+proc-macro2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "float_roundtrip", "preserve_order", "raw_value"] }
 

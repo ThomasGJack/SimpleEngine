@@ -10,11 +10,11 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_detail::{Detail, Eye, Law, Need, Pool as Share, Spec, SystemId, ZoneId};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Transform3d};
 use se_physics::{NearSolid, Physics3d, QueryFilter3d};
 

@@ -11,9 +11,9 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{HandWheel, SeatSpace, SeatStyle, Sitting};
 use serde::Serialize;
 

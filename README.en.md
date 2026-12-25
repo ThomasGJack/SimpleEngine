@@ -109,7 +109,9 @@ The editor, the AI and the scripts all go through the same commands, and anythin
 
 ## Roadmap
 
-The next milestone is version 0.2, designed for beginners. Everything else moves forward one system at a time: lighting, weather, server endurance, mobile. A step is only ticked once its measurable criterion is met. The full plan is in [`ROADMAP.md`](ROADMAP.md), and new features are listed in the [changelog](CHANGELOG.md).
+Version 0.2, designed for beginners, is out. **Roadmap 3** started on December 25, 2026. Its goal: realism within a beginner's reach, in an engine that is faithful (compared with real measurements and videos, with the remaining gap written down), almost free in frames per second, and right the first time, with no tuning. It moves in waves: A, measure and share computing time; B, the foundations of realism (light, bodies, liquids, cars, walking, materials); C, what builds on them; D, nature, gestures and machines; E, a small AI that learns from the exact computation; and, at any time, help for beginners.
+
+In progress: wave A (fidelity dashboard, a single gateway to the ECS and its measurement, variable-detail simulation, ten reference physics tests) and loading screens. None of this is in a release yet. A step is only ticked once its measurable criterion is met. The full plan is in [`ROADMAP.md`](ROADMAP.md), and new features are listed in the [changelog](CHANGELOG.md).
 
 ## Contribute
 

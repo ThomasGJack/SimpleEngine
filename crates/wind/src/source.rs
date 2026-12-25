@@ -31,7 +31,7 @@ pub struct RotorWash {
 /// sentent leur souffle par [`crate::WindField::at`]. Le vent moyen, que lisent les véhicules
 /// prédits par leur conducteur, l'ignore : serveur et client ne placent pas les appareils
 /// voisins au même endroit au même instant.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Default, PartialEq)]
+#[derive(se_ecs::resource::Resource, Debug, Clone, Default, PartialEq)]
 pub struct RotorWashes(pub Vec<RotorWash>);
 
 /// Source placée dans le monde.

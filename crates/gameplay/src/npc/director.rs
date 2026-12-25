@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::tx::GameComponent;

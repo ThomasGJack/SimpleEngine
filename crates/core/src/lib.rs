@@ -1,6 +1,6 @@
 //! `se_core` — cœur de SimpleEngine : boucle à pas fixe, temps, scènes.
 //!
-//! Phase 2 : [`Engine`] (monde `bevy_ecs` + logique à pas fixe), [`FixedClock`],
+//! Phase 2 : [`Engine`] (monde ECS + logique à pas fixe), [`FixedClock`],
 //! lecture/écriture des scènes `.sescene`, interpolation du rendu et mode headless.
 
 mod animation;

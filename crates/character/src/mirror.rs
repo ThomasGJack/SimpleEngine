@@ -14,9 +14,9 @@
 //! Le pilote de webcam n'est pas dans ce crate : l'application qui a une caméra pousse ses
 //! images RGBA dans [`FaceTracker::push`] (et le poids obtenu dans [`FaceCapture::live`]).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::system::{Query, Res};
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::system::{Query, Res};
 use serde::{Deserialize, Serialize};
 
 use crate::{Catalog, Character, CharacterError, Figure, MOUTH_MORPHS, Viseme};

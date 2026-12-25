@@ -70,7 +70,7 @@ fn two_players_crash_the_same_way_on_both_screens() {
         .collect();
     let mut registry = ComponentRegistry::with_base_components();
     register_vehicle_components(&mut registry).unwrap();
-    let mut mirrors = [bevy_ecs::world::World::new(), bevy_ecs::world::World::new()];
+    let mut mirrors = [se_ecs::world::World::new(), se_ecs::world::World::new()];
     let mut wheels = [VehicleClient::new(), VehicleClient::new()];
     let ground = SimpleGround::flat();
 

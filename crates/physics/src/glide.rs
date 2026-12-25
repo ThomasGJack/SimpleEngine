@@ -4,10 +4,10 @@
 //! La phase 115 (personnage solide) donnera ces réponses à tous les déplacements ; ici, un
 //! personnage debout est un cylindre sondé à deux hauteurs.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use rapier3d::prelude as rp;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 use crate::Physics3d;
 use crate::physics3d::{from_v, single, v};
