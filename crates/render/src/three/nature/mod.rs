@@ -800,6 +800,12 @@ impl NatureRenderer {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -848,6 +854,12 @@ impl NatureRenderer {
             mapped_at_creation: false,
         });
         let heavens_map = heavens::map_texture(device);
+        let map_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.heavens_smooth"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let map_view = heavens_map.create_view(&wgpu::TextureViewDescriptor::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.nature_group"),
@@ -868,6 +880,10 @@ impl NatureRenderer {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&map_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&map_sampler),
                 },
             ],
         });
@@ -1240,7 +1256,12 @@ mod tests {
         assert!((0.06..0.1).contains(&full.0) && full.2, "{full:?}");
         assert!(quarter.0 < full.0 * 0.5 && quarter.0 > 0.01, "{quarter:?}");
         assert!(below.0 == 0.0 && !below.2, "{below:?}");
-        assert!(below.1 < full.1 * 0.4 && below.1 > 0.0, "{below:?}");
+        // Lumière reçue par le sol : l'œil s'ouvre sans lune, mais la nuit reste bien plus noire.
+        let ground = |l: (f32, f32, bool)| l.0 + std::f32::consts::PI * l.1;
+        assert!(
+            ground(below) < ground(full) * 0.2 && below.1 > 0.0,
+            "{below:?}, {full:?}"
+        );
     }
 
     #[test]

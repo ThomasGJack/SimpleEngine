@@ -14,10 +14,12 @@ const CELLS: usize = 48;
 const PER_CELL: usize = 12;
 /// Marge d'une case : une étoile y est rangée aussi si sa tache peut y déborder.
 const MARGIN: f32 = 0.006;
-const MILKY_WAY: (usize, usize) = (448, 224);
+/// Côté d'une des six faces de la voie lactée, sur le même cube que les étoiles.
+const MILKY_WAY: usize = 144;
 const MOON_MAP: usize = 128;
 /// Taille de la carte (pixels).
-const MAP: (usize, usize) = (CELLS * PER_CELL, 6 * CELLS + MILKY_WAY.1);
+const MAP: (usize, usize) = (4 * MILKY_WAY, 6 * CELLS + 2 * MILKY_WAY);
+const _: () = assert!(CELLS * PER_CELL == MAP.0);
 
 /// Éclairement (lux) de la pleine lune haute dans le ciel.
 const FULL_MOON: f32 = 0.25;
@@ -309,6 +311,11 @@ impl HeavensUniform {
             })
         });
         let level = sky.night() * dusk * (1.0 - sky.vacuum.clamp(0.0, 1.0));
+        // En plein jour, sans lune ni éclipse, le shader ne regarde que le disque du soleil.
+        let busy = light > 0.0
+            || level > 0.0
+            || look.moons.iter().flatten().any(|m| m.radius > 0.0)
+            || look.sun_tint.max_element() < ECLIPSE;
         Self {
             turn: [
                 row(
@@ -323,7 +330,7 @@ impl HeavensUniform {
             planets: (look.planets).map(|p| p.direction.extend(p.lux * gain * clear).to_array()),
             planet_colors: [
                 [colors[0], colors[1], colors[2], colors[3]],
-                [colors[4], glow[0], glow[1], 0.0],
+                [colors[4], glow[0], glow[1], f32::from(u8::from(busy))],
             ],
             moons: [moon(&look.moons[0]), moon(&look.moons[1])],
             meteor,
@@ -336,6 +343,7 @@ pub(crate) fn source() -> String {
     include_str!("heavens.wgsl")
         .replace("STAR_CELLS", &CELLS.to_string())
         .replace("STARS_PER_CELL", &PER_CELL.to_string())
+        .replace("MILKY_SIDE", &MILKY_WAY.to_string())
 }
 
 // --- Carte des étoiles, de la voie lactée et de la lune -------------------------------------
@@ -447,16 +455,35 @@ fn milky_way(d: Vec3) -> Vec3 {
 /// La voie lactée n'éblouit pas : elle garde tout ce que l'œil ouvert dans le noir lui donne.
 const MILKY_BOOST: f32 = 2.4;
 
+/// Équateur de l'an 2000 → coordonnées galactiques.
+const GALAXY: Mat3 = Mat3::from_cols(
+    Vec3::new(-0.054_875_6, 0.494_109_4, -0.867_666_1),
+    Vec3::new(-0.873_437_1, -0.444_829_6, -0.198_076_4),
+    Vec3::new(-0.483_835, 0.746_982_2, 0.455_983_8),
+);
+
+/// Direction d'une place de la face `face` : l'inverse de [`on_cube`].
+fn from_cube(face: usize, uv: Vec2) -> Vec3 {
+    let z = if face % 2 == 1 { -1.0 } else { 1.0 };
+    match face / 2 {
+        0 => Vec3::new(z, uv.x, uv.y),
+        1 => Vec3::new(uv.y, z, uv.x),
+        _ => uv.extend(z),
+    }
+    .normalize()
+}
+
 fn write_milky_way(map: &mut [[f32; 4]]) {
-    let (w, h) = MILKY_WAY;
-    for y in 0..h {
-        let b = (0.5 - (y as f32 + 0.5) / h as f32) * std::f32::consts::PI;
-        for x in 0..w {
-            let l = (0.5 - (x as f32 + 0.5) / w as f32) * std::f32::consts::TAU;
-            let d = Vec3::new(b.cos() * l.cos(), b.cos() * l.sin(), b.sin());
-            // Un lux par stéradian vaut un candela par mètre carré.
-            let c = milky_way(d) * (STORED * MILKY_BOOST);
-            map[(6 * CELLS + y) * MAP.0 + x] = c.extend(0.0).to_array();
+    for face in 0..6 {
+        let corner = (face % 4 * MILKY_WAY, 6 * CELLS + face / 4 * MILKY_WAY);
+        for y in 0..MILKY_WAY {
+            for x in 0..MILKY_WAY {
+                // Les bords de deux faces voisines sont les mêmes points : aucune couture.
+                let uv = Vec2::new(x as f32, y as f32) * 2.0 / (MILKY_WAY - 1) as f32 - 1.0;
+                // Un lux par stéradian vaut un candela par mètre carré.
+                let c = milky_way(GALAXY * from_cube(face, uv)) * (STORED * MILKY_BOOST);
+                map[(corner.1 + y) * MAP.0 + corner.0 + x] = c.extend(0.0).to_array();
+            }
         }
     }
 }
@@ -520,7 +547,7 @@ fn write_moon(map: &mut [[f32; 4]]) {
                 let turn = (n - *c).normalize_or_zero() * 5.0;
                 bright += k * (-off / (r * 0.35)).exp() * (0.55 + 0.9 * noise(turn + 40.0));
             }
-            map[(6 * CELLS + y) * MAP.0 + MILKY_WAY.0 + x] = [bright, 0.0, 0.0, 0.0];
+            map[(6 * CELLS + MILKY_WAY + y) * MAP.0 + 2 * MILKY_WAY + x] = [bright, 0.0, 0.0, 0.0];
         }
     }
 }
@@ -628,6 +655,15 @@ mod tests {
             lost += usize::from(!found && star.magnitude < 6.0);
         }
         assert_eq!(lost, 0);
+    }
+
+    #[test]
+    fn the_cube_goes_there_and_back() {
+        for face in 0..6 {
+            let uv = Vec2::new(0.3, -0.7);
+            let (back, at) = on_cube(from_cube(face, uv));
+            assert!(back == face && at.distance(uv) < 1e-5, "face {face}");
+        }
     }
 
     #[test]

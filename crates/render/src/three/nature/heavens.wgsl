@@ -22,7 +22,8 @@ struct Heavens {
     town: vec4<f32>,
     // xyz : direction ; w : éclairement.
     planets: array<vec4<f32>, 5>,
-    // Indices de couleur des planètes : quatre, puis un ; halo des deux lunes (y, z).
+    // Indices de couleur des planètes : quatre, puis un ; halo des deux lunes (y, z) ; w : 0 en
+    // plein jour, quand seul le disque du soleil est à dessiner.
     planet_colors: array<vec4<f32>, 2>,
     moons: array<MoonDisk, 2>,
     // Étoile filante. xyz : départ et arrivée ; w : éclairement, puis avancement (0 à 1).
@@ -32,16 +33,18 @@ struct Heavens {
 @group(0) @binding(2) var<uniform> heavens: Heavens;
 // Étoiles rangées par case, puis voie lactée et carte de la lune (`heavens.rs`).
 @group(0) @binding(3) var heavens_map: texture_2d<f32>;
+@group(0) @binding(4) var heavens_smooth: sampler;
 
 const CELLS: i32 = STAR_CELLS;
 const PER_CELL: i32 = STARS_PER_CELL;
-const MILKY_WAY: vec2<i32> = vec2<i32>(448, 224);
-const MOON_MAP: i32 = 128;
-const GALAXY: mat3x3<f32> = mat3x3<f32>(
-    vec3<f32>(-0.0548756, 0.4941094, -0.8676661),
-    vec3<f32>(-0.8734371, -0.4448296, -0.1980764),
-    vec3<f32>(-0.4838350, 0.7469822, 0.4559838),
-);
+const MILKY: f32 = MILKY_SIDE.0;
+const MOON_MAP: f32 = 128.0;
+
+// Lecture lissée de la carte, en pixels.
+fn map_at(p: vec2<f32>) -> vec3<f32> {
+    let size = vec2<f32>(4.0 * MILKY, f32(6 * CELLS) + 2.0 * MILKY);
+    return textureSampleLevel(heavens_map, heavens_smooth, p / size, 0.0).rgb;
+}
 
 // Couleur (luminance 1) d'un indice B−V, proche de `se_astro::stars::color`.
 fn star_color(bv: f32) -> vec3<f32> {
@@ -93,22 +96,10 @@ fn stars_at(rd: vec3<f32>, shake: f32) -> vec3<f32> {
             sum += star_color(star.w) * (star.z * point_glow(d2) * twinkle);
         }
     }
-    // Voie lactée : une petite carte lissée, en coordonnées galactiques.
-    let g = GALAXY * d;
-    let at = vec2<f32>(fract(0.5 - atan2(g.y, g.x) / (2.0 * PI)), 0.5 - asin(clamp(g.z, -1.0, 1.0)) / PI);
-    let q = at * vec2<f32>(MILKY_WAY) - 0.5;
-    let f = fract(q);
-    let first = vec2<i32>(floor(q));
-    var glow = vec4<f32>(0.0);
-    for (var k = 0; k < 4; k++) {
-        let c = vec2<i32>(k & 1, k >> 1u);
-        let w = mix(1.0 - f, f, vec2<f32>(c));
-        let s = first + c;
-        let x = (s.x + MILKY_WAY.x) % MILKY_WAY.x;
-        let y = clamp(s.y, 0, MILKY_WAY.y - 1);
-        glow += w.x * w.y * textureLoad(heavens_map, vec2<i32>(x, 6 * CELLS + y), 0);
-    }
-    return (sum + glow.rgb) * heavens.turn[0].w;
+    // Voie lactée : une petite carte lissée, sur le même cube.
+    let corner = vec2<f32>(f32(face % 4) * MILKY, f32(6 * CELLS) + f32(face / 4) * MILKY);
+    let glow = map_at(corner + (uv * 0.5 + 0.5) * (MILKY - 1.0) + 0.5);
+    return (sum + glow) * heavens.turn[0].w;
 }
 
 fn meteor_at(rd: vec3<f32>) -> f32 {
@@ -145,16 +136,8 @@ fn moon_at(m: MoonDisk, rd: vec3<f32>) -> vec4<f32> {
     let sun = dot(n, m.lit.xyz);
     // Sol poudreux : la pleine lune est aussi claire au bord qu'au centre (Lommel-Seeliger).
     let day = 2.0 * max(sun, 0.0) / (max(sun, 0.0) + toward + 0.02) + m.color.w;
-    let q = (flat_p * vec2<f32>(0.5, -0.5) + 0.5) * f32(MOON_MAP) - 0.5;
-    let f = fract(q);
-    let first = vec2<i32>(floor(q));
-    var albedo = 0.0;
-    for (var k = 0; k < 4; k++) {
-        let c = vec2<i32>(k & 1, k >> 1u);
-        let w = mix(1.0 - f, f, vec2<f32>(c));
-        let s = clamp(first + c, vec2<i32>(0), vec2<i32>(MOON_MAP - 1));
-        albedo += w.x * w.y * textureLoad(heavens_map, vec2<i32>(MILKY_WAY.x + s.x, 6 * CELLS + s.y), 0).r;
-    }
+    let q = clamp((flat_p * vec2<f32>(0.5, -0.5) + 0.5) * MOON_MAP, vec2<f32>(0.5), vec2<f32>(MOON_MAP - 0.5));
+    let albedo = map_at(vec2<f32>(2.0 * MILKY, f32(6 * CELLS) + MILKY) + q).r;
     var light = m.color.rgb * (albedo * day * m.lit.w);
     if m.shadow.w > 0.0 {
         // Éclipse : pénombre, puis ombre rougie par l'air de la Terre, plus claire au bord.
@@ -168,6 +151,9 @@ fn moon_at(m: MoonDisk, rd: vec3<f32>) -> vec4<f32> {
 
 // Halo d'une lune dans l'air humide et dans l'œil.
 fn moon_glow(m: MoonDisk, power: f32, rd: vec3<f32>) -> vec3<f32> {
+    if power <= 0.0 {
+        return vec3<f32>(0.0);
+    }
     let away = length(rd - m.at.xyz);
     return m.color.rgb * vec3<f32>(0.85, 0.93, 1.0) * (power * (0.5 * exp(-away * 38.0) + 0.09 * exp(-away * 6.0)));
 }
@@ -176,6 +162,11 @@ fn moon_glow(m: MoonDisk, power: f32, rd: vec3<f32>) -> vec3<f32> {
 fn celestial(rd: vec3<f32>, sky: vec3<f32>, disk: f32) -> vec3<f32> {
     let vacuum = nature.origin.w;
     if rd.y < -0.01 && vacuum <= 0.5 {
+        return sky;
+    }
+    let off_sun = rd - nature.sun.xyz;
+    let near_sun = dot(off_sun, off_sun) < nature.sun_look.w * nature.sun_look.w;
+    if heavens.planet_colors[1].w == 0.0 && !near_sun {
         return sky;
     }
     // Masse d'air traversée (1 au zénith, 38 à l'horizon) : elle éteint et rougit les astres.
