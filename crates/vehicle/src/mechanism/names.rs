@@ -115,6 +115,30 @@ pub enum Part {
     GasTube(bool),
     /// Tige d'un vérin.
     GasRod(bool),
+    /// Courroie d'accessoires.
+    Belt,
+    /// Maillon d'une chaîne de distribution : chaîne, rang.
+    Chain(u8, u8),
+    /// Arbre intermédiaire d'une boîte à trois arbres.
+    ShaftCounter,
+    /// Pignon de renvoi de la marche arrière.
+    Idler,
+    /// Satellite du différentiel ; son axe tourne avec la couronne.
+    Satellite(u8),
+    /// Planétaire, lié à la roue.
+    SideGear(u8),
+    /// Arbre de transmission et pignon d'attaque, qui suivent la sortie de boîte.
+    Propshaft,
+    /// Bague extérieure du roulement d'une roue.
+    OuterRace(u8),
+    /// Bague intérieure, qui tourne avec la roue.
+    InnerRace(u8),
+    /// Cage des billes.
+    Cage(u8),
+    /// Bille : roue, rang.
+    Ball(u8, u8),
+    /// Ligne d'échappement, qui suit un peu le moteur.
+    Exhaust,
 }
 
 impl Part {
@@ -135,6 +159,37 @@ impl Part {
                 | Self::Dog(_)
                 | Self::Fork(_)
                 | Self::Differential
+                | Self::Chain(..)
+                | Self::ShaftCounter
+                | Self::Idler
+                | Self::Satellite(_)
+                | Self::SideGear(_)
+        )
+    }
+
+    /// Tourne sur elle-même quand la voiture roule ou que le moteur tourne.
+    #[must_use]
+    pub fn spins(self) -> bool {
+        matches!(
+            self,
+            Self::Crank
+                | Self::CrankPulley
+                | Self::Pulley
+                | Self::Camshaft(_)
+                | Self::Turbo
+                | Self::Fan
+                | Self::ShaftIn
+                | Self::ShaftOut
+                | Self::ShaftCounter
+                | Self::Idler
+                | Self::Gear(_)
+                | Self::Dog(_)
+                | Self::Differential
+                | Self::SideGear(_)
+                | Self::Propshaft
+                | Self::Driveshaft(_)
+                | Self::InnerRace(_)
+                | Self::Cage(_)
         )
     }
 
@@ -144,7 +199,7 @@ impl Part {
         self.inside()
             || matches!(
                 self,
-                Self::Casing | Self::Block | Self::Pulley | Self::CrankPulley
+                Self::Casing | Self::Block | Self::Pulley | Self::CrankPulley | Self::Belt
             )
     }
 
@@ -205,7 +260,8 @@ fn number(word: &str, most: u8) -> Option<u8> {
 }
 
 fn cams(word: &str) -> Option<Cams> {
-    match word {
+    // `in_2` : arbre de la seconde rangée d'un V.
+    match word.split('_').next()? {
         "in" => Some(Cams::Intake),
         "ex" => Some(Cams::Exhaust),
         _ => None,
@@ -228,11 +284,17 @@ fn engine(text: &str) -> Part {
         "fan" => Some(Part::Fan),
         "shaft" if rest == "in" => Some(Part::ShaftIn),
         "shaft" if rest == "out" => Some(Part::ShaftOut),
+        "shaft" if rest == "counter" => Some(Part::ShaftCounter),
+        "gear" if rest == "r" => Some(Part::Gear(8)),
         "gear" => number(rest, 8).map(Part::Gear),
         // `dog_34` : entre la troisième et la quatrième.
+        "dog" if rest == "r" => Some(Part::Dog(8)),
+        "fork" if rest == "r" => Some(Part::Fork(8)),
         "dog" => rest.get(..1).and_then(|n| number(n, 8)).map(Part::Dog),
         "fork" => rest.get(..1).and_then(|n| number(n, 8)).map(Part::Fork),
         "differential" => Some(Part::Differential),
+        "belt" => Some(Part::Belt),
+        "idler" => Some(Part::Idler),
         "block" | "head" | "rocker" | "sump" | "timing" | "cover" | "gearbox" | "case"
             if rest != "belt" =>
         {

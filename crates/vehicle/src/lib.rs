@@ -19,6 +19,7 @@
 //! - [`naval`] / [`sonar`] / [`wake`] : tableau de bord, écoute et sillage des bateaux
 //!   (phase 168).
 //! - [`lights`] : phares, clignotants, feux de frein et de recul.
+//! - [`mechanics`] : moteur visible, vues, pièces démontées, pannes (phase 183).
 //! - [`equipment`] : portières, vitres, capot, essuie-glaces, boîte manuelle, boutons.
 //! - [`mechanism`] : moteur, boîte, direction et suspension animés d'après les noms du modèle.
 //! - [`righting`] : remettre sur ses roues une voiture retournée.
@@ -48,6 +49,7 @@ pub mod instruments;
 pub mod land;
 pub mod lights;
 pub mod machine;
+pub mod mechanics;
 pub mod mechanism;
 pub mod models;
 pub mod naval;
@@ -97,6 +99,7 @@ pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use lights::{Beam, Turn, VehicleLights};
 pub use machine::Built;
+pub use mechanics::{Faults, Health, VehicleMechanics};
 pub use net::{
     ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
     set_local_controls, world_ground,
