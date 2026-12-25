@@ -34,6 +34,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Les gravats finissent par se poser.** Après l'effondrement d'un immeuble, quelques morceaux tremblaient encore au bout de 40 s et remettaient leurs voisins en mouvement : 20 tas agités sur 32 essais, contre un seul morceau dans un seul tas désormais. Un choc, un appui qui s'en va ou un ascenseur les libèrent comme avant.
+- **Une ruine ne casse plus d'elle-même au redémarrage du serveur.** Un gravat coincé pressait une poutre de plusieurs fois son poids ; il compte maintenant pour ce qu'il pèse, et reste posé après un redémarrage même s'il n'est calé que par le côté.
 - **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près. Une partie (`.sesession`) enregistrée avant ce changement avec de la physique 3D ne se rejoue plus à l'identique : l'enregistrer de nouveau.
 - **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
 - **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
