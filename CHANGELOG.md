@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Casser comme en laboratoire (phase 204).** Une machine d'essai à poser dans la scène tire, écrase, plie ou frappe une matière, et trace sa courbe à côté de la valeur publiée. « Casse cette planche au banc et montre la courbe » suffit. Outils `test_bench` et `material_test`, `destruction.bench` et `destruction.test` en Luau, menu **Autres > Machine d'essai**.
+- **Trois verres.** Ordinaire en longs éclats, trempé (`glass_tempered`) en petits dés d'un coup, feuilleté (`glass_laminated`) qui se fissure en étoile et reste en place.
+- **Des fissures avant la rupture.** Elles naissent là où la matière travaille le plus, avancent avec la charge et s'arrêtent avec elle. Des coups répétés usent un objet jusqu'à la casse.
+- **Le sens du fil du bois** compte : fort en long, faible en travers (`grain`).
 - **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
@@ -16,6 +20,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 
 ### Interne
+- **Protocole réseau 27** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil.
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 
 ### Corrigé

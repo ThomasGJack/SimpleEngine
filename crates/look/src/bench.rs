@@ -644,7 +644,9 @@ fn write(out: &mut Geometry, text: &str, at: Vec2, height: f32) {
                 .map(|d| d as f32)
                 .collect();
             let points: Vec<Vec2> = digits
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|p| start + Vec2::new(p[0], p[1]) * (height / 6.0))
                 .collect();
             push_ribbon(out, &points, 0.13 * height);

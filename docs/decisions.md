@@ -2687,3 +2687,18 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
 | Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |
 | Jeux distribués | Le tableau n'y est pas compilé | Il ne sert qu'à créer |
+
+## Casser comme en laboratoire (phase 204) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Calcul de l'essai | Fissure cohésive dans une poutre à charnière fissurée ; loi de Ramberg et striction pour les métaux ; fibres empilées pour le bois | La courbe entière sort en moins d'une milliseconde, et retrouve quinze poutres publiées à 15 % près |
+| Machine dans la scène | Un composant `TestBench` : l'essai demandé et son avancement. Serveur et clients refont la même courbe | Rien d'autre à envoyer ni à enregistrer |
+| Chute brusque de la force | La machine n'avance que dans un sens : la force tombe sans course | C'est ce qu'enregistre une vraie machine quand le verre ou le bois rend son énergie |
+| Verre trempé en jeu | Au plus `max_pieces` paquets dans la physique ; les dés sont dessinés dessus, puis en tas | Une vitre de 1 m² fait plus de 30 000 morceaux : le nombre compté est juste, sans autant de corps |
+| Verre feuilleté | L'objet reste entier, avec sa fissure, tant que le film n'est pas percé (énergie d'un verre P2A, EN 356) | Le film tient les éclats : les simuler ne changerait rien à l'écran |
+| Largeur d'une fissure | Dessinée environ dix fois plus large qu'une fissure naissante | Elle doit prévenir le joueur avant la rupture |
+| Bois et verre sous charge lente | Pas de fissure visible avant de céder | La courbe calculée n'en montre pas ; l'usure par des coups répétés, elle, se voit |
+| Usure | Règle de Miner, coup par coup | Assez pour « il finit par casser », sans suivre chaque cycle |
+| Essais ConcreteTBF | Pas encore comparés | Site de données bloqué au moment du travail ; les poutres de Hoover et Bažant et de García-Álvarez servent de référence |
+| Détail variable (phase 184) | Aucun lien pour l'instant | Un objet fissuré est un seul solide et un trait : il n'y a pas de détail à réduire |

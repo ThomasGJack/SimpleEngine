@@ -21,7 +21,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `liquid` (paquet `se_liquid`) | Liquides réels en jeu : flottaison, traînée, cuves, écoulement, objets mouillés | 153 | Phase 153 |
 | `sky` (paquet `se_sky`) | Ciel vivant : nuages, averses, orages, éclairs, tonnerre, sol mouillé ; fonctions pures, mêmes résultats sur le serveur et chez les joueurs | 159 | Phase 159 |
 | `heat` (paquet `se_heat`) | Chaleur et feu : conduction, rayonnement, fusion, propagation, extinction, air des pièces | 154 | Phase 154 |
-| `destruction` (paquet `se_destruction`) | Murs, vitres et objets qui se brisent selon leur matière, corps mous, morceaux qui flottent, bâtiments calculés comme des structures, envoi aux joueurs | 119, 160 | Phases 119 et 160 |
+| `destruction` (paquet `se_destruction`) | Murs, vitres et objets qui se brisent selon leur matière, corps mous, morceaux qui flottent, bâtiments calculés comme des structures, envoi aux joueurs | 119, 160, 204 | Phases 119, 160 et 204 |
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
@@ -255,7 +255,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
 | `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
-| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Vehicles`, `Liquids`, `Sounds`, `Scenes` | Bancs sans carte graphique, et scènes jouées sans code |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Lab` (phase 204), `Vehicles`, `Liquids`, `Sounds`, `Scenes` | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
@@ -343,6 +343,10 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `step` | `crates/destruction/src/step.rs` | `install_physics_with_destruction`, `Ruins` (`strike`, `pattern`, `history`), `weaken`, `resistance_of` | Chocs, balles, charges, chute, repos et budget ; `weaken(world, entity, strength)` affaiblit une structure (chaleur, phase 154) |
 | `soft`, `soft_mesh` | `crates/destruction/src/soft.rs`, `soft_mesh.rs` | `Softs`, `SoftMatter`, `SoftMesh`, `DEFAULT_SOFT_MATTER` | Objets déformables par éléments finis, poussés par les liquides |
 | `authoring` | `crates/destruction/src/authoring.rs` | `ObjectRequest`, `HitRequest`, `SoftRequest`, `SettingsRequest`, `object_command`, `hit`, `soft_command`, `settings_command`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
+| `fissure` (phase 204) | `crates/destruction/src/fissure.rs` | `Growth`, `Stroke`, `strokes` ; composants `Fissures`, `Fissure`, `CrackKind`, `CrackLook`, `Grain` dans `components` | Fissures sous la charge : jusqu'où elles vont, et leurs traits |
+| `lab` (phase 204) | `crates/destruction/src/lab/bench.rs`, `trial.rs`, `section.rs`, `fibre.rs`, `fatigue.rs`, `dice.rs` | `run`, `TestRequest`, `Report`, `Trial`, `Specimen`, `Matter`, `dice::counted`, `fatigue::cycles` | Essais de laboratoire calculés : courbe entière, énergie, morceaux d'un verre trempé, usure |
+| `lab::machine` | `crates/destruction/src/lab/machine.rs` | `TestBench` (composant), `BenchRequest`, `bench_command`, `bench_step`, `Layout`, `point_at`, `moment`, `parts_at` | Machine d'essai posée dans la scène |
+| `lab::published` | `crates/destruction/src/lab/published.rs` | `Check`, `all`, `concrete_beams`, `wood_work`, `strengths`, `tempered_pieces`, `crack_energy` | Essais publiés refaits, pour le tableau de fidélité |
 | `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité (feature `online`, par défaut ; `SmoothMotion` est dans `components`) |
 | `structure` (phase 160) | `crates/destruction/src/structure/mod.rs` | `bearing` | Bâtiments porteurs : sous-modules ci-dessous |
 | `structure::law`, `shape`, `matrix`, `model` | `crates/destruction/src/structure/*.rs` | `Law`, `Section`, `Capacity`, `Mode`, `Part`, `Contact`, `Stiffness`, `Building`, `Outcome` | Ce que porte une section selon sa matière, découpe en cellules, équilibre, rotules et ruptures |
@@ -354,6 +358,8 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `burden` | `crates/destruction/src/burden.rs` | (interne) `Burden::share` | Ce qu'un corps au repos peut vraiment peser sur ce qu'il touche |
 | `ground` | `crates/destruction/src/ground.rs` | (système `follow_debris`) | Débris au sol donnés à la navigation (`se_nav::LooseSolids`) |
 | `persist` | `crates/destruction/src/persist.rs` | `start`, `take_changes`, `RuinRecord`, `SavedRuins`, `RuinReport`, `lay_down` | Ruines gardées en base, reposées telles quelles au démarrage |
+
+Phase 204 : affichage dans `crates/look/src/bench.rs` et `cracks.rs` ; tests `crates/destruction/tests/fracture.rs`, `crates/client/tests/casse204.rs` (par MCP, avec images) et `crates/server/tests/mur_200_morceaux.rs` (mêmes morceaux chez chaque joueur) ; coût : `cargo run --release -p se_destruction --example cout_casse`.
 
 Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`, `structures.rs`, `navigation.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère de la phase 119 : 200 morceaux, 10 clients), `crates/server/tests/voiture_casse.rs` (voitures lancées dans sept obstacles, trois joueurs), `crates/server/tests/effondrement_liens.rs` (voiture, feu, explosion et PNJ devant plusieurs joueurs), `crates/server/tests/effondrement.rs` (critère de la phase 160 : 10 clients et redémarrage), `crates/client/tests/casse119.rs` et `effondrement160.rs` (par MCP, avec images), `crates/building/tests/porteuses.rs` (maisons des joueurs).
 
@@ -594,6 +600,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `heat` | `crates/mcp/src/heat.rs` | (interne) `defs`, `call_heat`, `TOOLS` | Phase 154 : chaleur et feu ; test `crates/client/tests/heat154.rs` |
 | `electric` | `crates/mcp/src/electric.rs` | (interne) `defs`, `call_electric`, `TOOLS` | Phase 155 : électricité ; test `crates/client/tests/electric155.rs` |
 | `destruction` | `crates/mcp/src/destruction.rs` | (interne) `defs`, `call_destruction`, `TOOLS` | Phase 119 : `destruction_object`, `destruction_hit`, `soft_body`, `destruction_state`, `destruction_settings` ; tests `crates/client/tests/casse119.rs` et `crates/server/tests/mur_200_morceaux.rs` |
+| `lab` | `crates/mcp/src/lab.rs` | (interne) `defs`, `call_lab`, `TOOLS` | Phase 204 : `material_test`, `test_bench` ; tests `crates/client/tests/casse204.rs` |
 | `materials` | `crates/mcp/src/materials.rs` | (interne) `defs`, `call_materials`, `TOOLS` | Phase 23 : `material_from_text`, `effect_from_text`, `check_shader`, `write_shader` (`Command::WriteFile`, confirmation avant écrasement), `set_render_style` ; phase 74 : `layered_material_from_text`, `set_material_layers` ; phase 76 : `set_object_style` (un objet ou toute la scène, `Command::Batch`) |
 | `living_sky` | `crates/mcp/src/living_sky.rs` | (interne) `defs`, `call_living_sky`, `TOOLS` | Phase 159 : `get_sky`, `set_sky`, `add_weather`, `remove_weather`, `sky_forecast` |
 | `fire` | `crates/mcp/src/fire.rs` | (interne) `defs`, `call_fire`, `TOOLS` | Phase 123 : `fire_create` (phrase → effet), `fire_set` (régler, éteindre, relancer), `fire_measure` (image et mesures à un âge donné) ; test `crates/client/tests/fumee_mcp.rs` |
@@ -1720,6 +1727,7 @@ Tests : `crates/build/tests/pak_dist.rs` (aller-retour build → montage, déter
 |---|---|---|---|
 | `fire` | `crates/look/src/fire.rs` | `HeatFires` (`volumes`), `Hearth` (`of`, `of_plants` : incendie de végétation), `volume_system` | `SmokeFire` et `Heat` → volumes de feu et de fumée |
 | `lamp` | `crates/look/src/lamp.rs` | `lamp`, `push_surface` | `PointLight` → lampe et surface lumineuse |
+| `bench`, `cracks` | `crates/look/src/bench.rs`, `cracks.rs` | (interne, feature `rubble`) | Phase 204 : machine d'essai et sa courbe ; fissures, dés du verre trempé |
 | `blades` | `crates/look/src/blades.rs` | `take_blades`, `blade_pose`, `blade_tint`, `blade_haze` | Pales séparées du modèle et tournées à l'image (navigateur) |
 | `material` | `crates/look/src/material.rs` | `material_override`, `surface_layers`, `particle_system`, `decal_instance`, `style_settings` | Matières, particules, marques, style de l'image |
 | `scene` | `crates/look/src/scene.rs` | `sky_from_environment`, `to_render_camera`, `sun`, `grass_patch` | Ciel, caméra, soleil, herbe |
