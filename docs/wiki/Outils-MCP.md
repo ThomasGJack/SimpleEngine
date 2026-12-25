@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 773 outils, en 71 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 774 outils, en 71 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -393,6 +393,7 @@ Elle est produite à partir du moteur : 773 outils, en 71 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
+| `fire_check` | read | Vérifie qu'un feu (`id`) brûle comme un vrai : il brûle à part, seul et dans l'air calme, pendant `seconds` secondes simulées, puis se compare aux lois mesurées en laboratoire |
 | `fire_create` | scenes | Crée un feu, une fumée ou une explosion simulés (gaz chaud, combustion, suie) à partir d'une phrase : « feu de camp », « torche », « incendie, fumée noire », « voiture en feu », « fumigène rouge », « vapeur », « grosse explosion avec des étincelles » |
 | `fire_measure` | read | Montre et mesure un feu, une fumée ou une explosion (`id`) à l'âge `age` (s), sans lancer le jeu ni rien modifier |
 | `fire_set` | scenes | Règle un feu, une fumée ou une explosion (`id`) : seuls les champs donnés dans `settings` changent (null revient à la valeur automatique) |

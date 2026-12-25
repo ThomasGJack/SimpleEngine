@@ -3128,6 +3128,8 @@ pub fn extract_window(
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
     watch_liquids(world, &cameras, scene.origin, (w, h));
+    let view = (&cameras[..], scene.origin);
+    crate::fire_detail::share(world, &mut scene.volumes, view, ((w, h), dt));
     models.flesh.read(
         &mut scene,
         world,
@@ -3560,6 +3562,11 @@ fn offscreen_frame<T>(
     scene.look_up(models, &camera, (0.0, continuous));
     let views = scene.view_list(camera);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    if continuous {
+        let view = (&cameras[..], scene.origin);
+        let volumes = &mut scene.volumes;
+        crate::fire_detail::share(&mut engine.world, volumes, view, (size, frame.dt));
+    }
     models.flesh.read(
         &mut scene,
         &mut engine.world,

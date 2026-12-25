@@ -1014,7 +1014,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Flamme | 24 à 34 kW/m² reçus par la surface en feu, extinction sous 26 kW/m² dégagés ou sous 14 % d'oxygène | Mesures publiées sur de petites flammes de paroi |
 | Propagation | Rayonnement et contact des flammes, puis avance de proche en proche ; aucune probabilité | Le même monde donne le même incendie |
 | Vent sur le feu | Vent moyen du lieu (phase 158), un mètre au-dessus de l'objet ; dans une pièce (`RoomAir`), seules les sources locales soufflent | Une flamme à l'abri d'un mur monte droit, un ventilateur la couche même dedans |
-| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 8 volumes au plus suffisent à un incendie |
+| Dessin du feu | Déduit de `Heat` par le client à chaque image avec le rendu de la phase 123, sans rien écrire dans l'ECS ; foyers voisins réunis ; une entité qui porte son propre `SmokeFire` le garde | Rien à régler pour un débutant, rien de plus sur le réseau, et 12 volumes au plus suffisent à un incendie |
 | Rupture à chaud | La destruction (phase 119) multiplie la résistance d'un objet par `Heat.strength`, sans modifier le réglage `Breakable.strength` ; les débris gardent la chaleur et le combustible de l'objet | Un acier refroidi retrouve sa tenue, un bois brûlé non, et un mur renforcé par le créateur du jeu reste renforcé |
 | Calcul | Seuls les objets chauds, en feu ou chauffés sont calculés ; les échanges entre objets, tous les 4 ticks | 1000 tables froides : 0,01 ms par tick ; 50 en feu : 1,65 ms ; 1000 en feu : 24 ms |
 | Réseau | Seul `Heat`, arrondi, part chez les clients, 2 fois par seconde au plus | 10 clients, 6 objets en feu : 2,4 Ko/s par joueur en moyenne, 3,3 au pire |
@@ -2979,3 +2979,22 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Feu comparé aux lois (phase 191) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Hauteur d'un feu | Là où la flamme est visible une image sur deux, lue tous les 5 cm | C'est la définition de la loi de Heskestad ; l'ancienne mesure (90 % de la chaleur) ne lui était pas comparable |
+| Battement | Fréquence dominante de la vitesse sur l'axe, à 0,1, 0,25 et 0,5 diamètre du sol | Les mesures de Cetegen sont prises au pied du feu ; plus haut, les bouffées fusionnent |
+| Maillage | Cellules cubiques dans la flamme, de plus en plus larges vers les bords et vers le haut | Même nombre de cellules, flamme deux fois plus fine ; un feu garde sa finesse à toutes les tailles |
+| Finesse par qualité | 6, 7, 8 et 10 cellules par longueur de feu (D*), 4 au loin | À 8, le feu de 60 kW tient toutes les lois ; plus fin coûte deux fois plus cher |
+| Réglages numériques | Deux forces de tourbillons (flamme et panache) et une vitesse de mélange, calées sur les panaches de McCaffrey | La grille ne montre pas les petits tourbillons : il faut les remplacer. Aucune grandeur physique (chaleur, part rayonnée, air) n'a été changée pour cela |
+| Tout suit la taille du feu | Pas de temps, tourbillons et bouffées varient comme la racine de la longueur du feu | Les mêmes réglages servent de la torche au brasier |
+| Vent | Donné à 2 m, profil logarithmique, sol de rugosité 5 cm ; égal partout quand le feu n'est pas au sol | Un vent presque nul au ras du sol couche la pointe de la flamme, pas son pied |
+| Langues de flamme | Dessinées sous la taille d'une cellule par un bruit que le gaz emporte, de moyenne 1 | Image seulement : la chaleur, la hauteur et les mesures n'en dépendent pas |
+| Couleurs vives éblouissantes | Avec la courbe ACES, une lumière très colorée au-delà du blanc pâlit de 20 % au plus | Une flamme orange devenait jaune citron. Les gris et les couleurs qui n'éblouissent pas ne changent pas |
+| Essai d'un feu | Brûlé à part, seul, dans l'air calme, 30 s simulées par défaut ; il ne touche ni à la scène ni à la partie | Les lois décrivent un feu isolé ; le résultat ne dépend pas du décor |
+| Chaleur reçue par les objets | Reste celle de `se_heat`, sur le serveur | Le détail de l'image ne doit rien décider en jeu |
+| Limite de volumes | 12 au lieu de 8 | Dix feux à la fois, avec leurs fumées |
+| Qualités basse et moyenne | Hauteur et vitesse promises partout ; battement et température à 0,9 et 1,2 m promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes de moitié. En moyenne, la température dépasse la loi de 25 % à 0,9 m |
+| Feu de 300 kW, vitesse à 2,86 m | Tolérance de 20 % au lieu de 15 % | La feuille de route ne fixe que la hauteur et le battement de ce feu ; le haut du panache y est 17 % trop lent |

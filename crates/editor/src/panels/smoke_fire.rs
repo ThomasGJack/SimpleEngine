@@ -5,7 +5,7 @@
 
 use egui::{RichText, Ui};
 use se_command::{Command, EntityId};
-use se_ecs::{SmokeFire, fire_from_text};
+use se_ecs::{FIRE_TRIAL_SECONDS, FirePoint, FireProfile, FireTrials, SmokeFire, fire_from_text};
 use serde_json::json;
 
 use crate::theme::color;
@@ -70,7 +70,114 @@ fn controls(ui: &mut Ui, f: &mut SmokeFire) -> bool {
     changed
 }
 
+/// Courbe d'une grandeur selon la hauteur : le feu en couleur, la loi en gris.
+fn curve(ui: &mut Ui, label: &str, points: &[FirePoint], read: impl Fn(&FirePoint) -> [f32; 2]) {
+    ui.label(RichText::new(label).small().color(color::muted()));
+    let size = egui::vec2(ui.available_width().min(360.0), 90.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, color::viewport());
+    let Some(top) = points.last().map(|p| p.height) else {
+        return;
+    };
+    let most = points
+        .iter()
+        .flat_map(&read)
+        .fold(f32::MIN_POSITIVE, f32::max);
+    let inner = rect.shrink(6.0);
+    let at = |height: f32, value: f32| {
+        egui::pos2(
+            inner.left() + inner.width() * height / top,
+            inner.bottom() - inner.height() * (value / most).max(0.0),
+        )
+    };
+    for (k, stroke) in [
+        (1, egui::Stroke::new(1.5, color::muted())),
+        (0, egui::Stroke::new(2.0, color::accent())),
+    ] {
+        let line = points.iter().map(|p| at(p.height, read(p)[k])).collect();
+        painter.add(egui::Shape::line(line, stroke));
+    }
+    if let Some(pointer) = response.hover_pos() {
+        let height = top * ((pointer.x - inner.left()) / inner.width()).clamp(0.0, 1.0);
+        let near = points.partition_point(|p| p.height < height);
+        if let Some(p) = points.get(near) {
+            let [measured, law] = read(p);
+            response.on_hover_text(format!("à {:.2} m : {measured:.1}, loi {law:.1}", p.height));
+        }
+    }
+}
+
+/// Résultat d'un essai : courbes, puis chaque grandeur face à sa loi.
+fn profile_ui(ui: &mut Ui, profile: &FireProfile) {
+    curve(
+        ui,
+        "température sur l'axe (°C) selon la hauteur",
+        &profile.points,
+        |p| [p.celsius, p.law_celsius],
+    );
+    curve(
+        ui,
+        "vitesse de montée (m/s) selon la hauteur",
+        &profile.points,
+        |p| [p.speed, p.law_speed],
+    );
+    ui.label(
+        RichText::new("en couleur : ce feu ; en gris : la loi")
+            .small()
+            .color(color::muted()),
+    );
+    egui::Grid::new("fire_laws").striped(true).show(ui, |ui| {
+        for title in ["", "feu", "loi", "écart"] {
+            ui.label(RichText::new(title).small());
+        }
+        ui.end_row();
+        for c in profile.checks() {
+            let digits = usize::from(c.law < 20.0) * 2;
+            ui.label(&c.what);
+            ui.label(format!("{:.digits$} {}", c.measured, c.unit));
+            ui.label(format!("{:.digits$}", c.law));
+            let gap = RichText::new(format!("{:+.0} %", c.gap_percent));
+            ui.label(if c.ok {
+                gap.color(color::ok())
+            } else {
+                gap.color(color::warn())
+            });
+            ui.end_row();
+        }
+    });
+    if !profile.within_laws() {
+        ui.label(
+            "Foyer trop large ou trop étroit pour sa puissance : ces lois ne parlent plus de lui.",
+        );
+    }
+}
+
 impl Viewer<'_> {
+    /// Phase 191 : le feu sélectionné face aux lois.
+    fn fire_laws_ui(&mut self, ui: &mut Ui, id: EntityId) {
+        let Some(entity) = self.state.entity(id) else {
+            return;
+        };
+        ui.collapsing("Comparer aux vrais feux", |ui| {
+            let world = &mut self.state.engine.world;
+            let mut trials = world.get_resource_or_insert_with(FireTrials::default);
+            let button = ui.add_enabled(
+                !trials.waits(entity),
+                egui::Button::new("Faire brûler et mesurer"),
+            );
+            if button
+                .on_hover_text("Le feu brûle à part pendant 30 s simulées, dans l'air calme. L'image s'arrête un instant.")
+                .clicked()
+            {
+                trials.ask(entity, FIRE_TRIAL_SECONDS);
+            }
+            if let Some(profile) = trials.of(entity) {
+                profile_ui(ui, profile);
+            }
+        });
+    }
+
     fn create_fire(&mut self, text: &str) {
         let effect = fire_from_text(text).value;
         let mut components = vec![
@@ -146,6 +253,9 @@ impl Viewer<'_> {
                         self.set_fire(id, &fire);
                     }
                 }
+            }
+            if fire.power > 0.0 {
+                self.fire_laws_ui(ui, id);
             }
         }
         ui.separator();

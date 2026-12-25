@@ -9,13 +9,14 @@ pub mod speed;
 
 use std::path::{Path, PathBuf};
 
+use glam::Vec3;
 use se_debug::{PerfBaseline, PerfReport};
 use se_ecs::RenderQuality;
 use se_fidelity::{
-    Ask, Board, Defect, Desk, FidelityError, PERF_FOLDER, Picture, Probe, ProbeError, Reading,
-    Setup, Tolerance,
+    Ask, Board, Curve, Defect, Desk, FidelityError, PERF_FOLDER, Picture, Probe, ProbeError,
+    Reading, Setup, Tolerance,
 };
-use se_render::{ImageData, OffscreenRenderer};
+use se_render::{FireTrialAsk, ImageData, OffscreenRenderer, Quality};
 
 use light::{LightMeasure, LightTrial};
 
@@ -295,6 +296,95 @@ impl Probe for Pour {
     }
 }
 
+/// Feux d'essai du tableau : nom, puissance (kW), diamètre du foyer (m).
+const FIRES: [(&str, f32, f32); 2] = [("60kw", 60.0, 0.4), ("300kw", 300.0, 0.8)];
+
+/// Un feu en air calme face aux lois publiées (phase 191). Mesures : « feu/height » (m),
+/// « feu/puffing » (Hz), « feu/temperature_1 » à « _5 » (°C) et « feu/speed_1 » à « _5 » (m/s), de
+/// 0,3 à 1,5 m pour 60 kW et aux mêmes hauteurs réduites pour les autres.
+struct Fire;
+
+impl Probe for Fire {
+    fn name(&self) -> &'static str {
+        "fire"
+    }
+
+    fn sources(&self) -> &'static [&'static str] {
+        &["crates/render/src/three/volume", "crates/look/src/fire.rs"]
+    }
+
+    fn per_quality(&self) -> bool {
+        true
+    }
+
+    fn measure(&mut self, ask: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let quality = match serde_json::from_value(serde_json::json!(ask.quality)) {
+            Ok(RenderQuality::Low) => Quality::Low,
+            Ok(RenderQuality::Medium) => Quality::Medium,
+            Ok(RenderQuality::Ultra) => Quality::Ultra,
+            Ok(_) => Quality::High,
+            Err(e) => return Err(failed(e)),
+        };
+        let mut renderer =
+            OffscreenRenderer::new(16, 16).map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        let (gpu, three) = renderer.gpu_and_renderer_3d().map_err(failed)?;
+        let mut out = Vec::new();
+        for (name, power, diameter) in FIRES {
+            if !ask.wants(&format!("{name}/")) {
+                continue;
+            }
+            let fire = se_ecs::SmokeFire {
+                radius: Some(0.5 * diameter),
+                soot: 0.015,
+                ..se_ecs::SmokeFire::fire(power)
+            };
+            let system = se_look::volume_system((1, Vec3::ZERO), &fire, (0.0, None), Vec3::ZERO)
+                .ok_or_else(|| ProbeError::Failed(format!("{name} : feu éteint")))?;
+            let trial = FireTrialAsk {
+                quality,
+                ..FireTrialAsk::default()
+            };
+            let start = std::time::Instant::now();
+            let trial = three
+                .fire_trial(gpu, &system, &[], &trial)
+                .ok_or_else(|| ProbeError::Failed("la carte graphique n'a pas répondu".into()))?;
+            // Coût d'une seconde de feu, départ compris (6 s).
+            let ms = start.elapsed().as_secs_f64() * 1e3 / f64::from(trial.seconds + 6.0);
+            let profile = crate::fire_trial::profile(power, diameter, &trial);
+            let mut push = |what: String, value: f32, curve: Option<Curve>| {
+                let mut r =
+                    Reading::new(format!("{name}/{what}"), f64::from(value)).costing(ms, "seconde");
+                r.curve = curve;
+                out.push(r);
+            };
+            push("height".into(), profile.flame_height, None);
+            push("puffing".into(), profile.puffing, None);
+            for (i, z) in profile.compared().into_iter().enumerate() {
+                let Some(p) = profile.at(z) else { continue };
+                let curve = |y: &str, read: fn(&se_ecs::FirePoint) -> [f32; 2]| {
+                    let line = |k: usize| {
+                        let points = profile.points.iter();
+                        points
+                            .map(|p| [f64::from(p.height), f64::from(read(p)[k])])
+                            .collect()
+                    };
+                    (i == 0).then(|| Curve {
+                        x: "hauteur (m)".to_owned(),
+                        y: y.to_owned(),
+                        measured: line(0),
+                        expected: line(1),
+                    })
+                };
+                let hot = curve("température (°C)", |p| [p.celsius, p.law_celsius]);
+                let fast = curve("vitesse (m/s)", |p| [p.speed, p.law_speed]);
+                push(format!("temperature_{}", i + 1), p.celsius, hot);
+                push(format!("speed_{}", i + 1), p.speed, fast);
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// Tableau complet. `assets` : ceux du moteur. `project` : dossier où garder les mesures de
 /// cette machine ; les `.seref` de son dossier `fidelity` s'ajoutent.
 ///
@@ -315,6 +405,7 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
         folder: project.join(PERF_FOLDER),
     }));
     board.add_probe(Box::new(Pour));
+    board.add_probe(Box::new(Fire));
     board.add_folder(&project.join("fidelity"))?;
     keys::add(&mut board, project)?;
     Ok(board)

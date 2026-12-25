@@ -95,6 +95,14 @@ pub(super) fn planck_table() -> [[f32; 4]; PLANCK_COUNT] {
     })
 }
 
+/// Longueur caractéristique (m) d'un feu de `heat_kw` : D* = (Q / (ρ cp T √g))^(2/5). La
+/// finesse d'un calcul de flamme se juge à D* sur le côté d'une cellule.
+#[must_use]
+pub fn fire_length(heat_kw: f32) -> f32 {
+    let air = AIR_DENSITY * AIR_HEAT_CAPACITY * AIR_TEMPERATURE * 9.81f32.sqrt();
+    (heat_kw.max(0.01) * 1000.0 / air).powf(0.4)
+}
+
 /// Hauteur moyenne des flammes d'un foyer (m), corrélation de Heskestad (1983) :
 /// L = 0,235 Q^(2/5) − 1,02 D, avec Q en kW et D le diamètre du foyer.
 #[must_use]
@@ -108,22 +116,6 @@ pub fn flame_height(heat_kw: f32, diameter: f32) -> f32 {
 pub fn fireball(fuel: f32) -> (f32, f32) {
     let root = fuel.max(0.0).cbrt();
     (5.8 * root, 0.45 * root)
-}
-
-/// Vitesse au centre d'un panache (m/s) à la hauteur `z` au-dessus d'un foyer de
-/// `heat_kw`, corrélations de McCaffrey (1979) : flamme, intermittence, panache.
-#[must_use]
-pub fn plume_velocity(heat_kw: f32, z: f32) -> f32 {
-    let q = heat_kw.max(1e-3);
-    let scaled = z / q.powf(0.4);
-    let fifth = q.powf(0.2);
-    if scaled < 0.08 {
-        6.8 * scaled.sqrt() * fifth
-    } else if scaled < 0.2 {
-        1.9 * fifth
-    } else {
-        1.1 * scaled.powf(-1.0 / 3.0) * fifth
-    }
 }
 
 /// Écart de température (K) correspondant à une enthalpie `e` = h / cp (K) : cp croît avec
@@ -180,6 +172,5 @@ mod tests {
         assert_eq!(flame_height(1.0, 5.0), 0.0);
         let (d, t) = fireball(8.0);
         assert!((d - 11.6).abs() < 1e-3 && (t - 0.9).abs() < 1e-3);
-        assert!((plume_velocity(1000.0, 1.0) - 6.8).abs() < 0.1);
     }
 }

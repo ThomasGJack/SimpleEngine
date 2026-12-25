@@ -11,7 +11,8 @@ expected = 0.8
 unit = "m"
 tolerance = "15 %"
 source = "Heskestad"
-phase = 191
+probe = "fire"
+measure = "60kw/height"
 
 [[line]]
 id = "axe-030"
@@ -20,7 +21,18 @@ expected = 873.0
 accept = [611.0, 1222.0]
 unit = "°C"
 source = "fiche 16 : McCaffrey pour l'axe"
-phase = 191
+probe = "fire"
+measure = "60kw/temperature_1"
+
+[[line]]
+id = "vitesse-030"
+title = "Vitesse à 0,30 m"
+expected = 3.7
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "60kw/speed_1"
 
 [[line]]
 id = "axe-060"
@@ -29,7 +41,18 @@ expected = 591.0
 accept = [414.0, 827.0]
 unit = "°C"
 source = "fiche 16 : McCaffrey pour l'axe"
-phase = 191
+probe = "fire"
+measure = "60kw/temperature_2"
+
+[[line]]
+id = "vitesse-060"
+title = "Vitesse à 0,60 m"
+expected = 4.3
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "60kw/speed_2"
 
 [[line]]
 id = "axe-090"
@@ -38,7 +61,19 @@ expected = 401.0
 unit = "°C"
 tolerance = "20 %"
 source = "fiche 16 : McCaffrey pour l'axe"
-phase = 191
+probe = "fire"
+measure = "60kw/temperature_3"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "vitesse-090"
+title = "Vitesse à 0,90 m"
+expected = 4.3
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "60kw/speed_3"
 
 [[line]]
 id = "axe-120"
@@ -47,7 +82,19 @@ expected = 272.0
 unit = "°C"
 tolerance = "20 %"
 source = "fiche 16 : McCaffrey pour l'axe"
-phase = 191
+probe = "fire"
+measure = "60kw/temperature_4"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "vitesse-120"
+title = "Vitesse à 1,20 m"
+expected = 4.1
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "60kw/speed_4"
 
 [[line]]
 id = "axe-150"
@@ -56,7 +103,18 @@ expected = 194.0
 unit = "°C"
 tolerance = "20 %"
 source = "fiche 16 : McCaffrey pour l'axe"
-phase = 191
+probe = "fire"
+measure = "60kw/temperature_5"
+
+[[line]]
+id = "vitesse-150"
+title = "Vitesse à 1,50 m"
+expected = 3.8
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "60kw/speed_5"
 
 [[line]]
 id = "battement"
@@ -64,5 +122,130 @@ title = "Battement de la flamme"
 expected = 2.4
 unit = "Hz"
 tolerance = "25 %"
+source = "fiche 16 : 1,5 / √D (Cetegen et Ahmed)"
+probe = "fire"
+measure = "60kw/puffing"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "hauteur-300kw"
+title = "Feu de 300 kW : hauteur de flamme"
+expected = 1.49
+unit = "m"
+tolerance = "15 %"
+source = "Heskestad"
+probe = "fire"
+measure = "300kw/height"
+
+[[line]]
+id = "axe-057-300kw"
+title = "Feu de 300 kW : température à 0,57 m"
+expected = 873.0
+accept = [611.0, 1222.0]
+unit = "°C"
 source = "fiche 16 : McCaffrey pour l'axe"
-phase = 191
+probe = "fire"
+measure = "300kw/temperature_1"
+
+[[line]]
+id = "vitesse-057-300kw"
+title = "Feu de 300 kW : vitesse à 0,57 m"
+expected = 5.1
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/speed_1"
+
+[[line]]
+id = "axe-114-300kw"
+title = "Feu de 300 kW : température à 1,14 m"
+expected = 591.0
+accept = [414.0, 827.0]
+unit = "°C"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/temperature_2"
+
+[[line]]
+id = "vitesse-114-300kw"
+title = "Feu de 300 kW : vitesse à 1,14 m"
+expected = 5.9
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/speed_2"
+
+[[line]]
+id = "axe-171-300kw"
+title = "Feu de 300 kW : température à 1,71 m"
+expected = 401.0
+unit = "°C"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/temperature_3"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "vitesse-171-300kw"
+title = "Feu de 300 kW : vitesse à 1,71 m"
+expected = 5.9
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/speed_3"
+
+[[line]]
+id = "axe-228-300kw"
+title = "Feu de 300 kW : température à 2,28 m"
+expected = 272.0
+unit = "°C"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/temperature_4"
+promised = ["high", "ultra"]
+
+[[line]]
+id = "vitesse-228-300kw"
+title = "Feu de 300 kW : vitesse à 2,28 m"
+expected = 5.6
+unit = "m/s"
+tolerance = "15 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/speed_4"
+
+[[line]]
+id = "axe-286-300kw"
+title = "Feu de 300 kW : température à 2,86 m"
+expected = 194.0
+unit = "°C"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/temperature_5"
+
+[[line]]
+id = "vitesse-286-300kw"
+title = "Feu de 300 kW : vitesse à 2,86 m"
+expected = 5.2
+unit = "m/s"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+probe = "fire"
+measure = "300kw/speed_5"
+
+[[line]]
+id = "battement-300kw"
+title = "Feu de 300 kW : battement de la flamme"
+expected = 1.7
+unit = "Hz"
+tolerance = "25 %"
+source = "fiche 16 : 1,5 / √D (Cetegen et Ahmed)"
+probe = "fire"
+measure = "300kw/puffing"
+promised = ["high", "ultra"]

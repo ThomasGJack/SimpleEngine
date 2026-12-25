@@ -8,7 +8,7 @@ use crate::GpuContext;
 use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 
 /// Taille d'un emplacement d'uniforme (un pas de simulation).
-pub(super) const SLOT: u64 = 256;
+pub(super) const SLOT: u64 = 512;
 
 /// `ViewParams` de `draw.wgsl`.
 #[repr(C)]
@@ -25,6 +25,8 @@ pub(crate) struct ViewUniform {
 /// Étapes de la simulation.
 pub(super) struct SimPipelines {
     pub(super) init: ComputePipeline,
+    pub(super) inherit: ComputePipeline,
+    pub(super) settle: ComputePipeline,
     pub(super) obstacles: ComputePipeline,
     pub(super) force: ComputePipeline,
     pub(super) divergence: ComputePipeline,
@@ -42,6 +44,8 @@ pub(super) struct SimPipelines {
 
 pub(super) struct Pipelines {
     pub(super) sim: SimPipelines,
+    /// Module du relevé d'un feu, compilé au premier essai.
+    profile_module: wgpu::ShaderModule,
     pub(super) data_layout: wgpu::BindGroupLayout,
     pub(super) grid_layout: wgpu::BindGroupLayout,
     pub(super) light_layout: wgpu::BindGroupLayout,
@@ -59,7 +63,7 @@ pub(super) struct Pipelines {
 }
 
 /// Sources WGSL des volumes (validées hors GPU par un test).
-pub(crate) fn sources() -> [(&'static str, String); 3] {
+pub(crate) fn sources() -> [(&'static str, String); 4] {
     let common = include_str!("common.wgsl");
     let emission = include_str!("emission.wgsl");
     let sim = include_str!("sim.wgsl").replacen(
@@ -76,6 +80,13 @@ pub(crate) fn sources() -> [(&'static str, String); 3] {
                 "{common}\n{sim}\n{emission}\n{}\n{}",
                 super::super::effects::lights_source(),
                 include_str!("light.wgsl")
+            ),
+        ),
+        (
+            "volume_profile",
+            format!(
+                "{common}\n{sim}\n{emission}\n{}",
+                include_str!("profile.wgsl")
             ),
         ),
         (
@@ -142,7 +153,7 @@ impl Pipelines {
     pub(super) fn new(gpu: &GpuContext, glass_layout: &wgpu::BindGroupLayout) -> Self {
         use wgpu::ShaderStages as S;
         let device = &gpu.device;
-        let [sim, light, draw] = sources().map(|(name, source)| {
+        let [sim, light, profile, draw] = sources().map(|(name, source)| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(name),
                 source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -265,6 +276,8 @@ impl Pipelines {
         let step = |entry: &str| compute(&sim, &sim_layout, entry);
         let sim_pipelines = SimPipelines {
             init: step("cs_init"),
+            inherit: step("cs_inherit"),
+            settle: step("cs_settle"),
             obstacles: step("cs_obstacles"),
             force: step("cs_force"),
             divergence: step("cs_divergence"),
@@ -308,6 +321,7 @@ impl Pipelines {
         let shadow = super::super::effects::medium_shadow_sampler(device);
         let mut out = Self {
             sim: sim_pipelines,
+            profile_module: profile,
             data_layout,
             grid_layout,
             light_layout,
@@ -328,6 +342,69 @@ impl Pipelines {
         };
         out.ensure_samples(device, 1);
         out
+    }
+
+    /// Relevé d'un feu : son calcul, et le groupe qui range les lignes dans `trace`.
+    pub(super) fn profile(
+        &self,
+        gpu: &GpuContext,
+        trace: &wgpu::Buffer,
+    ) -> (ComputePipeline, wgpu::BindGroup) {
+        let device = &gpu.device;
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.volume_profile"),
+            entries: &[entry(0, wgpu::ShaderStages::COMPUTE, storage(false))],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("se_render.volume_profile"),
+            bind_group_layouts: &[
+                Some(&self.data_layout),
+                Some(&self.grid_layout),
+                Some(&layout),
+            ],
+            immediate_size: 0,
+        });
+        let pipeline = pipelines::compute(
+            device,
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("cs_profile"),
+                layout: Some(&pipeline_layout),
+                module: &self.profile_module,
+                entry_point: Some("cs_profile"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            },
+        );
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_profile"),
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: trace.as_entire_binding(),
+            }],
+        });
+        (pipeline, group)
+    }
+
+    /// Textures lues et écrites par une étape de la simulation.
+    pub(super) fn grid_group(
+        &self,
+        gpu: &GpuContext,
+        views: [&wgpu::TextureView; 6],
+    ) -> wgpu::BindGroup {
+        let entries: Vec<_> = views
+            .iter()
+            .enumerate()
+            .map(|(i, v)| wgpu::BindGroupEntry {
+                binding: i as u32,
+                resource: wgpu::BindingResource::TextureView(v),
+            })
+            .collect();
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.volume_grid"),
+            layout: &self.grid_layout,
+            entries: &entries,
+        })
     }
 
     pub(super) fn ensure_samples(&mut self, device: &wgpu::Device, samples: u32) {

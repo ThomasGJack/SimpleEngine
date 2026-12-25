@@ -7,8 +7,14 @@ use glam::Vec3;
 use se_ecs::{Heat, SmokeFire, Transform3d, VegetationFire};
 use se_render::{VolumeParams, VolumeSystem};
 
+/// Hauteur au-dessus du foyer où se lit le vent d'un feu (m).
+pub const FIRE_WIND_HEIGHT: f32 = 2.0;
+/// Rugosité du sol autour d'un feu (m) : herbe rase, celle du vent par défaut.
+const WIND_ROUGHNESS: f32 = 0.05;
+
 /// Volume du rendu pour `fire` ; `None` s'il n'émet rien ou n'a jamais été allumé. `start` :
-/// instant du départ (s) ; `burned` : durée du feu s'il est éteint ; `wind` : vent du lieu (m/s).
+/// instant du départ (s) ; `burned` : durée du feu s'il est éteint ; `wind` : vent du lieu (m/s) à
+/// [`FIRE_WIND_HEIGHT`] du sol.
 #[must_use]
 pub fn volume_system(
     (key, position): (u64, Vec3),
@@ -42,6 +48,15 @@ pub fn volume_system(
             smoke_temperature: fire.smoke_temperature,
             albedo: Vec3::from(fire.smoke_color),
             wind: fire.wind.map_or(wind, Vec3::from),
+            // Le vent tombe à presque rien au ras du sol : le pied des flammes se couche moins que
+            // leur pointe. En l'air, pas de sol pour le freiner.
+            detail: 1.0,
+            wind_height: if fire.on_ground {
+                FIRE_WIND_HEIGHT
+            } else {
+                0.0
+            },
+            roughness: WIND_ROUGHNESS,
             turbulence: fire.turbulence,
             brightness: fire.brightness,
             ground: fire.on_ground,
@@ -83,7 +98,7 @@ pub struct Hearth {
     plants: bool,
 }
 
-/// Volumes au plus pour un incendie : le rendu en simule huit à la fois.
+/// Volumes au plus pour un incendie : le rendu en simule douze à la fois.
 const FRONT: usize = 6;
 
 impl Hearth {
@@ -258,7 +273,7 @@ impl HeatFires {
             // De la marge pour grandir.
             let (radius, size) = kept.unwrap_or((radius * 1.2, size.map(|s| s * 1.3)));
             // Le vent du lieu : une flamme à l'abri d'un mur monte droit.
-            let wind = wind_at(f.position + Vec3::Y * 2.0);
+            let wind = wind_at(f.position + Vec3::Y * FIRE_WIND_HEIGHT);
             (fire.radius, fire.size) = (Some(radius), Some(size));
             if let Some(system) = volume_system((f.key, f.position), &fire, (0.0, None), wind) {
                 shown.insert(f.key, (system, None));

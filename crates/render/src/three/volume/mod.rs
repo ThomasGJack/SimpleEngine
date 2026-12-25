@@ -17,6 +17,7 @@
 mod gas;
 mod gpu;
 mod pipelines;
+mod trial;
 
 use crate::three::pipelines::RenderPipeline;
 use std::collections::HashMap;
@@ -24,9 +25,10 @@ use std::collections::HashMap;
 use glam::Vec3;
 
 pub use gas::{
-    AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, black_body_luminance, fireball, flame_height,
-    plume_velocity,
+    AIR_HEAT_CAPACITY, AIR_TEMPERATURE, ENGINE_PER_LUX, FUEL_HEAT, black_body_luminance,
+    fire_length, fireball, flame_height,
 };
+pub use trial::{FireSample, FireTrial, FireTrialAsk};
 
 use super::camera::Camera3d;
 use super::effects::{GroundPatch, Obstacle, ObstacleSet};
@@ -41,9 +43,9 @@ pub(crate) use pipelines::sources;
 /// Pas de temps de la simulation (s).
 pub const VOLUME_STEP: f32 = 1.0 / 30.0;
 /// Volumes simulés au plus (les plus proches de la caméra).
-pub const MAX_VOLUMES: usize = 8;
+pub const MAX_VOLUMES: usize = 12;
 /// Pas simulés au plus par image affichée (rattrapage étalé, sans à-coup).
-const MAX_STEPS_PER_FRAME: u32 = 6;
+const MAX_STEPS_PER_FRAME: u8 = 6;
 /// Éclat automatique des flammes dans le noir, au plus.
 pub const NIGHT_BRIGHTNESS: f32 = 40.0;
 /// Le même pour une explosion, trop brève et trop vive pour que l'œil reste habitué au noir.
@@ -54,6 +56,8 @@ const SETTLE: f32 = 4.0;
 const CALM_WIND: f32 = 1.5;
 /// Plus grand décalage de la zone sous le vent (part de sa largeur).
 const MAX_LEAN: f32 = 0.35;
+/// Cellules fines gardées autour du foyer.
+const FINE_MARGIN: f32 = 3.0;
 /// Durée au-delà de laquelle une bouffée sans source est oubliée (s).
 const BURST_LIFE: f32 = 30.0;
 
@@ -78,8 +82,16 @@ pub struct VolumeParams {
     pub smoke_temperature: f32,
     /// Part de lumière que la fumée refroidie diffuse, par couleur (0 noire, 1 blanche).
     pub albedo: Vec3,
-    /// Vent (m/s).
+    /// Vent (m/s) à la hauteur `wind_height`.
     pub wind: Vec3,
+    /// Part de la finesse de l'image (0 à 1) donnée à ce feu ; 1 : toute. Moins pour un feu
+    /// lointain : il garde sa hauteur et sa lumière.
+    pub detail: f32,
+    /// Hauteur (m) au-dessus du sol où `wind` est donné. Plus bas, le vent faiblit jusqu'à
+    /// s'annuler au ras du sol ; 0 : le même à toutes les hauteurs.
+    pub wind_height: f32,
+    /// Rugosité du sol (m) : herbe rase 0,01, herbe haute 0,05, ville 1.
+    pub roughness: f32,
     /// Force des petits tourbillons (0 à 1).
     pub turbulence: f32,
     /// Éclat des flammes ; 1 : valeur physique face au soleil du moteur (3,5 = 110 000 lux).
@@ -117,6 +129,9 @@ impl Default for VolumeParams {
             smoke_temperature: 60.0,
             albedo: Vec3::splat(0.6),
             wind: Vec3::ZERO,
+            wind_height: 10.0,
+            detail: 1.0,
+            roughness: 0.03,
             turbulence: 0.5,
             brightness: 0.0,
             ground: true,
@@ -142,15 +157,22 @@ pub struct VolumeSystem {
     pub params: VolumeParams,
 }
 
-/// Grille d'un volume.
+/// Grille d'un volume : cellules cubiques de côté `cell` dans la flamme (indices `fine`), de
+/// plus en plus larges dans la fumée, vers les bords.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VolumeGrid {
     /// Coin bas (monde).
     pub origin: Vec3,
     /// Cellules par axe.
     pub dims: [u32; 3],
-    /// Côté d'une cellule (m).
+    /// Côté d'une cellule fine (m).
     pub cell: f32,
+    /// Premier et dernier indices de la partie fine, par axe.
+    pub fine: [Vec3; 2],
+    /// Croissance des cellules par indice hors de la partie fine ; 0 : grille régulière.
+    pub growth: Vec3,
+    /// Pas de temps du calcul (s).
+    pub step: f32,
 }
 
 /// Cellules visées par préréglage de qualité.
@@ -173,10 +195,74 @@ fn march_steps(quality: Quality) -> u32 {
     }
 }
 
+/// Longueur, en cellules fines, de `count` cellules qui grandissent de `rate` par indice.
+fn stretched(count: f32, rate: f32) -> f32 {
+    if rate > 0.0 {
+        (rate * count).exp_m1() / rate
+    } else {
+        count
+    }
+}
+
+/// Inverse de [`stretched`].
+fn unstretched(length: f32, rate: f32) -> f32 {
+    if rate > 0.0 {
+        (rate * length).ln_1p() / rate
+    } else {
+        length
+    }
+}
+
+/// Finesse du calcul d'une flamme : longueur caractéristique du feu
+/// ([`gas::fire_length`]) sur côté d'une cellule. Les laboratoires conseillent 4 (grossier) à
+/// 16 (fin) : NUREG-1824.
+fn fineness(quality: Quality) -> f32 {
+    match quality {
+        Quality::Low => 6.0,
+        Quality::Medium => 7.0,
+        Quality::High => 8.0,
+        Quality::Ultra => 10.0,
+    }
+}
+
+/// Finesse au-dessous de laquelle un feu ne tient plus sa hauteur : la plus grossière, celle des
+/// feux lointains.
+pub const COARSEST_FINENESS: f32 = 4.0;
+
+/// Pas de temps d'un feu (s) : 60 par seconde pour 60 kW. Un feu plus grand est plus lent, et la
+/// flamme traverse toujours la même part d'une cellule en un pas.
+fn flame_step(heat_kw: f32) -> f32 {
+    let rate = 60.0 * (gas::fire_length(60.0) / gas::fire_length(heat_kw)).sqrt();
+    1.0 / rate.clamp(30.0, 120.0).round()
+}
+
+/// Croissance des cellules hors de la flamme.
+const GROWTH: f32 = 0.09;
+
 impl VolumeGrid {
-    /// Grille de `system` : cellules cubiques, taille arrondie à des blocs de 4 cellules.
+    /// Grille de `system`. Un feu a des cellules fines dans sa flamme et de plus en plus larges
+    /// dans sa fumée ; une explosion, une fumée seule ou une `resolution` imposée gardent une
+    /// grille régulière.
     #[must_use]
     pub fn new(system: &VolumeSystem, quality: Quality) -> Self {
+        let p = &system.params;
+        if p.heat_kw > 0.0 && p.burst_kg <= 0.0 && p.resolution == 0 {
+            let detail = if p.detail.is_finite() { p.detail } else { 1.0 };
+            Self::flame(system, (fineness(quality) * detail).max(COARSEST_FINENESS))
+        } else {
+            Self::even(system, quality)
+        }
+    }
+
+    /// Décalage de la zone sous le vent : la fumée y part, et la source garde un quart de la
+    /// largeur devant elle au plus.
+    fn lean(p: &VolumeParams, size: Vec3) -> Vec3 {
+        let wind = Vec3::new(p.wind.x, 0.0, p.wind.z);
+        wind / (wind.length() + CALM_WIND) * MAX_LEAN * size
+    }
+
+    /// Cellules cubiques toutes égales, taille arrondie à des blocs de 4 cellules.
+    fn even(system: &VolumeSystem, quality: Quality) -> Self {
         let p = &system.params;
         let size = p.size.clamp(Vec3::splat(0.2), Vec3::splat(200.0));
         let longest = size.max_element();
@@ -189,23 +275,152 @@ impl VolumeGrid {
         let dims = size
             .to_array()
             .map(|s| (((s / cell / 4.0).round() as u32) * 4).clamp(12, 160));
-        let real = Vec3::from(dims.map(|d| d as f32)) * cell;
+        let cells = Vec3::from(dims.map(|d| d as f32));
+        let real = cells * cell;
         let below = if p.ground { 0.0 } else { real.y / 3.0 };
-        // La fumée part sous le vent : la zone aussi, pour que la source garde un quart de la
-        // largeur devant elle au plus.
-        let wind = Vec3::new(p.wind.x, 0.0, p.wind.z);
-        let lean = wind / (wind.length() + CALM_WIND) * MAX_LEAN * real;
         Self {
-            origin: system.position - Vec3::new(real.x * 0.5, below, real.z * 0.5) + lean,
+            origin: system.position - Vec3::new(real.x * 0.5, below, real.z * 0.5)
+                + Self::lean(p, real),
             dims,
             cell,
+            fine: [Vec3::ZERO, cells],
+            growth: Vec3::ZERO,
+            step: VOLUME_STEP,
         }
+    }
+
+    /// Cellules `fineness` fois plus petites que la longueur du feu, dans le foyer et la hauteur
+    /// de ses flammes ; au-delà, elles grandissent jusqu'aux bords de la zone.
+    fn flame(system: &VolumeSystem, fineness: f32) -> Self {
+        let p = &system.params;
+        let size = p.size.clamp(Vec3::splat(0.2), Vec3::splat(200.0));
+        let cell = gas::fire_length(p.heat_kw) / fineness;
+        let lean = Self::lean(p, size);
+        // Parties fines : autour du foyer, et sur la hauteur moyenne des flammes.
+        let wide = p.radius.max(cell) + FINE_MARGIN * cell;
+        let tall = gas::flame_height(p.heat_kw, 2.0 * p.radius).max(2.0 * p.radius);
+        let below = if p.ground { 0.0 } else { size.y / 3.0 };
+        let axis = |before: f32, after: f32, fine: [f32; 2]| {
+            let fine = fine.map(|f| (f / cell).ceil());
+            let grown =
+                |reach: f32, fine: f32| unstretched((reach / cell - fine).max(0.0), GROWTH).ceil();
+            let low = grown(before, fine[0]);
+            let high = grown(after, fine[1]);
+            let total = low + fine[0] + fine[1] + high;
+            // Blocs de 4 : ce qui manque s'ajoute au bout.
+            let dims = ((total / 4.0).ceil() * 4.0).clamp(12.0, 160.0);
+            (
+                dims as u32,
+                low,
+                (low + fine[0] + fine[1]).min(dims),
+                low + fine[0],
+            )
+        };
+        let side = |lean: f32, size: f32| axis(0.5 * size - lean, 0.5 * size + lean, [wide; 2]);
+        let up = if p.ground {
+            axis(0.0, size.y, [0.0, tall])
+        } else {
+            axis(below, size.y - below, [2.0 * cell, tall])
+        };
+        let axes = [side(lean.x, size.x), up, side(lean.z, size.z)];
+        let mut grid = Self {
+            origin: Vec3::ZERO,
+            dims: axes.map(|a| a.0),
+            cell,
+            fine: [Vec3::from(axes.map(|a| a.1)), Vec3::from(axes.map(|a| a.2))],
+            growth: Vec3::splat(GROWTH),
+            step: flame_step(p.heat_kw),
+        };
+        // La source est sur une arête de cellules, comme au centre d'une grille paire.
+        grid.origin = system.position - grid.place(Vec3::from(axes.map(|a| a.3)));
+        grid
+    }
+
+    /// Décalage qui met l'indice 0 au coin de la grille (m).
+    fn base(&self) -> Vec3 {
+        let [lo, k] = [self.fine[0].to_array(), self.growth.to_array()];
+        Vec3::from(std::array::from_fn(|a| {
+            self.cell * (stretched(lo[a], k[a]) - lo[a])
+        }))
+    }
+
+    /// Position (m, depuis le coin) de l'indice `i`, entier sur les faces des cellules.
+    #[must_use]
+    pub fn place(&self, i: Vec3) -> Vec3 {
+        let [lo, hi] = self.fine;
+        let (up, down) = ((i - hi).max(Vec3::ZERO), (lo - i).max(Vec3::ZERO));
+        let far = Vec3::from(std::array::from_fn(|a| {
+            stretched(up[a], self.growth[a]) - stretched(down[a], self.growth[a])
+        }));
+        self.base() + self.cell * (i.clamp(lo, hi) + far)
+    }
+
+    /// Inverse de [`Self::place`].
+    #[must_use]
+    pub fn index(&self, p: Vec3) -> Vec3 {
+        let [lo, hi] = self.fine;
+        let q = (p - self.base()) / self.cell;
+        let (up, down) = ((q - hi).max(Vec3::ZERO), (lo - q).max(Vec3::ZERO));
+        let far = Vec3::from(std::array::from_fn(|a| {
+            unstretched(up[a], self.growth[a]) - unstretched(down[a], self.growth[a])
+        }));
+        q.clamp(lo, hi) + far
+    }
+
+    /// La source, en `source` (monde), est-elle encore bien placée dans cette grille, qui vaut
+    /// alors autant que `wanted`, faite pour elle ?
+    fn serves(&self, wanted: &Self, source: Vec3, ground: bool) -> bool {
+        let cell = self.cell;
+        let away = (wanted.origin - self.origin).abs();
+        let size = wanted.size();
+        // Au sol, la hauteur suit la source ; sinon elle a de la marge.
+        let up = if ground { 0.5 * cell } else { 0.1 * size.y };
+        if self.growth == Vec3::ZERO {
+            let slack = Vec3::new(0.15 * size.x, up, 0.15 * size.z);
+            return self.dims == wanted.dims
+                && cell == wanted.cell
+                && ((away / cell).round() * cell).cmple(slack).all();
+        }
+        // Le foyer reste dans les cellules fines, et la zone à peu près au même endroit.
+        let at = self.index(source - self.origin);
+        let margin = Vec3::new(FINE_MARGIN - 0.5, 0.0, FINE_MARGIN - 0.5);
+        let middle = wanted.index(source - wanted.origin) - wanted.fine[0];
+        let reach = Vec3::new(middle.x, 0.0, middle.z) - margin;
+        let slack = Vec3::new(0.2 * size.x, up, 0.2 * size.z);
+        (0.8..1.25).contains(&(wanted.cell / cell))
+            && (at - reach).cmpge(self.fine[0]).x
+            && (at - reach).cmpge(self.fine[0]).z
+            && (at + reach).cmple(self.fine[1]).x
+            && (at + reach).cmple(self.fine[1]).z
+            && away.cmple(slack).all()
+            && (self.size() - size).abs().cmple(0.25 * size).all()
+    }
+
+    /// Cette grille, décalée d'un nombre entier de cellules fines jusqu'à la place de `wanted` :
+    /// le gaz de la flamme y passe sans être mélangé. `None` si elles n'ont pas la même forme.
+    fn aligned(&self, wanted: &Self) -> Option<Self> {
+        let same = self.dims == wanted.dims
+            && self.cell == wanted.cell
+            && self.fine == wanted.fine
+            && self.growth == wanted.growth;
+        (same && self.overlaps(wanted)).then(|| Self {
+            origin: self.origin + ((wanted.origin - self.origin) / self.cell).round() * self.cell,
+            ..*self
+        })
+    }
+
+    /// Les deux zones ont-elles du gaz en commun ?
+    fn overlaps(&self, other: &Self) -> bool {
+        (other.origin - self.origin)
+            .abs()
+            .cmplt(self.size().min(other.size()) * 0.9)
+            .all()
     }
 
     /// Taille réelle (m).
     #[must_use]
     pub fn size(&self) -> Vec3 {
-        Vec3::from(self.dims.map(|d| d as f32)) * self.cell
+        self.place(Vec3::from(self.dims.map(|d| d as f32)))
     }
 
     /// Nombre de cellules.
@@ -318,6 +533,8 @@ pub struct VolumeRenderer {
     volumes: HashMap<u64, GpuVolume>,
     /// Volumes de l'image, du plus lointain au plus proche.
     order: Vec<u64>,
+    /// Qualité de la dernière image.
+    pub(crate) quality: Quality,
 }
 
 /// Ce que [`VolumeRenderer::simulate`] lit d'une image.
@@ -346,6 +563,7 @@ impl VolumeRenderer {
             pipelines: Pipelines::new(gpu, glass_layout),
             volumes: HashMap::new(),
             order: Vec::new(),
+            quality: Quality::High,
         }
     }
 
@@ -399,6 +617,7 @@ impl VolumeRenderer {
         self.volumes
             .retain(|key, _| input.systems.iter().any(|s| s.key == *key));
         self.order.clear();
+        self.quality = input.quality;
         let eye = input.camera.position;
         let mut near: Vec<&VolumeSystem> = input
             .systems
@@ -454,39 +673,38 @@ impl VolumeRenderer {
             self.volumes.remove(&system.key);
             return false;
         }
-        let mut grid = VolumeGrid::new(system, input.quality);
+        let detail = input.quality;
+        let mut grid = VolumeGrid::new(system, detail);
         let wanted_first = first_age(p, age);
         // Dans la fenêtre, la zone reste où elle est née tant que la source y est bien placée,
         // puis se décale avec son gaz : une torche se porte, et le vent change sans cesse.
         if input.continuous
-            && let Some(v) = self.volumes.get(&system.key)
-            && v.grid.dims == grid.dims
-            && v.grid.cell == grid.cell
+            && let Some(v) = self.volumes.get_mut(&system.key)
+            && v.detail == detail
         {
-            let away = grid.origin - v.grid.origin;
-            let shift = (away / grid.cell).round();
-            let dims = Vec3::from(grid.dims.map(|d| d as f32));
-            // Au sol, la hauteur suit la source ; sinon elle a de la marge.
-            let slack = dims * Vec3::new(0.15, if p.ground { 0.0 } else { 0.1 }, 0.15);
-            if shift.abs().cmple(slack).all() || age < v.age() + VOLUME_STEP {
+            if v.grid.serves(&grid, system.position, p.ground) || age < v.age() + v.grid.step {
                 grid = v.grid;
-            } else if shift.abs().cmplt(dims * 0.9).all() {
-                let shift = shift.to_array().map(|s| s as i32);
-                let moved = v.shifted(gpu, &self.pipelines, system, shift);
-                grid = moved.grid;
-                self.volumes.insert(system.key, moved);
+            } else if let Some(aligned) = v.grid.aligned(&grid) {
+                grid = aligned;
+                v.slide(grid);
+            } else if v.grid.overlaps(&grid) {
+                let mut moved = v.moved_to(gpu, &self.pipelines, system, grid);
+                moved.detail = detail;
+                *v = moved;
             }
         }
         let keep = self.volumes.get(&system.key).is_some_and(|v| {
             v.grid == grid
                 && v.cycle == cycle
                 && v.same_source(p)
-                && v.age() <= age + VOLUME_STEP
+                && v.age() <= age + v.grid.step
                 // Une image isolée ne dépend pas de ce qui a été affiché avant.
                 && (input.continuous || (v.first_age == wanted_first && !v.skipped))
         });
         if !keep {
-            let volume = GpuVolume::new(gpu, &self.pipelines, grid, system, (wanted_first, cycle));
+            let mut volume =
+                GpuVolume::new(gpu, &self.pipelines, grid, system, (wanted_first, cycle));
+            volume.detail = detail;
             self.volumes.insert(system.key, volume);
         }
         let Some(volume) = self.volumes.get_mut(&system.key) else {
@@ -500,23 +718,23 @@ impl VolumeRenderer {
         if volume.asleep(p, age) {
             return false;
         }
-        let behind = ((age - volume.first_age) / VOLUME_STEP + 1e-3)
-            .floor()
-            .max(0.0) as u32;
+        let dt = grid.step;
+        let most = (f32::from(MAX_STEPS_PER_FRAME) * VOLUME_STEP / dt).round() as u32;
+        let behind = ((age - volume.first_age) / dt + 1e-3).floor().max(0.0) as u32;
         let mut steps = behind.saturating_sub(volume.steps);
-        if input.continuous && steps > MAX_STEPS_PER_FRAME {
+        if input.continuous && steps > most {
             // Fenêtre : le retard se rattrape en plusieurs images. Au-delà de la durée
             // d'installation, le temps perdu est sauté.
-            let keep = (settle(p) / VOLUME_STEP) as u32;
+            let keep = (settle(p) / dt) as u32;
             if steps > keep && p.burst_kg <= 0.0 {
                 volume.skip(steps - keep);
             }
-            steps = MAX_STEPS_PER_FRAME;
+            steps = most;
         }
         volume.fraction = if input.continuous && behind > volume.steps + steps {
             0.0
         } else {
-            (age - volume.first_age - behind as f32 * VOLUME_STEP).clamp(0.0, VOLUME_STEP)
+            (age - volume.first_age - behind as f32 * dt).clamp(0.0, dt)
         };
         let step = StepParams {
             params: *p,
@@ -524,7 +742,7 @@ impl VolumeRenderer {
             obstacles,
             light: volume.light(system).map_or(Vec3::MAX, |l| l.position),
         };
-        volume.simulate(gpu, &self.pipelines, &step, steps, !input.continuous);
+        volume.simulate(gpu, &self.pipelines, &step, steps, !input.continuous, None);
         true
     }
 
@@ -621,8 +839,12 @@ mod tests {
         let s = system(VolumeParams::default());
         let low = VolumeGrid::new(&s, Quality::Low);
         let ultra = VolumeGrid::new(&s, Quality::Ultra);
-        assert!(ultra.cells() > 10 * low.cells());
-        assert!((low.cells() as f32 / 50_000.0 - 1.0).abs() < 0.3);
+        assert!(ultra.cells() > 2 * low.cells());
+        assert!(
+            (low.cells() as f32 / 25_000.0 - 1.0).abs() < 0.3,
+            "{}",
+            low.cells()
+        );
         assert_eq!(low.origin.y, 2.0);
         assert!((low.origin.x + low.size().x * 0.5 - 1.0).abs() < 1e-4);
         let air = VolumeGrid::new(
@@ -633,6 +855,46 @@ mod tests {
             Quality::Low,
         );
         assert!(air.origin.y < 1.0);
+    }
+
+    #[test]
+    fn a_fire_has_fine_cells_in_its_flame_and_coarse_ones_in_its_smoke() {
+        let grid = |heat_kw: f32, detail: f32| {
+            let radius = 0.2 * (heat_kw / 60.0).powf(0.4);
+            let size = Vec3::new(9.0, 14.0, 9.0) * radius;
+            let params = VolumeParams {
+                heat_kw,
+                radius,
+                size,
+                detail,
+                ..VolumeParams::default()
+            };
+            VolumeGrid::new(&system(params), Quality::High)
+        };
+        let fire = grid(60.0, 1.0);
+        let up = |i: f32| fire.place(Vec3::new(0.0, i, 0.0)).y;
+        let top = fire.dims[1] as f32;
+        assert!((up(1.0) - up(0.0) - fire.cell).abs() < 1e-5);
+        assert!(up(top) - up(top - 1.0) > 2.5 * fire.cell);
+        // Le même feu en plus grand : les mêmes cellules, à l'échelle, et un pas plus long.
+        let big = grid(600.0, 1.0);
+        assert_eq!(fire.dims, big.dims);
+        assert!((big.cell / fire.cell - 10f32.powf(0.4)).abs() < 0.01);
+        assert!(big.step > 1.4 * fire.step);
+        // Place et indice sont inverses, partout.
+        for i in [0.0, 3.3, 11.0, 20.5, 38.9] {
+            let i = Vec3::new(i, 0.9 * i, 0.5 * i);
+            assert!((fire.index(fire.place(i)) - i).abs().max_element() < 1e-3);
+        }
+        // De loin : bien moins de cellules, sur la même zone.
+        let far = grid(60.0, 0.5);
+        assert!(
+            3 * far.cells() < fire.cells(),
+            "{} {}",
+            far.cells(),
+            fire.cells()
+        );
+        assert!((far.size() / fire.size() - 1.0).abs().max_element() < 0.35);
     }
 
     #[test]

@@ -23,15 +23,15 @@ fn cs_light(@builtin(global_invocation_id) gid: vec3<u32>) {
     if any(gid >= dims) {
         return;
     }
-    let h = P.origin_h.w;
-    let size = vec3<f32>(P.dims.xyz) * h;
-    let p = (vec3<f32>(gid) + 0.5) * 2.0 * h;
-    let world = P.origin_h.xyz + p;
+    let size = grid_size();
+    let at = (vec3<f32>(gid) + 0.5) * 2.0;
+    let p = place_of(at);
+    let world = P.mesh.origin_h.xyz + p;
     // Rien à éclairer ici ni autour : on s'arrête.
     var dense = 0.0;
     for (var k = 0; k < 8; k++) {
         let o = vec3<f32>(f32(k & 1), f32((k >> 1) & 1), f32((k >> 2) & 1)) * 4.0 - 2.0;
-        dense = max(dense, extinction_at(clamp(p + o * h, vec3<f32>(0.0), size)));
+        dense = max(dense, extinction_at(clamp(place_of(at + o), vec3<f32>(0.0), size)));
     }
     if dense < 1e-4 {
         textureStore(light_out, vec3<i32>(gid), vec4<f32>(0.0, 0.0, 0.0, 1.0));

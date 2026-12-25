@@ -8,9 +8,12 @@
 
 use std::sync::Arc;
 
-use se_command::EntityId;
-use se_ecs::ComponentRegistry;
+use se_command::{EntityId, entity_by_id};
 use se_ecs::world::World;
+use se_ecs::{
+    ComponentRegistry, FIRE_TRIAL_SECONDS, FireProfile, FireTrials, SmokeFire, flame_height,
+    puffing,
+};
 use se_heat::{
     Plan, blackbody_report, describe_heat, describe_point, heat_command, room_command,
     spray_command,
@@ -60,6 +63,66 @@ fn at(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, St
 fn glow(_: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
     blackbody_report(request(args)?)
 }
+
+/// Essai d'un feu (phase 191) : fait par le rendu, donc prêt une image plus tard.
+fn fire_profile(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Ask {
+        id: EntityId,
+        #[serde(default)]
+        measure: bool,
+        seconds: Option<f32>,
+    }
+    let ask: Ask = request(args)?;
+    let entity = entity_by_id(world, ask.id).map_err(|e| e.to_string())?;
+    let fire = world
+        .get::<SmokeFire>(entity)
+        .copied()
+        .filter(|f| f.power > 0.0)
+        .ok_or_else(|| {
+            format!(
+                "l'entité {} n'a pas de feu entretenu (SmokeFire avec power > 0)",
+                ask.id.0
+            )
+        })?;
+    let seconds = ask.seconds.unwrap_or(FIRE_TRIAL_SECONDS);
+    if !(5.0..=120.0).contains(&seconds) {
+        return Err(format!(
+            "« seconds » doit être entre 5 et 120 (reçu {seconds})"
+        ));
+    }
+    let mut trials = world.get_resource_or_insert_with(FireTrials::default);
+    if ask.measure && !trials.waits(entity) {
+        trials.ask(entity, seconds);
+    }
+    let done = trials.of(entity);
+    let diameter = 2.0 * fire.effective_radius();
+    Ok(json!({
+        "ready": done.is_some(),
+        "law": {
+            "flame_height": flame_height(fire.power, diameter),
+            "puffing": puffing(diameter),
+        },
+        "flame_height": done.map(|p| p.flame_height),
+        "puffing": done.map(|p| p.puffing),
+        "heat_kw": done.map(|p| p.heat_kw),
+        "points": done.map_or_else(Vec::new, |p| p.points.clone()),
+        "checks": done.map_or_else(Vec::new, FireProfile::checks),
+    }))
+}
+
+const FIRE_PROFILE: ApiSpec = api(
+    "heat",
+    "fire_profile",
+    &[(
+        "args",
+        "{id: EntityId, measure: boolean?, seconds: number?}",
+    )],
+    "{ready: boolean, law: {flame_height: number, puffing: number}, flame_height: number?, puffing: number?, heat_kw: number?, points: {any}, checks: {any}}",
+    "Un feu (SmokeFire) face aux lois mesurées sur de vrais feux. `measure = true` demande l'essai, prêt quand `ready` est vrai ; il faut un rendu, jamais sur un serveur sans image.",
+    "local feu = entity.create({ Transform3d = {}, SmokeFire = { power = 60 } })\nlocal essai = heat.fire_profile({ id = feu, measure = true })\nlog.info(\"hauteur attendue\", essai.law.flame_height)\nfor _, p in essai.points do\n    log.info(p.height, p.celsius, p.law_celsius)\nend",
+);
 
 const OBJECT: ApiSpec = api(
     "heat",
@@ -126,13 +189,14 @@ const GLOW: ApiSpec = api(
 
 pub(crate) fn install(ext: &mut ScriptExtensions) {
     type Call = fn(&mut World, &ComponentRegistry, Value) -> Result<Value, String>;
-    let calls: [(&ApiSpec, Call); 6] = [
+    let calls: [(&ApiSpec, Call); 7] = [
         (&OBJECT, object),
         (&ROOM, room),
         (&SPRAY, spray),
         (&STATE, state),
         (&AT, at),
         (&GLOW, glow),
+        (&FIRE_PROFILE, fire_profile),
     ];
     for (spec, f) in calls {
         // Les noms et les types sont constants, vérifiés par les tests.

@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un feu qui brûle comme un vrai (phase 191).** Hauteur des flammes, chaleur, vitesse de montée et battements suivent les lois mesurées en laboratoire, du feu de camp au feu de 300 kW, sans rien régler. « Allume un feu de camp et vérifie-le » : outil MCP `fire_check`, bouton **Comparer aux vrais feux** de l'éditeur, `heat.fire_profile` en Luau. Douze feux à la fois au lieu de huit.
+- **Le vent couche les flammes par le haut** : presque nul au ras du sol, il pousse la pointe plus que le pied.
 - **Des dérapages qui suivent le sol.** Chaque roue a son bruit : la gomme crisse sur le goudron et le béton, saute de pavé en pavé, fait claquer les cailloux, frotte sourdement sur l'herbe et chuinte sur une route mouillée. Le crissement est calculé (la gomme colle, se tend, lâche) et réglé contre de vrais dérapages enregistrés.
 - **Fumée, poussière et traces de pneus.** Fumée de gomme et traces noires sur sol dur, poussière et cailloux sur le gravier, mottes et brins d'herbe sur la pelouse, gerbes d'eau sous la pluie. Toutes les voitures et les motos en profitent sans réglage, en solo comme en ligne. « Mets plus de fumée à cette voiture » : outil MCP `vehicle_tyres`, composant `TyreEffects`.
 - **De vraies cordes.** Ficelle, corde, câble d'acier, chaîne, élastique et tuyau pendent, s'enroulent, frottent, s'usent et cassent à leur vraie charge ; poulies et treuils démultiplient l'effort. « Attache la caisse à la grue avec un câble » suffit (`rope_create`, `rope_set`, `rope_state`).

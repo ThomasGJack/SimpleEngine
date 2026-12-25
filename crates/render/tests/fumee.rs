@@ -11,10 +11,11 @@
 use std::path::PathBuf;
 
 use glam::{Mat4, Vec3};
+use se_ecs::{plume_temperature, plume_velocity};
 use se_render::{
-    Camera3d, DirectionalLight, Frame3d, ImageData, MaterialOverride, ModelData, ModelInstance,
-    Obstacle, ObstacleShape, OffscreenRenderer, ParticleParams, ParticleSystem, PostSettings,
-    Quality, ShadingModel, VolumeParams, VolumeReport, VolumeSystem, flame_height, plume_velocity,
+    Camera3d, DirectionalLight, FireTrialAsk, Frame3d, ImageData, MaterialOverride, ModelData,
+    ModelInstance, Obstacle, ObstacleShape, OffscreenRenderer, ParticleParams, ParticleSystem,
+    PostSettings, Quality, ShadingModel, VolumeParams, VolumeReport, VolumeSystem, flame_height,
 };
 
 const W: u32 = 240;
@@ -107,7 +108,6 @@ fn a_fire_follows_the_laws_measured_on_real_fires() {
     // Comme une fenêtre : images qui se suivent ; mesures une fois le feu installé.
     let mut mean = VolumeReport::default();
     let mut n = 0.0;
-    let mut axis = [(0.0f32, 0.0f32); 9];
     for i in 0..42 {
         let frame = Frame3d {
             volumes: &volumes,
@@ -119,15 +119,6 @@ fn a_fire_follows_the_laws_measured_on_real_fires() {
         };
         r.render_3d(&frame).unwrap();
         if i >= 18 {
-            let points: Vec<Vec3> = (0..9)
-                .map(|k| Vec3::new(0.0, 0.3 + 0.5 * k as f32, 0.0))
-                .collect();
-            let (gpu, three) = r.gpu_and_renderer_3d().unwrap();
-            for (sum, state) in axis.iter_mut().zip(three.probe_volume(gpu, 1, &points)) {
-                let state = state.unwrap();
-                sum.0 += state.temperature - 293.15;
-                sum.1 += state.velocity.y;
-            }
             let v = report(&mut r);
             mean.heat_release += v.heat_release;
             mean.radiated += v.radiated;
@@ -136,21 +127,29 @@ fn a_fire_follows_the_laws_measured_on_real_fires() {
             n += 1.0;
         }
     }
-    // Moyennes dans l'axe, comme les thermocouples des mesures.
+    // Moyennes dans l'axe, comme les thermocouples des mesures : quinze secondes, pour que les
+    // bouffées s'y compensent.
+    let (gpu, three) = r.gpu_and_renderer_3d().unwrap();
+    let ask = FireTrialAsk {
+        quality: Quality::Low,
+        seconds: 15.0,
+        ..FireTrialAsk::default()
+    };
+    let trial = three.fire_trial(gpu, &volumes[0], &[], &ask).unwrap();
     let mut law_gap: f32 = 0.0;
-    let mut height = 0.0;
-    for (k, (t, v)) in axis.iter().enumerate() {
+    for k in 0..9 {
         let z = 0.3 + 0.5 * k as f32;
-        let (t, v, law) = (t / n, v / n, plume_velocity(300.0, z));
-        println!("{z:.1} m : +{t:.0} K, {v:.1} m/s (McCaffrey : {law:.1})");
-        law_gap = law_gap.max((v / law - 1.0).abs());
-        if t > 500.0 {
-            height = z + 0.25;
-        }
+        let (s, law) = (trial.at(z), plume_velocity(300.0, z));
+        println!(
+            "{z:.1} m : +{:.0} K, {:.1} m/s (McCaffrey : {law:.1})",
+            s.excess, s.rise
+        );
+        law_gap = law_gap.max((s.rise / law - 1.0).abs());
     }
+    let height = trial.flame_height;
     let power = mean.heat_release / n / 1000.0;
     let radiated = mean.radiated / mean.heat_release;
-    // Pointe moyenne d'une flamme : 500 K au-dessus de l'air (McCaffrey, Heskestad).
+    // Hauteur où la flamme est visible une image sur deux (Heskestad).
     let law_height = flame_height(300.0, 0.8);
     println!(
         "puissance {power:.0} kW (300), rayonnée {:.0} % (30 à 40), flamme {height:.2} m \
@@ -167,6 +166,90 @@ fn a_fire_follows_the_laws_measured_on_real_fires() {
     assert!(law_gap < 0.3, "{law_gap}");
     assert!(mean.hottest < 2300.0, "{} K", mean.hottest);
     assert!(mean.divergence < 5.0);
+}
+
+/// Phase 191 : essai court, à la finesse la plus basse. L'essai complet (30 s, 60 et 300 kW, chaque
+/// qualité) est celui du tableau de fidélité.
+#[test]
+fn a_trial_reads_the_published_laws_along_the_axis() {
+    let mut r = OffscreenRenderer::new(16, 16).unwrap();
+    let (gpu, three) = r.gpu_and_renderer_3d().unwrap();
+    let fire = system(VolumeParams {
+        size: Vec3::new(1.9, 2.8, 1.9),
+        radius: 0.2,
+        heat_kw: 60.0,
+        soot_yield: 0.015,
+        ..VolumeParams::default()
+    });
+    let ask = FireTrialAsk {
+        quality: Quality::Low,
+        settle: 5.0,
+        seconds: 12.0,
+    };
+    let t = three.fire_trial(gpu, &fire, &[], &ask).unwrap();
+    println!(
+        "{:.1} kW, flamme {:.2} m, {:.2} Hz",
+        t.heat_kw, t.flame_height, t.puffing
+    );
+    assert!((t.heat_kw / 60.0 - 1.0).abs() < 0.1, "{} kW", t.heat_kw);
+    // Quelques % de plus que les écarts admis : la moyenne est courte.
+    let law = flame_height(60.0, 0.4);
+    assert!((t.flame_height / law - 1.0).abs() < 0.2);
+    for z in [0.3, 0.6, 0.9, 1.2, 1.5] {
+        let s = t.at(z);
+        let heat = s.excess / plume_temperature(60.0, z);
+        let speed = s.rise / plume_velocity(60.0, z);
+        println!("{z} m : {heat:.2} et {speed:.2} fois la loi");
+        assert!((0.7..1.45).contains(&heat) && (0.78..1.2).contains(&speed));
+    }
+}
+
+/// Couché par le vent, mais pas au ras du sol.
+#[test]
+fn the_wind_leans_the_top_of_a_flame_more_than_its_foot() {
+    let mut r = OffscreenRenderer::new(16, 16).unwrap();
+    let volumes = [system(VolumeParams {
+        size: Vec3::new(3.0, 2.8, 3.0),
+        radius: 0.2,
+        heat_kw: 60.0,
+        wind: Vec3::X * 2.0,
+        wind_height: 2.0,
+        ..VolumeParams::default()
+    })];
+    r.render_3d(&Frame3d {
+        volumes: &volumes,
+        time: 3.0,
+        post: post(),
+        ..Frame3d::new(camera(), &[])
+    })
+    .unwrap();
+    let (gpu, three) = r.gpu_and_renderer_3d().unwrap();
+    // Loin du feu, au vent : le profil du sol.
+    let away = [0.05, 0.4, 2.0].map(|y| Vec3::new(-0.8, y, 0.9));
+    let speed: Vec<f32> = three
+        .probe_volume(gpu, 1, &away)
+        .into_iter()
+        .map(|s| s.unwrap().velocity.x)
+        .collect();
+    println!("vent à 5 cm, 40 cm et 2 m : {speed:.2?} m/s");
+    assert!(speed[0] < 0.6 * speed[2] && speed[1] > speed[0]);
+    // Place du gaz chaud, à deux hauteurs.
+    let mut hot = |y: f32| {
+        let line: Vec<Vec3> = (0..40)
+            .map(|i| Vec3::new(-0.4 + 0.05 * i as f32, y, 0.0))
+            .collect();
+        let states = three.probe_volume(gpu, 1, &line);
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for (p, s) in line.iter().zip(states) {
+            let excess = s.map_or(0.0, |s| s.temperature - 293.15);
+            sum += p.x * excess;
+            weight += excess;
+        }
+        sum / weight
+    };
+    let (foot, tip) = (hot(0.1), hot(0.7));
+    println!("chaleur à {foot:.2} m du foyer en bas, {tip:.2} m en haut");
+    assert!(tip > foot + 0.1);
 }
 
 #[test]

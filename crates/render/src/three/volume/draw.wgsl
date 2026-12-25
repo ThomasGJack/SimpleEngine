@@ -1,6 +1,9 @@
 // Phase 123 — affichage d'un volume : marche le long du rayon, absorption de Beer-Lambert,
 // émission de corps noir, lumière diffusée. Suit common.wgsl.
 
+// Largeur d'une langue de flamme, en cellules fines.
+const TONGUE_WIDTH: f32 = 2.2;
+
 struct ViewParams {
     view_proj: mat4x4<f32>,
     inv_view_proj: mat4x4<f32>,
@@ -53,9 +56,9 @@ fn occupied() -> Bounds {
         }
     }
     let pad = 3.0 / vec3<f32>(P.dims.xyz);
-    let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
-    b.lo = P.origin_h.xyz + clamp(b.lo - pad, vec3<f32>(0.0), vec3<f32>(1.0)) * size;
-    b.hi = P.origin_h.xyz + clamp(b.hi + pad, vec3<f32>(0.0), vec3<f32>(1.0)) * size;
+    let cells = vec3<f32>(P.dims.xyz);
+    b.lo = P.mesh.origin_h.xyz + place_of(clamp(b.lo - pad, vec3<f32>(0.0), vec3<f32>(1.0)) * cells);
+    b.hi = P.mesh.origin_h.xyz + place_of(clamp(b.hi + pad, vec3<f32>(0.0), vec3<f32>(1.0)) * cells);
     return b;
 }
 
@@ -136,20 +139,50 @@ struct Sample {
     flame: vec3<f32>,
 };
 
+// Une flamme est faite de nappes plus minces qu'une cellule : la puissance calculée s'y répartit
+// en langues que le gaz emporte et étire. Deux jeux de langues se relaient, chacun remis à neuf
+// quand l'autre est seul visible. La moyenne reste 1 : ni la puissance ni la hauteur ne changent.
+fn tongues(p: vec3<f32>, v: vec3<f32>) -> f32 {
+    let h = P.mesh.origin_h.w;
+    let period = 6.0 * sqrt(h / 9.81);
+    let turn = (P.time.y + P.light.w) / period;
+    let scale = vec3<f32>(1.0, 0.4, 1.0) / (TONGUE_WIDTH * h);
+    var n = 0.0;
+    for (var k = 0; k < 2; k++) {
+        let clock = turn + 0.5 * f32(k);
+        let age = fract(clock) - 0.5;
+        let q = (p - v * age * period) * scale + (floor(clock) * 7.3 + f32(k) * 31.7);
+        n += (1.0 - 2.0 * abs(age)) * (0.67 * noise(q) + 0.33 * noise(q * 2.3 + 11.1));
+    }
+    return 2.0 * smoothstep(0.3, 0.7, n);
+}
+
 fn volume_sample(world: vec3<f32>, cos_sun: f32) -> Sample {
-    let size = vec3<f32>(P.dims.xyz) * P.origin_h.w;
-    var uvw = (world - P.origin_h.xyz) / size;
+    let cells = vec3<f32>(P.dims.xyz);
+    let q = index_of(world - P.mesh.origin_h.xyz);
+    var uvw = q / cells;
+    // Côté de la cellule traversée : une vitesse déplace d'autant moins de cellules qu'elles
+    // sont larges.
+    let size = cells * P.mesh.origin_h.w
+        * exp(P.mesh.growth.xyz * max(max(q - P.mesh.hi.xyz, P.mesh.lo.xyz - q), vec3<f32>(0.0)));
     // Entre deux pas de simulation, le gaz continue sur sa lancée.
     let v = textureSampleLevel(vel_tex, linear_clamp, uvw, 0.0).xyz;
     uvw -= v * P.light.w / size;
     // La puissance des flammes est rangée avec la vitesse, un pas avant les scalaires.
-    let flame = textureSampleLevel(vel_tex, linear_clamp, uvw - v * P.time.x / size, 0.0).w;
+    var flame = textureSampleLevel(vel_tex, linear_clamp, uvw - v * P.time.x / size, 0.0).w;
+    // De loin, les langues sont plus petites qu'un pixel.
+    let near = 1.0 - smoothstep(300.0, 500.0, distance(world, V.eye.xyz) / P.mesh.origin_h.w);
+    if flame > 1.0 && near > 0.0 {
+        flame *= mix(1.0, tongues(world - P.mesh.origin_h.xyz, v), near);
+    }
     let m = medium(textureSampleLevel(scal_tex, linear_clamp, uvw, 0.0), P.look.rgb);
     // Fondu au bord de la grille (la fumée ne s'arrête pas net) ; pas au sol.
-    let edge = min(uvw, 1.0 - uvw);
-    var e = min(min(edge.x, edge.z), 1.0 - uvw.y);
+    let full = grid_size();
+    let inside_p = (world - P.mesh.origin_h.xyz) / full;
+    let edge = min(inside_p, 1.0 - inside_p);
+    var e = min(min(edge.x, edge.z), 1.0 - inside_p.y);
     if P.misc.w < 0.5 {
-        e = min(e, uvw.y);
+        e = min(e, inside_p.y);
     }
     var out: Sample;
     let fade = smoothstep(0.0, 0.1, e);

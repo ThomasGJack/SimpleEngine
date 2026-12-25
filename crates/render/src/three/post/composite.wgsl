@@ -1,7 +1,17 @@
 // Composition finale HDR → LDR : aberration chromatique, bloom (aux1), exposition (aux2),
 // tone mapping, étalonnage, LUT (aux3), vignette, grain. Sortie encodée sRGB (gamma).
 
-fn tonemap_aces(x: vec3<f32>) -> vec3<f32> {
+// Une lumière vive et très colorée déborde sur les trois couches d'un film ou d'un capteur : elle
+// pâlit au lieu de saturer (sans cela, une flamme orange devient jaune citron). Les gris et tout
+// ce qui n'éblouit pas restent inchangés.
+fn overflow(c: vec3<f32>) -> vec3<f32> {
+    let peak = max(c.r, max(c.g, c.b));
+    let spill = 0.2 * smoothstep(0.0, 4.0, log2(max(peak, 1.0)));
+    return mix(c, vec3<f32>(luma(c)), spill);
+}
+
+fn tonemap_aces(c: vec3<f32>) -> vec3<f32> {
+    let x = overflow(c);
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 

@@ -1,8 +1,11 @@
 //! Phase 123 : fumée et feu volumétriques dans le déroulé d'une image.
 
 use super::*;
+use crate::three::effects::Obstacle;
 use crate::three::effects::SceneInputs;
-use crate::three::volume::{GasState, VolumeInput, VolumeReport, VolumeScene};
+use crate::three::volume::{
+    FireTrial, FireTrialAsk, GasState, VolumeInput, VolumeReport, VolumeScene, VolumeSystem,
+};
 
 /// Éclairement du sol par le soleil et le ciel (unités du moteur).
 fn daylight(light: &DirectionalLight) -> f32 {
@@ -81,6 +84,25 @@ impl Renderer3d {
         points: &[Vec3],
     ) -> Vec<Option<GasState>> {
         self.volumes.probe(gpu, key, points)
+    }
+
+    /// Qualité des feux de la dernière image.
+    #[must_use]
+    pub fn volume_quality(&self) -> Quality {
+        self.volumes.quality
+    }
+
+    /// Phase 191 : fait brûler `system` à part, comme dans un laboratoire, et le mesure. Attend le
+    /// GPU ; l'image et les feux affichés ne changent pas. `None` si le GPU ne répond pas.
+    #[must_use]
+    pub fn fire_trial(
+        &self,
+        gpu: &GpuContext,
+        system: &VolumeSystem,
+        obstacles: &[Obstacle],
+        ask: &FireTrialAsk,
+    ) -> Option<FireTrial> {
+        self.volumes.trial(gpu, system, obstacles, ask)
     }
 
     /// Particules vivantes de l'émetteur `key` ; `None` s'il est inconnu. Attend le GPU : pour
