@@ -98,10 +98,16 @@ pub(crate) fn advance(task: &mut FlowTask) -> Option<FlowMap> {
 }
 
 /// Termine `task` d'une traite.
-pub(crate) fn finish(mut task: FlowTask) -> FlowMap {
+pub(crate) fn finish(task: FlowTask) -> FlowMap {
+    at_once(task)
+}
+
+/// Mène un calcul étalé jusqu'au bout, sans tenir compte de ses pauses.
+fn at_once<T>(task: impl Future<Output = T>) -> T {
+    let mut task = std::pin::pin!(task);
     loop {
-        if let Some(map) = advance(&mut task) {
-            return map;
+        if let Poll::Ready(done) = task.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            return done;
         }
     }
 }
@@ -134,22 +140,22 @@ fn cleared(mut old: Vec<u8>, count: usize) -> Vec<u8> {
     old
 }
 
-/// Nombres dont un calcul a besoin par case : trois parts ouvertes et quatre champs.
-const FIELDS: usize = 7;
-
-/// Champs de travail d'un calcul, un nombre par case dans chacun. Ils se suivent dans un seul
-/// bloc, nul au départ : assez gros, le système le reprend en entier à la fin. Un serveur refait
-/// sa carte chaque fois que le vent tourne ; sept blocs à part morcelleraient sa mémoire, et
-/// celle qu'il occupe ne cesserait de monter.
+/// Champs de travail d'un calcul. Ils se suivent dans un seul bloc, nul au départ : assez gros,
+/// le système le reprend en entier à la fin. Un serveur refait sa carte chaque fois que le vent
+/// tourne ; des blocs à part morcelleraient sa mémoire, et celle qu'il occupe ne cesserait de
+/// monter.
 struct Fields<'a> {
     open: [&'a mut [f32]; 3],
     share: &'a mut [f32],
-    divergence: &'a mut [f32],
-    weight: &'a mut [f32],
-    potential: &'a mut [f32],
+    /// Deux tableaux de travail du départ, puis les deux moitiés de la correction de masse.
+    rest: &'a mut [f32],
 }
 
 impl<'a> Fields<'a> {
+    fn size(grid: &Grid) -> usize {
+        4 * grid.cells() + (2 * HALF_FIELDS * Board::new(grid).size()).max(2 * grid.cells())
+    }
+
     fn split(block: &'a mut [f32], cells: usize) -> Self {
         let mut rest = block;
         let mut next = || {
@@ -160,9 +166,145 @@ impl<'a> Fields<'a> {
         Self {
             open: [next(), next(), next()],
             share: next(),
+            rest,
+        }
+    }
+}
+
+/// Champs d'une moitié du damier : potentiel, divergence, poids et trois liens.
+const HALF_FIELDS: usize = 6;
+
+/// Rangement en damier : les cases noires d'un côté, les blanches de l'autre. Une case ne
+/// touche que des cases de l'autre couleur, donc une moitié se corrige d'un bloc, dans
+/// n'importe quel ordre et sur plusieurs fils, avec le même résultat.
+#[derive(Clone, Copy)]
+struct Board {
+    n: [usize; 3],
+    /// Cases d'une couleur dans une rangée le long de X.
+    half: usize,
+}
+
+impl Board {
+    fn new(grid: &Grid) -> Self {
+        Self {
+            n: grid.n,
+            half: grid.n[0].div_ceil(2),
+        }
+    }
+
+    /// Une case nulle de chaque côté : le bord ne demande aucun test.
+    fn stride(self) -> usize {
+        self.half + 2
+    }
+
+    fn size(self) -> usize {
+        self.stride() * self.n[1] * self.n[2]
+    }
+
+    /// Couleur et place de la case `(i, k, j)`.
+    fn place(self, [i, k, j]: [usize; 3]) -> (usize, usize) {
+        let row = k * self.n[2] + j;
+        ((i + k + j) % 2, row * self.stride() + 1 + i / 2)
+    }
+}
+
+/// Une moitié du damier.
+struct Half<'a> {
+    potential: &'a mut [f32],
+    divergence: &'a mut [f32],
+    weight: &'a mut [f32],
+    /// Liens vers la case suivante de chaque axe.
+    links: [&'a mut [f32]; 3],
+}
+
+impl<'a> Half<'a> {
+    fn split(rest: &'a mut [f32], board: Board) -> [Self; 2] {
+        let mut fields = rest.chunks_exact_mut(board.size().max(1));
+        let mut next = || fields.next().unwrap_or_default();
+        std::array::from_fn(|_| Self {
+            potential: next(),
             divergence: next(),
             weight: next(),
-            potential: next(),
+            links: [next(), next(), next()],
+        })
+    }
+}
+
+/// `len` nombres de `field` à partir de `start`.
+fn part(field: &[f32], start: usize, len: usize) -> &[f32] {
+    &field[start..][..len]
+}
+
+/// Une passe de correction sur une couleur, d'après l'autre.
+struct Relax<'a> {
+    board: Board,
+    color: usize,
+    relax: f32,
+    divergence: &'a [f32],
+    weight: &'a [f32],
+    links: [&'a [f32]; 3],
+    other: &'a [f32],
+    other_links: [&'a [f32]; 3],
+    /// Rangée nulle, pour les voisines hors du domaine.
+    zero: &'a [f32],
+}
+
+impl Relax<'_> {
+    /// Une tranche horizontale de cette couleur.
+    fn slice(&self, k: usize, potential: &mut [f32]) {
+        let (nz, ny) = (self.board.n[2], self.board.n[1]);
+        for (j, line) in potential.chunks_exact_mut(self.board.stride()).enumerate() {
+            let row = k * nz + j;
+            let above = (k + 1 < ny).then(|| row + nz);
+            let below = k.checked_sub(1).map(|_| row - nz);
+            let next = (j + 1 < nz).then(|| row + 1);
+            let last = j.checked_sub(1).map(|_| row - 1);
+            self.line(
+                row,
+                (k + j + self.color) % 2,
+                [above, below, next, last],
+                line,
+            );
+        }
+    }
+
+    /// Une rangée d'une couleur. `first` : X de sa première case (0 ou 1). `near` : rangées
+    /// au-dessus, au-dessous, suivante et précédente.
+    fn line(&self, row: usize, first: usize, near: [Option<usize>; 4], line: &mut [f32]) {
+        let (half, stride) = (self.board.half, self.board.stride());
+        let start = row * stride + 1;
+        // Même place dans une rangée de l'autre couleur, ou du vide.
+        let zero = self.zero;
+        let of = |row: Option<usize>, field| match row {
+            Some(row) => part(field, row * stride + 1, half),
+            None => part(zero, 0, half),
+        };
+        let [above, below, next, last] = near;
+        let potential = &mut line[1..][..half];
+        let divergence = part(self.divergence, start, half);
+        let weight = part(self.weight, start, half);
+        // Le long de X, les voisines sont à la même place et à côté, selon la couleur.
+        let ahead = part(self.other, start + first, half);
+        let ahead_link = part(self.links[0], start, half);
+        let behind = part(self.other, start + first - 1, half);
+        let behind_link = part(self.other_links[0], start + first - 1, half);
+        let up = of(above, self.other);
+        let up_link = part(self.links[1], start, half);
+        let down = of(below, self.other);
+        let down_link = of(below, self.other_links[1]);
+        let after = of(next, self.other);
+        let after_link = part(self.links[2], start, half);
+        let before = of(last, self.other);
+        let before_link = of(last, self.other_links[2]);
+        for (m, value) in potential.iter_mut().enumerate() {
+            let sum = -divergence[m]
+                + ahead_link[m] * ahead[m]
+                + behind_link[m] * behind[m]
+                + up_link[m] * up[m]
+                + down_link[m] * down[m]
+                + after_link[m] * after[m]
+                + before_link[m] * before[m];
+            *value += self.relax * (sum * weight[m] - *value);
         }
     }
 }
@@ -311,18 +453,20 @@ impl Layout {
     }
 
     /// Calcul de l'écoulement d'un vent de direction `heading` (X, Z) sur un sol de rugosité
-    /// `z0`. Long : à finir dans un fil à part, ou à avancer image par image.
+    /// `z0`. Long : à finir dans un fil à part, ou à avancer image par image. `wide` : sur tous
+    /// les cœurs, quand le jeu attend la carte ; même résultat.
     pub(crate) fn solve(
         self,
         scenery: Arc<Vec<Scenery3d>>,
         heading: Vec2,
         z0: f32,
         spare: Spare,
+        wide: bool,
     ) -> FlowTask {
         Box::pin(async move {
             let mut pace = Pace::default();
             let grid = self.fill(&scenery, spare.shut, &mut pace).await;
-            FlowMap::solve(grid, heading, z0, spare.air, &mut pace).await
+            FlowMap::solve(grid, heading, z0, spare.air, wide, &mut pace).await
         })
     }
 
@@ -563,21 +707,31 @@ impl FlowMap {
         heading: Vec2,
         z0: f32,
         air: Vec<[f32; 3]>,
+        wide: bool,
         pace: &mut Pace,
     ) -> Self {
         let heading = heading.normalize_or(Vec2::X);
-        let mut block = vec![0.0f32; FIELDS * grid.cells()];
+        let mut block = vec![0.0f32; Fields::size(&grid)];
         let mut fields = Fields::split(&mut block, grid.cells());
-        grid.openings(&mut fields.open, fields.weight);
+        let (above, exits) = fields.rest.split_at_mut(grid.cells());
+        let exits = &mut exits[..grid.cells()];
+        grid.openings(&mut fields.open, above);
         let open = fields.open.each_ref().map(|field| &**field);
-        march(&grid, open, (heading, z0, 1.0), fields.share, pace).await;
         // En remontant le vent : l'air n'entre pas dans une pièce d'où il ne peut pas sortir.
-        let exits = &mut *fields.divergence;
-        march(&grid, open, (-heading, z0, EXIT_MIXING), exits, pace).await;
+        let (down, up) = ((heading, z0, 1.0), (-heading, z0, EXIT_MIXING));
+        if wide {
+            se_core::par_join(
+                || at_once(march(&grid, open, down, fields.share, &mut Pace::default())),
+                || at_once(march(&grid, open, up, exits, &mut Pace::default())),
+            );
+        } else {
+            march(&grid, open, down, fields.share, pace).await;
+            march(&grid, open, up, exits, pace).await;
+        }
         for (share, exit) in fields.share.iter_mut().zip(exits) {
             *share *= (*exit * 4.0).min(1.0);
         }
-        let air = conserve_mass(&grid, fields, (heading, z0), air, pace).await;
+        let air = conserve_mass(&grid, fields, (heading, z0), air, wide, pace).await;
         Self { grid, air, heading }
     }
 
@@ -804,6 +958,7 @@ async fn conserve_mass(
     fields: Fields<'_>,
     (heading, z0): (Vec2, f32),
     mut air: Vec<[f32; 3]>,
+    wide: bool,
     pace: &mut Pace,
 ) -> Vec<[f32; 3]> {
     let [nx, ny, nz] = grid.n;
@@ -813,10 +968,11 @@ async fn conserve_mass(
     let Fields {
         open,
         share: speed,
-        divergence,
-        weight,
-        potential,
+        rest,
     } = fields;
+    rest.fill(0.0);
+    let board = Board::new(grid);
+    let mut halves = Half::split(rest, board);
     for (at, speed) in speed.iter_mut().enumerate() {
         let (k, rest) = (at / strides[1], at % strides[1]);
         let y = grid.origin.y + (k as f32 + 0.5) * steps[1] - grid.ground[rest];
@@ -842,7 +998,7 @@ async fn conserve_mass(
     };
     // Coefficients vers +axe et, à l'entrée, vers le dehors.
     let link = |axis: usize, at: usize| open[axis][at] / (steps[axis] * steps[axis]);
-    for at in 0..cells {
+    for (at, &here) in speed.iter().enumerate() {
         let p = position(at);
         let mut sum = 0.0;
         let mut total = 0.0;
@@ -854,77 +1010,89 @@ async fn conserve_mass(
                 let back = at - strides[axis];
                 sum -= start(axis, back, false) / steps[axis];
                 total += link(axis, back);
-            } else if axis != 1 && speed[at] > 0.0 {
-                sum -= speed[at] * toward[axis] / steps[axis];
+            } else if axis != 1 && here > 0.0 {
+                sum -= here * toward[axis] / steps[axis];
                 total += 1.0 / (steps[axis] * steps[axis]);
             }
         }
-        divergence[at] = sum;
-        weight[at] = if total > 1e-9 { 1.0 / total } else { 0.0 };
+        let (color, place) = board.place(p);
+        let half = &mut halves[color];
+        half.divergence[place] = sum;
+        half.weight[place] = if total > 1e-9 { 1.0 / total } else { 0.0 };
+        for (axis, links) in half.links.iter_mut().enumerate() {
+            links[place] = link(axis, at);
+        }
     }
     // Potentiel nul hors du domaine : l'air entre et sort librement.
     let omega = 2.0 / (1.0 + std::f32::consts::PI / nx.min(nz).clamp(8, 48) as f32);
+    let zero = vec![0.0f32; board.half];
+    // Assez de tranches pour occuper les fils, sans dépasser la part d'une image.
+    let batch = (STRIDE / (strides[1] / 2).max(1)).clamp(1, ny);
+    let slice = (board.stride() * nz).max(1);
     for sweep in 0..SWEEPS {
         // Sur-relaxation montée doucement (Tchebychev) : pas de dépassement au départ.
         let relax = 1.0 + (omega - 1.0) * ((sweep + 1) as f32 / 8.0).min(1.0);
         for color in 0..2usize {
-            for k in 0..ny {
-                pace.spend(strides[1] / 2).await;
-                for j in 0..nz {
-                    let row = (k * nz + j) * nx;
-                    let mut i = (k + j + color) % 2;
-                    while i < nx {
-                        let at = row + i;
-                        if weight[at] > 0.0 {
-                            let mut sum = -divergence[at];
-                            if i + 1 < nx {
-                                sum += link(0, at) * potential[at + 1];
-                            }
-                            if i > 0 {
-                                sum += link(0, at - 1) * potential[at - 1];
-                            }
-                            if k + 1 < ny {
-                                sum += link(1, at) * potential[at + strides[1]];
-                            }
-                            if k > 0 {
-                                sum += link(1, at - strides[1]) * potential[at - strides[1]];
-                            }
-                            if j + 1 < nz {
-                                sum += link(2, at) * potential[at + nx];
-                            }
-                            if j > 0 {
-                                sum += link(2, at - nx) * potential[at - nx];
-                            }
-                            potential[at] += relax * (sum * weight[at] - potential[at]);
-                        }
-                        i += 2;
+            let [black, white] = &mut halves;
+            let (mine, other) = if color == 0 {
+                (black, white)
+            } else {
+                (white, black)
+            };
+            let pass = Relax {
+                board,
+                color,
+                relax,
+                divergence: mine.divergence,
+                weight: mine.weight,
+                links: mine.links.each_ref().map(|field| &**field),
+                other: other.potential,
+                other_links: other.links.each_ref().map(|field| &**field),
+                zero: &zero,
+            };
+            for (rank, slices) in mine.potential.chunks_mut(slice * batch).enumerate() {
+                let first = rank * batch;
+                pace.spend(slices.len() / slice * strides[1] / 2).await;
+                if wide {
+                    let mut slices: Vec<&mut [f32]> = slices.chunks_mut(slice).collect();
+                    se_core::par_for_each_mut(&mut slices, 1, |k, potential| {
+                        pass.slice(first + k, potential);
+                    });
+                } else {
+                    for (k, potential) in slices.chunks_mut(slice).enumerate() {
+                        pass.slice(first + k, potential);
                     }
                 }
             }
         }
     }
+    let potential = |at: usize| {
+        let (color, place) = board.place(position(at));
+        halves[color].potential[place]
+    };
     air.clear();
     air.reserve_exact(cells);
     air.extend((0..cells).map(|at| {
-        if weight[at] == 0.0 {
+        let p = position(at);
+        let (color, place) = board.place(p);
+        if halves[color].weight[place] == 0.0 {
             return [0.0; 3];
         }
-        let p = position(at);
         std::array::from_fn(|axis| {
             let last = p[axis] + 1 == grid.n[axis];
             let next = if last {
                 0.0
             } else {
-                potential[at + strides[axis]]
+                potential(at + strides[axis])
             };
             let ahead =
-                start(axis, at, last) - open[axis][at] * (next - potential[at]) / steps[axis];
+                start(axis, at, last) - open[axis][at] * (next - potential(at)) / steps[axis];
             let behind = if p[axis] > 0 {
                 let back = at - strides[axis];
                 start(axis, back, false)
-                    - open[axis][back] * (potential[at] - potential[back]) / steps[axis]
+                    - open[axis][back] * (potential(at) - potential(back)) / steps[axis]
             } else if axis != 1 {
-                speed[at] * toward[axis] - potential[at] / steps[axis]
+                speed[at] * toward[axis] - potential(at) / steps[axis]
             } else {
                 0.0
             };
@@ -953,7 +1121,13 @@ mod tests {
 
     fn flow(scenery: &[Scenery3d], heading: Vec2) -> FlowMap {
         let layout = Layout::new(scenery, &FlowLimits::default()).unwrap();
-        finish(layout.solve(Arc::new(scenery.to_vec()), heading, 0.05, Spare::default()))
+        finish(layout.solve(
+            Arc::new(scenery.to_vec()),
+            heading,
+            0.05,
+            Spare::default(),
+            true,
+        ))
     }
 
     /// Sans fil disponible, la même carte arrive par petits morceaux.
@@ -962,7 +1136,7 @@ mod tests {
         let scenery = Arc::new(vec![floor(), slab([0.0, 10.0, 0.0], [20.0, 20.0, 20.0])]);
         let layout = || Layout::new(&scenery, &FlowLimits::default()).unwrap();
         let cells = layout().cells();
-        let mut task = layout().solve(Arc::clone(&scenery), Vec2::X, 0.05, Spare::default());
+        let mut task = layout().solve(Arc::clone(&scenery), Vec2::X, 0.05, Spare::default(), false);
         let mut pieces = 1;
         let map = loop {
             if let Some(map) = advance(&mut task) {
@@ -983,7 +1157,8 @@ mod tests {
             let heading = Vec2::from_angle(turn as f32);
             let layout = Layout::new(&scenery, &FlowLimits::default()).unwrap();
             let place = spare.air.as_ptr();
-            let map = finish(layout.solve(Arc::clone(&scenery), heading, 0.05, spare));
+            let map =
+                finish(layout.solve(Arc::clone(&scenery), heading, 0.05, spare, turn % 2 == 0));
             assert_eq!(map.air, flow(&scenery, heading).air, "direction {turn}");
             assert!(turn == 0 || map.air.as_ptr() == place, "place non reprise");
             spare = map.recycle();
