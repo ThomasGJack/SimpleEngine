@@ -5,11 +5,11 @@
 //! Lancé par les tests et par l'outil MCP `physics_reference`. Chaque [`Measure`] dit la
 //! valeur mesurée, la valeur juste, l'écart et la marge permise.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
 use crate::physics3d::{from_v, single};

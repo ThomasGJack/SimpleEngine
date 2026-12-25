@@ -1,10 +1,10 @@
 //! Créer, réparer, frapper et mesurer : les mêmes demandes servent au MCP, à Luau et à
 //! l'éditeur, et chaque création donne une seule commande annulable.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_command::{Command, EntityId, IdAllocator, MatterLibrary, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, RealMaterial, Transform3d};
 use se_matter::{Library, Property, plan_object};
 use se_physics::{ColliderShape3d, Physics3dConfig};

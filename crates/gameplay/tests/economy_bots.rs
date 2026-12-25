@@ -14,9 +14,9 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_gameplay::{GameplayConfig, GameplayRegistry, Rng, audit, call_direct, install};
 use serde_json::{Value, json};
 
@@ -43,7 +43,7 @@ fn create(engine: &mut Engine, components: Value) -> EntityId {
     out.entity.unwrap()
 }
 
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct Sim {
     rng: Rng,
     bots: Vec<EntityId>,

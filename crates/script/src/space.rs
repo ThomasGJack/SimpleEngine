@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_space::authoring::{
     BoardRequest, Plan, board_command, describe, fly_command, ship_command, system_command,
 };

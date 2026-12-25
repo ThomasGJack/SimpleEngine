@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::ScriptExtensions;

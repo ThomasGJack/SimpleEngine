@@ -3,17 +3,17 @@
 //! validations (soutien, collisions, permissions) sans parcourir tout le monde.
 //!
 //! L'ECS reste la seule source de vérité : l'index est reconstruit à partir des composants.
-//! [`sync`] le met à jour (changements détectés par `bevy_ecs` + disparitions), y compris
+//! [`sync`] le met à jour (changements détectés par l'ECS + disparitions), y compris
 //! après une modification faite par un autre chemin (MCP `set_component`, undo…). Il note
 //! aussi les objets à sauvegarder ([`crate::take_changes`]).
 
 use std::collections::{BTreeSet, HashMap};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Changed, Or, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::system::{Query, SystemState};
-use bevy_ecs::world::{Mut, World};
+use se_ecs::entity::Entity;
+use se_ecs::query::{Changed, Or, With};
+use se_ecs::resource::Resource;
+use se_ecs::system::{Query, SystemState};
+use se_ecs::world::{Mut, World};
 
 use se_destruction::structure::pieces::ruined;
 use se_destruction::{Breakable, Fallen, Rubble, RubbleShards, StructurePart, StructureWear};

@@ -19,11 +19,11 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_net::{
     ClientOptions, ClientState, LagSettings, MoveInput, NetClient, NetId, NetServer, Replicated,

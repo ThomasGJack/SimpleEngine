@@ -15,7 +15,6 @@ se_script.workspace = true
 se_script_api.workspace = true
 se_ui.workspace = true
 se_vehicle.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 
 [lints]

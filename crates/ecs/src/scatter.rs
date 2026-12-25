@@ -3,7 +3,7 @@
 //! déterministe (graine) : la scène reste un petit fichier texte et chaque machine voit la même
 //! forêt. Le centre de la zone est le `Transform3d` de l'entité.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Champ d'occurrences d'un modèle, dessiné par la géométrie massive du moteur

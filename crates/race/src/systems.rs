@@ -5,15 +5,15 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
 use se_audio::AudioEmitter;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SessionHooks, SimLod};
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{EcsError, Model3d, SerializedComponents, Transform3d};
 use se_net::{Bot, Player};
 use se_script::{AudioRequest, ScriptActions, ScriptAudio};
@@ -70,11 +70,11 @@ pub fn buttons(held: impl Fn(&str) -> bool) -> u8 {
 }
 
 /// Un joueur en réseau demande à être replacé.
-#[derive(bevy_ecs::component::Component, Debug, Clone, Copy)]
+#[derive(se_ecs::component::Component, Debug, Clone, Copy)]
 struct AskRespawn;
 
 /// Élan d'une voiture au moment de la pause, rendu à la reprise.
-#[derive(bevy_ecs::component::Component, Debug, Clone)]
+#[derive(se_ecs::component::Component, Debug, Clone)]
 struct PausedMotion(VehicleState);
 
 /// Le joueur `avatar` demande à être replacé sur la route au prochain tick.
@@ -578,7 +578,7 @@ fn race_before(world: &mut World) {
 const START_GRACE: f32 = 3.0;
 
 /// Immobilise une voiture à sa place.
-fn hold(e: &mut bevy_ecs::world::EntityWorldMut<'_>) {
+fn hold(e: &mut se_ecs::world::EntityWorldMut<'_>) {
     e.insert(VehicleControls::default());
     if let Some(mut s) = e.get_mut::<VehicleState>()
         && (s.velocity != Vec3::ZERO || s.speed != 0.0)
@@ -987,7 +987,7 @@ fn engines(world: &mut World, list: &[CarView], state: &RaceState) {
 
 /// Retire le bruit en boucle qu'une ancienne partie enregistrée garde sur ses
 /// voitures : le moteur est maintenant calculé.
-fn forget_loop(entity: &mut bevy_ecs::world::EntityWorldMut<'_>) {
+fn forget_loop(entity: &mut se_ecs::world::EntityWorldMut<'_>) {
     let old = ["audio/race/moteur.wav", "audio/race/crissement.wav"];
     if entity
         .get::<AudioEmitter>()

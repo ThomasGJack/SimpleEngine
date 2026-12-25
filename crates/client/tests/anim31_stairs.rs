@@ -15,12 +15,12 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use glam::Vec3;
 use se_anim::{FootIk, GroundProvider, evaluate_entity, install_anim};
 use se_command::assign_ids;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Name, Transform3d};
 use se_mcp::ScreenshotRequest;
 use se_physics::{ground_height_3d, register_physics3d_components};

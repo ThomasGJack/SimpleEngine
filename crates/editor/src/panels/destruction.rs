@@ -1,7 +1,6 @@
 //! « Casse et corps mous » (phase 119) : créer, rendre cassable ou mou, frapper, réparer. Mêmes
 //! commandes annulables que les outils MCP `destruction_object` et `soft_body`.
 
-use bevy_ecs::entity::Entity;
 use egui::{RichText, Ui};
 use se_command::EntityId;
 use se_destruction::lab::{BenchRequest, TestBench, Trial, bench_command};
@@ -9,6 +8,7 @@ use se_destruction::{
     Breakable, HitRequest, ObjectKind, ObjectRequest, Plan, Rubble, SoftBody, SoftRequest,
     describe_state, hit, object_command, soft_command,
 };
+use se_ecs::entity::Entity;
 use se_physics::Collider3d;
 
 use super::Viewer;

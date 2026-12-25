@@ -6,10 +6,10 @@ mod animals;
 mod ice;
 mod plants;
 
-use bevy_ecs::prelude::{Query, Res, ResMut, With};
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
+use se_ecs::prelude::{Query, Res, ResMut, With};
+use se_ecs::world::World;
 use se_ecs::{
     Climate, ComponentRegistry, Environment, Herd, HerdMember, IceCover, PlantLife, PlantView,
     Planting, Transform3d, Wildfire, WildfireView, YearClock,

@@ -1,10 +1,10 @@
 //! Survie : besoins vitaux (faim, soif, santé, endurance), cycle jour/nuit, récolte de
 //! ressources qui repoussent, cultures, chasse.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::world::World;
 use se_ecs::{Environment, Name, Transform};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

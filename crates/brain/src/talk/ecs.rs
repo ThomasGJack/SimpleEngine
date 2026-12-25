@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_command::{EntityId, entity_by_id, existing_ids};
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_script::{ApiFunction, ApiSpec, ScriptExtensions, api};
 use serde::{Deserialize, Serialize};

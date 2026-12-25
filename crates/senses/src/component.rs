@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
 use glam::Vec3;
 use se_command::EntityId;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Souvenirs gardés au plus par PNJ : le moins sûr est oublié d'abord.

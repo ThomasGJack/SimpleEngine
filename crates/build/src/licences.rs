@@ -271,7 +271,7 @@ mod tests {
         let text = licences_text(&dir, GAME).unwrap();
         assert!(text.starts_with(&own));
         assert_eq!(text.matches("Required Notice:").count(), 1);
-        assert!(text.contains("- bevy_ecs "));
+        assert!(text.contains("- wgpu "));
         // Un fichier repris d'un build précédent ne double rien.
         std::fs::write(&file, &text).unwrap();
         assert_eq!(licences_text(&dir, GAME).unwrap(), text);

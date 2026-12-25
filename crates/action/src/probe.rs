@@ -8,9 +8,9 @@ use std::net::SocketAddr;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_combat::BodyAt;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, PointLight, Transform3d};
 use se_net::{BodyPart, ClientOptions, ClientState, LagSettings, MoveInput, NetClient};
 use serde::Serialize;

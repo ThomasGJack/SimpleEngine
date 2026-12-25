@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use bevy_ecs::resource::Resource;
 use se_core::glb_objects::{glb_header, glb_objects};
+use se_ecs::resource::Resource;
 
 /// Un modèle refait pendant la partie est relu au plus tard après ce délai.
 const RECHECK: Duration = Duration::from_secs(5);

@@ -160,7 +160,7 @@ impl Physics3d {
         (from, rotation): (Vec3, Quat),
         delta: Vec3,
         filter: &QueryFilter3d,
-        accept: &dyn Fn(bevy_ecs::entity::Entity) -> bool,
+        accept: &dyn Fn(se_ecs::entity::Entity) -> bool,
     ) -> Option<SweepHit3d> {
         if delta.length_squared() < 1e-12 || !delta.is_finite() {
             return None;

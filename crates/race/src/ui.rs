@@ -2,8 +2,8 @@
 //! partie, et l'écran affiché suit son étape. L'IA qui lance une course par MCP voit donc
 //! les mêmes écrans que le joueur.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ui::{FlowEvent, UiFlow, UiValue};
 
 use crate::garage::{self, CAR_KEY, COLOR_KEY, CarChoice, STATUS_KEY};

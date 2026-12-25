@@ -26,14 +26,14 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_anim::{
     Allure, AllureTrack, AnimAssets, LocalPose, advance_local, evaluate_entity,
     register_anim_components,
 };
 use se_command::CommandHistory;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name, Transform3d};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};

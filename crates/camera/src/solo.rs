@@ -4,13 +4,13 @@
 //! `camera_look_left`, `camera_look_right`, `camera_look_up`, `camera_look_down` (souris ou
 //! stick). La pose est calculée à chaque tick ; le rendu l'interpole.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
-use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_core::{Engine, FixedStep};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, CameraBlur, Name, PlayerCamera, Transform3d};
 use se_physics::{CharacterController, Collider3d};
 use se_script::ScriptActions;
@@ -37,7 +37,7 @@ pub struct HeldByGame;
 struct Staged(Entity);
 
 /// Corps du joueur que sa caméra ne montre pas (première personne).
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(se_ecs::resource::Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct HiddenBody(pub Option<Entity>);
 
 /// Ajoute la caméra du joueur à un jeu en solo. Sans [`PlayerCamera`], rien ne change.

@@ -4,8 +4,8 @@
 //! Ce qui ne bouge pas (vent moyen, abris, sources) est gardé d'une image à l'autre ; seules les
 //! rafales sont recalculées.
 
-use bevy_ecs::resource::Resource;
 use glam::{Vec2, Vec3};
+use se_ecs::resource::Resource;
 
 use crate::field::{Steady, Still, WindField};
 

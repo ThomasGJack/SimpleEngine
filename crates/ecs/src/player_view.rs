@@ -1,6 +1,6 @@
 //! Phase 131 : caméra d'un joueur local. Plusieurs `PlayerView` dans la scène = écran partagé.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Cette entité est la caméra d'un joueur de l'écran.

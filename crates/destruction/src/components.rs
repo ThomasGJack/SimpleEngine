@@ -1,9 +1,9 @@
 //! Composants de la destruction et des corps mous. Tout l'état est ici : la simulation se
 //! reconstruit à partir d'eux.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
 use glam::Vec3;
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_physics::ColliderShape3d;
 use serde::{Deserialize, Serialize};

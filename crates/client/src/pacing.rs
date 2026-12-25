@@ -10,7 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_ecs::{AdvancedRendering, PresentMode, RenderInfo};
 use se_render::{FrameLimiter, FrameStats, PresentChoice, WindowRenderer};
 

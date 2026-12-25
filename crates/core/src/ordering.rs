@@ -1,6 +1,6 @@
 //! Phase 112 : systèmes sans conflit exécutés en parallèle, toujours avec le même résultat.
 //!
-//! `bevy_ecs` connaît les composants et ressources que chaque système lit et écrit. Deux
+//! L'ECS connaît les composants et ressources que chaque système lit et écrit. Deux
 //! systèmes qui ne se gênent pas peuvent tourner en même temps ; son exécuteur parallèle
 //! laisse en revanche libre l'ordre de deux systèmes qui se gênent. `FixedOrder` ferme cette
 //! porte : à la construction de l'ordonnancement, chaque paire en conflit reçoit un ordre,
@@ -16,17 +16,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::graph::{DiGraph, Direction};
-use bevy_ecs::schedule::{
+use se_ecs::resource::Resource;
+use se_ecs::schedule::graph::{DiGraph, Direction};
+use se_ecs::schedule::{
     FlattenedDependencies, NodeId, ScheduleBuildError, ScheduleBuildPass, ScheduleGraph, SystemKey,
     SystemSetKey,
 };
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 
 use crate::profile::short_system_name;
 
-/// Nom, dans `bevy_ecs`, des points où les commandes sont appliquées.
+/// Nom, dans l'ECS, des points où les commandes sont appliquées.
 pub(crate) const SYNC_POINT: &str = "apply_deferred";
 
 /// Quand lancer en même temps les systèmes sans conflit. Ne change jamais le résultat.
@@ -59,7 +59,7 @@ impl TickPlan {
     }
 }
 
-/// Première passe de construction, avant celle de `bevy_ecs` qui pose les points où les
+/// Première passe de construction, avant celle de l'ECS qui pose les points où les
 /// commandes sont appliquées : donne un ordre à chaque paire de systèmes en conflit.
 #[derive(Debug)]
 pub(crate) struct FixedOrder;
@@ -115,7 +115,7 @@ impl ScheduleBuildPass for FixedOrder {
     fn collapse_set(
         &mut self,
         _: SystemSetKey,
-        _: &indexmap::IndexSet<SystemKey, bevy_platform::hash::FixedHasher>,
+        _: &indexmap::IndexSet<SystemKey, se_ecs::schedule::FixedHasher>,
         _: &DiGraph<NodeId>,
     ) -> impl Iterator<Item = (NodeId, NodeId)> {
         std::iter::empty()
@@ -127,7 +127,7 @@ impl ScheduleBuildPass for FixedOrder {
         graph: &mut ScheduleGraph,
         mut dependencies: FlattenedDependencies<'_>,
     ) -> Result<(), ScheduleBuildError> {
-        // Signale une boucle de contraintes avec le message de bevy.
+        // Signale une boucle de contraintes avec le message de l'ECS.
         dependencies
             .toposort()
             .map_err(ScheduleBuildError::FlatDependencySort)?;
@@ -175,7 +175,7 @@ impl ScheduleBuildPass for FixedSync {
     fn collapse_set(
         &mut self,
         _: SystemSetKey,
-        _: &indexmap::IndexSet<SystemKey, bevy_platform::hash::FixedHasher>,
+        _: &indexmap::IndexSet<SystemKey, se_ecs::schedule::FixedHasher>,
         _: &DiGraph<NodeId>,
     ) -> impl Iterator<Item = (NodeId, NodeId)> {
         std::iter::empty()

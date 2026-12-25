@@ -1,6 +1,6 @@
 //! Phase 154 : chaleur et feu posés dans la scène.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Chaleur visible d'un objet ou d'une cuve. Décidée par le serveur et envoyée aux clients :

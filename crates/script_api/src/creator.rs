@@ -7,12 +7,12 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use se_command::{Signal, Signals};
 use se_core::FixedStep;
 use se_creator::{CreatorLink, SAVE_VERSION, SaveFile, SaveMeta, SaveStore, check_slot};
 use se_ecs::ComponentRegistry;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_script::{GlobalScriptStates, LogLevel, ScriptHost, api};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -341,7 +341,7 @@ pub(crate) const FUNCTIONS: Functions = &[
 
 type Out = Result<Value, String>;
 
-fn player(world: &mut World) -> bevy_ecs::world::Mut<'_, PlayerData> {
+fn player(world: &mut World) -> se_ecs::world::Mut<'_, PlayerData> {
     world.get_resource_or_insert_with(PlayerData::default)
 }
 

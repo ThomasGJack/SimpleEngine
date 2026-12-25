@@ -3,9 +3,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{
     Environment, LivingSky, Transform3d, WeatherSystem, WeatherSystemKind, WindSource,
     WindSourceKind,

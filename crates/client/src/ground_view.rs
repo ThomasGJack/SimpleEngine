@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::Result;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_ecs::Model3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_render::{GpuContext, ImageData, ModelData, ModelId, Renderer3d};
 use se_terrain::{TerrainComponent, TerrainSolids, TerrainWear, is_terrain_piece};
 

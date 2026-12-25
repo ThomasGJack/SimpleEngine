@@ -2,11 +2,11 @@
 //! gravité. Deux
 //! nombres = physique 2D, trois nombres = physique 3D.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_physics::{
     Collider, Collider3d, JointEdit, Physics, Physics3d, Physics3dConfig, PhysicsConfig, RigidBody,
     RigidBody3d,

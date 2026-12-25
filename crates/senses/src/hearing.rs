@@ -8,12 +8,12 @@
 //!   de chaque coin. Quand les murs ne sont pas des boîtes, le chemin à pied du navmesh sert
 //!   de détour, à 3 dB par coin. Le trajet le plus fort l'emporte.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::{Acoustics, AudioOccluder, broadband_loss_db, is_wall};
 use se_command::Noise;
+use se_ecs::entity::Entity;
 use se_ecs::root_of;
+use se_ecs::world::World;
 use se_nav::{LinkMask, NavWorld};
 use se_physics::{Physics, Physics3d};
 

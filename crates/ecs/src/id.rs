@@ -1,15 +1,15 @@
-//! Identifiants d'entité stables, indépendants des index réutilisés par `bevy_ecs`.
+//! Identifiants d'entité stables, indépendants des index réutilisés par l'ECS.
 //!
 //! Dans `se_ecs` depuis la phase 110 : le lien [`crate::Parent`] désigne une entité par son
 //! ID. `se_command` les réexporte.
 
 use std::collections::HashMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::lifecycle::HookContext;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{DeferredWorld, World};
+use crate::component::Component;
+use crate::entity::Entity;
+use crate::lifecycle::HookContext;
+use crate::resource::Resource;
+use crate::world::{DeferredWorld, World};
 use serde::{Deserialize, Serialize};
 
 use crate::ComponentRegistry;

@@ -1,9 +1,9 @@
 //! Phase 170 : un joueur connecté aux commandes d'un vaisseau spatial. Ses touches deviennent
 //! des demandes ([`se_space::helm`]) ; le serveur vérifie qu'il est à bord et qu'il pilote.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Transform3d};
 use se_net::{ControlHook, ControlState, MoveInput, NetId, Player};
 use se_space::helm::{Helm, HelmKeys, PATIENCE, Use, release, take, use_key};

@@ -6,13 +6,13 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::system::RunSystemOnce;
-use bevy_ecs::world::World;
 use se_character::{
     Catalog, Character, FaceCapture, FaceClip, FaceTracker, Figure, LipSync, VideoFrame, Viseme,
     advance_face_capture, analyze_voice, combine,
 };
 use se_core::FixedStep;
+use se_ecs::system::RunSystemOnce;
+use se_ecs::world::World;
 
 const TEXT: &str = "bonjour je m'appelle Paul et j'aime beaucoup la musique du matin";
 const FPS: f32 = 25.0;

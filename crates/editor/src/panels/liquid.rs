@@ -81,7 +81,7 @@ impl Viewer<'_> {
     }
 
     /// Réglages d'une étendue qui coule, d'une source ou d'une vanne.
-    fn moving_liquid_ui(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn moving_liquid_ui(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let world = &mut self.state.engine.world;
         let mut plan = None;
         if let Some(flow) = world.get::<LiquidFlow>(entity).cloned() {
@@ -164,12 +164,7 @@ impl Viewer<'_> {
         }
     }
 
-    pub(super) fn liquid_ui(
-        &mut self,
-        ui: &mut Ui,
-        id: EntityId,
-        entity: bevy_ecs::entity::Entity,
-    ) {
+    pub(super) fn liquid_ui(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         self.moving_liquid_ui(ui, id, entity);
         let world = &self.state.engine.world;
         let tank = world.get::<LiquidTank>(entity).cloned();

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
-use bevy_ecs::prelude::{Entity, World};
 use glam::{DVec3, Vec3};
+use se_ecs::prelude::{Entity, World};
 use se_ecs::{PlantView, Planting, Transform3d, Water, local_origin};
 use se_render::{
     FieldId, FieldLook, FieldModel, FieldSettings, MAX_LOOKS, ModelData, PAGE_SIZE, ScatterInstance,

@@ -7,12 +7,12 @@
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_audio::{AudioEmitter, AudioListener, collect_acoustics, emitter_source, find_listener};
 use se_ecs::Camera3d;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ui::{AccessibilitySettings, DrawCmd, Font, Rect, hex};
 use serde::Serialize;
 

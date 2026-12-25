@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_net::roster::{ROSTER_KIND, RosterEntry, RosterMessage};
 use se_net::{NetId, NetServer, ServerEvent};
 use se_vehicle::Seated;

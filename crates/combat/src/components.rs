@@ -1,6 +1,6 @@
 //! Composants de combat, dans l'ECS (jamais dans les scripts).
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_net::BodyPart;
 use serde::{Deserialize, Serialize};

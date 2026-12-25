@@ -241,7 +241,7 @@ fn obstacle_and_solid_changes_touch_only_their_floor() {
     // Retiré : la carte est celle d'origine.
     let bridge = e
         .world
-        .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<NavSurface>>()
+        .query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<NavSurface>>()
         .single(&e.world)
         .unwrap();
     e.world.despawn(bridge);

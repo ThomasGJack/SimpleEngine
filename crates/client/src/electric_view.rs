@@ -2,10 +2,10 @@
 //!
 //! Tout est lu dans `Power`, `Cable` et `Bolt`, reçus du serveur : rien n'est écrit dans l'ECS.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With};
+use se_ecs::world::World;
 use se_ecs::{Bolt, BulbKind, Cable, Device, Electric, EntityId, Model3d, Power, Transform3d};
 use se_net::NetId;
 use se_render::{HEAT_POINTS, HeatLook, MaterialOverride, ModelId, ModelInstance, PointLight};

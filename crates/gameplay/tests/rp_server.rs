@@ -10,9 +10,9 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_gameplay::{
     CriminalRecord, Dispatch, GameplayConfig, GameplayRegistry, Rng, Vitals, audit, call_direct,
     find_entity, install,
@@ -63,7 +63,7 @@ struct Stats {
     jailed_blocked: u64,
 }
 
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct Sim {
     rng: Rng,
     police: Vec<EntityId>,

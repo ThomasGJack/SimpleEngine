@@ -8,11 +8,11 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_core::FixedStep;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{LiquidSource, Transform3d};
 use se_net::{NetClient, NetServer};
 use se_terrain::{TerrainComponent, TerrainWear, WearKey};
@@ -429,7 +429,7 @@ fn distance(body: &Announced, key: PatchKey, eye: Vec3) -> f32 {
 /// Serveur, juste après `NetServer::send` : envoie à chaque joueur l'eau qui a changé.
 pub fn send(net: &mut NetServer, world: &mut World) {
     // Un terrain usé se montre encore une fois l'eau partie.
-    let mut worn = world.query_filtered::<(), bevy_ecs::query::With<TerrainWear>>();
+    let mut worn = world.query_filtered::<(), se_ecs::query::With<TerrainWear>>();
     let wet = crate::has_liquid(world) || worn.iter(world).next().is_some();
     if !wet && !world.contains_resource::<FlowStream>() {
         return;

@@ -6,8 +6,8 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use se_core::{ReplayOptions, Session, Tick};
+use se_ecs::world::World;
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use server::GameServer;
 

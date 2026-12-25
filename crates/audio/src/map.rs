@@ -7,9 +7,9 @@
 
 use std::io::Cursor;
 
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use image::{ImageFormat, Rgb, RgbImage};
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::acoustics::{Acoustics, Listener, OPEN_CUTOFF_HZ, Obstacle, Source};

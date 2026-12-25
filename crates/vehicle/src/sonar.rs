@@ -5,9 +5,9 @@
 //! Niveaux en décibels, référence 1 µPa à 1 m, comme dans Urick, « Principles of Underwater
 //! Sound ».
 
-use bevy_ecs::prelude::*;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
+use se_ecs::prelude::*;
 use se_ecs::{Name, Transform3d};
 use serde::Serialize;
 

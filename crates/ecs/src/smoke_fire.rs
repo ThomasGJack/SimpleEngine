@@ -4,9 +4,9 @@
 //! le vent s'en déduisent. Le départ de l'effet est noté par le moteur ([`EffectStart`]), et
 //! les mesures du rendu sont publiées dans [`SmokeFireReports`].
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
+use crate::component::Component;
+use crate::entity::Entity;
+use crate::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 /// Fumée, feu ou explosion simulés par le rendu, placés par le `Transform3d` de l'entité.

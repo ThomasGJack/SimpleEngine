@@ -11,8 +11,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use se_admin::{CheatGuard, GuardSettings, PlayerHistory};
+use se_ecs::world::World;
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};
 use server::{GameServer, ServerSetup};
 

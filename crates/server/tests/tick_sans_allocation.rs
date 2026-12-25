@@ -14,10 +14,10 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::{Engine, ParallelSystems};
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContext, handle_request};
 use se_nav::{NavAgent, NavWander};
@@ -144,7 +144,7 @@ fn warm_tick_does_not_allocate() {
     se_command::assign_ids(&mut engine.world, &engine.registry);
 
     // Un système après l'autre : en réglage automatique, une machine chargée fait passer le
-    // moteur à l'exécuteur parallèle de `bevy_ecs`, qui alloue ses propres tâches (mesuré à la
+    // moteur à l'exécuteur parallèle de l'ECS, qui alloue ses propres tâches (mesuré à la
     // fin du test).
     engine.set_parallel_systems(ParallelSystems::Never);
     engine.run_ticks(150);

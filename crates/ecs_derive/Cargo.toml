@@ -1,0 +1,19 @@
+[package]
+name = "se_ecs_derive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Dérivations de se_ecs : Component, Resource, Message, Event, ScheduleLabel, SystemSet"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+
+[lints]
+workspace = true

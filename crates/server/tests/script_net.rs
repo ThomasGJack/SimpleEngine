@@ -7,8 +7,8 @@ use std::net::{SocketAddr, UdpSocket};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
 use se_script::{Data, ScriptHost, register_script_component};
 use se_script_api::net::{MAX_MESSAGES_PER_TICK, SCRIPT_MESSAGE_KIND};

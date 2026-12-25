@@ -1,14 +1,14 @@
 //! Marche et course des joueurs réglées en cours de partie : outil MCP `walk_settings`, et allure des joueurs
 //! donnée à leur graphe d'animation ([`GraphFeed`]).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::QueryState;
-use bevy_ecs::world::World;
 use glam::DVec3;
 use se_anim::{AnimAssets, AnimGraph};
 use se_command::EntityId;
 use se_ecs::Transform3d;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::QueryState;
+use se_ecs::world::World;
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
 use se_net::WalkState;
 use se_vehicle::{Seated, VehicleState};

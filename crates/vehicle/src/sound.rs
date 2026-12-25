@@ -7,15 +7,15 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::change_detection::{DetectChanges, Tick};
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{Ref, World};
 use glam::{DVec3, Vec3};
 use se_audio::{EarGearbox, EngineDrive, EngineLayout, EngineSound, TyreGround};
 use se_core::GamePaused;
 use se_ecs::Transform3d;
+use se_ecs::change_detection::{DetectChanges, Tick};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::{Ref, World};
 
 use crate::components::{Seats, Vehicle, VehicleAi, VehicleControls};
 use crate::ground::Ground;
@@ -212,16 +212,16 @@ pub fn update_vehicle_sounds(world: &mut World, dt: f32, own: Option<(Entity, Ve
     let hush = GamePaused::is_on(world) || world.get_resource::<VehicleHush>().is_some_and(|h| h.0);
     let vehicles: Vec<Entity> = world
         .query_filtered::<Entity, (
-            bevy_ecs::query::With<Vehicle>,
-            bevy_ecs::query::With<Transform3d>,
+            se_ecs::query::With<Vehicle>,
+            se_ecs::query::With<Transform3d>,
         )>()
         .iter(world)
         .collect();
     // Véhicule descendu de sa sorte (composant retiré) : plus de moteur.
     let orphans: Vec<Entity> = world
         .query_filtered::<Entity, (
-            bevy_ecs::query::With<EngineMemory>,
-            bevy_ecs::query::Without<Vehicle>,
+            se_ecs::query::With<EngineMemory>,
+            se_ecs::query::Without<Vehicle>,
         )>()
         .iter(world)
         .collect();

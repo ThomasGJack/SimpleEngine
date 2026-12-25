@@ -6,9 +6,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_destruction::geometry::{Convex, OUTER};
 use se_destruction::lab::TestBench;
@@ -17,6 +14,9 @@ use se_destruction::{
     Breakable, CrackLook, Cut, Fissures, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion,
     SoftBody, SoftMesh, SoftShape, strokes,
 };
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{Material3d, Model3d, Transform3d, local_origin};
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
@@ -359,7 +359,7 @@ impl RubbleViews {
         (gpu, three): (&GpuContext, &mut Renderer3d),
         alpha: f32,
     ) -> Result<()> {
-        let mut found = world.query_filtered::<Entity, bevy_ecs::query::Or<(
+        let mut found = world.query_filtered::<Entity, se_ecs::query::Or<(
             With<Rubble>,
             With<SoftBody>,
             With<Breakable>,

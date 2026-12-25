@@ -2,9 +2,9 @@
 //! aléatoires, avenues), îlots, trottoirs, parcelles, bâtiments du kit, places, parcs,
 //! lampadaires et arbres d'alignement. Tout est déterministe par graine.
 
-use bevy_ecs::prelude::Component;
 use glam::{Vec2, Vec3};
 use se_ecs::SerializedComponents;
+use se_ecs::prelude::Component;
 use se_nav::{FlatGround, Footprint, Ground, ObstacleShape, Rng};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
