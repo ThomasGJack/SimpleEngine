@@ -2654,6 +2654,30 @@ Corrigé le même jour, sans changer un seul bit de l'état du monde (Ville RP, 
 | Numérotation des objets | On part des composants de l'objet, une poignée, et non des centaines que connaît le registre | Dans le bruit de mesure sur le tick de Ville RP |
 | Essai non gardé | Parcourir les agents case par case au lieu de l'ordre des identifiants | Aucun gain mesurable |
 
+Mesures sur le PC fixe (Ryzen 7 9800X3D, Windows 11), le même jour, entre le moteur d'avant la phase (096850ef) et celui-ci (302f6b60). Médiane de cinq passages alternés pour `banc_cpu`, de trois pour Ville RP :
+
+| Mesure | Avant | Après | Écart |
+|---|---|---|---|
+| `banc_cpu`, ville, 1 fil | 1,97 ms | 1,68 ms | -15 % |
+| `banc_cpu`, ville, 16 fils | 0,79 ms | 0,69 ms | -13 % |
+| `banc_cpu`, 20 000 piétons, 1 fil | 3,84 ms | 3,08 ms | -20 % |
+| `banc_cpu`, 20 000 piétons, 16 fils | 2,35 ms | 1,88 ms | -20 % |
+| Ville RP sans joueur, tick 600 | 3,35 ms | 3,19 ms | -5 % |
+| Ouverture de Ville RP et quatre ticks | 1,61 s | 0,77 s | deux fois moins |
+| Compilation du serveur, une seule mesure | 316 s | 320 s | +1,5 % |
+
+Rejeu sous Windows : neuf parties enregistrées avec le moteur d'avant, identiques sur 200 ticks à 1, 4 et 16 fils ; Ville RP identique sur 400 ticks.
+
+| ECS seul, PC fixe | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 54 ns | 46 ns |
+| Supprimer dans le désordre | 69 ns | 139 ns |
+| Parcourir en lecture | 0,4 ns | 0,4 ns |
+| Lire un objet par son entité | 5,9 ns | 8,4 ns |
+| Ajouter puis retirer un composant | 10,5 ns | 11 ns |
+
+Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils ou plus, soit 29 fois plus. C'est la première chose à améliorer dans l'étape 3. L'ajout et le retrait de composants, lents sur la machine du nuage, ne le sont pas ici : ils passent après la suppression.
+
 ## Licences des briques embarquées — 2026-12-24
 
 | Sujet | Décision | Raison |
