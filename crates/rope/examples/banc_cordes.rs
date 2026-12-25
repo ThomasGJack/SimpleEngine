@@ -1,4 +1,5 @@
-//! Banc des cordes : durée d'un tick de 100 cordes actives, puis de 1 000 cordes au repos.
+//! Banc des cordes : durée d'un tick de 100 cordes actives, de 1 000 cordes au repos, puis d'un pont
+//! suspendu de 200 m où roulent dix voitures.
 //!
 //! `cargo run --release -p se_rope --example banc_cordes [fils]`
 
@@ -6,9 +7,11 @@ use std::time::Instant;
 
 use glam::Vec3;
 use se_core::Engine;
-use se_ecs::{EntityId, Rope, RopeKind, Transform3d};
-use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
-use se_rope::{Ropes, install_ropes};
+use se_ecs::{EntityId, Rope, RopeKind, SuspensionBridge, Transform3d};
+use se_physics::{
+    BodyKind, Collider3d, ColliderShape3d, KinematicMass, Physics3dConfig, RigidBody3d,
+};
+use se_rope::{Bridges, Ropes, install_ropes};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(n) = std::env::args().nth(1) {
@@ -68,5 +71,72 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ropes.effort()
         );
     }
+    bridge()
+}
+
+fn bridge() -> Result<(), Box<dyn std::error::Error>> {
+    let mut e = Engine::new(20.0)?;
+    se_physics::install_physics3d(&mut e, Physics3dConfig::default())?;
+    install_ropes(&mut e);
+    let mut b = SuspensionBridge {
+        span: 200.0,
+        ..SuspensionBridge::default()
+    };
+    let p = se_rope::bridge::plan(&b)?;
+    let half = Vec3::new(p.bay as f32, p.thickness as f32, p.width as f32) * 0.5;
+    for i in 0..p.bays {
+        let id = EntityId(100 + i as u64);
+        let x = (i as f32 + 0.5) * p.bay as f32 - 100.0;
+        e.world.spawn((
+            id,
+            Transform3d::from_xyz(x, 20.0, 0.0),
+            Collider3d::new(ColliderShape3d::Box { half_extents: half }),
+            RigidBody3d::new(BodyKind::Kinematic),
+        ));
+        b.panels.push(id);
+    }
+    let bridge = (EntityId(99), Transform3d::from_xyz(0.0, 20.0, 0.0), b);
+    let bridge = e.world.spawn(bridge).id();
+    let size = Vec3::new(2.2, 0.7, 0.9);
+    let cars: Vec<_> = (0..10)
+        .map(|i| {
+            let side = if i % 2 == 0 { 1.7 } else { -1.7 };
+            let at = Vec3::new(i as f32 * 18.0 - 90.0, 20.7 + half.y, side);
+            e.world
+                .spawn((
+                    Transform3d::at(at.as_dvec3()),
+                    Collider3d::new(ColliderShape3d::Box { half_extents: size }),
+                    RigidBody3d::new(BodyKind::Kinematic),
+                    KinematicMass(1500.0),
+                ))
+                .id()
+        })
+        .collect();
+    let (mut times, mut own) = (Vec::new(), Vec::new());
+    for t in 0..260 {
+        for car in &cars {
+            if let Some(mut at) = e.world.get_mut::<Transform3d>(*car) {
+                let step = at.translation.z.signum() * 0.8;
+                at.translation.x = (at.translation.x + step + 300.0) % 200.0 - 100.0;
+            }
+        }
+        let start = Instant::now();
+        e.tick();
+        if t >= 60 {
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            own.push(f64::from(e.world.resource::<Bridges>().last_ms));
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    own.sort_by(f64::total_cmp);
+    let report = e.world.resource::<Bridges>().report(bridge);
+    println!(
+        "pont de 200 m, dix voitures : tick {:.3} ms (médiane), {:.3} ms (99 %) ; pont seul {:.3} ms ; {:?} kg, {:?} m",
+        times[100],
+        times[198],
+        own[100],
+        report.as_ref().map(|r| r.carried_kg),
+        report.as_ref().map(|r| r.dip)
+    );
     Ok(())
 }

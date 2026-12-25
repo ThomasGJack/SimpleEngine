@@ -32,7 +32,7 @@ pub(crate) fn def() -> ToolDef {
         |what: &str| json!({ "type": "number", "exclusiveMinimum": 0, "description": what });
     ToolDef {
         name: "mechanism_create",
-        description: "Crée un mécanisme qui marche tout de suite. `door` : porte battante sur gonds (`position` au milieu du seuil, `yaw`, `width` 0,9, `height` 2,1). `rope_bridge` : pont de planches et de cordes entre `from` et `to` (`width` 1,5, `sag` : creux au milieu, 6 % de la longueur par défaut). `crane` : grue à flèche tournante, chariot et crochet au bout d'un câble (`position`, `yaw`, `height` 8, `reach` 8). `rope` : corde pendue à `from`, attachée aussi à `to` si on le donne (`length`). Renvoie l'ID de chaque partie et la façon de la commander avec joint_set. Un seul undo enlève tout.",
+        description: "Crée un mécanisme qui marche tout de suite. `door` : porte battante sur gonds (`position` au milieu du seuil, `yaw`, `width` 0,9, `height` 2,1). `rope_bridge` : pont de planches et de cordes entre `from` et `to` (`width` 1,5, `sag` : creux au milieu, 6 % de la longueur par défaut). `crane` : grue à flèche tournante, chariot et crochet au bout d'un câble (`position`, `yaw`, `height` 8, `reach` 8). `rope` : corde de morceaux articulés pendue à `from`, attachée aussi à `to` si on le donne (`length`) ; pour attacher ou lever un objet, une vraie corde : rope_create ; pour un pont suspendu à câbles : bridge_create. Renvoie l'ID de chaque partie et la façon de la commander avec joint_set. Un seul undo enlève tout.",
         schema: object(
             json!({
                 "kind": { "type": "string", "enum": KINDS },
@@ -429,7 +429,7 @@ fn crane(
             "jib": "tourner : joint_set motor {\"position\": 90, \"speed\": 15} (°)",
             "trolley": format!("avancer : joint_set motor {{\"position\": 5, \"speed\": 1}} (m du mât, 0,8 à {:.1})", reach - 0.3),
             "hook": "lever ou descendre : joint_set motor {\"position\": 2, \"speed\": 1} (m de câble)",
-            "load": "accrocher : joint_create {id: charge, kind: \"rope\", to: crochet} ; lâcher : joint_remove",
+            "load": "accrocher : rope_create {from_id: crochet, to_id: charge, kind: \"steel_cable\"} ; lâcher : delete_entity sur ce câble",
         },
     }))
 }

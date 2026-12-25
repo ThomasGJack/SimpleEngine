@@ -1,0 +1,69 @@
+# Cordes, câbles et ponts suspendus (phase 205) face aux lois exactes de la mécanique. Les mêmes
+# essais servent aux tests de `se_rope` (crates/rope/src/trials.rs).
+version = 1
+id = "cordes"
+title = "Cordes, câbles et ponts suspendus"
+order = 78
+
+[[line]]
+id = "chainette-fleche"
+title = "Câble de 23 m pendu entre deux appuis : flèche"
+unit = "m"
+tolerance = "1 %"
+probe = "rope"
+measure = "catenary_sag"
+source = "√(L² − v²) = 2 c sinh(h / 2 c)"
+
+[[line]]
+id = "chainette-tension"
+title = "Le même câble : tension à l'appui haut"
+unit = "N"
+tolerance = "1 %"
+probe = "rope"
+measure = "catenary_pull"
+source = "T = poids linéique × hauteur au-dessus de la directrice"
+
+[[line]]
+id = "corde-vibrante"
+title = "Câble de 30 m tendu à 20 kN : fréquence"
+unit = "Hz"
+tolerance = "2 %"
+probe = "rope"
+measure = "pitch"
+source = "f = √(T / μ) / 2 L"
+
+[[line]]
+id = "cabestan"
+title = "Un tour autour d'un poteau, frottement 0,3 : rapport des tensions"
+unit = "×"
+tolerance = "5 %"
+probe = "rope"
+measure = "capstan"
+source = "Euler-Eytelwein, e^(μ θ) = 6,59"
+
+[[line]]
+id = "rupture"
+title = "Câble d'acier de 12 mm : charge de rupture"
+unit = "N"
+tolerance = "5 %"
+probe = "rope"
+measure = "rupture"
+source = "résistance × section, câble 6×19 âme fibre classe 1770"
+
+[[line]]
+id = "quatre-brins"
+title = "Grue, une tonne levée par quatre brins : effort du treuil"
+unit = "N"
+tolerance = "2 %"
+probe = "rope"
+measure = "four_strands"
+source = "m g / 4"
+
+[[line]]
+id = "pont-charge"
+title = "Pont suspendu de 60 m plein de voitures : charge de rupture"
+unit = "t"
+tolerance = "8 %"
+probe = "rope"
+measure = "bridge"
+source = "câble parabolique, H = w L² / 8 f"

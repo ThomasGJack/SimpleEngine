@@ -25,6 +25,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `detail` (paquet `se_detail`) | Socle de la simulation à détail variable : zones du grossier au fin, erreur en pixels ou en seuil physique, temps local, budget de temps commun à tout le moteur | 184 | Phase 184 en cours |
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
+| `rope` (paquet `se_rope`) | Cordes, câbles, chaînes, élastiques, tuyaux, poulies et ponts suspendus : tension, frottement, usure, rupture | 205 | Phase 205 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
@@ -335,6 +336,22 @@ Tests : `crates/heat/tests/criterion.rs` (critère et vitesse), `crates/heat/tes
 
 Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, critère et vitesse), `crates/electric/tests/hasard.rs` (parties jouées au hasard, rejouées et rechargées ; `SE_GRAINE`, `SE_PARTIES`), `crates/client/tests/electric155.rs` (critère rejoué par MCP, avec captures), `crates/server/tests/electric_net.rs` (même coupure chez 10 clients).
 
+### rope (`se_rope`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `system` | `crates/rope/src/system.rs` | `install_ropes`, `Ropes` (`report`, `problems`, `spent_ms`), `RopeReport`, `law_of` | Phase 205 : lit les composants `Rope` et `Pulley`, calcule avant et après la physique, écrit `RopeLine` et `RopeState` |
+| `spans` | `crates/rope/src/spans.rs` | `Bridges` (`report`, `problems`, `last_ms`), `BridgeReport` | Ponts suspendus de la scène : charge des piétons, voitures et objets posés, vent, panneaux menés, chute du tablier |
+| `bridge` | `crates/rope/src/bridge.rs` | `Plan`, `plan`, `Span`, `Load`, `queue`, `Capacity`, `capacity` | Dimensions d'un pont pour sa charge, calcul d'une portée, et « combien de voitures avant qu'il casse ? » |
+| `web` | `crates/rope/src/web.rs` | `Web`, `Chain`, `Node`, `Segment`, `Law`, `Body`, `Pin`, `Hold` | Le calcul : un seul système implicite pour les brins, les contacts et les objets attachés |
+| `live` | `crates/rope/src/live.rs` | (interne) | Cordes de la scène : îlots, sommeil, finesse, contacts entre cordes |
+| `reeve` | `crates/rope/src/reeve.rs` | `Reeve`, `Wheel` | Corde passée dans des poulies, treuil |
+| `mesh`, `solid`, `knot`, `skyline` | `crates/rope/src/` | `Grain`, `Solid`, `Skyline` | Points ajoutés où la corde se courbe, contact avec les solides et entre cordes, factorisation creuse |
+| `matter` | `crates/rope/src/matter.rs` | `RopeMatter` | Masse, raideur, résistance de chaque genre, d'après des fiches de fabricants |
+| `trials` | `crates/rope/src/trials.rs` | `Trial`, `catenary`, `pitch`, `capstan`, `rupture`, `four_strands` | Essais des lois exactes, lus par les tests et le tableau de fidélité |
+
+Composants : `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` (envoyé aux joueurs), `RopeState` (`crates/ecs/src/rope.rs`). Dessin : `crates/client/src/rope_view.rs`, modèles `crates/render/src/three/cordage.rs`. Tests : `crates/rope/tests/`, `crates/mcp/tests/rope_tools.rs`, `crates/server/tests/cordes_net.rs`. Vitesse : `cargo run --release -p se_rope --example banc_cordes`. Images et scène d'exemple (`demos/pont-suspendu`) : `cargo run -p client --example cordes`.
+
 ### destruction (`se_destruction`)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -624,6 +641,7 @@ Test phase 56 : `crates/mcp/tests/ui_tools.rs` (l'IA écrit un HUD et un menu pa
 | `liquid` | `crates/mcp/src/liquid.rs` | (interne) `defs`, `call_liquid`, `TOOLS` | Phase 153 : liquides réels ; test `crates/client/tests/liquid153.rs` |
 | `heat` | `crates/mcp/src/heat.rs` | (interne) `defs`, `call_heat`, `TOOLS` | Phase 154 : chaleur et feu ; test `crates/client/tests/heat154.rs` |
 | `electric` | `crates/mcp/src/electric.rs` | (interne) `defs`, `call_electric`, `TOOLS` | Phase 155 : électricité ; test `crates/client/tests/electric155.rs` |
+| `ropes` | `crates/mcp/src/ropes.rs` | (interne) `defs`, `call_ropes` | Phase 205 : cordes et ponts suspendus |
 | `destruction` | `crates/mcp/src/destruction.rs` | (interne) `defs`, `call_destruction`, `TOOLS` | Phase 119 : `destruction_object`, `destruction_hit`, `soft_body`, `destruction_state`, `destruction_settings` ; tests `crates/client/tests/casse119.rs` et `crates/server/tests/mur_200_morceaux.rs` |
 | `materials` | `crates/mcp/src/materials.rs` | (interne) `defs`, `call_materials`, `TOOLS` | Phase 23 : `material_from_text`, `effect_from_text`, `check_shader`, `write_shader` (`Command::WriteFile`, confirmation avant écrasement), `set_render_style` ; phase 74 : `layered_material_from_text`, `set_material_layers` ; phase 76 : `set_object_style` (un objet ou toute la scène, `Command::Batch`) |
 | `living_sky` | `crates/mcp/src/living_sky.rs` | (interne) `defs`, `call_living_sky`, `TOOLS` | Phase 159 : `get_sky`, `set_sky`, `add_weather`, `remove_weather`, `sky_forecast` |
@@ -1636,6 +1654,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `get_sky`, `set_sky`, `add_weather`, `remove_weather`, `sky_forecast` (groupe « ciel vivant ») | `crates/mcp/src/living_sky.rs` | 159 |
 | `heat_object`, `heat_room`, `heat_spray`, `heat_state`, `heat_at`, `heat_glow` (groupe « chaleur et feu ») | `crates/mcp/src/heat.rs` | 154 |
 | `electric_device`, `electric_cable`, `electric_magnet`, `electric_strike`, `electric_state` (groupe « électricité ») | `crates/mcp/src/electric.rs` | 155 |
+| `rope_create`, `rope_set`, `rope_state`, `bridge_create`, `bridge_load` | `crates/mcp/src/ropes.rs` | 205 |
 | `layered_material_from_text`, `set_material_layers` (groupe « matériaux et effets ») | `crates/mcp/src/materials.rs` | 74 |
 | `set_object_style` (groupe « matériaux et effets ») | `crates/mcp/src/materials.rs` | 76 |
 | `light_list`, `light_add`, `light_set`, `material_set` (groupe « lumières ») | `crates/mcp/src/lights.rs` | 42, 121 |

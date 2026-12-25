@@ -90,6 +90,7 @@ mod race;
 mod reliability;
 mod render;
 mod replaced;
+mod ropes;
 mod script_events;
 mod senses;
 mod server;

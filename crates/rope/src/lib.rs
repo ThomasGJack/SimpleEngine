@@ -11,6 +11,7 @@ pub mod skyline;
 pub mod solid;
 mod spans;
 mod system;
+pub mod trials;
 pub mod web;
 
 pub use spans::{BridgeReport, Bridges};

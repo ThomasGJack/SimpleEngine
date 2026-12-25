@@ -2,6 +2,7 @@
 
 mod liquid;
 mod physics;
+mod rope;
 mod scene;
 mod sound;
 mod trials;
@@ -11,6 +12,7 @@ use std::time::Instant;
 
 pub use liquid::Liquids;
 pub use physics::Physics;
+pub use rope::Ropes;
 pub use scene::{Install, Scenes};
 pub use sound::Sounds;
 pub use trials::Trials;
@@ -30,6 +32,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Trials),
         Box::new(Vehicles),
         Box::new(Liquids),
+        Box::new(Ropes),
         Box::new(Sounds),
         Box::new(Scenes::default()),
     ]

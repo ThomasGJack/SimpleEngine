@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **De vraies cordes.** Ficelle, corde, câble d'acier, chaîne, élastique et tuyau pendent, s'enroulent, frottent, s'usent et cassent à leur vraie charge ; poulies et treuils démultiplient l'effort. « Attache la caisse à la grue avec un câble » suffit (`rope_create`, `rope_set`, `rope_state`).
+- **Des ponts suspendus calculés.** « Un pont suspendu sur le ravin » pose pylônes, câbles, suspentes et tablier (`bridge_create`) ; il se creuse sous les voitures, se balance au vent, et `bridge_load` répond à « combien de voitures avant qu'il casse ? ». Démo `demos/pont-suspendu`.
 - **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
 - **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
 - **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.

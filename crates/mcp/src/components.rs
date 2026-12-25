@@ -75,11 +75,23 @@ const USUAL: &[(&str, &str)] = &[
         "Fait suivre un trajet .setrail à l'entité, aussi dans le jeu compilé ; par script : trail.play.",
     ),
     ("AudioEmitter", "Son joué depuis l'entité."),
+    (
+        "Rope",
+        "Corde, câble, chaîne, élastique ou tuyau entre deux points ; pour la poser : rope_create.",
+    ),
+    (
+        "Pulley",
+        "Poulie : une corde qui la cite dans via passe dans sa gorge.",
+    ),
+    (
+        "SuspensionBridge",
+        "Pont suspendu calculé pour sa charge ; pour le poser avec ses pylônes et son tablier : bridge_create.",
+    ),
 ];
 
 /// Composants gérés par le moteur pendant la partie (ou par l'arbre de la Hiérarchie) : les ajouter
 /// à la main n'a pas de sens, le menu ne les propose pas.
-pub const ENGINE_COMPONENTS: [&str; 53] = [
+pub const ENGINE_COMPONENTS: [&str; 55] = [
     "Bolt",
     "Cable",
     "CameraFollow",
@@ -112,6 +124,8 @@ pub const ENGINE_COMPONENTS: [&str; 53] = [
     "PlantLife",
     "PlantView",
     "Power",
+    "RopeLine",
+    "RopeState",
     "Rubble",
     "RubbleShards",
     "Seated",
@@ -202,6 +216,7 @@ pub fn starting_value(name: &str) -> Value {
         "RealMaterial" => json!({"material": "acier"}),
         "ResourceNode" => json!({"kind": "arbre", "charges": 5}),
         "ScatterField" => json!({"model": "@cube", "count": 50, "area": [20, 20]}),
+        "Rope" => json!({"kind": "rope", "to_anchor": [3, 0, 0], "length": 3.5}),
         "Script" => json!({"path": "nouveau.luau"}),
         "Shop" => json!({"entries": []}),
         "SoftBody" => {

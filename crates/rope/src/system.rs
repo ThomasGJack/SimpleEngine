@@ -213,22 +213,99 @@ fn point_of(world: &World, entity: Entity, anchor: Vec3) -> DVec3 {
     })
 }
 
-/// Attache d'un bout sur `target`.
+/// Attache d'un bout sur `target`, ou sur l'objet mobile qui le porte (poulie posée sur une caisse,
+/// crochet d'une voiture).
 fn anchor_on(world: &World, physics: &Physics3d, target: Entity, anchor: Vec3) -> Anchor {
     let rapier = physics.rapier();
-    let body = physics
-        .collider_of(target)
-        .and_then(|c| rapier.colliders.get(c)?.parent())
-        .filter(|b| rapier.bodies.get(*b).is_some_and(|b| !b.is_fixed()));
-    match body {
-        Some(b) => {
-            let scale = world
-                .get::<Transform3d>(target)
-                .map_or(Vec3::ONE, |t| t.scale);
-            Anchor::Body(b, (anchor * scale).as_dvec3())
-        }
-        None => Anchor::World(point_of(world, target, anchor), DVec3::ZERO),
+    let body = |e: Entity| {
+        physics
+            .collider_of(e)
+            .and_then(|c| rapier.colliders.get(c)?.parent())
+            .filter(|b| rapier.bodies.get(*b).is_some_and(|b| !b.is_fixed()))
+    };
+    if let Some(b) = body(target) {
+        let scale = world
+            .get::<Transform3d>(target)
+            .map_or(Vec3::ONE, |t| t.scale);
+        return Anchor::Body(b, (anchor * scale).as_dvec3());
     }
+    let point = point_of(world, target, anchor);
+    let mut above = se_ecs::parent_of(world, target);
+    for _ in 0..16 {
+        let Some(e) = above else { break };
+        if let (Some(b), Some(t)) = (body(e), world.get::<Transform3d>(e)) {
+            let local = t.quat().as_dquat().inverse() * (point - t.position());
+            return Anchor::Body(b, local);
+        }
+        above = se_ecs::parent_of(world, e);
+    }
+    Anchor::World(point, DVec3::ZERO)
+}
+
+/// Un objet sans corps, déplacé par un script : la corde suit son trajet depuis `old`.
+fn trail(mut next: Anchor, old: Anchor, dt: f64) -> Anchor {
+    if let (Anchor::World(p, v), Anchor::World(old, _)) = (&mut next, old) {
+        let step = p.distance(old);
+        if step < 2.0 {
+            *v = if step > 1e-6 {
+                (*p - old) / dt
+            } else {
+                DVec3::ZERO
+            };
+            *p = old;
+        }
+    }
+    next
+}
+
+/// Relève les poulies d'un palan : l'objet qui en porte une n'a parfois de corps qu'après le
+/// premier pas, ou change de porteur. Rend `true` si une poulie a changé d'attache.
+fn turn_wheels(
+    world: &World,
+    physics: &Physics3d,
+    s: &mut Strand,
+    held: &[Option<Entity>],
+    dt: f64,
+) -> bool {
+    let turned = s.turned;
+    let Form::Reeve(reeve, sheaves) = &mut s.form else {
+        return false;
+    };
+    let count = sheaves.len();
+    let mut changed = false;
+    for (i, target) in held.iter().skip(2).enumerate().take(count) {
+        let slot = if turned { count - 1 - i } else { i };
+        let Some(target) = *target else { continue };
+        let (Some(pulley), Some(t)) = (
+            world.get::<Pulley>(target),
+            world.get::<Transform3d>(target),
+        ) else {
+            continue;
+        };
+        let next = trail(
+            anchor_on(world, physics, target, pulley.center),
+            sheaves[slot].anchor,
+            dt,
+        );
+        if next == sheaves[slot].anchor {
+            continue;
+        }
+        let axis = t.quat().as_dquat() * pulley.axis.as_dvec3().normalize_or(DVec3::Z);
+        reeve.wheels[slot].axis = match next {
+            Anchor::Body(b, _) => physics.rapier().bodies.get(b).map_or(axis, |b| {
+                crate::solid::turn(b.position().rotation).inverse() * axis
+            }),
+            _ => axis,
+        };
+        // La place d'une poulie sur un même corps ne bouge qu'aux arrondis près.
+        let same = matches!((next, sheaves[slot].anchor),
+            (Anchor::Body(a, p), Anchor::Body(b, q)) if a == b && p.distance(q) < 0.001);
+        if !same {
+            sheaves[slot].anchor = next;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Loi d'une corde.
@@ -326,6 +403,12 @@ fn build(
         }
         Some(id) => {
             let found = find_entity(world, id).filter(|e| world.get::<Transform3d>(*e).is_some());
+            // Attaché à un porteur dans ce même tick : le lien n'est pas encore établi.
+            if found.is_some_and(|e| {
+                world.get::<se_ecs::Parent>(e).is_some() && se_ecs::parent_of(world, e).is_none()
+            }) {
+                se_ecs::propagate_attachments(world);
+            }
             held.push(found);
             found.map(Some).ok_or_else(|| {
                 format!(
@@ -742,23 +825,14 @@ fn follow(world: &mut World, physics: &Physics3d, all: &mut Ropes) {
                 if s.ends[slot] == Anchor::Free {
                     continue;
                 }
-                let mut next = anchor_on(world, physics, target, anchor);
-                if let (Anchor::World(p, v), Anchor::World(old, _)) = (&mut next, s.ends[slot]) {
-                    // Un objet sans corps, déplacé par un script : la corde suit son trajet.
-                    let step = p.distance(old);
-                    if step < 2.0 {
-                        *v = if step > 1e-6 {
-                            (*p - old) / dt
-                        } else {
-                            DVec3::ZERO
-                        };
-                        *p = old;
-                    }
-                }
+                let next = trail(anchor_on(world, physics, target, anchor), s.ends[slot], dt);
                 if next != s.ends[slot] {
                     s.ends[slot] = next;
                     s.wake();
                 }
+            }
+            if turn_wheels(world, physics, s, &known.held, dt) {
+                s.wake();
             }
             let drag = |w: DVec3| 0.5 * 1.2 * 1.1 * 2.0 * s.law.radius * w.length_squared();
             let near = |t: f64| s.low.lerp(s.high, t);

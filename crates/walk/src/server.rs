@@ -4,8 +4,8 @@ use glam::Vec3;
 use se_ecs::world::World;
 use se_net::{NetId, NetPose, ServerWalker, WalkMove, WalkState};
 use se_physics::{
-    CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d, Footing,
-    ColliderShape3d, CollisionLayer, GravityZones, Physics, Physics3d,
+    CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d,
+    ColliderShape3d, CollisionLayer, Footing, GravityZones, Physics, Physics3d,
 };
 use se_wind::WindField;
 

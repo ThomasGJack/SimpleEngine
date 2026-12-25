@@ -2758,3 +2758,22 @@ Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign
 | Ralenti | Le jeu entier, en solo seulement ; les ticks restent identiques | En ligne, le serveur décide du temps |
 | Mesures par roue | Relues dans l'état de la voiture quand on les demande | Rien de plus sur le réseau ni en mémoire |
 | Sol de la démo | Quadrillage dessiné par un shader, fondu dans l'horizon selon l'inclinaison du regard | Une texture scintillait au loin |
+
+## Cordes, câbles et ponts suspendus (phase 205) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du calcul | Crate `se_rope`, avant et après le pas de Rapier | Les articulations de Rapier ne savent ni s'enrouler, ni frotter, ni répartir une tension |
+| Méthode | Un système implicite par îlot, résolu exactement, brins, contacts et objets attachés ensemble | Une tonne au bout d'un câble léger diverge ou s'étire avec un calcul brin par brin |
+| Une seule brique | Le genre ne change que la fiche de matière | Sept cordes, un seul code à tester |
+| Masse, résistance | Fiches de fabricants (Katradis, Crosby, Marlow) et de la FAO | Valeurs publiées |
+| Raideur en flexion, usure, pertes, tuyau | Estimations de notre part | Aucune fiche ouverte trouvée ; à remplacer dès qu'une mesure existe |
+| `mechanism_create` | Garde sa grue, son pont de planches et sa corde de morceaux articulés | Les scènes existantes ne changent pas ; ses descriptions renvoient à `rope_create` et `bridge_create` |
+| Rayon d'une poulie posée d'office | Taille de l'objet cité dans `via` | Un débutant ne règle rien |
+| Dimensions d'un pont | Câbles à 40 % de leur rupture sous la charge prévue, suspentes à 30 % | Choix de départ ; un pont réel garde un peu plus de marge |
+| Tablier | Panneaux menés par le calcul, lâchés dans la physique quand il casse | Voitures et piétons roulent sur des solides ordinaires |
+| Retenues derrière les pylônes | Cordes ordinaires qui ne cassent pas ; pylônes rigides | La rupture se joue dans la travée |
+| Voitures de l'essai | Serrées à partir du milieu, deux essieux chacune | Le cas le plus défavorable, et le même en jeu |
+| Luau | Composants `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` lus et réglés par `entity.get` et `entity.set` | Pas de module à apprendre |
+
+**Limites.** Un cordon de 6 mm tiré par de violentes secousses peut traverser son propre nœud. Un nœud qui se serre coûte cher tant qu'il glisse. La rupture du tablier en flexion et le poids d'un essieu sur une seule planche ne sont pas calculés.

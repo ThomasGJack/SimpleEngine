@@ -29,6 +29,7 @@ mod budget;
 mod builtin;
 mod camera;
 mod clouds;
+mod cordage;
 mod cover;
 mod crowd;
 mod crowd_gpu;
@@ -80,6 +81,7 @@ pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, f
 pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
 pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
+pub use cordage::{CABLE_LAY, LINK_PITCH, ROPE_LAY};
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
