@@ -270,6 +270,9 @@ impl FallScene {
     }
 }
 
+/// Largeur d'un joint de dalle (m), et sa teinte.
+const JOINT: f32 = 0.018;
+const JOINT_GREY: [f32; 4] = [0.33, 0.35, 0.375, 1.0];
 /// Gris des salles d'essai de la vidéo de référence (teintes RVBA linéaires).
 const GREYS: [[f32; 4]; 2] = [[0.19, 0.2, 0.215, 1.0], [0.27, 0.27, 0.265, 1.0]];
 /// Début du nom des blocs d'une scène montée par [`FallScene::staged`].
@@ -322,7 +325,10 @@ impl FallScene {
     ) -> Result<Staging, serde_json::Error> {
         let turn = Quat::from_rotation_y(yaw.to_radians());
         let flat = self.blocks.iter().filter(|b| b.pitch == 0.0);
-        let low = flat.map(|b| b.center.y + b.half.y).fold(0.0, f32::min);
+        let low = flat
+            .clone()
+            .map(|b| b.center.y + b.half.y)
+            .fold(0.0, f32::min);
         // Le sol de la scène affleure celui du jeu sans se confondre avec lui.
         let lift = Vec3::Y * (0.01 - low);
         let world = |p: Vec3| place + (turn * (p + lift)).as_dvec3();
@@ -331,7 +337,7 @@ impl FallScene {
             let mut at = Transform3d::at(world(b.center));
             at.rotation = degrees(turn * Quat::from_rotation_x(b.pitch.to_radians()));
             at.scale = b.half * 2.0;
-            let tint = GREYS[usize::from(i > 0)];
+            let tint = GREYS[usize::from(b.half.x < 1.5)];
             let shape = ColliderShape3d::Box {
                 half_extents: Vec3::splat(0.5),
             };
@@ -345,6 +351,29 @@ impl FallScene {
             c.insert("Model3d".into(), json!({ "model": cube, "tint": tint }));
             c.insert("Collider3d".into(), serde_json::to_value(collider)?);
             blocks.push(c);
+        }
+        // Joints des dalles, un tous les mètres : ils donnent l'échelle et montrent le mouvement.
+        for b in flat.filter(|b| b.half.x.min(b.half.z) >= 1.5) {
+            let [x, z] = [b.half.x, b.half.z].map(|h| h.floor() as i32);
+            let across =
+                (-x..=x).map(|i| (Vec3::X * i as f32, Vec3::new(JOINT, JOINT, b.half.z * 2.0)));
+            let along =
+                (-z..=z).map(|i| (Vec3::Z * i as f32, Vec3::new(b.half.x * 2.0, JOINT, JOINT)));
+            for (at, size) in across.chain(along) {
+                // Le dessus dépasse de deux millimètres : assez pour se voir, sans rien accrocher.
+                let top = Vec3::Y * (b.half.y + 0.002 - JOINT * 0.5);
+                let mut place = Transform3d::at(world(b.center + at + top));
+                place.rotation = degrees(turn);
+                place.scale = size;
+                let mut c = SerializedComponents::new();
+                c.insert("Name".into(), json!(format!("{SET_NAME} : joint")));
+                c.insert("Transform3d".into(), serde_json::to_value(place)?);
+                c.insert(
+                    "Model3d".into(),
+                    json!({ "model": cube, "tint": JOINT_GREY }),
+                );
+                blocks.push(c);
+            }
         }
         let mut launch = self.launch;
         launch.delay = self.at;

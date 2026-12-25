@@ -2672,3 +2672,20 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
 | Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
 | Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
+
+## Chair, muscles et chutes de référence (phase 181) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où la chair agit | Deux fois : des coussins amortis sur les os du ragdoll (serveur), et une nappe de cellules par membre pour l'image (client) | Le choc doit être juste pour tout le monde ; la forme de la peau n'est que de l'image et ne coûte rien au réseau |
+| Calcul de la forme | Une grille par membre (8 × 6 à 24 × 16 cellules), volume rendu autour des appuis, et non les corps mous de `se_destruction` | Cent corps doivent tenir en quelques millisecondes ; le volume est gardé à 0,03 % près sur les sept chutes |
+| Peau et décor | Le décor arrête aussi la peau au moment du dessin | Une cellule est trop large pour suivre une arête de marche. Au plus 0,5 mm dans le décor, contre 5 permis |
+| Gonflement des muscles | Fait à l'envoi de la chair au GPU, d'après la tension | Aucun calcul de plus dans la nappe |
+| Muscles sans ragdoll | Tension qu'il faut pour tenir la pose animée et suivre son mouvement | Un personnage qui marche n'a pas de couples physiques |
+| Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
+| Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
+| Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
+| Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
+| Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
+
+Écarts à la vidéo : le bassin est à 10 % près et la force à 22 % près. Après la réception roulée, le corps finit sur le dos, genoux pliés, là où la vidéo finit assise ; après l'escalier, il finit allongé sur le dos.

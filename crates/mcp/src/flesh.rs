@@ -1,7 +1,7 @@
 //! Outils MCP de la chair, des muscles et des chutes de référence (phase 181) : monter et lancer
 //! une chute (`body_fall`), régler un corps (`body_flesh`), choisir ce qu'il montre
 //! (`body_study`), lire ses mesures (`body_measure`) et le photographier sous plusieurs vues au
-//! même instant (`body_views`).
+//! même instant (`body_views`) ou le filmer au ralenti (`body_film`).
 
 use glam::{DVec3, Vec3};
 use image::{RgbaImage, imageops};
@@ -11,12 +11,14 @@ use se_anim::flesh::{BodyGauges, BodyStudy, Flesh, StudyView};
 use se_anim::{REFERENCE_MASS, ReferenceFall};
 use se_command::{Command, EntityId};
 use se_ecs::Name;
+use se_ecs::entity::Entity;
 use serde_json::{Map, Value, json};
 
+use crate::ScreenshotRequest;
 use crate::ToolContent;
 use crate::ToolHints;
 use crate::config::Permission;
-use crate::dispatch::{Out, ToolContext, json_text, screenshot_request};
+use crate::dispatch::{Out, ToolContext, json_text, safe_path, screenshot_request};
 use crate::nav_levels::cube_if_missing;
 use crate::play::opt_id;
 use crate::tools::{ToolDef, object};
@@ -28,6 +30,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "body_study",
     "body_measure",
     "body_views",
+    "body_film",
 ];
 
 /// Personnage du moteur, copié dans le projet la première fois qu'une chute en demande un.
@@ -53,7 +56,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "body_fall",
-            description: "Fait tomber un personnage dans une des sept chutes de référence : trip (trébuche sur une poutre), push (poussée dans le dos), faint (malaise), stairs (escalier), flat (à plat, de 1,9 m), jump_roll (saut et roulade), slope (pente). Monte le décor, place le personnage et lance la chute, calculée par la physique : elle commence une demi-seconde plus tard, quand la simulation avance (`step`, 20 ticks par seconde). Sans `id` : crée un corps de 80 kg ; avec `id` : le personnage donné, à sa place. `view` : ce qu'il montre (voir body_study). Un nouvel appel remplace le décor du précédent. Renvoie l'identifiant du personnage, la durée utile et un point de vue pour `screenshot`. Ensuite : body_measure et body_views. Annulable.",
+            description: "Fait tomber un personnage dans une des sept chutes de référence : trip (trébuche sur une poutre), push (poussée dans le dos), faint (malaise), stairs (escalier), flat (à plat, de 1,9 m), jump_roll (saut et roulade), slope (pente). Monte le décor, place le personnage et lance la chute, calculée par la physique : elle commence une demi-seconde plus tard, quand la simulation avance (`step`, 20 ticks par seconde). Sans `id` : crée un corps de 80 kg ; avec `id` : le personnage donné, à sa place. `view` : ce qu'il montre (voir body_study). Un nouvel appel remplace le décor du précédent. Renvoie l'identifiant du personnage, la durée utile et un point de vue pour `screenshot`. Ensuite : body_measure, body_views et body_film. Annulable.",
             schema: object(
                 json!({ "fall": { "type": "string", "enum": falls },
                         "id": id("Personnage à faire tomber ; absent : un nouveau"),
@@ -115,7 +118,37 @@ pub(crate) fn defs() -> Vec<ToolDef> {
             permission: Read,
             hints: ToolHints::READ,
         },
+        ToolDef {
+            name: "body_film",
+            description: "Filme un personnage au ralenti sous une à quatre vues côte à côte (défaut : strain et inside), dans un GIF animé, et renvoie l'image du milieu. Fait avancer la simulation de `seconds` (défaut 1) ; `slow` : ralenti (défaut 5, 1 = vitesse réelle). À appeler juste après body_fall, ou après quelques ticks pour filmer le choc. La vue suit le corps ; `eye` et `look_at` la fixent.",
+            schema: object(
+                json!({ "id": id("Personnage"),
+                        "views": { "type": "array", "items": { "type": "string", "enum": views() }, "minItems": 1, "maxItems": 4 },
+                        "seconds": { "type": "number", "minimum": 0.1, "maximum": 8 },
+                        "slow": { "type": "number", "minimum": 1, "maximum": 20 },
+                        "path": { "type": "string", "description": "Fichier .gif dans les assets (défaut captures/corps.gif)" },
+                        "eye": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                        "look_at": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+                        "width": { "type": "integer", "minimum": 320, "maximum": 1280 },
+                        "height": { "type": "integer", "minimum": 180, "maximum": 720 } }),
+                &["id"],
+            ),
+            permission: Permission::Run,
+            hints: ToolHints::DESTROY,
+        },
     ]
+}
+
+/// Images par seconde d'un film, et leur nombre au plus.
+const FILM_RATE: f32 = 20.0;
+const FILM_MOST: usize = 200;
+
+fn png_of(image: &RgbaImage) -> Result<Vec<u8>, String> {
+    let mut png = Vec::new();
+    image
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(png)
 }
 
 fn number(
@@ -193,12 +226,13 @@ impl ToolContext<'_> {
             "body_study" => self.body_study(client, args),
             "body_measure" => self.body_measure(args),
             "body_views" => self.body_views(args),
+            "body_film" => self.body_film(args),
             _ => return None,
         })
     }
 
     /// Vérifie que `id` est un personnage à corps humain.
-    fn human(&mut self, id: EntityId) -> Result<se_ecs::entity::Entity, String> {
+    fn human(&mut self, id: EntityId) -> Result<Entity, String> {
         let (entity, model) = self.anim_entity(id)?;
         let skeleton = (self.anim_assets().skeleton(&model)).map_err(|e| e.to_string())?;
         if skeleton.body.is_none() {
@@ -434,33 +468,44 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
-    fn body_views(&mut self, args: &Map<String, Value>) -> Out {
-        let id = required_id(args)?;
-        let entity = self.human(id)?;
-        let wanted: Vec<StudyView> = match args.get("views").and_then(Value::as_array) {
+    /// Vues demandées par `views`.
+    fn wanted_views(
+        args: &Map<String, Value>,
+        usual: &[StudyView],
+    ) -> Result<Vec<StudyView>, String> {
+        match args.get("views").and_then(Value::as_array) {
             Some(list) if !list.is_empty() && list.len() <= 4 => (list.iter())
                 .map(|v| view_of(v.as_str().unwrap_or_default()))
-                .collect::<Result<_, _>>()?,
-            Some(_) => return Err("« views » : 1 à 4 vues".into()),
-            None => vec![StudyView::Skin, StudyView::Muscles, StudyView::Bones],
-        };
-        let mut request = screenshot_request(args)?;
-        if request.eye.is_none() || request.look_at.is_none() {
-            let middle = self.body_middle(entity);
-            let at = Vec3::from(request.look_at.unwrap_or(middle.to_array()));
-            request.look_at = Some(at.to_array());
-            request.eye = request
-                .eye
-                .or(Some((at + Vec3::new(2.9, 0.8, -1.3)).to_array()));
+                .collect(),
+            Some(_) => Err("« views » : 1 à 4 vues".into()),
+            None => Ok(usual.to_vec()),
         }
+    }
+
+    /// Point de vue de côté, tout le corps dans l'image, pour ce que `request` ne dit pas.
+    fn frame_body(&self, entity: Entity, request: &mut ScreenshotRequest) {
+        let (middle, reach) = self.body_extent(entity);
+        let at = Vec3::from(request.look_at.unwrap_or(middle.to_array()));
+        let away = Vec3::new(0.885, 0.244, -0.397) * (reach * 2.3).max(1.5);
+        request.look_at = Some(at.to_array());
+        request.eye = request.eye.or(Some((at + away).to_array()));
+    }
+
+    /// Le personnage sous chaque vue, au même instant, dans une seule image.
+    fn study_image(
+        &mut self,
+        entity: Entity,
+        views: &[StudyView],
+        request: &ScreenshotRequest,
+    ) -> Result<RgbaImage, String> {
         let before = self.engine.world.get::<BodyStudy>(entity).copied();
         let mut images = Vec::new();
         let mut failed = None;
-        for view in &wanted {
+        for view in views {
             if let Ok(mut e) = self.engine.world.get_entity_mut(entity) {
                 e.insert(BodyStudy { view: *view });
             }
-            let shot = self.capture(&request).and_then(|png| {
+            let shot = self.capture(request).and_then(|png| {
                 image::load_from_memory(&png)
                     .map(|i| i.to_rgba8())
                     .map_err(|e| e.to_string())
@@ -480,13 +525,20 @@ impl ToolContext<'_> {
                 None => e.remove::<BodyStudy>(),
             };
         }
-        if let Some(e) = failed {
-            return Err(e);
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(montage(&images, (request.width, request.height))),
         }
-        let out = montage(&images, (request.width, request.height));
-        let mut png = Vec::new();
-        out.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
+    }
+
+    fn body_views(&mut self, args: &Map<String, Value>) -> Out {
+        let id = required_id(args)?;
+        let entity = self.human(id)?;
+        let usual = [StudyView::Skin, StudyView::Muscles, StudyView::Bones];
+        let wanted = Self::wanted_views(args, &usual)?;
+        let mut request = screenshot_request(args)?;
+        self.frame_body(entity, &mut request);
+        let png = png_of(&self.study_image(entity, &wanted, &request)?)?;
         let names: Vec<&str> = wanted.iter().map(|v| v.name()).collect();
         let summary = format!("entité {id} : vues {}", names.join(", "));
         Ok((
@@ -495,15 +547,83 @@ impl ToolContext<'_> {
         ))
     }
 
-    /// Milieu du corps, où qu'il soit tombé.
-    fn body_middle(&self, entity: se_ecs::entity::Entity) -> Vec3 {
+    fn body_film(&mut self, args: &Map<String, Value>) -> Out {
+        let id = required_id(args)?;
+        let entity = self.human(id)?;
+        let wanted = Self::wanted_views(args, &[StudyView::Strain, StudyView::Inside])?;
+        let seconds = number(args, "seconds", 0.1, 8.0)?.unwrap_or(1.0);
+        let slow = number(args, "slow", 1.0, 20.0)?.unwrap_or(5.0);
+        let count = (seconds * slow * FILM_RATE).round().max(2.0) as usize;
+        if count > FILM_MOST {
+            return Err(format!(
+                "{count} images, {FILM_MOST} au plus : réduire « seconds » ou « slow »"
+            ));
+        }
+        let rel = text(args, "path").unwrap_or("captures/corps.gif");
+        let path = safe_path(self.assets_root, rel, "gif")?;
+        let mut asked = screenshot_request(args)?;
+        if args.get("width").is_none_or(Value::is_null) {
+            (asked.width, asked.height) = (640, 360);
+        }
+        self.run.paused = true;
+        let step = std::time::Duration::from_secs_f32(1.0 / (FILM_RATE * slow));
+        let mut request = asked;
+        self.frame_body(entity, &mut request);
+        let mut images = Vec::with_capacity(count);
+        for k in 0..count {
+            if k > 0 {
+                self.engine.advance(step);
+                // La vue suit le corps sans à-coup.
+                let mut next = asked;
+                self.frame_body(entity, &mut next);
+                let follow = |from: Option<[f32; 3]>, to: Option<[f32; 3]>| {
+                    from.zip(to)
+                        .map(|(a, b)| Vec3::from(a).lerp(Vec3::from(b), 0.15).to_array())
+                };
+                next.eye = follow(request.eye, next.eye);
+                next.look_at = follow(request.look_at, next.look_at);
+                request = next;
+            }
+            images.push(self.study_image(entity, &wanted, &request)?);
+        }
+        let mut gif = Vec::new();
+        {
+            let fail = |e: image::ImageError| format!("GIF : {e}");
+            let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(&mut gif, 10);
+            encoder
+                .set_repeat(image::codecs::gif::Repeat::Infinite)
+                .map_err(fail)?;
+            let delay = image::Delay::from_numer_denom_ms(1000, FILM_RATE as u32);
+            for image in &images {
+                let frame = image::Frame::from_parts(image.clone(), 0, 0, delay);
+                encoder.encode_frame(frame).map_err(fail)?;
+            }
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("dossier impossible : {e}"))?;
+        }
+        std::fs::write(&path, &gif).map_err(|e| format!("« {rel} » impossible à écrire : {e}"))?;
+        let summary = format!(
+            "entité {id} : {} s filmées, ralenti ×{}, {count} images dans « {rel} »",
+            round(seconds),
+            round(slow)
+        );
+        let value = json!({ "summary": summary, "gif": rel, "frames": count, "seconds": round(seconds), "slow": round(slow) });
+        // L'image du milieu suffit à vérifier le cadrage.
+        let png = png_of(&images[count / 2])?;
+        Ok((vec![json_text(&value), ToolContent::Png(png)], summary))
+    }
+
+    /// Milieu du corps et rayon de la boule qui le contient (m).
+    fn body_extent(&self, entity: Entity) -> (Vec3, f32) {
         let joints = se_anim::entity_joint_positions(&self.engine.world, entity);
         let points: Vec<Vec3> = joints.into_iter().flatten().map(|(_, p)| p).collect();
         let start = (Vec3::MAX, Vec3::MIN);
         let (low, high) = (points.iter()).fold(start, |(a, b), p| (a.min(*p), b.max(*p)));
         if low.x > high.x {
-            return Vec3::Y;
+            return (Vec3::Y, 1.0);
         }
-        (low + high) * 0.5
+        // Les os s'arrêtent avant le bout des membres.
+        ((low + high) * 0.5, (high - low).length() * 0.5 + 0.08)
     }
 }

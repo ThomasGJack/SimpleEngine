@@ -185,7 +185,7 @@ const NONE: f32 = 0.0;
 const SHAFTS: &[Shaft] = &[
     // Fémur, puis ses condyles.
     &[((Thigh, -0.01, -90.0, 0.10), 22.0), ((Thigh, 0.03, 90.0, 0.25), 15.0), ((Thigh, 0.07, 90.0, 0.50), 20.0),
-      ((Thigh, 0.20, 80.0, 0.34), 14.0), ((Thigh, 0.55, 20.0, 0.18), 13.0), ((Thigh, 0.88, 0.0, 0.10), 17.0),
+      ((Thigh, 0.20, 95.0, 0.24), 14.0), ((Thigh, 0.55, 180.0, 0.06), 13.0), ((Thigh, 0.88, 180.0, 0.05), 17.0),
       ((Thigh, 0.97, 180.0, 0.05), 26.0)],
     &[((Thigh, 0.93, 90.0, 0.35), 17.0), ((Thigh, 0.99, 110.0, 0.42), 20.0)],
     &[((Thigh, 0.93, -90.0, 0.35), 17.0), ((Thigh, 0.99, -110.0, 0.42), 20.0)],
@@ -245,6 +245,9 @@ const RIBS: [[f32; 4]; 10] = [
     [0.475, 0.60, 0.61, 70.0],
 ];
 
+/// Ce que les muscles du dessin gagnent en largeur et en épaisseur sur ceux du calcul, pour se
+/// toucher comme dans un corps.
+const FULL: [f32; 2] = [1.55, 1.6];
 /// Points d'un tour de tube.
 const AROUND: usize = 8;
 /// Anneaux d'un muscle.
@@ -259,6 +262,8 @@ struct Spot {
     out: Vec3A,
     /// Rayon de la peau à cet endroit (m).
     skin: f32,
+    /// Part de ce rayon où se trouve le point.
+    depth: f32,
 }
 
 /// Membres d'un corps à un instant.
@@ -291,6 +296,7 @@ impl Body<'_> {
             at: place.transform_point3a(at),
             out: (place.matrix3 * aim).normalize_or_zero(),
             skin,
+            depth,
         })
     }
 }
@@ -337,16 +343,19 @@ impl StudyMesh {
             let shape = swelling(*t);
             let [width, thick] = muscle.size;
             let half = Vec2::new(
-                wide * width * 0.5,
-                wide * thick * 0.5 * (1.0 + 0.35 * shape),
+                wide * width * FULL[0] * 0.5,
+                wide * thick * FULL[1] * 0.5 * (1.0 + 0.35 * shape),
             );
             let rings = (0..RINGS).map(|k| {
                 let s = k as f32 / (RINGS - 1) as f32;
-                let spot = along(&spots, s);
+                let mut spot = along(&spots, s);
                 // Tendon aux deux bouts, corps charnu entre eux.
-                let belly = ((s - 0.10) / 0.76).clamp(0.0, 1.0);
-                let fat = (belly * std::f32::consts::PI).sin().max(0.0).powf(0.7);
+                let belly = ((s - 0.06) / 0.86).clamp(0.0, 1.0);
+                let fat = (belly * std::f32::consts::PI).sin().max(0.0).powf(0.6);
                 let size = half * fat + Vec2::new(4.5, 2.2) * 1e-3 * body.scale * (1.0 - fat);
+                // Le ventre s'épaissit vers l'os, jamais à travers la peau.
+                let over = spot.skin * (spot.depth - 0.95) + size.y;
+                spot.at -= spot.out * over.max(0.0);
                 let fleshy = fat > 0.30;
                 (spot, size, (fleshy, shape))
             });
@@ -390,7 +399,7 @@ impl StudyMesh {
             body,
             (Head, 0.50, 24.0, 0.90),
             side,
-            [15.0, 13.0, 9.0],
+            [18.0, 16.0, 10.0],
             Ink::Dark,
             0.5,
         );
@@ -459,7 +468,9 @@ impl StudyMesh {
     /// Crâne : la forme de la tête, juste sous la peau, et la mâchoire.
     fn skull(&mut self, body: &Body<'_>) {
         const TURNS: usize = 24;
-        const LINES: usize = 14;
+        const LINES: usize = 16;
+        /// Où la tête est la plus large, en part de sa hauteur.
+        const DOME: f32 = 0.30;
         let base = self.vertices.len() as u32;
         for line in 0..=LINES {
             let s = line as f32 / LINES as f32;
@@ -471,9 +482,22 @@ impl StudyMesh {
                 let along = s * bottom;
                 // Joues creusées sous les pommettes.
                 let hollow = 0.10 * ((along - 0.62) / 0.06).clamp(0.0, 1.0) * (1.0 - ahead.abs());
-                let close = if s > 0.93 { 0.72 } else { 0.92 - hollow };
-                let spot = body.spot((Head, along, turn, close), 1.0);
-                let Some(spot) = spot else { return };
+                let close = match line {
+                    LINES => 0.05,
+                    _ if s > 0.88 => 0.74,
+                    _ => 0.92 - hollow,
+                };
+                let spot = body.spot((Head, along.max(0.015), turn, close), 1.0);
+                let widest = body.spot((Head, DOME, turn, close), 1.0);
+                let (Some(mut spot), Some(widest)) = (spot, widest) else {
+                    return;
+                };
+                // Le relevé de la peau est grossier au sommet : la voûte est un arc.
+                if along < DOME {
+                    let up = (DOME - along) / DOME;
+                    let arc = widest.skin * close * (1.0 - up * up).max(0.0).sqrt();
+                    spot.at -= spot.out * (spot.skin * close - arc);
+                }
                 self.vertices.push(StudyVertex {
                     position: spot.at.into(),
                     normal: spot.out.into(),
@@ -735,6 +759,7 @@ fn along(spots: &[Spot], s: f32) -> Spot {
         at: curve(a.at, b.at, c.at, d.at),
         out: b.out.lerp(c.out, t).normalize_or(b.out),
         skin: b.skin + (c.skin - b.skin) * t,
+        depth: b.depth + (c.depth - b.depth) * t,
     }
 }
 

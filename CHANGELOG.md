@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Des corps en chair.** Un personnage qui tombe s'écrase au sol, ballotte et reprend sa forme : cuisses, ventre et dos cèdent là où ils touchent, sans traverser le sol. Ses muscles gonflent quand ils se tendent. Tous les personnages en profitent sans réglage, modèles importés compris ; corpulence et fermeté se règlent.
+- **Sept chutes de référence prêtes à lancer** : trébuchement, poussée, malaise, escalier, chute à plat, saut et roulade, pente. « Fais tomber ce personnage dans l'escalier et montre ses muscles » monte la scène, la joue et donne la force au sol, la vitesse du bassin et l'écrasement de la chair, comparés à une vidéo.
+- **Voir l'intérieur d'un corps** : muscles colorés selon leur tension, os et articulations selon leur butée, carte de déformation, vues côte à côte et film au ralenti. Par l'IA (`body_study`, `body_views`, `body_film`), en Luau (`body.study`) ou dans la section **Corps** de l'inspecteur.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
@@ -20,6 +23,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 
 ### Corrigé
+- **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
