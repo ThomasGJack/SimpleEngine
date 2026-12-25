@@ -56,7 +56,19 @@ cargo run -p client --example character_creator
 
 ## Marcher, courir, s'arrêter
 
-Deux méthodes, selon ce que tu veux contrôler.
+Trois méthodes, selon ce que tu veux contrôler.
+
+**Marche réaliste** (`Stride`) est le plus simple. Ajoute ce composant, déplace l'entité comme tu veux : les pieds se posent où il faut, sans glisser, sur le plat, en virage, en pente et dans un escalier. La foulée s'adapte à la vitesse et à la taille. Le modèle n'a besoin d'aucune animation, seulement d'un squelette humain (celui de Mixamo convient, même s'il regarde de l'autre côté : il est retourné tout seul).
+
+```lua
+function on_start(self)
+    anim.stride(self)
+end
+```
+
+Pour savoir si un personnage marche bien, demande-le : « ce personnage marche-t-il bien ? ». L'IA appelle `gait_check`, te donne les mesures à côté de celles d'une vraie personne, ce qui cloche et une image. En jeu, `anim.gait(self)` mesure ce qu'il fait vraiment.
+
+Pour que le déplacement ait lui aussi du poids, règle `motion` sur `realistic` dans **Déplacement du personnage** (`CharacterController`) : élan, arrêt en plusieurs pas, ralentissement avant un virage serré.
 
 **Un graphe d'animation** (`.seanimgraph`) mélange les clips d'après un nombre que donne ton script. Le graphe fourni, `anim/locomotion.seanimgraph`, passe du repos à la marche puis à la course quand `vitesse` augmente :
 
@@ -75,7 +87,7 @@ L'IA crée et modifie ces graphes avec `anim_graph_create` et `anim_graph_set`.
 
 **Allure** cherche à chaque instant, dans les clips du modèle, la pose qui convient le mieux à la vitesse demandée. Les départs, les virages et les arrêts s'enchaînent sans que tu décrives les transitions. Demande « fais marcher ce personnage avec Allure à 1,2 m/s » (`allure_move`). La qualité dépend des clips présents dans le modèle : s'il n'y a ni marche ni course, Allure n'a rien à choisir.
 
-Dans les deux cas, `anim_foot_ik` pose les pieds sur le sol réel, marche par marche.
+Avec un graphe ou Allure, `anim_foot_ik` pose les pieds sur le sol réel, marche par marche.
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/personnage-escalier.jpg" alt="Un personnage monte un escalier, chaque pied posé sur sa marche" width="760"></p>
 
@@ -154,6 +166,32 @@ end
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/personnage-chute.jpg" alt="Un personnage tombe dans un escalier et heurte les marches" width="760"></p>
 
 L'IA dispose de `ragdoll_push`, `ragdoll_trip` (un croc-en-jambe) et `ragdoll_settings` : tonus du corps, temps au sol, masse en kilogrammes.
+
+## Chair et muscles
+
+La peau d'un personnage ne suit plus ses os comme une coque : elle s'écrase au contact, ballotte et reprend sa forme en moins d'une seconde. Il n'y a rien à activer. La chair d'un modèle importé est estimée d'après sa peau et son squelette.
+
+Demande à l'IA : « fais tomber ce personnage dans l'escalier et montre ses muscles ». Elle monte la scène, la joue et te donne les mesures avec une image.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `body_fall` | Lance une des sept chutes : `trip`, `push`, `faint`, `stairs`, `flat`, `jump_roll`, `slope` |
+| `body_flesh` | Règle la corpulence, la fermeté, le tonus et la masse |
+| `body_study` | Montre la peau, les muscles, les os, la carte de déformation ou l'intérieur |
+| `body_measure` | Donne la force au sol, la vitesse du bassin, l'écrasement et la tension des muscles |
+| `body_views` | Prend plusieurs vues du même instant, côte à côte |
+| `body_film` | Filme au ralenti |
+
+En Luau :
+
+```lua
+body.set(self, { corpulence = 1.5, firmness = 0.8 })
+body.fall(self, "stairs")
+```
+
+Dans l'éditeur, la section **Corps** de l'inspecteur a les mêmes réglages et un bouton par chute.
+
+La chute est décidée par le serveur ; la chair est calculée par chaque joueur, sans rien de plus sur le réseau. Elle s'allège avec la distance.
 
 ## Vêtements, bouche et visage
 

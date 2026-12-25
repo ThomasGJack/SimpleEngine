@@ -370,6 +370,8 @@ const GROUPS: &[(&str, &[&str])] = &[
         ],
     ),
     ("animation (corps)", crate::body::TOOLS),
+    ("animation (marche)", crate::gait::TOOLS),
+    ("animation (chair et chutes)", crate::flesh::TOOLS),
     ("animation (Pantin)", crate::pantin::TOOLS),
     (
         "personnages",
@@ -394,6 +396,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("matériaux réels", crate::matter::TOOLS),
     ("feu, fumée et explosions", crate::fire::TOOLS),
     ("ciel vivant", crate::living_sky::TOOLS),
+    ("ciel exact", crate::heavens::TOOLS),
     ("liquides réels", crate::liquid::TOOLS),
     ("gaz, pression et vérins", crate::gas::TOOLS),
     ("chaleur et feu", crate::heat::TOOLS),

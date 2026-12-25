@@ -7,6 +7,7 @@ mod blades;
 #[cfg(feature = "rubble")]
 mod cracks;
 mod fire;
+mod heavens;
 mod image;
 mod lamp;
 mod living;

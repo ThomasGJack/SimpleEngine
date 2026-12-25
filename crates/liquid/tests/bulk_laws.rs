@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use glam::{Vec2, Vec3};
-use se_liquid::bulk::{Bulk, Cooling, Liquid, Nozzle, Thickness, laws};
+use se_liquid::bulk::{Bulk, Cooling, Liquid, Nozzle, Parcel, Thickness, laws};
 
 fn liquid(density: f32, viscosity: f32, tension: f32) -> Liquid {
     Liquid {
@@ -98,6 +98,7 @@ fn nozzle(rate: f32, radius: f32, at: Vec3) -> Nozzle {
         velocity: Vec3::NEG_Y * speed,
         radius,
         open: true,
+        ..Nozzle::default()
     }
 }
 
@@ -410,4 +411,89 @@ fn heat_thins_liquids_as_measured() {
             "{name} : {found} au lieu de {ratio}"
         );
     }
+}
+
+/// Volume, centre et vitesse moyenne.
+fn look(b: &Bulk) -> (f32, Vec3, Vec3) {
+    let count: f32 = b.parcels.iter().map(|p| p.weight).sum();
+    let mean =
+        |f: fn(&Parcel) -> Vec3| b.parcels.iter().map(|p| f(p) * p.weight).sum::<Vec3>() / count;
+    (b.volume(), mean(|p| p.at), mean(|p| p.velocity))
+}
+
+/// De gros grains au cœur d'une cuve : même volume, même mouvement et même niveau que tout au plus fin.
+#[test]
+fn a_coarse_core_flows_like_a_fine_one() {
+    let high = Vec3::new(0.2, 1.0, 0.1);
+    let walls = |p: Vec3| (boxed(p, Vec3::ZERO, high), Vec3::ZERO);
+    for (name, density, viscosity) in [("eau", 998.0, 1e-3), ("miel", 1420.0, 10.0)] {
+        let mut eased = Bulk::new(liquid(density, viscosity, 0.07), 0.005);
+        eased.fill(Vec3::ZERO, Vec3::new(0.1, 0.12, 0.1), |_| true);
+        let mut fine = eased.clone();
+        fine.ease_core(false);
+        let volume = fine.volume();
+        for n in 1..=6 {
+            eased.advance(0.1, &walls);
+            fine.advance(0.1, &walls);
+            let (a, b) = (look(&eased), look(&fine));
+            println!(
+                "{name} à {:.1} s : centre {:.4} et {:.4} m, vitesse {:.3} et {:.3} m/s, {} et {} particules",
+                n as f32 * 0.1,
+                a.1,
+                b.1,
+                a.2,
+                b.2,
+                eased.parcels.len(),
+                fine.parcels.len()
+            );
+            assert!((a.0 / volume - 1.0).abs() < 1e-5);
+            // À 3 % de la cuve et de la hauteur d'eau.
+            let far = (a.1 - b.1).abs();
+            assert!(far.x < 0.03 * 0.2, "{name} : {} et {}", a.1, b.1);
+            assert!(far.y < 0.03 * 0.06, "{name} : {} et {}", a.1, b.1);
+        }
+        assert!(eased.parcels.len() < fine.parcels.len());
+    }
+}
+
+/// Changer de finesse garde le volume, l'élan, le centre et le niveau du liquide.
+#[test]
+fn a_change_of_detail_keeps_what_matters() {
+    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 0.004);
+    let walls = |p: Vec3| {
+        let high = Vec3::new(0.08, 1.0, 0.08);
+        (boxed(p, Vec3::ZERO, high), Vec3::ZERO)
+    };
+    bulk.fill(Vec3::ZERO, Vec3::new(0.04, 0.06, 0.08), |_| true);
+    bulk.advance(0.1, &walls);
+    let before = look(&bulk);
+    let mut same = bulk.clone();
+    for change in [Bulk::coarsen, Bulk::refine, Bulk::refine, Bulk::coarsen] {
+        change(&mut bulk);
+        let after = look(&bulk);
+        assert!(
+            (after.0 / before.0 - 1.0).abs() < 1e-4,
+            "volume {} puis {}",
+            before.0,
+            after.0
+        );
+        assert!(
+            after.1.distance(before.1) < 1e-4,
+            "centre {} puis {}",
+            before.1,
+            after.1
+        );
+        assert!(
+            after.2.distance(before.2) < 2e-3,
+            "élan {} puis {}",
+            before.2,
+            after.2
+        );
+    }
+    // La suite est celle du même liquide laissé tranquille.
+    bulk.advance(1.5, &walls);
+    same.advance(1.5, &walls);
+    let (mean, own) = (look(&bulk).1.y, look(&same).1.y);
+    println!("niveau moyen {mean:.4}, sans changement {own:.4}");
+    assert!((mean / own - 1.0).abs() < 0.03);
 }

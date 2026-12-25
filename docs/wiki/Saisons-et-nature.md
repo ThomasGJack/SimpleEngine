@@ -98,11 +98,27 @@ Seules les zones proches d'un joueur sont calculées chaque jour. Les autres rat
 
 `plants_state` donne `fire` (surface en feu, part brûlée, puissance, plantes tuées) et `fire_risk` : la vitesse et la hauteur de flamme qu'aurait un feu maintenant. Les plantes repoussent aux printemps suivants.
 
+## Le vrai ciel d'une ville
+
+« Mets le ciel de Lyon le 24 décembre 2026 à 22 h » : le soleil, la lune, les planètes et les étoiles se placent où ils étaient, ou où ils seront. Les dates vont de 1950 à 2100.
+
+Dans l'éditeur, la section **Ciel réel** de l'inspecteur demande une ville, puis une date et une heure. **Astres visibles** donne la liste de ce qu'on voit à l'œil nu.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `place_sky` | Choisit la ville (ou la latitude et la longitude), la date et l'heure de la scène |
+| `visible_sky` | Dit ce qu'on voit, où regarder, et les heures de lever et de coucher, sans changer la scène |
+| `set_heavens` | Invente un monde : une ou deux lunes, un autre soleil, plus ou moins d'étoiles |
+
+La lune a sa vraie phase et éclaire la nuit ; sans elle, il fait noir. Près d'une grande ville, les étoiles faibles disparaissent : `city_light: 0` donne une nuit de campagne. Les éclipses et les étoiles filantes tombent aux bonnes dates.
+
+`place_sky` avec `day_length: 86400` suit le temps réel.
+
 ## Limites
 
 - La nature vit à l'échelle du groupe : tu ne règles pas un arbre ou un cerf en particulier.
 - Si une journée de saison dure moins d'une minute, donc une année de moins de six heures, la météo visible reste claire. Les plantes reçoivent quand même leur pluie.
-- La course du soleil garde sa propre vitesse, réglée par `set_time_of_day`.
+- Sans ville choisie, la course du soleil garde sa propre vitesse, réglée par `set_time_of_day`.
 - Les arbres posés avec `vegetation_scatter` ou `ScatterField` sont un décor et ne poussent pas.
 
 **Suite :** [Eau et liquides](Eau-et-liquides) · [Monde et génération](Monde-et-generation) · [API Luau](API-Luau)

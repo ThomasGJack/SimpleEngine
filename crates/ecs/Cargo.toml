@@ -11,6 +11,7 @@ publish.workspace = true
 multi_threaded = ["bevy_ecs/multi_threaded", "dep:bevy_tasks"]
 
 [dependencies]
+se_astro.workspace = true
 se_compat.workspace = true
 se_ecs_derive.workspace = true
 # Phase 218 : la seule mention de l'ECS d'origine dans le moteur (voir `src/door.rs`).

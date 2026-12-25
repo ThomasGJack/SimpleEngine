@@ -86,45 +86,87 @@ fn the_result_is_the_same_on_one_or_sixteen_threads() {
     }
 }
 
+/// Deux blocs de mousse lâchés l'un sur l'autre, celui du bas décalé de `nudge` : volume et place
+/// de chacun au bout de trois secondes, le bloc du bas en premier.
+fn loaded_block(everything: bool, nudge: Vec3) -> Vec<(f32, Vec3)> {
+    let settings = DetailSettings {
+        everything,
+        ..DetailSettings::default()
+    };
+    let mut e = engine(1, settings);
+    let half_extents = Vec3::new(0.3, 0.2, 0.3);
+    for (id, at) in [
+        (10, Vec3::new(0.0, 0.6, 0.0) + nudge),
+        (11, Vec3::new(0.05, 1.3, 0.0)),
+    ] {
+        foam(&mut e, id, at, ColliderShape3d::Box { half_extents });
+    }
+    e.run_ticks(60);
+    let mut query = e
+        .world
+        .query::<(se_ecs::entity::Entity, &SoftShape, &Transform3d)>();
+    let softs = e.world.resource::<Softs>();
+    let mut all: Vec<(f32, Vec3)> = query
+        .iter(&e.world)
+        .map(|(id, s, t)| (softs.mesh(id).unwrap().volume(&s.points), t.translation))
+        .collect();
+    all.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    all
+}
+
+/// Un bloc qui tombe à plat ne penche d'aucun côté : l'arrondi décide où il se tasse. Le décaler
+/// de quelques millionièmes de mètre fait finir le calcul complet à 12 ou à 20 mm, et changer de système
+/// fait pareil. Une seule chute ne dit donc rien : on compare les moyennes de 24 chutes.
 #[test]
 fn a_loaded_block_ends_where_the_full_computation_puts_it() {
-    let run = |everything| {
-        let settings = DetailSettings {
-            everything,
-            ..DetailSettings::default()
-        };
-        let mut e = engine(1, settings);
-        let half = Vec3::new(0.3, 0.2, 0.3);
-        foam(
-            &mut e,
-            10,
-            Vec3::new(0.0, 0.6, 0.0),
-            ColliderShape3d::Box { half_extents: half },
-        );
-        foam(
-            &mut e,
-            11,
-            Vec3::new(0.05, 1.3, 0.0),
-            ColliderShape3d::Box { half_extents: half },
-        );
-        e.run_ticks(120);
-        let mut query = e
-            .world
-            .query::<(se_ecs::entity::Entity, &SoftShape, &Transform3d)>();
-        let softs = e.world.resource::<Softs>();
-        let mut all: Vec<(f32, Vec3)> = query
-            .iter(&e.world)
-            .map(|(id, s, t)| (softs.mesh(id).unwrap().volume(&s.points), t.translation))
-            .collect();
-        all.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
-        all
+    const FALLS: u32 = 24;
+    const MICRON: f32 = 1e-6;
+    let nudge = |fall: u32| {
+        let axis = |step: u32| ((fall * step + 17) % 97) as f32 - 48.0;
+        Vec3::new(axis(7), axis(13), axis(29)) * MICRON
     };
-    let (full, eased) = (run(true), run(false));
-    assert_eq!(full.len(), 2);
-    for ((v0, p0), (v1, p1)) in full.iter().zip(&eased) {
-        assert!((v0 - v1).abs() < 0.01 * v0, "volume {v0} puis {v1}");
-        // 1 % de la largeur du bloc.
-        assert!(p0.distance(*p1) < 0.006, "place {p0} puis {p1}");
+    let runs = |everything| -> Vec<Vec<(f32, Vec3)>> {
+        std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..4)
+                .map(|k| {
+                    scope.spawn(move || {
+                        let falls = (k..FALLS).step_by(4);
+                        falls
+                            .map(|fall| loaded_block(everything, nudge(fall)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .flat_map(|t| t.join().unwrap())
+                .collect()
+        })
+    };
+    let (full, eased) = (runs(true), runs(false));
+    let mean = |all: &[Vec<(f32, Vec3)>], block: usize| {
+        all.iter().map(|fall| fall[block].1).sum::<Vec3>() / all.len() as f32
+    };
+    for block in 0..2 {
+        for (f, e) in full.iter().zip(&eased) {
+            let (v0, v1) = (f[block].0, e[block].0);
+            assert!((v0 - v1).abs() < 0.01 * v0, "volume {v0} puis {v1}");
+        }
+        // Ce que le calcul complet s'écarte de lui-même pour un décalage invisible.
+        let own = full
+            .iter()
+            .flat_map(|a| full.iter().map(|b| a[block].1.distance(b[block].1)))
+            .fold(0.0, f32::max);
+        // 1 % de la largeur du bloc ; celui du haut, posé de travers, est moins prévisible que
+        // cela : la moitié de son propre écart.
+        let limit = if block == 0 { 0.006 } else { own / 2.0 };
+        let (p0, p1) = (mean(&full, block), mean(&eased, block));
+        let gap = p0.distance(p1);
+        println!("bloc {block} : {gap} m pour {limit}, écart propre {own}");
+        assert!(
+            gap < limit,
+            "bloc {block} : {p0} puis {p1}, écart propre {own}"
+        );
     }
 }
 

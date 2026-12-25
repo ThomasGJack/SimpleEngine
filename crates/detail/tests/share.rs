@@ -302,3 +302,18 @@ fn one_system_at_a_time_shares_like_all_at_once() {
         assert_eq!(levels(&together), levels(&apart));
     }
 }
+
+#[test]
+fn an_impossible_budget_does_not_tolerate_more_than_it_gains() {
+    let mut d = Detail::default();
+    let id = joined(&mut d, "a", Pool::Gpu, 1000);
+    d.set_settings(DetailSettings {
+        frame_ms: Some(1e-6),
+        ..DetailSettings::default()
+    });
+    d.plan(Pool::Gpu, 1.0 / 60.0);
+    assert!(levels(&d, id).iter().all(|l| *l == 0));
+    // Juste ce qu'il faut pour que la zone la plus exigeante tombe au plus grossier.
+    let worst = d.report().systems[0].worst_error;
+    assert!(d.tolerance(Pool::Gpu) < worst * 1.2);
+}

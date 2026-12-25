@@ -1060,6 +1060,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "rayon",
  "se_access",
  "se_action",
  "se_anim",
@@ -1818,9 +1819,11 @@ dependencies = [
  "se_anim",
  "se_assetpipe",
  "se_assets",
+ "se_astro",
  "se_audio",
  "se_brain",
  "se_build",
+ "se_building",
  "se_camera",
  "se_character",
  "se_cine",
@@ -5641,12 +5644,14 @@ dependencies = [
  "rapier3d-f64",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_physics",
  "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]
@@ -5680,6 +5685,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_astro"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "serde_json",
+]
+
+[[package]]
 name = "se_audio"
 version = "0.2.2"
 dependencies = [
@@ -5690,6 +5703,7 @@ dependencies = [
  "kira",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_matter",
  "se_physics",
@@ -5698,6 +5712,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+ "web-time",
 ]
 
 [[package]]
@@ -5709,6 +5724,7 @@ dependencies = [
  "mlua",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_nav",
  "se_populate",
@@ -6022,6 +6038,7 @@ dependencies = [
  "bevy_platform",
  "bevy_tasks",
  "glam 0.34.3",
+ "se_astro",
  "se_compat",
  "se_ecs_derive",
  "serde",
@@ -6062,9 +6079,12 @@ name = "se_fidelity"
 version = "0.2.2"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
  "se_audio",
+ "se_command",
  "se_core",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_liquid",
  "se_matter",
@@ -6204,6 +6224,7 @@ dependencies = [
  "glam 0.34.3",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_matter",
  "se_net",
@@ -6256,6 +6277,7 @@ name = "se_look"
 version = "0.2.2"
 dependencies = [
  "glam 0.34.3",
+ "se_astro",
  "se_core",
  "se_destruction",
  "se_ecs",
@@ -6289,6 +6311,7 @@ dependencies = [
  "se_anim",
  "se_assetpipe",
  "se_assets",
+ "se_astro",
  "se_audio",
  "se_brain",
  "se_build",
@@ -6600,8 +6623,10 @@ dependencies = [
  "pollster",
  "rayon",
  "se_anim",
+ "se_astro",
  "se_color",
  "se_ecs",
+ "se_physics",
  "se_shader",
  "se_sky",
  "serde",
@@ -6675,6 +6700,8 @@ name = "se_script_api"
 version = "0.2.2"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
+ "se_building",
  "se_cine",
  "se_command",
  "se_core",

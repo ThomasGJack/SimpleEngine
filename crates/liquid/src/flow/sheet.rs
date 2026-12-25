@@ -17,8 +17,9 @@ pub const PATCH_SIDE: usize = TILE;
 pub(super) const VALUES: usize = PATCH_SIDE * PATCH_SIDE;
 /// Un carré est coupé en quatre quand on en est plus près que cette part de son côté.
 const REACH: f32 = 0.75;
-/// Épaisseur en dessous de laquelle le sol est seulement humide (m).
-const FILM: f32 = 0.002;
+/// Épaisseur en dessous de laquelle le sol passe pour sec (m) : ce qu'une vague ou une chute laisse
+/// derrière elle se voit encore.
+const FILM: f32 = 5e-4;
 /// L'eau qui avance sur du sec rejoint le sol, juste dessous (m).
 const SUNK: f32 = 0.03;
 

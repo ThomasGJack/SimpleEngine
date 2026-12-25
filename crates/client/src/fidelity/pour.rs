@@ -46,6 +46,8 @@ pub struct PourTrial {
     pub cells: Option<usize>,
     /// Dossier où enregistrer chaque image, sans rien mesurer ni tenir le rythme.
     pub png: Option<PathBuf>,
+    /// Un ruisseau qui tombe d'une marche, au lieu des becs.
+    pub cascade: bool,
 }
 
 impl Default for PourTrial {
@@ -58,6 +60,7 @@ impl Default for PourTrial {
             size: (1280, 720),
             cells: None,
             png: None,
+            cascade: false,
         }
     }
 }
@@ -110,6 +113,51 @@ fn block(engine: &mut Engine, at: [f32; 3], size: [f32; 3], matter: Option<&str>
             json!({ "id": id, "material": matter }),
         )?;
     }
+    Ok(())
+}
+
+/// Un ruisseau, une marche, et la suite du ruisseau en bas.
+fn cascade(engine: &mut Engine, o: &PourTrial) -> Result<()> {
+    create(
+        engine,
+        json!({ "Environment": { "time_of_day": 10.5, "season": "summer" } }),
+    )?;
+    let stone = Some("ardoise");
+    block(engine, [0.0, -0.51, 0.0], [20.0, 1.0, 20.0], Some("terre"))?;
+    block(engine, [-0.75, 0.25, 0.0], [1.5, 0.5, 0.5], stone)?;
+    block(engine, [0.75, 0.0, 0.0], [1.5, 0.02, 0.5], stone)?;
+    for side in [-1.0, 1.0] {
+        block(
+            engine,
+            [-0.75, 0.33, side * 0.275],
+            [1.5, 0.66, 0.05],
+            stone,
+        )?;
+        block(engine, [0.75, 0.04, side * 0.275], [1.5, 0.12, 0.05], stone)?;
+    }
+    block(engine, [-1.525, 0.33, 0.0], [0.05, 0.66, 0.6], stone)?;
+    create(
+        engine,
+        json!({ "Transform3d": { "translation": [0.0, 0.0, 0.0] },
+                "LiquidFlow": { "size": [3.0, 0.5], "cell": 0.05,
+                                "edges": ["wall", "open", "wall", "wall"] } }),
+    )?;
+    create(
+        engine,
+        json!({ "Transform3d": { "translation": [-0.6, 0.55, 0.0] },
+                "LiquidSource": { "rate": 0.008, "radius": 0.15 } }),
+    )?;
+    create(
+        engine,
+        json!({ "Camera3d": {},
+                "Transform3d": { "translation": [1.2, 1.15, -1.05],
+                                 "rotation": [-32.0, 128.0, 0.0] } }),
+    )?;
+    call(
+        engine,
+        "set_render_quality",
+        json!({ "quality": o.quality }),
+    )?;
     Ok(())
 }
 
@@ -243,7 +291,11 @@ pub fn run(
     engine.world.insert_resource(LiquidDetail::default());
     se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
     let mut models = SceneModels::new(std::env::temp_dir());
-    stage(&mut engine, o)?;
+    if o.cascade {
+        cascade(&mut engine, o)?;
+    } else {
+        stage(&mut engine, o)?;
+    }
     for _ in 0..WARMUP {
         view3d::draw_offscreen(renderer, o.size, &mut engine, &mut models)?;
     }

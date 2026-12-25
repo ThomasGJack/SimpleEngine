@@ -1,0 +1,14 @@
+# Mesurez et pesez votre objet, puis corrigez les nombres (mètres et kilogrammes).
+name = "Carreau de carrelage"
+sound = "carreau.wav"
+source = "Enregistré par le mainteneur pour SimpleEngine, CC0"
+distance = 1.0
+keep = 0.25   # secondes gardées après le choc : arrêtez juste avant le premier rebond
+kind = "impact"
+floor = "ceramic_tile"
+drop = 0.5
+
+[object]
+material = "ceramic_tile"
+size = [0.20, 0.20, 0.008]
+mass = 0.70

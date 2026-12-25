@@ -4,6 +4,7 @@
 //! les systèmes que `se_script` ne doit pas connaître :
 //!
 //! - `physics` : rayons, zones de recherche, vitesses, poussées, gravité ;
+//! - `body` : corps des personnages, muscles, chair et chutes de référence (phase 181) ;
 //! - `camera` : placer la caméra, suivre une entité, zoomer ;
 //! - `cine` : jouer une cinématique `.secine` ; `trail` : suivre un trajet `.setrail` ;
 //! - `scene` : niveau suivant, recommencer, retour au menu ;
@@ -18,6 +19,7 @@
 //! exemple. Installation : [`install`] sur un moteur, [`install_world`] sur un monde miroir
 //! sans boucle de jeu (client réseau).
 
+mod body;
 pub mod camera;
 pub mod cine;
 pub mod creator;
@@ -196,6 +198,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         .unwrap_or_default();
     for (spec, call) in [
         physics::FUNCTIONS,
+        body::FUNCTIONS,
         camera::FUNCTIONS,
         scene::FUNCTIONS,
         ui::FUNCTIONS,
@@ -283,6 +286,7 @@ mod tests {
         let mut ext = ScriptExtensions::default();
         for (spec, _) in [
             physics::FUNCTIONS,
+            body::FUNCTIONS,
             camera::FUNCTIONS,
             scene::FUNCTIONS,
             ui::FUNCTIONS,

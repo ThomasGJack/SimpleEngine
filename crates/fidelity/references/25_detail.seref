@@ -1,0 +1,102 @@
+# Simulation à détail variable (phase 184) : le même objet mou, calculé en entier, à détail
+# variable, puis au plus grossier. L'attendu est le calcul complet.
+version = 1
+id = "detail"
+title = "Simulation à détail variable"
+order = 25
+
+[[line]]
+id = "balle-complet-volume"
+title = "Balle molle, calcul complet : volume"
+unit = "m³"
+probe = "detail"
+measure = "balle/complet/volume"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "balle-complet-place"
+title = "Balle molle, calcul complet : écart de place finale, en part de la chute"
+unit = "%"
+probe = "detail"
+measure = "balle/complet/place"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "balle-variable-volume"
+title = "Balle molle, détail variable : volume"
+unit = "m³"
+probe = "detail"
+measure = "balle/variable/volume"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "balle-variable-place"
+title = "Balle molle, détail variable : écart de place finale, en part de la chute"
+unit = "%"
+probe = "detail"
+measure = "balle/variable/place"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "balle-grossier-volume"
+title = "Balle molle, détail le plus grossier : volume"
+unit = "m³"
+probe = "detail"
+measure = "balle/grossier/volume"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "balle-grossier-place"
+title = "Balle molle, détail le plus grossier : écart de place finale, en part de la chute"
+unit = "%"
+probe = "detail"
+measure = "balle/grossier/place"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "bloc-complet-volume"
+title = "Bloc mou, calcul complet : volume"
+unit = "m³"
+probe = "detail"
+measure = "bloc/complet/volume"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "bloc-complet-place"
+title = "Bloc mou, calcul complet : écart de place finale, en part de la chute"
+unit = "%"
+probe = "detail"
+measure = "bloc/complet/place"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "bloc-variable-volume"
+title = "Bloc mou, détail variable : volume"
+unit = "m³"
+probe = "detail"
+measure = "bloc/variable/volume"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "bloc-variable-place"
+title = "Bloc mou, détail variable : écart de place finale, en part de la chute"
+unit = "%"
+probe = "detail"
+measure = "bloc/variable/place"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "bloc-grossier-volume"
+title = "Bloc mou, détail le plus grossier : volume"
+unit = "m³"
+probe = "detail"
+measure = "bloc/grossier/volume"
+source = "calcul complet du même objet"
+
+[[line]]
+id = "bloc-grossier-place"
+title = "Bloc mou, détail le plus grossier : écart de place finale, en part de la chute"
+unit = "%"
+probe = "detail"
+measure = "bloc/grossier/place"
+source = "calcul complet du même objet"

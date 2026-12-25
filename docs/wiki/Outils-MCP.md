@@ -2,11 +2,11 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 758 outils, en 68 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 772 outils, en 71 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
-[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (corps)](#animation-corps) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git)
+[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git)
 
 ## 2D
 
@@ -51,6 +51,17 @@ Elle est produite à partir du moteur : 758 outils, en 68 groupes. La colonne «
 | `ragdoll_state` | read | État du ragdoll actif d'un personnage : standing / stumbling / falling / down / getting_up, temps dans l'état, nombre de chutes, poids de la physique, réglages |
 | `ragdoll_trip` | scenes | Fait trébucher un personnage (croc-en-jambe) : pieds balayés dans le sens « direction » [x, y, z] (m/s), haut du corps vers l'arrière |
 
+## Animation (chair et chutes)
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `body_fall` | scenes | Fait tomber un personnage dans une des sept chutes de référence : trip (trébuche sur une poutre), push (poussée dans le dos), faint (malaise), stairs (escalier), flat (à plat, de 1,9 m), jump_roll (saut et roulade), slope (pente) |
+| `body_film` | run | Filme un personnage au ralenti sous une à quatre vues côte à côte (défaut : strain et inside), dans un GIF animé, et renvoie l'image du milieu |
+| `body_flesh` | scenes | Règle le corps d'un personnage : `corpulence` (épaisseur de la chair, 1 = moyenne, 0,3 à 2,5), `firmness` (fermeté, 1 = moyenne, 0,3 à 4 : plus haut, la chair s'écrase et ballotte moins), `tone` (tonus des muscles pendant une chute : 0 pantin, 1 normal, 2 très solide), `mass` (kg), `visible: false` (la peau ne se déforme plus) |
+| `body_measure` | read | Mesures d'un personnage étudié (après body_fall ou body_study, et au moins un tick) : force reçue du sol et vitesse du bassin, maintenant et au plus fort de la chute ; déformation de la chair de chaque membre (mm) ; tension de chaque muscle (0 à 1, à droite et à gauche) ; articulations (0 libre, 1 en butée) |
+| `body_study` | scenes | Choisit ce qu'un personnage montre : sa peau, ses muscles, son squelette, la carte de déformation de sa chair, ou l'intérieur sous une peau transparente |
+| `body_views` | read | Photographie un personnage sous plusieurs vues au même instant, dans une seule image : la première en grand, les autres empilées à droite ; deux vues sont mises côte à côte |
+
 ## Animation (corps)
 
 | Outil | Permission | Rôle |
@@ -59,6 +70,14 @@ Elle est produite à partir du moteur : 758 outils, en 68 groupes. La colonne «
 | `anim_look_at` | scenes | Fait regarder une entité (`target`, suivie quand elle bouge ; les yeux d'un personnage) ou un point du monde (`point`) |
 | `anim_reach` | scenes | Pose la main d'un personnage sur un objet ou un point : `target` (entité ; le point le plus proche de sa surface, ou la poignée d'une porte, est choisi tout seul) ou `point` [x, y, z] du monde |
 | `body_state` | read | Mesure la pose d'un personnage : chaque main (poids, distance entre la paume et son but, contact), regard (angles, hors de portée), objets tenus, et anatomie : centre de masse, articulations au-delà de la limite humaine, membres dans le décor |
+
+## Animation (marche)
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `anim_stride` | scenes | Fait marcher, courir, tourner, s'arrêter et monter les marches à un personnage comme une vraie personne, à toutes les vitesses et à toutes les tailles, sans pied qui glisse |
+| `gait_check` | read | Ce personnage marche-t-il bien ? Le fait marcher, courir, s'arrêter, tourner et monter un escalier dans un lieu d'essai vide, sans toucher à la scène, et compare chaque mesure (vitesse, cadence, foulée, appuis, genoux, forces, glissement) à celles d'une vraie personne de sa taille |
+| `gait_watch` | scenes | Mesure la marche d'un personnage pendant que le jeu tourne, avec le vrai sol : vitesse, cadence, foulée, appuis, genoux, force du sol, glissement, et ce qui cloche |
 
 ## Animation (Pantin)
 
@@ -115,6 +134,8 @@ Elle est produite à partir du moteur : 758 outils, en 68 groupes. La colonne «
 | `set_audio_listening` | run | Façon d'écouter du joueur : « headphones » (son en relief tout autour de la tête), « speakers » (gauche et droite seulement) ou « auto » (défaut : d'après le nom du périphérique branché) |
 | `set_audio_mix` | scripts | Crée ou règle un mixage audio, les volumes d'un état du jeu (« en combat, baisse l'ambiance » → name: combat, volumes: {"ambience": 0.3}) |
 | `set_music_state` | scripts | Crée ou remplace un état de musique dynamique dans audio/music.toml (créé s'il manque) : `name` (ex. « combat »), `track` (.ogg relatif aux assets, "" = silence), `priority` (le plus haut gagne), `hold_secs` (durée après le dernier déclencheur), `fade_secs` (fondu enchaîné) |
+| `sound_blind_test` | run | Prépare l'essai « lequel est le vrai ? » pour une personne : `count` paires (10 par défaut) tirées des enregistrements de references/sons, écrites en WAV A et B dans captures/reference, au même niveau et de même durée |
+| `sound_reference` | run | Compare le bruit d'un objet à la réalité, sans toucher au jeu |
 
 ## Boutique
 
@@ -156,6 +177,14 @@ Elle est produite à partir du moteur : 758 outils, en 68 groupes. La colonne «
 | `heat_room` | scenes | Crée l'air d'une pièce fermée (sans `id`) ou la modifie (`id`) : un feu y consomme l'oxygène, chauffe l'air et l'enfume ; il s'étouffe porte fermée |
 | `heat_spray` | scenes | Verse de l'eau ou de la mousse (sans `id`), ou règle un jet (`id`) : lance de pompier, extincteur, tête d'arrosage |
 | `heat_state` | read | Thermomètre : pour chaque objet chaud, brûlé ou en flammes (ou le seul `id`), température moyenne et de surface en °C, températures le long de son plus grand axe (`along`), puissance des flammes (kW), combustible restant, résistance restante (`strength`, 0 à 1), part fondue ; pour chaque pièce, température, oxygène et fumée |
+
+## Ciel exact
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `place_sky` | scenes | Met la scène sous le vrai ciel d'un lieu, d'une date et d'une heure : soleil, lune et sa phase, planètes, étoiles, éclipses et étoiles filantes sont à leur place exacte (1950 à 2100), et la saison suit |
+| `set_heavens` | scenes | Règle le ciel d'un monde inventé, ou la lumière des villes |
+| `visible_sky` | read | Dit ce qu'on voit à l'œil nu dans le ciel : soleil, lune (phase, part éclairée), planètes, étoiles nommées, constellations, étoiles filantes, avec hauteur et azimut (degrés, 0 au nord, 90 à l'est) et `direction` ; levers et couchers du soleil et de la lune, éclipse en cours |
 
 ## Ciel vivant
 

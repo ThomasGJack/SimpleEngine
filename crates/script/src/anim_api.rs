@@ -15,13 +15,15 @@
 //!   `"getting_up"` (`"standing"` sans ragdoll actif).
 //! - `anim.look_at`, `anim.reach`, `anim.hold`, `anim.release` (phase 127) : regard, mains
 //!   posées et objets tenus.
+//! - `anim.stride(id, actif?)`, `anim.gait(id, mesurer?)` (phase 190) : marche d'une vraie
+//!   personne, et ses mesures pendant la partie.
 
 use mlua::{Lua, Scope, Table, Value as LuaValue};
 use se_command::Command;
 use serde_json::{Value, json};
 
 use crate::api::{ApiContext, apply, runtime, to_id};
-use crate::convert::lua_to_json;
+use crate::convert::{json_to_lua, lua_to_json};
 use crate::gestures;
 
 fn number(value: &LuaValue) -> mlua::Result<f64> {
@@ -115,6 +117,39 @@ fn ragdoll_impulse(
         }
     }
     set(ctx, id, "ActiveRagdoll", rag)
+}
+
+/// Composant `name` de l'entité, `None` s'il manque.
+fn current(ctx: &ApiContext<'_>, id: &LuaValue, name: &str) -> mlua::Result<Option<Value>> {
+    let eid = to_id(id)?;
+    let mut world = ctx.world.borrow_mut();
+    let e = se_command::entity_by_id(&mut world, eid).map_err(runtime)?;
+    if !ctx.registry.contains(name) {
+        return Err(mlua::Error::runtime(format!(
+            "anim : composant « {name} » non installé (se_anim::install_anim)"
+        )));
+    }
+    ctx.registry.get(&world, e, name).map_err(runtime)
+}
+
+/// Marche mesurée du personnage : le premier appel commence la mesure et rend `nil`.
+fn gait(ctx: &ApiContext<'_>, id: &LuaValue, on: bool) -> mlua::Result<Option<Value>> {
+    let probe = current(ctx, id, "GaitProbe")?;
+    match (probe, on) {
+        (Some(mut probe), true) => Ok(probe.get_mut("result").map(Value::take)),
+        (None, true) => set(ctx, id, "GaitProbe", json!({})).map(|()| None),
+        (Some(_), false) => {
+            apply(
+                ctx,
+                Command::RemoveComponent {
+                    id: to_id(id)?,
+                    name: "GaitProbe".to_owned(),
+                },
+            )?;
+            Ok(None)
+        }
+        (None, false) => Ok(None),
+    }
 }
 
 /// Table `anim`, valable le temps d'un tick.
@@ -245,6 +280,25 @@ pub(crate) fn anim_table<'scope, 'env: 'scope, 'w>(
         "release",
         scope.create_function(|_, (id, what): (LuaValue, Option<String>)| {
             gestures::release(ctx, &id, what.as_deref())
+        })?,
+    )?;
+    anim.set(
+        "stride",
+        scope.create_function(|_, (id, on): (LuaValue, Option<bool>)| {
+            let mut stride = current(ctx, &id, "Stride")?.unwrap_or_else(|| json!({}));
+            if let Some(o) = stride.as_object_mut() {
+                o.insert("enabled".into(), json!(on.unwrap_or(true)));
+            }
+            set(ctx, &id, "Stride", stride)
+        })?,
+    )?;
+    anim.set(
+        "gait",
+        scope.create_function(|lua, (id, on): (LuaValue, Option<bool>)| {
+            match gait(ctx, &id, on.unwrap_or(true))? {
+                Some(result) => json_to_lua(lua, &result),
+                None => Ok(LuaValue::Nil),
+            }
         })?,
     )?;
     anim.set_readonly(true);

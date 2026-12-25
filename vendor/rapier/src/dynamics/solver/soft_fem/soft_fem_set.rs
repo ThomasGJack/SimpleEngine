@@ -141,6 +141,7 @@ impl SoftFemSet {
 
         // `awake` is already sorted by group, so a single pass keeps the group-major order.
         let slots_all = &soft_constraints.slots;
+        let mut slot_lists: Vec<&[u32]> = Vec::new();
         for (ai, awake) in soft_constraints.awake.iter_mut().enumerate() {
             awake.fem = None;
             let sb = unsafe { &*awake.ptr };
@@ -150,12 +151,12 @@ impl SoftFemSet {
             let slots = &slots_all[awake.slot_start..awake.slot_start + awake.num_particles];
             let dt = group_dt(awake.group as usize);
             let system = self.systems.entry(awake.handle).or_default();
-            system.prepare(sb, slots);
             awake.fem = Some(AwakeFem {
                 system: &mut **system as *mut SoftFemSystem,
                 params: *params,
             });
             self.fem_of_awake[ai] = self.active.len() as u32;
+            slot_lists.push(slots);
             self.active.push(ActiveFem {
                 body: awake.ptr,
                 system: &mut **system as *mut SoftFemSystem,
@@ -165,6 +166,19 @@ impl SoftFemSet {
                 num_particles: awake.num_particles as u32,
             });
         }
+
+        // SimpleEngine: every system is its own body's, all are prepared side by side.
+        let prepare = |(fem, slots): (&ActiveFem, &&[u32])| {
+            // SAFETY: one entry per body and per system; the body is only read.
+            unsafe { (*fem.system).prepare(&*fem.body, slots) };
+        };
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::*;
+            (self.active.par_iter().zip(&slot_lists)).for_each(prepare);
+        }
+        #[cfg(not(feature = "parallel"))]
+        (self.active.iter().zip(&slot_lists)).for_each(prepare);
     }
 
     /// The index into `active` of an awake soft body, if it is on the FEM path.
@@ -374,7 +388,11 @@ impl SoftFemSet {
         }
         fem_responses.resize(pool_len as usize, Vector::ZERO);
         contact_responses.resize(contact_len as usize, [0.0; 4]);
-        let slots = self.active.iter().map(|a| a.first_slot + a.num_particles).max();
+        let slots = self
+            .active
+            .iter()
+            .map(|a| a.first_slot + a.num_particles)
+            .max();
         contact_changes.clear();
         contact_changes.resize(slots.unwrap_or(0) as usize, [0.0; 4]);
     }

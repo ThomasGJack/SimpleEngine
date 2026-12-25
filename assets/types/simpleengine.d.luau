@@ -170,6 +170,18 @@ declare liquid: {
     at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
 
+-- Corps humain : chair, muscles, chutes de référence
+declare body: {
+    -- Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
+    fall: (id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?) -> (),
+    -- Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
+    set: (id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?}) -> (),
+    -- Montre la peau, les muscles, le squelette, la déformation de la chair ou l'intérieur du corps, et active body.measure.
+    study: (id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside") -> (),
+    -- Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.
+    measure: (id: EntityId) -> {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?,
+}
+
 -- Gaz réels : pression, fuites, vérins, explosions
 declare gas: {
     -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
@@ -612,6 +624,10 @@ declare anim: {
     hold: (id: EntityId, item: EntityId, bone: string?) -> (),
     -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
     release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
+    -- Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.
+    stride: (id: EntityId, on: boolean?) -> (),
+    -- Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.
+    gait: (id: EntityId, on: boolean?) -> {kind: "standing" | "walking" | "running", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?,
 }
 
 -- Console

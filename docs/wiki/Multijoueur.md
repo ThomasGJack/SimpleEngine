@@ -53,6 +53,8 @@ max_slope = 50      # pente la plus raide (degrés)
 jump_height = 1.0   # hauteur d'un saut (m)
 ```
 
+Pour des joueurs qui bougent comme de vraies personnes, ajoute `motion = "realistic"` dans cette section : ils prennent de l'élan, s'arrêtent en plusieurs pas, ralentissent avant un virage serré et dans un escalier. Sans cette ligne (`"nervous"`), ils obéissent tout de suite, ce qui convient mieux à un jeu d'action.
+
 Pour que les joueurs courent en tenant **Maj** (bouton « Courir » au tactile), ajoute une vitesse de course. L'élan et l'endurance sont facultatifs :
 
 ```toml

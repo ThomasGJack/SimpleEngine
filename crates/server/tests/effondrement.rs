@@ -120,7 +120,7 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
     }
     println!("{shards} morceaux vus, écart {still:.4} m posés, {creeping:.4} m en mouvement");
     assert!(still < 0.05, "{still} m");
-    assert!(creeping < 0.3, "{creeping} m");
+    assert!(creeping < 0.15, "{creeping} m");
     assert!(peak < LIMIT, "{peak} octets/s");
 
     // Arrêt, puis nouveau départ sur la même base.
@@ -154,7 +154,7 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
         worst[0], worst[1]
     );
     assert!(still < 0.02, "{still} m");
-    assert!(worst[0] < 0.05, "{} m", worst[0]);
+    assert!(worst[0] < 0.02, "{} m", worst[0]);
     // Les quelques morceaux qui bougeaient encore à l'arrêt finissent de se poser.
     assert!(worst[1] < 0.2, "{} m", worst[1]);
 }

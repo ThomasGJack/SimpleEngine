@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use se_audio::contact::{BodySpec, Outline, WorldSoundKind, WorldSounds, hear_knock};
+use se_audio::contact::{BodySpec, Outline, Support, WorldSoundKind, WorldSounds, hear_knock};
 use se_audio::{
     AudioEmitter, AudioEngine, AudioListener, AudioOccluder, Bus, Listening, ReverbZone,
     SpatialAudio,
@@ -140,6 +140,8 @@ fn mad_values_never_reach_the_sound_card() {
                     outline: Outline::Box(dice.vector()),
                     mass: (dice.below(2) == 0).then(|| dice.number()),
                     wall: (dice.below(3) == 0).then(|| dice.number()),
+                    support: Support::Free,
+                    fill: 0.0,
                 };
                 let bodies = [
                     (body(&mut dice), dice.number()),
@@ -177,12 +179,16 @@ fn a_sheet_thinner_than_a_millimetre_can_be_struck() {
         outline: Outline::Box(Vec3::new(0.3, 0.0005, 0.2)),
         mass: Some(0.24),
         wall: None,
+        support: Support::Free,
+        fill: 0.0,
     };
     let ground = BodySpec {
         material: "concrete".to_owned(),
         outline: Outline::Box(Vec3::new(20.0, 1.0, 20.0)),
         mass: None,
         wall: None,
+        support: Support::Free,
+        fill: 0.0,
     };
     let bodies = [(sheet, 1.0), (ground, 1.0)];
     let knock = hear_knock(library, WorldSoundKind::Impact, bodies, Vec3::ZERO, 3.0, 1).unwrap();

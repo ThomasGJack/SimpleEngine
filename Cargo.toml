@@ -2,6 +2,7 @@
 exclude = ["vendor"]
 resolver = "3"
 members = [
+    "crates/astro",
     "crates/matter",
     "crates/fidelity",
     "crates/access",
@@ -112,6 +113,7 @@ se_camera = { path = "crates/camera" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
 se_access = { path = "crates/access" }
+se_astro = { path = "crates/astro" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }

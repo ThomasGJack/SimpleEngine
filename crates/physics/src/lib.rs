@@ -44,6 +44,7 @@ pub mod joints;
 mod knocks;
 pub mod layers;
 pub mod load;
+pub mod momentum;
 pub mod near;
 mod pairs;
 pub mod physics3d;
@@ -80,16 +81,20 @@ pub use join::{JointEdit, add_joint, change_joint, joint_states, remove_joint};
 pub use joints::{
     Joint2d, Joint3d, JointKind, JointLine, JointMotor, JointState, Joints2d, Joints3d,
 };
-pub use knocks::{ContactKnocks, Knock, Rub};
+pub use knocks::{ContactKnocks, Knock, Rub, Stance};
 pub use layers::{CollisionLayer, CollisionMask};
+pub use momentum::{CharacterMotion, turn_toward};
 pub use near::{NearPoint, NearSolid};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, KinematicMass, Physics3d, Physics3dConfig,
     Physics3dStats, PhysicsBudget, PhysicsDriver, Reaction, RigidBody3d, Scenery3d,
-    add_physics3d_systems, install_physics3d, physics3d_step, register_physics3d_components,
+    add_physics3d_systems, flesh_depth, install_physics3d, physics3d_step,
+    register_physics3d_components, with_flesh,
 };
 pub use points::Shared;
-pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape};
+pub use query3d::{
+    QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape, surface_in,
+};
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
 pub use statics::{StaticCollider3d, StaticShape3d};

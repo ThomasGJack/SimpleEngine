@@ -246,6 +246,7 @@ pub(crate) mod tests {
                 .into(),
                 ..AnimationClip::default()
             }],
+            body: None,
         }
     }
 
