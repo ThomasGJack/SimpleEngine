@@ -560,7 +560,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
 
-**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). Rien de tout cela n'est encore livré.
+**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). La phase 180 est faite ; le reste n'est pas encore livré.
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 
@@ -622,7 +622,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AQ — Habiller son jeu
 
-### [ ] Phase 180 — Écrans de chargement
+### [x] Phase 180 — Écrans de chargement
 - **Vague :** feuille de route 3
 - **Pourquoi :** un créateur ne peut pas choisir ce que son joueur voit pendant une attente, et le joueur ne sait pas où elle en est.
 - **Déjà là, à réutiliser :** au démarrage d'un jeu 3D, `Warmup` (`crates/client/src/warmup.rs`) crée le moteur, lit les modèles et compile les shaders de la scène sur d'autres fils, et mesure la durée de chaque étape ; les écrans `.seui` ont déjà un nœud `bar`, des thèmes et des transitions ; `assets/ui/loading.seui` donne une maquette ; `scene.load` change de scène.
@@ -641,6 +641,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
   - **coût :** l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
   - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
+- **État (2026-12-25) :** fait. Mesuré sur le PC fixe (RTX 5070 Ti, Dernier Virage, 1600 x 900, qualité haute) : l'écran allonge l'attente de 0,7 % au plus ; pire image 98 ms quand tous les shaders se recompilent, 25 ms quand le pilote les a gardés ; barre à 9 points près au plus sur cinq lancements de suite, lents (25,7 s) et rapides (2,8 s) mêlés, sans jamais reculer. Jeu en ligne qui télécharge ses assets : 4,4 points près, mesuré en conteneur, comme les trois échecs et « Réessayer ». Sur le PC fixe, un petit jeu 2D (Pong) est prêt 50 ms après l'ouverture de sa fenêtre : la barre n'a pas le temps de s'y lire. Pas essayé : un téléphone, et la 3D WebGPU dans un navigateur (seule la vue simplifiée l'a été).
 
 ## Bloc AR — Corps en chair et en muscles
 
