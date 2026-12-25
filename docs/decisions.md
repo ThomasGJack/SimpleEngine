@@ -2676,6 +2676,9 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Courbe mesurée | La ligne porte le point le plus loin de sa loi | Une moyenne cacherait un instant faux |
 | Bancs de lumière, d'images et de vitesse | Leur calcul passe dans `client::fidelity` ; les exemples et le test l'appellent | Une seule mesure : le tableau ne peut pas dire autre chose que le banc |
 | Lumière en qualité basse, moyenne et haute | Suivie, sans tolérance promise : seule une hausse alerte | L'écart de 0,05 est l'objectif des phases 121 et 151, écrit pour l'ultra. La haute échange de la justesse contre de la vitesse : 0,05 à 0,16 mesuré sur RTX 5070 Ti le 25 décembre 2026 |
+| Lumière mesurée comme en jeu | 1080p, joueur là depuis 60 images, référence de 1 024 tirages | Une image isolée ne montre pas ce qu'un joueur voit |
+| Images clés | `golden_capture` garde aussi la scène ; le tableau redessine cette copie | Un changement de niveau n'est pas une perte de fidélité ; sans la scène, l'image ne se rejoue pas |
+| Miel et eau versés ensemble | 16,7 ms par image et 1 % d'images en retard au plus, sur une vraie carte graphique seulement | C'est l'objectif de 60 images par seconde de `banc_ecoulement` |
 | Défaut « lampe » | Lampes doublées dans la salle aux lampes seulement | Le défaut volontaire doit rougir ses lignes et aucune autre |
 | Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
 | Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |

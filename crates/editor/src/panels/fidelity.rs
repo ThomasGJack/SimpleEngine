@@ -49,8 +49,13 @@ fn telling(subject: &SubjectReport) -> Option<&Row> {
         })
 }
 
+/// Place du dessin : rétréci dans un panneau étroit.
+fn drawing(ui: &Ui) -> Vec2 {
+    Vec2::new(DRAWING.x.min(ui.available_width()), DRAWING.y)
+}
+
 fn draw_curve(ui: &mut Ui, curve: &Curve) {
-    let (rect, _) = ui.allocate_exact_size(DRAWING, Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(drawing(ui), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::same(6), color::viewport());
     let all = || curve.measured.iter().chain(&curve.expected);
@@ -91,15 +96,13 @@ fn draw_curve(ui: &mut Ui, curve: &Curve) {
         rect.right_bottom() - Vec2::new(6.0, 3.0),
         Align2::RIGHT_BOTTOM,
         &curve.x,
-        small.clone(),
-        color::muted(),
-    );
-    painter.text(
-        rect.right_top() + Vec2::new(-6.0, 3.0),
-        Align2::RIGHT_TOP,
-        "orange : moteur, gris : référence",
         small,
         color::muted(),
+    );
+    ui.label(
+        RichText::new("Orange : moteur. Gris : référence.")
+            .small()
+            .color(color::muted()),
     );
 }
 
@@ -108,7 +111,7 @@ fn draw_bars(ui: &mut Ui, subject: &SubjectReport) {
     let mut rows: Vec<&Row> = subject.rows.iter().filter(|r| r.used.is_some()).collect();
     rows.sort_by(|a, b| b.used.unwrap_or(0.0).total_cmp(&a.used.unwrap_or(0.0)));
     rows.truncate(BARS);
-    let (rect, _) = ui.allocate_exact_size(DRAWING, Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(drawing(ui), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::same(6), color::viewport());
     let inner = rect.shrink2(Vec2::new(10.0, 16.0));
@@ -164,6 +167,8 @@ impl FidelityPanel {
     }
 
     fn draw_pictures(&mut self, ui: &mut Ui, row: &Row) {
+        let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+        let width = half.min(DRAWING.x * 0.75);
         ui.horizontal(|ui| {
             for (i, picture) in row.pictures.iter().take(2).enumerate() {
                 let Some(texture) = self.texture(ui, format!("{}#{i}", row.id), picture) else {
@@ -171,7 +176,6 @@ impl FidelityPanel {
                 };
                 ui.vertical(|ui| {
                     let size = texture.resolution_vec2();
-                    let width = DRAWING.x * 0.75;
                     ui.image((texture.id(), Vec2::new(width, width * size.y / size.x)));
                     ui.label(RichText::new(&picture.title).small().color(color::muted()));
                 });
@@ -182,7 +186,7 @@ impl FidelityPanel {
     fn subject(&mut self, ui: &mut Ui, subject: &SubjectReport) {
         theme::panel_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(&subject.title).strong());
                 theme::pill(ui, subject.verdict.text(), verdict_color(subject.verdict));
             });

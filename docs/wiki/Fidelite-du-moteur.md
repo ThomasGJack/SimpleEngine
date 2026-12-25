@@ -6,7 +6,7 @@ SimpleEngine se compare à la réalité : lois de la physique, essais publiés, 
 
 Ouvre le panneau **Fidélité** et clique sur **Vérifier le moteur**. Il n'y a rien à régler, et ton jeu n'est pas touché. Chaque sujet reçoit un mot, une phrase, et une courbe ou une image.
 
-**Tout vérifier** ajoute les essais longs et mesure la lumière à toutes les qualités. C'est à faire avant de publier une version.
+**Vérifier le moteur** juge la lumière en qualité ultra, celle qui promet une image juste. **Tout vérifier** ajoute les essais longs et suit aussi les qualités plus rapides, qui n'alertent que si elles se dégradent. C'est à faire avant de publier une version.
 
 | Mot | Ce qu'il veut dire |
 |---|---|
@@ -51,6 +51,10 @@ take = "max"
 ```
 
 La scène est jouée telle quelle pendant deux secondes, sans fenêtre, et le tableau garde la plus grande hauteur. `take` accepte aussi `last`, `min`, `mean`, `time_below` et `time_above` (avec `level`). Seule la physique y tourne : les scripts ne sont pas lancés.
+
+## Images clés de ton jeu
+
+Demande à l'IA de garder une image d'une scène (`golden_capture`). L'image est rangée dans le dossier `golden` avec une copie de la scène, et le tableau la redessine à chaque vérification : si le rendu du moteur change, la ligne passe au rouge et montre les pixels en cause. Modifier ta scène ensuite ne déclenche rien.
 
 ## En ligne de commande
 

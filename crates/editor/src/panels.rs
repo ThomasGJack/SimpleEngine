@@ -972,7 +972,8 @@ impl EditorUi {
             .map(|(_, rect)| *rect)
     }
 
-    fn focus_tab(&mut self, tab: Tab) {
+    /// Montre le panneau `tab`, ouvert au besoin.
+    pub fn focus_tab(&mut self, tab: Tab) {
         if self.os_windows.contains(&tab) {
             self.window_requests.push(WindowRequest::Focus(tab));
             return;
