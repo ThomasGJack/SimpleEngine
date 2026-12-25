@@ -66,7 +66,13 @@ impl Viewer<'_> {
         let Some(plan) = plan else {
             return false;
         };
+        // L'objet créé est choisi : ses réglages s'affichent aussitôt.
+        let made = plan.as_ref().ok().map(|p| p.id);
         self.run_destruction(plan);
+        if made.is_some_and(|id| se_command::entity_by_id(&mut self.state.engine.world, id).is_ok())
+        {
+            self.state.select(made);
+        }
         true
     }
 
@@ -85,8 +91,12 @@ impl Viewer<'_> {
         bench_command(&mut self.state.engine.world, &registry, request).map(|(plan, _)| plan)
     }
 
-    /// Réglages d'une machine d'essai : matière, essai, relance et résultat.
-    fn bench_ui(&mut self, ui: &mut Ui, id: EntityId, bench: &TestBench) {
+    /// Réglages d'une machine d'essai : matière, essai, relance et résultat. En haut de
+    /// l'inspecteur : c'est pour eux qu'on la choisit.
+    pub(super) fn bench_ui(&mut self, ui: &mut Ui, id: EntityId, entity: Entity) {
+        let Some(bench) = self.state.engine.world.get::<TestBench>(entity).cloned() else {
+            return;
+        };
         theme::section(ui, "Machine d'essai");
         let mut request = None;
         let state = describe_state(&mut self.state.engine.world, Some(id));
@@ -146,8 +156,7 @@ impl Viewer<'_> {
     }
 
     pub(super) fn destruction_ui(&mut self, ui: &mut Ui, id: EntityId, entity: Entity) {
-        if let Some(bench) = self.state.engine.world.get::<TestBench>(entity).cloned() {
-            self.bench_ui(ui, id, &bench);
+        if self.state.engine.world.get::<TestBench>(entity).is_some() {
             return;
         }
         let world = &self.state.engine.world;
