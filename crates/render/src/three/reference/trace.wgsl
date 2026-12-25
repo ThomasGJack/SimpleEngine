@@ -1333,6 +1333,10 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
                 // Part opaque du verre : diffus simple, déjà éclairé plus haut par ces sources.
                 lit_glass = s.front && bounce <= max_bounces;
+                if leaving {
+                    leaving = false;
+                    first.reflected_t = 0.0;
+                }
                 s.metallic = 0.0;
                 s.roughness = 1.0;
             }
