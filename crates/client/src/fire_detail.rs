@@ -70,7 +70,7 @@ pub(crate) fn share(
         for v in volumes.iter_mut().filter(flames) {
             let zone = *known.entry(v.key).or_insert_with(|| zones.add());
             let length = fire_length(v.params.heat_kw);
-            let half = Vec3::from(v.params.size) * 0.5;
+            let half = v.params.size * 0.5;
             let middle = origin + (v.position + Vec3::Y * half.y).as_dvec3();
             let blur = BLUR * length / se_render::COARSEST_FINENESS;
             let seen = eyes.iter().map(|e| e.pixels(middle, half.length(), blur));

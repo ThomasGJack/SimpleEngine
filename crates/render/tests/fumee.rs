@@ -234,7 +234,7 @@ fn the_wind_leans_the_top_of_a_flame_more_than_its_foot() {
     println!("vent à 5 cm, 40 cm et 2 m : {speed:.2?} m/s");
     assert!(speed[0] < 0.6 * speed[2] && speed[1] > speed[0]);
     // Place du gaz chaud, à deux hauteurs.
-    let mut hot = |y: f32| {
+    let hot = |y: f32| {
         let line: Vec<Vec3> = (0..40)
             .map(|i| Vec3::new(-0.4 + 0.05 * i as f32, y, 0.0))
             .collect();
