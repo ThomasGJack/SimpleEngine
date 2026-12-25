@@ -946,7 +946,7 @@ impl Renderer3d {
         // Phase 75 : le verre passe par Vitrail (transparence sans tri) entre les décals et
         // les particules.
         if self.effects.has_particles() {
-            self.bind_particles(gpu);
+            self.bind_particles(gpu, encoder, size);
         }
         if volumes > 0
             && let Some(depth) = self.post.scene_views().map(|(d, _)| d)
