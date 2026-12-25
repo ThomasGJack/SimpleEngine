@@ -418,7 +418,7 @@ Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra e
 | Miroir | 0,022 | 0,039 | 0,033 |
 | Verre | 0,030 | 0,072 | 0,051 |
 | Métal rugueux | 0,043 | 0,057 | 0,057 |
-| Rue mouillée de nuit | 0,058 | 0,112 | 0,112 |
+| Rue mouillée de nuit | 0,058 | 0,112 | 0,102 |
 
 L'écart à l'arrêt ne change pas. Le test `ultra_mirrors_and_glass_leave_no_trail` compte les pixels faux après une marche de côté : 520 avant, 16 après.
 

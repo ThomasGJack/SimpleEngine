@@ -238,7 +238,11 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Rugosité sous laquelle un reflet montre des objets aux bords nets.
-const CRISP: f32 = 0.06;
+const CRISP: f32 = 0.15;
+// Rugosité d'un miroir, dont l'image d'avant s'oublie d'un coup ; un sol mouillé en garde
+// quelques tirages, sinon il serait granuleux.
+const POLISHED: f32 = 0.06;
+const WET_KEPT: f32 = 4.0;
 
 // Déplacement à l'écran (part de l'image) de plus d'un quart de pixel.
 fn slides(by: vec2<f32>) -> bool {
@@ -298,7 +302,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     // Reflet net qui glisse sur sa surface : sans tirage de cette image, on ne sait pas quel objet
     // le pixel montre maintenant.
-    if old.roughness < CRISP && state.z > 0.0 {
+    if old.roughness < POLISHED && state.z > 0.0 {
         let image = world + normalize(world - params.camera.xyz) * state.z;
         if slides(shift(image) - shift(world)) {
             return ALWAYS;
@@ -588,7 +592,11 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     seen = recall(back, g, t);
                     if crisp && slides(slide) && !shows(seen, depth) {
                         // L'image d'avant montrait autre chose à cet endroit du reflet.
-                        seen.specular_weight = 0.0;
+                        if g.roughness < POLISHED {
+                            seen.specular_weight = 0.0;
+                        } else {
+                            seen.state.y = min(seen.state.y, WET_KEPT);
+                        }
                     }
                     if crisp && slides(slide) {
                         state.z = depth;
