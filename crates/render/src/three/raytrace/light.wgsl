@@ -262,6 +262,7 @@ fn same_image(a: f32, b: f32) -> bool {
 
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.6;
+const STILL_GRAIN: f32 = 0.15;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
 const NEW: vec2<f32> = vec2<f32>(1.0, 1.0);
@@ -323,7 +324,10 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
-    if count < 12.0 {
+    // Vue immobile : un pixel au grain moyen garde un tirage sur deux, sinon ce grain reste en taches
+    // larges et pâles dans la moyenne.
+    let grainy = params.pace.y == 1u && spread.x + spread.y > STILL_GRAIN * (l.x + l.y);
+    if count < 12.0 || grainy {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
     return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
