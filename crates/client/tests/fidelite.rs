@@ -54,13 +54,19 @@ probe = "light"
 measure = "piece_fermee/still"
 "#;
 
-fn run(tolerance: [f32; 2], defect: Option<Defect>) -> Report {
+fn run(tolerance: [f32; 2], defect: Option<Defect>, kept: &Path) -> Report {
     let text = LINES
         .replace("SALLE", &tolerance[0].to_string())
         .replace("PIECE", &tolerance[1].to_string());
     Board::new(
         vec![Subject::parse("essai", &text).unwrap()],
-        vec![Box::new(Light::new(assets(), small()))],
+        vec![Box::new(Light::new(
+            assets(),
+            LightTrial {
+                references: Some(kept.to_owned()),
+                ..small()
+            },
+        ))],
     )
     .unwrap()
     .run(
@@ -93,15 +99,20 @@ fn a_lamp_twice_too_bright_only_reddens_its_scene() {
     println!("seul : {alone:?}");
     let tolerance = alone.map(|v| v * 1.05);
     let measured = |r: &Report| r.rows().map(|r| r.measured).collect::<Vec<_>>();
-    let healthy = run(tolerance, None);
+    // Les images de référence se gardent d'un tableau à l'autre, sans rien changer aux écarts.
+    let kept = std::env::temp_dir().join(format!("se_fidelite_refs_{}", std::process::id()));
+    let healthy = run(tolerance, None, &kept);
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 4);
     assert_eq!(measured(&healthy), alone.map(|v| Some(f64::from(v))));
     assert!(healthy.red().next().is_none());
-    let faulty = run(tolerance, Some(Defect::Lamp));
+    let faulty = run(tolerance, Some(Defect::Lamp), &kept);
     println!("lampes trop fortes : {:?}", measured(&faulty));
     let red: Vec<&Row> = faulty.red().collect();
     assert_eq!(red.len(), 1);
     assert_eq!(red[0].id, "lumiere/salle@low");
     assert_eq!(measured(&faulty)[1], measured(&healthy)[1]);
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 4);
+    std::fs::remove_dir_all(&kept).unwrap();
     // De quoi voir l'écart : le moteur et la référence.
     assert_eq!(red[0].pictures.len(), 2);
 }

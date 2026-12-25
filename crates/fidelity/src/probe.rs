@@ -17,6 +17,8 @@ pub struct Ask<'a> {
     pub quality: &'a str,
     /// Défaut simulé.
     pub defect: Option<Defect>,
+    /// Mode complet : ce qu'une sonde garde d'une fois à l'autre se refait.
+    pub fresh: bool,
     /// Dossier où chercher les scènes citées par les lignes.
     pub assets: Option<&'a Path>,
 }

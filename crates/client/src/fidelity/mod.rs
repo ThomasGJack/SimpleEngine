@@ -51,16 +51,37 @@ impl Light {
     }
 }
 
+/// Tirages par pixel de l'image de référence. En ultra, le grain d'une référence plus rapide
+/// (0,028 à 2 048 tirages) compterait dans un écart jugé à 0,05 ; ailleurs l'écart est bien
+/// plus grand que lui.
+const FINE: u32 = 4096;
+const QUICK: u32 = 512;
+
 /// Réglages du tableau : l'image d'un joueur déjà là depuis une seconde, en 1080p. L'exemple
 /// `banc_ecart_lumiere` rend les mêmes valeurs avec les mêmes.
 #[must_use]
 pub fn light_trial() -> LightTrial {
     LightTrial {
-        samples: 512,
+        samples: FINE,
         game: true,
         settle: 60,
         ..LightTrial::default()
     }
+}
+
+/// Efface les images de référence gardées pour `quality` : le mode complet les refait.
+fn forget(folder: &Path, quality: RenderQuality) -> std::io::Result<()> {
+    let mark = format!("_{quality:?}_");
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().contains(&mark))
+        {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 impl Probe for Light {
@@ -82,6 +103,12 @@ impl Probe for Light {
         let (w, h) = self.trial.size;
         let mut renderer =
             OffscreenRenderer::new(w, h).map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        if let Some(folder) = &self.trial.references {
+            std::fs::create_dir_all(folder).map_err(failed)?;
+            if ask.fresh {
+                forget(folder, quality).map_err(failed)?;
+            }
+        }
         let mut out = Vec::new();
         for scene in light::SCENES
             .into_iter()
@@ -90,6 +117,11 @@ impl Probe for Light {
             let faulty = ask.defect == Some(Defect::Lamp) && scene == FAULTY_SCENE;
             let trial = LightTrial {
                 quality,
+                samples: if quality == RenderQuality::Ultra {
+                    self.trial.samples
+                } else {
+                    self.trial.samples.min(QUICK)
+                },
                 lamps: if faulty { 2.0 } else { 1.0 },
                 ..self.trial.clone()
             };
@@ -270,6 +302,10 @@ impl Probe for Pour {
 /// Référence illisible.
 pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, FidelityError> {
     let mut board = Board::builtin()?;
+    let trial = LightTrial {
+        references: Some(project.join(PERF_FOLDER).join("references")),
+        ..trial
+    };
     board.add_probe(Box::new(Light::new(assets.to_path_buf(), trial)));
     board.add_probe(Box::new(Images {
         assets: assets.to_path_buf(),
