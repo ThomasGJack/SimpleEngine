@@ -416,13 +416,13 @@ fn falls_the_same_a_hundred_kilometres_away() {
         for (a, b) in near.rag.points.iter().zip(&away.rag.points) {
             worst = worst.max(Vec3::from(*a).distance(Vec3::from(*b)));
         }
-        // À un dixième de millimètre près tant que seuls les pieds appuient, puis à moins d'un millimètre : les efforts de contact
-        // sont arrondis à 32 bits. Au-delà du tick 20, un tel écart décide d'un contact : la chute
-        // reste la même, au détail près.
+        // À un dixième de millimètre près tant que seuls les pieds appuient, puis à moins d'un
+        // millimètre : l'arrondi grandit de choc en choc. À partir du tick 18 (le corps atteint les
+        // marches), un tel écart décide d'un contact : la chute reste la même, au détail près.
         let limit = match tick {
             0..5 => 1e-6,
             5..12 => 2e-4,
-            12..20 => 1e-3,
+            12..18 => 1e-3,
             _ => 0.5,
         };
         assert!(worst < limit, "tick {tick} : écart de {worst} m");

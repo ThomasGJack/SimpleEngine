@@ -106,6 +106,14 @@ impl ImpactTrace {
         }
     }
 
+    /// Le corps appuyait sur quelque chose au dernier sous-pas.
+    #[must_use]
+    pub fn touches(&self) -> bool {
+        self.samples
+            .back()
+            .is_some_and(|s| s.impulse.length() > 50.0 * s.dt)
+    }
+
     /// Sous-pas gardés, du plus ancien au plus récent.
     pub fn samples(&self) -> impl Iterator<Item = &ImpactSample> {
         self.samples.iter()

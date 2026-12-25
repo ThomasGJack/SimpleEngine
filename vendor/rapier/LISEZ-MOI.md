@@ -23,6 +23,7 @@ les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire
 | `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
 | `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
 | `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
+| `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` | Le frottement total d'un appui n'était rendu nulle part : la force au sol ne pouvait pas se mesurer | Il est écrit dans `tangent_impulse`, resté inutilisé avec ce frottement (le résultat des chocs ne change pas) |
 
 ## Contacts 3D : positions en 64 bits, efforts en 32 bits
 

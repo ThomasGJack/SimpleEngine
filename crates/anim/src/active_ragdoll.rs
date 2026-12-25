@@ -121,6 +121,10 @@ pub struct Launch {
     /// Tonus pendant cette chute : 1 = conscient, 0 = évanoui.
     #[serde(default = "one")]
     pub tone: f32,
+    /// Part de ce tonus gardée par les genoux : sous 1 ils cèdent les premiers, comme quand les
+    /// jambes butent sur un obstacle bas.
+    #[serde(default = "one")]
+    pub knees: f32,
 }
 
 impl Default for Launch {
@@ -129,6 +133,7 @@ impl Default for Launch {
             velocity: [0.0; 3],
             spin: [0.0; 3],
             tone: 1.0,
+            knees: 1.0,
         }
     }
 }
@@ -167,12 +172,18 @@ pub struct ActiveRagdoll {
     /// Tonus de la chute en cours, voir [`Launch::tone`] (calculé).
     #[serde(default = "one")]
     pub tone: f32,
+    /// Tonus des genoux de la chute en cours, voir [`Launch::knees`] (calculé).
+    #[serde(default = "one")]
+    pub knees: f32,
     /// Amortit une chute sur les pieds par une roulade quand l'élan et la place le permettent.
     #[serde(default = "yes")]
     pub roll: bool,
     /// Secondes depuis que les pieds ont touché, pendant une roulade ; 0 sinon (calculé).
     #[serde(default)]
     pub rolling: f32,
+    /// La roulade en cours est passée par-dessus la tête.
+    #[serde(skip)]
+    pub rolled_over: bool,
     /// Temps passé dans l'état (calculé).
     #[serde(default)]
     pub timer: f32,
@@ -245,8 +256,10 @@ impl Default for ActiveRagdoll {
             trip: [0.0; 3],
             launch: None,
             tone: 1.0,
+            knees: 1.0,
             roll: true,
             rolling: 0.0,
+            rolled_over: false,
             timer: 0.0,
             falls: 0,
             physics_weight: 0.0,
@@ -646,7 +659,7 @@ fn fitted_shape(skin: &BoneSkin, skeleton: &Skeleton, rest: &[Mat4]) -> Shape {
             // Une semelle est plate jusqu'aux bords.
             let border = match skin.part {
                 BodyPart::Foot => 0.0,
-                _ => 0.7,
+                _ => 0.9,
             } * thin;
             Shape::Rounded(
                 at(g.center.x, g.center.y, full * 0.5),
@@ -978,6 +991,32 @@ impl Rig {
         let mut felt = self.felt();
         if let Some(sample) = felt.impulses.measure(world, &self.pads, h) {
             felt.trace.push(sample);
+        }
+    }
+
+    /// Les mains et les pieds entretiennent la rotation d'une roulade autour de `axis`, tant que
+    /// le corps touche quelque chose. L'élan du corps entier n'en change pas.
+    fn keep_rolling(&self, world: &mut rp::PhysicsWorld, axis: Vec3, h: f32) {
+        if !self.felt().trace.touches() {
+            return;
+        }
+        let (center, speed) = self.center_of_mass(world);
+        let (mut turning, mut inertia) = (0.0, 0.0);
+        for (k, part) in self.parts.iter().enumerate() {
+            if let Some(b) = self.body(world, k) {
+                let arm = self.near(b.center_of_mass()) - center;
+                turning += part.mass * arm.cross(gv(b.linvel()) - speed).dot(axis);
+                inertia += part.mass * axis.cross(arm).length_squared();
+            }
+        }
+        let [wanted, force] = ROLL_SPIN;
+        let gain = (wanted - turning / inertia.max(0.1)).clamp(0.0, force * h);
+        for k in 0..self.parts.len() {
+            if let Some(b) = self.body_mut(world, k) {
+                let arm = self.near(b.center_of_mass()) - center;
+                b.set_linvel(b.linvel() + rv(axis.cross(arm) * gain), true);
+                b.set_angvel(b.angvel() + rv(axis * gain), true);
+            }
         }
     }
 
@@ -1377,6 +1416,8 @@ fn to_local_center(world: &rp::PhysicsWorld, collider: rp::ColliderHandle) -> Ve
 /// Tonus d'un état : fréquence propre des muscles (Hz) par groupe, et équilibre assisté.
 struct Tone {
     legs: f32,
+    /// Part du tonus des jambes gardée par les genoux.
+    knees: f32,
     trunk: f32,
     neck: f32,
     arms: f32,
@@ -1387,25 +1428,158 @@ fn tone(state: RagdollState) -> Tone {
     match state {
         RagdollState::Stumbling => Tone {
             legs: 6.0,
+            knees: 1.0,
             trunk: 6.0,
             neck: 5.0,
             arms: 4.0,
             assist: true,
         },
         RagdollState::Falling => Tone {
-            legs: 1.6,
-            trunk: 2.8,
+            legs: 7.0,
+            knees: 1.0,
+            trunk: 6.0,
             neck: 3.5,
             arms: 6.0,
             assist: false,
         },
         _ => Tone {
             legs: 0.8,
+            knees: 1.0,
             trunk: 1.0,
             neck: 1.2,
             arms: 0.8,
             assist: false,
         },
+    }
+}
+
+/// Muscles d'une roulade : le corps se tient en boule.
+const ROLL_TONE: Tone = Tone {
+    legs: 8.0,
+    knees: 1.0,
+    trunk: 5.0,
+    neck: 6.0,
+    arms: 5.0,
+    assist: false,
+};
+/// Durée d'une roulade avant que les muscles ne se relâchent (s).
+const ROLL_TIME: f32 = 2.0;
+/// Vitesses à partir desquelles une réception sur les pieds se finit en roulade (m/s) : vers
+/// l'avant, et vers le bas.
+const ROLL_SPEED: [f32; 2] = [1.3, 2.5];
+/// Place libre qu'il faut devant soi pour rouler (m).
+const ROLL_ROOM: f32 = 1.6;
+/// Temps pendant lequel les jambes plient avant que le corps ne se mette en boule (s).
+const ROLL_ABSORB: f32 = 0.1;
+/// Temps que mettent les muscles à lâcher pendant un malaise (s).
+const FAINT_TIME: f32 = 0.6;
+/// Rotation (rad/s) qu'entretiennent les appuis pendant une roulade, et leur force (rad/s²).
+const ROLL_SPIN: [f32; 2] = [6.0, 14.0];
+
+/// Inclinaison du torse vers `dir` (degrés) : 0 debout, 90 à plat ventre, ±180 la tête en bas,
+/// −90 sur le dos.
+fn pitch(rig: &Rig, world: &rp::PhysicsWorld, torso: usize, dir: Vec3) -> f32 {
+    let up = rig.part_pose(world, torso).1 * rig.parts[torso].rest_rot.inverse() * Vec3::Y;
+    up.dot(dir).atan2(up.y).to_degrees()
+}
+
+/// Avance la roulade en cours, ou la commence : réception sur les pieds avec de l'élan, ou chute
+/// en avant vers un sol qui descend.
+fn rolls(
+    rag: &mut ActiveRagdoll,
+    s: &RagdollSim,
+    bones: &Bones,
+    physics: &Physics3d,
+    dt: f32,
+) -> bool {
+    if rag.state != RagdollState::Falling || !rag.roll || !rag.protect || rag.tone <= 0.5 {
+        return false;
+    }
+    if rag.rolling > 0.0 {
+        rag.rolling += dt;
+        return true;
+    }
+    let world = physics.rapier();
+    let part = |node: Option<usize>| s.0.of_node.get(node?).copied().flatten();
+    let (Some(torso), Some(left), Some(right)) =
+        (part(bones.torso), part(bones.feet[0]), part(bones.feet[1]))
+    else {
+        return false;
+    };
+    let (center, speed) = s.0.center_of_mass(world);
+    let ahead = horizontal(speed);
+    let Some(dir) = ahead.try_normalize() else {
+        return false;
+    };
+    // On roule vers l'avant : ni de côté ni en arrière.
+    let turn = s.0.part_pose(world, torso).1 * s.0.parts[torso].rest_rot.inverse();
+    if ahead.length() < ROLL_SPEED[0] || horizontal(turn * Vec3::NEG_Z).dot(dir) < 0.4 {
+        return false;
+    }
+    let feet = [left, right].map(|k| s.0.part_pose(world, k).0);
+    let filter = solid(s.0.entity, rag.origin);
+    let floor = |at: Vec3| {
+        physics
+            .ground_below(at + Vec3::Y * 0.3, GROUND_DEPTH, &filter)
+            .map(|hit| hit.point.y)
+    };
+    let low = feet[0].y.min(feet[1].y);
+    let Some(ground) = floor(feet[0].midpoint(feet[1])) else {
+        return false;
+    };
+    let lean = pitch(&s.0, world, torso, dir);
+    let landing = speed.y < -ROLL_SPEED[1] && low - ground < 0.25 && lean.abs() < 40.0;
+    let downhill = || {
+        (25.0..120.0).contains(&lean)
+            && floor(center + dir * 0.7).is_some_and(|below| ground - below > 0.35)
+    };
+    if !landing && !downhill() {
+        return false;
+    }
+    let path = RayQuery3d {
+        origin: center,
+        dir,
+        max_distance: ROLL_ROOM,
+    };
+    if ray_in(world, &path, &filter).is_some_and(|hit| hit.normal.y < 0.5) {
+        return false;
+    }
+    rag.fall_dir = dir.to_array();
+    rag.rolling = if landing { dt } else { ROLL_ABSORB };
+    true
+}
+
+/// Pose visée pendant une roulade : jambes qui plient, puis boule, puis assis quand le torse est
+/// revenu à l'endroit. `turned` : voir [`pitch`].
+fn roll_pose(s: &Rig, skeleton: &Skeleton, goal: &mut [Quat], rag: &ActiveRagdoll, turned: f32) {
+    // Flexions (degrés) : buste, cou, hanche, genou, épaule, coude.
+    let bend = if rag.rolling < ROLL_ABSORB {
+        [35.0, 25.0, 75.0, 60.0, 95.0, 25.0]
+    } else if rag.rolled_over && (-65.0..50.0).contains(&turned) {
+        [30.0, 30.0, 85.0, 70.0, 60.0, 40.0]
+    } else if (0.0..100.0).contains(&turned) {
+        // Les mains vont chercher le sol, les hanches passent au-dessus.
+        [58.0, 45.0, 100.0, 50.0, 140.0, 45.0]
+    } else {
+        [55.0, 45.0, 120.0, 115.0, 90.0, 80.0]
+    };
+    for part in &s.parts {
+        let Some(up) = skeleton.nodes[part.node].parent else {
+            continue;
+        };
+        let angle: f32 = match part.role {
+            Role::Spine => -bend[0],
+            Role::Neck => -bend[1],
+            Role::Hip(_) => bend[2],
+            Role::Knee => -bend[3],
+            Role::Shoulder(_) => bend[4],
+            Role::Elbow => bend[5],
+            Role::Ankle(_) | Role::Wrist(_) => 0.0,
+            Role::Pelvis | Role::Generic => continue,
+        };
+        let flex = Quat::from_rotation_x(angle.to_radians());
+        let parent = goal[up] * part.parent_rest_rot.inverse();
+        goal[part.node] = parent * flex * part.rest_rot;
     }
 }
 
@@ -1527,6 +1701,7 @@ pub fn step(
                     let dir = horizontal(carried).try_normalize();
                     start_fall(rag, dir.unwrap_or_else(|| ahead.normalize_or(Vec3::NEG_Z)));
                     rag.tone = launch.tone;
+                    rag.knees = launch.knees;
                 }
                 apply_impulses(&s.0, world, skeleton, &rag.push_bone, push, trip);
                 prepare_step(
@@ -1882,19 +2057,38 @@ fn prepare_step(
 ) {
     let mut strength = rag.strength.max(0.0);
     if rag.state == RagdollState::Falling {
-        strength *= rag.tone;
+        // Un malaise ne coupe pas les muscles d'un coup : ils lâchent en une demi-seconde.
+        let kept = (-rag.timer / FAINT_TIME).exp();
+        strength *= rag.tone + (1.0 - rag.tone) * kept;
     }
-    let relaxed = rag.state == RagdollState::Falling && rag.calm > 0.0;
-    let t = tone(if relaxed {
-        RagdollState::Down
+    let relaxed = rag.state == RagdollState::Falling && (rag.calm > 0.0 || rag.rolling > ROLL_TIME);
+    let rolling = !relaxed && rolls(rag, s, bones, physics, dt);
+    let mut t = if rolling {
+        ROLL_TONE
     } else {
-        rag.state
-    });
+        tone(if relaxed {
+            RagdollState::Down
+        } else {
+            rag.state
+        })
+    };
+    if rag.state == RagdollState::Falling && !rolling {
+        t.knees = rag.knees;
+    }
     // Pose visée par les muscles : animation, avec le réflexe de protection pendant la chute.
     let mut goal_rot = target_rot.to_vec();
     if rag.state == RagdollState::Falling && rag.protect && rag.tone > 0.5 && !relaxed {
         let dir = Vec3::from(rag.fall_dir);
-        protect_pose(&s.0, skeleton, &mut goal_rot, dir, target_rot);
+        if rolling {
+            let turned = bones
+                .torso
+                .and_then(|i| s.0.of_node.get(i).copied().flatten())
+                .map_or(0.0, |k| pitch(&s.0, physics.rapier(), k, dir));
+            rag.rolled_over |= !(-70.0..110.0).contains(&turned);
+            roll_pose(&s.0, skeleton, &mut goal_rot, rag, turned);
+        } else {
+            protect_pose(&s.0, skeleton, &mut goal_rot, dir, target_rot);
+        }
     }
     // Pas de rattrapage : les pieds visent le dessous du corps, à vitesse limitée.
     let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
@@ -1918,9 +2112,20 @@ fn prepare_step(
         feet,
         strength,
     });
+    // Une fois le torse revenu à l'endroit, plus rien ne l'entraîne.
+    let turned = bones
+        .torso
+        .and_then(|i| s.0.of_node.get(i).copied().flatten())
+        .map_or(0.0, |k| {
+            pitch(&s.0, physics.rapier(), k, Vec3::from(rag.fall_dir))
+        });
+    let done = rag.rolled_over && (-40.0..30.0).contains(&turned);
+    let spin = (rolling && !done && rag.rolling < ROLL_TIME)
+        .then(|| Vec3::Y.cross(Vec3::from(rag.fall_dir)).normalize_or_zero());
     let driver = RagdollDriver {
         rig: Arc::clone(&s.0),
         balance,
+        spin,
     };
     physics.set_driver(s.0.entity, Box::new(driver));
 }
@@ -1960,7 +2165,9 @@ fn start_fall(rag: &mut ActiveRagdoll, dir: Vec3) {
     rag.falls += 1;
     rag.tries = 0;
     rag.tone = 1.0;
+    rag.knees = 1.0;
     rag.rolling = 0.0;
+    rag.rolled_over = false;
     rag.fall_dir = dir.to_array();
 }
 
@@ -1982,6 +2189,7 @@ fn apply_muscles(
             continue;
         };
         let freq = match part.role {
+            Role::Knee => t.legs * t.knees,
             r if r.is_leg() => t.legs,
             r if r.is_arm() => t.arms,
             Role::Neck => t.neck,
@@ -2108,6 +2316,8 @@ struct Balance {
 struct RagdollDriver {
     rig: Arc<Rig>,
     balance: Option<Balance>,
+    /// Axe d'une roulade en cours.
+    spin: Option<Vec3>,
 }
 
 impl PhysicsDriver for RagdollDriver {
@@ -2123,6 +2333,9 @@ impl PhysicsDriver for RagdollDriver {
                 apply_balance(rig, world, balance, h);
             }
         });
+        if let Some(axis) = self.spin {
+            self.rig.keep_rolling(world, axis, h);
+        }
         self.rig.press(world, h);
     }
 }
@@ -2186,7 +2399,16 @@ fn apply_balance(s: &Rig, world: &mut rp::PhysicsWorld, b: &Balance, h: f32) {
 /// légèrement fléchis, tête rentrée.
 fn protect_pose(s: &Rig, skeleton: &Skeleton, goal: &mut [Quat], dir: Vec3, target_rot: &[Quat]) {
     let dir = horizontal(dir).normalize_or(Vec3::NEG_Z);
-    let reach = (dir * 0.8 + Vec3::NEG_Y * 0.6).normalize();
+    let reach = (dir * 0.95 + Vec3::NEG_Y * 0.3).normalize();
+    // Buste et jambes se tendent : on tombe de toute sa longueur, pas plié dans le pas en cours.
+    for part in &s.parts {
+        if !matches!(part.role, Role::Spine | Role::Hip(_) | Role::Knee) {
+            continue;
+        }
+        if let Some(up) = skeleton.nodes[part.node].parent {
+            goal[part.node] = goal[up] * part.parent_rest_rot.inverse() * part.rest_rot;
+        }
+    }
     for part in &s.parts {
         match part.role {
             Role::Shoulder(_) => {

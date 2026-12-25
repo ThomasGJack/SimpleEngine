@@ -51,6 +51,8 @@ pub struct FallScene {
     pub turn: Vec3,
     /// Marche avant la chute : vitesse vers l'avant (m/s) ; 0 = immobile.
     pub walk: f32,
+    /// Moment du pas où la chute commence (part du cycle de marche).
+    pub stride: f32,
     /// Instant de la chute (s).
     pub at: f32,
     /// Élan donné à cet instant.
@@ -126,6 +128,7 @@ impl ReferenceFall {
             start: Vec3::ZERO,
             turn: Vec3::ZERO,
             walk: 0.0,
+            stride: 0.0,
             at: 0.5,
             launch: Launch::default(),
             seconds: 4.0,
@@ -136,11 +139,14 @@ impl ReferenceFall {
             Self::Trip => FallScene {
                 blocks: vec![
                     floor,
-                    block(Vec3::new(0.0, 0.09, -0.42), Vec3::new(0.7, 0.09, 0.06)),
+                    block(Vec3::new(0.0, 0.09, -0.3), Vec3::new(0.7, 0.09, 0.18)),
                 ],
                 walk: 1.1,
+                stride: 2.0 / 3.0,
                 launch: Launch {
                     velocity: [0.0, 0.0, -1.1],
+                    tone: 0.8,
+                    knees: 0.6,
                     ..Launch::default()
                 },
                 pelvis_speed: 2.1,
@@ -158,7 +164,8 @@ impl ReferenceFall {
             },
             Self::Faint => FallScene {
                 launch: Launch {
-                    tone: 0.02,
+                    velocity: [0.0, 0.0, -0.3],
+                    tone: 0.1,
                     ..Launch::default()
                 },
                 pelvis_speed: 2.3,
@@ -168,7 +175,7 @@ impl ReferenceFall {
             Self::Stairs => {
                 let (rise, run) = (0.17, 0.28);
                 let mut blocks = vec![block(Vec3::new(0.0, -0.5, 0.75), Vec3::new(0.7, 0.5, 1.0))];
-                for i in 1..=8 {
+                for i in 1..=6 {
                     let i = i as f32;
                     blocks.push(block(
                         Vec3::new(0.0, -0.5 - rise * i, -0.25 - run * (i - 0.5)),
@@ -176,13 +183,15 @@ impl ReferenceFall {
                     ));
                 }
                 blocks.push(block(
-                    Vec3::new(0.0, -0.5 - rise * 9.0, -0.25 - run * 8.0 - 3.0),
+                    Vec3::new(0.0, -0.5 - rise * 7.0, -0.25 - run * 6.0 - 3.0),
                     Vec3::new(3.0, 0.5, 3.0),
                 ));
                 FallScene {
                     blocks,
                     launch: Launch {
-                        velocity: [0.0, 0.0, -1.8],
+                        velocity: [0.0, 0.0, -1.4],
+                        tone: 0.6,
+                        knees: 0.4,
                         ..Launch::default()
                     },
                     seconds: 5.0,
@@ -215,22 +224,23 @@ impl ReferenceFall {
                 },
                 pelvis_speed: 4.8,
                 ground_force: 8_600.0,
+                seconds: 5.0,
                 ..base
             },
             Self::Slope => FallScene {
                 blocks: vec![
                     Block {
-                        pitch: -25.0,
-                        ..block(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.6, 0.1, 2.6))
+                        pitch: -29.0,
+                        ..block(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.6, 0.1, 2.4))
                     },
-                    block(Vec3::new(0.0, -1.6, -4.5), Vec3::new(3.0, 0.5, 3.0)),
+                    block(Vec3::new(0.0, -1.57, -4.9), Vec3::new(3.0, 0.5, 3.0)),
                 ],
-                start: Vec3::new(0.9, 1.13, 1.7),
-                turn: Vec3::new(90.0, 0.0, 90.0),
+                start: Vec3::new(0.9, 1.33, 1.7),
+                turn: Vec3::new(-90.0, 90.0, 0.0),
                 launch: Launch {
-                    velocity: [0.0, 0.0, -0.9],
-                    spin: [-3.0, 0.0, 0.0],
-                    tone: 0.35,
+                    velocity: [0.0, 0.0, -1.6],
+                    spin: [-5.0, 0.0, 0.0],
+                    tone: 0.2,
                     ..Launch::default()
                 },
                 pelvis_speed: 2.9,

@@ -63,12 +63,18 @@ fn play(scene: &FallScene, skeleton: &Skeleton) -> Run {
     let mut poses = Vec::new();
     let mut touched: Vec<(f32, String)> = Vec::new();
     let start = Mat4::from_rotation_translation(scene.rotation(), scene.start);
+    let standing = if scene.walk > 0.0 {
+        let clip = &skeleton.clips[skeleton.clip_index("marche").unwrap()];
+        LocalPose::sample(skeleton, clip, clip.duration * scene.stride, true)
+    } else {
+        LocalPose::rest(skeleton)
+    };
     for tick in 0..(scene.seconds / DT) as usize {
         physics3d_step(&mut world);
         if tick == 2 {
             rag.launch = Some(scene.launch);
         }
-        let targets = LocalPose::rest(skeleton).globals(skeleton, start);
+        let targets = standing.globals(skeleton, start);
         world.resource_scope(|_, mut physics: Mut<Physics3d>| {
             step(
                 &mut rag,
