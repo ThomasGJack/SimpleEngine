@@ -148,6 +148,9 @@ struct GroupLayout {
     num_pgs_iterations: usize,
     /// This group's substep length (`base_dt / num_substeps`).
     dt: Real,
+    /// SimpleEngine: solved by one worker from its first substep to its last (see
+    /// `SolveGroup::solo`).
+    solo: bool,
 }
 
 /// Per-group slices of the staged joint layout, persisted alongside the

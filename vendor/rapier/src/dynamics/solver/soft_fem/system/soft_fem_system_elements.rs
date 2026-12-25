@@ -3,10 +3,10 @@
 use super::super::soft_fem_sparse::{BlockMatrix, ConjugateGradient};
 use super::soft_fem_system_lines::Lines;
 use crate::alloc_prelude::*;
+use crate::dynamics::solver::soft_constraint::narrow::Narrow;
 use crate::dynamics::solver::soft_constraint::soft_element_constraint::{
     MAX_CONSTRAINT_PARTICLES, StrainMatrix, StrainVector,
 };
-use crate::dynamics::solver::soft_constraint::narrow::Narrow;
 use crate::math::{Matrix, Real, Rotation, Vector};
 
 /// Number of `DIM × DIM` blocks a cell writes into the system matrix.
@@ -94,8 +94,6 @@ pub(crate) struct SoftFemSystem {
     pub(super) matrix: BlockMatrix,
     pub(super) cg: ConjugateGradient,
     pub(super) cells: Vec<FemCell>,
-    /// SimpleEngine: the cells of the previous step (their buffer is reused).
-    pub(super) old_cells: Vec<FemCell>,
     /// Slots of every cell's `(DIM+1)²` blocks, row-major over its particles.
     pub(super) cell_blocks: Vec<[u32; CELL_BLOCKS]>,
     pub(super) volume_cells: Vec<FemVolumeCell>,

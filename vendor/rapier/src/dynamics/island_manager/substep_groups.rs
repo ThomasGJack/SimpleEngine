@@ -25,7 +25,16 @@ pub(crate) struct SolveGroup {
     /// Extra internal PGS iterations per substep for this group, on top of
     /// `IntegrationParameters::num_internal_pgs_iterations`.
     pub extra_pgs: u32,
+    /// SimpleEngine: FEM soft bodies that touch nothing which moves: one worker solves the whole
+    /// group, start to end, without waiting for the others at every stage.
+    pub solo: bool,
 }
+
+/// SimpleEngine: most solo groups of a step; past that, one group holds several bodies.
+const MAX_SOLO_GROUPS: usize = 64;
+
+/// SimpleEngine: a slot that no lone soft body owns.
+const SHARED: u32 = u32::MAX;
 
 /// The partition key of a body: its extra substeps in the high half, its extra PGS iterations
 /// in the low half, so the groups sort by substep cadence first.
@@ -48,10 +57,11 @@ pub(crate) struct SubstepGroupsWorkspace {
     uf: UnionFind,
     /// Effective key per awake body slot (component max of each count, see `key`).
     keys: Vec<u32>,
-    /// Distinct keys in use, sorted descending.
-    distinct: Vec<u32>,
-    /// Scatter cursors/counts per distinct key.
-    offsets: Vec<usize>,
+    /// SimpleEngine: per component root then per slot, the first slot of the lone soft body of
+    /// the component, or [`SHARED`].
+    solo: Vec<u32>,
+    /// SimpleEngine: the slots in their new order.
+    order: Vec<u32>,
     /// Reorder workspace for the awake `bodies` vec.
     workspace: Vec<RigidBodyHandle>,
 }
@@ -198,55 +208,89 @@ impl IslandManager {
             lift(ws, joint.body2, joint.body1);
         }
 
-        // Fast path: the list is already grouped (keys non-increasing along the
-        // vec). Steady-state elevated scenes take this branch every step; only
-        // derive the ranges, no reorder, no epoch bump.
-        if ws.keys.is_sorted_by(|a, b| a >= b) {
-            push_group_ranges(&mut self.solve_groups, &ws.keys);
-            return;
-        }
-
-        // Reorder: stable counting sort by key, descending. Distinct keys are
-        // few (one per elevation level in use), so the "find ordinal" scans are
-        // effectively O(1).
-        ws.distinct.clear();
-        for &k in &ws.keys {
-            if !ws.distinct.contains(&k) {
-                ws.distinct.push(k);
+        // SimpleEngine: the components made of one FEM soft body alone. A joint, an attachment or a
+        // moving support (whose pose depends on when it is read) leaves them with the others.
+        ws.solo.clear();
+        ws.solo.resize(num_bodies, SHARED);
+        for (_, sb) in soft_bodies.iter() {
+            if !sb.uses_fem() || !sb.particle_attachments().is_empty() {
+                continue;
+            }
+            let Some(root) = slot(sb.root_body()) else {
+                continue;
+            };
+            let proxies = sb.live_clusters().filter_map(|(_, c)| slot(c.proxy()));
+            let mut own: Vec<u32> = core::iter::once(root).chain(proxies).collect();
+            own.sort_unstable();
+            own.dedup();
+            let component = ws.uf.find(root);
+            if (0..num_bodies as u32)
+                .filter(|i| ws.uf.find(*i) == component)
+                .count()
+                == own.len()
+            {
+                ws.solo[component as usize] = own[0];
             }
         }
-        ws.distinct.sort_unstable_by(|a, b| b.cmp(a));
-
-        ws.offsets.clear();
-        ws.offsets.resize(ws.distinct.len(), 0);
-        for &k in &ws.keys {
-            let ord = ws.distinct.iter().position(|&d| d == k).unwrap();
-            ws.offsets[ord] += 1;
+        let mut share = |ws: &mut SubstepGroupsWorkspace, h: RigidBodyHandle| {
+            if let Some(s) = slot(h) {
+                let component = ws.uf.find(s) as usize;
+                ws.solo[component] = SHARED;
+            }
+        };
+        for pair in narrow_phase.contact_pairs() {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            if let (Some(h1), Some(h2)) = pair_bodies(pair, colliders) {
+                if kinematic_slot(h1).is_some() || kinematic_slot(h2).is_some() {
+                    share(ws, h1);
+                    share(ws, h2);
+                }
+            }
         }
-        let mut start = 0;
-        for count in &mut ws.offsets {
-            let c = *count;
-            *count = start;
-            start += c;
+        for (_, joint) in impulse_joints.iter() {
+            share(ws, joint.body1);
+            share(ws, joint.body2);
+        }
+        for i in 0..num_bodies as u32 {
+            let component = ws.uf.find(i);
+            // The slots of a component come after it was read when it is not its own root.
+            if component != i {
+                ws.solo[i as usize] = ws.solo[component as usize];
+            }
+        }
+
+        // Largest key first; within one, the shared bodies, then the lone soft bodies one by one.
+        let rank = |ws: &SubstepGroupsWorkspace, i: usize| {
+            let solo = ws.solo[i];
+            (!ws.keys[i], solo.wrapping_add(1))
+        };
+        // Fast path: the list is already grouped. Steady-state scenes take this branch every step;
+        // only derive the ranges, no reorder, no epoch bump.
+        let sorted = (1..num_bodies).all(|i| rank(ws, i - 1) <= rank(ws, i));
+        ws.order.clear();
+        ws.order.extend(0..num_bodies as u32);
+        if !sorted {
+            let mut order = core::mem::take(&mut ws.order);
+            order.sort_by_key(|i| rank(ws, *i as usize));
+            ws.order = order;
+        }
+        push_group_ranges(&mut self.solve_groups, ws);
+        if sorted {
+            return;
         }
 
         let island_bodies = &mut self.islands[awake_id].bodies;
         ws.workspace.clear();
-        ws.workspace.resize(num_bodies, RigidBodyHandle::invalid());
-        for (i, &handle) in island_bodies.iter().enumerate() {
-            let ord = ws.distinct.iter().position(|&d| d == ws.keys[i]).unwrap();
-            ws.workspace[ws.offsets[ord]] = handle;
-            ws.offsets[ord] += 1;
-        }
+        (ws.workspace).extend(ws.order.iter().map(|i| island_bodies[*i as usize]));
         core::mem::swap(island_bodies, &mut ws.workspace);
 
-        // Re-stamp the invariant `active_set_id == index in bodies`, re-derive
-        // the (now sorted) keys, and invalidate every ordering-derived cache.
+        // Re-stamp the invariant `active_set_id == index in bodies` and invalidate every
+        // ordering-derived cache.
         for (i, handle) in self.islands[awake_id].bodies.iter().enumerate() {
             bodies.index_mut_internal(*handle).ids.active_set_id = i as u32;
         }
-        ws.keys.sort_unstable_by(|a, b| b.cmp(a));
-        push_group_ranges(&mut self.solve_groups, &ws.keys);
         self.bump_active_set_epoch();
     }
 }
@@ -267,16 +311,35 @@ fn pair_bodies(
     }
 }
 
-fn push_group_ranges(groups: &mut Vec<SolveGroup>, keys: &[u32]) {
-    let mut start = 0;
-    for i in 1..=keys.len() {
-        if i == keys.len() || keys[i] != keys[start] {
-            groups.push(SolveGroup {
-                body_range: start..i,
-                extra_iters: keys[start] >> 16,
-                extra_pgs: keys[start] & 0xFFFF,
-            });
-            start = i;
+/// SimpleEngine: one group per key for the shared bodies, one per lone soft body (or per few of them
+/// past [`MAX_SOLO_GROUPS`]).
+fn push_group_ranges(groups: &mut Vec<SolveGroup>, ws: &SubstepGroupsWorkspace) {
+    let at = |i: usize| {
+        let slot = ws.order[i] as usize;
+        (ws.keys[slot], ws.solo[slot])
+    };
+    let n = ws.order.len();
+    let lone = (0..n).filter(|i| at(*i).1 != SHARED && (*i == 0 || at(i - 1).1 != at(*i).1));
+    let per_group = lone.count().div_ceil(MAX_SOLO_GROUPS).max(1);
+    let (mut start, mut held) = (0, 1);
+    for i in 1..=n {
+        let first = at(start);
+        if i < n {
+            let next = at(i);
+            if next == at(i - 1) {
+                continue;
+            }
+            if next.0 == first.0 && first.1 != SHARED && held < per_group {
+                held += 1;
+                continue;
+            }
         }
+        groups.push(SolveGroup {
+            body_range: start..i,
+            extra_iters: first.0 >> 16,
+            extra_pgs: first.0 & 0xFFFF,
+            solo: first.1 != SHARED,
+        });
+        (start, held) = (i, 1);
     }
 }
