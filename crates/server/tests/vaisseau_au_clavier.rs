@@ -296,8 +296,9 @@ fn fly_together(frozen: Duration) -> Option<Duration> {
     let top = theirs.iter().map(|s| s.1).fold(0.0, f64::max);
     println!("{compared} images comparées, sommet {top:.0} m, écart au plus {worst:.2} m");
     assert!(compared > 500 && top > 150.0, "{compared} images, {top} m");
-    // Jusqu'à 300 m/s, la trajectoire arrive un ou deux ticks après le changement d'allure.
-    assert!(worst < 5.0, "écart de {worst} m");
+    // Une trajectoire qui change part au même tick : les écrans ne diffèrent que de quelques
+    // centimètres. En retard de quatre ticks, l'un voyait encore le vaisseau au sol, 5 m plus bas.
+    assert!(worst < 1.0, "écart de {worst} m");
 
     // F quitte les commandes, F encore fait descendre au pied.
     party.tap(0, KeyCode::KeyF);

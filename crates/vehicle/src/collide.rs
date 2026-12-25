@@ -22,6 +22,7 @@ use crate::hull::{SIDES, VehicleHull, turned};
 use crate::impact::{BODY_FRICTION, Body, collide};
 use crate::params::VehicleParams;
 use crate::physics::wrap_angle;
+use crate::solid::kept;
 use crate::state::VehicleState;
 
 /// Écart de position (m) entre deux instants essayés le long d'un pas.
@@ -387,24 +388,24 @@ pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>,
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
-    let mut query = world.query::<(
-        Entity,
-        &EntityId,
-        &Vehicle,
-        &VehicleState,
-        Option<&VehicleHull>,
-    )>();
     // Les places d'abord : une voiture loin des autres n'est pas recopiée.
-    let mut found: Vec<(EntityId, Entity, Spot)> = query
-        .iter(world)
-        .map(|(entity, id, v, state, hull)| {
+    type Shape = (
+        Entity,
+        &'static EntityId,
+        &'static Vehicle,
+        &'static VehicleState,
+        Option<&'static VehicleHull>,
+    );
+    let mut found: Vec<(EntityId, Entity, Spot)> = kept::<Shape, (), _>(world, |query, world| {
+        let spot = |(entity, id, v, state, hull): (_, &EntityId, &Vehicle, _, Option<_>)| {
             let reach = hull.map_or_else(
                 || VehicleHull::of_params(&v.params).reach(),
                 VehicleHull::reach,
             );
             (*id, entity, Spot::new(state, reach))
-        })
-        .collect();
+        };
+        query.iter(world).map(spot).collect()
+    });
     found.sort_unstable_by_key(|f| f.0);
     let spots: Vec<Spot> = found.iter().map(|f| f.2).collect();
     let pairs = near_pairs(&spots, dt);
