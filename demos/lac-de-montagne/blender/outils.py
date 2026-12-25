@@ -177,8 +177,11 @@ class Glb:
             if getattr(m, "opacite", 1) < 1:
                 pbr["baseColorFactor"][3] = m.opacite
                 d["alphaMode"] = "BLEND"
-            if m.extras:
-                d["extras"] = m.extras
+            extras = dict(m.extras or {})
+            if m.decoupe and m.deux_faces:
+                extras.setdefault("se_leaf", 1.0)  # feuillages : la lumière les traverse
+            if extras:
+                d["extras"] = extras
             mats.append(d)
             avec = any(p[4] is not None for p in liste)
             base, tas = 0, [[], [], [], [], []]

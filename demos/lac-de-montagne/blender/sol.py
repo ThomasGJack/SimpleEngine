@@ -188,9 +188,16 @@ def lointain(n=4096):
     b2 = fbm(X / 26, Z / 26, 4, 92).astype(np.float32)
     roche = brute("falaise", 1024).astype(np.float32) / 255
     rh = hauteur_de("falaise", 1024).astype(np.float32)
-    # La falaise est plaquée selon la pente la plus raide, en long sur la hauteur.
-    c1 = echantillon(roche, X * .8 + Z * .6, H * 1.1, 210.)
-    h1 = echantillon(rh, X * .8 + Z * .6, H * 1.1, 210.)
+    # La falaise est plaquée face à la pente : une pose pour les versants nord et sud, une pour les
+    # versants est et ouest. Une seule pose étirait la roche en longs poils sur les autres.
+    e = lisse(.35, .65, gx ** 2 / np.maximum(gx ** 2 + gz ** 2, 1e-6)).astype(np.float32)
+    c1, h1 = 0, 0
+    # Grandes parois d'abord ; le même motif en petit ne fait que les fissurer.
+    for metres, part in ((640., .72), (190., .28)):
+        for pose, poids_pose in ((X, 1 - e), (Z + 90, e)):
+            c1 = c1 + echantillon(roche, pose, H * 1.1, metres) * (poids_pose * part)[..., None]
+            h1 = h1 + echantillon(rh, pose, H * 1.1, metres) * (poids_pose * part)
+    del e
     c2 = echantillon(roche, X, Z, 170., .7)
     h2 = echantillon(rh, X, Z, 170., .7)
     w = lisse(.6, 1.1, pente).astype(np.float32)
@@ -199,16 +206,19 @@ def lointain(n=4096):
     # Forêt : cimes rondes et sombres, clairières ; alpage au-dessus ; éboulis ; neige.
     cimes = np.clip(bruit(X / 7.5, Z / 7.5, 93) + .7 * bruit(X / 4.1, Z / 4.1, 94), -1, 1).astype(np.float32)
     foret = (lisse(520, 330, H + 190 * b1) * lisse(1.25, .85, pente + .3 * b2) * lisse(-.42, -.28, b1 + .2 * b2)).astype(np.float32)
-    alpage = (lisse(.8, .5, pente + .35 * b2) * lisse(820, 560, H + 200 * b1)).astype(np.float32)
+    alpage = (lisse(.95, .6, pente + .4 * b2) * lisse(820, 560, H + 200 * b1)).astype(np.float32)
     np.save(CACHE / "foret.npy", octets(foret[::4, ::4]))
     neige = (lisse(780, 1080, H + 230 * b1 + 60 * b2) * lisse(1.25, .8, pente + .35 * b2 + .25 * rr)).astype(np.float32)
-    c = rc * (.78 + .3 * b1[..., None])
+    # Le motif de la pierre s'efface à cette distance ; ses strates et ses coulées restent.
+    moyenne = rc.mean((0, 1))
+    strates = np.sin((H + 40 * b1 + 9 * b2) / 13.) * np.float32(.05) + b2 * np.float32(.12)
+    c = (moyenne + (rc - moyenne) * np.float32(.55)) * (.86 + .3 * b1 + strates)[..., None]
     herbe = np.array([.30, .33, .15], np.float32) * (1 + .35 * b2[..., None] + .25 * b1[..., None])
     c = c * (1 - alpage[..., None]) + herbe * alpage[..., None]
     vert = np.array([.105, .15, .075], np.float32) * (1 + .55 * cimes[..., None] + .3 * b1[..., None])
     c = c * (1 - foret[..., None]) + vert * foret[..., None]
     c = c * (1 - neige[..., None]) + np.array([.90, .92, .95], np.float32) * neige[..., None]
-    fin = rr * 9 * (1 - foret) * (1 - .8 * alpage) * (1 - .75 * neige) + cimes * 3.4 * foret + b2 * 1.5
+    fin = rr * 7 * (1 - foret) * (1 - .8 * alpage) * (1 - .75 * neige) + cimes * 3.4 * foret + b2 * 1.5
     r = np.float32(.92) - .25 * neige
     occ = 1 - .45 * foret * (cimes < 0) * np.abs(cimes)
     # La carte de relief porte aussi la pente que le maillage, plus large, ne montre pas.
