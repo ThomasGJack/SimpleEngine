@@ -19,7 +19,7 @@ use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 use crate::components::{ScriptedMotion, Seated, Seats, Vehicle};
 use crate::params::VehicleParams;
 use crate::seats::MAX_EXIT_SPEED;
-use crate::solid::any;
+use crate::solid::{any, kept};
 use crate::state::VehicleState;
 
 /// Temps (s) pour s'installer depuis la portière, pour enfourcher, et pour descendre.
@@ -360,12 +360,17 @@ pub(crate) fn eject_occupants(world: &mut World, dt: f32) {
     if !any::<Seats>(world) {
         return;
     }
-    let mut rides: Vec<(Entity, Seats, f32)> = world
-        .query::<(Entity, &Vehicle, &Seats, Option<&ScriptedMotion>)>()
-        .iter(world)
-        .filter(|(_, _, s, scripted)| s.count() > 0 && scripted.is_none())
-        .filter_map(|(e, v, s, _)| Some((e, s.clone(), v.eject_speed()?)))
-        .collect();
+    let mut rides: Vec<(Entity, Seats, f32)> = kept::<
+        (Entity, &Vehicle, &Seats, Option<&ScriptedMotion>),
+        (),
+        _,
+    >(world, |query, world| {
+        query
+            .iter(world)
+            .filter(|(_, _, s, scripted)| s.count() > 0 && scripted.is_none())
+            .filter_map(|(e, v, s, _)| Some((e, s.clone(), v.eject_speed()?)))
+            .collect()
+    });
     rides.sort_unstable_by_key(|(e, ..)| *e);
     for (entity, seats, limit) in rides {
         let Some(state) = world.get::<VehicleState>(entity).copied() else {
