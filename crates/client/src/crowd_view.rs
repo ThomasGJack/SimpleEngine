@@ -442,6 +442,10 @@ impl CrowdView {
                 }
                 let entity_ref = world.get_entity(*entity).ok()?;
                 entity_ref.get::<Animator>()?;
+                // Sa tenue simulée suit ses os, image par image (phase 189).
+                if entity_ref.contains::<se_ecs::Clothes>() {
+                    return None;
+                }
                 let model = entity_ref.get::<Model3d>()?;
                 let parts = entity_ref
                     .get::<CrowdOutfit>()

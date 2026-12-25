@@ -139,6 +139,7 @@ pub const COMPONENTS: &[Named] = &[
     n("StructurePart", "Porte le bâtiment", Icon::Home, Physics),
     n("SoftBody", "Corps mou", Icon::Drop, Physics),
     n("Cloth", "Tissu", Icon::Wind, Physics),
+    n("Clothes", "Vêtements", Icon::Person, Characters),
     n("Ragdoll", "Chute du corps", Icon::Person, Physics),
     n("Magnet", "Aimant", Icon::Magnet, Physics),
     n("Character", "Personnage", Icon::Person, Characters),

@@ -89,8 +89,8 @@ pub use body::{
 };
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
 pub use clothes::{
-    Clothes, Covers, FABRICS, Fabric, FabricInfo, GARMENTS, Garment, GarmentInfo, MOST_GARMENTS,
-    garment_named,
+    Clothes, ClothesReport, ClothesSeen, Covers, FABRICS, Fabric, FabricInfo, GARMENTS, Garment,
+    GarmentInfo, MOST_GARMENTS, garment_named,
 };
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{

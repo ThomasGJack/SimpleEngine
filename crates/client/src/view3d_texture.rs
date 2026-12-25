@@ -218,9 +218,15 @@ pub fn render_texture(
     }
     // Clip inconnu : pose de repos, comme dans la fenêtre du jeu.
     let _ = scene.apply_animations(three);
-    scene.simulate_cloth(world, gpu, three, false);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
+    let look = crate::view3d::Look {
+        asset_root: &models.asset_root,
+        camera,
+        height: size.1,
+        capture: false,
+    };
+    scene.simulate_cloth(world, gpu, three, look);
     scene.map_wind(world, camera.position);
     let mut post = prepare_post(
         world,

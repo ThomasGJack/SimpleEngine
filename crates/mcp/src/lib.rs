@@ -29,6 +29,7 @@ mod cabin;
 mod catalog;
 mod character;
 mod cine;
+mod clothes;
 mod code;
 mod community;
 mod components;

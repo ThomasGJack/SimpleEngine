@@ -27,6 +27,7 @@ mod blind;
 mod body;
 mod brain;
 mod cine;
+mod clothes;
 mod code;
 mod collab;
 mod deploy;
@@ -462,6 +463,8 @@ pub struct EditorUi {
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
     pub body: body::BodySection,
+    /// Tenue en cours de réglage.
+    pub clothes: clothes::ClothesSection,
     pub brain: BrainPanel,
     /// Panneau Code (Luau).
     pub code: CodePanel,
@@ -612,6 +615,7 @@ impl Default for EditorUi {
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
             body: body::BodySection::default(),
+            clothes: clothes::ClothesSection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
             git: GitPanel::default(),
@@ -2034,6 +2038,7 @@ impl Viewer<'_> {
 
         ui.add_space(6.0);
         self.body_ui(ui, id, entity);
+        self.clothes_ui(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
         self.sky_ui(ui, id, entity);

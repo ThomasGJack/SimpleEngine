@@ -952,6 +952,9 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
 
 // ---------------------------------------------------------------- sortie
 
+/// Écart montré entre deux couches (m).
+const SHOWN_APART: f32 = 0.006;
+
 /// Écrit positions et normales dans le tampon de sommets de la pièce (32 octets par sommet).
 @compute @workgroup_size(64)
 fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
@@ -968,7 +971,21 @@ fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l:
         sum += cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);
     }
     let n = unit_or(sum, vec3(0.0, 1.0, 0.0));
-    let p = state[base + i].xyz;
+    var p = state[base + i].xyz;
+    // Entre deux sommets, une couche peut percer l'autre d'un ou deux millimètres : à l'image
+    // seulement, chacune s'écarte un peu plus.
+    if i < data[mesh_now(u.rec) + M_COUNT] {
+        for (var k = 0u; k < 2u; k++) {
+            let other = recs[u.rec + R_UNDER + k];
+            if other == NONE { continue; }
+            let known = tracks[track(u.rec, T_LAYER + k, i)];
+            if known == NONE { continue; }
+            let side = select(1.0, -1.0, k == 1u);
+            let near = against(p, known, other, NONE);
+            let height = near.height * side;
+            if near.on && height > -DEEPEST { p += near.normal * side * max(SHOWN_APART - height, 0.0); }
+        }
+    }
     let at = u.i * 8u;
     vertices[at] = p.x;
     vertices[at + 1u] = p.y;

@@ -1,13 +1,16 @@
 //! Drapeaux, rideaux et voiles (`WindCloth`, phase 158) : tissu simulé à l'écran dans le vent
 //! du lieu, donc penché du même côté et par la même rafale que l'herbe et la fumée.
 //!
-//! Le temps du tissu est celui de la partie : en pause il ne bouge plus.
+//! Depuis la phase 189, le calcul est celui des vêtements vivants (`se_cloth::living`), avec leurs
+//! étoffes. Le temps du tissu est celui de la partie : en pause il ne bouge plus.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use glam::{DVec3, Mat4, Vec3};
-use se_cloth::{ClothAir, ClothModel, ClothParams, GpuCloth, SolverKind};
+use se_cloth::living::{Breeze, Cut, Drive, GpuLoom, OutfitId, Output, STEP, Shape, Wear};
+use se_detail::{Detail, Law, Need, Pool, Spec, SystemId, ZoneId};
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::{ClothPins, WindCloth};
@@ -17,19 +20,19 @@ use se_render::{
 };
 use se_wind::WindField;
 
-/// Cellules le long du plus grand côté.
-const CELLS: f32 = 16.0;
-/// Raideur d'un tissu de 1,5 m (N/m) : s'allonge d'environ 1 % à 20 m/s.
-const STIFFNESS: f32 = 400.0;
-const ITERATIONS: u32 = 16;
-/// Tissus simulés à chaque image, du plus proche au plus loin ; les autres, une sur huit.
-const ALWAYS: usize = 12;
-/// Sous-pas au plus pour une image affichée, et pour une capture (qui doit montrer l'état
-/// atteint même si aucune image n'a été dessinée depuis longtemps).
-const FRAME_STEPS: u32 = 12;
-const CAPTURE_STEPS: u32 = 300;
-/// Sous-pas de mise en place d'un tissu qui apparaît.
-const SETTLE_STEPS: u32 = 90;
+use crate::clothes_view::{BREATH, CALM, IMAGE, MAX_SPEED, Moment, REACH, STILL};
+
+/// Mailles le long du plus grand côté, au plus grossier ; partagées en deux [`SPLITS`] fois.
+const CELLS: f32 = 9.0;
+const SPLITS: usize = 2;
+/// Images de mise en place d'un tissu qui apparaît, et combien par image montrée.
+const SETTLE: u32 = 45;
+const SETTLE_AT_ONCE: u32 = 6;
+/// Souffle (m/s) qui défroisse un tissu posé à plat sans vent : parfaitement plat, il ne
+/// plierait jamais.
+const DRAFT: f32 = 0.4;
+/// Pli (m) que le maillage grossier d'un drapeau de 1,5 m ne montre pas.
+const FOLD: f32 = 0.05;
 
 /// Instant affiché (s) quand le monde ne compte pas lui-même les ticks : client réseau.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
@@ -52,12 +55,27 @@ struct FlagState {
     /// Forme du maillage : un modèle libéré sert au prochain tissu de même forme.
     shape: String,
     model: ModelId,
-    cloth: GpuCloth,
-    pins: Vec<usize>,
-    rest: Vec<Vec3>,
+    cloth: OutfitId,
     /// Origine de la simulation dans le monde.
-    anchor: Option<DVec3>,
-    time: f64,
+    anchor: DVec3,
+    /// Position du coin et placement à la dernière image calculée.
+    at: DVec3,
+    bone: Mat4,
+    velocity: Vec3,
+    wind: Vec3,
+    phase: f32,
+    /// Déplacement du repère, à donner au prochain calcul.
+    shift: Vec3,
+    /// Images de mise en place faites, puis images de calme.
+    settled: u32,
+    calm: u32,
+    zone: ZoneId,
+}
+
+/// Calcul et horloge d'un moteur de rendu.
+struct Mast {
+    loom: GpuLoom,
+    time: Option<f64>,
 }
 
 /// Tissus en cours (ressource non-`Send` du monde côté client).
@@ -67,7 +85,9 @@ pub struct FlagSystem {
     states: HashMap<(usize, Entity), FlagState>,
     /// Modèles libres, par moteur de rendu et forme.
     free: HashMap<(usize, String), Vec<ModelId>>,
-    frame: usize,
+    masts: HashMap<usize, Mast>,
+    /// Finesse, quand le monde n'a pas de budget commun.
+    pub(crate) own: Detail,
     /// Dernière erreur.
     pub last_error: Option<String>,
 }
@@ -87,26 +107,38 @@ fn to_srgb(c: f32) -> u8 {
     (s * 255.0).round() as u8
 }
 
-/// Maillage plat, coin haut gauche à l'origine, bandes de couleur en texture.
-fn sheet(cloth: &WindCloth) -> Result<ModelData> {
+/// Coupe du tissu : la chaîne suit la longueur qui flotte.
+fn cut(cloth: &WindCloth) -> Result<Shape> {
+    let fabric = cloth.material().map_err(anyhow::Error::msg)?;
+    let (points, faces) = se_cloth::living::sheet(cloth.size, cells(cloth.size));
+    let along = match cloth.pins {
+        ClothPins::Top => Vec3::Y,
+        ClothPins::Side | ClothPins::Corners => Vec3::X,
+    };
+    Ok(Shape::new(
+        "tissu au vent",
+        fabric,
+        &points,
+        &faces,
+        |_| (Cut::Along(along), 1.0),
+        SPLITS,
+        |p| if pinned(cloth, p) { 1.0 } else { 0.0 },
+    )?)
+}
+
+/// Maillage dessiné, coin haut gauche à l'origine, bandes de couleur en texture.
+fn sheet(cloth: &WindCloth, shape: &Shape) -> Result<ModelData> {
     let [w, h] = cloth.size;
-    let [nx, ny] = cells(cloth.size);
-    let mut vertices = Vec::new();
-    for j in 0..=ny {
-        for i in 0..=nx {
-            let (u, v) = (i as f32 / nx as f32, j as f32 / ny as f32);
-            vertices.push(Vertex3d {
-                position: [u * w, -v * h, 0.0],
-                normal: [0.0, 0.0, 1.0],
-                // Loin du bord de l'image, qui se répète.
-                uv: [0.01 + 0.98 * u, 0.01 + 0.98 * v],
-            });
-        }
-    }
-    let row = nx + 1;
-    let indices = (0..ny)
-        .flat_map(|j| (0..nx).map(move |i| j * row + i))
-        .flat_map(|a| [a, a + row, a + 1, a + 1, a + row, a + row + 1])
+    let vertices = (shape.rest.iter())
+        .map(|p| Vertex3d {
+            position: p.to_array(),
+            normal: [0.0, 0.0, 1.0],
+            // Loin du bord de l'image, qui se répète.
+            uv: [0.01 + 0.98 * p.x / w, 0.01 - 0.98 * p.y / h],
+        })
+        .collect();
+    let indices = (shape.finest().panels.iter())
+        .flat_map(|panel| panel.corners)
         .collect();
     let mut images = Vec::new();
     if !cloth.stripes.is_empty() {
@@ -137,7 +169,7 @@ fn sheet(cloth: &WindCloth) -> Result<ModelData> {
             name: "tissu".to_owned(),
             base_color: [1.0; 4],
             base_color_texture: (!images.is_empty()).then_some(0),
-            roughness: 0.85,
+            roughness: crate::wardrobe::roughness(&cloth.fabric),
             ..MaterialData::default()
         }],
         images,
@@ -167,11 +199,72 @@ fn free_length(cloth: &WindCloth) -> f32 {
     }
 }
 
+fn join(detail: &mut Detail) -> SystemId {
+    detail.find("flags").unwrap_or_else(|| {
+        let law = Law::table([(1.0, 0.1), (0.3, 0.3), (0.0, 1.0)]);
+        detail.join(
+            Spec::new("flags", "drapeaux et voiles", Pool::Gpu, law)
+                .group("bodies")
+                .eases("finesse des drapeaux"),
+        )
+    })
+}
+
+/// Vent aux huit coins de la boîte que le tissu peut atteindre, vue de `anchor`.
+fn breeze(wind: Option<&WindField>, middle: DVec3, anchor: DVec3, reach: f32) -> Breeze {
+    let from = (middle - anchor).as_vec3();
+    let half = Vec3::splat(reach);
+    let mut out = Breeze::even(Vec3::ZERO);
+    out.corners = [from - half, from + half];
+    if let Some(field) = wind.filter(|w| !w.is_calm()) {
+        for (k, wind) in out.wind.iter_mut().enumerate() {
+            let side = |bit: usize| if k & bit == 0 { -reach } else { reach };
+            *wind = field.at(middle.as_vec3() + Vec3::new(side(1), side(2), side(4)));
+        }
+    }
+    out
+}
+
+/// Tissu posé à plat, tourné sous le vent autour de sa hampe.
+fn downwind(flag: &Flag, bone: Mat4, blow: Vec3) -> Mat4 {
+    let local = flag.placement.inverse().transform_vector3(blow);
+    let level = glam::Vec2::new(local.x, local.z);
+    if flag.cloth.pins != ClothPins::Side || blow.length() < 1.0 || level.length() < 1e-3 {
+        return bone;
+    }
+    bone * Mat4::from_rotation_y(-level.y.atan2(level.x))
+}
+
+/// Ce que fait un tissu pendant une image calculée.
+struct Pull {
+    id: OutfitId,
+    bone: Mat4,
+    level: usize,
+    air: Breeze,
+    shift: Vec3,
+    reset: bool,
+}
+
+fn play(loom: &mut GpuLoom, gpu: &GpuContext, pulls: &[Pull], steps: u32) {
+    let drives: Vec<Drive> = (pulls.iter())
+        .map(|p| Drive {
+            id: p.id,
+            bones: std::slice::from_ref(&p.bone),
+            pieces: vec![(p.level, Some(p.air))],
+            shift: p.shift,
+            reset: p.reset,
+            pull: 0.0,
+        })
+        .collect();
+    loom.frame(gpu, &drives, steps);
+}
+
 impl FlagSystem {
     /// Le GPU a été perdu (phase 120) : tout se recrée.
     pub fn gpu_lost(&mut self) {
         self.states.clear();
         self.free.clear();
+        self.masts.clear();
     }
 
     /// Positions simulées (monde) du tissu de `entity`. Tests, débogage.
@@ -179,17 +272,19 @@ impl FlagSystem {
     /// # Errors
     /// Lecture GPU impossible.
     pub fn positions(&self, gpu: &GpuContext, entity: Entity) -> Result<Option<Vec<Vec3>>> {
-        let Some((_, state)) = self.states.iter().find(|((_, e), _)| *e == entity) else {
+        let known = self.states.iter().find(|((_, e), _)| *e == entity);
+        let Some(((owner, _), state)) = known else {
             return Ok(None);
         };
-        let anchor = state.anchor.unwrap_or_default();
-        let local = state.cloth.positions(gpu)?;
-        Ok(Some(
-            local
-                .into_iter()
-                .map(|p| (p.as_dvec3() + anchor).as_vec3())
-                .collect(),
-        ))
+        let Some(mast) = self.masts.get(owner) else {
+            return Ok(None);
+        };
+        let found = mast.loom.read(gpu, state.cloth, 0)?;
+        Ok(found.map(|cloth| {
+            (cloth.x.into_iter())
+                .map(|p| (p.as_dvec3() + state.anchor).as_vec3())
+                .collect()
+        }))
     }
 
     fn create(
@@ -198,28 +293,14 @@ impl FlagSystem {
         renderer: &mut Renderer3d,
         owner: usize,
         cloth: &WindCloth,
-        (key, shape): (String, String),
-    ) -> Result<FlagState> {
-        let [w, h] = cloth.size;
-        if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite() && cloth.density > 0.0) {
-            anyhow::bail!(
-                "« size » [{w}, {h}] et « density » {} doivent être plus grands que 0",
-                cloth.density
-            );
-        }
-        let data = sheet(cloth)?;
-        let mesh = data.meshes.first().context("tissu sans maillage")?;
-        let positions: Vec<Vec3> = mesh
-            .vertices
-            .iter()
-            .map(|v| Vec3::from(v.position))
-            .collect();
-        let sheet = ClothModel::new("tissu au vent", &positions, &mesh.indices, |p| {
-            pinned(cloth, p)
-        })?;
+        shape: &str,
+    ) -> Result<(ModelId, OutfitId)> {
+        let cut = cut(cloth)?;
+        let data = sheet(cloth, &cut)?;
+        let key = (owner, shape.to_owned());
         let known = self
             .free
-            .get_mut(&(owner, shape.clone()))
+            .get_mut(&key)
             .and_then(Vec::pop)
             .filter(|id| (id.0 as usize) < renderer.model_count());
         let model = match known {
@@ -232,80 +313,172 @@ impl FlagSystem {
             .mesh_vertex_buffer(model, 0)
             .context("tampon de sommets du tissu introuvable")?
             .clone();
-        // À charge égale, un grand tissu tire plus fort sur ses attaches.
-        let stiffness = STIFFNESS * (w.max(h) / 1.5).max(1.0);
-        let params = ClothParams {
-            density: cloth.density,
-            tri_ke: stiffness,
-            tri_ka: stiffness,
-            iterations: ITERATIONS,
-            solver: SolverKind::Classique,
-            ..ClothParams::default()
+        let output = Output {
+            buffer,
+            map: Arc::new((0..cut.rest.len() as u32).collect()),
         };
-        let sim = match GpuCloth::new(gpu, &sheet, params, None, Some(&buffer)) {
-            Ok(sim) => sim,
-            Err(e) => {
-                // Réessayé à l'image suivante : le même modèle ressert, au lieu d'un de plus.
-                self.free.entry((owner, shape)).or_default().push(model);
-                return Err(e.into());
-            }
+        let wear = Wear::new(Arc::new(cut), None, None, None);
+        let mast = self.masts.entry(owner).or_insert_with(|| Mast {
+            loom: GpuLoom::new(gpu),
+            time: None,
+        });
+        let added = (mast.loom).add(gpu, None, std::slice::from_ref(&wear), vec![Some(output)]);
+        let failure = match added {
+            Ok(Some(id)) => return Ok((model, id)),
+            Ok(None) => anyhow::anyhow!("plus de place sur la carte graphique pour un drapeau"),
+            Err(e) => e.into(),
         };
-        Ok(FlagState {
-            key,
-            shape,
-            model,
-            cloth: sim,
-            pins: (0..sheet.vertex_count())
-                .filter(|&i| sheet.pinned[i])
-                .collect(),
-            rest: sheet.rest,
-            anchor: None,
-            time: 0.0,
-        })
+        // Réessayé à l'image suivante : le même modèle ressert, au lieu d'un de plus.
+        self.free.entry(key).or_default().push(model);
+        Err(failure)
     }
 
-    /// Avance les tissus jusqu'à l'instant `time` (s) et les ajoute à l'image. `eye` : les plus
-    /// proches passent d'abord ; `origin` : point du monde d'où sont mesurés `eye`, les tissus et
-    /// l'image. `capture` : image isolée, qui rattrape tout le temps écoulé.
+    /// Avance les tissus jusqu'à l'instant de `moment` et les ajoute à l'image. `origin` : point
+    /// du monde d'où sont mesurés les tissus et l'image. Leur finesse se règle dans `detail`.
     #[allow(clippy::too_many_arguments)]
     pub fn simulate(
         &mut self,
         gpu: &GpuContext,
         renderer: &mut Renderer3d,
         flags: &[Flag],
-        wind: Option<&WindField>,
-        (time, eye, origin): (f64, Option<Vec3>, DVec3),
-        capture: bool,
+        moment: &Moment,
+        origin: DVec3,
+        detail: &mut Detail,
         out: &mut Vec<ModelInstance>,
     ) {
         let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;
-        self.frame = self.frame.wrapping_add(1);
-        self.release(owner, flags);
-        let mut order: Vec<(f32, usize)> = flags
-            .iter()
-            .enumerate()
-            .map(|(k, f)| {
-                let at = f.placement.transform_point3(Vec3::ZERO);
-                (eye.map_or(0.0, |eye| eye.distance_squared(at)), k)
-            })
+        let system = join(detail);
+        let levels = self.prepare(gpu, renderer, flags, (moment, origin), (detail, system));
+        let Some(mast) = self.masts.get_mut(&owner) else {
+            return;
+        };
+        let steps = moment.steps(&mut mast.time);
+        if steps > 0 {
+            for flag in flags {
+                if let Some(state) = self.states.get_mut(&(owner, flag.entity)) {
+                    let at = origin + flag.placement.transform_point3(Vec3::ZERO).as_dvec3();
+                    state.follow(at, steps as f32 * STEP);
+                }
+            }
+        }
+        // Mise en place des nouveaux.
+        let rounds = if moment.capture {
+            SETTLE
+        } else {
+            SETTLE_AT_ONCE
+        };
+        for _ in 0..rounds {
+            let mut pulls = Vec::new();
+            for (flag, level) in flags.iter().zip(&levels) {
+                let Some(state) = self.states.get_mut(&(owner, flag.entity)) else {
+                    continue;
+                };
+                if state.settled < SETTLE {
+                    pulls.push(state.settle(flag, *level, moment.wind));
+                }
+            }
+            if pulls.is_empty() {
+                break;
+            }
+            play(&mut mast.loom, gpu, &pulls, IMAGE);
+        }
+        // Le temps qui passe, image par image pour une capture en retard.
+        let images = steps.div_ceil(IMAGE * 3).max(1);
+        for n in 0..images {
+            let each = steps * (n + 1) / images - steps * n / images;
+            if each == 0 {
+                break;
+            }
+            let mut pulls = Vec::new();
+            for (flag, level) in flags.iter().zip(&levels) {
+                let Some(state) = self.states.get_mut(&(owner, flag.entity)) else {
+                    continue;
+                };
+                let speed = (mast.loom.speeds(state.cloth))
+                    .map_or(f32::MAX, |s| s.into_iter().fold(0.0, f32::max));
+                pulls.extend(state.advance(flag, *level, moment.wind, (each, speed)));
+            }
+            if !pulls.is_empty() {
+                play(&mut mast.loom, gpu, &pulls, each);
+            }
+        }
+        for flag in flags {
+            let Some(state) = self.states.get(&(owner, flag.entity)) else {
+                continue;
+            };
+            // Partie en pause : le tissu suit d'un bloc ce que l'on déplace.
+            let mut now = flag.placement;
+            let at = origin + now.w_axis.truncate().as_dvec3();
+            now.w_axis = (at - state.anchor).as_vec3().extend(1.0);
+            let moved = if now.abs_diff_eq(state.bone, 1e-4) {
+                Mat4::IDENTITY
+            } else {
+                now * state.bone.inverse()
+            };
+            let place = Mat4::from_translation((state.anchor - origin).as_vec3()) * moved;
+            let hoist = (state.at - state.anchor).as_vec3();
+            let reach = Vec3::splat(glam::Vec2::from(flag.cloth.size).length() * 1.05);
+            renderer.set_model_bounds(state.model, (hoist - reach, hoist + reach));
+            let [r, g, b] = flag.cloth.color;
+            out.push(ModelInstance {
+                tint: if flag.cloth.stripes.is_empty() {
+                    [r, g, b, 1.0]
+                } else {
+                    [1.0; 4]
+                },
+                ..ModelInstance::new(state.model, place)
+            });
+        }
+    }
+
+    /// Crée ce qui manque, retire ce qui n'est plus là, choisit la finesse de chacun.
+    fn prepare(
+        &mut self,
+        gpu: &GpuContext,
+        renderer: &mut Renderer3d,
+        flags: &[Flag],
+        (moment, origin): (&Moment, DVec3),
+        (detail, system): (&mut Detail, SystemId),
+    ) -> Vec<usize> {
+        let owner = std::ptr::from_ref::<Renderer3d>(renderer) as usize;
+        let gone: Vec<Entity> = (self.states.keys())
+            .filter(|(o, e)| *o == owner && !flags.iter().any(|f| f.entity == *e))
+            .map(|(_, e)| *e)
             .collect();
-        order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (rank, (_, k)) in order.into_iter().enumerate() {
-            let flag = &flags[k];
+        for entity in gone {
+            self.release((owner, entity), detail, system);
+        }
+        for flag in flags {
             let id = (owner, flag.entity);
-            let shape = format!("{:?} {:?}", flag.cloth.size, bands(&flag.cloth));
-            let key = format!("{shape} {:?} {}", flag.cloth.pins, flag.cloth.density);
+            let cloth = &flag.cloth;
+            let shape = format!("{:?} {:?} {}", cloth.size, bands(cloth), cloth.fabric);
+            let key = format!(
+                "{shape} {:?} {} {} {}",
+                cloth.pins, cloth.density, cloth.stretch, cloth.bend
+            );
+            let at = origin + flag.placement.transform_point3(Vec3::ZERO).as_dvec3();
             let stale =
                 |s: &FlagState| s.key != key || s.model.0 as usize >= renderer.model_count();
             if self.states.get(&id).is_none_or(stale) {
-                if let Some(old) = self.states.remove(&id) {
-                    self.free
-                        .entry((owner, old.shape))
-                        .or_default()
-                        .push(old.model);
-                }
-                match self.create(gpu, renderer, owner, &flag.cloth, (key, shape)) {
-                    Ok(state) => {
+                self.release(id, detail, system);
+                match self.create(gpu, renderer, owner, cloth, &shape) {
+                    Ok((model, cloth)) => {
+                        let state = FlagState {
+                            key,
+                            shape,
+                            model,
+                            cloth,
+                            anchor: at,
+                            at,
+                            bone: Mat4::IDENTITY,
+                            velocity: Vec3::ZERO,
+                            wind: Vec3::ZERO,
+                            phase: 0.0,
+                            shift: Vec3::ZERO,
+                            settled: 0,
+                            calm: 0,
+                            zone: detail.zones_mut(system).add(),
+                        };
                         self.states.insert(id, state);
                     }
                     Err(e) => {
@@ -318,45 +491,42 @@ impl FlagSystem {
                     }
                 }
             }
-            let Some(state) = self.states.get_mut(&id) else {
+            let Some(state) = self.states.get(&id) else {
                 continue;
             };
-            let due = capture || rank < ALWAYS || (rank + self.frame).is_multiple_of(8);
-            if due || state.anchor.is_none() {
-                state.advance(gpu, flag, (wind, origin), time, capture);
-            }
-            let anchor = (state.anchor.unwrap_or(origin) - origin).as_vec3();
-            let hoist = flag.placement.transform_point3(Vec3::ZERO) - anchor;
-            let reach = Vec3::splat(glam::Vec2::from(flag.cloth.size).length() * 1.05);
-            renderer.set_model_bounds(state.model, (hoist - reach, hoist + reach));
-            let [r, g, b] = flag.cloth.color;
-            out.push(ModelInstance {
-                tint: if flag.cloth.stripes.is_empty() {
-                    [r, g, b, 1.0]
-                } else {
-                    [1.0; 4]
+            let size = glam::Vec2::from(cloth.size).length();
+            let fold = FOLD * size / 1.8;
+            let seen = (moment.eyes.iter()).map(|e| e.pixels(at, size, fold));
+            detail.zones_mut(system).set(
+                state.zone,
+                Need {
+                    error: seen.reduce(f32::max).unwrap_or(100.0),
+                    work: if state.calm >= CALM { 0.01 } else { 1.0 },
                 },
-                ..ModelInstance::new(state.model, Mat4::from_translation(anchor))
-            });
+            );
         }
+        if let Some(ms) = self.masts.get(&owner).and_then(|m| m.loom.gpu_ms()) {
+            detail.spent_late(system, ms, 1);
+        }
+        detail.plan_system(system, 1.0 / 60.0);
+        let zones = detail.zones(system);
+        (flags.iter())
+            .map(|f| self.states.get(&(owner, f.entity)))
+            .map(|s| s.map_or(0, |s| usize::from(zones.level(s.zone))))
+            .collect()
     }
 
-    /// Rend les modèles des tissus disparus.
-    fn release(&mut self, owner: usize, flags: &[Flag]) {
-        let gone: Vec<(usize, Entity)> = self
-            .states
-            .keys()
-            .filter(|(o, e)| *o == owner && !flags.iter().any(|f| f.entity == *e))
-            .copied()
-            .collect();
-        for id in gone {
-            if let Some(old) = self.states.remove(&id) {
-                self.free
-                    .entry((owner, old.shape))
-                    .or_default()
-                    .push(old.model);
-            }
+    /// Rend le modèle et la place d'un tissu disparu.
+    fn release(&mut self, id: (usize, Entity), detail: &mut Detail, system: SystemId) {
+        let Some(old) = self.states.remove(&id) else {
+            return;
+        };
+        if let Some(mast) = self.masts.get_mut(&id.0) {
+            mast.loom.remove(old.cloth);
         }
+        detail.zones_mut(system).remove(old.zone);
+        let kept = self.free.entry((id.0, old.shape)).or_default();
+        kept.push(old.model);
     }
 }
 
@@ -366,90 +536,117 @@ fn bands(cloth: &WindCloth) -> Option<(&[f32; 3], &Vec<[f32; 3]>)> {
 }
 
 impl FlagState {
-    fn advance(
-        &mut self,
-        gpu: &GpuContext,
-        flag: &Flag,
-        (wind, origin): (Option<&WindField>, DVec3),
-        time: f64,
-        capture: bool,
-    ) {
-        let place = |p: Vec3| flag.placement.transform_point3(p);
+    /// Air de l'image : vent des coins, battement de la longueur libre.
+    fn air(&mut self, flag: &Flag, wind: Option<&WindField>) -> Breeze {
         let [w, h] = flag.cloth.size;
-        let middle = place(Vec3::new(w, -h, 0.0) * 0.5);
-        let blow = wind.map_or(Vec3::ZERO, |field| field.at(middle + origin.as_vec3()));
-        let corner = place(Vec3::ZERO);
-        // Un tissu emporté très loin d'un coup (téléportation) se remet en place.
-        let far = self
-            .anchor
-            .is_none_or(|a| a.distance(origin + corner.as_dvec3()) > 500.0)
-            || time < self.time;
-        let step = f64::from(self.cloth.params().dt);
-        let mut steps = ((time - self.time) / step).round().max(0.0) as u32;
-        if far {
-            self.anchor = Some(origin + corner.as_dvec3());
-            self.cloth
-                .set_positions(gpu, &self.first_shape(flag, blow, corner));
-            self.time = time;
-            steps = SETTLE_STEPS;
-        } else {
-            let most = if capture { CAPTURE_STEPS } else { FRAME_STEPS };
-            if steps > most {
-                steps = most;
-                self.time = time;
-            } else {
-                self.time += f64::from(steps) * step;
+        let middle = flag
+            .placement
+            .transform_vector3(Vec3::new(w, -h, 0.0) * 0.5);
+        let reach = glam::Vec2::from(flag.cloth.size).length() * 0.5;
+        let mut air = breeze(wind, self.at + middle.as_dvec3(), self.anchor, reach);
+        air.carried = self.velocity;
+        air.flutter = free_length(&flag.cloth);
+        air.phase = self.phase;
+        air
+    }
+
+    fn placed(&self, flag: &Flag) -> Mat4 {
+        let mut bone = flag.placement;
+        bone.w_axis = (self.at - self.anchor).as_vec3().extend(1.0);
+        bone
+    }
+
+    /// Une image de mise en place.
+    fn settle(&mut self, flag: &Flag, level: usize, wind: Option<&WindField>) -> Pull {
+        (self.velocity, self.shift) = (Vec3::ZERO, Vec3::ZERO);
+        let mut air = self.air(flag, wind);
+        let blow = air.relative();
+        let bone = self.placed(flag);
+        let first = self.settled == 0;
+        self.settled += 1;
+        self.bone = bone;
+        if blow.length() < DRAFT {
+            // Un filet d'air de travers, plus fort d'un coin à l'autre, puis plus rien.
+            let across = flag
+                .placement
+                .transform_vector3(Vec3::Z)
+                .normalize_or(Vec3::Z);
+            let left = 1.0 - self.settled as f32 / SETTLE as f32;
+            for (k, wind) in air.wind.iter_mut().enumerate() {
+                *wind += across * DRAFT * left * (0.4 + 0.2 * (k % 4) as f32);
             }
         }
-        if steps == 0 {
-            return;
-        }
-        let anchor = self.anchor.map_or(corner, |a| (a - origin).as_vec3());
-        let pins: Vec<Vec3> = self
-            .pins
-            .iter()
-            .map(|&i| place(self.rest[i]) - anchor)
-            .collect();
-        // Par morceaux : la phase du battement avance pendant un long rattrapage.
-        let mut left = steps;
-        while left > 0 {
-            let now = left.min(FRAME_STEPS / 2);
-            left -= now;
-            self.cloth.set_air(Some(ClothAir {
-                wind: blow,
-                flutter: free_length(&flag.cloth),
-                time: self.time - f64::from(left) * step,
-                ..ClothAir::default()
-            }));
-            self.cloth.step(gpu, now, &pins, &[]);
+        let mut later = air;
+        later.advance(IMAGE as f32 * STEP);
+        self.phase = later.phase;
+        self.wind = blow;
+        Pull {
+            id: self.cloth,
+            bone: if first {
+                downwind(flag, bone, blow)
+            } else {
+                bone
+            },
+            level,
+            air,
+            shift: Vec3::ZERO,
+            reset: first,
         }
     }
 
-    /// Forme de départ : un peu froissée (un tissu parfaitement plat ne plierait jamais), et
-    /// déjà sous le vent pour un drapeau.
-    fn first_shape(&self, flag: &Flag, blow: Vec3, anchor: Vec3) -> Vec<Vec3> {
-        let along = flag
-            .placement
-            .transform_vector3(Vec3::X)
-            .normalize_or(Vec3::X);
-        let level = Vec3::new(blow.x, 0.0, blow.z);
-        let out = match flag.cloth.pins {
-            ClothPins::Side if level.length() > 1.0 => level.normalize(),
-            _ => along,
-        };
-        let crease = flag
-            .placement
-            .transform_vector3(Vec3::Z)
-            .normalize_or(Vec3::Z);
-        let size = free_length(&flag.cloth);
-        self.rest
-            .iter()
-            .map(|p| {
-                let wave = (9.0 * p.x / size + 6.0 * p.y / size).sin() * 0.02 * p.length();
-                let hoist = flag.placement.transform_point3(Vec3::new(0.0, p.y, 0.0));
-                hoist + out * p.x + crease * wave - anchor
-            })
-            .collect()
+    /// Suit sa hampe, passée en `at` au bout de `dt` secondes.
+    fn follow(&mut self, at: DVec3, dt: f32) {
+        let moved = (at - self.at).as_vec3() / dt;
+        self.at = at;
+        if moved.length() > MAX_SPEED {
+            // Emporté très loin d'un coup : il se remet en place.
+            (self.anchor, self.settled) = (at, 0);
+            return;
+        }
+        self.velocity += (moved - self.velocity) * (dt * 20.0).min(1.0);
+        if (at - self.anchor).as_vec3().length() > REACH {
+            let old = std::mem::replace(&mut self.anchor, at);
+            self.shift += (old - at).as_vec3();
+        }
+    }
+
+    /// Une image de `steps` pas ; `speed` : plus grande vitesse relue. Rien quand le tissu dort.
+    fn advance(
+        &mut self,
+        flag: &Flag,
+        level: usize,
+        wind: Option<&WindField>,
+        (steps, speed): (u32, f32),
+    ) -> Option<Pull> {
+        if self.settled < SETTLE {
+            return None;
+        }
+        let shift = std::mem::take(&mut self.shift);
+        let air = self.air(flag, wind);
+        let bone = self.placed(flag);
+        let blow = air.wind.iter().sum::<Vec3>() / 8.0;
+        let quiet = shift == Vec3::ZERO && bone.abs_diff_eq(self.bone, 2e-5);
+        if quiet && blow.distance(self.wind) < BREATH && blow.length() < BREATH {
+            if self.calm >= CALM {
+                return None;
+            }
+            self.calm = if speed < STILL { self.calm + 1 } else { 0 };
+        } else {
+            self.calm = 0;
+            self.wind = blow;
+        }
+        self.bone = bone;
+        let mut later = air;
+        later.advance(steps as f32 * STEP);
+        self.phase = later.phase;
+        Some(Pull {
+            id: self.cloth,
+            bone,
+            level,
+            air,
+            shift,
+            reset: false,
+        })
     }
 }
 
@@ -494,11 +691,18 @@ mod tests {
         };
         let count = three.model_count();
         let mut system = FlagSystem::default();
+        let mut detail = Detail::default();
         for frame in 0..4 {
             let mut shown = Vec::new();
-            let at = (f64::from(frame) / 60.0, None, DVec3::ZERO);
+            let moment = Moment {
+                wind: None,
+                time: f64::from(frame) / 60.0,
+                eyes: Vec::new(),
+                capture: false,
+            };
             let flags = std::slice::from_ref(&flag);
-            system.simulate(gpu, three, flags, None, at, false, &mut shown);
+            let at = DVec3::ZERO;
+            system.simulate(gpu, three, flags, &moment, at, &mut detail, &mut shown);
             assert_eq!(system.last_error, None);
             assert_eq!(shown.len(), 1);
             assert_eq!(three.model_count(), count + 1);
@@ -508,15 +712,15 @@ mod tests {
     #[test]
     fn every_pin_mode_holds_the_right_edge() {
         for (pins, expected) in [
-            (ClothPins::Side, 11 + 1),
-            (ClothPins::Top, 17),
+            (ClothPins::Side, 6 * 4 + 1),
+            (ClothPins::Top, 9 * 4 + 1),
             (ClothPins::Corners, 4),
         ] {
             let cloth = WindCloth {
                 pins,
                 ..WindCloth::default()
             };
-            let data = sheet(&cloth).unwrap();
+            let data = sheet(&cloth, &cut(&cloth).unwrap()).unwrap();
             let held = data.meshes[0]
                 .vertices
                 .iter()
@@ -532,7 +736,7 @@ mod tests {
             stripes: vec![[1.0; 3], [0.5, 0.0, 0.0]],
             ..WindCloth::default()
         };
-        let data = sheet(&cloth).unwrap();
+        let data = sheet(&cloth, &cut(&cloth).unwrap()).unwrap();
         assert_eq!(data.images[0].width(), 96);
         assert_eq!(&data.images[0].rgba()[32 * 4..32 * 4 + 4], &[255; 4]);
     }

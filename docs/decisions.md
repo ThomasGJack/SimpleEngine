@@ -2979,3 +2979,19 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Tissu vivant, drapeaux et vêtements (phase 189) — 2026-12-25
+
+- **Calcul :** petits pas de 1/900 s (« small steps », Macklin et al., 2019), une seule passe d'étirement par pas, dans un ordre de lots fixe. L'ordre alterné faisait bourdonner un tissu tendu. Un balayage sur le maillage grossier, qui n'agit que sur ce qui est tendu, transmet vite les longues tractions.
+- **Air :** ½ρ|u|(1,2 normal + frottement tangentiel) sur l'air **relatif**, vitesse du tissu comprise, bornée implicitement. Le battement approché reste, avec une vitesse de travers de 8 % du vent : c'est elle qui donne le balancement mesuré. Aucune seconde force d'air.
+- **Vêtement :** taillé une fois par corps, en pose de tailleur, sur une surface à distance constante de la peau, puis enfilé en 40 images. Il faut 1 à 4 s, sur un autre fil ; l'ancienne tenue reste portée pendant ce temps.
+- **Contact :** vrais triangles de la peau, frottement de l'étoffe. Entre deux étoffes, chacune fait la moitié du chemin et se sépare à 0,1 m/s au plus, sans élan ajouté. À l'image seulement, deux couches s'écartent de 6 mm : entre deux sommets, l'une perçait l'autre d'un ou deux millimètres.
+- **Corps en pièces détachées** (catalogue) : la peau de contact est une surface fondue. Le corps réaliste garde la sienne.
+- **Poids d'os du catalogue corrigés** dans les `.glb` et dans `tools/blender/personnage_pieces.py` : les flancs suivaient les bras à 100 % et froissaient tout vêtement.
+- **Mains hors contact :** un pouce accrochait l'ourlet du short.
+- **Détail variable (socle 184) :** mailles de 2 cm de près, 4 cm plus loin, vêtement mené par les os au-delà, sommeil après 30 images calmes sans vent nouveau. Les drapeaux suivent la même règle.
+- **Horloge :** celle de la partie. Une capture isolée rejoue 1,2 s du clip pour montrer le tissu en mouvement.
+- **Rien sur le réseau que la tenue :** le composant `Clothes` voyage, chaque client calcule son tissu.
+- **Un personnage habillé quitte le dessin en foule**, car sa tenue suit ses os image par image.
+- **Ancien composant `Cloth` gardé** (réseau NeDO, habits souples du catalogue) pour les scènes qui l'utilisent.
+- **Écarts laissés, sans paramètre changé pour les cacher :** va-et-vient de l'ourlet par rapport à la taille de 5,1 cm au lieu de 3,0 (± 1,5), retard de 20 ms au lieu de 11 (± 10) ; tissu pincé entre le bras et le flanc, ou entre les cuisses, où deux peaux se touchent et où aucune place ne reste.

@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **De vrais vêtements, d'un seul nom.** « Mets-lui un t-shirt ample et une veste, et fais-le courir » suffit : dix vêtements (short, pantalon, jupe, t-shirt, chemise, robe, pull, veste, blouson, cape) sont taillés sur le corps du personnage, tombent, flottent à la course et au vent, et suivent la peau sans la traverser. Outils `clothes_dress`, `clothes_remove`, `clothes_state`, `clothes_catalog`, module Luau `clothes`, section « Vêtements » de l'éditeur avec essayage à l'arrêt, en marche et en course.
+- **Six étoffes aux grandeurs réelles** : jersey, toile, polyester, laine, cuir et soie, avec leur masse, leur raideur à l'étirement et au pliage. Tout se règle.
+- **Un vêtement sent la vitesse de celui qui le porte.** Courir dans l'air calme ou sur place face au vent gonfle le t-shirt de la même façon.
 - **Des dérapages qui suivent le sol.** Chaque roue a son bruit : la gomme crisse sur le goudron et le béton, saute de pavé en pavé, fait claquer les cailloux, frotte sourdement sur l'herbe et chuinte sur une route mouillée. Le crissement est calculé (la gomme colle, se tend, lâche) et réglé contre de vrais dérapages enregistrés.
 - **Fumée, poussière et traces de pneus.** Fumée de gomme et traces noires sur sol dur, poussière et cailloux sur le gravier, mottes et brins d'herbe sur la pelouse, gerbes d'eau sous la pluie. Toutes les voitures et les motos en profitent sans réglage, en solo comme en ligne. « Mets plus de fumée à cette voiture » : outil MCP `vehicle_tyres`, composant `TyreEffects`.
 - **De vraies cordes.** Ficelle, corde, câble d'acier, chaîne, élastique et tuyau pendent, s'enroulent, frottent, s'usent et cassent à leur vraie charge ; poulies et treuils démultiplient l'effort. « Attache la caisse à la grue avec un câble » suffit (`rope_create`, `rope_set`, `rope_state`).
@@ -58,6 +61,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
+- **Les drapeaux, rideaux et voiles flottent comme de vrais tissus**, avec l'étoffe choisie (`fabric`, `stretch`, `bend` de `wind_cloth`). Le vent est lu en plusieurs points, et un tissu au repos ne coûte plus rien.
+- **Les corps du catalogue suivent mieux leurs os** : les flancs ne partent plus avec les bras, ni les cuisses avec le bassin.
 - **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
 - **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
 - **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.

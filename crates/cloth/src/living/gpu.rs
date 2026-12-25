@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glam::{Mat4, Vec3};
-use se_render::GpuContext;
+use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
     APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD, WAKE,
@@ -428,6 +428,7 @@ pub struct GpuLoom {
     frame: [wgpu::Buffer; 4],
     outfits: HashMap<OutfitId, Outfit>,
     next: u64,
+    timer: Option<GpuTimer>,
     speeds: Speeds,
     reading: Arc<std::sync::atomic::AtomicU32>,
 }
@@ -558,6 +559,7 @@ impl GpuLoom {
             ],
             outfits: HashMap::new(),
             next: 0,
+            timer: GpuTimer::new(gpu),
             speeds: Speeds::default(),
             reading: Arc::default(),
         }
@@ -727,6 +729,23 @@ impl GpuLoom {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&id)
             .cloned()
+    }
+
+    /// Temps de carte graphique (ms) du dernier calcul mesuré ; `None` si elle ne sait pas le dire.
+    #[must_use]
+    pub fn gpu_ms(&self) -> Option<f32> {
+        self.timer.as_ref()?.last_ms().map(|ms| ms as f32)
+    }
+
+    /// Attend la fin du dernier calcul et rend son temps (ms). Bancs.
+    pub fn wait(&mut self, gpu: &GpuContext) -> Option<f32> {
+        match &mut self.timer {
+            Some(timer) => timer.poll(gpu, true).map(|ms| ms as f32),
+            None => {
+                let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                None
+            }
+        }
     }
 
     /// Avance les tenues de `drives` d'une image de `steps` pas.
@@ -1136,6 +1155,10 @@ impl GpuLoom {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("se_cloth.loom"),
             });
+        if let Some(timer) = &mut self.timer {
+            timer.poll(gpu, false);
+            timer.begin(&mut encoder);
+        }
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("tissus"),
@@ -1158,8 +1181,14 @@ impl GpuLoom {
                 pass.dispatch_workgroups(wide, blocks.div_ceil(GROUPS_WIDE), 1);
             }
         }
+        if let Some(timer) = &mut self.timer {
+            timer.end(&mut encoder);
+        }
         let read = self.read_speeds(gpu, &mut encoder, tasks);
         gpu.queue.submit([encoder.finish()]);
+        if let Some(timer) = &mut self.timer {
+            timer.after_submit();
+        }
         if let Some(read) = read {
             read();
         }

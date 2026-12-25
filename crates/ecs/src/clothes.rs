@@ -283,11 +283,11 @@ pub fn garment_named(name: &str) -> Result<&'static GarmentInfo, String> {
     })
 }
 
-fn one() -> f32 {
+pub(crate) fn one() -> f32 {
     1.0
 }
 
-fn is_one(x: &f32) -> bool {
+pub(crate) fn is_one(x: &f32) -> bool {
     (*x - 1.0).abs() < f32::EPSILON
 }
 
@@ -428,6 +428,28 @@ impl Clothes {
         Ok(())
     }
 }
+
+/// Ce que montre l'écran d'une tenue (outils, panneaux). Rien n'en dépend dans le jeu.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ClothesSeen {
+    /// `taille`, `habille`, `simule`, `dort`, `colle` (au loin, menée par les os) ou `refuse`.
+    pub state: &'static str,
+    /// Taille moyenne des triangles calculés (cm) ; absente quand rien n'est calculé.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell_cm: Option<f32>,
+    /// Point le plus rapide de chaque pièce par rapport au corps (m/s).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub speeds: Vec<f32>,
+    /// Vent que sent le corps (m/s), sa propre vitesse comprise.
+    pub air: f32,
+    /// Pourquoi la tenue est refusée.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Tenues à l'écran, par personnage.
+#[derive(crate::resource::Resource, Debug, Clone, Default)]
+pub struct ClothesReport(pub std::collections::HashMap<crate::entity::Entity, ClothesSeen>);
 
 #[cfg(test)]
 mod tests {
