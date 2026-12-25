@@ -604,6 +604,8 @@ impl Renderer3d {
                 * 1024,
             budget: BudgetController::default(),
             split: (0, 1),
+            borrows_light: false,
+            main_probes: [false; 2],
             view_histories: Vec::new(),
             velocity: None,
             origin: DVec3::ZERO,

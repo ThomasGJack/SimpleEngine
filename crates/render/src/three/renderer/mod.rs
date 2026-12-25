@@ -357,6 +357,12 @@ pub struct Renderer3d {
     budget: BudgetController,
     /// Phase 131 : vue d'écran partagé en cours et nombre de vues de l'image.
     split: (usize, usize),
+    /// Caméra d'un panneau en cours de dessin, dans une partie : elle est éclairée par ce que
+    /// l'image principale a déjà calculé (Lueur, sondes), sans rien y changer.
+    borrows_light: bool,
+    /// L'image principale tient à jour les sondes de lumière, et la sonde de reflets. Sinon (tout
+    /// lancer de rayons), les caméras des panneaux tiennent les leurs.
+    main_probes: [bool; 2],
     /// Phase 131 : historique des vues qui ne sont pas en cours (vide sans écran partagé).
     view_histories: Vec<ViewHistory>,
     /// Phase 124 : passe de vitesse des objets.

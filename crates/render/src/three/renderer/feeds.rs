@@ -58,9 +58,12 @@ impl Renderer3d {
             let split = self.split;
             self.post.swap_history(&mut self.feed_histories[index]);
             self.forget_camera();
-            // Une vue de plus dans l'image : ni Lueur ni cartes d'ombre gardées pour elle.
+            // Une vue de plus dans l'image : pas de cartes d'ombre gardées pour elle.
             self.split = (split.1.max(1), split.1.max(1) + 1);
+            // Une capture isolée recalcule tout : elle ne dépend pas de l'image d'avant.
+            self.borrows_light = frame.continuous;
             let drawn = self.draw_frame(gpu, &mut encoder, &target, size, &view);
+            self.borrows_light = false;
             self.split = split;
             self.forget_camera();
             self.post.swap_history(&mut self.feed_histories[index]);

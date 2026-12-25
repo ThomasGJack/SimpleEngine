@@ -913,8 +913,13 @@ mod tests {
             assert_eq!(w.center.z > 0.0, i > 1);
         }
         let slots: Vec<Slot> = car.whole().into_iter().map(|(s, _)| s).collect();
-        assert_eq!(slots.len(), 6, "{slots:?}");
+        assert_eq!(slots.len(), 7, "{slots:?}");
         assert!(slots.contains(&Slot::Glass));
+        // Le capot s'ouvre : il est dessiné à part de la caisse.
+        assert!(slots.contains(&Slot::Lid {
+            trunk: false,
+            glass: false
+        }));
     }
 
     /// Relief et couleurs de sommets suivent chaque pièce, découpée ou regroupée.

@@ -2281,6 +2281,7 @@ Mesuré dans le conteneur, essai `net_probe` de 12 s : aucun saut ni arrêt sur 
 | Boîte manuelle | Rapport imposé par le jeu ; l'embrayage patine seul au démarrage | Conduire sans pédale d'embrayage reste possible au clavier |
 | Lecture du sol | Deux sondes de plus par roue et par pas ; une vingtaine de points seulement si le sol est bosselé | Une route plate coûte comme avant |
 | Caméra dans un panneau | 480 lignes, vingt images par seconde, sans rayons ni flou | Assez pour un écran de bord, sans dessiner la scène deux fois à pleine taille |
+| Lumière de cette caméra | Celle que l'image du joueur a déjà calculée (Lueur, sondes) ; une capture isolée la recalcule | Tout recommencer à chaque image coûtait 150 ms sur une RTX 5070 Ti ; la caméra de recul est toujours près du joueur |
 | Jours de carrosserie | Chant des tôles en noir mat, à part de la peinture | Peint, il renvoyait le ciel en pointillés |
 | Voiture de la démo | Ligne, nom et logo inventés | Le dépôt est public : aucune marque |
 | Collines de la piste | Un modèle à part du sol | La carte du jeu écarte un décor immense, et garde la piste |
