@@ -95,7 +95,7 @@ La page [Performances](https://github.com/ThomasGJack/SimpleEngine/wiki/Performa
 flowchart LR
     ED["Éditeur"] --> CMD["Commandes"]
     IA["Assistant IA"] -- MCP --> CMD
-    CMD --> ECS[("Monde du jeu<br/>bevy_ecs")]
+    CMD --> ECS[("Monde du jeu<br/>se_ecs")]
     LU["Scripts Luau"] --> CMD
     ECS --> RENDER["Rendu<br/>wgpu"]
     ECS <--> SRV["Serveur autoritaire<br/>20 Hz"]
