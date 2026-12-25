@@ -688,7 +688,8 @@ impl Renderer3d {
             .map(|e| &e.cube_view);
         for (i, item) in order.into_iter().enumerate() {
             self.post.copy_depth(&gpu.device, encoder);
-            liquid.copy_image(gpu, encoder, &targets.hdr[0], targets.post_depth());
+            let image = (&targets.hdr[0], targets.post_depth(), &targets.specular);
+            liquid.copy_image(gpu, encoder, image);
             if let Some(mut pass) = liquid.begin_glass(encoder).filter(|_| has_glass) {
                 self.vitrail.composite(&mut pass, 1);
             }

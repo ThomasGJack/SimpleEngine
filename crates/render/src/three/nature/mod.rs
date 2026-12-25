@@ -846,7 +846,12 @@ impl NatureRenderer {
         );
         let post = module(
             "se_render.nature_post_shader",
-            &[include_str!("post.wgsl"), &cover::source(2, [0, 1])].concat(),
+            &[
+                include_str!("haze.wgsl"),
+                include_str!("post.wgsl"),
+                &cover::source(2, [0, 1]),
+            ]
+            .concat(),
         );
         let uniform_entry = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,

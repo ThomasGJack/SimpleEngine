@@ -322,6 +322,7 @@ fn liquid_source() -> String {
     let parts = [
         &living_source(3),
         include_str!("../vault/air.wgsl"),
+        include_str!("haze.wgsl"),
         include_str!("liquid.wgsl"),
     ];
     source(&parts.join("\n"))
@@ -410,7 +411,11 @@ impl LiquidRenderer {
         );
         let copy_layout = group_layout(
             "se_render.liquid_copy_layout",
-            &[texture_entry(0, false), texture_entry(1, false)],
+            &[
+                texture_entry(0, false),
+                texture_entry(1, false),
+                texture_entry(2, false),
+            ],
         );
         let pipeline_layout = |label, groups: &[Option<&wgpu::BindGroupLayout>]| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -908,13 +913,17 @@ impl LiquidRenderer {
         })
     }
 
-    /// Copie l'image et sa profondeur, que les liquides relisent.
+    /// Copie l'image et sa profondeur, que les liquides relisent. `specular` : couleur du
+    /// reflet et part laissée aux rayons.
     pub(crate) fn copy_image(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
-        readable_depth: &wgpu::TextureView,
+        (color, readable_depth, specular): (
+            &wgpu::TextureView,
+            &wgpu::TextureView,
+            &wgpu::TextureView,
+        ),
     ) {
         let Some(background) = &self.background else {
             return;
@@ -926,7 +935,11 @@ impl LiquidRenderer {
         let copy_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.liquid_copy_group"),
             layout: &self.copy_layout,
-            entries: &[texture(0, color), texture(1, readable_depth)],
+            entries: &[
+                texture(0, color),
+                texture(1, readable_depth),
+                texture(2, specular),
+            ],
         });
         let attach = |view| {
             Some(wgpu::RenderPassColorAttachment {
