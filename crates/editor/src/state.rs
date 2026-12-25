@@ -320,6 +320,8 @@ impl EditorState {
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
         se_gas::install_gas(&mut engine);
+        // Phase 179 : scènes des essais de référence.
+        se_trials::install(&mut engine);
         se_wind::install_wind(&mut engine);
         se_space::install_space(&mut engine)?;
         se_heat::install_heat(&mut engine);
@@ -330,6 +332,9 @@ impl EditorState {
             &mut engine,
             se_physics::Physics3dConfig::default(),
         );
+        if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
+            detail.set_target(1000.0 / 60.0);
+        }
         // Phase 31 : animation avancée (graphes, IK, ragdoll, interactions).
         se_anim::install_anim(&mut engine, assets_root.clone(), true)?;
         engine

@@ -22,6 +22,7 @@ const GPU_COLOR: Color32 = Color32::from_rgb(0xe0, 0x6c, 0xd8);
 impl Viewer<'_> {
     #[allow(clippy::too_many_lines)]
     pub(super) fn profiler_ui(&mut self, ui: &mut Ui) {
+        self.detail_ui(ui);
         let profiler = self.state.profiler.clone();
         let recording = profiler.is_recording();
         ui.horizontal(|ui| {

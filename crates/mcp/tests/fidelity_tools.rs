@@ -124,6 +124,30 @@ fn the_board_gives_the_values_of_each_tool() {
         }));
     }
     assert_eq!(found, check["measures"].as_array().unwrap().len());
+
+    // Dix essais de la phase 179.
+    let trials = lines(&mut rig, "essais");
+    let reports = se_trials::run(
+        "all",
+        se_trials::REFERENCE_RATE,
+        &se_physics::Physics3dConfig::default(),
+    )
+    .unwrap();
+    let mut wanted: Vec<f64> = reports
+        .iter()
+        .flat_map(|r| &r.lines)
+        .filter(|l| l.kind != se_trials::Kind::Indicative)
+        .map(|l| l.measured)
+        .collect();
+    let mut found: Vec<f64> = (trials.iter())
+        .map(|l| l["measured"].as_f64().unwrap())
+        .collect();
+    wanted.sort_by(f64::total_cmp);
+    found.sort_by(f64::total_cmp);
+    assert_eq!(wanted.len(), found.len());
+    for (a, b) in wanted.iter().zip(&found) {
+        assert!((a - b).abs() < 1e-3, "{a} {b}");
+    }
     let _ = std::fs::remove_dir_all(&base);
 }
 

@@ -78,7 +78,7 @@ pub fn check(
     let mut history = History::load(&file, &setup.machine)?;
     history.compare(&mut report, |from, folders| {
         repo.as_ref()
-            .map(|r| suspects(r, from, folders))
+            .map(|r| suspects(r, from, &version, folders))
             .unwrap_or_default()
     });
     history.record(&report, &version);
@@ -91,7 +91,7 @@ pub fn check(
 }
 
 /// Commits qui ont touché `folders` depuis `from`, et changements pas encore validés.
-fn suspects(repo: &Repo, from: &str, folders: &[String]) -> Vec<String> {
+fn suspects(repo: &Repo, from: &str, now: &str, folders: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(status) = repo.status() {
         let changed: Vec<&str> = status
@@ -104,6 +104,11 @@ fn suspects(repo: &Repo, from: &str, folders: &[String]) -> Vec<String> {
         if !changed.is_empty() {
             out.push(format!("changements non validés : {}", changed.join(", ")));
         }
+    }
+    if out.is_empty() && from == now {
+        return vec![format!(
+            "la version {now} a aussi donné une mesure juste : relancez le tableau, ordinateur au repos"
+        )];
     }
     let commits = repo.since(from, folders).unwrap_or_default();
     out.extend(

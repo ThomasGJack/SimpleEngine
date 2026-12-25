@@ -1,30 +1,25 @@
 //! Un pas de la voiture réaliste : corps rigide à six degrés de liberté, quatre roues.
 //!
 //! Repère du véhicule : X à droite, Y en haut, −Z devant. Le sol est lu sous
-//! chaque roue du début à la fin du pas ([`Road`]), puis la physique avance en sous-pas de
-//! 2,5 ms. Aucun hasard, aucune mémoire hors de [`VehicleState`] : le serveur et le
+//! chaque roue du début à la fin du pas, puis la physique avance en sous-pas de 2,5 à 12,5 ms :
+//! chaque roue choisit les siens ([`super::corner`]). Aucun hasard, aucune mémoire hors de [`VehicleState`] : le serveur et le
 //! conducteur calculent la même chose.
 
 use glam::{EulerRot, Quat, Vec2, Vec3};
+use se_detail::Beat;
 use se_net::MoveInput;
 
-use super::engine::{FUEL_DENSITY, RPM, full_torque, shift, shift_by_hand, total_ratio};
+use super::corner::{Body, Grip, Held, Motor, center, corners, finest, paces, suspension};
+use super::engine::{FUEL_DENSITY, shift, shift_by_hand, total_ratio};
 use super::params::{AIR_DENSITY, RealCarParams};
-use super::road::Road;
 use super::state::{AIR_TEMPERATURE, CarState, ENGINE_CUT, WHEELS};
-use super::tyre::{
-    BURST_TEMPERATURE, FLAT_DROP, Tyre, flatness, heat_and_wear, leak, over_inflated,
-};
+use super::tyre::{BURST_TEMPERATURE, heat_and_wear, leak, over_inflated};
 use crate::controls::BUTTON_HANDBRAKE;
 use crate::ground::{Ground, water_depth};
 use crate::land::trailer::{Convoy, Pull, Trailer};
 use crate::physics::{GRAVITY, wrap_angle};
-use crate::state::{FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
+use crate::state::{FLAG_AIDS_OFF, FLAG_GROUNDED, FLAG_IN_WATER, VehicleState};
 
-/// Durée d'un sous-pas visée (s).
-const SUBSTEP: f32 = 0.0025;
-/// Vitesse (m/s) sous laquelle le glissement est rapporté à cette vitesse, pour rester fini.
-const SLIP_SPEED: f32 = 2.0;
 /// Chaleur massique de la fonte (J/kg/K).
 const IRON_HEAT: f32 = 480.0;
 /// Course d'une pédale (par seconde) : 0,1 s du repos au plancher.
@@ -54,13 +49,6 @@ pub fn current_mass(p: &RealCarParams, car: &CarState) -> f32 {
         return p.mass;
     }
     p.mass + (p.fuel_capacity - car.fuel_used).max(0.0) * FUEL_DENSITY
-}
-
-/// Position de chaque roue (repère du véhicule, sol au repos) et empattement partagé.
-fn wheel_at(p: &RealCarParams, i: usize) -> Vec3 {
-    let side = if i.is_multiple_of(2) { -0.5 } else { 0.5 };
-    let end = if i < 2 { -0.5 } else { 0.5 };
-    Vec3::new(side * p.track, -p.ride_height, end * p.wheelbase)
 }
 
 /// Pédales, rapport et braquage.
@@ -114,6 +102,8 @@ fn driver(
     let speed = forward.abs().max(1.0);
     let wish = -f32::from(input.x);
     let swing = n.yaw_rate * p.wheelbase * 0.5;
+    // Dérive que l'aide va chercher à l'avant.
+    let reach = p.steer_reach * peak.0;
     // Direction du mouvement de chaque essieu, dans le sens du braquage.
     let front_way = (swing - local.x).atan2(speed);
     let rear_way = (-swing - local.x).atan2(speed);
@@ -121,14 +111,14 @@ fn driver(
     let over = (-rear_way * wish / peak.1 - 0.6).max(0.0);
     // Lacet au-delà de ce que l'adhérence permet de tenir à cette vitesse.
     let rush = (n.yaw_rate * wish - 0.97 * grip * GRAVITY / speed).max(0.0);
-    let hold = (p.wheelbase * grip * GRAVITY / (speed * speed)).atan() + peak.0;
+    let hold = (p.wheelbase * grip * GRAVITY / (speed * speed)).atan() + reach;
     let slow = wish * hold.min(p.max_steer);
     // Lancée : les roues avant travaillent à leur meilleure dérive par rapport à la route, et
     // rendent la main (contre-braquage) dès que l'arrière décroche.
     let fast = if input.x == 0 {
         (front_way.abs() - 0.03).max(0.0).copysign(front_way)
     } else {
-        front_way + wish * (peak.0 * (1.0 - over).max(-1.0) - (0.4 * rush).min(peak.0))
+        front_way + wish * (reach * (1.0 - over).max(-1.0) - (0.4 * rush).min(reach))
     };
     let quick = ((forward - 4.0) / 6.0).clamp(0.0, 1.0);
     let helped = slow + (fast - slow) * quick;
@@ -170,6 +160,66 @@ fn driver(
     }
 }
 
+/// Énergies dépensées pendant un pas (J).
+#[derive(Default)]
+struct Spent {
+    slip: [f32; WHEELS],
+    roll: [f32; WHEELS],
+    brake: [f32; WHEELS],
+    /// Travail du moteur.
+    work: f32,
+}
+
+impl Spent {
+    /// Températures, usure, carburant.
+    fn age(&self, p: &RealCarParams, car: &mut CarState, speed: f32, dt: f32) {
+        for i in 0..WHEELS {
+            let state = (car.tyre_temp[i], car.tyre_wear[i]);
+            let (temp, wear) = heat_and_wear(
+                p,
+                state,
+                self.slip[i] / dt,
+                self.roll[i] / dt,
+                speed,
+                car.wet,
+                dt,
+            );
+            car.tyre_temp[i] = temp;
+            car.tyre_wear[i] = wear;
+            car.tyre_air[i] = leak(
+                p,
+                car.tyre_air[i],
+                f32::from(car.tyre_hole[i]) * 0.1,
+                temp,
+                dt,
+            );
+            if temp > BURST_TEMPERATURE || wear >= 1.0 || over_inflated(p, car.tyre_air[i], temp) {
+                car.burst |= 1 << i;
+            }
+            let drum = i >= 2 && p.drum_rear > 0.5;
+            let disc = if i < 2 { p.disc_front } else { p.disc_rear };
+            let cooling = (3.0 + 0.7 * speed) * (disc / 6.5).sqrt() * if drum { 0.45 } else { 1.0 };
+            let heat = self.brake[i] - cooling * (car.brake_temp[i] - AIR_TEMPERATURE) * dt;
+            car.brake_temp[i] =
+                (car.brake_temp[i] + heat / (disc * IRON_HEAT)).clamp(AIR_TEMPERATURE, 1200.0);
+        }
+        if p.electric > 0.5 {
+            car.fuel_used += self.work / 0.9 / 3.6e6;
+        } else {
+            // Le ralenti consomme environ 0,8 L par heure.
+            car.fuel_used += self.work / 3.6e6 * p.fuel_consumption / (1000.0 * FUEL_DENSITY)
+                + 0.8 / 3600.0 * dt;
+        }
+        car.fuel_used = car.fuel_used.min(p.fuel_capacity);
+    }
+}
+
+/// Laisse passer `dt` secondes pour une voiture arrêtée : ses pneus et ses freins refroidissent,
+/// un pneu crevé se vide, le moteur au ralenti consomme.
+pub fn idle(p: &RealCarParams, car: &mut CarState, dt: f32) {
+    Spent::default().age(p, car, 0.0, dt);
+}
+
 /// Avance `s` d'un pas de `dt` secondes.
 #[must_use]
 pub fn step(
@@ -184,7 +234,6 @@ pub fn step(
 
 /// Comme [`step`], avec des remorques et le point d'attelage (repère du véhicule).
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn step_towing(
     p: &RealCarParams,
     tow: Option<(&[Trailer], Vec3)>,
@@ -193,16 +242,43 @@ pub fn step_towing(
     ground: &dyn Ground,
     dt: f32,
 ) -> VehicleState {
+    advance(p, tow, s, input, ground, (dt, false))
+}
+
+/// Comme [`step`], chaque roue au plus fin : la référence des essais, trop chère en jeu.
+#[must_use]
+pub fn step_exact(
+    p: &RealCarParams,
+    s: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    dt: f32,
+) -> VehicleState {
+    advance(p, None, s, input, ground, (dt, true))
+}
+
+#[allow(clippy::too_many_lines)]
+fn advance(
+    p: &RealCarParams,
+    tow: Option<(&[Trailer], Vec3)>,
+    s: &VehicleState,
+    input: MoveInput,
+    ground: &dyn Ground,
+    (dt, exact): (f32, bool),
+) -> VehicleState {
+    let bare;
+    let rolls_back = p.steer_help > 0.0;
+    let p = if s.has(FLAG_AIDS_OFF) {
+        bare = p.without_aids();
+        &bare
+    } else {
+        p
+    };
     let mut n = *s;
     let mut q = Quat::from_euler(EulerRot::YXZ, s.yaw, s.pitch, s.roll);
     let mass = current_mass(p, &s.car);
     let half = p.wheelbase * 0.5;
-    // Centre de gravité par rapport à la position du véhicule (milieu des essieux).
-    let cg = Vec3::new(
-        0.0,
-        p.cg_height - p.ride_height,
-        -p.wheelbase * (p.front_weight - 0.5),
-    );
+    let cg = center(p);
     let mut spin = Vec3::new(s.car.pitch_rate, s.yaw_rate, s.car.roll_rate);
     let mut com = s.position + q * cg;
     let mut velocity = s.velocity + (q * spin).cross(q * cg);
@@ -219,57 +295,14 @@ pub fn step_towing(
         (convoy, hook - cg)
     });
 
-    // Sol sous chaque roue, au début et à la fin du pas.
-    let travel = s.velocity * dt;
-    let turn = Quat::from_rotation_y(s.yaw_rate * dt);
-    let mut roads = [Road::FLAT; WHEELS];
-    let mut at = [Vec3::ZERO; WHEELS];
-    let mut tyres = [None; WHEELS];
-    let mut flat = [0.0f32; WHEELS];
+    // Sol sous chaque roue, du début à la fin du pas.
     let speed = s.ground_speed();
-    let axle_load = |i: usize, m: f32| {
-        let share = if i < 2 {
-            p.front_weight
-        } else {
-            1.0 - p.front_weight
-        };
-        share * 0.5 * m * GRAVITY
-    };
-    for i in 0..WHEELS {
-        let wheel = wheel_at(p, i);
-        let a = s.position + q * wheel;
-        let b = s.position + travel + turn * (q * wheel);
-        let way = b - a;
-        roads[i] = Road::read(way.length(), p.wheel_radius, dt, |part| {
-            let at = a + way * part;
-            ground.height(at.x, at.z)
-        });
-        at[i] = a;
-        let surface = ground.surface(a.x, a.z);
-        let (air, load) = (s.car.tyre_air[i], axle_load(i, p.mass));
-        flat[i] = if s.car.is_burst(i) {
-            1.0
-        } else {
-            flatness(p, air, s.car.tyre_temp[i], load)
-        };
-        // Un pneu éclaté garde les réglages d'un pneu plein : `flat` dit déjà tout.
-        let air = if s.car.is_burst(i) { 1.0 } else { air };
-        tyres[i] = Some(Tyre::new(
-            p,
-            surface.grip(s.car.wet, s.car.snow, p.tyre_winter),
-            s.car.wet,
-            speed,
-            s.car.tyre_temp[i],
-            s.car.tyre_wear[i],
-            (air, flat[i]),
-            load,
-        ));
-    }
+    let (mut corners, at) = corners(p, s, q, ground, dt);
     let normal = if (q * Vec3::Y).y < 0.5 {
         // Sur le flanc ou le toit, les roues ne dessinent plus le sol.
         ground.normal(s.position.x, s.position.z)
     } else {
-        let point = |i: usize| Vec3::new(at[i].x, roads[i].start(), at[i].z);
+        let point = |i: usize| Vec3::new(at[i].x, corners[i].road.start(), at[i].z);
         let along = point(0) + point(1) - point(2) - point(3);
         let across = point(1) + point(3) - point(0) - point(2);
         across.cross(along).normalize_or(Vec3::Y)
@@ -283,220 +316,142 @@ pub fn step_towing(
     // arrondis.
     let flank = (0.85 * p.length * p.height - p.drag_area).max(0.0);
 
-    let grip = tyres.iter().flatten().map(|t| t.mu).sum::<f32>() / WHEELS as f32;
+    let grip = corners.iter().map(|c| c.tyre.mu).sum::<f32>() / WHEELS as f32;
     let local = q.inverse() * s.velocity;
-    let best = |i: usize| tyres[i].map_or(p.tyre_peak_angle, |t| t.peak_angle);
+    let best = |i: usize| corners[i].tyre.peak_angle;
     let peak = (best(0).min(best(1)), best(2).min(best(3)));
     let demand = driver(p, &mut n, input, local, grip, peak, dt);
     let car = &mut n.car;
+    for (i, c) in corners.iter_mut().enumerate() {
+        c.point(p, i, n.steer, car.damage);
+    }
 
     let inertia = inertia(p, mass);
-    let spring = |i: usize| {
-        let f = if i < 2 { p.spring_front } else { p.spring_rear };
-        let w = std::f32::consts::TAU * f;
-        let corner = axle_load(i, p.mass) / GRAVITY;
-        (w * w * corner, 2.0 * w * corner)
-    };
-    let springs: [(f32, f32); WHEELS] = std::array::from_fn(spring);
     let ratio = total_ratio(p, car.gear);
     let engine_health = 1.0 - 0.7 * car.damage[0];
     let empty = car.fuel_used >= p.fuel_capacity;
-    let drive_share = |i: usize| {
-        0.5 * if i < 2 {
-            p.front_drive
-        } else {
-            1.0 - p.front_drive
-        }
-    };
-    let brake_share = |i: usize| {
-        0.5 * if i < 2 {
-            p.brake_bias
-        } else {
-            1.0 - p.brake_bias
-        }
-    };
 
-    let steps = (dt / SUBSTEP).ceil().max(1.0);
-    let h = dt / steps;
+    let body = Body {
+        q,
+        com,
+        velocity,
+        spin,
+    };
+    let calm = convoy.is_none() && !exact;
+    let pace = if calm {
+        paces(p, &corners, &body, normal, car, dt)
+    } else {
+        [finest(dt); WHEELS]
+    };
+    let fastest = pace.iter().copied().max().unwrap_or_default();
+    let h = dt / fastest.steps() as f32;
+    // Les roues motrices partagent la cadence du moteur.
+    let engine = (0..WHEELS)
+        .filter(|i| corners[*i].drive > 0.0)
+        .map(|i| pace[i])
+        .max()
+        .unwrap_or(fastest);
     let mut slip_energy = [0.0f32; WHEELS];
     let mut roll_energy = [0.0f32; WHEELS];
     let mut brake_energy = [0.0f32; WHEELS];
     let mut work = 0.0f32;
     let mut loaded = false;
-    for k in 0..steps as u32 {
-        let time = (k as f32 + 0.5) * h;
+    let powered_now = !drowned && !empty && car.asked != ENGINE_CUT;
+    let mut motor = Motor::default();
+    let mut held = [Held::default(); WHEELS];
+    for beat in Beat::over(fastest) {
+        let time = (beat.now as f32 + 0.5) * h;
+        let body = Body {
+            q,
+            com,
+            velocity,
+            spin,
+        };
         let up = q * Vec3::Y;
         let omega = q * spin;
         let origin = com - q * cg;
-
-        // Suspension : écrasement de chaque roue par rapport au repos.
-        let mut squash = [0.0f32; WHEELS];
-        let mut rate = [0.0f32; WHEELS];
-        let mut arm = [Vec3::ZERO; WHEELS];
-        for i in 0..WHEELS {
-            let rest = origin + q * wheel_at(p, i);
-            let drop = FLAT_DROP * p.wheel_radius * flat[i];
-            let (floor, climb) = roads[i].at(time);
-            squash[i] = (floor - rest.y) * up.y.max(0.0) - drop;
-            arm[i] = rest - com;
-            rate[i] = climb - (velocity + omega.cross(arm[i])).y;
+        let hang = suspension(p, &corners, &body, car, time);
+        loaded = hang.load.iter().any(|l| *l > 0.0);
+        if beat.starts(engine) {
+            let step = dt / engine.steps() as f32;
+            motor = Motor::turn(
+                p,
+                car,
+                &corners,
+                ratio,
+                (demand.power, engine_health),
+                powered_now,
+                (beat.now as f32 * h, step),
+            );
+            work += motor.work;
         }
-        let mut load = [0.0f32; WHEELS];
-        for i in 0..WHEELS {
-            let (stiff, critical) = springs[i];
-            let other = squash[i ^ 1];
-            let bar = if i < 2 {
-                p.antiroll_front
-            } else {
-                p.antiroll_rear
-            };
-            let damper = if rate[i] > 0.0 {
-                p.damper_bump
-            } else {
-                p.damper_rebound
-            };
-            let stop = 15.0 * stiff * (squash[i] - p.suspension_travel).max(0.0);
-            let force = axle_load(i, p.mass)
-                + stiff * squash[i]
-                + stop
-                + bar * (squash[i] - other)
-                + critical * damper * rate[i];
-            // Une roue en l'air ne tire pas la voiture vers le bas.
-            load[i] = if up.y > 0.2 && !car.is_lost(i) {
-                force.max(0.0)
-            } else {
-                0.0
-            };
-        }
-        loaded = load.iter().any(|l| *l > 0.0);
-
-        // Moteur : embrayé, il suit les roues ; au démarrage, l'embrayage patine.
-        let driven: f32 = (0..WHEELS)
-            .map(|i| car.wheel_speed[i] * drive_share(i))
-            .sum();
-        let wheel_rpm = driven * ratio * RPM;
-        let cut = car.asked == ENGINE_CUT;
-        let launch = if p.electric > 0.5 {
-            0.0
-        } else if cut {
-            // Contact coupé : le moteur s'arrête en un instant.
-            (car.rpm - 2500.0 * h).max(0.0)
-        } else if car.gear == 0 {
-            p.idle_rpm + car.gas * (0.92 * p.redline_rpm - p.idle_rpm).max(0.0)
-        } else {
-            p.idle_rpm + car.gas * 0.9 * (p.torque_rpm - p.idle_rpm).max(0.0)
-        };
-        let slipping = wheel_rpm < launch;
-        car.rpm = wheel_rpm.max(launch).min(p.redline_rpm * 1.05);
-        let powered = car.shift <= 0.0 && !drowned && !empty && !cut;
-        let mut torque = if powered {
-            car.gas * demand.power * full_torque(p, car.rpm) * engine_health
-        } else {
-            0.0
-        };
-        work += torque * car.rpm / RPM * h;
-        if car.shift <= 0.0 && !slipping {
-            torque -= (1.0 - car.gas) * p.engine_brake * wheel_rpm / p.redline_rpm;
-        }
-        let torque = torque.clamp(-p.clutch_torque, p.clutch_torque) * ratio;
-        let torque = if torque * ratio > 0.0 {
-            torque * p.driveline_efficiency
-        } else {
-            torque
-        };
-        let carried = if slipping || car.shift > 0.0 {
-            0.0
-        } else {
-            p.engine_inertia * ratio * ratio
-        };
 
         let mut force = Vec3::new(0.0, -mass * GRAVITY, 0.0);
         let mut moment = Vec3::ZERO;
-        for i in 0..WHEELS {
-            let steer = if i < 2 { steer_of(p, n.steer, i) } else { 0.0 };
-            let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
-            // Pincement, et train faussé par un choc sur le côté.
-            let toe = if i < 2 { p.toe_front } else { p.toe_rear }.to_radians() * side
-                + if i < 2 {
-                    0.05 * (car.damage[2] - car.damage[3])
-                } else {
-                    0.0
-                };
-            let heading = q * Quat::from_rotation_y(steer + toe) * Vec3::NEG_Z;
-            let ahead = (heading - normal * heading.dot(normal)).normalize_or(heading);
-            let right = ahead.cross(normal);
-            let contact = arm[i] + up * squash[i].max(0.0);
-            let slide = velocity + omega.cross(contact);
-            let (v_long, v_lat) = (slide.dot(ahead), slide.dot(right));
-            let base = v_long.abs().max(SLIP_SPEED);
-            let radius = p.wheel_radius;
-            let camber = if i < 2 { p.camber_front } else { p.camber_rear }.to_radians() * side;
-            let lean = up.dot(right) * (1.0 - p.camber_gain) - camber;
-            let Some(tyre) = &tyres[i] else { continue };
-
-            let wheel = car.wheel_speed[i];
-            let f = tyre.force(
-                (wheel * radius - v_long) / base,
-                v_lat / base,
-                load[i],
-                lean,
-            );
-            // Roue : effort du pneu linéarisé, donc stable quel que soit le sous-pas.
-            let gain = f.stiffness * radius / base;
-            let inertia = p.wheel_inertia + carried * drive_share(i) + h * radius * gain;
-            let mut drive = torque * drive_share(i);
-            if p.diff_lock > 0.0 && drive_share(i) > 0.0 {
-                // Différentiel à glissement limité : freine la roue la plus rapide.
-                let gap = car.wheel_speed[i ^ 1] - wheel;
-                let most = p.diff_lock * (0.5 * load[i].max(load[i ^ 1]) * radius + drive.abs());
-                drive += (gap * inertia * 0.5 / h).clamp(-most, most);
-            }
-            let roll = tyre.rolling * load[i] * radius;
-            let mut next = wheel + h * (drive - radius * f.long) / inertia;
-            // Freins : ils arrêtent la roue sans jamais la faire repartir à l'envers.
-            let heat = brake_heat_factor(
-                car.brake_temp[i],
-                if i >= 2 && p.drum_rear > 0.5 {
-                    0.7 * p.brake_fade_temp
-                } else {
-                    p.brake_fade_temp
-                },
-            );
-            let full = p.brake_force * p.mass * GRAVITY * radius * brake_share(i);
-            let mut brake = full * heat * car.brake + demand.correction[i];
-            let locked = demand.handbrake && i >= 2;
-            if locked {
-                brake += 1.5 * load[i] * radius;
-            }
-            let share = (v_lat / base / tyre.peak_angle).clamp(-0.95, 0.95);
-            let room = tyre.peak_ratio * (1.0 - share * share).sqrt() * base;
-            let free = next;
-            next -= (h * brake / inertia).min(next.abs()).copysign(next);
-            if p.abs > 0.5 && !locked && v_long.abs() > 1.0 {
-                // Antiblocage : garde la roue au glissement qui freine le mieux.
-                let slowest = (v_long.abs() - room).max(0.0) / radius;
-                if next.abs() < slowest && free.abs() > next.abs() {
-                    next = slowest.min(free.abs()).copysign(free);
+        for (i, c) in corners.iter().enumerate() {
+            let load = hang.load[i];
+            let contact = hang.arm[i] + up * hang.squash[i].max(0.0);
+            if beat.starts(pace[i]) {
+                let h = dt / pace[i].steps() as f32;
+                let slide = velocity + omega.cross(contact);
+                let g = Grip::read(p, c, &body, normal, slide, car.wheel_speed[i]);
+                let radius = p.wheel_radius;
+                let (tyre, base) = (&c.tyre, g.base);
+                let wheel = car.wheel_speed[i];
+                let f = tyre.force(g.ratio, g.angle, load, g.lean);
+                // Roue : effort du pneu linéarisé, donc stable quel que soit le sous-pas.
+                let gain = f.stiffness * radius / base;
+                let inertia = p.wheel_inertia + motor.carried * c.drive + h * radius * gain;
+                let mut drive = motor.torque * c.drive;
+                if p.diff_lock > 0.0 && c.drive > 0.0 {
+                    // Différentiel à glissement limité : freine la roue la plus rapide.
+                    let gap = car.wheel_speed[i ^ 1] - wheel;
+                    let most =
+                        p.diff_lock * (0.5 * load.max(hang.load[i ^ 1]) * radius + drive.abs());
+                    drive += (gap * inertia * 0.5 / h).clamp(-most, most);
                 }
-            }
-            brake_energy[i] += ((free - next) * inertia * 0.5 * (free + next)).abs();
-            next -= (h * roll / inertia).min(next.abs()).copysign(next);
-            if p.traction_control > 0.5 && car.gas > 0.0 && powered {
-                let fastest = (v_long.abs() + room) / radius;
-                if next.abs() > fastest && next * ratio > 0.0 {
-                    next = fastest
-                        .max(wheel.abs().min(next.abs()) * 0.9)
-                        .copysign(next);
+                let roll = tyre.rolling * load * radius;
+                let mut next = wheel + h * (drive - radius * f.long) / inertia;
+                // Freins : ils arrêtent la roue sans jamais la faire repartir à l'envers.
+                let mut brake = c.brake * car.brake + demand.correction[i];
+                let locked = demand.handbrake && i >= 2;
+                if locked {
+                    brake += 1.5 * load * radius;
                 }
+                let share = (g.angle / tyre.peak_angle).clamp(-0.95, 0.95);
+                let room = tyre.peak_ratio * (1.0 - share * share).sqrt() * base;
+                let free = next;
+                next -= (h * brake / inertia).min(next.abs()).copysign(next);
+                if p.abs > 0.5 && !locked && g.long.abs() > 1.0 {
+                    // Antiblocage : garde la roue au glissement qui freine le mieux.
+                    let slowest = (g.long.abs() - room).max(0.0) / radius;
+                    if next.abs() < slowest && free.abs() > next.abs() {
+                        next = slowest.min(free.abs()).copysign(free);
+                    }
+                }
+                brake_energy[i] += ((free - next) * inertia * 0.5 * (free + next)).abs();
+                next -= (h * roll / inertia).min(next.abs()).copysign(next);
+                if p.traction_control > 0.5 && car.gas > 0.0 && powered_now && car.shift <= 0.0 {
+                    let fastest = (g.long.abs() + room) / radius;
+                    if next.abs() > fastest && next * ratio > 0.0 {
+                        next = fastest
+                            .max(wheel.abs().min(next.abs()) * 0.9)
+                            .copysign(next);
+                    }
+                }
+                car.wheel_speed[i] = next;
+                let most = tyre.grip_at(load) * load;
+                let long = (f.long + gain * (next - wheel)).clamp(-most, most);
+                // L'effort en travers suit la vitesse que la roue vient de prendre : avec celle
+                // d'avant, une voiture qui accélère dériverait selon la longueur du pas.
+                let ratio = (next * radius - g.long) / base;
+                let lat = tyre.force(ratio, g.angle, load, g.lean).lat;
+                slip_energy[i] +=
+                    ((long * (next * radius - g.long)).abs() + (lat * g.lat).abs()) * h;
+                roll_energy[i] += tyre.rolling * load * g.long.abs() * h;
+                held[i] = Held::new(load, g.ahead * long + g.right * lat);
             }
-            car.wheel_speed[i] = next;
-            let long = (f.long + gain * (next - wheel)).clamp(
-                -tyre.grip_at(load[i]) * load[i],
-                tyre.grip_at(load[i]) * load[i],
-            );
-            slip_energy[i] += ((long * (next * radius - v_long)).abs() + (f.lat * v_lat).abs()) * h;
-            roll_energy[i] += tyre.rolling * load[i] * v_long.abs() * h;
-            let push = normal * load[i] + ahead * long + right * f.lat;
+            let push = normal * load + held[i].at(load);
             force += push;
             moment += contact.cross(push);
         }
@@ -521,7 +476,7 @@ pub fn step_towing(
             (p, car.burst >> WHEELS != 0),
             (q, origin, com),
             (velocity, omega),
-            roads.iter().map(|r| r.at(time).0).sum::<f32>() / WHEELS as f32,
+            corners.iter().map(|c| c.road.at(time).0).sum::<f32>() / WHEELS as f32,
             normal,
             &mut force,
             &mut moment,
@@ -551,52 +506,20 @@ pub fn step_towing(
         q = (q * Quat::from_scaled_axis(spin * h)).normalize();
     }
 
-    // Températures, usure, carburant.
-    for i in 0..WHEELS {
-        let state = (car.tyre_temp[i], car.tyre_wear[i]);
-        let (temp, wear) = heat_and_wear(
-            p,
-            state,
-            slip_energy[i] / dt,
-            roll_energy[i] / dt,
-            speed,
-            car.wet,
-            dt,
-        );
-        car.tyre_temp[i] = temp;
-        car.tyre_wear[i] = wear;
-        car.tyre_air[i] = leak(
-            p,
-            car.tyre_air[i],
-            f32::from(car.tyre_hole[i]) * 0.1,
-            temp,
-            dt,
-        );
-        if temp > BURST_TEMPERATURE || wear >= 1.0 || over_inflated(p, car.tyre_air[i], temp) {
-            car.burst |= 1 << i;
-        }
-        let drum = i >= 2 && p.drum_rear > 0.5;
-        let disc = if i < 2 { p.disc_front } else { p.disc_rear };
-        let cooling = (3.0 + 0.7 * speed) * (disc / 6.5).sqrt() * if drum { 0.45 } else { 1.0 };
-        let heat = brake_energy[i] - cooling * (car.brake_temp[i] - AIR_TEMPERATURE) * dt;
-        car.brake_temp[i] =
-            (car.brake_temp[i] + heat / (disc * IRON_HEAT)).clamp(AIR_TEMPERATURE, 1200.0);
-    }
-    if p.electric > 0.5 {
-        car.fuel_used += work / 0.9 / 3.6e6;
-    } else {
-        // Le ralenti consomme environ 0,8 L par heure.
-        car.fuel_used +=
-            work / 3.6e6 * p.fuel_consumption / (1000.0 * FUEL_DENSITY) + 0.8 / 3600.0 * dt;
-    }
-    car.fuel_used = car.fuel_used.min(p.fuel_capacity);
+    let spent = Spent {
+        slip: slip_energy,
+        roll: roll_energy,
+        brake: brake_energy,
+        work,
+    };
+    spent.age(p, car, speed, dt);
 
     // Sur le toit et presque arrêtée : tourner le volant la remet sur ses roues.
     // Près du sol seulement : en l'air, elle monterait sans fin.
     let up = q * Vec3::Y;
-    let floor = roads.iter().map(|r| r.at(dt).0).sum::<f32>() / WHEELS as f32;
+    let floor = corners.iter().map(|c| c.road.at(dt).0).sum::<f32>() / WHEELS as f32;
     let low = (com - q * cg).y - floor < 0.5 * p.length.max(p.width) + 0.3;
-    if input.x != 0 && p.steer_help > 0.0 && up.y < 0.5 && velocity.length() < 4.0 && low {
+    if input.x != 0 && rolls_back && up.y < 0.5 && velocity.length() < 4.0 && low {
         spin = if (q * Vec3::NEG_Z).y.abs() > 0.7 {
             // Debout sur son nez ou sa malle : elle bascule par le plus court.
             q.inverse() * up.cross(Vec3::Y).normalize_or(q * Vec3::X) * 2.5
@@ -639,17 +562,6 @@ pub fn step_towing(
         n.flags |= FLAG_IN_WATER;
     }
     n
-}
-
-/// Braquage d'une roue avant : la roue intérieure tourne plus (Ackermann).
-fn steer_of(p: &RealCarParams, steer: f32, wheel: usize) -> f32 {
-    if steer.abs() < 1e-4 {
-        return steer;
-    }
-    let radius = p.wheelbase / steer.tan();
-    let side = if wheel == 0 { -0.5 } else { 0.5 };
-    let own = (p.wheelbase / (radius + side * p.track)).atan();
-    steer + (own - steer) * p.ackermann
 }
 
 /// Carrosserie qui touche le sol (tonneau, bosse) : huit coins retenus par un ressort.

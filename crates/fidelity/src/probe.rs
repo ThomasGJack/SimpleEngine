@@ -17,6 +17,8 @@ pub struct Ask<'a> {
     pub quality: &'a str,
     /// Défaut simulé.
     pub defect: Option<Defect>,
+    /// Mode complet : ce qu'une sonde garde d'une fois à l'autre se refait.
+    pub fresh: bool,
     /// Dossier où chercher les scènes citées par les lignes.
     pub assets: Option<&'a Path>,
 }
@@ -80,6 +82,8 @@ pub struct Reading {
     pub curve: Option<Curve>,
     /// Images.
     pub pictures: Vec<Picture>,
+    /// Le défaut demandé a touché cette mesure : c'est la cause à citer.
+    pub faulty: bool,
 }
 
 impl Reading {
@@ -111,6 +115,13 @@ impl Reading {
     #[must_use]
     pub fn costing(mut self, ms: f64, per: &'static str) -> Self {
         self.cost = Some(Cost { ms, per });
+        self
+    }
+
+    /// Mesure touchée par le défaut demandé.
+    #[must_use]
+    pub fn faulty(mut self, faulty: bool) -> Self {
+        self.faulty = faulty;
         self
     }
 

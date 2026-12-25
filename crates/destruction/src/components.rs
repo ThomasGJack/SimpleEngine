@@ -487,6 +487,7 @@ pub fn register_destruction_components(registry: &mut ComponentRegistry) -> Resu
     if registry.contains("Breakable") {
         return Ok(());
     }
+    se_detail::register_detail_components(registry)?;
     registry.register::<Breakable>("Breakable")?;
     registry.register::<Rubble>("Rubble")?;
     registry.register::<RubbleShards>("RubbleShards")?;

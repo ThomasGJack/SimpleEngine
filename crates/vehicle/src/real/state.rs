@@ -37,7 +37,8 @@ pub struct CarState {
     pub gas: f32,
     /// Pédale de frein (0 à 1).
     pub brake: f32,
-    /// Temps restant du passage de vitesse (s).
+    /// Temps restant du passage de vitesse (s) ; négatif : l'embrayage se referme
+    /// ([`super::RealCarParams::flywheel`]).
     pub shift: f32,
     /// Empressement du conducteur (0 à 1) : suit vite l'accélérateur, retombe en quelques secondes.
     pub haste: f32,

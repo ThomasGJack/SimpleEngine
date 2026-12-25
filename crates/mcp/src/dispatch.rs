@@ -8,8 +8,9 @@ use se_command::{
     existing_ids,
 };
 use se_core::{Engine, SceneFile};
-use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
+use se_ecs::{Name, PARENT, Parent, RealMaterial, SerializedComponents, children_of};
 use se_ecs::{entity::Entity, world::World};
+use se_physics::Collider3d;
 use se_resources::{ResourceManager, ResourceManifest, Side};
 use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
@@ -286,6 +287,12 @@ impl ToolContext<'_> {
                 .entry("Name".to_owned())
                 .or_insert_with(|| name.clone());
         }
+        let material = components
+            .get("RealMaterial")
+            .and_then(|m| m["material"].as_str().map(str::to_owned));
+        if let Some(collider) = components.get_mut("Collider3d") {
+            self.weigh(collider, material.as_deref(), None);
+        }
         let out = self.execute(
             client,
             "create_entity",
@@ -432,10 +439,18 @@ impl ToolContext<'_> {
     fn set_component(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_id(args)?;
         let name = arg_str(args, "name")?.to_owned();
-        let value = args
+        let mut value = args
             .get("value")
             .cloned()
             .ok_or("argument « value » manquant (valeur JSON du composant)")?;
+        if name == "Collider3d" {
+            let entity = entity_by_id(&mut self.engine.world, id).ok();
+            let world = &self.engine.world;
+            let material = entity.and_then(|e| world.get::<RealMaterial>(e));
+            let before = entity.and_then(|e| world.get::<Collider3d>(e));
+            let (material, before) = (material.map(|m| &*m.material), before.map(|c| c.density));
+            self.weigh(&mut value, material, before);
+        }
         let out = self.execute(
             client,
             "set_component",
@@ -1207,6 +1222,13 @@ impl ToolContext<'_> {
             "undo" => self.undo_redo(client, false),
             "redo" => self.undo_redo(client, true),
             "run" => {
+                if let Some(v) = args.get("speed").filter(|v| !v.is_null()) {
+                    let speed = v
+                        .as_f64()
+                        .ok_or_else(|| format!("« speed » : nombre attendu, reçu {v}"))?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    se_core::GameSpeed::set(&mut self.engine.world, speed as f32)?;
+                }
                 self.run.paused = false;
                 Ok((
                     vec![ToolContent::Text("simulation lancée".into())],
@@ -1318,6 +1340,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_electric(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
             other if let Some(out) = self.call_lab(client, other, args) => out,
+            other if let Some(out) = self.call_detail(client, other, args) => out,
             other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_space(client, other, args) => out,

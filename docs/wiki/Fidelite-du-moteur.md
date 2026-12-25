@@ -15,6 +15,8 @@ Ouvre le panneau **Fidélité** et clique sur **Vérifier le moteur**. Il n'y a 
 | à revoir | une mesure est à plus de deux fois l'écart permis, ou un essai a échoué |
 | pas mesuré | rien n'est encore branché, ou ta machine ne peut pas le mesurer |
 
+La toute première vérification est plus longue : elle calcule les images de référence de la lumière, puis les garde.
+
 ## Avec une IA
 
 Demande-lui : « est-ce que mon moteur est toujours fidèle ? ». Elle lance `fidelity_check`, lit `fidelity_board`, et te donne les lignes rouges avec leur cause probable.

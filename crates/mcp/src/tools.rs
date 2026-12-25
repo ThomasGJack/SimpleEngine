@@ -147,8 +147,11 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "run",
-            description: "Lance la simulation (logique à pas fixe, scripts).",
-            schema: object(json!({}), &[]),
+            description: "Lance la simulation (logique à pas fixe, scripts). `speed` règle la vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois ; les calculs restent les mêmes, seul leur rythme change.",
+            schema: object(
+                json!({ "speed": { "type": "number", "minimum": 0.01, "maximum": 4 } }),
+                &[],
+            ),
             permission: Run,
             hints: ToolHints::SET,
         },
@@ -426,6 +429,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::electric::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::lab::defs());
+    defs.extend(crate::detail::defs());
     defs.extend(crate::structure::defs());
     defs.extend(crate::wind::defs());
     defs.extend(crate::space::defs());

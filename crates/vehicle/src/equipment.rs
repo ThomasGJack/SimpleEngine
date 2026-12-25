@@ -2,16 +2,21 @@
 //! boutons, et vues pour comprendre sa mécanique.
 //!
 //! Le jeu (script, éditeur, MCP) écrit ce qu'il veut dans [`VehicleEquipment`] ; chaque machine
-//! l'anime à une vitesse réaliste ([`crate::mechanism`]). Seule la boîte de vitesses change la
-//! conduite : le serveur la recopie dans l'état de la voiture à chaque pas.
+//! l'anime à une vitesse réaliste ([`crate::mechanism`]). Seules la boîte de vitesses et les aides
+//! changent la conduite : le serveur les recopie dans l'état de la voiture à chaque pas.
 
 pub mod tools;
 
 use std::collections::BTreeMap;
 
 use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
+use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
+use crate::controls::BUTTON_AIDS;
+use crate::params::VehicleParams;
 use crate::real::state::{ENGINE_CUT, NEUTRAL};
 
 /// Vitesse la plus lente de la mécanique au ralenti (part de la vitesse réelle).
@@ -63,6 +68,10 @@ pub struct VehicleEquipment {
     pub rear_wiper: bool,
     /// Frein à main serré à l'écran.
     pub parking_brake: bool,
+    /// Aides à la conduite : antiblocage, antipatinage, correcteur de trajectoire, et volant au
+    /// clavier retenu à ce que les pneus tiennent. Coupées, une propulsion part en tête-à-queue si
+    /// l'on accélère trop en virage.
+    pub aids: bool,
     /// Boîte de vitesses.
     pub gearbox: Gearbox,
     /// Rapport demandé à la boîte manuelle : −1 marche arrière, 0 point mort, 1 à 8.
@@ -89,6 +98,7 @@ impl Default for VehicleEquipment {
             wipers: Wipers::Off,
             rear_wiper: false,
             parking_brake: false,
+            aids: true,
             gearbox: Gearbox::Automatic,
             gear: 0,
             engine: true,
@@ -163,6 +173,26 @@ impl VehicleEquipment {
         self.switches.dedup();
         Ok(self)
     }
+}
+
+/// Bouton des aides : coupe ou remet celles de `vehicle` quand le conducteur l'enfonce. `held` :
+/// boutons tenus au pas précédent.
+pub(crate) fn switch_aids(
+    world: &mut World,
+    vehicle: Entity,
+    params: &VehicleParams,
+    (input, held): (MoveInput, u8),
+) {
+    let pressed = input.buttons & !held & BUTTON_AIDS != 0;
+    if !pressed || params.real_car().is_none() {
+        return;
+    }
+    let mut own = world
+        .get::<VehicleEquipment>(vehicle)
+        .cloned()
+        .unwrap_or_default();
+    own.aids = !own.aids;
+    world.entity_mut(vehicle).insert(own);
 }
 
 #[cfg(test)]

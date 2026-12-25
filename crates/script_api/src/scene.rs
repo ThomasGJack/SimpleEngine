@@ -171,6 +171,17 @@ pub(crate) const FUNCTIONS: Functions = &[
     (
         api(
             "scene",
+            "speed",
+            &[("speed", "number")],
+            "",
+            "Vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois (de 0.01 à 4). Tout ralentit ensemble, physique comprise, et le résultat reste le même. Sans effet en ligne.",
+            "scene.speed(0.5)\nscene.speed(1)",
+        ),
+        speed,
+    ),
+    (
+        api(
+            "scene",
             "current",
             &[],
             "string?",
@@ -306,6 +317,11 @@ fn load(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value,
     }
     ask(world, to, scene, keep);
     Ok(Value::Null)
+}
+
+fn speed(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let speed = a.number("speed").ok_or("« speed » : nombre attendu")?;
+    se_core::GameSpeed::set(world, speed).map(|()| Value::Null)
 }
 
 fn restart(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {

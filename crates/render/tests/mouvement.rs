@@ -6,8 +6,9 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    AntiAliasing, Camera3d, CrowdAgent, DirectionalLight, Frame3d, ImageData, ModelData, ModelId,
-    ModelInstance, Mover, OffscreenRenderer, PointLight, PostSettings, UpscaleMode, Upscaling,
+    AntiAliasing, Camera3d, CrowdAgent, DirectionalLight, Frame3d, ImageData, MaterialOverride,
+    ModelData, ModelId, ModelInstance, Mover, OffscreenRenderer, PointLight, PostSettings,
+    ShadingModel, UpscaleMode, Upscaling,
 };
 
 const SIZE: (u32, u32) = (640, 360);
@@ -547,6 +548,119 @@ fn ultra_reflections_stay_sharp_when_the_camera_walks() {
     // 4,0 et 27,1 quand le reflet était suivi comme un dessin posé sur la surface.
     assert!(floor < 3.7, "reflets étalés au sol : {floor:.2}");
     assert!(metal < 8.0, "reflets étalés sur le métal : {metal:.2}");
+}
+
+/// Phase 151 : en « ultra », un cube vu dans un miroir ou à travers une vitre ne laisse pas de
+/// traînée quand la caméra marche de côté. Sa distance était moyennée avec celle du fond : le
+/// débruitage le cherchait au mauvais endroit et gardait son ancienne image.
+#[test]
+fn ultra_mirrors_and_glass_leave_no_trail() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut mirror = ModelData::builtin("@cube").unwrap();
+    mirror.materials[0].metallic = 1.0;
+    mirror.materials[0].roughness = 0.02;
+    let mirror = r.load_model(&mirror).unwrap();
+    let grey = [0.6, 0.6, 0.6, 1.0];
+    let mut pane = block(
+        cube,
+        Vec3::new(1.2, 1.2, 1.0),
+        Vec3::new(1.8, 1.8, 0.05),
+        [0.9, 0.95, 0.95, 0.1],
+    );
+    pane.material = Some(MaterialOverride {
+        base_color: [0.9, 0.95, 0.95, 1.0],
+        roughness: 0.0,
+        opacity: 0.0,
+        shading: ShadingModel::Glass,
+        ..MaterialOverride::default()
+    });
+    let scene = [
+        block(
+            cube,
+            Vec3::new(0.0, -0.05, 0.0),
+            Vec3::new(60.0, 0.1, 60.0),
+            grey,
+        ),
+        block(
+            cube,
+            Vec3::new(0.0, 3.0, -8.0),
+            Vec3::new(40.0, 6.0, 0.2),
+            grey,
+        ),
+        block(
+            mirror,
+            Vec3::new(-1.6, 1.2, -1.0),
+            Vec3::new(2.4, 2.0, 0.1),
+            [0.95, 0.95, 0.95, 1.0],
+        ),
+        // Cube rouge entre la caméra et le miroir, plus bas que le regard.
+        block(
+            cube,
+            Vec3::new(-2.6, 1.2, 9.0),
+            Vec3::splat(0.9),
+            [0.9, 0.05, 0.05, 1.0],
+        ),
+        block(
+            cube,
+            Vec3::new(2.2, 1.2, -4.0),
+            Vec3::splat(0.9),
+            [0.05, 0.7, 0.1, 1.0],
+        ),
+        pane,
+    ];
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    let mut run = |step: f32| {
+        let frames = 24;
+        let mut image = None;
+        for i in 0..frames {
+            let aside = Vec3::X * (i - frames + 1) as f32 * step;
+            image = Some(
+                r.render_3d(&Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    time: i as f32 / 60.0,
+                    camera: Camera3d::look_at(
+                        Vec3::new(0.0, 1.4, 6.0) + aside,
+                        Vec3::new(0.0, 1.2, 0.0) + aside,
+                    ),
+                    ..Frame3d::new(camera(), &scene)
+                })
+                .unwrap(),
+            );
+        }
+        image.unwrap()
+    };
+    let still = run(0.0);
+    let walked = run(0.04);
+    if !r.renderer_3d().unwrap().ray_tracing_stats().supported {
+        eprintln!("pas de ray tracing, test ignoré");
+        return;
+    }
+    save("miroir_arret", &still);
+    save("miroir_marche", &walked);
+    let mut far = 0;
+    let mut black = 0;
+    for y in 118..250 {
+        for x in 160..515 {
+            let light = |image: &ImageData| {
+                let i = ((y * SIZE.0 + x) * 4) as usize;
+                image.rgba()[i..i + 3]
+                    .iter()
+                    .map(|c| i32::from(*c))
+                    .sum::<i32>()
+            };
+            far += u32::from(diff(&still, &walked, x, y) > 90);
+            black += u32::from(light(&walked) < 90 && light(&still) > 300);
+        }
+    }
+    println!("ultra : miroir et vitre en marchant, {far} pixels faux, {black} noirs");
+    // 520 quand l'objet reflété était cherché à une distance moyenne.
+    assert!(far < 100, "traînées : {far} pixels");
+    assert_eq!(black, 0, "pixels noirs au bord de la vitre");
 }
 
 /// Phase 121 : en « ultra », au bord d'un objet, un rayon peut voir l'objet et la scène tramée ce

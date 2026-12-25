@@ -4,6 +4,7 @@
 //! Sert à l'exemple `banc_ecart_lumiere` et au tableau de fidélité, avec les mêmes calculs.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -12,7 +13,7 @@ use se_core::Engine;
 use se_ecs::{RenderQuality, RenderSettings};
 use se_render::{
     Camera3d, CompareSettings, Frame3d, ImageData, OffscreenRenderer, PathTraceSettings,
-    PostSettings, RenderError, compare_images,
+    PostSettings, RenderError, compare_images, reference_key,
 };
 use serde_json::Value;
 
@@ -182,13 +183,19 @@ fn reference(
     r: &mut OffscreenRenderer,
     frame: &Frame3d<'_>,
     trial: &LightTrial,
-    name: &str,
+    (name, scene): (&str, u64),
 ) -> Result<(ImageData, f32), RenderError> {
+    let settings = PathTraceSettings {
+        samples: trial.samples,
+        bounces: trial.bounces,
+    };
+    // Scène, préréglage ou path tracer changés : l'image gardée ne sert plus.
+    let key = scene ^ reference_key(&frame.post, settings);
     let file = trial.references.as_ref().map(|dir| {
         let (w, h) = trial.size;
         dir.join(format!(
-            "{name}_{w}x{h}_{}_{}.png",
-            trial.samples, trial.bounces
+            "{name}_{w}x{h}_{}_{}_{:?}_{key:016x}.png",
+            trial.samples, trial.bounces, trial.quality
         ))
     });
     if let Some(path) = &file
@@ -197,10 +204,6 @@ fn reference(
     {
         return Ok((ImageData::from_png_file(path)?, ev));
     }
-    let settings = PathTraceSettings {
-        samples: trial.samples,
-        bounces: trial.bounces,
-    };
     let out = r.render_reference(frame, settings)?;
     if let Some(path) = &file {
         std::fs::write(path, out.image.to_png()?).map_err(|e| file_error(path, &e))?;
@@ -267,7 +270,7 @@ fn measure(
     r: &mut OffscreenRenderer,
     scene: &Frame3d<'_>,
     trial: &LightTrial,
-    name: &str,
+    (name, content): (&str, u64),
 ) -> Result<LightMeasure, RenderError> {
     let compare = CompareSettings::default();
     let mut frame = scene.clone();
@@ -278,7 +281,7 @@ fn measure(
             eprintln!("  {name} : {what} ({:.1} s)", start.elapsed().as_secs_f32());
         }
     };
-    let (truth, exposure) = reference(r, &frame, trial, name)?;
+    let (truth, exposure) = reference(r, &frame, trial, (name, content))?;
     step("référence");
     frame.post.exposure.auto = false;
     frame.post.exposure.compensation = exposure;
@@ -355,6 +358,11 @@ pub fn measure_scene(
     engine
         .load_scene(&file)
         .with_context(|| format!("scène « {} »", file.display()))?;
+    let mut hasher = DefaultHasher::new();
+    std::fs::read(&file)
+        .with_context(|| format!("scène « {} »", file.display()))?
+        .hash(&mut hasher);
+    let content = hasher.finish();
     let world = &mut engine.world;
     for mut s in world.query::<&mut RenderSettings>().iter_mut(world) {
         s.quality = Some(trial.quality);
@@ -376,7 +384,7 @@ pub fn measure_scene(
                 merge(&mut all, patch);
                 frame.post = serde_json::from_value::<PostSettings>(all).map_err(wrong)?;
             }
-            measure(r, &frame, trial, &scene_name(scene))
+            measure(r, &frame, trial, (&scene_name(scene), content))
         },
     )
 }

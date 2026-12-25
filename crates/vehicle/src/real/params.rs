@@ -53,6 +53,9 @@ params_struct!(
         ackermann: 1.0,
         /// Aide au clavier : 1 = braquage limité à ce que les pneus tiennent, 0 = libre.
         steer_help: 1.0,
+        /// Part de la meilleure dérive des pneus que l'aide au clavier va chercher en virage :
+        /// 1 = toute l'adhérence, 0,6 = virage appuyé qui garde une réserve.
+        steer_reach: 1.0,
         /// Fréquence de la suspension avant (Hz) : raideur des ressorts.
         spring_front: 1.4,
         /// Fréquence de la suspension arrière (Hz).
@@ -127,6 +130,11 @@ params_struct!(
         torque_nm: 230.0,
         /// Régime de couple maximal (tr/min).
         torque_rpm: 2500.0,
+        /// Couple disponible au ralenti, en part du couple maximal.
+        torque_idle: 0.65,
+        /// Régime (tr/min) que tient le moteur au départ, pleins gaz, tant que l'embrayage patine ;
+        /// 0 = près du couple maximal.
+        launch_rpm: 0.0,
         /// Ralenti (tr/min).
         idle_rpm: 800.0,
         /// Régime maximal (tr/min).
@@ -137,6 +145,9 @@ params_struct!(
         engine_brake: 45.0,
         /// Couple que l'embrayage transmet au plus (N·m).
         clutch_torque: 400.0,
+        /// 1 = après un passage de rapport, le moteur encore lancé rend son élan aux roues par
+        /// l'embrayage ; 0 = il prend leur régime d'un coup.
+        flywheel: 0.0,
         /// Durée d'un passage de vitesse (s).
         shift_time: 0.2,
         /// Première.
@@ -181,7 +192,7 @@ params_struct!(
 );
 
 /// Modèles prêts à l'emploi : nom et description.
-pub const PRESETS: [(&str, &str); 9] = [
+pub const PRESETS: [(&str, &str); 10] = [
     ("berline", "traction de 1 400 kg, 110 kW"),
     ("citadine", "petite traction de 1 000 kg, tambours arrière"),
     (
@@ -197,9 +208,36 @@ pub const PRESETS: [(&str, &str); 9] = [
         "voiture de course légère, pneus lisses, sans aides",
     ),
     ("camion", "porteur de 12 tonnes, huit rapports"),
+    (
+        "propulsion",
+        "berline à propulsion de 1 250 kg, 2,0 L, cinq rapports, comparée à la voiture de référence",
+    ),
 ];
 
 impl RealCarParams {
+    /// La même voiture, aides à la conduite coupées : ni électronique, ni volant qui se retient et
+    /// contre-braque à la place du conducteur.
+    #[must_use]
+    pub fn without_aids(&self) -> Self {
+        Self {
+            abs: 0.0,
+            traction_control: 0.0,
+            stability_control: 0.0,
+            steer_help: 0.0,
+            ..*self
+        }
+    }
+
+    /// Régime tenu au départ, pleins gaz, pendant que l'embrayage patine (tr/min).
+    #[must_use]
+    pub fn launch_rpm(&self) -> f32 {
+        if self.launch_rpm > 0.0 {
+            self.launch_rpm
+        } else {
+            self.idle_rpm + 0.9 * (self.torque_rpm - self.idle_rpm)
+        }
+    }
+
     /// Poids lourd : la cabine est à l'avant, haute, et le reste est une caisse.
     #[must_use]
     pub fn is_truck(&self) -> bool {
@@ -600,6 +638,60 @@ impl RealCarParams {
                 max_wade_depth: 0.9,
                 ..base
             },
+            // La voiture de docs/reference-corps-voiture ; moteur, boîte et pertes : fiche 17.
+            "propulsion" => Self {
+                // 1 250 kg avec le plein.
+                mass: 1212.75,
+                fuel_capacity: 50.0,
+                length: 4.35,
+                width: 1.76,
+                height: 1.36,
+                wheelbase: 2.58,
+                track: 1.475,
+                cg_height: 0.4,
+                front_weight: 0.537,
+                wheel_radius: 0.32,
+                wheel_inertia: 0.95,
+                // Roues avant à 34,4° et 26,2°, soit 29,8° au milieu.
+                max_steer: 0.52,
+                steer_reach: 0.6,
+                spring_front: 1.1,
+                spring_rear: 1.18,
+                damper_bump: 0.4,
+                damper_rebound: 0.4,
+                antiroll_front: 6000.0,
+                antiroll_rear: 4000.0,
+                tyre_grip: 1.05,
+                tyre_peak_angle: 0.156,
+                tyre_peak_ratio: 0.07,
+                rolling_resistance: 0.012,
+                brake_force: 1.06,
+                brake_bias: 0.7,
+                power_kw: 118.4,
+                power_rpm: 6000.0,
+                torque_nm: 204.0,
+                torque_rpm: 4500.0,
+                torque_idle: 0.8,
+                launch_rpm: 2750.0,
+                flywheel: 1.0,
+                idle_rpm: 850.0,
+                redline_rpm: 6500.0,
+                engine_inertia: 0.144,
+                engine_brake: 74.0,
+                clutch_torque: 300.0,
+                shift_time: 0.47,
+                gear_1: 3.5,
+                gear_2: 2.0,
+                gear_3: 1.37,
+                gear_4: 1.0,
+                gear_5: 0.82,
+                gear_6: 0.0,
+                final_drive: 3.846,
+                driveline_efficiency: 0.931,
+                front_drive: 0.0,
+                drag_area: 0.61,
+                ..base
+            },
             _ => {
                 return Err(format!(
                     "modèle « {name} » inconnu ; modèles : {}",
@@ -673,6 +765,8 @@ impl RealCarParams {
             ("tyre_winter", self.tyre_winter, 0.0, 1.0),
             ("tyre_softness", self.tyre_softness, 0.0, 1.0),
             ("steer_help", self.steer_help, 0.0, 1.0),
+            ("steer_reach", self.steer_reach, 0.1, 1.0),
+            ("torque_idle", self.torque_idle, 0.0, 1.0),
             ("camber_gain", self.camber_gain, 0.0, 1.0),
             ("driveline_efficiency", self.driveline_efficiency, 0.3, 1.0),
             ("mass", self.mass, 100.0, 60_000.0),

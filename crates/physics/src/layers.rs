@@ -100,6 +100,7 @@ impl CollisionMask {
 
     /// Les couches données.
     #[must_use]
+    #[inline]
     pub fn of(layers: &[CollisionLayer]) -> Self {
         Self(layers.iter().fold(0, |m, l| m | l.bit()))
     }

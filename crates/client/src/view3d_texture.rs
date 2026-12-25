@@ -209,6 +209,9 @@ pub fn render_texture(
     models
         .collisions
         .extract(&mut scene, world, (gpu, &mut *three), (near, alpha))?;
+    models
+        .wheels
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");
@@ -219,13 +222,14 @@ pub fn render_texture(
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
     scene.map_wind(world, camera.position);
-    let post = prepare_post(
+    let mut post = prepare_post(
         world,
         gpu,
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    crate::detail_budget::follow(world, &mut post, three.profile());
     sprites.color_matrix = crate::accessibility::color_matrix(world);
     crate::world_panels::sync(world, registry, &models.asset_root);
     let mut target = crate::world_panels::TexturePanels {

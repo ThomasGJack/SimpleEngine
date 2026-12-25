@@ -47,7 +47,7 @@ use se_ecs::{
 };
 use se_matter::{Fluid, Library, PipeFlow};
 use se_physics::{
-    BodyKind, CharacterWater, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
+    BodyKind, CharacterWater, Collider3d, ColliderShape3d, ExternalForce3d, ImposedDrag, Physics3d,
     Physics3dConfig, Polyhedron, RigidBody3d,
 };
 use serde::Serialize;
@@ -363,6 +363,7 @@ impl Basins {
                 slices: &slices,
                 current: basin.current,
                 gravity,
+                law: None,
             },
             dt,
         );
@@ -949,6 +950,7 @@ fn push_bodies(
                 slices: &slices,
                 current: basin.current,
                 gravity,
+                law: world.get::<ImposedDrag>(body.entity).copied(),
             };
             let (force, torque) = apply_liquid(&rigid, &immersion, dt);
             // Une surface penchée pousse vers le bas de la pente autant qu'elle porte.

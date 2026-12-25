@@ -123,6 +123,21 @@ pub fn step_hull(
     next.placed_from(origin)
 }
 
+/// Rattrape `dt` secondes d'une voiture restée immobile, sans la recalculer.
+pub(crate) fn rest(params: &VehicleParams, state: &mut VehicleState, dt: f32) {
+    match params {
+        VehicleParams::RealCar(p) => crate::real::sim::idle(p, &mut state.car, dt),
+        VehicleParams::Built(b) => {
+            if let Core::Car(p) = &b.core {
+                let load = state.car.gas.max(state.car.brake);
+                crate::real::sim::idle(p, &mut state.car, dt);
+                b.age(&mut state.machine, load, dt);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Voiture réaliste, mêlée au modèle « arcade » selon `RealCarParams::arcade`.
 fn step_real(
     p: &RealCarParams,

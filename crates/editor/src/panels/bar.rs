@@ -318,6 +318,14 @@ impl EditorUi {
                 self.run(PaletteAction::Collisions, state);
                 ui.close();
             }
+            if ui.button("Montrer le détail des simulations").clicked() {
+                self.run(PaletteAction::DetailZones, state);
+                ui.close();
+            }
+            if ui.button("Montrer la charge des roues   F4").clicked() {
+                self.run(PaletteAction::WheelLoads, state);
+                ui.close();
+            }
             if ui.button("Réinitialiser la disposition").clicked() {
                 self.run(PaletteAction::ResetLayout, state);
                 ui.close();

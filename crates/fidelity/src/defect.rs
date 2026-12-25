@@ -28,16 +28,6 @@ impl Defect {
         }
     }
 
-    /// Sonde qui le simule : les lignes rouges des autres ont une autre cause.
-    #[must_use]
-    pub fn probe(self) -> &'static str {
-        match self {
-            Self::Friction => "physics",
-            Self::Lamp => "light",
-            Self::Sound => "sound",
-        }
-    }
-
     /// Défaut de ce nom.
     ///
     /// # Errors

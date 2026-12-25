@@ -39,6 +39,7 @@ mod debug;
 mod debugger;
 mod deploy;
 mod destruction;
+mod detail;
 mod dispatch;
 mod editing;
 mod electric;
@@ -120,7 +121,7 @@ pub use build::{
 };
 pub use building::show_buildings;
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
-pub use components::{ENGINE_COMPONENTS, starting_value};
+pub use components::{ENGINE_COMPONENTS, USUAL_DENSITY, starting_value};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
