@@ -2,11 +2,11 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 773 outils, en 71 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 784 outils, en 73 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
-[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git)
+[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (chair et chutes)](#animation-chair-et-chutes) · [Animation (corps)](#animation-corps) · [Animation (marche)](#animation-marche) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel exact](#ciel-exact) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Cordes et ponts suspendus](#cordes-et-ponts-suspendus) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Écran de chargement](#écran-de-chargement) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Laboratoire d'essais](#laboratoire-dessais) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git)
 
 ## 2D
 
@@ -234,6 +234,16 @@ Elle est produite à partir du moteur : 773 outils, en 71 groupes. La colonne «
 | `rollback_project` | scenes | Rend le projet tel qu'il était avant sa dernière mise à jour |
 | `upgrade_project` | scenes | Met le projet à jour vers cette version du moteur : scènes et prefabs convertis, scripts réécrits avec les nouvelles fonctions, version inscrite dans le .seproj |
 
+## Cordes et ponts suspendus
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `bridge_create` | scenes | Crée un vrai pont suspendu entre `from` et `to` (dessus du tablier au pied des deux pylônes, de part et d'autre du vide) : câbles porteurs, suspentes, tablier et pylônes calculés pour la charge |
+| `bridge_load` | read | Répond à « combien de voitures avant qu'il casse ? » : calcule le pont suspendu `id` (le seul de la scène sans `id`) chargé de voitures de `mass` kg (1500), serrées à partir du milieu |
+| `rope_create` | scenes | Attache deux choses avec une vraie corde : `kind` = twine (ficelle), rope (chanvre), polyester, steel_cable, chain, bungee (élastique) ou hose (tuyau) |
+| `rope_set` | scenes | Règle la corde `id` : genre, diamètre, longueur, frottement, treuil (`winch` en m/s : négatif lève la charge, 0 arrête ; `winch_min`, `winch_max`), `unbreakable` |
+| `rope_state` | read | Mesure une corde ou un pont suspendu (`id`), ou les liste tous : tension aux deux bouts et le long (N), charge en kg, part de la rupture, usure, contacts, immobile ou non, et ce qui empêche de marcher |
+
 ## Créateur et parties
 
 | Outil | Permission | Rôle |
@@ -322,6 +332,17 @@ Elle est produite à partir du moteur : 773 outils, en 71 groupes. La colonne «
 | `set_input_settings` | scripts | Règle les entrées du jeu (seuls les champs donnés changent) : mouse_sensitivity (degrés par unité de souris, défaut 0.1), stick_speed (degrés par seconde à fond, défaut 180), invert_mouse_y, deadzone (0 à 0.9), players (joueurs sur le même écran ; setup_local_players ajoute aussi leurs caméras) |
 | `set_translation` | scripts | Écrit le texte d'une clé dans une langue (fichier <dir>/<language>.json, créé s'il manque : donner alors `name`, ex. « Français ») |
 | `setup_local_players` | scenes | Prépare 1 à 8 joueurs sur un même écran, une manette chacun (le premier joue au clavier et à la souris s'il manque une manette) : règle `players` dans input.toml et donne à chacun sa caméra (composant PlayerView ; les caméras 3D existantes servent d'abord, les autres sont créées) |
+
+## Écran de chargement
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `loading_answer` | run | Répond à l'écran de chargement à la place du joueur : retry (réessayer), continue (jouer sans les fichiers absents), menu (revenir à la première scène), play (« Appuyer pour jouer ») |
+| `loading_preview` | run | Image PNG de l'écran de chargement à un moment de l'attente, sans relancer le jeu : `progress` de 0 à 1 (défaut 0.5), `failure` pour voir un échec (missing : modèle absent, unreachable : serveur injoignable, cut : téléchargement coupé, stuck : étape d'un script bloquée) |
+| `loading_screen_export` | scenes | Écrit l'écran de chargement actuel dans ui/loading.seui, pour le redessiner librement avec les outils d'interface : il remplace alors celui du moteur, tant qu'il garde une liaison @loading.progress |
+| `loading_screen_get` | read | Réglages de l'écran de chargement (loading.toml complété par ceux du moteur) et écran utilisé : celui du moteur, ou ui/loading.seui du projet |
+| `loading_screen_set` | scenes | Crée ou règle l'écran de chargement du jeu (fichier loading.toml) |
+| `loading_status` | read | Chargement en cours, ou le dernier : avancement (0 à 1), secondes écoulées et attendues, chaque étape avec ce qui est fait, le total et sa durée, et l'échec montré au joueur (fichiers absents, serveur…) |
 
 ## Éditeur
 
