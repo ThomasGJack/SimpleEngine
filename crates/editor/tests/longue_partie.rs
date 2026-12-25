@@ -8,6 +8,8 @@
 mod commun;
 
 use commun::Bench;
+use se_ecs::prelude::Without;
+use se_ecs::resource::IsResource;
 use se_mcp::ToolContent;
 use serde_json::{Value, json};
 
@@ -183,14 +185,12 @@ fn scene(b: &mut Bench) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// Entités vivantes, objets internes compris. Les ressources du moteur, créées au premier tick,
-/// sont aussi des entités : elles ne comptent pas.
+/// Entités vivantes, objets internes compris. Une ressource est aussi une entité pour l'ECS : celles
+/// que les systèmes créent à leur premier passage ne sont pas des objets.
 fn alive(b: &mut Bench) -> usize {
     let world = &mut b.state.engine.world;
-    world
-        .query_filtered::<(), se_ecs::prelude::Without<se_ecs::resource::IsResource>>()
-        .iter(world)
-        .count()
+    let mut objects = world.query_filtered::<(), Without<IsResource>>();
+    objects.iter(world).count()
 }
 
 #[test]
