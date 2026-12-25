@@ -712,6 +712,11 @@ struct First {
 var<private> first: First;
 // Vrai pendant l'éclairage direct de cette surface.
 var<private> splitting: bool;
+// Reflet d'une vitre suivi une image sur deux (temps réel seulement), et si c'est le tour du pixel.
+var<private> mirror_halved: bool;
+var<private> mirror_turn: bool;
+// Part de lumière reflétée sous laquelle une vitre partage ainsi son reflet.
+const MIRROR_FAINT: f32 = 0.2;
 // Vrai si les surfaces à alpha devant elle sont dessinées par une autre passe.
 var<private> skip_alpha: bool;
 
@@ -1300,10 +1305,12 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     // Vitre vue par la caméra : son reflet et la vue au travers sont suivis tous les
                     // deux. Tirés au hasard, les rares reflets du ciel la mouchetaient.
                     let l = reflect(dir, h);
-                    mirror_waits = dot(l, s.geometric) > 0.0;
+                    // Faible, il n'est suivi qu'une image sur deux, en damier, et compte alors double.
+                    let share = select(1.0, 2.0 * f32(mirror_turn), mirror_halved && f < MIRROR_FAINT);
+                    mirror_waits = dot(l, s.geometric) > 0.0 && share > 0.0;
                     mirror_origin = leave(s.position, s.geometric);
                     mirror_dir = l;
-                    mirror_through = through * f;
+                    mirror_through = through * (f * share);
                     through *= 1.0 - f;
                 } else if side.x < f {
                     if leaving {
@@ -1784,6 +1791,8 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     cached = params.cache.x > 0.5;
     reusing = REUSE && params.prev_camera.w > 0.5;
     let fresh = reusing && is_fresh(id);
+    mirror_halved = params.size.w <= 1u && textureDimensions(plan_tex).x > 1u && !is_fresh(id);
+    mirror_turn = ((id.x + id.y + params.size.z) & 1u) == 0u;
     let count = max(params.size.w, 1u);
     var center: First;
     var diffuse = vec3<f32>(0.0);
