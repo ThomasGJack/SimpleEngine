@@ -2991,3 +2991,22 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Relief creusé des matières — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Pour quoi faire | Pavés, briques, joints, écorce, gravier, sol craquelé. Rebords, cadres et moulures restent en vrais polygones | Choix de Thomas : un objet posé sur un rebord doit y tenir, et le contour d'un objet reste plat |
+| Où est la hauteur | Alpha de l'image de rugosité ; blanc : au ras du maillage, noir : au fond | Aucune image de plus : le verre lit déjà les 16 textures permises aux téléphones et aux navigateurs. Les formats compressés gardent cet alpha |
+| Sens du creux | Toujours sous le maillage | Un objet posé sur des pavés touche leur dessus |
+| Profondeur | En mètres dans les outils et l'éditeur, en part du côté de l'image dans le modèle (`extras.se_relief`), un cinquième au plus | Un objet agrandi garde ses proportions ; au-delà, l'image s'étire trop |
+| Calcul | Marche le long du regard, un pas par pixel parcouru au plus, puis trois corrections. Le déplacement se calcule en pixels d'écran, sans tangentes | Le même déplacement vaut pour toutes les images de la matière, quelle que soit leur pose |
+| Au loin | Rien n'est calculé quand le creux fait moins d'un demi-pixel | L'image est la même, au pixel près |
+| Matières sans creux | Shader à part, compilé seulement si un modèle chargé en a besoin | Elles ne payent rien |
+| Ombre dans le creux | Soleil seulement ; les lampes éclairent le fond sans ombre | Une marche de plus par lampe coûterait trop |
+| Préréglages | Bas : coupé ; moyen : 16 pas ; haut : 32 ; ultra : 64 | Réglable par `set_render_effect relief` |
+| Référence | Le même sol sculpté en polygones, vu en rasant, de dessus et sur un mur (`crates/render/tests/relief.rs`) : écart divisé par près de trois | « Juste d'abord » : l'image est jugée sur une vraie géométrie |
+| Hauteur absente d'un modèle | Retrouvée à partir de la normal map (Frankot et Chellappa, 1988) ; sinon une image est demandée | La luminosité d'une photo n'est pas une hauteur : un joint clair ressortirait |
+| Hauteur d'une matière Patine | Étirée du point le plus bas au plus haut avant d'être rangée | La profondeur réglée est la vraie, et le haut des pierres reste au ras du sol |
+
+**Limites.** Le contour d'un objet reste plat. Les foules, le décor lointain fusionné, Maille, les reflets et le rendu de référence voient une surface plate. Un modèle dont l'image est un atlas peut montrer la pièce voisine au bord d'un morceau.
