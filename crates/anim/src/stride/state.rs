@@ -28,6 +28,10 @@ const ASIDE: (f32, f32) = (0.1, 0.1);
 const TWIST: (f32, f32) = (0.5, 0.4);
 /// Cadence ajoutée quand le pas presse le plus.
 const HURRY: f32 = 1.0;
+/// Rotation (rad/s) au-delà de laquelle personne ne tourne sur ses appuis. L'entité d'un jeu
+/// nerveux fait demi-tour d'un coup : elle emmène le corps entier, pieds compris, et la foulée
+/// continue de l'autre côté sans croiser les jambes.
+const WHIP: f32 = 8.0;
 /// Un appui resté en arrière de sa place de plus que `.0` presse le pas, tout à fait `.1`
 /// plus loin (m, corps de référence).
 const LATE: (f32, f32) = (0.1, 0.1);
@@ -173,6 +177,9 @@ pub(super) struct Moment {
     pub effort: Vec3,
     /// Réglage de l'inclinaison : 1 = naturelle.
     lean: f32,
+    /// Le corps vient de tourner d'un coup, voir [`WHIP`] : le pied en l'air change de place
+    /// jusqu'au bout.
+    whirled: bool,
     pub air: bool,
     pub feet: [Foot; 2],
 }
@@ -267,6 +274,7 @@ impl StrideState {
             yaw,
             velocity: Vec3::ZERO,
             spin: 0.0,
+            whirled: false,
             phase: 0.0,
             stepping: false,
             gait: 0.0,
@@ -496,7 +504,8 @@ impl Moment {
             if let Some(chosen) = self.feet[side].chosen {
                 // Il tourne au dernier moment : sur le plat, le pied a encore le temps de suivre.
                 let off = (goal.at - chosen.at).with_y(0.0).length() as f32;
-                let still = self.feet[side].relief.is_flat() && self.swing(side) < 0.7;
+                let still =
+                    self.feet[side].relief.is_flat() && (self.swing(side) < 0.7 || self.whirled);
                 if !still || off < 0.08 * body.size() {
                     continue;
                 }
@@ -765,9 +774,42 @@ impl Moment {
         }
     }
 
+    /// Fait tourner le corps entier autour de sa place, appuis compris.
+    fn whirl(&mut self, angle: f32) {
+        let around = |yaw: f32| Placed {
+            at: self.place,
+            yaw,
+        };
+        let (from, to) = (around(0.0), around(angle));
+        for foot in &mut self.feet {
+            let places = [
+                Some(&mut foot.from),
+                Some(&mut foot.to),
+                foot.chosen.as_mut(),
+            ];
+            for place in places.into_iter().flatten() {
+                place.at = from.bring(&to, place.at);
+                place.yaw += angle;
+            }
+            foot.ground = foot
+                .ground
+                .map(|(y, slope, by)| (y, slope, turned(angle, by)));
+            foot.drift = turned(angle, foot.drift);
+        }
+        self.effort = turned(angle, self.effort);
+    }
+
     fn tick(&mut self, body: &Body<'_>, velocity: Vec3, spin: f32, h: f32) {
         let size = body.size();
         let time = size.sqrt();
+        let spin = if spin.abs() > WHIP {
+            self.whirl(spin * h);
+            self.velocity = velocity;
+            self.whirled = true;
+            0.0
+        } else {
+            spin
+        };
         let change = (velocity - self.velocity).with_y(0.0) * 18.0;
         self.velocity += (velocity - self.velocity) * toward(18.0, h);
         self.spin += (spin - self.spin) * toward(16.0, h);
@@ -1002,28 +1044,26 @@ impl Moment {
         }
         // Le corps tourne plus vite que ses appuis : il les reprend plus tôt.
         let across = turned(self.yaw, body.outward(0));
-        let strain = [0, 1]
-            .into_iter()
-            .filter(|&side| self.feet[side].planted)
-            .map(|side| {
-                let foot = self.feet[side].from;
-                let rest = self.place + turned(self.yaw, body.stance(side)).as_dvec3();
-                let off = (foot.at - rest).as_vec3();
-                let aside = off.dot(across).abs() / body.size();
-                let turned = wrap(foot.yaw - self.yaw).abs();
-                // Départ brusque : cet appui est resté derrière sa place dans la foulée.
-                let due = (self.foot_phase(side) - 0.5 * self.duty) * self.period() * speed;
-                let late = (-off.dot(self.velocity.normalize_or_zero()) - due) / body.size();
-                let late = if walking {
-                    (late - LATE.0) / LATE.1
-                } else {
-                    0.0
-                };
-                ((aside - ASIDE.0) / ASIDE.1)
-                    .max((turned - TWIST.0) / TWIST.1)
-                    .max(late)
-            })
-            .fold(0.0, f32::max);
+        let mut strain = 0.0f32;
+        for foot in self.feet.iter().enumerate().filter(|(_, f)| f.planted) {
+            let (side, from) = (foot.0, foot.1.from);
+            let rest = self.place + turned(self.yaw, body.stance(side)).as_dvec3();
+            let off = (from.at - rest).as_vec3().with_y(0.0) / body.size();
+            let aside = off.dot(across).abs();
+            let turned = wrap(from.yaw - self.yaw).abs();
+            // Départ brusque : cet appui est resté derrière sa place dans la foulée.
+            let due = (self.foot_phase(side) - 0.5 * self.duty) * self.period() * speed;
+            let late = -off.dot(self.velocity.normalize_or_zero()) - due / body.size();
+            let late = if walking {
+                (late - LATE.0) / LATE.1
+            } else {
+                0.0
+            };
+            strain = strain
+                .max((aside - ASIDE.0) / ASIDE.1)
+                .max((turned - TWIST.0) / TWIST.1)
+                .max(late);
+        }
         rate *= 1.0 + HURRY * strain.min(1.0) * (1.0 - self.run);
         self.phase = (self.phase + h * rate / self.period()).rem_euclid(1.0);
         for side in 0..2 {
@@ -1048,6 +1088,7 @@ impl Moment {
                 let foot = &mut self.feet[side];
                 foot.from = foot.to;
                 foot.planted = true;
+                self.whirled = false;
                 foot.ground = None;
                 foot.chosen = None;
             }

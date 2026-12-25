@@ -257,3 +257,66 @@ fn ai_drives_active_ragdoll_through_mcp() {
     // Annulable : création + réglages + croc-en-jambe dans l'historique.
     assert!(h.history.undo_len() >= 3, "{}", h.history.undo_len());
 }
+
+/// Phase 190 : « ce personnage marche-t-il bien ? » : le tableau, ce qui cloche, une image, et la
+/// mesure pendant que le jeu tourne.
+#[test]
+fn ai_checks_how_a_character_walks() {
+    let mut h = Harness::new();
+    let id = h.ok(
+        "create_entity",
+        json!({ "name": "Marcheur", "components": {
+            "Transform3d": {}, "Model3d": { "model": "models/personnage.glb" } } }),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let on = h.ok("anim_stride", json!({ "id": id }));
+    assert!(on["leg_m"].as_f64().unwrap() > 0.5, "{on}");
+    let e = entity_by_id(&mut h.engine.world, EntityId(id)).unwrap();
+    assert!(h.engine.world.get::<se_anim::Stride>(e).is_some());
+
+    let out = h.call("gait_check", json!({ "id": id })).unwrap();
+    assert!(
+        matches!(&out[0], ToolContent::Png(png) if png.starts_with(b"\x89PNG")),
+        "une planche de poses"
+    );
+    if let (Ok(dir), ToolContent::Png(png)) = (std::env::var("SE_SHOT_DIR"), &out[0]) {
+        std::fs::write(std::path::Path::new(&dir).join("gait_check.png"), png).unwrap();
+    }
+    let table = h.ok("gait_check", json!({ "id": id }));
+    assert_eq!(table["walks_well"], true, "{table}");
+    assert_eq!(table["trials"].as_array().unwrap().len(), 5);
+    assert_eq!(table["problems"], json!([]));
+
+    // Un personnage qui glisse sans bouger les jambes : l'outil dit ce qui cloche.
+    h.ok("anim_stride", json!({ "id": id, "enabled": false }));
+    h.ok("gait_watch", json!({ "id": id, "seconds": 2.0 }));
+    let mut walk = |h: &mut Harness| {
+        for _ in 0..60 {
+            h.engine
+                .world
+                .get_mut::<Transform3d>(e)
+                .unwrap()
+                .translation
+                .z -= 1.11 / 20.0;
+            h.engine.run_ticks(1);
+        }
+    };
+    walk(&mut h);
+    let bad = h.ok("gait_watch", json!({ "id": id }));
+    assert_eq!(bad["result"]["good"], false, "{bad}");
+    assert!(!bad["result"]["problems"].as_array().unwrap().is_empty());
+
+    // Avec la foulée du moteur, la même mesure est bonne.
+    h.ok("anim_stride", json!({ "id": id }));
+    walk(&mut h);
+    walk(&mut h);
+    let good = h.ok("gait_watch", json!({ "id": id }));
+    assert_eq!(good["result"]["good"], true, "{good}");
+    let last = h.ok("gait_watch", json!({ "id": id, "stop": true }));
+    assert_eq!(last["watching"], false);
+    assert!(h.engine.world.get::<se_anim::GaitProbe>(e).is_none());
+
+    let error = h.call("gait_check", json!({ "id": 99 })).unwrap_err();
+    assert!(error.contains("99"), "{error}");
+}

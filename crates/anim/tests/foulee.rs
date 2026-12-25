@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, Quat, Vec3};
 use se_anim::anatomy::BodyPart;
 use se_anim::gait::{GaitKind, GaitReport, MOST_SLIP, Subject, Trial, sole_of_glb};
 use se_anim::joints::read_joints;
@@ -214,4 +214,35 @@ fn trials_hold_at_any_moment_of_the_step() {
             });
         }
     });
+}
+
+/// Mode nerveux : l'entité change de cap d'un coup, en marchant ou en courant. Le corps suit d'un
+/// bloc et la foulée continue, sans jambes croisées.
+#[test]
+fn a_sudden_turn_does_not_tangle_the_legs() {
+    let mut tangled = 0.0f32;
+    let mut turns = 0.0f32;
+    for (_, who) in everyone() {
+        for (degrees, speed) in [(90f32, 1.5f32), (90.0, 4.0), (178.0, 1.5), (178.0, 4.0)] {
+            let turn = degrees.to_radians();
+            let way = Quat::from_rotation_y(turn) * Vec3::NEG_Z;
+            for moment in 0..8u8 {
+                let when = 3.0 + f32::from(moment) * 0.1;
+                let path = move |t: f32| {
+                    let at = Vec3::NEG_Z * t.min(when) + way * (t - when).max(0.0);
+                    ((at * speed).as_dvec3(), if t > when { turn } else { 0.0 })
+                };
+                who.drive(&path, &flat, (when, when + 1.5), &mut |_, pose, _| {
+                    let bad = read_joints(&who.skeleton, pose)
+                        .iter()
+                        .any(|j| j.part == BodyPart::Thigh && j.excess() > 20.0);
+                    tangled += f32::from(u8::from(bad)) / 120.0;
+                })
+                .unwrap();
+                turns += 1.0;
+            }
+        }
+    }
+    let mean = tangled / turns;
+    assert!(mean < 0.05, "jambes croisées {mean:.3} s par demi-tour");
 }

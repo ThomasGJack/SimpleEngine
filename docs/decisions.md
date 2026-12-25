@@ -2678,6 +2678,7 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Essais de la marche | Arrêt, virage et escalier joués à douze moments du pas, sur cinq personnages | Un essai unique passait par chance : trois arrêts sur quatre glissaient de 1 à 3 cm |
 | Dépassement d'une articulation | Signalé au-delà de 5° pendant un dixième de seconde, ou de 30° à tout instant | Un demi-tour en pleine foulée dépasse un instant la moyenne publiée, sans que l'œil le voie |
 | Tirs sur un personnage à `Stride` | Tête, torse et bras jugés sur l'animation commune ; jambes jugées sur quatre moments du pas | Les pas naissent du chemin vu par chaque machine : serveur et tireur n'ont pas les mêmes au même instant. Tout le monde doit juger pareil |
+| Demi-tour instantané du mode nerveux | Au-delà de 460°/s, le corps tourne d'un bloc, pieds compris | Personne ne tourne aussi vite sur ses appuis : garder les pieds au sol croisait les jambes pendant une demi-seconde. Il reste en moyenne moins d'un vingtième de seconde, surtout en pleine course |
 | Émote de tout le corps | Le personnage est debout quand elle s'efface | Deux écrans pouvaient reprendre la marche sur un pied différent |
 | Réception d'un escalier | Moyenne des pics de la descente | La fiche donne une valeur pour l'essai entier, pas marche par marche |
 | Taille | Même nombre de Froude : vitesses en racine de la longueur de jambe | Loi connue de la marche ; aucune animation à refaire |
