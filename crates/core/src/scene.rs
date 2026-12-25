@@ -28,11 +28,11 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, DecodedComponent, EntityId, IdAllocator, Name, Parent, SerializedComponents,
 };
@@ -122,7 +122,7 @@ pub struct Derived;
 #[must_use]
 pub fn scene_entities(world: &mut World, registry: &ComponentRegistry) -> Vec<Entity> {
     let mut query =
-        world.query_filtered::<(Entity, Option<&SceneOrder>), bevy_ecs::query::Without<Derived>>();
+        world.query_filtered::<(Entity, Option<&SceneOrder>), se_ecs::query::Without<Derived>>();
     let mut entities: Vec<(u64, u32, Entity)> = query
         .iter(world)
         .map(|(entity, order)| (order.map_or(u64::MAX, |o| o.0), entity.index_u32(), entity))

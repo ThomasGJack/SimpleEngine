@@ -5,9 +5,9 @@
 
 use std::path::Path;
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_net::ServerConfig;
 use se_script::{LogLevel, ScriptHost};
 use se_vehicle::{VehicleControls, VehicleEquipment, VehicleState};
@@ -52,7 +52,7 @@ impl Track {
         if let Some(mut host) = world.get_non_send_mut::<ScriptHost>() {
             host.set_budget(std::time::Duration::from_secs(10));
         }
-        let mut cars = world.query_filtered::<Entity, bevy_ecs::query::With<VehicleState>>();
+        let mut cars = world.query_filtered::<Entity, se_ecs::query::With<VehicleState>>();
         let car = cars.single(world).unwrap();
         world.entity_mut(car).insert(VehicleEquipment::default());
         Self { server, car }

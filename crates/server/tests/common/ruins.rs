@@ -187,7 +187,7 @@ pub struct Seen {
     pub shards: RubbleShards,
 }
 
-pub fn seen(world: &bevy_ecs::world::World, e: bevy_ecs::entity::Entity) -> Seen {
+pub fn seen(world: &se_ecs::world::World, e: se_ecs::entity::Entity) -> Seen {
     Seen {
         place: world.get::<Transform3d>(e).unwrap().translation,
         fallen: world.get::<Fallen>(e).is_some(),
@@ -200,7 +200,7 @@ pub fn seen(world: &bevy_ecs::world::World, e: bevy_ecs::entity::Entity) -> Seen
 pub fn ruins(table: &mut Table) -> BTreeMap<EntityId, (NetId, Seen)> {
     let world = &mut table.game.engine.world;
     let mut query =
-        world.query_filtered::<(&EntityId, &NetId, bevy_ecs::entity::Entity), bevy_ecs::query::With<StructurePart>>();
+        world.query_filtered::<(&EntityId, &NetId, se_ecs::entity::Entity), se_ecs::query::With<StructurePart>>();
     let all: Vec<_> = query.iter(world).map(|(i, n, e)| (*i, *n, e)).collect();
     all.into_iter()
         .map(|(id, net, e)| (id, (net, seen(world, e))))

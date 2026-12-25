@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use crate::vr::{VrFrame, VrHost};
 use anyhow::Result;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_core::Engine;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, Transform3d};
 use se_xr::{Hand, Held, HoldSlot, XrClient, XrFrame, XrServer};
 
@@ -119,7 +119,7 @@ impl LocalVr {
         let mut app = self.app;
         let world = &mut app.engine.world;
         let held: Vec<Entity> = world
-            .query_filtered::<Entity, bevy_ecs::query::With<Held>>()
+            .query_filtered::<Entity, se_ecs::query::With<Held>>()
             .iter(world)
             .collect();
         for object in held {

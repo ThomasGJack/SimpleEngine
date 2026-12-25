@@ -3,12 +3,12 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_command::{Command, CommandHistory, CommandSource, EntityId};
 use se_core::Engine;
 use se_destruction::structure::build::{ClearRequest, clear_command};
 use se_destruction::{Anchors, Breakable, Impact, RubbleShards, Ruins};
+use se_ecs::entity::Entity;
 use se_ecs::{RealMaterial, Transform3d};
 use se_nav::{CrowdSettings, NavConfig, NavWorld, build_nav_world, install_nav};
 use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig};

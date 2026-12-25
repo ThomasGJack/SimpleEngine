@@ -6,10 +6,10 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::entity_by_id;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_net::{ClientOptions, LagSettings, MoveInput, NetClient, NetId, Player, ServerConfig};
 use se_vehicle::controls::{
@@ -246,7 +246,7 @@ fn a_driver_digs_without_corrections() {
         last = now;
         let world = &mut game.engine.world;
         let here = world
-            .query_filtered::<Entity, bevy_ecs::query::With<Player>>()
+            .query_filtered::<Entity, se_ecs::query::With<Player>>()
             .iter(world)
             .next();
         if let (None, Some(driver)) = (car, here) {

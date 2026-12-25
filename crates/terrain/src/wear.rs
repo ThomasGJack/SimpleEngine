@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use bevy_ecs::component::Component;
 use glam::{Vec2, Vec3};
+use se_ecs::component::Component;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Nom du composant dans le registre.

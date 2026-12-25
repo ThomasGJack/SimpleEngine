@@ -19,13 +19,13 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::change_detection::DetectChangesMut;
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::lifecycle::HookContext;
-use bevy_ecs::query::{QueryState, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{DeferredWorld, Mut, World, WorldId};
+use crate::change_detection::DetectChangesMut;
+use crate::component::Component;
+use crate::entity::Entity;
+use crate::lifecycle::HookContext;
+use crate::query::{QueryState, With, Without};
+use crate::resource::Resource;
+use crate::world::{DeferredWorld, Mut, World, WorldId};
 use glam::{EulerRot, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1004,7 +1004,7 @@ mod tests {
         assert_eq!(cycle.len(), 2);
     }
 
-    /// Bevy supprime les enfants l'un dans l'autre : une longue file débordait de la pile.
+    /// L'ECS supprime les enfants l'un dans l'autre : une longue file débordait de la pile.
     #[test]
     fn a_long_chain_is_removed_on_a_small_stack() {
         std::thread::Builder::new()

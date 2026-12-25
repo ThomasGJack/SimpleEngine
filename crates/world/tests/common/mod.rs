@@ -5,9 +5,9 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::world::World;
 use se_command::IdAllocator;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_world::{
     TileCoord, TileEntry, TileExtent, WORLD_VERSION, WorldFile, register_world_components,
 };

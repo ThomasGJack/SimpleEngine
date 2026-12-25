@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec2, Vec3};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{Environment, LivingSky, Weather};
 use se_sky::{FILM, SkyNow, evaporation, film_step, films};
 

@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use se_command::{EntityId, entity_by_id};
+use se_ecs::world::World;
 use se_net::{NetServer, Player, clean_line};
 use se_script::{LogLevel, ScriptHost};
 use se_script_api::NetOutbox;

@@ -1,9 +1,9 @@
 //! Phase 161 : petits volumes en gouttes, comparés aux lois connues.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{EntityId, FlowEdge, LiquidFlow, LiquidLayer, LiquidSource, LiquidTank, Transform3d};
 use se_liquid::{FlowField, LiquidDrops, install_liquids};
 use se_physics::{

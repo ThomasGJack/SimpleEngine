@@ -7,8 +7,8 @@
 
 use std::collections::VecDeque;
 
-use bevy_ecs::resource::Resource;
 use glam::Vec3;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::EntityId;

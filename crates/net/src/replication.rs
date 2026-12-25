@@ -8,13 +8,13 @@
 use std::borrow::Cow;
 
 #[cfg(feature = "native")]
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::entity::Entity;
-#[cfg(feature = "native")]
-use bevy_ecs::world::EntityRef;
-use bevy_ecs::world::World;
-#[cfg(feature = "native")]
 use se_ecs::ComponentWatch;
+#[cfg(feature = "native")]
+use se_ecs::change_detection::Tick;
+use se_ecs::entity::Entity;
+#[cfg(feature = "native")]
+use se_ecs::world::EntityRef;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, PARENT, SerializedComponents};
 
 use crate::{NetError, NetId};
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn reading_only_present_components_changes_nothing() {
         /// La capsule d'un joueur ne part jamais sur le réseau.
-        #[derive(bevy_ecs::component::Component, serde::Serialize, serde::Deserialize)]
+        #[derive(se_ecs::component::Component, serde::Serialize, serde::Deserialize)]
         struct Capsule {}
 
         let mut registry = ComponentRegistry::with_base_components();

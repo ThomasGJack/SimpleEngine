@@ -7,9 +7,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::{ScriptExtensions, ScriptFn};
 use serde_json::{Map, Value, json};
 

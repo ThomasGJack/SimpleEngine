@@ -1,7 +1,7 @@
 //! Textes de l'affichage en jeu, tenus à jour à chaque tick dans [`RaceHud`].
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 use crate::settings::{RaceGame, RaceMode};
 use crate::sim::lap_length;

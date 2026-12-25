@@ -10,12 +10,12 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{Added, Changed, Or, Query, With, Without};
-use bevy_ecs::system::SystemState;
-use bevy_ecs::world::{World, WorldId};
 use glam::DVec3;
 use se_core::{PreviousTransform3d, SceneOrder, interpolated_transform3d};
+use se_ecs::entity::Entity;
+use se_ecs::prelude::{Added, Changed, Or, Query, With, Without};
+use se_ecs::system::SystemState;
+use se_ecs::world::{World, WorldId};
 use se_ecs::{Animator, EntityId, Heat, Material3d, Model3d, Transform3d};
 use se_render::ModelInstance;
 

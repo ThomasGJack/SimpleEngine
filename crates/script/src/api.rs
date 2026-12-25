@@ -8,10 +8,10 @@
 
 use std::cell::{Cell, RefCell};
 
-use bevy_ecs::world::World;
 use mlua::{Lua, Table, Value as LuaValue, Variadic};
 use se_command::{Command, EntityId, Noise, Noises, SOUND_DB, entity_by_id, existing_ids, id_of};
 use se_core::{MousePoint, PressedKeys, Tick};
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::convert::{json_to_lua, lua_to_json};
@@ -39,7 +39,7 @@ pub(crate) struct ApiContext<'a> {
 
 /// Numéros, triés, des entités dont le nom convient.
 fn named(world: &mut World, wanted: impl Fn(&str) -> bool) -> Vec<u64> {
-    let mut query = world.query::<(bevy_ecs::entity::Entity, &se_ecs::Name)>();
+    let mut query = world.query::<(se_ecs::entity::Entity, &se_ecs::Name)>();
     let found: Vec<_> = query
         .iter(world)
         .filter(|(_, name)| wanted(&name.0))
@@ -124,7 +124,7 @@ fn all_actions(world: &World) -> mlua::Result<&ScriptActions> {
 
 fn all_actions_mut(
     world: &mut World,
-) -> mlua::Result<bevy_ecs::change_detection::Mut<'_, ScriptActions>> {
+) -> mlua::Result<se_ecs::change_detection::Mut<'_, ScriptActions>> {
     world
         .get_resource_mut::<ScriptActions>()
         .ok_or_else(|| runtime(NO_ACTIONS))

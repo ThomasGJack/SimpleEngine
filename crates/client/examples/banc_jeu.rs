@@ -16,10 +16,10 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::prelude::{Entity, With};
 use client::view3d::{SceneModels, with_offscreen_frame};
 use glam::Vec3;
 use se_core::Engine;
+use se_ecs::prelude::{Entity, With};
 use se_ecs::{Camera3d, RenderInfo, Transform3d};
 use se_race::TrackPoint;
 use se_render::{OffscreenRenderer, PostSettings, Quality, RenderError};
@@ -100,7 +100,7 @@ fn parse() -> Result<Options> {
 struct Path(Vec<Vec3>);
 
 impl Path {
-    fn new(world: &mut bevy_ecs::world::World) -> Self {
+    fn new(world: &mut se_ecs::world::World) -> Self {
         let mut points: Vec<(u32, Vec3)> = world
             .query::<(&TrackPoint, &Transform3d)>()
             .iter(world)

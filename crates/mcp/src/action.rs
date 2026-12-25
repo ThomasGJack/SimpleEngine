@@ -1,10 +1,10 @@
 //! Outil MCP `action_object_add` (phase 141) : pose un objet que le joueur ramasse ou porte.
 //! Le geste se voit chez lui dès l'image suivante, puis le serveur confirme.
 
-use bevy_ecs::query::{Or, With};
 use glam::Vec3;
 use se_action::Pickup;
 use se_command::{Command, EntityId};
+use se_ecs::query::{Or, With};
 use se_xr::Grabbable;
 use serde_json::{Map, Value, json};
 

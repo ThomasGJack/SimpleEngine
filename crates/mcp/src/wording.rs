@@ -2,9 +2,9 @@
 //! numéro, ou un paramètre appelé par un mot voisin. Un débutant (ou son IA) n'a pas à
 //! recommencer pour si peu.
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::Name;
+use se_ecs::world::World;
 use serde_json::{Map, Value};
 
 /// Mots voisins : (reçu, attendu).

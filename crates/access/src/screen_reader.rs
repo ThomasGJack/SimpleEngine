@@ -11,7 +11,7 @@ use accesskit::{
     Action, ActionData, ActionRequest, Live, Node, NodeId, Rect, Role, Toggled, TreeId, TreeInfo,
     TreeUpdate,
 };
-use bevy_ecs::prelude::Resource;
+use se_ecs::prelude::Resource;
 use se_ui::{AccessNode, AccessRole, Ui, WidgetId};
 
 /// Un sous-titre d'écran est au moins de cette taille.

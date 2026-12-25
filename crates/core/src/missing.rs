@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 
 /// Assets remplacés à l'écran parce que leur fichier manque ou est illisible.
 #[derive(Resource, Debug, Clone, Default)]

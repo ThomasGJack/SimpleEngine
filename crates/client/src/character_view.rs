@@ -23,7 +23,7 @@ pub struct CharacterSlot {
     /// Échelle de l'os « tete ».
     pub head_scale: f32,
     /// Entité du personnage (vêtements simulés).
-    pub entity: Option<bevy_ecs::entity::Entity>,
+    pub entity: Option<se_ecs::entity::Entity>,
     /// Vêtement simulé (composant `Cloth`).
     pub cloth: Option<se_character::Cloth>,
     /// Pièces souples que le vent soulève en plus (cheveux longs, jupe, cape).
@@ -277,7 +277,7 @@ pub fn portrait_camera(character: &Character, transform: Mat4, aspect: f32) -> s
 
 /// Range dans le monde l'aperçu des personnages utilisé par l'outil MCP `character_preview`.
 pub fn install_preview(
-    world: &mut bevy_ecs::world::World,
+    world: &mut se_ecs::world::World,
     asset_root: impl Into<std::path::PathBuf>,
 ) {
     let mut renderer = CharacterRenderer::new(asset_root);

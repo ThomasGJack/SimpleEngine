@@ -1,8 +1,8 @@
 //! Phase 131 : vues des joueurs d'un même écran (composants [`PlayerView`]), en 2D et en 3D.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_core::interpolated_transform;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{PlayerView, UiLabel};
 use se_render::{Camera2d, MAX_SPLIT_VIEWS, RenderError, SplitView, Sprite, ViewRect};
 use se_script::ScriptActions;
@@ -44,7 +44,7 @@ fn arrange(world: &World, mut found: Vec<(Entity, PlayerView)>) -> Vec<ActiveVie
 /// Vues 3D de la scène (entités `PlayerView` + `Camera3d`).
 pub fn views_3d(world: &mut World) -> Vec<ActiveView> {
     let mut q =
-        world.query_filtered::<(Entity, &PlayerView), bevy_ecs::query::With<se_ecs::Camera3d>>();
+        world.query_filtered::<(Entity, &PlayerView), se_ecs::query::With<se_ecs::Camera3d>>();
     let found = q.iter(world).map(|(e, v)| (e, *v)).collect();
     arrange(world, found)
 }
@@ -52,7 +52,7 @@ pub fn views_3d(world: &mut World) -> Vec<ActiveView> {
 /// Vues 2D de la scène (entités `PlayerView` + `Transform`), avec leur caméra.
 pub fn views_2d(world: &mut World, alpha: f32) -> Vec<(ActiveView, Camera2d)> {
     let mut q =
-        world.query_filtered::<(Entity, &PlayerView), bevy_ecs::query::With<se_ecs::Transform>>();
+        world.query_filtered::<(Entity, &PlayerView), se_ecs::query::With<se_ecs::Transform>>();
     let found = q.iter(world).map(|(e, v)| (e, *v)).collect();
     arrange(world, found)
         .into_iter()

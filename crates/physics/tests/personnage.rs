@@ -1,6 +1,6 @@
 //! Phase 115 : murs, pentes, marches, saut, accroupi, plateformes, en 3D et en 2D.
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 use se_physics::{
     BodyKind, CharacterConfig, CharacterInput, CharacterState, CharacterView, Collider, Collider3d,
@@ -29,7 +29,7 @@ impl Scene {
         s.block(Vec3::new(0.0, -0.5, 0.0), Vec3::new(200.0, 1.0, 200.0), 0.0);
         s
     }
-    fn block(&mut self, at: Vec3, size: Vec3, roll: f32) -> bevy_ecs::entity::Entity {
+    fn block(&mut self, at: Vec3, size: Vec3, roll: f32) -> se_ecs::entity::Entity {
         let e = self
             .world
             .spawn((

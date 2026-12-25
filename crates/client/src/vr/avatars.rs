@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Mat4, Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_xr::{XrPose, XrRig};
 
 use crate::view3d::OverlayModel;

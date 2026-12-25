@@ -1,6 +1,6 @@
 //! Composants ECS de Sillage : relecture, enregistrement, obstacles.
 
-use bevy_ecs::prelude::Component;
+use se_ecs::prelude::Component;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_vehicle::VehicleState;
 use serde::{Deserialize, Serialize};

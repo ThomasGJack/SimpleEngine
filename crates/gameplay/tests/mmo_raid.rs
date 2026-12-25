@@ -10,9 +10,9 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_gameplay::{
     Combatant, DungeonInstance, GameplayConfig, GameplayRegistry, Monster, audit, call_direct,
     find_entity, install,
@@ -42,7 +42,7 @@ fn call(world: &mut World, name: &str, args: Value) -> Result<Value, String> {
     call_direct(world, &registry, name, &args).map_err(|e| e.to_string())
 }
 
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct Raid {
     groups: Vec<(EntityId, Vec<(EntityId, &'static str)>)>,
     tick: u64,

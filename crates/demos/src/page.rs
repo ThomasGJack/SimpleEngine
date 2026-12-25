@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy_ecs::entity::Entity;
 use glam::{Mat4, Vec2, Vec3};
+use se_ecs::entity::Entity;
 use se_look::{RubbleScene, RubbleViews};
 use se_render::{CrowdAgent, CrowdModelId, ModelData, PostSettings, Quality, pack_look_color};
 use se_web::canvas::{Extra3d, Renderer};
