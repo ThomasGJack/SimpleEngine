@@ -18,6 +18,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Démo « Piste d'essai »** (`demos/piste-essais`) : le break Cévenne, son écran central cliquable et sa caméra de recul, sur un centre d'essai avec virage relevé, ralentisseurs, bosses alternées, pavés, tôle ondulée, tremplins, pente à 30 % et gué.
 - **Une caméra en direct sur un écran de la scène** : caméra de recul, rétroviseur, vidéosurveillance. Réglage `camera` de `add_world_panel`.
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
+- **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
+- **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
 
 ### Interne
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
@@ -27,6 +29,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près. Une partie (`.sesession`) enregistrée avant ce changement avec de la physique 3D ne se rejoue plus à l'identique : l'enregistrer de nouveau.
 - **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
 - **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
+- **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.

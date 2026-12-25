@@ -3,6 +3,8 @@
 //!
 //! Bleu : décor. Orange : véhicules. Vert : ce qui bouge. Violet : zones traversables. Rouge :
 //! glissières et obstacles d'une course.
+//!
+//! Dessine aussi les zones de la simulation à détail variable ([`DetailView`]), sur demande.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -10,11 +12,12 @@ use std::sync::Arc;
 use anyhow::Result;
 use glam::{Mat4, Vec3};
 use se_core::PreviousTransform3d;
+use se_detail::{Detail, DetailView};
 use se_ecs::Transform3d;
 use se_ecs::entity::Entity;
 use se_ecs::prelude::With;
 use se_ecs::world::World;
-use se_physics::{Collider3d, CollisionLayer, CollisionView, RigidBody3d};
+use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, CollisionView, RigidBody3d};
 use se_race::ground::RaceGround;
 use se_race::settings::RaceGame;
 use se_race::solid::BAND;
@@ -62,15 +65,74 @@ struct Known {
 pub struct CollisionViews {
     known: HashMap<Entity, Known>,
     race: Option<(Arc<RaceGround>, Shown)>,
+    /// Boîte d'un mètre, pour les zones de détail.
+    zone: Option<Shown>,
     free: Vec<ModelId>,
 }
 
 impl CollisionViews {
-    /// Ajoute les formes à la scène, si l'affichage est demandé.
+    /// Ajoute à la scène les formes et les zones de détail dont l'affichage est demandé.
     ///
     /// # Errors
     /// Géométrie refusée par le GPU.
     pub(crate) fn extract(
+        &mut self,
+        scene: &mut Scene3d,
+        world: &mut World,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        view: (Option<Vec3>, f32),
+    ) -> Result<()> {
+        self.zones(scene, world, (gpu, &mut *three))?;
+        self.shapes(scene, world, (gpu, three), view)
+    }
+
+    /// Une boîte par zone, dans la couleur de son niveau.
+    fn zones(
+        &mut self,
+        scene: &mut Scene3d,
+        world: &World,
+        gpu: (&GpuContext, &mut Renderer3d),
+    ) -> Result<()> {
+        let marks = match world.get_resource::<Detail>() {
+            Some(detail) if DetailView::is_on(world) => detail.marks(),
+            _ => {
+                release(&mut self.free, self.zone.take());
+                return Ok(());
+            }
+        };
+        let shown = match self.zone {
+            Some(shown) => shown,
+            None => {
+                let half_extents = Vec3::splat(0.5);
+                let unit = ColliderShape3d::Box { half_extents }.triangles(Vec3::ONE);
+                let Ok((points, faces)) = unit else {
+                    return Ok(());
+                };
+                let shown = self.upload(gpu, &points, &faces)?;
+                self.zone = Some(shown);
+                shown
+            }
+        };
+        let eye = scene
+            .camera
+            .map_or(scene.origin, |c| scene.origin + c.position.as_dvec3());
+        let mut near: Vec<_> = marks
+            .into_iter()
+            .map(|m| (m.middle.distance(eye), m))
+            .filter(|(far, _)| *far < REACH)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, mark) in near.into_iter().take(MAX_SHOWN) {
+            // Un peu plus grande que l'objet : collée à lui, elle scintillerait.
+            let size = mark.half * 2.0 * 1.02 + Vec3::splat(0.02);
+            let at = (mark.middle - scene.origin).as_vec3();
+            let place = Mat4::from_scale_rotation_translation(size, glam::Quat::IDENTITY, at);
+            draw(scene, Entity::PLACEHOLDER, shown, place, mark.color());
+        }
+        Ok(())
+    }
+
+    fn shapes(
         &mut self,
         scene: &mut Scene3d,
         world: &mut World,
@@ -359,7 +421,6 @@ fn race_walls(ground: &RaceGround) -> (Vec<Vec3>, Vec<[u32; 3]>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use se_physics::ColliderShape3d;
 
     #[test]
     fn a_box_shows_twelve_edges_and_no_diagonal() {

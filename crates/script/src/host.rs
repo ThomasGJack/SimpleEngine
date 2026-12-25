@@ -1111,6 +1111,14 @@ impl ScriptHost {
                 ),
             );
         }
+        if let Some(mut detail) = world.get_resource_mut::<se_detail::Detail>() {
+            detail.announce(se_detail::Other {
+                name: "scripts",
+                label: "scripts",
+                ms: self.profiler.last_tick_ms(),
+                eased: None,
+            });
+        }
         if self.tracing {
             self.collect_trace();
         }

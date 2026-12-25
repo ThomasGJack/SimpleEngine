@@ -122,6 +122,11 @@ impl BlockMatrix {
         self.blocks.fill(Matrix::ZERO);
     }
 
+    /// SimpleEngine: the start of each row in the blocks, and the column of each block.
+    pub fn pattern(&self) -> (&[u32], &[u32]) {
+        (&self.row_offsets, &self.cols)
+    }
+
     /// `out = A · x`.
     pub fn mul(&self, x: &[Vector], out: &mut [Vector]) {
         debug_assert_eq!(x.len(), self.num_rows());

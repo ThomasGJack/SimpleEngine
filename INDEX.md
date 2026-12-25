@@ -22,6 +22,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `sky` (paquet `se_sky`) | Ciel vivant : nuages, averses, orages, éclairs, tonnerre, sol mouillé ; fonctions pures, mêmes résultats sur le serveur et chez les joueurs | 159 | Phase 159 |
 | `heat` (paquet `se_heat`) | Chaleur et feu : conduction, rayonnement, fusion, propagation, extinction, air des pièces | 154 | Phase 154 |
 | `destruction` (paquet `se_destruction`) | Murs, vitres et objets qui se brisent selon leur matière, corps mous, morceaux qui flottent, bâtiments calculés comme des structures, envoi aux joueurs | 119, 160 | Phases 119 et 160 |
+| `detail` (paquet `se_detail`) | Socle de la simulation à détail variable : zones du grossier au fin, erreur en pixels ou en seuil physique, temps local, budget de temps commun à tout le moteur | 184 | Phase 184 en cours |
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
@@ -342,7 +343,7 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 | `strength` | `crates/destruction/src/strength.rs` | `Brittle`, `Resistance` (`hit`, `load`, `crumbles`, `breaking_speed`, `pieces`), `Impact`, `Failure` | Force qui casse un mur, une vitre ou un bloc d'après sa matière réelle |
 | `geometry`, `pattern` | `crates/destruction/src/geometry.rs`, `pattern.rs` | `Convex`, `Face`, `Pattern`, `Shard` | Découpe de Voronoï, identique chez le serveur et les clients |
 | `step` | `crates/destruction/src/step.rs` | `install_physics_with_destruction`, `Ruins` (`strike`, `pattern`, `history`), `weaken`, `resistance_of` | Chocs, balles, charges, chute, repos et budget ; `weaken(world, entity, strength)` affaiblit une structure (chaleur, phase 154) |
-| `soft`, `soft_mesh` | `crates/destruction/src/soft.rs`, `soft_mesh.rs` | `Softs`, `SoftMatter`, `SoftMesh`, `DEFAULT_SOFT_MATTER` | Objets déformables par éléments finis, poussés par les liquides |
+| `soft`, `soft_mesh` | `crates/destruction/src/soft.rs`, `soft_mesh.rs` | `Softs`, `SoftMatter`, `SoftMesh`, `DEFAULT_SOFT_MATTER`, `DETAIL_NAME` | Objets déformables par éléments finis, poussés par les liquides ; premier système branché sur `se_detail` : chaque corps ne recalcule que ce qui a changé de plus que sa marge (tests `mous`, `detail` ; banc `cargo run --release -p se_destruction --example banc_corps_mous`) |
 | `authoring` | `crates/destruction/src/authoring.rs` | `ObjectRequest`, `HitRequest`, `SoftRequest`, `SettingsRequest`, `object_command`, `hit`, `soft_command`, `settings_command`, `describe_state` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 | `wire`, `stream` | `crates/destruction/src/wire.rs`, `stream.rs` | `ShardFrame`, `SoftFrame`, `Flight`, `stream::send`, `DestructionStream`, `DestructionReceiver` | Envoi des morceaux aux joueurs par trajectoires prévues, dans un débit limité (feature `online`, par défaut ; `SmoothMotion` est dans `components`) |
 | `structure` (phase 160) | `crates/destruction/src/structure/mod.rs` | `bearing` | Bâtiments porteurs : sous-modules ci-dessous |
@@ -359,6 +360,24 @@ Tests : `crates/electric/tests/criterion.rs` (dix circuits de référence, crit�
 Tests : `crates/destruction/tests/` (`casse.rs`, `mous.rs`, `outils.rs`, `structures.rs`, `navigation.rs`), `crates/server/tests/mur_200_morceaux.rs` (critère de la phase 119 : 200 morceaux, 10 clients), `crates/server/tests/voiture_casse.rs` (voitures lancées dans sept obstacles, trois joueurs), `crates/server/tests/effondrement_liens.rs` (voiture, feu, explosion et PNJ devant plusieurs joueurs), `crates/server/tests/effondrement.rs` (critère de la phase 160 : 10 clients et redémarrage), `crates/client/tests/casse119.rs` et `effondrement160.rs` (par MCP, avec images), `crates/building/tests/porteuses.rs` (maisons des joueurs).
 
 Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Physics3d::insert_soft`, `NetServer::send_frame` et `NetClient::drain_frames_of` (trames binaires d'un module), `NetServer::load_of` (débit envoyé à un joueur et budget), `Renderer3d::load_dynamic_model` (géométrie calculée par le jeu), `Renderer3d::load_part_model` (pièce d'un objet découpé, avec ses niveaux de détail).
+
+### detail (`se_detail`)
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| racine | `crates/detail/src/lib.rs` | | Mode d'emploi pour brancher un système |
+| `plan` | `crates/detail/src/plan.rs` | `Detail` (ressource : `join`, `find`, `zones`, `zones_mut`, `law`, `plan`, `plan_system`, `spent`, `spent_late`, `measured`, `set_target`, `tolerance`, `tolerance_of`), `Pool` (`Game`, `Cpu`, `Gpu`), `Spec`, `SystemId` | Partage du temps : une seule tolérance pour tous les systèmes d'une part |
+| `zones` | `crates/detail/src/zones.rs` | `Zones` (`add`, `remove`, `clear`, `link`, `set`, `place`, `placed`, `raise`, `level`, `fade`, `ids`, `error`), `ZoneId`, `Need`, `FADE` | Demande et niveau de chaque zone, sans clignotement, un niveau d'écart au plus entre voisines |
+| `law` | `crates/detail/src/law.rs` | `Law` (`new`, `table`, `levels`, `finest`, `work`, `error`), `MAX_LEVELS` | Ce qu'un niveau de plus gagne et coûte |
+| `eye` | `crates/detail/src/eye.rs` | `Eye` (`new`, `pixels`), `touch_error` | Erreur en pixels (client) ou en part d'un seuil physique (serveur) |
+| `clock` | `crates/detail/src/clock.rs` | `Rhythm`, `Beat`, `balance` | Temps local : petits et grands pas, recalés à chaque tick |
+| `weave` | `crates/detail/src/weave.rs` | `Weave` (`push`, `refine`, `gather_mass`, `gather_velocity`) | Passage d'une maille à l'autre, masse et élan conservés |
+| `settings`, `report` | `crates/detail/src/settings.rs`, `report.rs` | `DetailSettings`, `Limit`, `DetailRequest`, `settings_command`, `settle`, `describe`, `install_detail`, `register_detail_components`, `with_detail` ; `Detail::report`, `Detail::announce`, `DetailReport`, `Other` | Budget dans la scène (annulable) et ce qui a été allégé |
+| `view` | `crates/detail/src/view.rs` | `DetailView`, `Mark`, `Detail::marks` | Vue en couleurs : boîte de chaque zone, dessinée par `crates/client/src/collision_view.rs` |
+
+Réglage par le créateur : outils MCP `detail_state`, `detail_settings`, `detail_show` (`crates/mcp/src/detail.rs`), module Luau `detail` (`crates/script/src/detail.rs`), haut du panneau **Profileur** (`crates/editor/src/panels/detail.rs`). Lien avec la cadence de l'écran et la qualité automatique du rendu : `crates/client/src/detail_budget.rs`.
+
+Tests : `crates/detail/tests/share.rs`, `crates/mcp/tests/detail_tools.rs` ; coût du socle : `cargo run --release -p se_detail --example banc_socle`.
 
 ### space (`se_space`)
 
