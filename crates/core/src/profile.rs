@@ -165,6 +165,13 @@ impl TickProfile {
         self.ticks += 1;
     }
 
+    /// Durée moyenne d'un tick sur la fenêtre (ms), sans calculer le rapport complet.
+    #[must_use]
+    pub fn mean_ms(&self) -> f64 {
+        let sum: f64 = self.totals.iter().map(|us| f64::from(*us)).sum();
+        sum / self.totals.len().max(1) as f64 / 1000.0
+    }
+
     /// Ticks mesurés depuis le début.
     #[must_use]
     pub fn ticks(&self) -> u64 {

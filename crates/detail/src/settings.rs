@@ -3,14 +3,16 @@
 use bevy_ecs::component::Component;
 use bevy_ecs::world::{Mut, World};
 use se_command::{Command, EntityId, IdAllocator};
-use se_core::Engine;
+use se_core::{Engine, TickProfile};
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::plan::{Detail, Spec};
+use crate::plan::{Detail, Pool, Spec};
 
 const NAME: &str = "DetailSettings";
+/// Étapes du tick citées dans le rapport, les plus longues d'abord.
+const STAGES: usize = 6;
 
 /// Temps au plus d'un système ou d'une famille.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -229,21 +231,76 @@ pub fn describe(world: &World) -> Value {
         return json!({ "systems": [], "note": "aucun système à détail variable ici" });
     };
     let report = detail.report();
-    let eased: Vec<_> = report
+    let mut eased: Vec<_> = report
         .systems
         .iter()
         .filter_map(|s| s.eased.clone())
         .collect();
+    eased.extend(detail.others().iter().filter_map(|o| {
+        let what = o.eased.as_ref()?;
+        Some(format!("{} : {what}", o.label))
+    }));
+    // Une limite que même le calcul le plus grossier dépasse doit se savoir.
+    let settings = detail.settings();
+    let limits = settings.limits.iter().map(|l| {
+        let covered = || detail.systems.iter().filter(|s| l.covers(&s.spec));
+        let labels: Vec<_> = covered().map(|s| s.spec.label).collect();
+        let planned = covered().map(|s| s.planned).sum::<f32>();
+        (labels.join(", "), l.ms, planned)
+    });
+    let game = settings.game_ms.map(|ms| {
+        let here = report.systems.iter().filter(|s| s.pool == Pool::Game);
+        (
+            "règles du jeu".to_owned(),
+            ms,
+            here.map(|s| s.planned_ms).sum(),
+        )
+    });
+    let missed: Vec<String> = limits
+        .chain(game)
+        .filter(|(_, ms, planned)| !settings.everything && *planned > ms * 1.01 + 0.01)
+        .map(|(of, ms, planned)| {
+            format!(
+                "{of} : {planned:.1} ms au plus grossier, pour une limite de {ms} ms. Moins d'objets, ou des objets moins fins, pour y tenir"
+            )
+        })
+        .collect();
+    let stages = world.get_resource::<TickProfile>().map(|p| {
+        let hot = p.hottest(STAGES);
+        let line = |s: &se_core::StageStats| json!({ "name": s.name, "ms": s.mean_ms });
+        hot.iter().map(line).collect::<Vec<_>>()
+    });
     json!({
         "settings": detail.settings(),
         "pools": report.pools,
         "systems": report.systems,
+        "others": detail.others(),
+        "tick_stages": stages.unwrap_or_default(),
         "eased": if eased.is_empty() {
             json!("rien : toute erreur tient sous un pixel ou sous son seuil physique")
         } else {
             json!(eased)
         },
+        "missed": missed,
     })
+}
+
+/// Applique tout de suite les réglages de la scène, sans attendre le prochain tick, puis décrit le
+/// partage qu'ils donnent ([`describe`]). Les demandes sont celles du dernier calcul.
+pub fn settle(world: &mut World) -> Value {
+    let settings = world
+        .query::<&DetailSettings>()
+        .iter(world)
+        .next()
+        .cloned()
+        .unwrap_or_default();
+    with_detail(world, |_, detail| {
+        detail.set_settings(settings);
+        for pool in Pool::ALL {
+            detail.plan(pool, 0.0);
+        }
+    });
+    describe(world)
 }
 
 /// Lance `run` avec le socle sorti du monde ; rien si le moteur ne l'a pas.

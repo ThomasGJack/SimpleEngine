@@ -2918,13 +2918,14 @@ pub fn extract_window(
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let camera = scene.camera_or_framing(three, aspect);
     scene.map_wind(world, camera.position);
-    let post = prepare_post(
+    let mut post = prepare_post(
         world,
         gpu,
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    crate::detail_budget::follow(world, &mut post, three.profile());
     let settings = FrameSettings {
         post,
         dt,

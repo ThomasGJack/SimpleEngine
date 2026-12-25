@@ -387,6 +387,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: Mcp::UiOnly("disposition : montre ou cache les formes de collision dans la vue"),
     },
     EditorAction {
+        label: "Montrer le détail des simulations",
+        place: "Affichage",
+        mcp: tools(&["detail_show"]),
+    },
+    EditorAction {
+        label: "Tout calculer",
+        place: "Profileur",
+        mcp: tools(&["detail_settings", "detail_state"]),
+    },
+    EditorAction {
         label: "Cadrer la scène",
         place: "Affichage",
         mcp: tools(&["focus_view", "screenshot"]),

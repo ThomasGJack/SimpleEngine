@@ -148,6 +148,7 @@ pub struct Detail {
     pub(crate) systems: Vec<System>,
     pub(crate) pools: [PoolState; 3],
     pub(crate) settings: DetailSettings,
+    pub(crate) others: Vec<crate::report::Other>,
 }
 
 impl Detail {

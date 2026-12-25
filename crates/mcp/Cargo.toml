@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 se_access.workspace = true
 se_destruction.workspace = true
+se_detail.workspace = true
 se_core.workspace = true
 se_compat.workspace = true
 se_anim.workspace = true

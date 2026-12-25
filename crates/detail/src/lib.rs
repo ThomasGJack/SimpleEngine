@@ -47,6 +47,7 @@ mod law;
 mod plan;
 mod report;
 mod settings;
+mod view;
 mod weave;
 mod zones;
 
@@ -54,10 +55,11 @@ pub use clock::{Beat, Rhythm, balance};
 pub use eye::{Eye, touch_error};
 pub use law::{Law, MAX_LEVELS};
 pub use plan::{Detail, Pool, Spec, SystemId};
-pub use report::{DetailReport, PoolReport, SystemReport};
+pub use report::{DetailReport, Other, PoolReport, SystemReport};
 pub use settings::{
     DetailRequest, DetailSettings, Limit, Plan, describe, install_detail,
-    register_detail_components, settings_command, with_detail,
+    register_detail_components, settings_command, settle, with_detail,
 };
+pub use view::{DetailView, Mark};
 pub use weave::Weave;
 pub use zones::{FADE, Need, ZoneId, Zones};
