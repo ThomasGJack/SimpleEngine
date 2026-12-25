@@ -150,20 +150,21 @@ struct Hulls {
 const CUT_PER_TICK: usize = 200;
 
 /// Morceaux dont un même cœur calcule les formes d'affilée.
-const HULLS_PER_TASK: usize = 16;
+const HULLS_PER_TASK: usize = 4;
 
 /// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
     se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
         let points = shard.shape.points();
-        let hull = |scale: f32| {
-            let points: Vec<rp::Vector> = points.iter().map(|p| v(*p * scale)).collect();
-            rp::SharedShape::convex_hull(&points)
-        };
-        Hulls {
-            held: hull(1.0),
-            loose: hull(SHRINK),
-        }
+        let points: Vec<rp::Vector> = points.iter().map(|p| v(*p)).collect();
+        let held = rp::SharedShape::convex_hull(&points);
+        // La même, un peu plus petite : inutile de chercher deux fois l'enveloppe.
+        let loose = held
+            .as_ref()
+            .and_then(|h| h.as_convex_polyhedron())
+            .and_then(|h| h.clone().scaled(v(Vec3::splat(SHRINK))))
+            .map(rp::SharedShape::new);
+        Hulls { held, loose }
     })
 }
 

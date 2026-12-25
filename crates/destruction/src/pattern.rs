@@ -284,7 +284,7 @@ fn cube_root(x: f32) -> f32 {
 }
 
 /// Morceaux découpés d'affilée par un même cœur.
-const CELLS_PER_TASK: usize = 16;
+const CELLS_PER_TASK: usize = 4;
 
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
 fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex> {
