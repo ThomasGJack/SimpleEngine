@@ -23,6 +23,10 @@ pub enum ShadingModel {
     Glass,
     /// Sans éclairage.
     Unlit,
+    /// Voile presque transparent, pour voir à travers un objet : éclairé d'un coup par le ciel et
+    /// le soleil, sans ombre, ni lampe, ni lumière rebondie, qui coûteraient cher à chaque couche
+    /// pour une part invisible de l'image.
+    Veil,
 }
 
 /// Motif procédural.
@@ -265,7 +269,8 @@ impl MaterialOverride {
     /// Dessiné dans la passe transparente.
     #[must_use]
     pub fn is_transparent(&self) -> bool {
-        self.shading == ShadingModel::Glass || self.base_color[3] < 0.999
+        matches!(self.shading, ShadingModel::Glass | ShadingModel::Veil)
+            || self.base_color[3] < 0.999
     }
 
     /// Verre qui ne laisse pas passer toutes les couleurs également.
@@ -287,6 +292,11 @@ impl MaterialOverride {
         let r0 = ((self.ior - 1.0) / (self.ior + 1.0)).powi(2);
         let kept = (1.0 - r0) * (1.0 - self.opacity).clamp(0.0, 1.0);
         Some([r, g, b].map(|c| kept * c.sqrt()))
+    }
+
+    /// Voile à dessiner sans rien calculer d'autre que sa couleur.
+    pub(crate) fn is_veil(&self) -> bool {
+        self.shading == ShadingModel::Veil && self.shader.is_none() && !self.has_layers_or_style()
     }
 
     /// Lumière émise par toute la surface, aplats compris ; `None` : celle du modèle.
@@ -353,6 +363,7 @@ impl From<&MaterialOverride> for OverrideGpu {
             ShadingModel::Hair => 3.0,
             ShadingModel::Glass => 4.0,
             ShadingModel::Unlit => 5.0,
+            ShadingModel::Veil => 6.0,
         };
         let pattern = match m.pattern {
             SurfacePattern::None => 0.0,

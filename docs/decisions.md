@@ -3004,4 +3004,5 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Moteur choisi | Change l'image et le son, pas la puissance | La puissance a déjà ses réglages (`power_kw`, `torque_nm`) |
 | Vue ouverte sans conducteur | Le moteur tourne au banc et les roues motrices tournent à l'image seulement (`bench`), au ralenti 0,035 | Sinon il n'y a rien à voir |
 | Bascule du bloc | 1° pour 56 N·m au point mort, au lieu de 70 dans le calcul 17 | Il montre 2,3 à 3,2°, la vidéo du mainteneur 2,6 à 2,9° : c'est elle qu'on vise |
+| Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |

@@ -618,6 +618,11 @@ impl Renderer3d {
                 .is_some_and(|m| m.see_through)
     }
 
+    /// L'objet a une vitre où se reflète ce qui l'entoure ; un voile n'en reflète rien.
+    pub(super) fn mirrors(&self, g: &DrawGroup) -> bool {
+        !g.veil && self.shows_through(g)
+    }
+
     /// Phase 75 : range les objets transparents dans les listes de Vitrail, devant la
     /// profondeur actuelle. Phase 123 : avec `smoke`, la fumée et les particules aussi, pour
     /// un ordre juste au pixel près.
@@ -920,7 +925,10 @@ impl Renderer3d {
                 if !g.transparent && mesh.see_through != transparent {
                     continue;
                 }
-                let detail = mesh.detail.as_ref().filter(|_| detailed.is_some());
+                let detail = mesh
+                    .detail
+                    .as_ref()
+                    .filter(|_| detailed.is_some() && !g.veil);
                 let Some((rt, set)) = detail.and(detailed).or(plain) else {
                     continue;
                 };
@@ -943,7 +951,11 @@ impl Renderer3d {
                 pass.set_bind_group(1, material, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.set_pipeline(set.get(transparent, skinned, morph.is_some()));
+                pass.set_pipeline(if g.veil {
+                    set.veil(skinned)
+                } else {
+                    set.get(transparent, skinned, morph.is_some())
+                });
                 self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
                 if g.outline && !transparent {
                     bind_scene(pass, None);

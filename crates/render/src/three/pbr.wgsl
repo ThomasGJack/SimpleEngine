@@ -1241,6 +1241,17 @@ struct Indirect {
 
 // Lumière indirecte d'une surface (objets et foules) : Lueur, sondes de GI ou ambiante, et
 // lumière du reflet.
+/// Voile presque transparent (phase 183) : ciel, soleil et reflet des bords, d'une formule.
+fn veil(world_pos: vec3<f32>, normal: vec3<f32>, base: vec4<f32>, roughness: f32) -> FragmentOut {
+    let v = normalize(scene.camera_pos.xyz - world_pos);
+    let n = select(normal, -normal, dot(normal, v) < 0.0);
+    let sun = max(dot(n, normalize(-scene.light_dir.xyz)), 0.0) / PI;
+    let edge = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    let sky = scene.ambient.rgb * (0.75 + 0.25 * n.y);
+    let light = base.rgb * (sky + scene.light_color.rgb * sun) + sky * edge;
+    return scene_out(light, base.a, n, roughness);
+}
+
 fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView, base: vec3<f32>, metallic: f32, roughness: f32) -> Indirect {
     // Ambiante hémisphérique : un peu plus claire vers le haut.
     let sky = 0.75 + 0.25 * n.y;
@@ -1602,6 +1613,17 @@ fn fs_oit_detail(in: DetailOut, @builtin(front_facing) front: bool) -> OitOut {
     return add_transparent(vertex, shade(vertex, front, detail_color(in), read_detail(in, front)));
 }
 
+/// Voile (phase 183) : couleur unie de l'objet, aucune carte ni lumière à chercher.
+@fragment
+fn fs_veil(in: VertexOut) -> OitOut {
+    // Aucune dérivée ici : le pixel caché s'arrête tout de suite, sans regarder ses voisins.
+    if in.clip.z > textureLoad(oit_depth, vec2<i32>(in.clip.xy), 0).r + 1e-6 {
+        discard;
+    }
+    let o = load_override(in.material_index);
+    return add_transparent(in, veil(in.world_pos, normalize(in.normal), o.base_color * in.tint, o.params.y));
+}
+
 fn add_transparent(in: VertexOut, shaded: FragmentOut) -> OitOut {
     var out: OitOut;
     out.accum = vec4<f32>(0.0);
@@ -1876,7 +1898,6 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         }
         return scene_out(flat_color, base.a, n, roughness);
     }
-
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
     let snow = scene.shadow.y * open * smoothstep(0.55, 0.9, n.y);
     base = vec4<f32>(mix(base.rgb, vec3<f32>(0.92, 0.94, 0.97), snow), base.a);

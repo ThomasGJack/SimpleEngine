@@ -592,6 +592,7 @@ impl CarViews {
         // Vue éclatée : la carrosserie et les carters deviennent un voile.
         let open_view = works::is_open(own, mechanics);
         let veil = open_view.then(|| MaterialOverride {
+            shading: ShadingModel::Veil,
             base_color: VEIL,
             roughness: 0.25,
             ..MaterialOverride::default()
@@ -599,6 +600,14 @@ impl CarViews {
         let paint = |tint: [f32; 4]| match veil {
             Some(_) => ([1.0; 4], veil),
             None => (tint, base.material),
+        };
+        // À travers une voiture ouverte, une vraie vitre coûterait un reflet de plus par couche.
+        let window = |distance: f32| {
+            if open_view {
+                paint(base.tint)
+            } else {
+                pane(&car, &base, distance)
+            }
         };
         let shell = paint(base.tint);
         let mut body = None;
@@ -622,7 +631,7 @@ impl CarViews {
                         && car.rig.has_engine() => {}
                 Slot::Body => body = Some(*id),
                 Slot::Glass | Slot::Door { glass: true, .. } | Slot::Lid { glass: true, .. } => {
-                    let (tint, material) = pane(&car, &base, row.distance);
+                    let (tint, material) = window(row.distance);
                     add(*id, part_at(*slot), tint, material);
                 }
                 Slot::Moving(i) => {
@@ -662,7 +671,7 @@ impl CarViews {
                         None => view.mechanism.pose(&car.rig, i, &around),
                     };
                     if matches!(part, Part::Window(_)) {
-                        let (tint, material) = pane(&car, &base, row.distance);
+                        let (tint, material) = window(row.distance);
                         add(*id, carrier * pose, tint, material);
                         continue;
                     }

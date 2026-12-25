@@ -15,7 +15,7 @@ use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_render::{
     GpuContext, MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,
-    Renderer3d, Skeleton, Vertex3d,
+    Renderer3d, ShadingModel, Skeleton, Vertex3d,
 };
 use se_vehicle::mechanism::motion::Blur;
 use se_vehicle::mechanism::names::label;
@@ -482,6 +482,7 @@ impl WorksViews {
                 }
             } else if piece.half.is_some() && clear && !m.section && m.exploded < 0.02 {
                 material = Some(MaterialOverride {
+                    shading: ShadingModel::Veil,
                     base_color: GHOST,
                     roughness: 0.3,
                     ..MaterialOverride::default()
