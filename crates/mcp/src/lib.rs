@@ -48,6 +48,7 @@ mod figure;
 mod fingers;
 mod fire;
 mod flow_tools;
+mod gait;
 mod game_data;
 mod gamegen;
 mod gameplay;

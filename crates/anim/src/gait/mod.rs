@@ -14,15 +14,19 @@
 
 mod filter;
 mod legs;
+mod trial;
 mod watch;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Vec3};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use legs::{Leg, REFERENCE_LEG, Sole, Walker, sole_of_glb};
-pub use watch::{GaitWatch, watch_step};
+pub use trial::{Check, MOST_SLIP, Subject, Trial, TrialResult};
+pub(crate) use watch::watch_step;
+pub use watch::{GaitProbe, GaitSummary};
 
 use crate::anatomy::BODY_MASS;
 use crate::body::position;
@@ -38,8 +42,15 @@ const TOUCH: f32 = 0.008;
 const SHORTEST: f32 = 0.06;
 /// Un pied décollé moins longtemps n'a pas quitté le sol (s).
 const FLICKER: f32 = 0.04;
+/// L'avant du pied dépasse d'autant le nez d'une marche sans cesser de porter (m, corps de
+/// référence).
+const OVERHANG: f32 = 0.07;
 /// Dépassement d'une articulation signalé (degrés).
 const OVER: f32 = 5.0;
+/// Un dépassement plus bref est un à-coup (départ, demi-tour), que l'œil ne lit pas (s)…
+const BRIEF: f32 = 0.1;
+/// … sauf s'il est énorme (degrés).
+const BROKEN: f32 = 30.0;
 
 /// Un instant du mouvement.
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +61,8 @@ struct Sample {
     sole: [[Vec3; 3]; 2],
     /// Hauteur du sol sous chacun de ces points.
     ground: [[f32; 3]; 2],
+    /// Points sans sol dessous, mais que le bord d'une marche porte juste derrière.
+    edge: [[bool; 3]; 2],
     knee: [f32; 2],
     hip: [f32; 2],
     yaw: f32,
@@ -76,7 +89,7 @@ pub struct Footfall {
 }
 
 /// Allure reconnue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GaitKind {
     /// Debout, sans avancer.
@@ -127,7 +140,8 @@ pub struct GaitReport {
     pub sunk_cm: f32,
     /// Montée (+) ou descente (−) du centre de masse entre le début et la fin (m).
     pub climb_m: f32,
-    /// Articulation la plus au-delà de sa limite humaine : os et dépassement (degrés).
+    /// Articulation la plus au-delà de sa limite humaine, plus qu'un bref à-coup : os et
+    /// dépassement (degrés).
     pub worst_joint: Option<(String, f32)>,
     /// Longueur de jambe du personnage (m).
     pub leg_m: f32,
@@ -149,6 +163,9 @@ pub struct GaitRecorder {
     samples: Vec<Sample>,
     capacity: usize,
     worst: Option<(String, f32)>,
+    /// Articulations hors limite en ce moment : os, depuis combien de poses, plus grand
+    /// dépassement tenu jusqu'ici (degrés).
+    strained: HashMap<String, (u32, f32)>,
 }
 
 impl GaitRecorder {
@@ -168,6 +185,7 @@ impl GaitRecorder {
             samples: Vec::new(),
             capacity: usize::MAX,
             worst: None,
+            strained: HashMap::new(),
         })
     }
 
@@ -207,6 +225,7 @@ impl GaitRecorder {
             root: position(&root) + shift,
             sole: [[Vec3::ZERO; 3]; 2],
             ground: [[0.0; 3]; 2],
+            edge: [[false; 3]; 2],
             knee: [0.0; 2],
             hip: [0.0; 2],
             yaw: ahead.x.atan2(ahead.z).to_degrees(),
@@ -222,6 +241,13 @@ impl GaitRecorder {
             let sole = w.sole_points(side, globals, self.scale);
             sample.ground[side] = sole.map(|p| ground(p) + shift.y);
             sample.sole[side] = sole.map(|p| p + shift);
+            let touch = TOUCH * self.size();
+            let back = (sole[0] - sole[1]).with_y(0.0).normalize_or_zero() * OVERHANG * self.size();
+            for p in 1..3 {
+                let high = sole[p].y;
+                sample.edge[side][p] = high + shift.y - sample.ground[side][p] >= touch
+                    && (high - ground(sole[p] + back)).abs() < touch;
+            }
         }
         if let Some(torso) = w.torso {
             let spine = position(&globals[torso]) - position(&globals[w.pelvis]);
@@ -232,8 +258,17 @@ impl GaitRecorder {
         }
         for joint in read_joints(&self.skeleton, globals) {
             let over = joint.excess();
-            if self.worst.as_ref().is_none_or(|(_, w)| over > *w) {
-                self.worst = Some((joint.bone, over));
+            if over <= OVER {
+                self.strained.remove(&joint.bone);
+                continue;
+            }
+            let held = self.strained.entry(joint.bone.clone()).or_default();
+            *held = (held.0 + 1, held.1.max(over));
+            let (poses, most) = *held;
+            if (poses as f32 * self.dt >= BRIEF || most > BROKEN)
+                && self.worst.as_ref().is_none_or(|(_, w)| most > *w)
+            {
+                self.worst = Some((joint.bone, most));
             }
         }
         if self.samples.len() >= self.capacity {
@@ -261,7 +296,7 @@ impl GaitRecorder {
                         let d = (self.samples[j].sole[side][p] - s.sole[side][p]).with_y(0.0);
                         d.length() / (self.dt * j.abs_diff(i).max(1) as f32) < limit
                     };
-                    s.sole[side][p].y - s.ground[side][p] < touch
+                    (s.sole[side][p].y - s.ground[side][p] < touch || s.edge[side][p])
                         && ((i > 0 && still(i - 1)) || (i + 1 < n && still(i + 1)))
                 })
             };
@@ -474,7 +509,7 @@ impl GaitRecorder {
             worst_slip_cm: footfalls.iter().map(|f| f.slip_cm).fold(0.0, f32::max),
             sunk_cm: sunk * 100.0,
             climb_m: self.samples[n - 1].center.y - self.samples[0].center.y,
-            worst_joint: self.worst.clone().filter(|(_, over)| *over > 1.0),
+            worst_joint: self.worst.clone(),
             leg_m: self.walker.leg * self.scale,
             footfalls,
             problems: Vec::new(),
@@ -533,6 +568,13 @@ impl GaitRecorder {
     }
 }
 
+impl GaitReport {
+    /// Flexion moyenne des deux genoux en vol (degrés).
+    fn knee(&self) -> Option<f32> {
+        Some((self.knee_swing_deg[0] + self.knee_swing_deg[1]) * 0.5)
+    }
+}
+
 /// Remplace les suites de `value` plus courtes que `length`, sauf aux deux bouts.
 fn fill(on: &mut [bool], value: bool, length: f32) {
     let n = on.len();
@@ -586,7 +628,7 @@ impl GaitReport {
                 self.sunk_cm
             ));
         }
-        if let Some((bone, over)) = self.worst_joint.as_ref().filter(|(_, o)| *o > OVER) {
+        if let Some((bone, over)) = &self.worst_joint {
             out.push(format!(
                 "l'os « {bone} » dépasse de {over:.0}° la limite d'une articulation humaine"
             ));

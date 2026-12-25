@@ -10,7 +10,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 
-use crate::anatomy::{BodyPart, JointRange};
+use crate::anatomy::{BodyPart, CARRYING, JointRange};
 use crate::body::{position, rotation};
 use crate::pose::LocalPose;
 use crate::retarget::standard_name;
@@ -59,6 +59,18 @@ pub fn joint_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
             sided([-adduction, abduction]),
         ],
     })
+}
+
+/// Butées d'une pose à juger. Le squelette d'un clip peut mettre la torsion de l'avant-bras
+/// dans le coude plutôt que dans le poignet, et le coude a son angle de portage : la
+/// simulation, elle, garde une charnière.
+fn reading_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
+    let mut limits = joint_limits(part, side)?;
+    if part == BodyPart::Forearm {
+        limits[1] = joint_limits(BodyPart::Hand, side)?[1];
+        limits[2] = [-CARRYING, CARRYING];
+    }
+    Some(limits)
 }
 
 /// Couple maximal (N·m, corps de 75 kg) des muscles pour tourner dans le sens positif puis
@@ -219,7 +231,7 @@ pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
             above = skeleton.nodes[p].parent;
         }
         let side = (about.facing.inverse() * position(&rest[i])).x.signum();
-        let (Some(p), Some(limits)) = (above, joint_limits(part, side)) else {
+        let (Some(p), Some(limits)) = (above, reading_limits(part, side)) else {
             continue;
         };
         out.push(JointReading {

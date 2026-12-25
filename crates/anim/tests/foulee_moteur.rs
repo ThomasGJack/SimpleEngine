@@ -4,7 +4,7 @@
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 use se_anim::gait::{GaitRecorder, GaitReport};
-use se_anim::{AnimAssets, Stride, evaluate_entity, install_anim};
+use se_anim::{Stride, evaluate_entity, install_anim};
 use se_core::Engine;
 use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
@@ -113,7 +113,7 @@ fn feet_stay_on_a_floor_that_moves() {
         let here = at + Quat::from_rotation_y(yaw) * local;
         (here.as_dvec3(), yaw)
     };
-    let mut carry = |e: &mut Engine, t: f32| {
+    let carry = |e: &mut Engine, t: f32| {
         let (at, yaw) = deck_at(t);
         let mut transform = e.world.get_mut::<Transform3d>(deck).unwrap();
         transform.translation = at + start;
@@ -147,7 +147,10 @@ fn feet_stay_on_a_floor_that_moves() {
                 first = feet.to_vec();
             }
             for (at, first) in feet.iter().zip(&first) {
-                assert!((*at - *first).length() < 0.01, "à {time:.2} s : {at}, posé en {first}");
+                assert!(
+                    (*at - *first).length() < 0.01,
+                    "à {time:.2} s : {at}, posé en {first}"
+                );
             }
         }
     }
@@ -188,7 +191,7 @@ fn cost_of_a_hundred() {
                 .id()
         })
         .collect();
-    let mut tick = |e: &mut Engine| {
+    let tick = |e: &mut Engine| {
         for &who in &all {
             let mut t = e.world.get_mut::<Transform3d>(who).unwrap();
             t.translation.z -= 0.1;

@@ -7,12 +7,19 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Marcher et courir comme une personne (phase 190).** Le composant `Stride` (« Marche réaliste ») suffit : le personnage marche, court, tourne, s'arrête et monte un escalier sans que ses pieds glissent, quelle que soit sa taille. Foulée, cadence, appuis et force au sol sont comparés aux mouvements captés d'une vraie personne. En ligne, les joueurs l'ont dès leur arrivée.
+- **Personnage réaliste ou nerveux, au choix.** `motion = "realistic"` (section `[character]`, composant `CharacterController` ou outil `walk_settings`) donne de l'élan, un arrêt en plusieurs pas et un ralentissement avant un virage serré ou dans un escalier. Le réglage de départ reste nerveux.
+- **« Ce personnage marche-t-il bien ? »** Outils MCP `anim_stride`, `gait_check` et `gait_watch`, fonctions Luau `anim.stride` et `anim.gait`, composant `GaitProbe` : tableau de mesures, ce qui cloche en clair et capture.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
 - **Démo « Piste d'essai »** (`demos/piste-essais`) : le break Cévenne, son écran central cliquable et sa caméra de recul, sur un centre d'essai avec virage relevé, ralentisseurs, bosses alternées, pavés, tôle ondulée, tremplins, pente à 30 % et gué.
 - **Une caméra en direct sur un écran de la scène** : caméra de recul, rétroviseur, vidéosurveillance. Réglage `camera` de `add_world_panel`.
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
+
+### Modifié
+- **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
+- **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
 
 ### Interne
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.

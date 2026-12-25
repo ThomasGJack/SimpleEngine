@@ -151,7 +151,7 @@ impl ClientWalker for Predictor {
         let mut intent = intent(input, speed, three_d);
         let Some(config) = self.config.map(|c| c.character) else {
             pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
-            face(pose, input);
+            face(pose, &mut intent, None, &to_state(state), dt);
             return;
         };
         let config = if three_d {
@@ -172,7 +172,7 @@ impl ClientWalker for Predictor {
         }
         before.floor = floor.or(self.unseen_ground);
         let mut step = if three_d {
-            face(pose, input);
+            face(pose, &mut intent, Some(&config), &before, dt);
             let Some(physics) = &mut shared.three else {
                 pose.set_feet(pose.feet() + (intent.wish * dt).as_dvec3());
                 return;

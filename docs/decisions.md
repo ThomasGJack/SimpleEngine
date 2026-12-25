@@ -2666,3 +2666,18 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
 | Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
 | Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
+
+## Marcher et courir comme une personne (phase 190) — 25 décembre 2026
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un nouveau composant, `Stride` | La foulée se calcule d'après le déplacement de l'entité ; les cycles d'une personne captée donnent le style | Un clip joué plus ou moins vite glisse dès que la vitesse, la taille ou la direction change |
+| Départ du réglage `motion` | `nervous` | Les jeux existants ne changent pas, et une touche doit d'abord répondre |
+| Élan du mode réaliste | 4,5 m/s², à ajuster | La fiche ne donne que l'arrêt (1,25 s, 1,60 m) ; ce choix atteint l'allure de marche en un quart de seconde |
+| Virage | Le corps tourne à 2,8 rad/s au plus et ralentit à 0,55 m/s au-delà de 45° | Fiche `15_marche.md`, virage de 91° |
+| Réception d'un escalier | Moyenne des pics de la descente | La fiche donne une valeur pour l'essai entier, pas marche par marche |
+| Taille | Même nombre de Froude : vitesses en racine de la longueur de jambe | Loi connue de la marche ; aucune animation à refaire |
+| Limites d'articulation | Hanche en extension 23°, pied fléchi à 40°, tourné de 25° à 45° | Valeurs publiées, citées dans `crates/anim/src/anatomy.rs` ; les anciennes coupaient une marche normale |
+| Joueurs en ligne | `Stride` donné à l'arrivée, retiré si le jeu pose un `AnimGraph` ou `Allure` | Un débutant l'a sans réglage ; un jeu qui a ses propres animations les garde |
+| Recherche du sol | Rien n'est cherché sur un sol plat, au loin ou pour un personnage assis | Le coût ne dépend que des pieds qui vont se poser |
+| Mouvements captés dans le moteur | Trois cycles de la base CMU, 45 Ko, cités dans `LICENCES.txt` | Libres d'usage, y compris dans un jeu vendu ; seule la revente des données elles-mêmes est interdite |

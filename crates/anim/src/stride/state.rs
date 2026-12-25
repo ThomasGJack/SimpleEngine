@@ -7,7 +7,7 @@ use glam::{DVec3, Quat, Vec3};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 
-use super::cycle::{ModelGait, STRAIGHT, read, rolled, size_of};
+use super::cycle::{ModelGait, STRAIGHT, rolled, size_of};
 use super::{CLIMB, Stride, cadence, duty, forefoot, running, smoothstep, wrap};
 use crate::gait::GRAVITY;
 
@@ -22,6 +22,86 @@ const SLOWEST: f32 = 62.0;
 
 /// Points regardés sur le trajet d'un pied en l'air.
 const RELIEF: usize = 9;
+/// Écart d'un appui vers le côté du corps qui presse le pas : début, puis reste jusqu'au plus
+/// pressé (m, corps de référence). [`TWIST`] : de même pour son angle (rad).
+const ASIDE: (f32, f32) = (0.1, 0.1);
+const TWIST: (f32, f32) = (0.5, 0.4);
+/// Cadence ajoutée quand le pas presse le plus.
+const HURRY: f32 = 1.0;
+/// Un appui resté en arrière de sa place de plus que `.0` presse le pas, tout à fait `.1`
+/// plus loin (m, corps de référence).
+const LATE: (f32, f32) = (0.1, 0.1);
+
+/// Places essayées pour poser un pied : tous les 2 cm, devant puis derrière, jusqu'à 36 cm.
+const FOOTING: usize = 36;
+/// Précision de la place d'un bord de marche entre deux de ces points : 2^5 fois plus fine.
+const HALVINGS: usize = 5;
+
+/// Hauteurs du sol le long d'un trajet, à intervalles égaux, avec la place exacte des bords.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Relief {
+    /// Direction et longueur (m) du trajet.
+    way: Vec3,
+    long: f32,
+    heights: [f32; RELIEF],
+    /// Entre deux points, place du bord d'une marche (0 à 1) ; `None` si le sol est continu.
+    edges: [Option<f32>; RELIEF - 1],
+}
+
+impl Relief {
+    const FLAT: Self = Self {
+        way: Vec3::ZERO,
+        long: 1.0,
+        heights: [0.0; RELIEF],
+        edges: [None; RELIEF - 1],
+    };
+
+    /// `cliff` : écart de hauteur (m) qui fait une marche entre deux points.
+    fn along(way: Vec3, long: f32, cliff: f32, ground: &dyn Fn(f32) -> f32) -> Self {
+        let part = long / (RELIEF - 1) as f32;
+        let heights: [f32; RELIEF] = std::array::from_fn(|i| ground(part * i as f32));
+        let edges = std::array::from_fn(|i| {
+            let (a, b) = (heights[i], heights[i + 1]);
+            ((a - b).abs() > cliff).then(|| {
+                let (mut low, mut high) = (0.0, 1.0);
+                for _ in 0..HALVINGS {
+                    let mid = (low + high) * 0.5;
+                    let y = ground(part * (i as f32 + mid));
+                    if (y - a).abs() < (y - b).abs() {
+                        low = mid;
+                    } else {
+                        high = mid;
+                    }
+                }
+                // Du côté bas : une semelle ne coupe pas le nez de la marche.
+                if a > b { high } else { low }
+            })
+        });
+        Self {
+            way,
+            long,
+            heights,
+            edges,
+        }
+    }
+
+    fn is_flat(&self) -> bool {
+        self.heights.iter().all(|y| y.abs() < 1e-3)
+    }
+
+    /// Hauteur à `far` mètres du départ.
+    fn at(&self, far: f32) -> f32 {
+        let last = (RELIEF - 1) as f32;
+        let x = (far / self.long * last).clamp(0.0, last);
+        let i = (x as usize).min(RELIEF - 2);
+        let (a, b, t) = (self.heights[i], self.heights[i + 1], x - i as f32);
+        match self.edges[i] {
+            Some(edge) if t < edge => a,
+            Some(_) => b,
+            None => a + (b - a) * t,
+        }
+    }
+}
 /// À reculons, le pied se lève et roule moins.
 const BACK: f32 = 0.6;
 
@@ -48,10 +128,12 @@ pub(super) struct Foot {
     /// sur une marche plutôt que sur son bord.
     ground: Option<(f64, f32, Vec3)>,
     /// Relief à franchir : hauteurs du sol au-dessus de l'appui quitté, de cet appui jusqu'au
-    /// bout du pied une fois posé, à intervalles égaux.
-    relief: [f32; RELIEF],
+    /// bout du pied une fois posé.
+    relief: Relief,
     /// Place choisie pour de bon, dans la seconde moitié du vol.
     chosen: Option<FootPlace>,
+    /// Marche montée (jusqu'à 1) ou descendue (jusqu'à −1) par ce pas ; 0 sur le plat.
+    tread: f32,
     /// Départ en l'air (saut, chute) : écart à la position tenue en l'air.
     drift: Vec3,
 }
@@ -174,7 +256,8 @@ impl StrideState {
                 from: at,
                 to: at,
                 ground: None,
-                relief: [0.0; RELIEF],
+                relief: Relief::FLAT,
+                tread: 0.0,
                 chosen: None,
                 drift: Vec3::ZERO,
             }
@@ -409,10 +492,15 @@ impl Moment {
             if self.feet[side].planted && !(self.stepping && soon >= self.duty) {
                 continue;
             }
-            if self.feet[side].chosen.is_some() {
-                continue;
-            }
             let mut goal = self.goal(body, side);
+            if let Some(chosen) = self.feet[side].chosen {
+                // Il tourne au dernier moment : sur le plat, le pied a encore le temps de suivre.
+                let off = (goal.at - chosen.at).with_y(0.0).length() as f32;
+                let still = self.feet[side].relief.is_flat() && self.swing(side) < 0.7;
+                if !still || off < 0.08 * body.size() {
+                    continue;
+                }
+            }
             self.feet[side].ground = self.footing(body, side, goal, ground);
             self.settle(side, &mut goal);
             if !self.feet[side].planted && self.swing(side) > 0.55 {
@@ -471,44 +559,52 @@ impl Moment {
         side: usize,
         to: FootPlace,
         ground: &dyn Fn(DVec3) -> Option<f64>,
-    ) -> [f32; RELIEF] {
+    ) -> Relief {
         let from = self.feet[side].from;
         let gap = (to.at.y - from.at.y).abs() as f32;
         let sloping = from.slope.abs().max(to.slope.abs()) > 0.03;
         if gap < 0.03 * body.size() || sloping {
-            return [0.0; RELIEF];
+            return Relief::FLAT;
         }
-        let (way, long) = self.path(body, side, to);
         let top = from.at.y.max(to.at.y) + f64::from(0.3 * body.size());
-        std::array::from_fn(|i| {
-            let at = from.at + (way * (long * i as f32 / (RELIEF - 1) as f32)).as_dvec3();
+        let (way, long) = self.path(body, side, to);
+        Relief::along(way, long, 0.03 * body.size(), &|far| {
+            let at = from.at + (way * far).as_dvec3();
             ground(at.with_y(top)).map_or(0.0, |y| (y - from.at.y) as f32)
         })
     }
 
-    /// Ce qu'un pied en l'air doit s'élever pour que sa semelle passe au-dessus du relief.
-    fn over(&self, body: &Body<'_>, side: usize, place: DVec3, pitch: f32) -> f32 {
+    /// Ce qu'un pied en l'air doit s'élever pour que sa semelle passe au-dessus du relief, avec
+    /// une marge entière (`room` = 1) ou de plus en plus fine à l'approche du sol (0).
+    fn over(&self, body: &Body<'_>, side: usize, place: DVec3, pitch: f32, room: f32) -> f32 {
         let foot = &self.feet[side];
-        if foot.relief.iter().all(|y| y.abs() < 1e-3) {
+        if foot.relief.is_flat() {
             return 0.0;
         }
         let w = &body.gait.walker;
         let leg = &w.legs[side];
-        let (way, long) = self.path(body, side, foot.to);
         let ankle = rolled(leg, w.forward, pitch);
         let turn = Quat::from_axis_angle(w.forward.cross(Vec3::Y), pitch);
         let here = (place - foot.from.at).as_vec3();
+        let after = 0.15 * body.size() * room;
+        let around = (0.008 + 0.012 * room) * body.size();
         [leg.heel, leg.ball, leg.tip]
             .into_iter()
             .map(|p| {
                 let p = (ankle + turn * p) * body.scale;
-                let along = here.dot(way) + p.dot(w.forward);
+                let along = here.dot(foot.relief.way) + p.dot(w.forward);
                 // Le nez d'une marche s'évite un peu avant et un peu après.
-                let floor = [-0.02, 0.02]
-                    .map(|d| read(&foot.relief, (along + d * body.size()) / long))
-                    .into_iter()
-                    .fold(0.0, f32::max);
-                floor + 0.015 * body.size() - here.y - p.y
+                let relief = &foot.relief;
+                let under = relief.at(along - around).max(relief.at(along + around));
+                // Passé le nez, le pied redescend sur une longueur, sans tomber d'un coup.
+                let floor = (1..=4)
+                    .map(|i| i as f32 / 5.0)
+                    .map(|part| {
+                        let behind = relief.at(along - around - part * after);
+                        under + (behind - under) * (1.0 - part).powi(2)
+                    })
+                    .fold(under, f32::max);
+                floor + 0.015 * body.size() * room - here.y - p.y
             })
             .fold(0.0, f32::max)
     }
@@ -527,17 +623,31 @@ impl Moment {
         let leg = &body.gait.walker.legs[side];
         let ahead = turned(goal.yaw, forward);
         let along = |p: Vec3| p.dot(forward) * body.scale;
-        let (heel, ball, tip) = (along(leg.heel), along(leg.ball), along(leg.tip));
-        let points = [heel, (heel + ball) * 0.5, ball, tip + 0.01 * size];
+        let (heel, tip) = (along(leg.heel), along(leg.tip));
+        // Un pied sans orteils a son avant au bout : l'appui est aux trois quarts de la semelle.
+        let ball = along(leg.ball).min(heel + 0.75 * (tip - heel));
+        let points = [
+            heel - 0.015 * size,
+            (heel + ball) * 0.5,
+            ball,
+            tip + 0.01 * size,
+        ];
         let top = self.place.y.max(self.base) + f64::from(0.55 * size);
         let way = self.velocity.with_y(0.0).try_normalize().unwrap_or(ahead);
-        let step = 0.03 * size;
+        let step = 0.02 * size;
         let level = 0.012 * size;
+        // Une marche à la fois : plus haut ou plus bas, il pose plutôt le pied plus près.
+        let other = &self.feet[1 - side];
+        let stands = if other.planted { other.from } else { other.to };
+        let steep = |y: f64| {
+            let gap = (y - stands.at.y).abs() as f32 / size;
+            200.0 * (gap - 0.3).max(0.0)
+        };
         let mut best: Option<(f32, (f64, f32, Vec3))> = None;
-        for i in 0..=12 {
+        for i in 0..=FOOTING {
             let far = (i + 1) / 2;
             let shift = way * (step * far as f32 * if i % 2 == 1 { 1.0 } else { -1.0 });
-            let near = 0.6 * far as f32;
+            let near = 0.4 * far as f32;
             if best.as_ref().is_some_and(|(score, _)| *score <= near) {
                 break;
             }
@@ -555,7 +665,11 @@ impl Moment {
             let off = |y: f64, x: f32| (y - line(x)).abs() as f32;
             if off(b, points[1]) < level && off(c, points[2]) < level && rise.abs() < 0.7 * long {
                 let found = (line(0.0), rise.atan2(long), shift);
-                return Some(found);
+                let score = near + steep(found.0);
+                if best.as_ref().is_none_or(|(s, _)| score < *s) {
+                    best = Some((score, found));
+                }
+                continue;
             }
             // Une marche porte au moins l'avant du pied ; rien n'entre dans la suivante.
             let over = [a, b, d].into_iter().any(|y| (y - c) as f32 > level);
@@ -566,7 +680,7 @@ impl Moment {
                 .into_iter()
                 .filter(|y| (c - y) as f32 > level)
                 .count();
-            let score = near + 1.5 * empty as f32;
+            let score = near + 1.5 * empty as f32 + steep(c);
             if empty < 3 && best.as_ref().is_none_or(|(s, _)| score < *s) {
                 best = Some((score, (c, 0.0, shift)));
             }
@@ -749,6 +863,7 @@ impl Moment {
         let period = self.period();
         let step = period * 0.5 / body.scale.max(1e-3).sqrt();
         let pace = flat.length() / time;
+        let way = flat.normalize_or_zero();
         let mut need = 0.0f32;
         let (lean, tilt) = self.posture(body);
         let late = self.base - self.level();
@@ -766,7 +881,9 @@ impl Moment {
         }
         for t in times.into_iter().filter(|t| *t <= 0.5 * time) {
             let mut then = *self;
-            then.place += (flat * t).as_dvec3();
+            // Il freine peut-être : le corps ira moins loin que son allure ne le dit.
+            let slower = (self.effort.dot(way) * t * 0.5).clamp(-0.7 * flat.length(), 0.0);
+            then.place += ((flat + way * slower) * t).as_dvec3();
             then.yaw += self.spin * t;
             let turned_over = if self.stepping { t / period } else { 0.0 };
             then.phase = (self.phase + turned_over).rem_euclid(1.0);
@@ -883,6 +1000,31 @@ impl Moment {
                 rate = (left / (left + late).max(0.05)).clamp(0.6, 1.6);
             }
         }
+        // Le corps tourne plus vite que ses appuis : il les reprend plus tôt.
+        let across = turned(self.yaw, body.outward(0));
+        let strain = [0, 1]
+            .into_iter()
+            .filter(|&side| self.feet[side].planted)
+            .map(|side| {
+                let foot = self.feet[side].from;
+                let rest = self.place + turned(self.yaw, body.stance(side)).as_dvec3();
+                let off = (foot.at - rest).as_vec3();
+                let aside = off.dot(across).abs() / body.size();
+                let turned = wrap(foot.yaw - self.yaw).abs();
+                // Départ brusque : cet appui est resté derrière sa place dans la foulée.
+                let due = (self.foot_phase(side) - 0.5 * self.duty) * self.period() * speed;
+                let late = (-off.dot(self.velocity.normalize_or_zero()) - due) / body.size();
+                let late = if walking {
+                    (late - LATE.0) / LATE.1
+                } else {
+                    0.0
+                };
+                ((aside - ASIDE.0) / ASIDE.1)
+                    .max((turned - TWIST.0) / TWIST.1)
+                    .max(late)
+            })
+            .fold(0.0, f32::max);
+        rate *= 1.0 + HURRY * strain.min(1.0) * (1.0 - self.run);
         self.phase = (self.phase + h * rate / self.period()).rem_euclid(1.0);
         for side in 0..2 {
             let phase = self.foot_phase(side);
@@ -926,14 +1068,21 @@ impl Moment {
         to.at += (goal.at - to.at) * f64::from(k);
         to.yaw += wrap(goal.yaw - to.yaw) * k;
         to.slope += (goal.slope - to.slope) * k;
+        let foot = &mut self.feet[side];
+        let gap = (foot.to.at.y - foot.from.at.y) as f32;
+        let flat = 1.0 - smoothstep((foot.from.slope.abs() + foot.to.slope.abs()) / 0.1);
+        let tread = smoothstep((gap.abs() / body.size() - 0.05) / 0.08) * flat;
+        foot.tread += (tread.copysign(gap) - foot.tread) * toward(16.0, h);
     }
 
     /// Appui d'où l'on vient, appui où l'on va, et part du poids déjà passée sur le second.
     fn support(&self) -> (FootPlace, FootPlace, f32) {
+        // En descente, il tient sur la jambe d'appui, puis se laisse descendre sur l'autre.
+        let bend = 2.0 + 2.0 * smoothstep((-self.climb - 0.2) / 0.3);
         let [a, b] = &self.feet;
         match (a.planted, b.planted) {
-            (false, true) => (b.from, a.to, 0.5 * self.swing(0).powi(2)),
-            (true, false) => (a.from, b.to, 0.5 * self.swing(1).powi(2)),
+            (false, true) => (b.from, a.to, 0.5 * self.swing(0).powf(bend)),
+            (true, false) => (a.from, b.to, 0.5 * self.swing(1).powf(bend)),
             _ => {
                 let first = usize::from(self.foot_phase(1) < self.foot_phase(0));
                 let held = |f: &Foot| if f.planted { f.from } else { f.to };
@@ -1005,8 +1154,10 @@ impl Moment {
         let front = self.ahead.clamp(0.0, 1.0);
         let live = self.gait;
         // Une montée se pose à plat, une descente par l'avant du pied.
-        let stairs = smoothstep((self.climb.abs() - 0.35) / 0.3);
-        let tread = if self.climb < 0.0 { -0.5 } else { 0.0 };
+        // Sur une marche, le pied s'incline autrement que sur le plat.
+        let stairs = foot.tread.abs();
+        let up = foot.tread > 0.0;
+        let tread = if up { 0.0 } else { -0.5 };
         if foot.planted {
             let phase = self.foot_phase(side);
             let x = if self.stepping {
@@ -1020,12 +1171,14 @@ impl Moment {
             };
             let human = pitch(x) * front + pitch(1.0 - x) * back * BACK;
             let climbing = tread * (1.0 - smoothstep(x / 0.3))
-                - 0.45 * smoothstep((x - 0.6) / 0.4) * f32::from(u8::from(self.climb > 0.0))
-                - 0.6 * smoothstep((x - 0.5) / 0.5) * f32::from(u8::from(self.climb <= 0.0));
+                - 0.45 * smoothstep((x - 0.6) / 0.4) * f32::from(u8::from(up))
+                - 0.6 * smoothstep((x - 0.5) / 0.5) * f32::from(u8::from(!up));
             let pitch = (human + (climbing - human) * stairs) * live;
             return (foot.from.at, pitch, foot.from.yaw, foot.from.slope);
         }
         let s = self.swing(side);
+        // Un petit pas de calage, corps presque arrêté, se lève franchement au lieu de raser.
+        let (front, back) = (front * live, back * live);
         let at = |x: f32| {
             let (w, r) = (g.walk.curve.swing(x), g.run.curve.swing(x));
             let m = |a: f32, b: f32| a + (b - a) * self.run;
@@ -1043,11 +1196,12 @@ impl Moment {
         let early = at((s / (1.0 - 0.04 * self.run)).min(1.0));
         let ahead = early.1 * front + (1.0 - b.1) * back + smoothstep(s) * arc;
         let lift = f.2 * front + b.2 * back + 0.05 * (std::f32::consts::PI * s).sin() * arc;
-        let out = (f.3 * front + b.3 * back) * live;
+        let out = f.3 * front + b.3 * back;
         let human = f.0 * front + b.0 * back * BACK;
-        let leave = if self.climb > 0.0 { -0.45 } else { -0.6 };
+        let leave = if up { -0.45 } else { -0.6 };
         let climbing = leave * (1.0 - smoothstep(s / 0.5)) + tread * smoothstep((s - 0.4) / 0.6);
-        let pitch = (human + (climbing - human) * stairs) * live;
+        let climbing = climbing * live;
+        let pitch = human + (climbing - human) * stairs;
         // Montée : le pied s'élève d'abord ; descente : il avance d'abord. Sur une marche, il
         // contourne le nez.
         let gap = foot.to.at - foot.from.at;
@@ -1072,8 +1226,8 @@ impl Moment {
         place += (across * (out * size)).as_dvec3();
         place.y += gap.y * f64::from(high) + f64::from(lift * size * reach + clear);
         let settle = if gap.y < 0.0 { 0.55 } else { 0.85 };
-        let free = smoothstep(s / 0.15) * (1.0 - smoothstep((s - settle) / (1.0 - settle)));
-        place.y += f64::from(self.over(body, side, place, pitch) * free);
+        let room = 1.0 - smoothstep((s - settle) / (1.0 - settle));
+        place.y += f64::from(self.over(body, side, place, pitch, room) * smoothstep(s / 0.15));
         let yaw = foot.from.yaw + wrap(foot.to.yaw - foot.from.yaw) * smoothstep(s);
         let slope = foot.from.slope + (foot.to.slope - foot.from.slope) * s;
         (place, pitch, yaw, slope)
@@ -1120,7 +1274,7 @@ impl Moment {
             1.0
         } else {
             let s = self.swing(side);
-            smoothstep((s - 0.9) / 0.1).max(1.0 - smoothstep(s / 0.2))
+            smoothstep((s - 0.5) / 0.5).max(1.0 - smoothstep(s / 0.2))
         }
     }
 }

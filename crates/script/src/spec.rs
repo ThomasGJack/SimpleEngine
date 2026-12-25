@@ -502,6 +502,9 @@ pub const API_EVENTS: &[ApiEvent] = &[
 ];
 
 const ID: (&str, &str) = ("id", "EntityId");
+
+/// Ce que rend `anim.gait`.
+const GAIT: &str = "{kind: \"standing\" | \"walking\" | \"running\", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?";
 const COMPONENT: (&str, &str) = ("component", "string");
 
 /// API du moteur exposée par `se_script`.
@@ -1208,6 +1211,22 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "",
         "Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.",
         "anim.release(self, \"hands\")",
+    ),
+    api(
+        "anim",
+        "stride",
+        &[ID, ("on", "boolean?")],
+        "",
+        "Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.",
+        "anim.stride(self)",
+    ),
+    api(
+        "anim",
+        "gait",
+        &[ID, ("on", "boolean?")],
+        GAIT,
+        "Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.",
+        "local marche = anim.gait(self)\nif marche and not marche.good then log.warn(marche.problems[1]) end",
     ),
     api(
         "net",

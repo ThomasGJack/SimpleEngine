@@ -233,6 +233,18 @@ pub struct ModelGait {
 }
 
 impl ModelGait {
+    /// Taille du modèle rapportée à la personne de référence (longueur de jambe).
+    #[must_use]
+    pub fn size(&self) -> f32 {
+        size_of(self.walker.leg)
+    }
+
+    /// Le modèle regarde vers +Z (Mixamo) au lieu de −Z.
+    #[must_use]
+    pub fn faces_back(&self) -> bool {
+        self.walker.forward.z > 0.0
+    }
+
     /// Prépare les cycles pour `skeleton`.
     ///
     /// # Errors

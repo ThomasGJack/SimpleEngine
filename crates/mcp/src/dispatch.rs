@@ -1255,6 +1255,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_body(client, other, args) => out,
+            other if let Some(out) = self.call_gait(client, other, args) => out,
             other if let Some(out) = self.call_twod(client, other, args) => out,
             other if let Some(out) = self.call_code(other, args) => out,
             other if let Some(out) = self.call_debugger(other, args) => out,

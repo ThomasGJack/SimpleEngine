@@ -72,9 +72,15 @@ impl PoseResult {
 /// sinon le GPU échantillonne l'`Animator` tout seul.
 #[must_use]
 pub fn has_advanced_anim(entity: &EntityRef<'_>) -> bool {
+    entity.contains::<Stride>() || has_told_anim(entity)
+}
+
+/// Comme [`has_advanced_anim`], sans compter [`Stride`] : ses pas naissent du chemin vu par
+/// chaque machine, un serveur et un client ne peuvent pas en tirer la même pose au millimètre.
+#[must_use]
+pub fn has_told_anim(entity: &EntityRef<'_>) -> bool {
     entity.contains::<AnimGraph>()
         || entity.contains::<Allure>()
-        || entity.contains::<Stride>()
         || entity.contains::<Emote>()
         || entity.contains::<FootIk>()
         || entity.contains::<Ragdoll>()

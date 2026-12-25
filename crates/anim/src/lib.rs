@@ -85,9 +85,10 @@ pub use emote::{Emote, EmoteClock};
 pub use error::AnimError;
 pub use eval::{
     PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, entity_palettes,
-    evaluate_entity, has_advanced_anim, is_authored_clip,
+    evaluate_entity, has_advanced_anim, has_told_anim, is_authored_clip,
 };
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
+pub use gait::{GaitProbe, GaitReport, GaitSummary};
 pub use getup::{Lying, getup_pose};
 pub use graph::{
     AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,

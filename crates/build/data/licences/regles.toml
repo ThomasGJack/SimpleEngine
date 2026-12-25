@@ -388,3 +388,10 @@ crate = "se_matter"
 licence = "faits cités, voir chaque source"
 source = "https://github.com/ThomasGJack/SimpleEngine/blob/main/crates/matter/data/sources.toml"
 textes = ["crates/matter/data/sources.toml"]
+
+[[piece]]
+nom = "Mouvements humains captés (CMU Graphics Lab Motion Capture Database)"
+crate = "se_anim"
+licence = "libre, y compris dans un produit vendu ; revente des données seules interdite"
+source = "http://mocap.cs.cmu.edu"
+textes = ["crates/build/data/licences/textes/cmu-mocap.txt"]

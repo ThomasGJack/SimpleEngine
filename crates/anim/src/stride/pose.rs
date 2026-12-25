@@ -5,6 +5,7 @@ use std::f32::consts::PI;
 use glam::{DVec3, Mat4, Quat, Vec3};
 
 use super::cycle::{ModelGait, STRAIGHT};
+use super::smoothstep;
 use super::state::{Body, Moment, Placed, StrideState};
 use crate::body::rotation;
 use crate::gait::Leg;
@@ -109,7 +110,10 @@ fn stand_on(
         };
         let short = |f: &(Vec3, Quat, f32)| (at[side] - f.0).length() > long[side];
         let mut now = foot(0.0);
-        let room = m.heel_room(body, side);
+        // Se lever sur l'avant du pied ne sert que si le corps est parti devant lui : parti de
+        // côté, dans un virage serré, il plie l'autre genou et se penche.
+        let gone = (at[side] - now.0).dot((now.1 * walker.forward).with_y(0.0));
+        let room = m.heel_room(body, side) * smoothstep(gone / (0.15 * walker.leg));
         if room > 0.0 && short(&now) {
             let (mut low, mut high) = (0.0, room);
             for _ in 0..8 {
@@ -139,7 +143,17 @@ fn stand_on(
     let (_, at) = hips(pose);
     for side in 0..2 {
         if m.holds(side) < 1.0 {
-            feet[side].0 = at[side] + (feet[side].0 - at[side]).clamp_length_max(long[side]);
+            // Trop loin, il s'élève sans reculer : son talon reste au-delà du nez de la marche.
+            let to = feet[side].0 - at[side];
+            let wide = to.with_y(0.0).length();
+            feet[side].0 = at[side]
+                + if to.length() <= long[side] {
+                    to
+                } else if wide < 0.8 * long[side] {
+                    to.with_y(-(long[side].powi(2) - wide * wide).sqrt())
+                } else {
+                    to.clamp_length_max(long[side])
+                };
         }
     }
     let (pelvis, at) = hips(pose);
@@ -152,24 +166,34 @@ fn stand_on(
             + toes.with_y(0.0).normalize_or_zero())
         .normalize_or(walker.forward);
         let leg = &walker.legs[side];
-        let shank = place_leg(
-            pose,
-            rotation(&pelvis),
-            leg,
-            at[side],
-            ankle,
-            bend,
-            walker.forward,
-        );
-        let foot = shank.inverse() * turn * leg.foot_rest;
-        // En l'air, la cheville garde l'amplitude d'une cheville.
-        let rest = leg.shank_rest.inverse() * leg.foot_rest;
         let free = 1.0 - m.holds(side);
-        let (axis, angle) = (foot * rest.inverse()).normalize().to_axis_angle();
-        let angle = if angle > PI { angle - 2.0 * PI } else { angle };
-        let most = angle.clamp(-ANKLE, ANKLE);
-        let foot = Quat::from_axis_angle(axis, angle + (most - angle) * free) * rest;
-        pose.nodes[leg.chain[2]].rotation = foot.normalize();
+        let mut set = |ankle: Vec3| {
+            let shank = place_leg(
+                pose,
+                rotation(&pelvis),
+                leg,
+                at[side],
+                ankle,
+                bend,
+                walker.forward,
+            );
+            let foot = shank.inverse() * turn * leg.foot_rest;
+            // En l'air, la cheville garde l'amplitude d'une cheville.
+            let rest = leg.shank_rest.inverse() * leg.foot_rest;
+            let (axis, angle) = (foot * rest.inverse()).normalize().to_axis_angle();
+            let angle = if angle > PI { angle - 2.0 * PI } else { angle };
+            let most = angle.clamp(-ANKLE, ANKLE);
+            let foot = Quat::from_axis_angle(axis, angle + (most - angle) * free) * rest;
+            pose.nodes[leg.chain[2]].rotation = foot.normalize();
+            let turned = shank * foot * leg.foot_rest.inverse();
+            let lowest = |q: Quat| (q * leg.heel).y.min((q * leg.tip).y);
+            lowest(turn) - lowest(turned)
+        };
+        // Retenue par sa cheville, la semelle pend plus bas que prévu : le pied monte d'autant.
+        let sunk = set(ankle);
+        if sunk > 1e-3 {
+            set(ankle + Vec3::Y * sunk);
+        }
         // Le pied se lève sur ses orteils, qui restent à plat.
         if let Some(toe) = leg.toe {
             let hold = if m.feet[side].planted {

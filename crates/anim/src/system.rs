@@ -61,7 +61,7 @@ impl Default for AnimSettings {
 
 /// Enregistre les composants de l'animation avancée (scènes, MCP, réplication) :
 /// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`, `Allure`,
-/// `Stride` (phase 190), `CrowdGait`, `Stroll` (phase 81).
+/// `Stride` et `GaitProbe` (phase 190), `CrowdGait`, `Stroll` (phase 81).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -77,6 +77,7 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
     registry.register::<Allure>("Allure")?;
     registry.register::<Stride>("Stride")?;
+    registry.register::<crate::gait::GaitProbe>("GaitProbe")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
     registry.register::<crate::cohue::Stroll>("Stroll")
 }
@@ -889,7 +890,9 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
 
     // 5. Mains, regard et objets tenus (phase 127), d'après la pose finale du tick.
     crate::body::step_body(world, dt, authority);
-    if !authority {
+    if authority {
+        crate::gait::watch_step(world, provider, dt);
+    } else {
         // Chez un client, rien d'autre ne fait avancer les animations de cette image.
         crate::body::step_sockets(world);
     }
