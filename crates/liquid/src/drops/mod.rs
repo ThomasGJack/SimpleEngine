@@ -4,6 +4,7 @@
 //! cuve, lac), elle s'y ajoute et disparaît ; dans un verre ou un seau, elle reste. Un choc
 //! rapide renvoie une part en éclaboussures, prise sur ce volume : rien ne se crée ni ne se perd.
 
+mod falls;
 mod full;
 mod solver;
 
@@ -23,12 +24,12 @@ use se_matter::Fluid;
 use se_physics::{NearSolid, Physics3d, QueryFilter3d};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::bulk::Skin;
 use crate::flow::{FlowField, FlowSheet, FlowView};
 use crate::ripples::TankRipples;
 use crate::tank::pour_into;
 use crate::{Cache, LiquidReport};
-pub use full::LiquidDetail;
+pub use falls::{OpenLip, open_lips};
+pub use full::{Dressed, LiquidDetail, LiquidEye, Shown, SkinDresser};
 use solver::{Matter, Moving, Spout};
 
 /// Gouttes calculées à la fois, au plus.
@@ -174,7 +175,7 @@ impl Serialize for LiquidDrops {
         }
         Saved {
             liquid: self.liquid.clone(),
-            owed: self.owed,
+            owed: self.owed + self.full.as_ref().map_or(0.0, full::Full::pending),
             drops: STANDARD.encode(raw),
             strands: (0_u32..)
                 .zip(drops)
@@ -283,7 +284,7 @@ impl LiquidDrops {
     /// Écoulement complet : numéro de la peau à dessiner `behind` secondes avant la fin du tick,
     /// cette peau, et ce qu'il lui reste à reculer (s).
     #[must_use]
-    pub fn flowing_skin(&self, behind: f32) -> Option<(usize, &Skin, f32)> {
+    pub fn flowing_skin(&self, behind: f32) -> Option<(usize, &Shown, f32)> {
         self.full.as_ref()?.skin(behind)
     }
 
@@ -291,6 +292,12 @@ impl LiquidDrops {
     #[must_use]
     pub fn flowing_cost(&self) -> Option<(f32, usize)> {
         self.full.as_ref().map(full::Full::cost)
+    }
+
+    /// Écoulement complet : côté d'une cellule (m).
+    #[must_use]
+    pub fn cell(&self) -> Option<f32> {
+        self.full.as_ref().map(full::Full::cell)
     }
 
     /// `true` si l'eau s'est arrêtée : elle ne coûte plus rien.
@@ -688,13 +695,15 @@ fn emit(world: &mut World, gravity: Vec3, dt: f32) {
                 at,
                 velocity: stream.velocity,
                 radius: source.radius,
+                half: Vec3::ZERO,
                 rate: (given / f64::from(dt)) as f32,
                 open: given > 0.0,
                 steady: false,
                 coil: solver::Coil::default(),
             });
             let cell = full::Full::cell_for(source.radius);
-            drops.full.get_or_insert_with(|| full::Full::new(cell));
+            let full = drops.full.get_or_insert_with(|| full::Full::new(cell));
+            full.give(given);
             drops.calm = 0.0;
         } else if total < MAX_DROPS && drops.liquid == stream.liquid {
             let given = (f64::from(stream.rate) * f64::from(dt)).min(stream.left);
@@ -736,6 +745,7 @@ fn emit(world: &mut World, gravity: Vec3, dt: f32) {
                 at,
                 velocity: stream.velocity,
                 radius: source.radius,
+                half: Vec3::ZERO,
                 rate: stream.rate,
                 open: true,
                 steady: before.is_some_and(|s| s.steady),
@@ -797,6 +807,7 @@ pub(crate) fn step(
 ) {
     full::step(world, cache, (dt, gravity), true, report);
     fall(world, cache, (dt, gravity), true, report);
+    falls::step(world, (dt, gravity), true);
     // Ce qui sort du bec pendant le prochain tick.
     emit(world, gravity, dt);
 }
@@ -804,7 +815,8 @@ pub(crate) fn step(
 /// Client : les gouttes que ce joueur voit, calculées chez lui. Le serveur seul dit où l'eau
 /// arrive. `dt` : temps depuis la dernière image.
 pub(crate) fn mirror(world: &mut World, cache: &mut Cache, dt: f32) {
-    let mut any = world.query_filtered::<(), Or<(With<LiquidDrops>, With<LiquidSource>)>>();
+    type Any = Or<(With<LiquidDrops>, With<LiquidSource>, With<FlowSheet>)>;
+    let mut any = world.query_filtered::<(), Any>();
     if any.iter(world).next().is_none() {
         world.remove_resource::<Ahead>();
         return;
@@ -829,6 +841,7 @@ pub(crate) fn mirror(world: &mut World, cache: &mut Cache, dt: f32) {
             false,
             &mut LiquidReport::default(),
         );
+        falls::step(world, (TICK, gravity), false);
         emit(world, gravity, TICK);
     }
     for mut drops in world.query::<&mut LiquidDrops>().iter_mut(world) {

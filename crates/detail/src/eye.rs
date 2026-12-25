@@ -35,6 +35,12 @@ impl Eye {
         }
     }
 
+    /// Où est la caméra.
+    #[must_use]
+    pub fn place(&self) -> DVec3 {
+        self.at
+    }
+
     /// Taille à l'écran (pixels) d'un écart de `metres` dans une boule de rayon `radius` placée en
     /// `at` : c'est l'erreur à donner à une zone. Prise au point le plus proche de la zone.
     #[must_use]
