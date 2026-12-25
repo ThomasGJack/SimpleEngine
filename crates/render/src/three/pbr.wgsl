@@ -638,11 +638,11 @@ fn sun_shadow_over(
         }
         return traced * cascade_shadow(world_pos, n, n_dot_l, pixel, i32(lights.main_cam_pos.w));
     }
-    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos);
+    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos, n);
 }
 
 // Phase 121 : teinte prise par le soleil dans les objets transparents (cartes d'ombre).
-fn sun_tint(world_pos: vec3<f32>) -> vec3<f32> {
+fn sun_tint(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if textureDimensions(sun_tint_map).x <= 1u {
         return vec3<f32>(1.0);
     }
@@ -658,10 +658,23 @@ fn sun_tint(world_pos: vec3<f32>) -> vec3<f32> {
             let size = vec2<f32>(textureDimensions(sun_tint_map));
             let m = lights.cascade_vp[i];
             // 2 cm, plus la précision de la carte.
-            let bias = 0.0006 + 0.02 * length(vec3<f32>(m[0].z, m[1].z, m[2].z));
-            let near = textureLoad(sun_tint_map, vec2<i32>(uv * size), i, 0).a;
+            let forward = vec3<f32>(m[0].z, m[1].z, m[2].z);
+            let scale = length(forward);
+            let bias = 0.0006 + 0.02 * scale;
+            let cell = floor(uv * size);
+            let near = textureLoad(sun_tint_map, vec2<i32>(cell), i, 0).a;
+            // La carte donne la profondeur au milieu du texel. Sur une vitre inclinée, celle d'ici
+            // en diffère : on la suit jusque-là, sinon la vitre se fait de l'ombre par endroits.
+            let right = normalize(vec3<f32>(m[0].x, m[1].x, m[2].x));
+            let up = normalize(vec3<f32>(m[0].y, m[1].y, m[2].y));
+            let facing = -dot(n, forward) / scale;
+            let slope = vec2<f32>(dot(n, right), -dot(n, up))
+                / select(min(facing, -0.05), max(facing, 0.05), facing >= 0.0);
+            // Largeur de la carte (m) : elle a moins de texels que celle des ombres.
+            let wide = 2.0 / length(vec3<f32>(m[0].x, m[1].x, m[2].x));
+            let there = p.z + dot(slope, (cell + 0.5) / size - uv) * wide * scale;
             // Devant la vitre (la surface de la vitre comprise) : lumière intacte.
-            if p.z <= near + bias {
+            if there <= near + bias {
                 return vec3<f32>(1.0);
             }
             return textureSampleLevel(sun_tint_map, env_sampler, uv, i, 0.0).rgb;
