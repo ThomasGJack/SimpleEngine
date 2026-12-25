@@ -47,6 +47,7 @@ La voiture démarre au point mort : **E** passe la première. L'écran central s
 |---|---|
 | `blender/` | La voiture : `blender --background --factory-startup --python blender/construire.py -- assets/models/voitures` |
 | `terrain/` | La piste et la scène (`construire.py`), les écrans (`ecrans.py`), les deux musiques (`musique.py`). Python avec numpy, scipy, shapely et pillow |
+| `outils/` | `mesure_vues.py` (images par seconde vue par vue, deux modèles comparés), `mesure_derapage.py` (coût des dérapages), `presentation.py` (film image par image) |
 
 Refaire la voiture demande de relancer `terrain/construire.py` : la scène reprend la fiche `assets/vehicles/cevenne.sevehicle`.
 
