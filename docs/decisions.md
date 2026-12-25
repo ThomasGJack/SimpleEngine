@@ -981,6 +981,7 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Couture entre nappe et chute | La nappe est coupée au bord d'une chute ouverte ; le sol vu sous l'eau s'assombrit par la même loi partout (Lekner et Dorf, 1988), une seule fois quand deux eaux se recouvrent ; un film se voit dès 0,5 mm au lieu de 2 | Un rideau doublait la chute, et le sol changeait de teinte d'un calcul à l'autre |
 | Bord d'une chute | Épaisseur de 0,715 fois la hauteur critique (Rouse, 1936) quand l'eau arrive calme | La dernière case de la nappe donnait une lame trop mince, et la chute ne s'ouvrait pas |
 | Verser sans réglage | Un liquide nommé, sans jet, tombe en filet droit dont le débit suit la grosseur. Sur un sol sec, un verre ou un liquide épais garde le calcul complet au lieu d'une nappe de cases de 10 cm. Un autre liquide versé là où l'étendue est sèche a sa propre étendue | « Verse du miel sur la table puis inonde la rue » : avant, le miel devenait une nappe grossière et l'eau était refusée |
+| Masse sur une heure | Essai à part (`an_hour_of_falls_that_open_and_close_loses_nothing`, un quart d'heure de calcul) : 180 passages entre nappe et chute, 0,0007 % d'écart au pire | Trop long pour la suite habituelle ; à relancer quand `drops/falls.rs` ou `drops/full.rs` change |
 | Seau posé dans une flaque | Une goutte ne rejoint la nappe que si aucun objet mobile ne la sépare du sol de cette nappe | L'eau d'un seau, plus basse que la flaque autour, passait dans la flaque à travers le fond : le seau se vidait tout seul |
 | Vidéo de référence | Pas encore reçue : les lois publiées servent de juge. Elle permettra de régler le grain de la surface, la mousse, la teinte et la vitesse des filets | Les lois donnent le mouvement, pas le goût de l'image |
 
@@ -2561,6 +2562,8 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Temps d'une image | Un seul réglage pour le rendu et les simulations ; tiré de l'écran d'office, et un tick entier y est compté | Deux budgets séparés se disputeraient la même image |
 | Limite impossible | Appliquée au mieux, et la réponse dit ce que coûte le calcul le plus grossier | La refuser laisserait sans limite ; la promettre serait faux |
 | Vue des zones | Une boîte par zone, du bleu (grossier) au vert (au plus fin) ; rouge quand la limite fait dépasser l'erreur permise | Se lit sans légende, et le rouge ne sert qu'aux vrais défauts |
+| Objets mous sous un budget trop court (phase 184) | Deux niveaux de secours de plus : moins de sous-pas pendant un choc, forces plus approchées. Le coût prévu compte 2,5 fois un vol pour un objet posé, 4,3 fois pour un choc | Un choc coûte cinq fois un vol et le budget l'ignorait. Mesuré : pires pointes divisées par 2,6 ; ces niveaux ne servent que si une limite l'exige |
+| Limite impossible à tenir | La tolérance s'arrête là où plus rien ne s'allège, et la limite manquée est annoncée | Tolérer davantage ne ferait rien gagner et retarderait le retour au détail normal |
 
 ## Scripts en ligne — 2026-12-23
 
