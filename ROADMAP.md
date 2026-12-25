@@ -423,7 +423,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** test de 24 h, coupures provoquées de la base, du serveur et du réseau, rapport automatique.
 - **Validé si :** 1000 bots pendant 24 h : mémoire stable, aucune perte d'inventaire, tick sous 50 ms.
-- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. L'essai de 24 h, commencé le même jour sur le serveur OVH, dira si cette montée s'arrête ; son résultat sera ajouté ici.
+- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. **Essai de 24 h** (main `e567e756`, serveur OVH, 24 au 25 décembre 2026, mêmes réglages) : réussi sur les quatre critères. Mémoire : 97 Mo au départ, 185 Mo après 1 h, 189 Mo après 4 h, 193 Mo après 9 h, 198 Mo après 16 h, 201 Mo après 24 h (maximum 201 Mo) : la montée ralentit, d'environ 0,6 Mo par heure après la mise en route à 0,3 Mo par heure sur les 8 dernières heures. 4 310 650 objets suivis, aucun perdu ; 1 727 735 ticks, aucun en retard, 6,3 ms en moyenne, 26 ms au pire ; 95 coupures provoquées, toutes rattrapées en 1,4 s au plus ; aucune erreur dans le journal.
 
 ## Bloc AK — Interface en jeu
 
