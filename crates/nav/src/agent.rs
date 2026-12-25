@@ -221,12 +221,15 @@ pub struct NavPath {
     /// Seul au milieu d'une foule qui va en sens inverse.
     pub swept: bool,
     pub stale_ticks: u32,
+    /// Ticks écoulés depuis le dernier vrai progrès, détours compris.
+    pub held_ticks: u32,
 }
 
 impl NavPath {
     /// Suit les progrès vers le but : quelqu'un qui tourne en rond devant une foule arrêtée
     /// bouge sans avancer.
     fn track(&mut self, pos: Vec2, ticks: u32) {
+        self.held_ticks = self.held_ticks.saturating_add(ticks);
         // Une mesure tous les quatre ticks suffit.
         if self.best_left > 0.0 && !self.stale_ticks.is_multiple_of(4) {
             self.stale_ticks += ticks;
@@ -238,6 +241,9 @@ impl NavPath {
         let left =
             pos.distance(ahead[0]) + ahead.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
         // Après un long moment, on repart de la distance actuelle (détour, porte fermée).
+        if self.best_left <= 0.0 || left < self.best_left - 0.25 {
+            self.held_ticks = 0;
+        }
         if self.best_left <= 0.0
             || left < self.best_left - 0.25
             || self.stale_ticks > INSIST_TICKS * 3
@@ -1409,6 +1415,8 @@ const SEPARATE_PASSES: usize = 4;
 /// Ticks sans avancer avant que ceux qui gênent s'écartent.
 const POLITE_TICKS: u32 = 10;
 
+const REACH: f32 = 1.2;
+
 /// Ticks entre deux choix de file.
 const LANE_TICKS: u64 = 4;
 
@@ -1426,10 +1434,10 @@ fn step_aside(grid: &Neighbors, snaps: &[Snap], i: usize) -> Option<Vec2> {
         };
         let offset = me.pos - other.pos;
         let dist = offset.length();
-        if dist > me.radius + other.radius + 0.3
-            || offset.dot(way) < 0.0
-            || (other.y - me.y).abs() > 1.5
-        {
+        let near = me.radius + other.radius;
+        // Collé à lui, ou plus loin mais dans le passage qu'il lui faut.
+        let in_way = dist < near + REACH && offset.dot(way.perp()).abs() < near + 0.1;
+        if (dist > near + 0.3 && !in_way) || offset.dot(way) < 0.0 || (other.y - me.y).abs() > 1.5 {
             return;
         }
         let lateral = offset.dot(way.perp());
@@ -2607,6 +2615,47 @@ fn move_crowd<'w>(
                 };
             }
         });
+        // Debout sur le chemin de quelqu'un qui s'écarte : il s'écarte avec lui.
+        for _ in 0..1 {
+            let aside: Vec<Vec2> = (rows.iter())
+                .map(|r| match &r.plan {
+                    Plan::Hold { step } if r.dest.is_none() => step.dir,
+                    _ => Vec2::ZERO,
+                })
+                .collect();
+            se_core::par_for_each_mut(rows, AGENT_CHUNK, |i, row| {
+                if row.dest.is_some()
+                    || row.snap.ticks != 1
+                    || row.snap.crossing
+                    || aside[i] != Vec2::ZERO
+                {
+                    return;
+                }
+                let me = &snaps[i];
+                let mut dir = Vec2::ZERO;
+                grid.for_each(snaps, i, |j, other| {
+                    let offset = me.pos - other.pos;
+                    if aside[j] != Vec2::ZERO
+                        && (other.y - me.y).abs() <= 1.5
+                        && offset.length() < me.radius + other.radius + 0.15
+                        && offset.dot(aside[j]) > 0.5 * offset.length()
+                    {
+                        dir += aside[j];
+                    }
+                });
+                if let Some(dir) = dir.try_normalize() {
+                    row.plan = Plan::Hold {
+                        step: Step {
+                            dir,
+                            speed: row.agent.speed.min(1.0),
+                            separation: row.agent.separation,
+                            dt,
+                            caught_up: None,
+                        },
+                    };
+                }
+            });
+        }
     }
     yields.clear();
     if settings.avoidance {
@@ -3034,7 +3083,7 @@ impl Row<'_> {
             }
         }
         // Bloqué : contourner par le côté (alterne toutes les `stuck_repath_ticks`).
-        if agent.stuck_ticks > settings.stuck_repath_ticks {
+        if agent.stuck_ticks > settings.stuck_repath_ticks && !settings.avoidance {
             let side = if (agent.stuck_ticks / settings.stuck_repath_ticks.max(1) + snap.id as u32)
                 .is_multiple_of(2)
             {
@@ -3273,6 +3322,7 @@ impl Row<'_> {
             agent.state = NavState::Arrived;
             path.best_left = 0.0;
             path.stale_ticks = 0;
+            path.held_ticks = 0;
             path.clear();
             path.goal = None;
             if let Some(w) = self.wander.as_deref_mut() {
@@ -3281,9 +3331,12 @@ impl Row<'_> {
                     agent.state = NavState::Moving;
                 }
             }
-        } else if agent.stuck_ticks >= settings.give_up_ticks {
+        } else if agent.stuck_ticks >= settings.give_up_ticks
+            && path.held_ticks >= settings.give_up_ticks
+        {
             self.marks.gave_up = true;
             agent.stuck_ticks = 0;
+            path.held_ticks = 0;
             path.clear();
             path.goal = None;
             if let Some(w) = self.wander.as_deref_mut() {
