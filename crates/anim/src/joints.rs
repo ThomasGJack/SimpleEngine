@@ -171,7 +171,7 @@ pub(crate) fn segment_axis(
             .nodes
             .iter()
             .enumerate()
-            .find(|(_, n)| n.parent == Some(node) && part_of(&n.name) == Some(wanted))
+            .find(|(_, n)| part_of(&n.name) == Some(wanted) && carrier(skeleton, n.parent) == node)
             .map(|(i, _)| position(&rest[i]))
     };
     let or = |found: Option<Vec3>, offset: Vec3| found.unwrap_or(at + offset);
@@ -192,6 +192,21 @@ pub(crate) fn segment_axis(
             [sole + Vec3::Z * 0.06, sole + Vec3::NEG_Z * 0.20]
         }
     }
+}
+
+/// Premier os reconnu en remontant depuis `node` (un squelette importé a plusieurs vertèbres
+/// entre le bassin et la tête) ; `usize::MAX` s'il n'y en a pas.
+fn carrier(skeleton: &Skeleton, mut node: Option<usize>) -> usize {
+    while let Some(at) = node {
+        let Some(n) = skeleton.nodes.get(at) else {
+            break;
+        };
+        if part_of(&n.name).is_some() {
+            return at;
+        }
+        node = n.parent;
+    }
+    usize::MAX
 }
 
 /// Centre de masse d'une pose (matrices monde par nœud) ; `None` sans bassin.

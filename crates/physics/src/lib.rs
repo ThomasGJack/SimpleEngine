@@ -82,7 +82,8 @@ pub use near::{NearPoint, NearSolid};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, KinematicMass, Physics3d, Physics3dConfig,
     Physics3dStats, PhysicsBudget, PhysicsDriver, Reaction, RigidBody3d, Scenery3d,
-    add_physics3d_systems, install_physics3d, physics3d_step, register_physics3d_components,
+    add_physics3d_systems, flesh_depth, install_physics3d, physics3d_step,
+    register_physics3d_components, with_flesh,
 };
 pub use points::Shared;
 pub use query3d::{QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape};

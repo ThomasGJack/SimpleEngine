@@ -46,6 +46,8 @@ pub mod compress;
 pub mod emote;
 pub mod error;
 pub mod eval;
+pub mod falls;
+pub mod flesh;
 pub mod foot_ik;
 pub mod gale;
 pub mod getup;
@@ -63,7 +65,7 @@ pub mod skeleton;
 pub mod system;
 
 pub use action::{AnimEvent, AnimEvents, ClipEvent, RootKey, RootMotion, RootMotionRule, RootPose};
-pub use active_ragdoll::{ActiveRagdoll, RagdollState};
+pub use active_ragdoll::{ActiveRagdoll, Launch, RagdollState};
 pub use allure::{
     ALLURE_LOCAL_FIELDS, Allure, AllureTrack, MotionDatabase, MotionDbCache, Playhead,
     predict_allure,
@@ -85,6 +87,8 @@ pub use eval::{
     PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, entity_palettes,
     evaluate_entity, has_advanced_anim, is_authored_clip,
 };
+pub use falls::{FallScene, REFERENCE_MASS, ReferenceFall};
+pub use flesh::{BodySkin, BoneSkin, ImpactSample, ImpactTrace, Impulses};
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use getup::{Lying, getup_pose};
 pub use graph::{
