@@ -33,7 +33,8 @@ pub const SCENES: [(&str, &str); 8] = [
 /// Dossier des images gardées.
 #[must_use]
 pub fn folder() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/images")
+    let root = se_starter::engine_root().unwrap_or_default();
+    root.join("crates/client/tests/images")
 }
 
 /// Dessine la scène `scene` de `assets`, au format des images gardées. Rend aussi le temps GPU
