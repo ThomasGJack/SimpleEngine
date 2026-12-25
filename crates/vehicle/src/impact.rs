@@ -10,7 +10,7 @@ use glam::{Quat, Vec2, Vec3};
 
 use crate::damage::crush::{BUMPER, Law, Pulse, Sheet, Strips, absorbed, outline, shock};
 use crate::damage::{Told, crushed};
-use crate::params::VehicleParams;
+use crate::params::{VehicleKind, VehicleParams};
 use crate::real::sim::{current_mass, dent, yaw_inertia};
 use crate::state::VehicleState;
 
@@ -30,6 +30,9 @@ pub struct Body {
     pub inv_mass: f32,
     /// Inverse de l'inertie de lacet (1/(kg·m²)).
     pub inv_inertia: f32,
+    /// Coque de bateau : elle glisse contre une bouée ou un quai, rien ne la règle sur les
+    /// essais de choc des voitures.
+    pub afloat: bool,
 }
 
 /// Bras de levier : vitesse d'un point à `arm` du centre pour un lacet de 1 rad/s.
@@ -67,6 +70,7 @@ impl Body {
             spin: 0.0,
             inv_mass: 0.0,
             inv_inertia: 0.0,
+            afloat: false,
         }
     }
 
@@ -88,6 +92,7 @@ impl Body {
             spin: state.yaw_rate,
             inv_mass: 1.0 / mass.max(1.0),
             inv_inertia: 1.0 / inertia.max(1.0),
+            afloat: params.kind() == VehicleKind::Boat,
         }
     }
 
@@ -182,7 +187,12 @@ pub fn collide(a: &mut Body, b: &mut Body, point: Vec2, normal: Vec2, friction: 
     if closing <= 0.0 || ease <= 0.0 {
         return Exchange::default();
     }
-    let push = (1.0 + restitution(closing)) * closing / ease;
+    let bounce = if a.afloat || b.afloat {
+        0.08 + 0.36 * (-closing / 5.0).exp()
+    } else {
+        restitution(closing)
+    };
+    let push = (1.0 + bounce) * closing / ease;
     let side = normal.perp();
     let rub = a.ease(point, side) + b.ease(point, side);
     let slide = (relative.dot(side) / rub).clamp(-friction * push, friction * push);
