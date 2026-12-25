@@ -487,6 +487,12 @@ fn free(p: &RealCarParams, car: &mut CarState, powered: bool, health: f32, h: f3
     work
 }
 
+/// Fait tourner le moteur débrayé d'une voiture pendant `dt` secondes, pied à `car.gas` ;
+/// `powered` : contact mis, le démarreur le lance s'il est arrêté.
+pub fn rev(p: &RealCarParams, car: &mut CarState, powered: bool, dt: f32) {
+    free(p, car, powered, car.health.power(), dt);
+}
+
 /// Embrayage pendant un passage de rapport, en part de sa durée : ouvert jusqu'à la première,
 /// refermé en entier à la seconde (relevé sur la fiche 17 : 0,2 s puis 0,4 s sur 0,47 s).
 const CLUTCH: [f32; 2] = [0.43, 0.85];

@@ -127,9 +127,9 @@ fn works_of(
 /// Nom complet de la pièce `asked` : `piston_2` veut dire `engine.piston_2`.
 fn full_name(works: &Works, asked: &str) -> Result<String, String> {
     let known = works.names();
-    let found = known.iter().find(|n| {
-        **n == asked || n.split_once('.').is_some_and(|(_, short)| short == asked)
-    });
+    let found = known
+        .iter()
+        .find(|n| **n == asked || n.split_once('.').is_some_and(|(_, short)| short == asked));
     if let Some(name) = found {
         return Ok((*name).to_owned());
     }
@@ -291,7 +291,10 @@ pub fn mechanics_command(
     }
     if let Some(v) = asked.get("gear") {
         if car.params.real_car().is_none() {
-            return Err("changer de rapport demande une voiture réaliste (vehicle_update, preset)".into());
+            return Err(
+                "changer de rapport demande une voiture réaliste (vehicle_set_params, preset)"
+                    .into(),
+            );
         }
         let gear = i8::try_from(whole(v, "gear")?).map_err(|_| "« gear » : de -1 à 8")?;
         reach(gear)?;
@@ -329,7 +332,10 @@ fn view(
     let word = asked.as_str().unwrap_or_default();
     let known = VIEWS.map(|(n, _)| n);
     if !known.contains(&word) {
-        return Err(format!("vue {asked} inconnue ; vues : {}", known.join(", ")));
+        return Err(format!(
+            "vue {asked} inconnue ; vues : {}",
+            known.join(", ")
+        ));
     }
     let inside = !matches!(word, "closed" | "hood");
     next.section = word == "section";
@@ -392,7 +398,7 @@ fn faults(asked: &Value, own: &mut Faults) -> Result<(), String> {
 fn ratios(asked: &Value, car: &mut Vehicle, id: EntityId) -> Result<(), String> {
     let VehicleParams::RealCar(p) = &mut car.params else {
         return Err(format!(
-            "la boîte de vitesses se choisit sur une voiture réaliste (vehicle_update, preset) ; le véhicule {id} se conduit simplement"
+            "la boîte de vitesses se choisit sur une voiture réaliste (vehicle_set_params, preset) ; le véhicule {id} se conduit simplement"
         ));
     };
     let list = asked
@@ -456,9 +462,12 @@ fn parts(
             format!("« replace » : table nom de pièce → modèle .glb attendue, reçu {v}")
         })?;
         for (name, path) in map {
-            let path = path.as_str().filter(|p| p.ends_with(".glb")).ok_or_else(|| {
-                format!("pièce « {name} » : chemin d'un modèle .glb attendu, reçu {path}")
-            })?;
+            let path = path
+                .as_str()
+                .filter(|p| p.ends_with(".glb"))
+                .ok_or_else(|| {
+                    format!("pièce « {name} » : chemin d'un modèle .glb attendu, reçu {path}")
+                })?;
             let name = full_name(&works, name)?;
             next.replaced.insert(name, path.to_owned());
         }
@@ -592,6 +601,8 @@ pub fn mechanics_report(
         "engine": engine,
         "gearbox": {
             "gear": car.gear,
+            // Rapport demandé au levier : la boîte met un instant à le passer.
+            "asked_gear": (equipment.gearbox == crate::Gearbox::Manual).then_some(equipment.gear),
             "input_teeth": gears.input.map(|p| [p.low, p.high]),
             "gears": teeth,
             "reverse_ratio": gears.ratio(-1).map(hundredth),
@@ -663,13 +674,14 @@ pub fn mechanics_report(
 }
 
 /// Un mot sur l'état d'une pièce.
-fn part_state(
-    own: &VehicleMechanics,
-    health: Health,
-    name: &str,
-    part: Part,
-) -> &'static str {
-    let gear_of = |n: u8| if n == 8 { -1 } else { i8::try_from(n + 1).unwrap_or(8) };
+fn part_state(own: &VehicleMechanics, health: Health, name: &str, part: Part) -> &'static str {
+    let gear_of = |n: u8| {
+        if n == 8 {
+            -1
+        } else {
+            i8::try_from(n + 1).unwrap_or(8)
+        }
+    };
     if own.lacks(name) {
         "removed"
     } else if (part == Part::Belt && own.faults.belt)
@@ -732,8 +744,12 @@ mod tests {
     #[test]
     fn one_word_opens_a_view_that_turns() {
         let (mut world, id, entity) = car("propulsion");
-        let c = mechanics_command(&mut world, id, &asked(json!({ "view": "exploded", "gear": 3 })))
-            .unwrap();
+        let c = mechanics_command(
+            &mut world,
+            id,
+            &asked(json!({ "view": "exploded", "gear": 3 })),
+        )
+        .unwrap();
         let m = given(&c, "VehicleMechanics").unwrap();
         assert!(m["exploded"] == 1.0 && m["labels"] == true && m["bench"] == true);
         let e = given(&c, "VehicleEquipment").unwrap();
@@ -788,24 +804,45 @@ mod tests {
     fn engine_gearbox_and_faults_are_checked() {
         let (mut world, id, _) = car("propulsion");
         let mut run = |v: Value| mechanics_command(&mut world, id, &asked(v));
-        let c = run(json!({ "cylinders": 8, "layout": "v", "gears": [3.2, 1.9, 1.2, 0.8] })).unwrap();
+        let c =
+            run(json!({ "cylinders": 8, "layout": "v", "gears": [3.2, 1.9, 1.2, 0.8] })).unwrap();
         assert_eq!(given(&c, "VehicleMechanics").unwrap()["layout"], "v");
         assert!(given(&c, "Vehicle").is_some());
         assert!(run(json!({ "cylinders": 13 })).unwrap_err().contains("12"));
         assert!(run(json!({ "gears": [1.0, 2.0] })).is_err());
-        assert!(run(json!({ "gear": 7 })).unwrap_err().contains("5 rapports"));
-        assert!(run(json!({ "faults": { "dead_cylinders": [6] } })).unwrap_err().contains("en a 4"));
-        assert!(run(json!({ "faults": { "roue": true } })).unwrap_err().contains("belt"));
+        assert!(
+            run(json!({ "gear": 7 }))
+                .unwrap_err()
+                .contains("5 rapports")
+        );
+        assert!(
+            run(json!({ "faults": { "dead_cylinders": [6] } }))
+                .unwrap_err()
+                .contains("en a 4")
+        );
+        assert!(
+            run(json!({ "faults": { "roue": true } }))
+                .unwrap_err()
+                .contains("belt")
+        );
         assert!(run(json!({ "vue": 1 })).unwrap_err().contains("view"));
-        assert!(run(json!({ "view": "rayons" })).unwrap_err().contains("section"));
+        assert!(
+            run(json!({ "view": "rayons" }))
+                .unwrap_err()
+                .contains("section")
+        );
     }
 
     #[test]
     fn every_ready_made_car_has_its_mechanics() {
         for (name, _) in crate::PRESETS {
             let (mut world, id, _) = car(name);
-            let r = mechanics_report(&mut world, id, None).unwrap_or_else(|e| panic!("{name} : {e}"));
-            assert!(!r["part_names"]["engine"].as_array().unwrap().is_empty(), "{name}");
+            let r =
+                mechanics_report(&mut world, id, None).unwrap_or_else(|e| panic!("{name} : {e}"));
+            assert!(
+                !r["part_names"]["engine"].as_array().unwrap().is_empty(),
+                "{name}"
+            );
         }
     }
 }

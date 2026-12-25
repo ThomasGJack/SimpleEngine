@@ -124,7 +124,7 @@ impl LabelImages {
         let (w, h) = ui.font().measure(&text, SIZE * ui.text_scale());
         let size = Vec2::new(w, h) + EDGE * 2.0;
         let mut style = PanelStyle::column(0.0)
-            .with_background(hex(0x10_12_16, 0.86), 0.0)
+            .with_background(hex(0x0010_1216, 0.86), 0.0)
             .rounded(5.0);
         style.layout.padding = se_ui::taffy::Rect {
             left: length(EDGE.x),

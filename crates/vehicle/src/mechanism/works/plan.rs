@@ -302,17 +302,18 @@ impl GearPlan {
         } else {
             (56..=110).map(|sum| (None, sum)).collect()
         };
-        let mut best: Option<(f32, Option<Pair>, u32, Vec<Option<Pair>>)> = None;
+        // Écart, puis dents de l'entrée, somme des dents et paires.
+        let mut best = (f32::INFINITY, None, 64, Vec::new());
         for (input, sum) in candidates {
             let (made, error) = build(input, sum);
-            if best.as_ref().is_none_or(|b| error < b.0) {
-                best = Some((error, input, sum, made));
+            if error < best.0 {
+                best = (error, input, sum, made);
             }
             if error < 0.004 {
                 break;
             }
         }
-        let (_, input, sum, gears) = best.unwrap_or((0.0, None, 64, Vec::new()));
+        let (_, input, sum, gears) = best;
         let wanted = p.reverse_gear.max(0.5) / input.map_or(1.0, Pair::ratio);
         // Plus petits que les autres : ils laissent passer le renvoi.
         let reverse = (12..=20)

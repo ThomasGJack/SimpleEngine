@@ -296,3 +296,25 @@ fn a_soft_body_with_variable_detail_ends_where_the_full_one_does() {
     }
     assert_eq!(report.rows().count(), 12);
 }
+
+#[test]
+fn the_engine_follows_its_sheet() {
+    let mut board = Board::builtin().unwrap();
+    let options = Options {
+        subject: Some("moteur".to_owned()),
+        ..Options::default()
+    };
+    let report = board.run(&options, |_| {}).unwrap();
+    let own: Vec<_> = (report.rows())
+        .filter(|r| {
+            ["ralenti", "demarreur", "coup", "retour"]
+                .iter()
+                .any(|k| r.id.contains(k))
+        })
+        .collect();
+    assert_eq!(own.len(), 8);
+    for row in own {
+        println!("{} {:?} {:?}", row.id, row.status, row.measured);
+        assert_eq!(row.status, Status::Within, "{}", row.id);
+    }
+}

@@ -34,8 +34,9 @@ const SHAKE: f32 = 0.0026;
 /// Moteur sur ses silentblocs : pulsation propre (rad/s) et amortissement (part du critique),
 /// ceux de la voiture de référence (7 kg·m² sur 4 000 N·m/rad).
 const MOUNT: (f32, f32) = (23.9, 0.14);
-/// Bascule (rad) par N·m de couple du moteur au point mort.
-const TILT: f32 = 1.0 / 4000.0;
+/// Bascule (rad) par N·m de couple du moteur au point mort : un coup de gaz franc penche le bloc
+/// de 2,5 à 3°, comme sur la vidéo de référence (le calcul 17, plus raide, en donne 2,3 à 3,2).
+const TILT: f32 = 1.0 / 3200.0;
 /// Angle (part de l'écart entre deux dents ou deux rayons) au-delà duquel une pièce qui tourne se
 /// montre brouillée : plus loin, l'œil la verrait tourner à l'envers.
 const BLURRED: f64 = 0.3;

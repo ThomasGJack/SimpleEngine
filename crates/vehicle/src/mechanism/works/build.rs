@@ -192,7 +192,7 @@ pub(super) fn build(engine: Option<&EnginePlan>, gears: &GearPlan, place: &Place
     let length = engine.map_or(0.36, |e| e.slots() as f32 * e.bore * 1.14 + e.bore * 0.35);
     let train = Train::of(gears, length + 0.03, size);
     if place.lengthwise {
-        let top = engine.map_or(0.2, |e| height(e));
+        let top = engine.map_or(0.2, height);
         let room = place.hood - 0.03 - top;
         let y = (front.y + 0.06).min(room).max(place.floor + 0.24);
         let ahead = (0.45 * length).clamp(0.14, 0.42);
@@ -663,8 +663,7 @@ fn half_block(e: &EnginePlan, bank: usize, side: f32, (x0, x1): (f32, f32)) -> [
         out,
     );
     // Nervures de fonderie.
-    for i in 0..holes.len() {
-        let x = holes[i];
+    for &x in &holes {
         let rib = [x - 0.03 * b, x + 0.03 * b];
         let (a, c) = (w.min(w + 0.05 * b * side), w.max(w + 0.05 * b * side));
         block.slab(

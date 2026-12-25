@@ -12,11 +12,31 @@ use crate::state::EditorState;
 use crate::theme::{self, color};
 
 const VIEWS: [(&str, &str, &str); 5] = [
-    ("closed", "Fermée", "La voiture telle qu'on la voit sur la route."),
-    ("hood", "Capot ouvert", "Le moteur dans sa baie, sans rien démonter."),
-    ("transparent", "Transparente", "Carrosserie et carters transparents."),
-    ("section", "En coupe", "Les carters s'ouvrent du côté de la caméra."),
-    ("exploded", "Éclatée", "Toutes les pièces écartées et nommées."),
+    (
+        "closed",
+        "Fermée",
+        "La voiture telle qu'on la voit sur la route.",
+    ),
+    (
+        "hood",
+        "Capot ouvert",
+        "Le moteur dans sa baie, sans rien démonter.",
+    ),
+    (
+        "transparent",
+        "Transparente",
+        "Carrosserie et carters transparents.",
+    ),
+    (
+        "section",
+        "En coupe",
+        "Les carters s'ouvrent du côté de la caméra.",
+    ),
+    (
+        "exploded",
+        "Éclatée",
+        "Toutes les pièces écartées et nommées.",
+    ),
 ];
 
 const LAYOUTS: [(&str, &str); 5] = [
@@ -194,7 +214,9 @@ pub(super) fn mechanics_ui(
                 };
                 let button = ui.selectable_label(now == gear, name);
                 let button = match ratio {
-                    Some(r) => button.on_hover_text(format!("{r:.2} tours de moteur par tour de sortie")),
+                    Some(r) => {
+                        button.on_hover_text(format!("{r:.2} tours de moteur par tour de sortie"))
+                    }
                     None => button,
                 };
                 if button.clicked() {

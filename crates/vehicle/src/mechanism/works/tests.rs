@@ -331,3 +331,55 @@ fn one_puff_leaves_per_combustion_in_the_firing_order() {
     let fewer = at(crank, &|c| c == 1);
     assert!(fewer.len() < puffs.len() && fewer.iter().all(|p| p.cylinder != 1));
 }
+
+/// Plus forte bascule du bloc (degrés) entre `from` et `to` secondes, le moteur débrayé suivant
+/// la pédale `gas(t)`, et temps au-delà duquel elle reste sous 0,3°.
+fn rocking(faults: &crate::mechanics::Faults, gas: impl Fn(f32) -> f32) -> [f32; 3] {
+    let (p, works) = reference();
+    let mut car = crate::CarState {
+        gear: 0,
+        ..Default::default()
+    };
+    let mut m = Mechanism::default();
+    let own = VehicleEquipment::default();
+    let dt = 1.0 / 60.0;
+    let (mut idle, mut blip, mut calm) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for i in 0..600_u16 {
+        let t = f32::from(i) * dt;
+        car.gas = gas(t);
+        crate::real::corner::rev(&p, &mut car, true, dt);
+        let state = Drive {
+            gas: car.gas,
+            faults: faults.clone(),
+            inertia: p.engine_inertia,
+            ..drive(car.rpm, 0, [0.0; 4])
+        };
+        m.advance(&works.rig, &own, Some(&p), &state, dt);
+        let lean = m.rocked(&works.rig).to_scale_rotation_translation().1;
+        let lean = lean.to_axis_angle().1.to_degrees();
+        if (3.0..5.0).contains(&t) {
+            idle = idle.max(lean);
+        } else if t >= 5.0 {
+            blip = blip.max(lean);
+            if lean > 0.3 {
+                calm = t;
+            }
+        }
+    }
+    [idle, blip, calm]
+}
+
+#[test]
+fn the_block_trembles_at_idle_and_leans_on_a_blip() {
+    let foot = |t: f32| f32::from(u8::from((5.0..5.6).contains(&t)));
+    let [idle, blip, calm] = rocking(&crate::mechanics::Faults::default(), foot);
+    println!("ralenti {idle}°, coup de gaz {blip}°, calme {calm} s");
+    assert!(idle > 0.03 && idle < 0.3, "ralenti {idle}°");
+    assert!((2.5..=3.0).contains(&blip), "coup de gaz {blip}°");
+    let loose = crate::mechanics::Faults {
+        mount: true,
+        ..Default::default()
+    };
+    let [shaken, thrown, _] = rocking(&loose, foot);
+    assert!(shaken > idle && thrown > 1.4 * blip, "{shaken}° {thrown}°");
+}

@@ -2979,3 +2979,18 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Mécanique visible (phase 183) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| D'où viennent les pièces | Calculées d'après les réglages de la voiture (alésage, course, dents) ; un modèle qui a déjà son vilebrequin garde ses pièces tant qu'aucune vue, aucun choix ni aucune panne n'est demandé | Un débutant n'assemble rien, et le break garde son moteur modelé |
+| Dessin | Une instance par pièce, modèles partagés entre voitures semblables, pose calculée au dessin | Les rendus existants (ombres, reflets, tri) servent tels quels |
+| Pièces qui tournent vite | Volume de révolution ; pistons et bielles : trois positions fondues | Une pièce nette semblerait tourner à l'envers |
+| Coupe | Les demi-carters du côté de l'œil disparaissent, l'intérieur reste entier | On veut voir les pièces travailler, pas les pièces sciées |
+| En ligne | `VehicleMechanics` (réglages et pannes) et `VehicleGears` (rapport, gaz, régime : 3 octets) sont répliqués ; protocole 30 | Le serveur n'envoie aucune pièce, chaque client les déduit |
+| Pannes | Le serveur en tire `Health` (couple restant, rapports perdus) dans l'état de la voiture | La conduite prédite et celle du serveur restent les mêmes |
+| Moteur choisi | Change l'image et le son, pas la puissance | La puissance a déjà ses réglages (`power_kw`, `torque_nm`) |
+| Vue ouverte sans conducteur | Le moteur tourne au banc et les roues motrices tournent à l'image seulement (`bench`), au ralenti 0,035 | Sinon il n'y a rien à voir |
+| Bascule du bloc | 1° pour 56 N·m au point mort, au lieu de 70 dans le calcul 17 | Il montre 2,3 à 3,2°, la vidéo du mainteneur 2,6 à 2,9° : c'est elle qu'on vise |
+| Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |

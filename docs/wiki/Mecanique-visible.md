@@ -1,6 +1,51 @@
 # Mécanique visible
 
-Le moteur d'une voiture peut tourner pour de vrai sous son capot : le vilebrequin entraîne les bielles et les pistons, les soupapes s'ouvrent au bon moment, le pignon du volant pousse la crémaillère, et chaque bras de suspension suit sa roue. Il suffit de donner aux objets du modèle les noms ci-dessous, puis SimpleEngine les anime.
+Toute voiture a un vrai moteur sous son capot : le vilebrequin entraîne les bielles et les pistons, les soupapes s'ouvrent au bon moment, les pignons ont le bon nombre de dents. Rien à assembler : ouvre le capot. Capot fermé, la mécanique ne coûte rien.
+
+## Demander une vue
+
+« Montre le moteur de cette voiture en vue éclatée, puis passe la troisième au ralenti » : l'IA utilise l'outil `vehicle_mechanics`. Dans l'éditeur, la section **Mécanique** de l'atelier fait la même chose. Dans un script :
+
+```lua
+vehicle.show_mechanics(voiture, { view = "exploded" })
+vehicle.show_mechanics(voiture, { gear = 3, slow_motion = 0.05 })
+vehicle.show_mechanics(voiture, { view = "section", focus = "gearbox", flow = true })
+```
+
+| Réglage | Effet |
+|---|---|
+| `view` | `hood` (capot ouvert), `transparent`, `section` (coupe), `exploded` (pièces écartées et nommées), `closed` |
+| `focus` | Un seul groupe : `engine`, `gearbox`, `differential`, `exhaust`, `bearings`, ou `all` |
+| `flow` | Allume le chemin du couple, du moteur aux roues |
+| `labels` | Nom de chaque pièce, dans la langue du joueur |
+| `slow_motion`, `gear` | Ralenti de la mécanique à l'écran, et rapport engagé |
+| `bench` | Le moteur tourne sans conducteur, voiture arrêtée |
+
+## Choisir son moteur
+
+`cylinders` va de 1 à 12, `layout` vaut `en_ligne`, `v`, `a_plat` ou `electrique`, et `gears` donne les démultiplications de la boîte. L'image et le bruit suivent ; la puissance se règle à part, avec `vehicle_set_params`.
+
+## Démonter et mettre en panne
+
+```lua
+vehicle.show_mechanics(voiture, { faults = { dead_cylinders = { 3 } } }) -- il boite, pousse moins et tremble
+vehicle.show_mechanics(voiture, { remove = "crankshaft" })               -- le moteur s'arrête
+vehicle.show_mechanics(voiture, { repair = true })
+```
+
+| Panne | Ce qui change |
+|---|---|
+| `dead_cylinders` | Un cylindre ne donne plus : bruit qui boite, moins de couple |
+| `belt` | Courroie cassée : plus d'alternateur ni de direction assistée |
+| `timing` | Distribution cassée : le moteur s'arrête |
+| `mount` | Silentbloc mort : le bloc saute et cogne |
+| `gear` | Dent abîmée sur ce rapport : claquement et couple qui passe mal |
+
+`remove` et `refit` démontent et remontent une pièce par son nom. `replace` met un `.glb` à sa place : `{ replace = { piston_2 = "models/mon_piston.glb" } }`. En ligne, tous les joueurs voient la même panne et le même rapport. `vehicle.mechanics(voiture)` rend l'état, les dents, les régimes et les noms.
+
+## Un moteur dans son propre modèle
+
+Un modèle qui contient déjà ses pièces garde les siennes : donne à ses objets les noms du tableau plus bas. SimpleEngine anime aussi la direction, la suspension et les ouvertures.
 
 Le break Cévenne de [`demos/piste-essais`](https://github.com/ThomasGJack/SimpleEngine/tree/main/demos/piste-essais) montre tout cela sur une piste d'essai.
 

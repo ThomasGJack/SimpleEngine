@@ -545,7 +545,8 @@ impl Viewer<'_> {
             ui.label("Choisissez un véhicule de la scène, ou construisez-en un.");
             return;
         };
-        if let Some(mut asked) = super::mechanics::mechanics_ui(ui, &mut panel.mechanics, state, id) {
+        if let Some(mut asked) = super::mechanics::mechanics_ui(ui, &mut panel.mechanics, state, id)
+        {
             asked["id"] = json!(id.0);
             panel.tool(state, "vehicle_mechanics", asked);
         }
