@@ -818,7 +818,7 @@ Validation : `crates/openxr/tests/monado.rs` (vrai runtime Monado, casque simul�
 | `instruments` (phase 169) | `crates/vehicle/src/instruments.rs` | `Instruments` (`read`, `text`, `labels`), `local_labels`, `labels_of` | Tableau de bord d'un aéronef et ses alertes |
 | `wash` (phase 169) | `crates/vehicle/src/wash.rs` | `rotor_washes`, `update_washes` | Souffle des rotors, écrit dans `se_wind::RotorWashes` |
 | `puddles` (phase 194) | `crates/vehicle/src/puddles.rs` | `Puddles` (`at`, `rain_at`, `watch`, `near`, `texels`, `budget`), `puddle_system`, `wheel_places`, `kind_of` | Eau au sol autour des voitures et de la caméra, traces de roues ; mêmes flaques sur le serveur et chez les joueurs |
-| `rain_trial` (phase 194) | `crates/vehicle/src/rain_trial.rs` | `rain_trial`, `RainTrial`, `RainMoment`, `RainReport` | Essai de pluie mesuré : film, flaques, adhérence, arrêt, bilan de l'eau |
+| `rain_trial` (phase 194) | `crates/vehicle/src/rain_trial.rs` | `rain_trial`, `RainTrial`, `RainMoment`, `RainReport` | Essai de pluie mesuré : film, flaques, adhérence, arrêt, bilan de l'eau ; coût à l'image : `cargo run --release -p client --example banc_pluie` |
 | `models` | `crates/vehicle/src/models.rs` | `real_car_parts`, `real_car_glb`, `kind_glb`, `parts_glb`, `write_glb`, `write_glb_with`, `Part`, `Mesh`, `Turning` | Modèles calculés, aux dimensions de la voiture |
 | `params` | `crates/vehicle/src/params.rs` | `VehicleKind`, `VehicleParams`, `CarParams`, `MotoParams`, `BoatParams`, `PlaneParams`, `HorseParams` | Réglages par type (allures, endurance et saut du cheval) |
 | `physics` | `crates/vehicle/src/physics.rs` | `step`, `initial_state`, `resting_height`, `GRAVITY` | Modèles à pas fixe déterministes, partagés serveur / prédiction |

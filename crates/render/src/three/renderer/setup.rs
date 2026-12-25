@@ -729,6 +729,7 @@ impl Renderer3d {
         self.liquid.get_or_insert_with(|| {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
+        self.rain.wake(&gpu.device, self.nature.over_layouts());
         // Pas de saccade quand apparaît le premier modèle à cartes chargé en cours de partie.
         self.ensure_detail(&gpu.device, msaa);
         for samples in [msaa, 1] {
@@ -768,6 +769,7 @@ impl Renderer3d {
         if let Some(crowd) = &self.crowd {
             crowd.plan(&mut jobs);
         }
+        self.rain.plan(&mut jobs);
         self.background.run(jobs, hurry);
     }
 

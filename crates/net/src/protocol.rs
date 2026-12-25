@@ -77,9 +77,10 @@ pub struct AccountProof {
 /// envoyées au serveur (message `script_error`) ;
 /// 26 = équipement des voitures (composant `VehicleEquipment` : ouvertures, boîte manuelle, boutons)
 /// et demande à la boîte dans l'état de la voiture conduite (un octet) ;
-/// 27 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
+/// 27 : pris par la phase 204, qui rejoint le même lot ;
+/// 28 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
 /// glaces automatiques.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

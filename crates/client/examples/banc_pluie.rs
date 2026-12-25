@@ -129,13 +129,7 @@ impl Game {
             .map(|_| ())
         };
         let road = json!({"base_color": [0.1, 0.1, 0.1, 1.0], "roughness": 0.9});
-        place(
-            "sol".into(),
-            "@plan",
-            [0.0; 3],
-            [3000.0, 1.0, 3000.0],
-            road,
-        )?;
+        place("sol".into(), "@plan", [0.0; 3], [3000.0, 1.0, 3000.0], road)?;
         for i in 0..40 {
             let (side, z) = (if i % 2 == 0 { -1.0 } else { 1.0 }, -20.0 * (i / 2) as f32);
             let wall = json!({"base_color": [0.55, 0.4, 0.3, 1.0], "roughness": 0.8});
@@ -188,7 +182,8 @@ struct Spent {
     passes: BTreeMap<String, f64>,
 }
 
-fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32, name: &str) -> Result<Spent> {
+fn measure(o: &Options, renderer: &mut OffscreenRenderer, rain: f32) -> Result<Spent> {
+    let name = if rain > 0.0 { "pluie" } else { "sec" };
     let root = std::env::temp_dir().join("se-banc-pluie");
     std::fs::create_dir_all(&root)?;
     let mut game = Game::new(root.clone(), rain)?;
@@ -284,8 +279,8 @@ fn main() -> Result<()> {
     for round in 0..o.rounds {
         // Une fois sur deux dans l'autre ordre.
         let wet_first = round % 2 == 1;
-        let first = measure(&o, &mut renderer, if wet_first { o.rain } else { 0.0 }, "a")?;
-        let second = measure(&o, &mut renderer, if wet_first { 0.0 } else { o.rain }, "b")?;
+        let first = measure(&o, &mut renderer, if wet_first { o.rain } else { 0.0 })?;
+        let second = measure(&o, &mut renderer, if wet_first { 0.0 } else { o.rain })?;
         let (dry, wet) = if wet_first {
             (second, first)
         } else {

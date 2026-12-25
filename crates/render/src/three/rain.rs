@@ -13,7 +13,7 @@ use crate::three::cover;
 use crate::three::lamp::LampKind;
 use crate::three::lighting::PointLight;
 use crate::three::nature::{NatureTargets, Sky};
-use crate::three::pipelines::RenderPipeline;
+use crate::three::pipelines::{Job, Later, RenderPipeline};
 
 /// Demi-côtés (m) des boîtes de gouttes.
 const BOXES: [f32; 3] = [2.5, 8.0, 24.0];
@@ -105,7 +105,7 @@ fn volume(k: usize) -> f32 {
 }
 
 struct Engine {
-    pipeline: RenderPipeline,
+    pipeline: Later<RenderPipeline>,
     uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
 }
@@ -120,8 +120,20 @@ pub(crate) struct RainRenderer {
 }
 
 impl RainRenderer {
-    /// Prépare une image ; crée le pipeline à la première goutte. `groups` : dispositions du
-    /// ciel, de la profondeur et de l'abri.
+    /// Prévoit le pipeline, à créer à côté du jeu : la première goutte n'arrête pas l'image.
+    /// `groups` : dispositions du ciel, de la profondeur et de l'abri.
+    pub(crate) fn wake(&mut self, device: &wgpu::Device, groups: [&wgpu::BindGroupLayout; 3]) {
+        self.engine
+            .get_or_insert_with(|| Engine::new(device, groups));
+    }
+
+    pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
+        if let Some(engine) = &self.engine {
+            engine.pipeline.plan(jobs);
+        }
+    }
+
+    /// Prépare une image ; mêmes `groups` que [`Self::wake`].
     pub(crate) fn prepare(
         &mut self,
         gpu: &GpuContext,
@@ -138,7 +150,9 @@ impl RainRenderer {
             return;
         }
         let uniform = self.fill(&input, last);
-        let engine = self.engine.get_or_insert_with(|| Engine::new(gpu, groups));
+        let engine = self
+            .engine
+            .get_or_insert_with(|| Engine::new(&gpu.device, groups));
         gpu.queue
             .write_buffer(&engine.uniform, 0, bytemuck::bytes_of(&uniform));
     }
@@ -234,7 +248,7 @@ impl RainRenderer {
         let Some(engine) = self.engine.as_ref().filter(|_| self.counts != [0; 3]) else {
             return;
         };
-        pass.set_pipeline(&engine.pipeline);
+        pass.set_pipeline(engine.pipeline.get());
         pass.set_bind_group(3, &engine.group, &[]);
         for (first, count) in [0, FIRST_SPLASH, FIRST_SPRAY].into_iter().zip(self.counts) {
             if count > 0 {
@@ -245,8 +259,7 @@ impl RainRenderer {
 }
 
 impl Engine {
-    fn new(gpu: &GpuContext, [nature, depth, cover]: [&wgpu::BindGroupLayout; 3]) -> Self {
-        let device = &gpu.device;
+    fn new(device: &wgpu::Device, [nature, depth, cover]: [&wgpu::BindGroupLayout; 3]) -> Self {
         let own = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.rain_layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -269,11 +282,16 @@ impl Engine {
             bind_group_layouts: &[Some(nature), Some(depth), Some(cover), Some(&own)],
             immediate_size: 0,
         });
-        let pipeline = NatureTargets::strip_pipeline(
-            device,
-            ("se_render.rain", &layout),
-            (&shader, "vs_rain", "fs_rain"),
-        );
+        let pipeline = Later::new({
+            let device = device.clone();
+            move || {
+                NatureTargets::strip_pipeline(
+                    &device,
+                    ("se_render.rain", &layout),
+                    (&shader, "vs_rain", "fs_rain"),
+                )
+            }
+        });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("se_render.rain_uniform"),
             size: std::mem::size_of::<RainUniform>() as u64,
