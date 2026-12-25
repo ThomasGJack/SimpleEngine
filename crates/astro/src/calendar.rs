@@ -141,7 +141,7 @@ pub fn sidereal_angle(ut: f64) -> f64 {
     let t = d / 36_525.0;
     // Les tours entiers sont ôtés d'abord : l'arrondi reste sous le millionième de degré.
     let turns = (d.rem_euclid(1.0) + 0.779_057_273_264 + 0.002_737_811_911_354_48 * d).fract();
-    let precession = (0.014_506 + 4612.156_534 * t + 1.391_581_7 * t * t) / 3600.0;
+    let precession = (0.014_506 + 4_612.156_534 * t + 1.391_581_7 * t * t) / 3600.0;
     (turns * TAU + precession.to_radians()).rem_euclid(TAU)
 }
 

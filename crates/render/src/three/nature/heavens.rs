@@ -578,7 +578,7 @@ fn to_half(v: f32) -> u16 {
 
 /// Remplit la texture.
 pub(super) fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture) {
-    let half: Vec<[u16; 4]> = (SKY_MAP.iter()).map(|t| t.map(|v| to_half(v))).collect();
+    let half: Vec<[u16; 4]> = (SKY_MAP.iter()).map(|t| t.map(to_half)).collect();
     queue.write_texture(
         texture.as_image_copy(),
         bytemuck::cast_slice(&half),
@@ -632,21 +632,24 @@ mod tests {
 
     #[test]
     fn the_milky_way_shines_toward_its_center() {
-        let sum = |l: f32, b: f32| {
-            let (l, b) = (l.to_radians(), b.to_radians());
-            milky_way(Vec3::new(b.cos() * l.cos(), b.cos() * l.sin(), b.sin())).y
+        // Moyenne d'une région : un point isolé peut tomber sur un nuage sombre.
+        let around = |l: f32, b: f32| {
+            let mut sum = 0.0;
+            for x in -8..=8 {
+                for y in -4..=4 {
+                    let l = (l + x as f32 * 3.0).to_radians();
+                    let b = (b + y as f32 * 2.5).to_radians();
+                    sum += milky_way(Vec3::new(b.cos() * l.cos(), b.cos() * l.sin(), b.sin())).y;
+                }
+            }
+            sum / (17 * 9) as f32
         };
+        let (center, edge, pole) = (around(0.0, 0.0), around(180.0, 0.0), around(0.0, 80.0));
+        println!("centre {center:.2e}, anticentre {edge:.2e}, pôle {pole:.2e}");
         let started = std::time::Instant::now();
-        println!(
-            "centre {:.2e}, Cygne {:.2e}, anticentre {:.2e}, pôle {:.2e}",
-            sum(2.0, -5.0),
-            sum(80.0, 1.0),
-            sum(180.0, 0.0),
-            sum(0.0, 90.0)
-        );
         LazyLock::force(&SKY_MAP);
         println!("carte en {:?}", started.elapsed());
-        assert!(sum(2.0, -5.0) > 1.5 * sum(180.0, 0.0));
-        assert!(sum(180.0, 0.0) > 2.0 * sum(0.0, 90.0));
+        assert!(center > 1.5 * edge);
+        assert!(edge > 2.0 * pole);
     }
 }

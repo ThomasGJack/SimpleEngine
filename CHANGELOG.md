@@ -7,6 +7,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Le vrai ciel d'une ville et d'une date.** Soleil, lune, planètes et étoiles sont à leur place, de 1950 à 2100, avec les phases de la lune, les éclipses, la voie lactée et les étoiles filantes des bonnes nuits. Une ville et une date suffisent : section « Ciel réel » de l'inspecteur, ou outil `place_sky`. `visible_sky` dit ce qu'on voit à l'œil nu.
+- **Des nuits qui suivent la lune.** Clair de lune avec ses ombres, nuit noire sans lune, ciel pâli par la lumière des villes, bleu du crépuscule. Les scènes sans ville choisie gardent leur lumière de nuit.
+- **Des mondes inventés** : autre soleil, une ou deux lunes avec leurs phases (`set_heavens`).
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.

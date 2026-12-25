@@ -1,6 +1,8 @@
 //! Critère de la phase 211 : cent lieux et dates de 1950 à 2100, comparés à l'éphéméride DE423 du
 //! JPL (`tools/ciel/ephemerides.py`), et des éclipses connues.
 
+#![allow(clippy::unwrap_used)]
+
 use glam::DVec3;
 use se_astro::{Date, EPOCH, Ephemeris, PLANETS, Place, Seen, SkyView, rise_and_set};
 use serde_json::Value;

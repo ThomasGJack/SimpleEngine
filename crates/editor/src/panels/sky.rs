@@ -1,7 +1,7 @@
 //! « Ciel et météo » dans l'inspecteur (phase 159), pour l'entité de l'`Environment` : nuages,
 //! averses et orages. Mêmes outils que l'IA (`set_sky`, `add_weather`, `remove_weather`), donc
 //! mêmes commandes annulables. « Saisons » (phase 162) règle la date, le climat et la vitesse de
-//! l'année par les outils `season_*`.
+//! l'année par les outils `season_*`. « Ciel réel » (phase 211) est dans `heavens`.
 
 use bevy_ecs::entity::Entity;
 use egui::{RichText, Ui};
@@ -17,7 +17,7 @@ use super::Viewer;
 #[derive(Default)]
 pub struct SkySection {
     pending: Option<(EntityId, CloudCover)>,
-    message: String,
+    pub(super) message: String,
 }
 
 fn kind_name(kind: WeatherSystemKind) -> &'static str {
@@ -94,6 +94,7 @@ impl Viewer<'_> {
                 };
                 self.living_sky_ui(ui, id, (&env, &sky));
             });
+        self.heavens_ui(ui, &env);
         self.seasons_ui(ui, &env);
         if !self.ui_state.sky.message.is_empty() {
             ui.label(RichText::new(&self.ui_state.sky.message).color(color::warn()));

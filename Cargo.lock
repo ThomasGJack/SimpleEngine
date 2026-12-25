@@ -1817,6 +1817,7 @@ dependencies = [
  "se_anim",
  "se_assetpipe",
  "se_assets",
+ "se_astro",
  "se_audio",
  "se_brain",
  "se_build",

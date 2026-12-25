@@ -735,6 +735,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["set_sky"]),
     },
     EditorAction {
+        label: "Astres visibles",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["visible_sky"]),
+    },
+    EditorAction {
+        label: "Deux lunes",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["set_heavens"]),
+    },
+    EditorAction {
+        label: "Ciel de la Terre",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["set_heavens"]),
+    },
+    EditorAction {
+        label: "(réglages) ville, date, heure, lumière des villes",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["place_sky"]),
+    },
+    EditorAction {
         label: "Averse, Orage et Front orageux",
         place: "Inspecteur (Ciel et météo)",
         mcp: tools(&["add_weather", "remove_weather"]),

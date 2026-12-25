@@ -161,7 +161,7 @@ fn sun(t: f64) -> DVec3 {
     let (m, d) = (sun_anomaly(t), elongation(t));
     let earth = 100.466 + 35_999.373 * t;
     let venus = (50.416 + 58_517.803_9 * t - earth).to_radians();
-    let jupiter = (earth - 34.351 - 3034.905_7 * t).to_radians();
+    let jupiter = (earth - 34.351 - 3_034.905_7 * t).to_radians();
     let waves = [
         1.0,
         m.sin(),
@@ -198,8 +198,8 @@ fn orbit(planet: Planet, t: f64) -> DVec3 {
         (50.08 + 1222.114 * t).to_radians(),
     );
     for ((k, turn), near) in (tables::PULLS.iter())
-        .zip(turn.chunks_exact(2))
-        .zip(near.chunks_exact(2))
+        .zip(turn.as_chunks::<2>().0)
+        .zip(near.as_chunks::<2>().0)
     {
         let (s, c) = (f64::from(k[0]) * ju + f64::from(k[1]) * sa).sin_cos();
         longitude += turn[0] * s + turn[1] * c;
@@ -250,7 +250,7 @@ impl Ephemeris {
             }
             seen * AU
         });
-        let node = (125.044_52 - 1934.136_261 * t).to_radians();
+        let node = (125.044_52 - 1_934.136_261 * t).to_radians();
         let tilt = tilt(t);
         // L'équateur de la lune penche de 1,54° sur l'écliptique, à l'opposé de son orbite.
         let lean = 1.543_f64.to_radians();
