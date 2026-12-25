@@ -28,7 +28,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Modifié
 - **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
-- **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
 - **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
 
 ### Interne
