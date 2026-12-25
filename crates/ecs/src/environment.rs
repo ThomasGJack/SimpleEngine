@@ -494,10 +494,16 @@ impl Environment {
             } else if year.seconds_per_day > 0.0 {
                 year.day += f64::from(dt / year.seconds_per_day);
             }
-            // La neige est calculée par le climat (crate `se_seasons`).
+            // La neige est calculée par le climat (crate `se_seasons`), s'il y en a un.
             self.season = year.season();
             return;
         }
+        self.settle_snow(dt);
+    }
+
+    /// Neige qui tombe ou fond pendant `dt` secondes, sans [`crate::Climate`]. [`Self::advance`]
+    /// s'en charge tant qu'il n'y a pas de date.
+    pub fn settle_snow(&mut self, dt: f32) {
         if self.weather == Weather::Snow {
             self.snow = (self.snow + dt * Self::SNOW_RATE).min(1.0);
         } else {
@@ -571,6 +577,34 @@ impl Environment {
     pub fn real_sky(&self) -> Option<SkyView> {
         let (place, ut) = self.moment()?;
         Some(SkyView::new(&Ephemeris::at(ut), place, ut))
+    }
+
+    /// Où se trouve une lune inventée : direction, et direction du soleil (unitaires, vers
+    /// l'astre). Elle suit le chemin du soleil, en retard selon son âge.
+    #[must_use]
+    pub fn invented_moon(&self, moon: &crate::Moon) -> [[f32; 3]; 2] {
+        // Sans date : la mi-juillet, comme les étoiles.
+        let clock = self.year.unwrap_or(YearClock {
+            day: 195.0,
+            ..YearClock::default()
+        });
+        // Heure du soleil : celle de l'horloge, corrigée de la longitude.
+        let ahead = (clock.place).map_or(0.0, |p| p.longitude / 15.0 - p.utc_offset);
+        let hour = self.time_of_day + ahead;
+        let day = self.year.map_or(0.0, |y| y.day.floor());
+        let age = moon.age(day + f64::from(hour) / 24.0);
+        let path = |age: f64| {
+            let there = YearClock {
+                day: f64::from(clock.day_of_year()) + age * YearClock::DAYS,
+                place: None,
+                ..clock
+            };
+            there.to_sun(hour - (age * 24.0) as f32)
+        };
+        let lean = moon.tilt.to_radians() * (age as f32 * 1.085 * std::f32::consts::TAU).sin();
+        let [x, y, z] = path(age);
+        let (s, c) = lean.sin_cos();
+        [[x, y * c - z * s, y * s + z * c], path(0.0)]
     }
 
     /// Hauteur du soleil, de −1 (minuit) à 1 (zénith).

@@ -6238,6 +6238,7 @@ version = "0.2.2"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_astro",
  "se_core",
  "se_destruction",
  "se_ecs",
@@ -6272,6 +6273,7 @@ dependencies = [
  "se_anim",
  "se_assetpipe",
  "se_assets",
+ "se_astro",
  "se_audio",
  "se_brain",
  "se_build",
@@ -6588,6 +6590,7 @@ dependencies = [
  "pollster",
  "rayon",
  "se_anim",
+ "se_astro",
  "se_color",
  "se_ecs",
  "se_shader",

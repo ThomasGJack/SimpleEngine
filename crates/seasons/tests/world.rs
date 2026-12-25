@@ -19,6 +19,7 @@ fn world(day: f64, seconds_per_day: f32) -> World {
     world.spawn((
         Environment {
             year: Some(YearClock {
+                place: None,
                 day,
                 seconds_per_day,
                 latitude: 46.0,
