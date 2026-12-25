@@ -173,8 +173,8 @@ impl ReferenceFall {
             },
             Self::Faint => FallScene {
                 launch: Launch {
-                    velocity: [0.0, 0.0, -0.38],
-                    tone: 0.05,
+                    velocity: [0.0, 0.0, -0.3],
+                    tone: 0.1,
                     ..Launch::default()
                 },
                 pelvis_speed: 2.3,
@@ -228,7 +228,7 @@ impl ReferenceFall {
                 ],
                 start: Vec3::new(0.0, 1.0, 0.0),
                 launch: Launch {
-                    velocity: [0.0, 1.5, -1.6],
+                    velocity: [0.0, 1.0, -2.6],
                     ..Launch::default()
                 },
                 pelvis_speed: 4.8,

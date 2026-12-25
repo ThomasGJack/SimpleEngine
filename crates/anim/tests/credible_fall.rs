@@ -242,8 +242,8 @@ fn gets_up_clear_of_walls_a_hundred_kilometres_away() {
 /// toucher aux chutes : `cargo test --release -p se_anim --test credible_fall -- --ignored`.
 /// `SE_SEED=400` joue les 400 poussées suivantes de chaque sens.
 ///
-/// Relevé le 25 décembre 2026 sur trois séries : 7, 3 et 6 défauts, tous un membre qui frôle un
-/// meuble ou une marche pendant une à trois images, avec ou sans le vol exact de la phase 179.
+/// Relevé le 25 décembre 2026 sur trois séries : 5, 4 et 4 défauts, surtout un membre qui frôle
+/// un meuble ou une marche pendant une à trois images.
 #[test]
 #[ignore = "balayage de 1200 chutes"]
 fn large_sweep_of_falls() {
