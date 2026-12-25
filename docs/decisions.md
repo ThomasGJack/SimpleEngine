@@ -3039,6 +3039,9 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Qualités basse et moyenne | Hauteur, température dans la flamme et vitesse au pied et à 1,50 m promises partout ; battement, vitesse de 0,60 à 1,20 m et température au-dessus de la flamme promis à partir de « haute » | En basse, cellules de 5 cm : les bouffées sont trop lentes d'un tiers. En moyenne, l'axe est trop chaud de 23 à 31 % et trop rapide de 15 à 19 % entre 0,60 et 1,50 m. Le critère de la phase porte sur « haute » |
 | Qualité ultra | Réglée à part au-delà de 8 cellules par longueur de feu ; tout est promis, sauf la vitesse au point le plus haut (1,50 m à 60 kW, 2,86 m à 300 kW) | Les deux feux y tiennent onze critères sur douze ; à ce point, le gaz monte 17 % trop lentement pour 15 % admis. Corriger ce point fait sortir la température juste au-dessus de la flamme de sa tolérance |
 | Feu lointain | Hauteur et chaleur de la flamme gardées à 10 % près avec quatre fois moins de cellules ; sa fumée monte jusqu'à 40 % trop vite et ses bouffées sont plus lentes | De loin, seules la hauteur, la lumière et la chaleur se voient |
+| Air vide autour d'un feu | Marqué par une lumière nulle dans la grille d'éclairage de la fumée ; l'affichage y lit une texture au lieu de cinq | La plus grande part de la zone d'un feu est vide. Image identique à 0,06 % des pixels près |
+| Pas de l'affichage | Jamais plus courts que 0,6 cellule fine ; la qualité n'en donne plus que le nombre le plus grand | Des pas plus courts relisaient les mêmes cellules |
+| Coût d'un feu | Le profil de l'image compte aussi le calcul du gaz (« feux et fumées (calcul) ») | Ce calcul part avant l'image : la mesure l'oubliait |
 | Précision des relevés | Un relevé de 30 s varie de 3 à 5 points d'un essai à l'autre | La flamme est turbulente : un écart d'un point sur la loi ne veut rien dire |
 
 ## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25

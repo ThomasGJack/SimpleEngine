@@ -261,6 +261,8 @@ pub(crate) struct GpuTimer {
     pub last: Vec<PassTime>,
     pub last_total: f32,
     recording: bool,
+    /// Image déjà commencée par le calcul des feux et des fumées.
+    opened: bool,
 }
 
 impl GpuTimer {
@@ -300,6 +302,7 @@ impl GpuTimer {
             last: Vec::new(),
             last_total: 0.0,
             recording: false,
+            opened: false,
         }
     }
 
@@ -310,6 +313,9 @@ impl GpuTimer {
     /// Début d'une image : lit le résultat prêt, lance la lecture de l'image copiée
     /// (soumise depuis), et décide si cette image peut être mesurée.
     pub fn begin_frame(&mut self, device: &wgpu::Device) {
+        if std::mem::take(&mut self.opened) {
+            return;
+        }
         self.marks.clear();
         self.recording = false;
         if self.query.is_none() {
@@ -321,6 +327,21 @@ impl GpuTimer {
             self.start_map();
         }
         self.recording = self.state.load(Ordering::Acquire) == FREE;
+    }
+
+    /// Commence l'image avant [`Self::begin_frame`], pour un travail soumis à part.
+    pub fn open_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.opened = false;
+        self.begin_frame(device);
+        if self.recording {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("se_render.profile_open"),
+            });
+            self.mark(&mut encoder, "début");
+            queue.submit(std::iter::once(encoder.finish()));
+        }
+        // Mesurée ou non, l'image est ouverte : la mesurer sans ce travail la ferait croire légère.
+        self.opened = true;
     }
 
     fn start_map(&mut self) {

@@ -97,8 +97,11 @@ impl Renderer3d {
                     label: Some("se_render.early"),
                 })
         });
-        self.timer
-            .mark(early.as_mut().unwrap_or(&mut *encoder), "début");
+        // La première marque ouvre l'image : son nom ne sert que si un calcul la précède.
+        self.timer.mark(
+            early.as_mut().unwrap_or(&mut *encoder),
+            "feux et fumées (calcul)",
+        );
         // Phase 121 : une seule caméra à la fois (historique), sans MSAA (la TAA lisse les bords).
         let rt_light = settings.ray_tracing.wants_path_lighting()
             && self.rt.is_some()
@@ -755,6 +758,7 @@ impl Renderer3d {
         self.mark_pass(gpu, encoder, "sonde de reflets");
         if self.volumes.count() > 0 {
             self.light_volumes(gpu, encoder);
+            self.mark_pass(gpu, encoder, "lumière dans la fumée");
             self.mark_pass(gpu, encoder, "lumière dans la fumée");
         }
         cpu.mark("ombres et sondes (enregistrement)");

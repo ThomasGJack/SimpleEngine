@@ -3,6 +3,8 @@
 
 // Largeur d'une langue de flamme, en cellules fines.
 const TONGUE_WIDTH: f32 = 2.2;
+// Pas le plus court de la marche, en cellules fines.
+const FINEST_STEP: f32 = 0.6;
 
 struct ViewParams {
     view_proj: mat4x4<f32>,
@@ -168,6 +170,12 @@ fn volume_sample(world: vec3<f32>, cos_sun: f32) -> Sample {
     // Entre deux pas de simulation, le gaz continue sur sa lancée.
     let v = textureSampleLevel(vel_tex, linear_clamp, uvw, 0.0).xyz;
     uvw -= v * P.light.w / size;
+    var out: Sample;
+    // Lumière nulle : air vide (voir `cs_light`), rien à lire de plus.
+    let l = textureSampleLevel(light_tex, linear_clamp, uvw, 0.0);
+    if l.r <= 0.0 {
+        return out;
+    }
     // La puissance des flammes est rangée avec la vitesse, un pas avant les scalaires.
     var flame = textureSampleLevel(vel_tex, linear_clamp, uvw - v * P.time.x / size, 0.0).w;
     // De loin, les langues sont plus petites qu'un pixel.
@@ -184,11 +192,9 @@ fn volume_sample(world: vec3<f32>, cos_sun: f32) -> Sample {
     if P.misc.w < 0.5 {
         e = min(e, inside_p.y);
     }
-    var out: Sample;
     let fade = smoothstep(0.0, 0.1, e);
     out.extinction = m.extinction * fade;
     out.flame = flame_emission(flame) * fade;
-    let l = textureSampleLevel(light_tex, linear_clamp, uvw, 0.0);
     let tau = -log(max(l.a, 1e-6));
     let a = m.albedo * 0.5;
     // Soleil : diffusion simple dirigée, puis diffusions suivantes de plus en plus isotropes.
@@ -201,6 +207,11 @@ fn volume_sample(world: vec3<f32>, cos_sun: f32) -> Sample {
 
 fn dither(pixel: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(floor(pixel) + V.target_size.zw, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// Nombre de pas sur `length` mètres : un pas plus court que FINEST_STEP cellule n'apprend rien.
+fn steps_over(length: f32, most: u32) -> u32 {
+    return clamp(u32(ceil(length / (FINEST_STEP * P.mesh.origin_h.w))), 1u, most);
 }
 
 // rgb prémultiplié, a : opacité.
@@ -238,7 +249,7 @@ fn fs_volume(in: VolumeOut) -> SceneOut {
     if span.far <= span.near {
         discard;
     }
-    let c = march(in.clip.xy, span, span.near, span.far, u32(V.eye.w));
+    let c = march(in.clip.xy, span, span.near, span.far, steps_over(span.far - span.near, u32(V.eye.w)));
     if c.a < 0.0005 {
         discard;
     }

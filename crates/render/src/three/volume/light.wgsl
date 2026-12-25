@@ -27,13 +27,22 @@ fn cs_light(@builtin(global_invocation_id) gid: vec3<u32>) {
     let at = (vec3<f32>(gid) + 0.5) * 2.0;
     let p = place_of(at);
     let world = P.mesh.origin_h.xyz + p;
-    // Rien à éclairer ici ni autour : on s'arrête.
+    // Rien à éclairer ni à montrer ici ni autour : une lumière nulle, que l'affichage prend pour
+    // de l'air vide (voir `volume_sample`).
     var dense = 0.0;
-    for (var k = 0; k < 8; k++) {
-        let o = vec3<f32>(f32(k & 1), f32((k >> 1) & 1), f32((k >> 2) & 1)) * 4.0 - 2.0;
-        dense = max(dense, extinction_at(clamp(place_of(at + o), vec3<f32>(0.0), size)));
+    var flame = 0.0;
+    // Ce que le gaz emporte d'un pas au suivant : la flamme se lit un pas plus tôt.
+    let cells = vec3<f32>(P.dims.xyz);
+    let v = textureSampleLevel(vel_in, linear_clamp, at / cells, 0.0).xyz * P.time.x / widths(vec3<i32>(at));
+    // Les huit cellules fines d'ici, puis leurs voisines.
+    for (var k = 0; k < 16; k++) {
+        let corner = vec3<f32>(f32(k & 1), f32((k >> 1) & 1), f32((k >> 2) & 1)) - 0.5;
+        let q = at + corner * select(1.0, 4.0, k > 7);
+        dense = max(dense, extinction_at(clamp(place_of(q), vec3<f32>(0.0), size)));
+        flame = max(flame, textureSampleLevel(vel_in, linear_clamp, q / cells, 0.0).w);
+        flame = max(flame, textureSampleLevel(vel_in, linear_clamp, (q - v) / cells, 0.0).w);
     }
-    if dense < 1e-4 {
+    if dense < 1e-4 && flame <= 0.0 {
         textureStore(light_out, vec3<i32>(gid), vec4<f32>(0.0, 0.0, 0.0, 1.0));
         return;
     }
@@ -79,5 +88,5 @@ fn cs_light(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Épaisseur optique vers le soleil : la diffusion multiple se dose à l'affichage.
         sun = exp(-optical_depth(p, to_sun, reach, 10)) * medium_sun(world);
     }
-    textureStore(light_out, vec3<i32>(gid), vec4<f32>(fluence, sun));
+    textureStore(light_out, vec3<i32>(gid), vec4<f32>(max(fluence, vec3<f32>(1e-5)), sun));
 }

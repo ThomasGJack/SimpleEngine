@@ -80,6 +80,7 @@ fn cost(quality: Quality, images: u32) {
     let mut bare = 0.0;
     for (name, volumes) in cases {
         let mut costs = Vec::new();
+        let mut passes = std::collections::BTreeMap::<String, f32>::new();
         // Les premières images préparent les shaders et laissent les feux s'installer.
         for i in 0..images + warmup {
             let frame = Frame3d {
@@ -93,7 +94,11 @@ fn cost(quality: Quality, images: u32) {
             r.draw_3d(&frame).unwrap();
             r.gpu().wait_idle().unwrap();
             if i >= warmup {
-                costs.push(r.renderer_3d().unwrap().profile().gpu_ms);
+                let profile = r.renderer_3d().unwrap().profile();
+                costs.push(profile.gpu_ms);
+                for pass in &profile.passes {
+                    *passes.entry(pass.name.clone()).or_default() += pass.ms / images as f32;
+                }
             }
         }
         costs.sort_by(f32::total_cmp);
@@ -106,6 +111,9 @@ fn cost(quality: Quality, images: u32) {
             "{name:28} {mean:6.2} ms ({:+.2}), 1 % des images au-dessus de {slow:.2} ms",
             mean - bare
         );
+        for (name, ms) in passes.iter().filter(|(_, ms)| **ms > 0.02) {
+            println!("    {ms:6.3} ms  {name}");
+        }
     }
 }
 

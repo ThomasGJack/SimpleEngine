@@ -12,7 +12,7 @@ fn fs_volume_oit(in: VolumeOut) -> OitOut {
         return out;
     }
     let ds = (span.far - span.near) / f32(SLICES);
-    let steps = max(u32(V.eye.w) / SLICES, 2u);
+    let steps = steps_over(ds, max(u32(V.eye.w) / SLICES, 2u));
     var transmit = 1.0;
     for (var k = 0u; k < SLICES; k++) {
         let a = span.near + f32(k) * ds;

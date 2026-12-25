@@ -36,6 +36,9 @@ impl Renderer3d {
         self.follow_origin(frame.origin);
         // Le second œil d'une image stéréo montre l'état calculé pour le premier.
         if !frame.stereo.is_some_and(|s| s.second) {
+            if !frame.volumes.is_empty() {
+                self.timer.open_frame(&gpu.device, &gpu.queue);
+            }
             self.volume_lights = self.volumes.simulate(
                 gpu,
                 &VolumeInput {
