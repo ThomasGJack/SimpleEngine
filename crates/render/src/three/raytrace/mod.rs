@@ -29,6 +29,8 @@ pub(crate) use hybrid::{
     GBuffer, HybridOutput, HybridRequest, HybridTracer, MAX_LAMPS, PathRequest, RayScene, RtFrame,
     bounce_max_source, smooth_source,
 };
+#[cfg(test)]
+pub(crate) use light::light_filters_source;
 pub(crate) use light::{LightFilters, LightRequest, PathLight};
 
 use super::keyed::KeyMap;
