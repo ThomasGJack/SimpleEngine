@@ -478,14 +478,18 @@ impl WindCache {
         let ready = self.tick + 10 + layout.cells() as u64 / 8000;
         let scenery = Arc::clone(&self.scenery);
         let spare = std::mem::take(&mut self.spare);
+        // La première carte retient la partie : tous les cœurs s'y mettent. Les suivantes se
+        // calculent à côté du jeu, sur un seul fil.
+        let awaited = current.is_none() && !patient;
         let compute = move || {
             let started = Instant::now();
-            let map = finish(layout.solve(scenery, wanted.heading, wanted.roughness, spare));
+            let (heading, z0) = (wanted.heading, wanted.roughness);
+            let map = finish(layout.solve(scenery, heading, z0, spare, awaited));
             (map, started.elapsed().as_secs_f32() * 1000.0)
         };
         self.report.maps += 1;
         // La première carte se calcule pendant le chargement ; les suivantes à côté du jeu.
-        if current.is_none() && !patient {
+        if awaited {
             let (map, ms) = compute();
             self.report.map_ms = ms;
             self.adopt(wanted, Some(map));
@@ -506,6 +510,7 @@ impl WindCache {
                     wanted.heading,
                     wanted.roughness,
                     Spare::default(),
+                    false,
                 ))
             }
         };
