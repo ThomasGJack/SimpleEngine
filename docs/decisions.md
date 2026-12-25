@@ -2902,6 +2902,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Poteau de béton heurté par une voiture | Elle garde au moins 0,7 de sa vitesse (0,8 avant) | Le test passait parce que la limite de 800 débris effaçait le poteau avant le contact ; il pèse 780 kg |
 | Gravats qui glissent encore | Comparés à part des morceaux posés dans le test en ligne (30 cm contre 5 cm) | Déjà vrai dans le lot 23 seul : quelques morceaux coincés bougent encore après 40 s, six fois sur huit |
 | Détail variable (phase 184) | Aucun lien pour l'instant | Un objet fissuré est un seul solide et un trait : il n'y a pas de détail à réduire |
+| Mur frappé très fort | L'énergie qui traverse un mur de béton, de pierre ou de brique l'écrase : loi CEA-EDF (Berriaud, 1978). 1 % de cette énergie ouvre des fissures | Une demi-tonne à 90 km/h ne laissait que 12 pans de 1 m² ; elle en fait maintenant 203. La loi est mesurée sur du béton armé, de 20 à 200 m/s : la brique, la pierre et les chocs plus lents la prolongent. Le 1 % est une valeur choisie. Rien ne change pour le verre et le bois, ni pour la vitesse gardée par ce qui frappe |
+| Débit des morceaux | Ils laissent d'avance aux objets de quoi prendre moitié plus | Les morceaux partaient en rafale, puis les objets qui cassent prenaient encore 3 Ko/s dans la même seconde : 20,3 Ko/s pour sept voitures dans sept obstacles, 19,0 après |
 
 ## Sons de référence (phase 195) — 2026-12-25
 

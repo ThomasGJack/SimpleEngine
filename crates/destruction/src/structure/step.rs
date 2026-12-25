@@ -1621,6 +1621,7 @@ fn fold_with(all: &mut Structures, target: Entity, impact: &Impact) -> Option<Fo
         radius: 0.0,
         energy: h.energy as f32,
         absorbed: taken as f32,
+        crushed: 0.0,
     };
     Some((failure, h.index, torn))
 }
