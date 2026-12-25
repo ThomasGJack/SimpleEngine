@@ -397,6 +397,11 @@ fn flesh_over(in: VertexIn, skin: SkinIn, m: mat4x4<f32>, position: vec3<f32>, n
     );
 }
 
+// Teinte d'un sommet, celle de la carte de déformation si elle est demandée.
+fn flesh_tint(f: Fleshed, tint: vec4<f32>) -> vec4<f32> {
+    return select(tint, vec4<f32>(strain_color(f.strain), 1.0), f.strain >= 0.0);
+}
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
     return transform_vertex(in, in.position, in.normal, 0.0);
@@ -407,7 +412,9 @@ fn vs_main(in: VertexIn) -> VertexOut {
 fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     let m = skin_matrix(in, skin);
     let f = flesh_over(in, skin, m, in.position, in.normal);
-    return transform_vertex(in, f.position, f.normal, 0.0);
+    var out = transform_vertex(in, f.position, f.normal, 0.0);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 // Maillage dont la matière a des cartes ou des couleurs de sommets.
@@ -462,7 +469,9 @@ fn vs_detail_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec4<u32>
     let m = skin_matrix(in, skin);
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
     let f = flesh_over(in, skin, m, in.position, in.normal);
-    return detail_vertex(in, f.position, f.normal, turn, detail);
+    var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 @vertex
@@ -477,7 +486,9 @@ fn vs_detail_morph_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec
     let m = skin_matrix(in, skin);
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
     let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
-    return detail_vertex(in, f.position, f.normal, turn, detail);
+    var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 // Coque de contour (matériaux avec `outline`).
@@ -543,7 +554,9 @@ fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u
     let morphed = apply_morphs(in, vertex);
     let m = skin_matrix(in, skin);
     let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
-    return transform_vertex(in, f.position, f.normal, 0.0);
+    var out = transform_vertex(in, f.position, f.normal, 0.0);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 const PI: f32 = 3.14159265;

@@ -87,7 +87,7 @@ pub use eval::{
     PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, entity_palettes,
     evaluate_entity, has_advanced_anim, is_authored_clip,
 };
-pub use falls::{Block, FallScene, REFERENCE_MASS, ReferenceFall};
+pub use falls::{Block, FallScene, REFERENCE_MASS, ReferenceFall, Staging};
 pub use flesh::{BodySkin, BoneSkin, ImpactSample, ImpactTrace, Impulses};
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
 pub use getup::{Lying, getup_pose};

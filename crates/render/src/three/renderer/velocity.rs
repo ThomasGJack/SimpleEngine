@@ -6,6 +6,7 @@
 //! placement et leur pose d'une image à l'autre. Une passe redessine ces seuls objets : rien
 //! n'est ajouté au coût d'une scène immobile.
 
+use super::frame::FleshLook;
 use super::*;
 use crate::three::brdf::FLESH_WGSL;
 use crate::three::pipelines::RenderPipeline;
@@ -376,7 +377,7 @@ impl Renderer3d {
                     }
                 }
                 kept.1 = palette.len() as u32 - kept.0;
-                if let Some(cells) = frame.flesh(instance) {
+                if let Some((cells, _)) = frame.flesh(instance) {
                     palette.extend_from_slice(cells);
                     flesh = cells.len() as u32;
                 }
@@ -397,7 +398,8 @@ impl Renderer3d {
                 .material
                 .as_ref()
                 .is_some_and(MaterialOverride::is_transparent);
-            if transparent || (kept.1 == 0 && before.transform == instance.transform) {
+            let hidden = instance.flesh.is_some_and(|f| f.look == FleshLook::Hidden);
+            if transparent || hidden || (kept.1 == 0 && before.transform == instance.transform) {
                 continue;
             }
             if model.skeleton.is_some() && kept.1 == 0 {

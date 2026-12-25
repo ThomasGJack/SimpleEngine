@@ -187,7 +187,11 @@ fn flesh_recovers_its_shape_within_a_second() {
     let squashed = gap(&pressed);
     advance(&mut pressed, 1.0, 60);
     let left = gap(&pressed);
-    println!("écrasée de {:.1} mm, {:.1} mm une seconde après", squashed * 1e3, left * 1e3);
+    println!(
+        "écrasée de {:.1} mm, {:.1} mm une seconde après",
+        squashed * 1e3,
+        left * 1e3
+    );
     assert!(squashed > 0.015, "{squashed}");
     assert!(left < 0.002, "{left}");
 }
@@ -243,7 +247,13 @@ fn lighter_flesh_stays_close_to_the_finest() {
             at(1.0)
         );
     }
-    println!("µs par image : {:.0?}", spent.map(|s| s * 1e6 / frames as f64));
+    println!(
+        "µs par image : {:.0?}",
+        spent.map(|s| s * 1e6 / frames as f64)
+    );
     // Critère de la phase : la chair allégée à moins de 2 mm de la complète.
-    assert!(kept[2] < 2.0 && kept[2] <= kept[1] && kept[1] <= kept[0], "{kept:?}");
+    assert!(
+        kept[2] < 2.0 && kept[2] <= kept[1] && kept[1] <= kept[0],
+        "{kept:?}"
+    );
 }

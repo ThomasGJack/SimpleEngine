@@ -13,7 +13,7 @@ use se_physics::{
     Collider3d, ColliderShape3d, Physics3d, Physics3dConfig, QueryFilter3d, physics3d_step,
 };
 use se_render::{
-    Camera3d, ImageData, Frame3d, ModelData, ModelId, ModelInstance, OffscreenRenderer,
+    Camera3d, FleshCells, Frame3d, ImageData, ModelData, ModelId, ModelInstance, OffscreenRenderer,
 };
 
 const SIZE: (u32, u32) = (640, 360);
@@ -111,7 +111,11 @@ fn shoot(
 /// Part des pixels qui diffèrent nettement.
 fn differing(a: &ImageData, b: &ImageData) -> f64 {
     let far = |(p, q): (&[u8], &[u8])| (0..3).any(|k| p[k].abs_diff(q[k]) > 24);
-    let count = a.rgba().chunks(4).zip(b.rgba().chunks(4)).filter(|p| far(*p));
+    let count = a
+        .rgba()
+        .chunks(4)
+        .zip(b.rgba().chunks(4))
+        .filter(|p| far(*p));
     count.count() as f64 / f64::from(a.width() * a.height())
 }
 
@@ -144,7 +148,7 @@ fn drawn_flesh_matches_the_computed_one() {
         ..ModelInstance::new(skinned, l.root)
     };
     let fleshy = ModelInstance {
-        flesh: Some([0, cells.len() as u32]),
+        flesh: Some(FleshCells::new(0, cells.len() as u32)),
         ..bones
     };
     let eye = Vec3::new(1.6, 0.35, 1.0);

@@ -10,7 +10,7 @@
 
 use std::f32::consts::TAU;
 
-use glam::{Affine3A, Mat3A, Mat4, Vec3, Vec3A, Vec4};
+use glam::{Affine3A, Mat3A, Mat4, Quat, Vec3, Vec3A, Vec4};
 
 use super::muscles::{self, JointTorque, Limb, MUSCLES};
 use super::pads::Softness;
@@ -214,8 +214,7 @@ impl FleshBody {
         for i in 0..patches.len() {
             let mut at = skeleton.nodes[body.bones[patches[i].skin].node].parent;
             while let Some(node) = at {
-                patches[i].parent =
-                    (patches.iter()).position(|p| body.bones[p.skin].node == node);
+                patches[i].parent = (patches.iter()).position(|p| body.bones[p.skin].node == node);
                 if patches[i].parent.is_some() {
                     break;
                 }
@@ -253,6 +252,38 @@ impl FleshBody {
     #[must_use]
     pub fn tension(&self) -> &[[f32; MUSCLES.len()]; 2] {
         &self.tension
+    }
+
+    /// Nappe du membre `part`. `side` : 1 du côté +X, −1 de l'autre, sans effet au milieu.
+    #[must_use]
+    pub fn find(&self, part: BodyPart, side: f32) -> Option<usize> {
+        (self.patches.iter()).position(|p| p.part == part && p.side * side >= 0.0)
+    }
+
+    /// Relevé de la nappe `i`.
+    pub(crate) fn bone<'a>(&self, body: &'a BodySkin, i: usize) -> &'a BoneSkin {
+        &body.bones[self.patches[i].skin]
+    }
+
+    /// Direction, dans le plan du relevé de la nappe `i`, de l'angle `turn` (degrés : 0 devant,
+    /// 90 du côté extérieur).
+    pub(crate) fn aim(&self, i: usize, side: f32, turn: f32) -> Vec3A {
+        self.patches[i].aim(side, turn)
+    }
+
+    /// Angles (degrés) du membre `i` par rapport à son porteur, voir [`crate::joints`].
+    #[must_use]
+    pub fn joint_angles(&self, i: usize, pose: &[Mat4]) -> Vec3 {
+        let turned = |i: usize| {
+            let now = self.place(i, pose)?;
+            let turn = unit(&now.matrix3) * unit(&self.patches[i].rest.matrix3).transpose();
+            Some(Quat::from_mat3a(&turn))
+        };
+        let parent = self.patches[i].parent.and_then(turned);
+        match (parent, turned(i)) {
+            (Some(parent), Some(child)) => crate::joints::joint_angles(parent, child),
+            _ => Vec3::ZERO,
+        }
     }
 
     /// Tend les muscles. `torques` : couples donnés par le ragdoll ; `Err(raidissement)` : ceux
@@ -382,6 +413,12 @@ impl FleshBody {
         self.patches[i].part
     }
 
+    /// Côté du membre de la nappe `i` : 1 vers +X, −1 vers −X, 0 au milieu.
+    #[must_use]
+    pub fn side(&self, i: usize) -> f32 {
+        self.patches[i].side
+    }
+
     /// `true` si la nappe `i` se calcule.
     #[must_use]
     pub fn awake(&self, i: usize) -> bool {
@@ -438,7 +475,10 @@ impl FleshBody {
         let bone = &body.bones[self.patches[i].skin];
         let center = place.transform_point3(Vec3::Z * (bone.length * 0.5));
         let scale = place.matrix3.x_axis.length();
-        Some((center, (bone.length * 0.5 + self.patches[i].mean_radius()) * scale))
+        Some((
+            center,
+            (bone.length * 0.5 + self.patches[i].mean_radius()) * scale,
+        ))
     }
 
     /// Cherche le décor autour de chaque membre. `root` et `pose` : comme [`Self::step`], mesurés
@@ -481,9 +521,12 @@ impl FleshBody {
                     return None;
                 }
                 let hit = surface_in(world, at, far + SEARCH, filter);
-                let gap = hit.map_or(far + SEARCH, |(near, inside)| {
-                    if inside { 0.0 } else { at.distance(near) }
-                });
+                let gap = hit.map_or(
+                    far + SEARCH,
+                    |(near, inside)| {
+                        if inside { 0.0 } else { at.distance(near) }
+                    },
+                );
                 clear[k] = (at, gap);
                 hit.filter(|_| gap <= far).and_then(|(near, inside)| {
                     let away = if inside { near - at } else { at - near };
@@ -526,7 +569,7 @@ impl FleshBody {
     }
 
     /// Repère du relevé de la nappe `i` → personnage.
-    fn place(&self, i: usize, pose: &[Mat4]) -> Option<Affine3A> {
+    pub(crate) fn place(&self, i: usize, pose: &[Mat4]) -> Option<Affine3A> {
         let joint = self.patches[i].joint;
         let (_, chart) = self.joints.get(joint).copied().flatten()?;
         Some(Affine3A::from_mat4(*pose.get(joint)?) * chart.inverse())
@@ -609,7 +652,9 @@ impl FleshBody {
             }
             for (k, wall) in self.patches[patch].walls.iter().enumerate() {
                 let n = Vec3A::from(wall.truncate());
-                let into = ((wall.w - n.dot(skin)) * fade(k, z.clamp(0.0, 1.0)).max(self.patches[patch].wide[k])).min(RESCUE);
+                let into = ((wall.w - n.dot(skin))
+                    * fade(k, z.clamp(0.0, 1.0)).max(self.patches[patch].wide[k]))
+                .min(RESCUE);
                 if into > most.length() {
                     most = n * into;
                 }
@@ -748,6 +793,21 @@ impl Patch {
         self.reach > 0.0 || self.swollen > 1e-4
     }
 
+    /// Voir [`FleshBody::aim`].
+    fn aim(&self, side: f32, turn: f32) -> Vec3A {
+        let to_chart = self.rest.matrix3.inverse();
+        // Le pied et la main sont couchés : leur dessus tient lieu de devant.
+        let ahead = to_chart * Vec3A::NEG_Z;
+        let front = if ahead.with_z(0.0).length() > 0.5 * ahead.length() {
+            ahead
+        } else {
+            to_chart * Vec3A::Y
+        };
+        let out = to_chart * Vec3A::new(side, 0.0, 0.0);
+        let (sin, cos) = turn.to_radians().sin_cos();
+        (front * cos + out * sin).with_z(0.0).normalize_or_zero()
+    }
+
     /// Gonfle la peau au-dessus des muscles tendus : le milieu monte, les bouts s'affinent.
     fn swell(&mut self, tension: &[[f32; MUSCLES.len()]; 2]) {
         self.swollen = 0.0;
@@ -757,14 +817,10 @@ impl Patch {
             return;
         }
         let length = self.length();
-        let to_chart = self.rest.matrix3.inverse();
         for (side, tension) in [1.0, -1.0].into_iter().zip(tension) {
             if self.side * side < 0.0 {
                 continue;
             }
-            // Devant et dehors, vus du relevé.
-            let front = to_chart * Vec3A::NEG_Z;
-            let out = to_chart * Vec3A::new(side, 0.0, 0.0);
             for (muscle, t) in MUSCLES.iter().zip(tension) {
                 let Some((part, middle, half, turn, wide, height)) = muscle.bulge else {
                     continue;
@@ -773,8 +829,7 @@ impl Patch {
                     continue;
                 }
                 let height = height * 1e-3 * muscles::swelling(*t);
-                let (sin, cos) = turn.to_radians().sin_cos();
-                let aim = (front * cos + out * sin).with_z(0.0).normalize_or_zero();
+                let aim = self.aim(side, turn);
                 for (k, p) in self.sheet.at.iter().enumerate() {
                     let along = (p.z / length - middle) / half;
                     let toward = p.with_z(0.0).normalize_or_zero().dot(aim);

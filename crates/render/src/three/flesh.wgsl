@@ -5,7 +5,22 @@
 struct Fleshed {
     position: vec3<f32>,
     normal: vec3<f32>,
+    // Écart (m) avec la peau au repos, −1 hors de la carte de déformation.
+    strain: f32,
 };
+
+// Bits de poids fort de `start` (`FleshLook`).
+const FLESH_STRAIN: u32 = 0x80000000u;
+const FLESH_HIDDEN: u32 = 0x40000000u;
+
+// Couleur linéaire de la carte de déformation : du bleu (0) au rouge (35 mm).
+fn strain_color(strain: f32) -> vec3<f32> {
+    let t = clamp(strain / 0.035, 0.0, 1.0);
+    var c = mix(vec3<f32>(0.107, 0.187, 0.571), vec3<f32>(0.107, 0.479, 0.708), clamp(t / 0.12, 0.0, 1.0));
+    c = mix(c, vec3<f32>(0.263, 0.672, 0.604), clamp((t - 0.12) / 0.28, 0.0, 1.0));
+    c = mix(c, vec3<f32>(0.979, 0.745, 0.171), clamp((t - 0.40) / 0.22, 0.0, 1.0));
+    return mix(c, vec3<f32>(0.847, 0.089, 0.033), clamp((t - 0.62) / 0.38, 0.0, 1.0));
+}
 
 // Poids de la surface lisse (B-spline quadratique) et leurs pentes.
 fn flesh_weights(f: f32) -> mat2x3<f32> {
@@ -23,11 +38,17 @@ fn flesh_fade(k: u32, along: f32) -> f32 {
 
 // `position`, `normal` : sommet au repos ; `skinned` : le même placé par les os ; `turned` :
 // sa normale.
-fn flesh(start: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec4<u32>, weights: vec4<f32>, skinned: vec3<f32>, turned: vec3<f32>) -> Fleshed {
-    var out = Fleshed(skinned, turned);
-    if start == 0u {
+fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec4<u32>, weights: vec4<f32>, skinned: vec3<f32>, turned: vec3<f32>) -> Fleshed {
+    var out = Fleshed(skinned, turned, -1.0);
+    if place == 0u {
         return out;
     }
+    if (place & FLESH_HIDDEN) != 0u {
+        // Tous les sommets au même point : rien à dessiner.
+        out.position = vec3<f32>(0.0);
+        return out;
+    }
+    let start = place & ~(FLESH_STRAIN | FLESH_HIDDEN);
     var shift = vec3<f32>(0.0);
     var tilt = vec3<f32>(0.0);
     var along = vec4<f32>(0.0);
@@ -97,6 +118,9 @@ fn flesh(start: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec
         held += push * weights[b];
     }
     out.position = skin + held;
+    if (place & FLESH_STRAIN) != 0u {
+        out.strain = length(out.position - skinned);
+    }
     if dot(tilt, tilt) > 0.25 {
         out.normal = tilt * length(turned);
     }

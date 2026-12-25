@@ -6,11 +6,14 @@
 
 mod component;
 pub mod field;
+pub mod gauge;
 pub mod muscles;
 pub mod pads;
 pub mod skin;
+pub mod study;
 
-pub use component::Flesh;
+pub use component::{BodyStudy, Flesh, StudyView};
 pub use field::{Build, FleshBody};
+pub use gauge::{BodyGauges, BodyReport, Gauge, LimbGauge};
 pub use pads::{ImpactSample, ImpactTrace, Impulses};
 pub use skin::{BodySkin, BoneSkin};

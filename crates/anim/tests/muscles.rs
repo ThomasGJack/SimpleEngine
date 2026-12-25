@@ -42,7 +42,11 @@ fn bent_knees_tighten_the_thighs() {
             pose.nodes[i].rotation *= glam::Quat::from_rotation_x(turn.to_radians());
         }
         let mut out = Vec::new();
-        palette(&skeleton, &pose.globals(&skeleton, Mat4::IDENTITY), &mut out);
+        palette(
+            &skeleton,
+            &pose.globals(&skeleton, Mat4::IDENTITY),
+            &mut out,
+        );
         for _ in 0..60 {
             flesh.pull(Err(0.0), &body, &Mat4::IDENTITY, &out, MASS, 1.0 / 60.0);
         }
@@ -57,8 +61,14 @@ fn bent_knees_tighten_the_thighs() {
         let i = MUSCLES.iter().position(|m| m.key == key).unwrap();
         (t[0][i] + t[1][i]) * 0.5
     };
-    let (before, after) = (of(&standing, "vastus_lateralis"), of(&squat, "vastus_lateralis"));
-    assert!(after > 0.25 && after > before + 0.2, "{before} puis {after}");
+    let (before, after) = (
+        of(&standing, "vastus_lateralis"),
+        of(&squat, "vastus_lateralis"),
+    );
+    assert!(
+        after > 0.25 && after > before + 0.2,
+        "{before} puis {after}"
+    );
 }
 
 /// Un corps qui se protège tend ses muscles ; un corps sans tonus reste mou.

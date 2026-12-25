@@ -269,7 +269,10 @@ pub fn holding(limbs: &[Limb], mass: f32, push: Vec3) -> Vec<JointTorque> {
     let feet: Vec<usize> = (0..limbs.len())
         .filter(|i| limbs[*i].part == Foot)
         .collect();
-    let floor = feet.iter().map(|i| low(&limbs[*i])).fold(f32::MAX, f32::min);
+    let floor = feet
+        .iter()
+        .map(|i| low(&limbs[*i]))
+        .fold(f32::MAX, f32::min);
     let below = limbs.iter().map(low).fold(f32::MAX, f32::min);
     // (membre, point d'appui, force)
     let mut pushes: Vec<(usize, Vec3, Vec3)> = Vec::new();

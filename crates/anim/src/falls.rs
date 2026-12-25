@@ -4,10 +4,18 @@
 //! Une scène ne contient aucun mouvement enregistré : un décor de blocs, la pose de départ et
 //! l'élan donné. Le reste, c'est la physique qui le fait.
 
-use glam::{Quat, Vec3};
+use bevy_ecs::entity::Entity;
+use bevy_ecs::world::World;
+use glam::{DVec3, Quat, Vec3};
+use se_command::{Command, EntityId};
+use se_ecs::{Animator, Model3d, Name, SerializedComponents, Transform3d};
+use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use crate::active_ragdoll::Launch;
+use crate::AnimAssets;
+use crate::active_ragdoll::{ActiveRagdoll, Launch};
+use crate::flesh::{BodyStudy, StudyView};
 
 /// Une des sept chutes de la vidéo de référence, dans son ordre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -258,5 +266,237 @@ impl FallScene {
     pub fn rotation(&self) -> Quat {
         let [x, y, z] = self.turn.to_array().map(f32::to_radians);
         Quat::from_rotation_z(z) * Quat::from_rotation_y(y) * Quat::from_rotation_x(x)
+    }
+}
+
+/// Gris des salles d'essai de la vidéo de référence (teintes RVBA linéaires).
+const GREYS: [[f32; 4]; 2] = [[0.19, 0.2, 0.215, 1.0], [0.27, 0.27, 0.265, 1.0]];
+/// Début du nom des blocs d'une scène montée par [`FallScene::staged`].
+const SET_NAME: &str = "Chute de référence";
+/// Nom du personnage créé par une chute lancée sans personnage.
+pub const PERSON_NAME: &str = "Chute de référence : personnage";
+/// Un corps créé pour sa chute reste au sol (s).
+const STAY: f32 = 30.0;
+
+/// Scène prête à poser dans un jeu.
+#[derive(Debug, Clone)]
+pub struct Staging {
+    /// Composants de chaque bloc du décor. Leur modèle est un cube d'un mètre.
+    pub blocks: Vec<SerializedComponents>,
+    /// Place du personnage au départ.
+    pub transform: Transform3d,
+    /// Élan, retardé : le personnage marche ou attend d'abord.
+    pub launch: Launch,
+    /// Clip de marche à jouer et son instant de départ (s).
+    pub walk: Option<(&'static str, f32)>,
+    /// Point de vue qui montre toute la chute : œil, point visé.
+    pub camera: (DVec3, DVec3),
+}
+
+fn degrees(turn: Quat) -> Vec3 {
+    let (y, x, z) = turn.to_euler(glam::EulerRot::YXZ);
+    Vec3::new(x, y, z).map(f32::to_degrees)
+}
+
+impl FallScene {
+    /// Monte la scène autour de `place`, sur un sol à cette hauteur, tournée de `yaw` degrés.
+    /// `cube` : modèle d'un cube d'un mètre ; `stride` : durée (s) du clip de marche du
+    /// personnage, s'il en a un.
+    ///
+    /// # Errors
+    /// Composant non représentable en JSON.
+    pub fn staged(
+        &self,
+        place: DVec3,
+        yaw: f32,
+        cube: &str,
+        stride: Option<f32>,
+    ) -> Result<Staging, serde_json::Error> {
+        let turn = Quat::from_rotation_y(yaw.to_radians());
+        let flat = self.blocks.iter().filter(|b| b.pitch == 0.0);
+        let low = flat.map(|b| b.center.y + b.half.y).fold(0.0, f32::min);
+        // Le sol de la scène affleure celui du jeu sans se confondre avec lui.
+        let lift = Vec3::Y * (0.01 - low);
+        let world = |p: Vec3| place + (turn * (p + lift)).as_dvec3();
+        let mut blocks = Vec::with_capacity(self.blocks.len());
+        for (i, b) in self.blocks.iter().enumerate() {
+            let mut at = Transform3d::at(world(b.center));
+            at.rotation = degrees(turn * Quat::from_rotation_x(b.pitch.to_radians()));
+            at.scale = b.half * 2.0;
+            let tint = GREYS[usize::from(i > 0)];
+            let shape = ColliderShape3d::Box {
+                half_extents: Vec3::splat(0.5),
+            };
+            let collider = Collider3d::new(shape).in_layer(CollisionLayer::Terrain);
+            let mut c = SerializedComponents::new();
+            c.insert(
+                "Name".into(),
+                json!(format!("{SET_NAME} : décor {}", i + 1)),
+            );
+            c.insert("Transform3d".into(), serde_json::to_value(at)?);
+            c.insert("Model3d".into(), json!({ "model": cube, "tint": tint }));
+            c.insert("Collider3d".into(), serde_json::to_value(collider)?);
+            blocks.push(c);
+        }
+        let mut launch = self.launch;
+        launch.delay = self.at;
+        launch.velocity = (turn * Vec3::from(launch.velocity)).to_array();
+        launch.spin = (turn * Vec3::from(launch.spin)).to_array();
+        let ahead = Vec3::NEG_Z * self.walk;
+        launch.approach = (turn * ahead).to_array();
+        let mut transform = Transform3d::at(world(self.start - ahead * self.at));
+        transform.rotation = degrees(turn * self.rotation());
+        let walk = stride.filter(|_| self.walk > 0.0).map(|length| {
+            let start = self.stride * length - self.at;
+            ("marche", start.rem_euclid(length.max(1e-3)))
+        });
+        let far = if self.seconds > 4.0 { 4.6 } else { 3.6 };
+        let aim = Vec3::new(0.0, low * 0.5 + 0.7, -0.9 + low * 0.3);
+        Ok(Staging {
+            blocks,
+            transform,
+            launch,
+            walk,
+            camera: (world(aim + Vec3::new(far, 0.9, -far * 0.35)), world(aim)),
+        })
+    }
+}
+
+/// Chute à monter dans un jeu, voir [`Self::commands`].
+#[derive(Debug, Clone, Copy)]
+pub struct FallOrder<'a> {
+    /// Personnage à faire tomber ; `None` : un nouveau.
+    pub id: Option<EntityId>,
+    /// Modèle du nouveau personnage.
+    pub model: &'a str,
+    /// Modèle d'un cube d'un mètre, pour le décor.
+    pub cube: &'a str,
+    /// Point du sol où monter la scène ; `None` : sous le personnage, ou l'origine.
+    pub place: Option<DVec3>,
+    /// Direction de la chute (degrés) ; `None` : celle du personnage.
+    pub yaw: Option<f32>,
+    /// Ce que montre le corps ; `None` : ce qu'il montrait.
+    pub view: Option<StudyView>,
+    /// Durée du clip de marche (s), voir [`stride_of`].
+    pub stride: Option<f32>,
+}
+
+/// Durée (s) du clip « marche » d'un personnage du jeu, s'il en a un.
+#[must_use]
+pub fn stride_of(world: &World, entity: Entity) -> Option<f32> {
+    let model = world.get::<Model3d>(entity)?;
+    let clip = world
+        .get_resource::<AnimAssets>()?
+        .clip(&model.model, "marche");
+    clip.ok().map(|c| c.duration)
+}
+
+impl FallOrder<'_> {
+    /// Point de vue sur la chute, et commandes qui retirent le décor de la chute précédente,
+    /// montent celui-ci et lancent le personnage.
+    ///
+    /// # Errors
+    /// Personnage introuvable.
+    pub fn commands(
+        &self,
+        scene: &FallScene,
+        world: &mut World,
+    ) -> Result<((DVec3, DVec3), Vec<Command>), String> {
+        let fail = |e: serde_json::Error| e.to_string();
+        let entity = (self.id.map(|id| se_command::entity_by_id(world, id)))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let mut query = world.query::<(&EntityId, &Name)>();
+        let mut old: Vec<EntityId> = (query.iter(world))
+            .filter(|(id, n)| n.0.starts_with(SET_NAME) && Some(**id) != self.id)
+            .map(|(id, _)| *id)
+            .collect();
+        old.sort();
+        let mut commands: Vec<Command> = (old.into_iter())
+            .map(|id| Command::DeleteEntity { id })
+            .collect();
+        let current = entity.and_then(|e| world.get::<Transform3d>(e)).copied();
+        let known = entity.and_then(|e| world.get::<ActiveRagdoll>(e));
+        let place = (self.place).unwrap_or_else(|| current.map_or(DVec3::ZERO, |t| t.position()));
+        let yaw = (self.yaw).unwrap_or_else(|| current.map_or(0.0, |t| t.rotation.y));
+        let set = scene
+            .staged(place, yaw, self.cube, self.stride)
+            .map_err(fail)?;
+        // Un corps neuf, avec les réglages du personnage.
+        let base = known.map_or_else(
+            || ActiveRagdoll {
+                mass: REFERENCE_MASS,
+                down_time: if entity.is_some() {
+                    ActiveRagdoll::default().down_time
+                } else {
+                    STAY
+                },
+                ..ActiveRagdoll::default()
+            },
+            |r| ActiveRagdoll {
+                falls: r.falls,
+                strength: r.strength,
+                mass: r.mass,
+                down_time: r.down_time,
+                protect: r.protect,
+                roll: r.roll,
+                fall_lean: r.fall_lean,
+                ..ActiveRagdoll::default()
+            },
+        );
+        let ragdoll = ActiveRagdoll {
+            launch: Some(set.launch),
+            ..base
+        };
+        let transform = Transform3d {
+            scale: current.map_or(Vec3::ONE, |c| c.scale),
+            ..set.transform
+        };
+        let seen = entity
+            .and_then(|e| world.get::<BodyStudy>(e))
+            .map(|s| s.view);
+        let view = self.view.or(seen).unwrap_or_default();
+        let mut person = vec![
+            (
+                "Transform3d",
+                serde_json::to_value(transform).map_err(fail)?,
+            ),
+            (
+                "ActiveRagdoll",
+                serde_json::to_value(ragdoll).map_err(fail)?,
+            ),
+            (
+                "BodyStudy",
+                serde_json::to_value(BodyStudy { view }).map_err(fail)?,
+            ),
+        ];
+        if let Some((clip, time)) = set.walk {
+            let mut walk = Animator::new(clip);
+            walk.time = time;
+            person.push(("Animator", serde_json::to_value(walk).map_err(fail)?));
+        }
+        let create = |components| Command::CreateEntity {
+            id: None,
+            components,
+            scene_order: None,
+        };
+        commands.extend(set.blocks.into_iter().map(create));
+        if let Some(id) = self.id {
+            commands.extend(
+                person
+                    .into_iter()
+                    .map(|(name, value)| Command::SetComponent {
+                        id,
+                        name: name.to_owned(),
+                        value,
+                    }),
+            );
+        } else {
+            let model = serde_json::to_value(Model3d::new(self.model)).map_err(fail)?;
+            person.extend([("Name", json!(PERSON_NAME)), ("Model3d", model)]);
+            let named = person.into_iter().map(|(n, v)| (n.to_owned(), v));
+            commands.push(create(named.collect()));
+        }
+        Ok((set.camera, commands))
     }
 }

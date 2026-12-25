@@ -250,8 +250,9 @@ pub fn render_texture(
     let views = [(se_render::ViewRect::FULL, camera)];
     models
         .flesh
-        .read(&mut scene, world, three, (&[camera], size, dt));
+        .read(&mut scene, world, (gpu, &mut *three), (&[camera], size, dt))?;
     scene.advance_flesh(dt, false);
+    scene.flesh.upload(gpu, three)?;
     let instances = scene.view_instances(&views);
     let settings = FrameSettings {
         post,

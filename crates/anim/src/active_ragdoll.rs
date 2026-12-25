@@ -54,9 +54,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::anatomy::{BODY_MASS, BodyPart};
 use crate::body::{position, rotation};
-use crate::flesh::BoneSkin;
 use crate::flesh::muscles::{self, JointTorque};
 use crate::flesh::pads::{ImpactTrace, Impulses, Pad, Softness};
+use crate::flesh::{BoneSkin, Build};
 use crate::getup::{Lying, getup_pose};
 use crate::ik::{align_hinge, two_bone_ik};
 use crate::joints;
@@ -126,6 +126,12 @@ pub struct Launch {
     /// jambes butent sur un obstacle bas.
     #[serde(default = "one")]
     pub knees: f32,
+    /// Secondes avant la chute.
+    #[serde(default)]
+    pub delay: f32,
+    /// Marche pendant cette attente (m/s) : le personnage avance dans la pose de son animation.
+    #[serde(default)]
+    pub approach: [f32; 3],
 }
 
 impl Default for Launch {
@@ -135,6 +141,8 @@ impl Default for Launch {
             spin: [0.0; 3],
             tone: 1.0,
             knees: 1.0,
+            delay: 0.0,
+            approach: [0.0; 3],
         }
     }
 }
@@ -182,6 +190,10 @@ pub struct ActiveRagdoll {
     /// Secondes depuis que les pieds ont touché, pendant une roulade ; 0 sinon (calculé).
     #[serde(default)]
     pub rolling: f32,
+    /// Chair du personnage, lue dans son composant `Flesh` : elle amortit les chocs du corps
+    /// physique.
+    #[serde(skip)]
+    pub build: Build,
     /// La roulade en cours est passée par-dessus la tête.
     #[serde(skip)]
     pub rolled_over: bool,
@@ -260,6 +272,7 @@ impl Default for ActiveRagdoll {
             knees: 1.0,
             roll: true,
             rolling: 0.0,
+            build: Build::default(),
             rolled_over: false,
             timer: 0.0,
             falls: 0,
@@ -800,7 +813,7 @@ impl RagdollSim {
         globals: &[Mat4],
         velocities: &[Vec3],
         feet_y: f32,
-        body_mass: f32,
+        (body_mass, build): (f32, Build),
     ) -> Option<Self> {
         let n = skeleton.nodes.len();
         if globals.len() != n {
@@ -870,7 +883,7 @@ impl RagdollSim {
                     depth: 0.0,
                     stiffness: 0.0,
                 },
-                Softness::of,
+                |part| Softness::of(part).scaled(build.fat, build.firm),
             );
             let collider = bone_collider(entity, collider, softness.depth);
             // Os inconnu : la densité moyenne du corps sur le volume du solide.
@@ -1697,7 +1710,15 @@ pub fn step(
         push += stance.blow(Vec3::ZERO, Vec3::ZERO, air, true, dt);
     }
     let trip = Vec3::from(rag.trip);
-    let launch = rag.launch.take();
+    let mut launch = rag.launch.take();
+    if let Some(l) = launch.as_mut().filter(|l| l.delay > dt * 0.5) {
+        l.delay -= dt;
+        let walk = Vec3::from(l.approach);
+        rag.launch = launch.take();
+        if rag.state == RagdollState::Standing && walk != Vec3::ZERO {
+            outcome.new_root = Some(root.w_axis.truncate() + walk * dt);
+        }
+    }
     rag.push = [0.0; 3];
     rag.trip = [0.0; 3];
     // Couché, il offre bien moins de prise : seul un ouragan l'emporte.
@@ -1739,7 +1760,7 @@ pub fn step(
                 targets,
                 &velocities,
                 feet_y,
-                rag.mass,
+                (rag.mass, rag.build),
             );
             rag.state = RagdollState::Stumbling;
             rag.timer = 0.0;
@@ -1824,12 +1845,19 @@ pub fn step(
             &globals,
             &[],
             feet_y,
-            rag.mass,
+            (rag.mass, rag.build),
         );
     }
     let Some(s) = sim.clone() else {
         return outcome;
     };
+    if let Some(launch) = &launch {
+        // Déjà livré à la physique : l'élan s'ajoute à son mouvement.
+        let carried = s.0.launch(physics.rapier_mut(), launch);
+        start_fall(rag, horizontal(carried).normalize_or(Vec3::NEG_Z));
+        rag.tone = launch.tone;
+        rag.knees = launch.knees;
+    }
     let target_pelvis = bones.pelvis.map_or(target_pos[0], |i| target_pos[i]);
     s.0.felt().trace.resting = rag.state == RagdollState::Down;
     if rag.state != RagdollState::Down {

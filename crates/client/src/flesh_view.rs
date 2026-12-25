@@ -7,16 +7,23 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
+use anyhow::Result;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4};
 use rayon::prelude::*;
+use se_anim::active_ragdoll::{ActiveRagdoll, RagdollSims};
+use se_anim::anatomy::BODY_MASS;
 use se_anim::flesh::field::LEVELS;
-use se_anim::flesh::{BodySkin, Flesh, FleshBody};
+use se_anim::flesh::muscles::JointTorque;
+use se_anim::flesh::{BodyGauges, BodySkin, BodyStudy, Flesh, FleshBody, StudyView};
 use se_detail::{Detail, Eye, Law, Need, Pool, Spec, SystemId, ZoneId};
 use se_physics::{Physics3d, QueryFilter3d};
-use se_render::{Camera3d, ModelId, ModelInstance, Renderer3d};
+use se_render::{
+    Camera3d, FleshCells, GpuContext, ModelId, ModelInstance, RenderError, Renderer3d,
+};
 
+use crate::study_view::{Study, skin_look, skin_piece};
 use crate::view3d::Scene3d;
 
 /// Écart (m) entre une chair pressée et la peau au repos : l'erreur de ne rien calculer.
@@ -43,6 +50,42 @@ struct Held {
     anchor: DVec3,
     /// Secondes depuis la dernière image où elle a été montrée.
     unseen: f32,
+    muscles: Effort,
+    view: StudyView,
+    study: Option<Study>,
+    /// Chair mesurée par le jeu (`BodyGauges`) : une capture isolée la montre telle quelle.
+    gauged: Option<FleshBody>,
+}
+
+/// Ce qui tend les muscles.
+struct Effort {
+    /// Couples du ragdoll ; `Err(raidissement)` quand sa physique n'est pas ici.
+    torques: Result<Vec<JointTorque>, f32>,
+    /// Masse du corps (kg).
+    mass: f32,
+}
+
+impl Effort {
+    fn of(world: &World, entity: Entity) -> Self {
+        let ragdoll = world.get::<ActiveRagdoll>(entity);
+        let sim = (world.get_resource::<RagdollSims>()).and_then(|sims| sims.0.get(&entity));
+        Self {
+            torques: match sim {
+                Some(sim) => Ok(sim.torques()),
+                None => Err(ragdoll.map_or(0.0, ActiveRagdoll::bracing)),
+            },
+            mass: ragdoll.map_or(BODY_MASS, |r| r.mass),
+        }
+    }
+}
+
+impl Held {
+    fn step(&mut self, root: &Mat4, pose: &[Mat4], dt: f32) {
+        let torques = self.muscles.torques.as_deref().map_err(|brace| *brace);
+        let mass = self.muscles.mass;
+        self.flesh.pull(torques, &self.skin, root, pose, mass, dt);
+        self.flesh.step(&self.skin, root, pose, dt);
+    }
 }
 
 #[derive(Default)]
@@ -52,6 +95,8 @@ struct Store {
     own: Detail,
     /// Temps du dernier calcul (ms), rendu au détail variable à la lecture suivante.
     spent: f32,
+    /// Modèles de vues d'étude qui ne servent plus.
+    free: Vec<ModelId>,
 }
 
 /// Un personnage de l'image qui a de la chair.
@@ -70,6 +115,8 @@ pub struct FleshFrame {
     slots: Vec<Slot>,
     /// Cellules au format du shader (`Frame3d::flesh`).
     pub(crate) cells: Vec<Mat4>,
+    /// Objets ajoutés à la fin de chaque liste par les vues d'étude.
+    added: usize,
 }
 
 /// Mémoire de la chair des personnages montrés par une fenêtre ou une vue.
@@ -180,9 +227,9 @@ impl FleshView {
         &mut self,
         scene: &mut Scene3d,
         world: &mut World,
-        renderer: &Renderer3d,
+        (gpu, renderer): (&GpuContext, &mut Renderer3d),
         (cameras, size, dt): (&[Camera3d], (u32, u32), f32),
-    ) {
+    ) -> Result<()> {
         // La liste d'objets peut resservir d'une image à l'autre.
         for instance in scene.instances.iter_mut().filter(|i| i.flesh.is_some()) {
             instance.flesh = None;
@@ -190,7 +237,7 @@ impl FleshView {
         let slots = slots(scene, world, renderer);
         let mut store = open(&self.store);
         if slots.is_empty() && store.bodies.is_empty() {
-            return;
+            return Ok(());
         }
         let store = &mut *store;
         let eyes: Vec<Eye> = cameras
@@ -203,18 +250,35 @@ impl FleshView {
             .collect();
         let mut own = std::mem::take(&mut store.own);
         let shared = se_detail::with_detail(world, |world, detail| {
-            prepare(store, &slots, scene, (&*world, renderer), detail, (&eyes, dt));
+            prepare(
+                store,
+                &slots,
+                scene,
+                (&*world, &*renderer),
+                detail,
+                (&eyes, dt),
+            );
         });
         if shared.is_none() {
-            prepare(store, &slots, scene, (&*world, renderer), &mut own, (&eyes, dt));
+            prepare(
+                store,
+                &slots,
+                scene,
+                (&*world, &*renderer),
+                &mut own,
+                (&eyes, dt),
+            );
         }
         store.own = own;
         look_around(store, &slots, scene, world);
+        study(store, &slots, scene, world, (gpu, renderer))?;
         scene.flesh = FleshFrame {
             store: Some(Arc::clone(&self.store)),
             slots,
             cells: std::mem::take(&mut scene.flesh.cells),
+            added: 0,
         };
+        Ok(())
     }
 
     /// Cherche le décor là où `next`, l'état du tick suivant, place les corps déjà montrés.
@@ -225,6 +289,42 @@ impl FleshView {
         }
         look_around(&mut store, &slots(next, world, renderer), next, world);
     }
+}
+
+/// Lit la vue demandée pour chaque personnage et prépare ses formes.
+fn study(
+    store: &mut Store,
+    slots: &[Slot],
+    scene: &Scene3d,
+    world: &World,
+    (gpu, renderer): (&GpuContext, &mut Renderer3d),
+) -> Result<()> {
+    for slot in slots {
+        let Some(held) = store.bodies.get_mut(&slot.entity) else {
+            continue;
+        };
+        let gauges = world.get_resource::<BodyGauges>();
+        held.gauged = (gauges.and_then(|g| g.0.get(&slot.entity))).map(|g| g.flesh.clone());
+        held.view = (world.get::<BodyStudy>(slot.entity)).map_or(StudyView::Skin, |s| s.view);
+        let shown = held.view.shown();
+        if held
+            .study
+            .as_ref()
+            .is_some_and(|s| shown.is_none_or(|w| !s.shows(w)))
+        {
+            store.free.extend(held.study.take().map(|s| s.model()));
+        }
+        if let (Some(shown), None) = (shown, &held.study) {
+            let body = (
+                &held.flesh,
+                &*held.skin,
+                pose(&scene.joint_palette, slot.joints),
+            );
+            let target = (gpu, &mut *renderer);
+            held.study = Some(Study::new(shown, body, target, store.free.pop())?);
+        }
+    }
+    Ok(())
 }
 
 /// Crée ou retrouve la chair de chaque personnage, et choisit la finesse de chaque membre.
@@ -254,6 +354,7 @@ fn prepare(
             };
             let zones = detail.zones_mut(system);
             if let Some(old) = store.bodies.remove(&slot.entity) {
+                store.free.extend(old.study.map(|s| s.model()));
                 old.zones.into_iter().for_each(|z| zones.remove(z));
             }
             let held = Held {
@@ -263,6 +364,10 @@ fn prepare(
                 flesh,
                 anchor: scene.origin,
                 unseen: 0.0,
+                muscles: Effort::of(world, slot.entity),
+                view: StudyView::Skin,
+                study: None,
+                gauged: None,
             };
             store.bodies.insert(slot.entity, held);
         }
@@ -270,6 +375,7 @@ fn prepare(
             continue;
         };
         held.unseen = 0.0;
+        held.muscles = Effort::of(world, slot.entity);
         held.flesh.set_build(build.build());
         let away = instance.transform.w_axis.truncate() + (scene.origin - held.anchor).as_vec3();
         if away.with_y(0.0).length() > ANCHOR_REACH {
@@ -294,9 +400,11 @@ fn prepare(
         }
     }
     let zones = detail.zones_mut(system);
+    let free = &mut store.free;
     store.bodies.retain(|_, held| {
         let keep = held.unseen < FORGET;
         if !keep {
+            free.extend(held.study.take().map(|s| s.model()));
             held.zones.iter().for_each(|z| zones.remove(*z));
         }
         keep
@@ -318,13 +426,17 @@ impl FleshFrame {
     /// chair doit déjà être tassée.
     pub(crate) fn advance(
         &mut self,
-        lists: &mut [&mut [ModelInstance]],
+        lists: &mut [&mut Vec<ModelInstance>],
         palette: &[Mat4],
         origin: DVec3,
         dt: f32,
         fresh: bool,
     ) {
         self.cells.clear();
+        for list in lists.iter_mut() {
+            list.truncate(list.len() - self.added.min(list.len()));
+        }
+        self.added = 0;
         let Some(store) = self.store.as_ref().filter(|_| !self.slots.is_empty()) else {
             return;
         };
@@ -346,20 +458,31 @@ impl FleshFrame {
             })
             .collect();
         moving.par_iter_mut().for_each(|(held, root, pose)| {
-            if fresh {
+            if fresh && let Some(flesh) = held.gauged.take() {
+                held.flesh = flesh;
+            } else if fresh {
                 for _ in 0..SETTLE {
-                    held.flesh.step(&held.skin, root, pose, 1.0 / 60.0);
+                    held.step(root, pose, 1.0 / 60.0);
                 }
             } else {
-                held.flesh.step(&held.skin, root, pose, dt.min(LONGEST));
+                held.step(root, pose, dt.min(LONGEST));
+            }
+            if let Some(study) = &mut held.study {
+                study.follow(&held.flesh, &held.skin, pose);
             }
         });
         for slot in &self.slots {
-            let shown = store.bodies.get(&slot.entity).filter(|h| h.flesh.shows());
-            let flesh = shown.map(|held| {
+            let Some(held) = store.bodies.get(&slot.entity) else {
+                continue;
+            };
+            let studied = held.view != StudyView::Skin;
+            let flesh = (studied || held.flesh.shows()).then(|| {
                 let start = self.cells.len() as u32;
                 held.flesh.pack(&mut self.cells);
-                [start, self.cells.len() as u32 - start]
+                FleshCells {
+                    look: skin_look(held.view),
+                    ..FleshCells::new(start, self.cells.len() as u32 - start)
+                }
             });
             for list in lists.iter_mut() {
                 for piece in &slot.pieces {
@@ -368,8 +491,32 @@ impl FleshFrame {
                     }
                 }
             }
+            if studied {
+                self.added += add_study(lists, slot, held);
+            }
         }
         store.spent = start.elapsed().as_secs_f32() * 1e3;
+    }
+
+    /// Envoie les vues d'étude à la carte graphique. À appeler après [`Self::advance`].
+    pub(crate) fn upload(
+        &self,
+        gpu: &GpuContext,
+        renderer: &mut Renderer3d,
+    ) -> Result<(), RenderError> {
+        let Some(store) = self.store.as_ref().filter(|_| self.added > 0) else {
+            return Ok(());
+        };
+        let mut store = open(store);
+        let studies = store.bodies.values_mut().filter_map(|h| h.study.as_mut());
+        studies
+            .into_iter()
+            .try_for_each(|s| s.upload(gpu, renderer))
+    }
+
+    /// Objets de `list` sans ceux que les vues d'étude ont ajoutés.
+    pub(crate) fn own<'a>(&self, list: &'a [ModelInstance]) -> &'a [ModelInstance] {
+        &list[..list.len().saturating_sub(self.added)]
     }
 
     /// Chair du personnage `entity`, pour les mesures et les vues d'étude.
@@ -381,4 +528,21 @@ impl FleshFrame {
         let store = open(self.store.as_ref()?);
         store.bodies.get(&entity).map(|h| read(&h.flesh, &h.skin))
     }
+}
+
+/// Ajoute à chaque liste les formes et la peau de la vue d'étude de `held`. Renvoie leur nombre.
+fn add_study(lists: &mut [&mut Vec<ModelInstance>], slot: &Slot, held: &Held) -> usize {
+    let mut added = 0;
+    for list in lists.iter_mut() {
+        let before = list.len();
+        let pieces = slot.pieces.iter().filter_map(|i| list.get(*i));
+        let mut extra: Vec<ModelInstance> =
+            pieces.filter_map(|p| skin_piece(held.view, p)).collect();
+        if let (Some(study), Some(piece)) = (&held.study, list.get(slot.pieces[0])) {
+            extra.push(ModelInstance::new(study.model(), piece.transform));
+        }
+        list.extend(extra);
+        added = list.len() - before;
+    }
+    added
 }

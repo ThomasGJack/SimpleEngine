@@ -479,8 +479,8 @@ impl Renderer3d {
                 })
             {
                 pose.extend_from_slice(joints);
-                if let Some(flesh) = frame.flesh(instance) {
-                    r.joints[3] = pose.len() as u32;
+                if let Some((flesh, look)) = frame.flesh(instance) {
+                    r.joints[3] = pose.len() as u32 | look.bits();
                     pose.extend_from_slice(flesh);
                 }
                 return;

@@ -47,6 +47,7 @@ mod environment;
 mod figure;
 mod fingers;
 mod fire;
+mod flesh;
 mod flow_tools;
 mod game_data;
 mod gamegen;

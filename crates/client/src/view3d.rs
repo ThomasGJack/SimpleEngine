@@ -868,7 +868,8 @@ impl SceneModels {
 
     /// Rend la scène après le dessin : sa liste de modèles resservira à l'image suivante si rien
     /// ne change (phase 146). Facultatif : sans cet appel, la liste est refaite.
-    pub fn recycle(&mut self, scene: Scene3d) {
+    pub fn recycle(&mut self, mut scene: Scene3d) {
+        scene.instances.truncate(scene.entities.len());
         self.kept
             .give_back(scene.revision, scene.instances, scene.entities);
     }
@@ -1254,7 +1255,7 @@ impl Scene3d {
 
     /// Avance la chair des personnages d'une scène dessinée aussitôt lue. `fresh` : image isolée.
     pub(crate) fn advance_flesh(&mut self, dt: f32, fresh: bool) {
-        let mut list = [self.instances.as_mut_slice()];
+        let mut list = [&mut self.instances];
         self.flesh
             .advance(&mut list, &self.joint_palette, self.origin, dt, fresh);
     }
@@ -2621,7 +2622,7 @@ impl WindowFrame {
     /// Objets de la scène, sans les sprites tournés vers la caméra.
     fn objects(&self) -> &[ModelInstance] {
         match self.instances.first() {
-            Some(list) if self.scene.billboards.is_empty() => list,
+            Some(list) if self.scene.billboards.is_empty() => self.scene.flesh.own(list),
             _ => &self.scene.instances,
         }
     }
@@ -2632,6 +2633,7 @@ impl WindowFrame {
         if self.scene.billboards.is_empty()
             && let Some(mut list) = self.instances.pop()
         {
+            list.truncate(self.scene.entities.len());
             if let Some(blend) = &self.blend {
                 blend.put_back(&mut list);
             }
@@ -2808,17 +2810,22 @@ impl WindowFrame {
         self.settings.dt = dt;
         self.blend_to(t);
         self.move_flesh(dt);
+        self.send_flesh(renderer)?;
         self.draw(renderer)
     }
 
     /// Avance la chair jusqu'à l'image qui va être dessinée.
     fn move_flesh(&mut self, dt: f32) {
-        let mut lists: Vec<&mut [ModelInstance]> =
-            self.instances.iter_mut().map(Vec::as_mut_slice).collect();
+        let mut lists: Vec<&mut Vec<ModelInstance>> = self.instances.iter_mut().collect();
         let scene = &mut self.scene;
         scene
             .flesh
             .advance(&mut lists, &scene.joint_palette, scene.origin, dt, false);
+    }
+
+    fn send_flesh(&self, renderer: &mut WindowRenderer) -> Result<(), se_render::RenderError> {
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        self.scene.flesh.upload(gpu, three)
     }
 
     fn blend_to(&mut self, t: f32) {
@@ -2853,6 +2860,7 @@ pub fn render_window_kept(
 ) -> Result<(FrameStatus, WindowFrame)> {
     let mut frame = extract_window(renderer, world, registry, alpha, models, dt)?;
     frame.move_flesh(dt);
+    frame.send_flesh(renderer)?;
     let status = frame.draw(renderer)?;
     publish_window(renderer, world, models)?;
     Ok((status, frame))
@@ -2935,9 +2943,9 @@ pub fn extract_window(
     models.flesh.read(
         &mut scene,
         world,
-        renderer.renderer_3d()?,
+        renderer.gpu_and_renderer_3d()?,
         (&cameras, (w, h), dt),
-    );
+    )?;
     let panels = models.panels.prepare(
         world,
         &models.asset_root,
@@ -3344,10 +3352,12 @@ fn offscreen_frame<T>(
     models.flesh.read(
         &mut scene,
         &mut engine.world,
-        renderer.renderer_3d()?,
+        renderer.gpu_and_renderer_3d()?,
         (&cameras, size, frame.dt),
-    );
+    )?;
     scene.advance_flesh(frame.dt, !continuous);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    scene.flesh.upload(gpu, three)?;
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);

@@ -345,6 +345,7 @@ impl GameServer {
             "Ragdoll",
             "ActiveRagdoll",
             "Flesh",
+            "BodyStudy",
             "Allure",
         ] {
             replication.add(name, &engine.registry)?;
