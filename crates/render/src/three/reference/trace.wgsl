@@ -712,6 +712,8 @@ struct First {
 var<private> first: First;
 // Vrai pendant l'éclairage direct de cette surface.
 var<private> splitting: bool;
+// Vrai si un tirage du soleil atteint cette première surface.
+var<private> sun_reaches: bool;
 // Vrai si les surfaces à alpha devant elle sont dessinées par une autre passe.
 var<private> skip_alpha: bool;
 
@@ -752,7 +754,9 @@ fn direct_ideal(s: Point, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
         let l = normalize(basis(axis) * vec3<f32>(sin_t * cos(phi), sin_t * sin(phi), cos_t));
         let f = material_eval(m, s, v, l) * params.sun_color.rgb;
         if max(f.r, max(f.g, f.b)) > 0.0 {
-            let light = f * transmittance(origin, l, FAR);
+            let open = transmittance(origin, l, FAR);
+            let light = f * open;
+            sun_reaches = sun_reaches || (splitting && luminance(open) > 0.1);
             split_light(m, s, v, l, light, FAR * 0.5);
             sum += light;
         }
@@ -1795,7 +1799,9 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     var moments = vec2<f32>(0.0);
     var reach = vec2<f32>(0.0);
     var same = 0.0;
+    var sunny = 0.0;
     for (var i = 0u; i < count; i++) {
+        sun_reaches = false;
         seed = hash_u(id.x + hash_u(id.y + hash_u(params.size.z + i)));
         start_spread(id, params.size.z + i, turn);
         // Le premier échantillon vise le centre du pixel, comme la scène tramée.
@@ -1819,6 +1825,7 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
         }
         if first.seen && first.instance == center.instance {
             same += 1.0;
+            sunny += f32(sun_reaches);
             diffuse_albedo += first.diffuse_albedo;
             specular_albedo += first.specular_albedo;
             let d = bounded(first.diffuse / max(first.diffuse_albedo, vec3<f32>(1e-3)));
@@ -1850,9 +1857,9 @@ fn light_pixel(id: vec2<u32>, turn: u32) {
     textureStore(diffuse_out, p, vec4<f32>(diffuse / same, select(-1.0, moments.x / same, lit)));
     textureStore(specular_out, p, vec4<f32>(specular / same, moments.y / same));
     // Alpha : distance du point reflété (1/64 m) + part du pixel couverte par la surface du
-    // centre (moins de 1).
+    // centre (moins de 1). Négatif si le soleil atteint la surface.
     let packed = floor(min(mean_distance, 1000.0) * 64.0) + part * 0.99;
-    textureStore(direct_out, p, vec4<f32>(direct / f32(count), packed));
+    textureStore(direct_out, p, vec4<f32>(direct / f32(count), select(packed, -packed, sunny > 0.5 * same)));
     textureStore(guide_out, p, vec4<u32>(
         octahedral(center.normal) | (u32(center.roughness * 255.0 + 0.5) << 24u),
         bitcast<u32>(center.t),
