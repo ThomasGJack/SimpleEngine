@@ -1,10 +1,10 @@
 //! `vehicle.*` : atelier de véhicules dans les scripts (phase 166). Mêmes commandes que
 //! l'éditeur et les outils MCP.
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::Command;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::api;
 use se_vehicle::damage::tools::{
     CrashWish, crash_command, repair_command, report, shell_command, tell,

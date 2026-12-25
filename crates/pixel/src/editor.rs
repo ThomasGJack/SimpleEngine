@@ -448,7 +448,7 @@ mod tests {
     fn strokes_produce_undoable_commands_and_reload() {
         let dir = std::env::temp_dir().join(format!("se_pixel_editor_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut world = bevy_ecs::world::World::new();
+        let mut world = se_ecs::world::World::new();
         let registry = se_ecs::ComponentRegistry::with_base_components();
         let mut history = CommandHistory::default();
         let doc = SpriteDoc::new(8, 8, 2).unwrap();

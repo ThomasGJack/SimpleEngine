@@ -7,9 +7,9 @@
 
 use std::path::Path;
 
-use bevy_ecs::world::World;
 use se_collab::{CollabEvent, CollabSession, DEFAULT_COLLAB_PORT, PeerKind};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde_json::{Value, json};
 
 use crate::state::{EditorState, Severity};

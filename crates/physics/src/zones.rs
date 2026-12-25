@@ -1,7 +1,7 @@
 //! Endroits où la pesanteur n'est pas celle du monde (intérieur d'un vaisseau, phase 170).
 
-use bevy_ecs::resource::Resource;
 use glam::DVec3;
+use se_ecs::resource::Resource;
 
 /// Boule où la pesanteur est `gravity`, vers le bas.
 #[derive(Debug, Clone, Copy, PartialEq)]

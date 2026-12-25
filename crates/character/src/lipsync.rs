@@ -2,9 +2,9 @@
 //! depuis l'enveloppe d'amplitude d'un son. Le composant [`LipSync`] vit dans l'ECS ; son
 //! temps avance à pas fixe ; le client en tire les poids des blend shapes de la bouche.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::system::{Query, Res};
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::system::{Query, Res};
 use serde::{Deserialize, Serialize};
 
 use crate::MOUTH_MORPHS;

@@ -178,7 +178,7 @@ impl ToolContext<'_> {
             .ok_or_else(|| "argument « id » manquant (entier ≥ 1 attendu)".to_owned())
     }
 
-    fn component<T: bevy_ecs::component::Component + Clone>(
+    fn component<T: se_ecs::component::Component + Clone>(
         &mut self,
         id: EntityId,
         name: &str,

@@ -2,9 +2,9 @@
 //! liquide. Relevés une fois par tick, puis interrogés des milliers de fois sans repasser par le
 //! monde physique.
 
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Quat, Vec3};
 use rapier3d::prelude as rp;
+use se_ecs::entity::Entity;
 
 use crate::physics3d::{Physics3d, from_exact, from_q, from_v, pose_at, single, v};
 use crate::query3d::{QueryFilter3d, owner};

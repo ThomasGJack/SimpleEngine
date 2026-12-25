@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::{EntityId, entity_by_id, existing_ids};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::{ApiFunction, ApiSpec, ScriptExtensions, api};
 use serde_json::{Value, json};
 

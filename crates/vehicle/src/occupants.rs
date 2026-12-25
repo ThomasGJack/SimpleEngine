@@ -6,13 +6,13 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_command::EntityId;
 use se_core::SceneOrder;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{Model3d, SeatStyle, Sitting, Thrown, Transform3d};
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 
@@ -236,7 +236,7 @@ fn sit(world: &mut World, entity: Entity, seat: Seated, ride: &Ride, dt: f32, li
         .filter(|(s, b)| s.frame.is_none() && b.vehicle == ride.entity && b.seat == seat.seat);
     let human = e.contains::<Model3d>();
     // Créé déjà assis (scène chargée, joueur qui rejoint la partie) : il ne monte pas.
-    let born = |ticks: Option<bevy_ecs::change_detection::ComponentTicks>| ticks.map(|t| t.added);
+    let born = |ticks: Option<se_ecs::change_detection::ComponentTicks>| ticks.map(|t| t.added);
     let installed = born(e.get_change_ticks::<Seated>())
         == born(e.get_change_ticks::<Transform3d>())
         && e.get::<CameFrom>().is_none();

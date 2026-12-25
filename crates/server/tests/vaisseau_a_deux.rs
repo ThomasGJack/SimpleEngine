@@ -6,12 +6,12 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use client::net_game::{NetOptions, NetSession};
 use glam::DVec3;
 use se_command::EntityId;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_net::{ClientState, LagSettings, MoveInput, ServerConfig};
 use se_space::Spaceship;
 use se_space::authoring::{fly_command, ship_command};

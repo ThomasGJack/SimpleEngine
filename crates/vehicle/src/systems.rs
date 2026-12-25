@@ -1,11 +1,11 @@
 //! Systèmes à pas fixe : physique des véhicules sans conducteur réseau, bots, passagers.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep, SimLod};
+use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, Reaction, install_physics3d};
@@ -460,7 +460,7 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
 }
 
 /// [`install_server`] déjà fait.
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct ServerInstalled;
 
 /// Comme [`install`], plus la réplication automatique des véhicules (serveur).

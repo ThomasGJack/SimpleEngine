@@ -6,10 +6,10 @@
 //! L'état (cabine, portes, PNJ en train de grimper) vit dans les composants : une scène
 //! sauvegardée au milieu d'un trajet d'ascenseur reprend au même endroit.
 
-use bevy_ecs::prelude::{Component, World};
 use glam::{Quat, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::Transform3d;
+use se_ecs::prelude::{Component, World};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 use serde::{Deserialize, Serialize};
 
@@ -760,13 +760,13 @@ pub fn collect_solids(world: &mut World) -> Vec<(u64, NavSolid)> {
         Option<&'a NavDoor>,
     );
     type Others = (
-        bevy_ecs::query::Without<NavObstacle>,
-        bevy_ecs::query::Without<NavElevator>,
-        bevy_ecs::query::Without<NavAgent>,
-        bevy_ecs::query::Or<(
-            bevy_ecs::query::With<NavSurface>,
-            bevy_ecs::query::With<Collider3d>,
-            bevy_ecs::query::With<NavDoor>,
+        se_ecs::query::Without<NavObstacle>,
+        se_ecs::query::Without<NavElevator>,
+        se_ecs::query::Without<NavAgent>,
+        se_ecs::query::Or<(
+            se_ecs::query::With<NavSurface>,
+            se_ecs::query::With<Collider3d>,
+            se_ecs::query::With<NavDoor>,
         )>,
     );
     let mut query = world.query_filtered::<Parts<'_>, Others>();

@@ -4,13 +4,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use bevy_ecs::change_detection::DetectChanges;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec2, Vec3};
 use se_command::MatterLibrary;
 use se_core::interpolated_transform3d;
+use se_ecs::change_detection::DetectChanges;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{LiquidTank, Wake, Water, WaterKind};
 use se_liquid::TankRipples;
 use se_matter::{Library, Property};

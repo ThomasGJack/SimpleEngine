@@ -4,12 +4,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
-use bevy_ecs::world::World;
 use glam::DVec3;
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
+use se_ecs::world::World;
 use se_ecs::{Model3d, Name, PlayerCamera, SerializedComponents};
 use se_net::{
     Bot, ControlHook, ControlState, MoveInput, NetServer, Player, Replicated, ServerConfig,
@@ -512,9 +512,9 @@ fn hide_local(world: &mut World) {
         .query_filtered::<(
             Entity,
             Option<&RacePiece>,
-            bevy_ecs::query::Has<crate::TrackPoint>,
-            bevy_ecs::query::Has<RaceGame>,
-            bevy_ecs::query::Has<RaceCamera>,
+            se_ecs::query::Has<crate::TrackPoint>,
+            se_ecs::query::Has<RaceGame>,
+            se_ecs::query::Has<RaceCamera>,
         ), With<Replicated>>()
         .iter(world)
         .filter(|(_, piece, point, game, camera)| {

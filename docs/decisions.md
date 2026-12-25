@@ -2599,6 +2599,10 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Hébergement des jeux et relais entre amis | Décidés par le mainteneur avant l'ouverture des phases 214 et 215 | Coût, modération et responsabilité lui reviennent |
 | Indépendance vis-à-vis de `bevy_ecs` (phase 218) | Porte unique `se_ecs`, puis notre copie améliorée dans `vendor/`. Pas d'ECS écrit de zéro. README, wiki et site changent quand la copie est en place ; la licence et les auteurs de Bevy restent cités | Choix du mainteneur : l'indépendance avant la vitesse, sans récrire la partie la plus délicate du moteur |
 | Dérivations | Les nôtres, dès l'étape 1 | Celles de Bevy cherchent `bevy_ecs` dans les dépendances de chaque crate : réexporter ne suffit pas |
+| Forme de la porte | Mêmes noms de modules que l'ECS d'origine (`se_ecs::world`, `se_ecs::query`…), dans un seul fichier, `crates/ecs/src/door.rs` | Une branche en cours s'adapte par un simple remplacement ; l'étape 3 ne changera que ce fichier |
+| Portée des dérivations | Seulement ce que le moteur utilise ; les autres (`Bundle`, `SystemParam`, `QueryData`…) refusent avec un message qui dit quoi écrire | Moins de code à maintenir, et jamais d'erreur sur un crate introuvable |
+| Nom d'erreur | `se_ecs::error::SystemError` au lieu de `BevyError` | Le nom d'origine ne sort pas de `se_ecs` |
+| Dépendances de `se_ecs_derive` | `syn`, `quote`, `proc-macro2` | Outils habituels des dérivations, déjà compilés par `serde` ; rien n'entre dans les programmes livrés |
 
 ## Licences des briques embarquées — 2026-12-24
 

@@ -6,7 +6,7 @@
 //! [`crate::action`]) et son temps est ancré sur le tick du serveur ([`EmoteClock`]) : tous les
 //! clients affichent la même image au même tick.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 fn one() -> f32 {

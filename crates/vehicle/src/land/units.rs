@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, EulerRot, Quat, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, CollisionLayer, RigidBody3d};
 

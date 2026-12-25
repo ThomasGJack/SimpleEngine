@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{FixedStep, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Herd, HerdMember, Model3d, Name, Transform3d, ensure_id};
 use se_seasons::animals::{ages, take};
 use se_seasons::{ANIMALS, Animal, SeasonViewers, animal, roll};

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
+use se_ecs::entity::Entity;
 use se_ecs::local_origin;
+use se_ecs::world::World;
 
 use crate::character::{
     Capsule, CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterStep,

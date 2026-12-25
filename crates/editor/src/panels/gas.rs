@@ -52,7 +52,7 @@ impl Viewer<'_> {
         kind.is_some() || piston
     }
 
-    pub(super) fn gas_ui(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    pub(super) fn gas_ui(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let world = &self.state.engine.world;
         if let Some(volume) = world.get::<GasVolume>(entity).cloned() {
             self.gas_volume_ui(ui, id, &volume);

@@ -7,9 +7,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform3d, WorldPanel};
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 use se_render::{

@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec2, Vec3};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Camera3d, RenderQuality, RenderSettings, Transform3d, UiLabel};
 use se_living_city::{BUY_MESSAGE_KIND, CITY_MESSAGE_KIND, Decor, LivingCity, ShopSpot};
 use se_net::{MoveInput, NetClient};
@@ -76,7 +76,7 @@ pub fn rotate_input(input: MoveInput, eighths: i32) -> MoveInput {
 }
 
 /// Ouvre ou ferme la carte de la ville, si les écrans de la ville sont là.
-pub fn toggle_map(world: &mut bevy_ecs::world::World) {
+pub fn toggle_map(world: &mut se_ecs::world::World) {
     let Some(mut flow) = world.get_non_send_mut::<se_ui::UiFlow>() else {
         return;
     };

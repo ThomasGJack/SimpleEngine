@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

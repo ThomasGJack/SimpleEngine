@@ -2,10 +2,10 @@
 //! script, un PNJ ou le MCP. Les joueurs d'un serveur passent par les mêmes fonctions, mais
 //! leurs entrées viennent du réseau (crate `se_walk`).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::DVec3;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 

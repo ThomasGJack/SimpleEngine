@@ -37,11 +37,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::prelude::{With, World};
 use client::view3d::{self, SceneModels};
 use glam::Vec3;
 use se_command::CommandHistory;
 use se_core::Engine;
+use se_ecs::prelude::{With, World};
 use se_ecs::{
     Animator, Camera3d, CrowdStats, EntityId, LampKind, LocalTransform, Model3d, Name, Parent,
     PointLight, RenderInfo, Transform3d,
@@ -259,7 +259,7 @@ impl Counts {
 }
 
 /// Construit toute la ville. Renvoie la caméra et les compteurs.
-fn build(engine: &mut Engine, options: &Options) -> Result<(bevy_ecs::entity::Entity, Counts)> {
+fn build(engine: &mut Engine, options: &Options) -> Result<(se_ecs::entity::Entity, Counts)> {
     let assets = prepare_assets(options)?;
     let mut ai = Ai {
         history: CommandHistory::default(),
@@ -335,10 +335,8 @@ fn build(engine: &mut Engine, options: &Options) -> Result<(bevy_ecs::entity::En
         )?;
         println!("{}", first_line(&text));
         // Les piétons marchent : clip « marche », vitesse de lecture proportionnelle.
-        let mut q = engine
-            .world
-            .query::<(bevy_ecs::entity::Entity, &NavAgent)>();
-        let walkers: Vec<(bevy_ecs::entity::Entity, f32)> =
+        let mut q = engine.world.query::<(se_ecs::entity::Entity, &NavAgent)>();
+        let walkers: Vec<(se_ecs::entity::Entity, f32)> =
             q.iter(&engine.world).map(|(e, a)| (e, a.speed)).collect();
         counts.walkers = walkers.len();
         for (k, (entity, speed)) in walkers.into_iter().enumerate() {
@@ -484,7 +482,7 @@ fn spawn_shops(engine: &mut Engine, city: &City, kit: &Kit, wanted: u32) -> usiz
 }
 
 /// Lampe torche tenue par le passant de la vue « rue ».
-#[derive(bevy_ecs::component::Component)]
+#[derive(se_ecs::component::Component)]
 struct Torch;
 
 /// Flux d'un lampadaire de rue de 4 m.
@@ -687,7 +685,7 @@ fn camera_for(engine: &Engine, view: View, t: f32, city: f32) -> (Vec3, Vec3) {
 }
 
 /// Place la caméra de la démo selon la vue et le temps.
-fn place_camera(engine: &mut Engine, cam: bevy_ecs::entity::Entity, view: View, t: f32, city: f32) {
+fn place_camera(engine: &mut Engine, cam: se_ecs::entity::Entity, view: View, t: f32, city: f32) {
     let (eye, target) = camera_for(engine, view, t, city);
     if let Ok(mut e) = engine.world.get_entity_mut(cam) {
         if let Some(mut tr) = e.get_mut::<Transform3d>() {
@@ -829,7 +827,7 @@ impl Bench {
 
 fn run_offscreen(
     mut engine: Engine,
-    cam: bevy_ecs::entity::Entity,
+    cam: se_ecs::entity::Entity,
     counts: &Counts,
     o: &Options,
 ) -> Result<()> {
@@ -885,7 +883,7 @@ fn asset_dir() -> PathBuf {
 struct App {
     options: Options,
     engine: Engine,
-    cam: bevy_ecs::entity::Entity,
+    cam: se_ecs::entity::Entity,
     counts: Counts,
     models: SceneModels,
     view: View,

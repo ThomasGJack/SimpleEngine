@@ -1,9 +1,9 @@
 //! Balles tirées d'un coup (lancer de rayon) : ce qu'elles ont touché pendant le tick, pour les
 //! systèmes que l'impact intéresse (la destruction, phase 119).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
 use glam::Vec3;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
 
 /// Impact d'une balle sur le décor ou un objet.
 #[derive(Debug, Clone, Copy, PartialEq)]

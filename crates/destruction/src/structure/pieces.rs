@@ -4,9 +4,9 @@
 //! Une pièce est reconnue à son composant « BuildPiece », lu par son nom : `se_building` dépend
 //! de ce crate, pas l'inverse.
 
-use bevy_ecs::prelude::*;
 use se_command::{Command, EntityId};
 use se_ecs::ComponentRegistry;
+use se_ecs::prelude::*;
 use se_matter::{Library, plan_object};
 use serde_json::{Map, Value};
 

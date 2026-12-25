@@ -5,8 +5,8 @@
 //! une pression en `U³`. Un câble siffle à la fréquence de Strouhal, `0,2 U / d`. Le bruit des
 //! feuilles croît moins vite, environ en `U^1,5` (Fégeant 1999).
 
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::world::World;
 use se_ecs::{GrassField, Model3d, ScatterField, Transform3d};
 
 use crate::field::WindField;

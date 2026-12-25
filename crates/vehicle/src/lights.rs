@@ -4,9 +4,9 @@
 //! [`VehicleLights`] et les dessinent. Les phares automatiques s'allument à la nuit : c'est
 //! l'affichage qui regarde le soleil.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 

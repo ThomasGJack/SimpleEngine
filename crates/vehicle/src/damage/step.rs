@@ -4,14 +4,14 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::change_detection::{DetectChanges, Tick};
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::{Resource, With, Without};
-use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
 use se_command::{EntityId, MatterLibrary};
 use se_core::FixedStep;
+use se_ecs::change_detection::{DetectChanges, Tick};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::{Resource, With, Without};
+use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use se_gas::GasReport;
 use se_matter::Property;

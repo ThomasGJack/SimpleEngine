@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::AudioError;

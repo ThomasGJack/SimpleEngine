@@ -1,7 +1,7 @@
 //! Ce qu'un feu ou un objet brûlant envoie autour de lui.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
+use se_ecs::entity::Entity;
 use se_matter::flame_height;
 
 use crate::solid::Exposure;

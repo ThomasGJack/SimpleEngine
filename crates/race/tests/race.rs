@@ -398,7 +398,7 @@ fn an_emptied_scene_does_not_keep_the_ground_of_the_race() {
     assert!(height(&engine).abs() > 1.0);
     let all: Vec<_> = engine
         .world
-        .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<se_command::EntityId>>()
+        .query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<se_command::EntityId>>()
         .iter(&engine.world)
         .collect();
     for entity in all {

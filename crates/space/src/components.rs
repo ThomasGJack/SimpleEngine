@@ -1,7 +1,7 @@
 //! Composants : le système d'astres, les vaisseaux, leurs pièces et leur intérieur.
 
-use bevy_ecs::component::Component;
 use glam::{DQuat, DVec3, Vec3};
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, EcsError, EntityId};
 use serde::{Deserialize, Serialize};
 

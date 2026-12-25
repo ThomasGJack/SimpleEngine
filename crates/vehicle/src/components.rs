@@ -4,9 +4,9 @@
 //! `VehicleState` (physique), `Seats` (occupants), `Seated` (sur le passager),
 //! `VehicleControls` (entrée locale ou MCP), `VehicleAi` (bot conducteur).
 
-use bevy_ecs::component::Component;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, EcsError};
 use se_net::MoveInput;
 use serde::{Deserialize, Serialize};

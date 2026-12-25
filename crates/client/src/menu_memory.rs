@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_race::garage::{CAR_KEY, COLOR_KEY};
 use se_race::ui::NAME_KEY;
 use se_ui::{FlowEvent, UiFlow, UiValue};

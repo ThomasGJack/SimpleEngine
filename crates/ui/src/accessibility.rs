@@ -24,7 +24,7 @@ pub const ACCESSIBILITY_FILE: &str = "accessibility.toml";
 pub const SUBTITLE_SCALE_RANGE: (f32, f32) = (0.75, 2.0);
 
 /// Réglages d'accessibilité du joueur.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bevy_ecs::resource::Resource)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, se_ecs::resource::Resource)]
 #[serde(default, deny_unknown_fields)]
 pub struct AccessibilitySettings {
     /// Version du format.
@@ -276,7 +276,7 @@ pub struct SubtitleLine {
 }
 
 /// File de sous-titres : les plus récents en bas, 3 lignes au plus.
-#[derive(Debug, Clone, Default, PartialEq, bevy_ecs::resource::Resource)]
+#[derive(Debug, Clone, Default, PartialEq, se_ecs::resource::Resource)]
 pub struct Subtitles {
     lines: Vec<SubtitleLine>,
 }

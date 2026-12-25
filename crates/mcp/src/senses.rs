@@ -4,9 +4,9 @@
 //! Créer et régler passe par `Command` (annulable). `senses_noise` dépose un bruit, qui ne
 //! laisse rien dans la scène ; `senses_get` et `senses_probe` ne modifient rien.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{Command, EntityId, Noise, Noises, SOUND_DB, entity_by_id};
+use se_ecs::entity::Entity;
 use se_ecs::{Name, SerializedComponents};
 use se_nav::{NavAgent, NavWorld};
 use se_senses::{
@@ -317,7 +317,7 @@ impl ToolContext<'_> {
         )?;
         let world = &mut self.engine.world;
         let id = world
-            .query_filtered::<&EntityId, bevy_ecs::query::With<Senses>>()
+            .query_filtered::<&EntityId, se_ecs::query::With<Senses>>()
             .iter(world)
             .max()
             .copied();

@@ -94,7 +94,7 @@ fn nudge(engine: &mut Engine, frame: u32) {
     };
     let mut cameras = engine
         .world
-        .query_filtered::<&mut Transform3d, bevy_ecs::prelude::With<Camera3d>>();
+        .query_filtered::<&mut Transform3d, se_ecs::prelude::With<Camera3d>>();
     for mut camera in cameras.iter_mut(&mut engine.world) {
         camera.translation.x += side;
     }

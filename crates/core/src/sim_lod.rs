@@ -14,12 +14,12 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{QueryState, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{World, WorldId};
 use glam::Vec2;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{QueryState, With};
+use se_ecs::resource::Resource;
+use se_ecs::world::{World, WorldId};
 use se_ecs::{Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 

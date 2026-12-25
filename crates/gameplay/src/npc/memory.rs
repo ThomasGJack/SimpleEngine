@@ -3,7 +3,7 @@
 //! MCP externe ») : l'IA connectée lit le prompt (`npc.talk`), rédige la réplique et la
 //! confie au PNJ (`npc.say`), qui s'en souvient.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::tx::GameComponent;

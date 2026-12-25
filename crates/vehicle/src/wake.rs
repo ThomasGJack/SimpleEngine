@@ -5,9 +5,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use bevy_ecs::prelude::*;
 use glam::{Quat, Vec2, Vec3};
 use se_core::FixedStep;
+use se_ecs::prelude::*;
 use se_ecs::{Transform3d, Wake};
 
 use crate::components::Vehicle;

@@ -231,10 +231,8 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
             left -= count;
             call += 1;
         }
-        let mut q = engine
-            .world
-            .query::<(bevy_ecs::entity::Entity, &NavAgent)>();
-        let walkers: Vec<(bevy_ecs::entity::Entity, f32)> =
+        let mut q = engine.world.query::<(se_ecs::entity::Entity, &NavAgent)>();
+        let walkers: Vec<(se_ecs::entity::Entity, f32)> =
             q.iter(&engine.world).map(|(e, a)| (e, a.speed)).collect();
         counts.walkers = walkers.len();
         for (k, (entity, speed)) in walkers.into_iter().enumerate() {
@@ -287,8 +285,8 @@ fn build(engine: &mut Engine, o: &Options) -> Result<Counts> {
             .insert_resource(se_core::SimLodConfig::default());
         let mut q = engine
             .world
-            .query_filtered::<bevy_ecs::entity::Entity, bevy_ecs::query::With<NavAgent>>();
-        let walkers: Vec<bevy_ecs::entity::Entity> = q.iter(&engine.world).collect();
+            .query_filtered::<se_ecs::entity::Entity, se_ecs::query::With<NavAgent>>();
+        let walkers: Vec<se_ecs::entity::Entity> = q.iter(&engine.world).collect();
         for (k, entity) in walkers.into_iter().enumerate() {
             engine
                 .world
