@@ -851,6 +851,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if wide {
         kernel = array<f32, 3>(0.375, 0.25, 0.0625);
     }
+    let tolerance = mix(4.0, 1.0, min(f32(params.pace.w) / 32.0, 1.0));
     let full_sun = sunlight(g.normal);
     let own_sun = sun_part(state);
     let own = kernel[0] * kernel[0];
@@ -875,7 +876,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             // voisins autant qu'il en reçoit, et la lumière totale est gardée.
             // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et
             // laissait des taches larges sur les murs peu éclairés.
-            var spread = 4.0 * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
+            var spread = tolerance * max(grain, sqrt(vec2<f32>(dq.a, sq.a))) + vec2<f32>(1e-4);
             // Écart qu'une ombre expliquerait : le soleil atteint-il l'un et pas l'autre ?
             if abs(lq.x - l.x) > SHADOW_EDGE * full_sun && full_sun > 0.0 {
                 let apart = abs(sun_part(textureLoad(state_tex, q.p, 0)) - own_sun);
