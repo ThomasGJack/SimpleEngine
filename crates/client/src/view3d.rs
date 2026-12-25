@@ -94,6 +94,8 @@ pub struct SceneModels {
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
+    /// Noms des pièces de mécanique (phase 183).
+    pub(crate) part_labels: crate::part_labels::LabelImages,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -626,6 +628,7 @@ impl SceneModels {
             living: se_look::LivingView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
+            part_labels: crate::part_labels::LabelImages::default(),
         }
     }
 
@@ -1150,6 +1153,8 @@ pub struct Scene3d {
     pub flesh: crate::flesh_view::FleshFrame,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Noms des pièces de mécanique à écrire sur l'image (phase 183).
+    pub part_labels: Vec<crate::damage_view::PartLabel>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
     pub(crate) car_lamps: Vec<(usize, se_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
@@ -1871,6 +1876,7 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        part_labels: Vec::new(),
         car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         flesh: crate::flesh_view::FleshFrame::default(),
@@ -3134,11 +3140,18 @@ pub fn extract_window(
         renderer.gpu_and_renderer_3d()?,
         (&cameras, (w, h), dt),
     )?;
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
@@ -3577,11 +3590,18 @@ fn offscreen_frame<T>(
     if eye.is_none() {
         watch_liquids(&mut engine.world, &cameras, scene.origin, size);
     }
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        &engine.world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();

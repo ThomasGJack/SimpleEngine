@@ -241,6 +241,8 @@ pub struct GearPlan {
     pub last: Pair,
     /// Somme des dents d'un couple : l'écart entre les arbres est le même partout.
     pub sum: u32,
+    /// Rapport dont des dents manquent : −1, 1 à 8 ; 0 : aucun.
+    pub chipped: i8,
 }
 
 /// Couple dont la somme vaut `sum` et le rapport approche `wanted`. Une dent de plus ou de moins,
@@ -341,6 +343,7 @@ impl GearPlan {
             idler: 17,
             last,
             sum,
+            chipped: 0,
         }
     }
 

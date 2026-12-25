@@ -18,6 +18,7 @@ use crate::equipment::{Gearbox, VehicleEquipment, Wipers, share};
 use crate::lights::Turn;
 use crate::mechanics::Faults;
 use crate::real::RealCarParams;
+use crate::real::engine::RPM;
 use crate::real::engine::{gear_count, gears};
 
 /// Levée des soupapes (m), celle des cames dessinées.
@@ -66,8 +67,8 @@ pub struct Drive {
     pub faults: Faults,
     /// Part des cylindres qui n'allument plus (0 à 1).
     pub dead: f32,
-    /// Couple que le moteur donne au point mort ou débrayé (N·m) : il bascule sur ses supports.
-    pub torque: f32,
+    /// Inertie du moteur (kg·m²) : débrayé, ses à-coups le font basculer sur ses supports.
+    pub inertia: f32,
 }
 
 /// Aspect d'une pièce selon sa vitesse à l'image.
@@ -145,6 +146,8 @@ pub struct Mechanism {
     dogs: [f32; 5],
     rock: f32,
     rocking: f32,
+    /// Tour que les accessoires n'ont pas fait, courroie cassée (rad).
+    slack: f64,
     /// Régime de l'image d'avant (tr/min), et couple moyen sur le bloc (N·m, lissé).
     revs: f32,
     push: f32,
@@ -295,10 +298,29 @@ impl Mechanism {
         self.crank
     }
 
+    /// Le moteur brûle encore : ses gaz se voient.
+    #[must_use]
+    pub fn is_firing(&self) -> bool {
+        self.revs > 380.0
+    }
+
     /// Avance d'une image de `dt` secondes ; `dt` nul montre l'état atteint.
     pub fn advance(
         &mut self,
         rig: &Rig,
+        gear: &VehicleEquipment,
+        params: Option<&RealCarParams>,
+        drive: &Drive,
+        dt: f32,
+    ) {
+        self.advance_both((rig, rig), gear, params, drive, dt);
+    }
+
+    /// Comme [`Self::advance`], avec les pièces de la voiture, puis celles de son moteur et de sa
+    /// boîte.
+    pub fn advance_both(
+        &mut self,
+        (rig, works): (&Rig, &Rig),
         gear: &VehicleEquipment,
         params: Option<&RealCarParams>,
         drive: &Drive,
@@ -329,7 +351,7 @@ impl Mechanism {
         wiper(&mut self.wiper, speed, wait, still);
         let speed = if gear.rear_wiper { 0.6 } else { 0.0 };
         wiper(&mut self.rear_wiper, speed, 2.0, still);
-        self.engine(rig, gear, params, drive, still);
+        self.engine(works, gear, params, drive, still);
     }
 
     fn engine(
@@ -348,6 +370,9 @@ impl Mechanism {
         };
         let turned = f64::from(rpm / 60.0 * dt) * TAU * pace;
         self.crank = (self.crank + turned).rem_euclid(TAU * 5040.0);
+        if drive.faults.belt {
+            self.slack = (self.slack + turned).rem_euclid(TAU * 5040.0);
+        }
         let spool = turned * TURBO * f64::from(0.15 + 0.85 * drive.gas);
         self.turbo += spool;
         self.load += (drive.gas - self.load) * blend(dt, 8.0);
@@ -461,7 +486,9 @@ impl Mechanism {
     fn lean(&mut self, drive: &Drive, rpm: f32, strength: f32, dt: f32) {
         let push = if rpm > 0.0 { drive.gas } else { 0.0 } * (1.0 - drive.clutch) * strength;
         let free = if strength == 0.0 || drive.clutch > 0.5 {
-            drive.torque
+            // Couple que demande son changement de régime.
+            let quick = (rpm - self.revs) / dt.abs().max(1e-3) / RPM * drive.inertia;
+            quick.clamp(-400.0, 400.0)
         } else {
             0.0
         };
@@ -537,7 +564,8 @@ impl Mechanism {
             Part::Pulley => {
                 let own = item.radius.max(0.005);
                 let main = rig.find(Part::CrankPulley).map_or(own, |c| c.radius);
-                (s.crank * f64::from(main / own), 5.0)
+                let turned = if self.faults.belt { 0.0 } else { s.crank };
+                (turned * f64::from(main / own), 5.0)
             }
             Part::Camshaft(_) => (s.crank * 0.5, 2.0),
             Part::Piston(_) | Part::Rod(_) => (s.crank, 1.0),
@@ -741,7 +769,7 @@ impl Mechanism {
             Part::Pulley => {
                 let own = item.radius.max(0.005);
                 let main = rig.find(Part::CrankPulley).map_or(own, |c| c.radius);
-                ahead(self.crank * f64::from(main / own))
+                ahead((self.crank - self.slack) * f64::from(main / own))
             }
             Part::Rod(n) => self.crank_slider(rig, n).map_or(Mat4::IDENTITY, |s| {
                 let turn = Quat::from_rotation_arc(s.rest, (s.wrist - s.pin).normalize_or(s.rest));

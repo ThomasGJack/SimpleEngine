@@ -237,11 +237,18 @@ pub fn render_texture(
         three,
         sprites,
     };
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         &mut target,
         (&[camera], origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        &mut target,
+        (&[camera], &mut panels),
     );
     scene.gather_solids(world, three);
     let ahead = alpha.clamp(0.0, 1.0)

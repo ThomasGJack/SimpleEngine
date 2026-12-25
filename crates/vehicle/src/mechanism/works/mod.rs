@@ -186,6 +186,12 @@ impl Works {
         self
     }
 
+    /// Ce qui distingue une mécanique d'une autre.
+    #[must_use]
+    pub fn key(engine: Option<&EnginePlan>, gears: &GearPlan, place: &Place) -> String {
+        format!("{engine:?}{gears:?}{place:?}")
+    }
+
     /// Mécanique déjà construite pour ces mêmes réglages, ou construite maintenant.
     #[must_use]
     pub fn shared(
@@ -196,7 +202,7 @@ impl Works {
         static KNOWN: Mutex<BTreeMap<String, Arc<Works>>> = Mutex::new(BTreeMap::new());
         /// Mécaniques gardées au plus.
         const MOST: usize = 24;
-        let key = format!("{engine:?}{gears:?}{place:?}");
+        let key = Self::key(engine, gears, place);
         let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(works) = known.get(&key) {
             return (key, works.clone());

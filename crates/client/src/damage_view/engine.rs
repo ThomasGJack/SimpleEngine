@@ -4,11 +4,15 @@
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_vehicle::equipment::Gearbox;
+use se_vehicle::mechanics::STOPPED;
 use se_vehicle::mechanism::Drive;
 use se_vehicle::real::engine::likely_gear;
 use se_vehicle::real::state::ENGINE_CUT;
 use se_vehicle::state::FLAG_ENGINE_OFF;
-use se_vehicle::{ShownDrive, Vehicle, VehicleEquipment, VehicleLights, VehicleState};
+use se_vehicle::{
+    ShownDrive, Vehicle, VehicleEquipment, VehicleGears, VehicleLights, VehicleMechanics,
+    VehicleState,
+};
 
 use super::wheels::Motion;
 
@@ -32,7 +36,10 @@ pub(super) fn drive(
     let state = driven.or_else(|| world.get::<VehicleState>(car).copied());
     let running = own.engine
         && lights.running
-        && state.is_none_or(|s| s.flags & FLAG_ENGINE_OFF == 0 && s.car.asked != ENGINE_CUT);
+        && state.is_none_or(|s| s.flags & FLAG_ENGINE_OFF == 0 && s.car.asked != ENGINE_CUT)
+        && world
+            .get::<VehicleMechanics>(car)
+            .is_none_or(|m| !m.of(Some(vehicle)).has(STOPPED));
     let manual = own.gearbox == Gearbox::Manual;
     let real = vehicle.params.real_car();
     let (gas, brake, gear, shifting) = match (&state, real) {
@@ -44,16 +51,21 @@ pub(super) fn drive(
             false,
         ),
         (None, _) => {
-            let gear = if manual {
+            let sent = world.get::<VehicleGears>(car);
+            let gear = if let Some(sent) = sent {
+                sent.gear
+            } else if manual {
                 own.gear
             } else if lights.reverse {
                 -1
             } else {
                 real.map_or(1, |p| likely_gear(p, motion.speed))
             };
-            (0.0, f32::from(u8::from(lights.brake)), gear, false)
+            let gas = sent.map_or(0.0, VehicleGears::gas);
+            (gas, f32::from(u8::from(lights.brake)), gear, false)
         }
     };
+    let own_mechanics = world.get::<VehicleMechanics>(car);
     let creeps = gear != 0 && motion.speed.abs() < CREEP && gas < 0.2;
     Drive {
         running,
@@ -65,5 +77,8 @@ pub(super) fn drive(
         steer: motion.steer,
         rolled: motion.rolled,
         turn: lights.turn,
+        faults: own_mechanics.map(|m| m.faults.clone()).unwrap_or_default(),
+        dead: own_mechanics.map_or(0.0, |m| 1.0 - m.of(Some(vehicle)).power()),
+        inertia: real.map_or(0.15, |p| p.engine_inertia),
     }
 }

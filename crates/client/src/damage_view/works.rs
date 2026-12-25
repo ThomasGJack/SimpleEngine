@@ -1,0 +1,566 @@
+//! Mécanique calculée d'une voiture à l'écran : capot ouvert, transparence, coupe, vue éclatée,
+//! ralenti, trajet du couple et gaz d'échappement.
+//!
+//! Une pièce est une instance d'un modèle partagé : deux pistons, deux billes ou deux voitures du
+//! même type ne sont envoyés qu'une fois au GPU. Capot fermé et sans vue, rien n'est calculé.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+use glam::{Mat4, Vec3};
+use se_ecs::entity::Entity;
+use se_render::{
+    GpuContext, MaterialData, MaterialOverride, MeshData, ModelData, ModelId, ModelInstance,
+    Renderer3d, Skeleton, Vertex3d,
+};
+use se_vehicle::mechanism::motion::Blur;
+use se_vehicle::mechanism::names::label;
+use se_vehicle::mechanism::works::{EnginePlan, GearPlan, Group, Place, Solid, Stroke, Works};
+use se_vehicle::mechanism::{Around, Mechanism, Part};
+use se_vehicle::{Vehicle, VehicleEquipment, VehicleMechanics, mechanics};
+
+use super::pieces::{CarModel, Wheel};
+use super::{later, ready};
+use crate::view3d::Scene3d;
+
+/// Formes envoyées au GPU par image, au plus : une mécanique entière en tient environ 80.
+const UPLOADS: usize = 24;
+/// Mécaniques différentes gardées sur le GPU.
+const KEPT: usize = 16;
+/// Au-delà (m), même capot ouvert, le moteur n'est plus dessiné.
+const HOOD_DISTANCE: f32 = 30.0;
+/// Une pièce plus petite que cet angle (rad) tient dans un pixel.
+const PIXEL: f32 = 0.0011;
+/// Carters vus en transparence.
+const GHOST: [f32; 4] = [0.03, 0.033, 0.038, 0.07];
+/// Pièces traversées par le couple.
+const FLOW: ([f32; 4], [f32; 3]) = ([0.95, 0.36, 0.03, 1.0], [0.55, 0.16, 0.01]);
+/// Noms affichés au plus.
+const LABELS: usize = 40;
+
+/// Formes d'une mécanique sur le GPU, dans l'ordre de [`Works::models`].
+struct Loaded {
+    works: Arc<Works>,
+    sharp: Vec<ModelId>,
+    swept: Vec<Option<ModelId>>,
+    /// Rayon de chaque forme autour de son origine (m).
+    reach: Vec<f32>,
+    used: u64,
+}
+
+/// Construction en cours.
+struct Pending {
+    key: String,
+    job: Receiver<Arc<Works>>,
+}
+
+/// Mécaniques calculées, partagées par les voitures.
+#[derive(Default)]
+pub(super) struct WorksViews {
+    known: HashMap<String, Loaded>,
+    pending: Vec<Pending>,
+    /// Pièces de rechange, par chemin ; `None` : fichier illisible.
+    spares: HashMap<String, Option<ModelId>>,
+    /// Emplacements à réutiliser.
+    free: Vec<ModelId>,
+    clock: u64,
+    left: usize,
+}
+
+/// Nom d'une pièce, posé sur elle dans l'image.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartLabel {
+    /// Texte `engine.mechanics.<clé>`.
+    pub key: &'static str,
+    /// Numéro, quand il y en a plusieurs.
+    pub number: Option<u8>,
+    /// Où elle est, dans le repère de l'image.
+    pub at: Vec3,
+}
+
+/// Ce qu'une voiture montre de sa mécanique.
+pub(super) struct Shown {
+    key: String,
+    pub(super) works: Arc<Works>,
+}
+
+/// Une vue ouvre la voiture : carrosserie en voile, toutes les pièces.
+pub(super) fn is_open(own: &VehicleEquipment, m: Option<&VehicleMechanics>) -> bool {
+    own.cutaway || m.is_some_and(|m| m.opens() || m.flow)
+}
+
+/// Le moteur de la voiture `car` se dessine avec les pièces calculées ici : son modèle n'en a pas,
+/// ou une vue demande plus que ce qu'il sait montrer.
+fn replaces(car: &CarModel, m: Option<&VehicleMechanics>) -> bool {
+    !car.rig.has_engine()
+        || m.is_some_and(|m| {
+            m.opens()
+                || m.flow
+                || m.labels
+                || m.cylinders > 0
+                || m.layout.is_some()
+                || !m.removed.is_empty()
+                || !m.replaced.is_empty()
+                || m.faults.gear != 0
+        })
+}
+
+/// Moteur, boîte et place de la mécanique d'une voiture.
+fn plan(
+    vehicle: &Vehicle,
+    car: &CarModel,
+    m: Option<&VehicleMechanics>,
+) -> Option<(Option<EnginePlan>, GearPlan, Place)> {
+    let (engine, mut gears) = mechanics::plans(vehicle, m)?;
+    gears.chipped = m.map_or(0, |m| m.faults.gear);
+    let p = mechanics::car_params(vehicle)?;
+    let wheels = car.wheels.map(|w| w.map(|w: Wheel| (w.center, w.radius)));
+    let hood = car.place(se_vehicle::damage::Role::Hood).map(|h| h.low.y);
+    Some((engine, gears, mechanics::place(&p, wheels, hood)))
+}
+
+/// Modèle à envoyer au GPU.
+fn model(name: &str, solid: &Solid) -> ModelData {
+    let mut materials = Vec::new();
+    let mut meshes = Vec::new();
+    for (mesh, finish) in &solid.groups {
+        let (base_color, metallic, roughness) = finish.look();
+        meshes.push(MeshData {
+            name: name.to_owned(),
+            vertices: (mesh.positions.iter().zip(&mesh.normals))
+                .map(|(p, n)| Vertex3d {
+                    position: *p,
+                    normal: *n,
+                    uv: [0.0; 2],
+                })
+                .collect(),
+            indices: mesh.indices.clone(),
+            material: materials.len(),
+            skin: Vec::new(),
+            morph_targets: Vec::new(),
+            detail: Vec::new(),
+        });
+        materials.push(MaterialData {
+            name: format!("{finish:?}"),
+            base_color,
+            metallic,
+            roughness,
+            ..MaterialData::default()
+        });
+    }
+    ModelData {
+        origin: format!("mécanique : {name}"),
+        meshes,
+        materials,
+        images: Vec::new(),
+        notes: Vec::new(),
+        skeleton: Skeleton::default(),
+    }
+}
+
+fn reach(solid: &Solid) -> f32 {
+    (solid.groups.iter())
+        .flat_map(|(m, _)| &m.positions)
+        .map(|p| Vec3::from(*p).length_squared())
+        .fold(0.0, f32::max)
+        .sqrt()
+}
+
+/// Couleur d'un temps du moteur.
+fn stroke_color(stroke: Stroke) -> [f32; 3] {
+    match stroke {
+        Stroke::Intake => [0.12, 0.48, 0.85],
+        Stroke::Compression => [0.22, 0.16, 0.72],
+        Stroke::Power => [1.0, 0.34, 0.03],
+        Stroke::Exhaust => [0.3, 0.3, 0.31],
+    }
+}
+
+/// Couleur des gaz à `heat` degrés : jaune, orange, puis gris.
+fn gas_color(heat: f32) -> ([f32; 3], f32) {
+    let t = ((heat - 200.0) / 600.0).clamp(0.0, 1.0);
+    let hot = Vec3::new(1.0, 0.62, 0.16);
+    let warm = Vec3::new(0.95, 0.24, 0.03);
+    let cool = Vec3::new(0.3, 0.3, 0.32);
+    let color = if t > 0.5 {
+        warm.lerp(hot, t * 2.0 - 1.0)
+    } else {
+        cool.lerp(warm, t * 2.0)
+    };
+    (color.into(), 5.0 * t * t)
+}
+
+impl WorksViews {
+    /// Nouvelle image.
+    pub(super) fn begin(&mut self) {
+        self.clock += 1;
+        self.left = UPLOADS;
+    }
+
+    /// Mécanique que montre cette voiture maintenant ; `None` : capot fermé et sans vue, celle de
+    /// son modèle, ou pas encore prête.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn of(
+        &mut self,
+        vehicle: &Vehicle,
+        car: &CarModel,
+        (own, m): (&VehicleEquipment, Option<&VehicleMechanics>),
+        (hood, distance): (f32, f32),
+        gpu: &mut (&GpuContext, &mut Renderer3d),
+        wait: bool,
+    ) -> Option<Shown> {
+        let lifted = hood > 0.0 && distance < HOOD_DISTANCE;
+        let labels = m.is_some_and(|m| m.labels);
+        if !(is_open(own, m) || lifted || labels) || !replaces(car, m) {
+            return None;
+        }
+        let (engine, gears, place) = plan(vehicle, car, m)?;
+        let key = Works::key(engine.as_ref(), &gears, &place);
+        if !self.known.contains_key(&key) {
+            self.request(&key, (engine, gears, place), wait)?;
+        }
+        self.upload(&key, gpu, wait)
+    }
+
+    /// Lance ou relit la construction ; `None` tant qu'elle n'est pas finie.
+    fn request(
+        &mut self,
+        key: &str,
+        (engine, gears, place): (Option<EnginePlan>, GearPlan, Place),
+        wait: bool,
+    ) -> Option<()> {
+        let at = match self.pending.iter().position(|p| p.key == key) {
+            Some(at) => at,
+            None => {
+                let job = later(move || Works::shared(engine.as_ref(), &gears, &place).1)?;
+                self.pending.push(Pending {
+                    key: key.to_owned(),
+                    job,
+                });
+                self.pending.len() - 1
+            }
+        };
+        match ready(&self.pending[at].job, wait) {
+            Ok(None) => None,
+            Err(()) => {
+                self.pending.swap_remove(at);
+                None
+            }
+            Ok(Some(works)) => {
+                self.pending.swap_remove(at);
+                self.make_room();
+                self.known.insert(
+                    key.to_owned(),
+                    Loaded {
+                        reach: works.models.iter().map(|m| reach(&m.sharp)).collect(),
+                        works,
+                        sharp: Vec::new(),
+                        swept: Vec::new(),
+                        used: self.clock,
+                    },
+                );
+                Some(())
+            }
+        }
+    }
+
+    /// Rend la place de la mécanique la moins récente.
+    fn make_room(&mut self) {
+        if self.known.len() < KEPT {
+            return;
+        }
+        let oldest = (self.known.iter())
+            .filter(|(_, l)| l.used + 1 < self.clock)
+            .min_by_key(|(_, l)| l.used)
+            .map(|(k, _)| k.clone());
+        if let Some(old) = oldest.and_then(|k| self.known.remove(&k)) {
+            self.free.extend(old.sharp);
+            self.free.extend(old.swept.into_iter().flatten());
+        }
+    }
+
+    /// Envoie les formes au GPU, quelques-unes par image.
+    fn upload(
+        &mut self,
+        key: &str,
+        (gpu, three): &mut (&GpuContext, &mut Renderer3d),
+        wait: bool,
+    ) -> Option<Shown> {
+        let loaded = self.known.get_mut(key)?;
+        loaded.used = self.clock;
+        while loaded.sharp.len() < loaded.works.models.len() {
+            if self.left == 0 && !wait {
+                return None;
+            }
+            self.left = self.left.saturating_sub(1);
+            let shape = &loaded.works.models[loaded.sharp.len()];
+            let mut send = |solid: &Solid| {
+                three
+                    .load_dynamic_model(gpu, &model("pièce", solid), self.free.pop())
+                    .ok()
+            };
+            let sharp = send(&shape.sharp)?;
+            loaded.swept.push(shape.swept.as_ref().and_then(&mut send));
+            loaded.sharp.push(sharp);
+        }
+        Some(Shown {
+            key: key.to_owned(),
+            works: loaded.works.clone(),
+        })
+    }
+
+    /// Pièce de rechange lue dans un `.glb`, autour de son origine.
+    fn spare(
+        &mut self,
+        path: &str,
+        root: &Path,
+        (gpu, three): &mut (&GpuContext, &mut Renderer3d),
+    ) -> Option<ModelId> {
+        if let Some(known) = self.spares.get(path) {
+            return *known;
+        }
+        let id = crate::view3d::load_model_data(&se_core::asset_path(root, path))
+            .ok()
+            .and_then(|data| three.load_model(gpu, &data).ok());
+        self.spares.insert(path.to_owned(), id);
+        id
+    }
+
+    /// Dessine les pièces. `body_at` : place de la caisse.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    pub(super) fn draw(
+        &mut self,
+        scene: &mut Scene3d,
+        shown: &Shown,
+        (entity, base): (Entity, &ModelInstance),
+        car: &CarModel,
+        (own, m): (&VehicleEquipment, Option<&VehicleMechanics>),
+        (mechanism, around, gear): (&Mechanism, &Around, i8),
+        (body_at, eye): (Mat4, Option<Vec3>),
+        ball: Option<ModelId>,
+        (root, gpu): (&Path, &mut (&GpuContext, &mut Renderer3d)),
+    ) {
+        let plain = VehicleMechanics::default();
+        let m = m.unwrap_or(&plain);
+        let works = shown.works.clone();
+        let rig = &works.rig;
+        let open = is_open(own, Some(m));
+        let eye = eye.map(|e| body_at.inverse().transform_point3(e));
+        let crank = mechanism.crank_angle();
+        // Deux positions plus tôt, pour ce qui va et vient plus vite que l'image.
+        let mut ghosts: Option<[Mechanism; 2]> = None;
+        let mut spares: HashMap<&str, ModelId> = HashMap::new();
+        for (name, path) in &m.replaced {
+            if let Some(id) = self.spare(path, root, gpu) {
+                spares.insert(name, id);
+            }
+        }
+        let Some(loaded) = self.known.get(&shown.key) else {
+            return;
+        };
+        let mut named: HashSet<(&str, Option<u8>)> = HashSet::new();
+        let instance = |model, transform, tint, material| ModelInstance {
+            model,
+            transform,
+            tint,
+            material,
+            ..*base
+        };
+        for (i, (item, piece)) in rig.items.iter().zip(&works.pieces).enumerate() {
+            if m.focus.is_some_and(|f| f != piece.group)
+                || m.lacks(&item.name)
+                || (item.part == Part::Belt && m.faults.belt)
+                || (matches!(item.part, Part::Chain(..)) && m.faults.timing)
+                || (!open && !seen_from_above(item.part, piece.group))
+            {
+                continue;
+            }
+            // Le modèle de la voiture a sa propre pièce de ce nom.
+            if !car.rig.has_engine() && car.rig.index(&item.name).is_some() {
+                continue;
+            }
+            // Coupe : les carters du côté de l'œil disparaissent.
+            let half = piece.half.map(|h| {
+                let turned = if item.rocks {
+                    mechanism.rocked(rig).transform_vector3(h)
+                } else {
+                    h
+                };
+                eye.is_none_or(|e| turned.dot(e - item.pivot) > 0.0)
+            });
+            if m.section && half == Some(true) {
+                continue;
+            }
+            let apart = body_at * Mat4::from_translation(piece.apart * m.exploded);
+            let middle = apart.transform_point3(item.pivot);
+            if let Some(eye) = eye {
+                let far = eye.distance(body_at.inverse().transform_point3(middle));
+                if loaded.reach[piece.shape] < far * PIXEL {
+                    continue;
+                }
+            }
+            let place = apart * mechanism.pose(rig, i, around);
+            let dead = piece.cylinder.is_some_and(|c| m.is_dead(c));
+            let mut material = None;
+            if m.flow {
+                if let (Some(c), Part::Piston(_)) = (piece.cylinder, item.part)
+                    && let Some(plan) = &rig.engine
+                    && let Some(cylinder) = plan.cylinders.get(c)
+                    && !dead
+                {
+                    let turn = crank.to_degrees() - f64::from(cylinder.fire);
+                    let [r, g, b] = stroke_color(Stroke::at(turn));
+                    material = Some(MaterialOverride {
+                        base_color: [r, g, b, 1.0],
+                        emissive: [r * 0.35, g * 0.35, b * 0.35],
+                        roughness: 0.4,
+                        ..MaterialOverride::default()
+                    });
+                } else if works.carries(item.part, gear) {
+                    material = Some(MaterialOverride {
+                        base_color: FLOW.0,
+                        emissive: FLOW.1,
+                        metallic: 0.4,
+                        roughness: 0.35,
+                        ..MaterialOverride::default()
+                    });
+                }
+            }
+            // Un cylindre mort reste froid et noir de suie.
+            let tint = if dead {
+                [0.14, 0.13, 0.13, 1.0]
+            } else {
+                [1.0; 4]
+            };
+            // En transparence, les carters ne gardent que leurs reflets.
+            if piece.half.is_some() && open && !m.section && m.exploded < 0.02 {
+                material = Some(MaterialOverride {
+                    base_color: GHOST,
+                    roughness: 0.3,
+                    ..MaterialOverride::default()
+                });
+            }
+            let blur = if spares.contains_key(item.name.as_str()) {
+                Blur::Sharp
+            } else {
+                mechanism.blur(rig, i)
+            };
+            let sharp = loaded.sharp[piece.shape];
+            let (id, rest) = match spares.get(item.name.as_str()) {
+                Some(id) => (*id, Mat4::from_translation(item.pivot)),
+                None if blur == Blur::Swept => {
+                    (loaded.swept[piece.shape].unwrap_or(sharp), piece.rest)
+                }
+                None => (sharp, piece.rest),
+            };
+            let mut push = |model| {
+                scene.instances.push(model);
+                scene.entities.push(entity);
+            };
+            if blur == Blur::Ghost {
+                let earlier = ghosts
+                    .get_or_insert_with(|| [0.33, 0.66].map(|share| mechanism.earlier(share)));
+                let mut tint = tint;
+                tint[3] = 0.42;
+                for past in earlier.iter() {
+                    let place = apart * past.pose(rig, i, around);
+                    push(instance(id, place * rest, tint, material));
+                }
+                push(instance(id, place * rest, tint, material));
+            } else {
+                push(instance(id, place * rest, tint, material));
+            }
+            if m.labels
+                && named.len() < LABELS
+                && let Some(text) = label(&item.name)
+                && named.insert(text)
+            {
+                scene.part_labels.push(PartLabel {
+                    key: text.0,
+                    number: text.1,
+                    at: place.transform_point3(rest.w_axis.truncate()),
+                });
+            }
+        }
+        if !open
+            || m.focus
+                .is_some_and(|f| !matches!(f, Group::Engine | Group::Exhaust))
+        {
+            return;
+        }
+        let (Some(plan), Some(ball), true) = (&rig.engine, ball, mechanism.is_firing()) else {
+            return;
+        };
+        let away = works.pieces.iter().zip(&rig.items);
+        let away = away
+            .filter(|(p, _)| p.group == Group::Exhaust)
+            .map(|(p, _)| p.apart)
+            .next()
+            .unwrap_or(Vec3::ZERO)
+            * m.exploded;
+        for puff in works
+            .gas
+            .puffs(plan, crank, mechanism.load, &|c| m.is_dead(c))
+        {
+            let (color, glow) = gas_color(puff.heat);
+            let turn = glam::Quat::from_rotation_arc(Vec3::Z, puff.along.normalize_or(Vec3::Z));
+            // La boule du moteur fait un mètre de large.
+            let size = Vec3::new(puff.radius, puff.radius, puff.half) * 2.0;
+            let at = Mat4::from_scale_rotation_translation(size, turn, puff.at + away);
+            let [r, g, b] = color;
+            scene.instances.push(instance(
+                ball,
+                body_at * at,
+                [1.0; 4],
+                Some(MaterialOverride {
+                    base_color: [r, g, b, 0.12 + 0.6 * puff.strength],
+                    emissive: [r, g, b].map(|c| c * glow * puff.strength),
+                    roughness: 1.0,
+                    ..MaterialOverride::default()
+                }),
+            ));
+            scene.entities.push(entity);
+        }
+    }
+}
+
+/// Pièce qu'on voit en ouvrant le capot, sans démonter.
+fn seen_from_above(part: Part, group: Group) -> bool {
+    matches!(group, Group::Engine | Group::Gearbox | Group::Exhaust)
+        && !part.inside()
+        && part != Part::GearLever
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_part_has_a_name_in_every_language() {
+        let p = se_vehicle::RealCarParams::default();
+        let place = mechanics::place(&p, [None; 4], None);
+        let locales = se_i18n::engine_locales().unwrap();
+        for cylinders in [0, 4] {
+            let layout = if cylinders == 0 {
+                se_audio::EngineLayout::Electrique
+            } else {
+                se_audio::EngineLayout::EnLigne
+            };
+            let engine = EnginePlan::of_sound(&se_audio::EngineSound {
+                cylinders,
+                layout,
+                ..se_audio::EngineSound::default()
+            });
+            let works = Works::build(engine.as_ref(), &GearPlan::of(&p), &place);
+            for name in works.names() {
+                let (key, _) = label(name).unwrap_or_else(|| panic!("{name} sans texte"));
+                for l in &locales {
+                    let key = format!("engine.mechanics.{key}");
+                    assert!(l.strings.contains_key(&key), "{} : {key}", l.language);
+                }
+            }
+        }
+    }
+}

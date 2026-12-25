@@ -242,6 +242,85 @@ impl Part {
     }
 }
 
+/// Moteur, boîte, pont ou ligne d'échappement d'un seul bloc, sans pièce qui bouge : la mécanique
+/// calculée le remplace quand elle se montre.
+#[must_use]
+pub fn stand_in(name: &str) -> bool {
+    let (owner, text) = name.split_once('.').unwrap_or((name, ""));
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    let text = text.split('.').next().unwrap_or(text);
+    if owner == "engine" {
+        return digits(text);
+    }
+    let whole = ["engine", "gearbox", "exhaust", "propshaft", "axle"];
+    owner == "chassis" && whole.contains(&text)
+}
+
+/// Début du nom d'une pièce, sans son groupe, et texte qui la nomme à l'écran
+/// (`engine.mechanics.<texte>`). Le premier qui convient l'emporte.
+const LABELS: [(&str, &str); 49] = [
+    ("crankshaft", "crankshaft"),
+    ("flywheel", "flywheel"),
+    ("piston", "piston"),
+    ("rod", "rod"),
+    ("valve_in", "valve_in"),
+    ("valve_ex", "valve_ex"),
+    ("camshaft", "camshaft"),
+    ("timing_chain", "timing"),
+    ("sprocket", "timing"),
+    ("block", "block"),
+    ("head", "head"),
+    ("rocker", "cover"),
+    ("case", "case"),
+    ("sump", "sump"),
+    ("belt", "belt"),
+    ("pulley_alternator", "alternator"),
+    ("pulley_water", "water_pump"),
+    ("pulley_ac", "air_compressor"),
+    ("pulley_crank", "crankshaft"),
+    ("accessories", "accessories"),
+    ("fan", "fan"),
+    ("intake", "intake"),
+    ("manifold", "manifold"),
+    ("turbo", "turbo"),
+    ("stator", "stator"),
+    ("shaft_in", "clutch_shaft"),
+    ("shaft_counter", "countershaft"),
+    ("shaft_out", "output_shaft"),
+    ("gear_r", "reverse"),
+    ("gearbox", "gearbox"),
+    ("gear_", "gear"),
+    ("idler", "idler"),
+    ("dog", "dog"),
+    ("fork", "fork"),
+    ("rails", "fork"),
+    ("lever", "lever"),
+    ("differential", "differential"),
+    ("satellite", "satellite"),
+    ("side_gear", "side_gear"),
+    ("halfshaft", "halfshaft"),
+    ("pinion_drive", "propshaft"),
+    ("propshaft", "propshaft"),
+    ("axle", "axle"),
+    ("bearing", "bearing"),
+    ("catalyst", "catalyst"),
+    ("resonator", "resonator"),
+    ("silencer", "silencer"),
+    ("exhaust", "exhaust"),
+    ("engine", "block"),
+];
+
+/// Texte et numéro d'une pièce calculée, pour l'écrire sur l'image. Seuls les pistons et les
+/// rapports ont un numéro : les autres pièces d'une même sorte partagent leur nom.
+#[must_use]
+pub fn label(name: &str) -> Option<(&'static str, Option<u8>)> {
+    let text = name.split_once('.').map_or(name, |n| n.1);
+    let (_, key) = LABELS.iter().find(|(start, _)| text.starts_with(start))?;
+    let counted = matches!(*key, "piston" | "gear");
+    let number = text.rsplit('_').next().and_then(|n| n.parse().ok());
+    Some((key, number.filter(|_| counted)))
+}
+
 /// Roue dite par la fin d'un nom : `fl`, `fr`, `rl`, `rr` ; `l` et `r` : à l'avant.
 fn wheel(word: &str) -> Option<u8> {
     match word {

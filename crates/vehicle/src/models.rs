@@ -137,16 +137,36 @@ pub fn write_glb(name: &str, meshes: &[(Mesh, [f32; 4])]) -> Vec<u8> {
 /// [`write_glb`], avec les pièces qui tournent dans des objets à part (`helice_1`…).
 #[must_use]
 pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turning]) -> Vec<u8> {
+    let blades = (1..).zip(turning).map(|(i, t)| Object {
+        name: format!("helice_{i}"),
+        at: Some((t.at, Some(t.axis))),
+        groups: &t.groups,
+    });
+    let body = Object {
+        name: name.to_owned(),
+        at: None,
+        groups: meshes,
+    };
+    write_objects(&std::iter::once(body).chain(blades).collect::<Vec<_>>())
+}
+
+/// Objet d'un `.glb`.
+struct Object<'a> {
+    name: String,
+    /// Origine, et axe de rotation noté dans le fichier.
+    at: Option<(Vec3, Option<Vec3>)>,
+    /// Maillages par couleur, autour de l'origine.
+    groups: &'a [(Mesh, [f32; 4])],
+}
+
+/// Le premier objet est la caisse : il reste même vide.
+fn write_objects(list: &[Object<'_>]) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views = Vec::new();
     let mut accessors = Vec::new();
-    let mut primitives = vec![Vec::new(); 1 + turning.len()];
+    let mut primitives = vec![Vec::new(); list.len()];
     let mut materials = Vec::new();
-    let every = (meshes.iter().map(|m| (0, m))).chain(
-        (1..)
-            .zip(turning)
-            .flat_map(|(i, t)| t.groups.iter().map(move |m| (i, m))),
-    );
+    let every = (list.iter().enumerate()).flat_map(|(i, o)| o.groups.iter().map(move |m| (i, m)));
     for (index, (object, (mesh, color))) in every.enumerate() {
         if mesh.indices.is_empty() {
             continue;
@@ -201,11 +221,12 @@ pub fn write_glb_with(name: &str, meshes: &[(Mesh, [f32; 4])], turning: &[Turnin
         if i > 0 && primitives.is_empty() {
             continue;
         }
-        let mut node = json!({ "name": name, "mesh": nodes.len() });
-        if let Some(t) = i.checked_sub(1).and_then(|i| turning.get(i)) {
-            node["name"] = json!(format!("helice_{i}"));
-            node["translation"] = json!(t.at.to_array());
-            node["extras"] = json!({ "axis": t.axis.to_array() });
+        let mut node = json!({ "name": list[i].name, "mesh": nodes.len() });
+        if let Some((at, axis)) = list[i].at {
+            node["translation"] = json!(at.to_array());
+            if let Some(axis) = axis {
+                node["extras"] = json!({ "axis": axis.to_array() });
+            }
         }
         objects.push(json!({ "name": node["name"].clone(), "primitives": primitives }));
         nodes.push(node);
@@ -401,11 +422,36 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
                 WHITE,
             ),
             block(0.0, floor, floor + 0.3, cab, -front, p.width * 0.45, GREY),
+            // Protections latérales, entre les roues et derrière elles.
+            block(
+                -0.44 * p.width,
+                floor,
+                floor + 0.34,
+                cab + 0.15,
+                -front,
+                0.1 * p.width,
+                GREY,
+            ),
+            block(
+                0.44 * p.width,
+                floor,
+                floor + 0.34,
+                cab + 0.15,
+                -front,
+                0.1 * p.width,
+                GREY,
+            ),
         ]
     } else {
         let (hood, trunk) = (front + p.length * 0.27, -front - p.length * 0.12);
+        // Une vraie baie sous le capot : deux ailes, une face avant, et le vide au milieu.
+        let (wing, bumper) = (p.width * 0.5 - BAY * p.width * 0.5, front + 0.16);
+        let side = (p.width - wing) * 0.5;
         vec![
-            block(0.0, floor, belt, front, -front, p.width, color),
+            block(0.0, floor, belt, hood, -front, p.width, color),
+            block(-side, floor, belt, front, hood, wing, color),
+            block(side, floor, belt, front, hood, wing, color),
+            block(0.0, floor, belt, front, bumper, p.width - 2.0 * wing, color),
             block(
                 0.0,
                 belt,
@@ -431,6 +477,9 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
         let (low, high) = (belt * 0.68, belt * 0.68 + 0.14);
         parts.push(block(x, low, high, front - 0.02, front, 0.36, light));
         parts.push(block(x, low, high, -front, 0.02 - front, 0.36, red));
+    }
+    // Les roues en dernier.
+    for side in [-1.0, 1.0] {
         for end in [-1.0, 1.0] {
             parts.push(part(
                 [
@@ -450,6 +499,24 @@ pub fn real_car_parts(p: &RealCarParams, color: [f32; 4]) -> Vec<Part> {
     parts
 }
 
+/// Largeur de la baie du moteur, en part de celle de la voiture.
+const BAY: f32 = 0.74;
+
+/// Capot d'une voiture réaliste : un couvercle posé sur la baie, charnières au pare-brise. `None` :
+/// un camion n'en a pas.
+fn real_car_hood(p: &RealCarParams, color: [f32; 4]) -> Option<Part> {
+    if p.is_truck() {
+        return None;
+    }
+    let (front, top) = (-p.length * 0.5, p.height * 0.58 - p.ride_height);
+    let (from, to) = (front + 0.165, front + p.length * 0.27 - 0.005);
+    Some(part(
+        [0.0, top - 0.014, (from + to) * 0.5],
+        [p.width * BAY - 0.01, 0.028, to - from],
+        color,
+    ))
+}
+
 /// `.glb` d'une voiture réaliste nommée `name` ; chaque modèle prêt à l'emploi a sa couleur.
 #[must_use]
 pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
@@ -464,7 +531,40 @@ pub fn real_car_glb(name: &str, p: &RealCarParams) -> Vec<u8> {
         "camion" => [0.6, 0.08, 0.05, 1.0],
         _ => [0.7, 0.05, 0.04, 1.0],
     };
-    parts_glb(name, &real_car_parts(p, color))
+    let mut parts = real_car_parts(p, color);
+    // Les roues tournent et braquent, le capot s'ouvre : chacun est un objet.
+    let mut objects = Vec::new();
+    let wheels = parts.split_off(
+        parts
+            .iter()
+            .position(|p| p.color == BLACK)
+            .unwrap_or(parts.len()),
+    );
+    for wheel in &wheels {
+        let [x, _, z] = wheel.center.to_array();
+        let word = match (z < 0.0, x < 0.0) {
+            (true, true) => "wheel_fl",
+            (true, false) => "wheel_fr",
+            (false, true) => "wheel_rl",
+            (false, false) => "wheel_rr",
+        };
+        objects.push((word, by_color(std::slice::from_ref(wheel))));
+    }
+    if let Some(hood) = real_car_hood(p, color) {
+        objects.push(("hood", by_color(&[hood])));
+    }
+    let body = by_color(&parts);
+    let mut list = vec![Object {
+        name: name.to_owned(),
+        at: None,
+        groups: &body,
+    }];
+    list.extend(objects.iter().map(|(name, groups)| Object {
+        name: (*name).to_owned(),
+        at: None,
+        groups,
+    }));
+    write_objects(&list)
 }
 
 /// `.glb` du modèle par défaut d'une sorte.

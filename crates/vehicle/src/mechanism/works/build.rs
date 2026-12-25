@@ -1468,6 +1468,8 @@ fn gearbox(k: &mut Maker, g: &GearPlan, t: &Train, bore: f32, lengthwise: bool) 
         let x = t.at[i];
         let part = Part::Gear(if i == n { 8 } else { i as u8 });
         let pair = if i == n { Some(g.reverse) } else { g.gears[i] };
+        let own = if i == n { -1 } else { i as i8 + 1 };
+        let broken = g.chipped != 0 && g.chipped == own;
         let mut gear = Solid::default();
         // Denture d'accouplement, du côté du crabot.
         let dog = t
@@ -1497,6 +1499,7 @@ fn gearbox(k: &mut Maker, g: &GearPlan, t: &Train, bore: f32, lengthwise: bool) 
                 phase: a,
                 twist: -twist * way,
                 bore: shaft * 1.05,
+                broken: broken.then_some((2, 4)),
                 ..Cog::new(p.high, m, (-WIDE * 0.5, WIDE * 0.5))
             };
             gear.gear(Finish::Steel, &cog);

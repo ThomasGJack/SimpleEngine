@@ -224,7 +224,14 @@ impl Motion {
             None if moved.length() < JUMP && dt.abs() > 1e-4 => (moved.dot(ahead) / dt).abs(),
             None => self.dial,
         };
-        let own = state.as_ref().map_or(0.0, |s| s.car.rpm);
+        // Un autre joueur au point mort : ses coups de gaz arrivent du serveur.
+        let own = state.as_ref().map_or_else(
+            || {
+                let sent = world.get::<se_vehicle::VehicleGears>(entity);
+                sent.map_or(0.0, se_vehicle::VehicleGears::rpm)
+            },
+            |s| s.car.rpm,
+        );
         let rpm = match params.real_car() {
             Some(_) if own > 0.0 => own,
             Some(p) => likely_rpm(p, speed),

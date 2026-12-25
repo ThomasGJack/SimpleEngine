@@ -99,7 +99,7 @@ pub use land::rail::{Rail, RailTrack, Rails};
 pub use land::{LandState, Rigging, ShownLand, VehicleUnit};
 pub use lights::{Beam, Turn, VehicleLights};
 pub use machine::Built;
-pub use mechanics::{Faults, Health, VehicleMechanics};
+pub use mechanics::{Faults, Health, VehicleGears, VehicleMechanics};
 pub use net::{
     ShownDrive, VehicleClient, VehicleControlHook, VehiclePredictionStats, install_net_server,
     set_local_controls, world_ground,

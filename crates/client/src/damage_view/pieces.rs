@@ -11,6 +11,7 @@ use se_render::{DetailVertex, MaterialData, MeshData, ModelData, Skeleton, Verte
 use se_vehicle::damage::details::detail;
 use se_vehicle::damage::parts::{Named, Place, hinge, named, usual_place};
 use se_vehicle::damage::{Axle, Dent, Detail, Lamp, Layout, Parts, Role, bent, bent_normal};
+use se_vehicle::mechanism::names::stand_in;
 use se_vehicle::mechanism::{Part, Rig};
 
 use super::lamps::Sockets;
@@ -54,6 +55,8 @@ pub(super) enum Slot {
     Block,
     /// Carters du moteur et de la boîte.
     Casing,
+    /// Moteur, boîte ou échappement d'un seul bloc, que la mécanique calculée remplace.
+    StandIn,
     /// Pièces fixes du châssis : berceau, échappement, réservoir.
     Frame,
 }
@@ -446,6 +449,9 @@ impl CarModel {
         }
         if let Some(i) = p.role.wheel() {
             return Some(Slot::Wheel(i));
+        }
+        if !self.rig.has_engine() && stand_in(&p.mesh.name) {
+            return Some(Slot::StandIn);
         }
         if let Some(slot) = self.mechanical(&p.mesh.name) {
             return Some(slot);

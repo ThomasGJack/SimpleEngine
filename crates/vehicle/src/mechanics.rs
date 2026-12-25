@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use glam::Vec3;
 use se_audio::{EngineLayout, EngineSound};
 use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
 use crate::components::Vehicle;
@@ -91,7 +93,8 @@ impl Default for VehicleMechanics {
 pub struct Health {
     /// Part du couple perdue, en 1/255.
     pub lost: u8,
-    /// Le moteur ne peut pas tourner (1), plus de direction assistée (2), transmission ouverte (4).
+    /// Le moteur ne peut pas tourner (1), plus de direction assistée (2), transmission ouverte (4), support
+    /// du moteur mort (8).
     pub flags: u8,
     /// Rapports démontés : bit 0 pour le premier, bit 7 pour le huitième.
     pub missing: u8,
@@ -105,6 +108,8 @@ pub const STOPPED: u8 = 1;
 pub const HEAVY_STEERING: u8 = 2;
 /// [`Health::flags`] : rien ne va plus du moteur aux roues.
 pub const OPEN_DRIVELINE: u8 = 4;
+/// [`Health::flags`] : un support du moteur ne tient plus.
+pub const LOOSE_MOUNT: u8 = 8;
 /// Part du couple que passe un pignon ébréché.
 pub const CHIPPED_SHARE: f32 = 0.55;
 
@@ -250,6 +255,20 @@ impl VehicleMechanics {
         }
     }
 
+    /// Effet sur la conduite de `vehicle`.
+    #[must_use]
+    pub fn of(&self, vehicle: Option<&Vehicle>) -> Health {
+        if *self == Self::default() {
+            return Health::default();
+        }
+        let sound = vehicle.and_then(crate::sound::engine_sound_of);
+        let cylinders = sound.map_or(0, |s| match self.sound(s) {
+            s if s.layout == EngineLayout::Electrique => 0,
+            s => s.cylinders as usize,
+        });
+        self.health(cylinders)
+    }
+
     /// Effet sur la conduite d'un moteur de `cylinders` cylindres.
     #[must_use]
     pub fn health(&self, cylinders: usize) -> Health {
@@ -280,6 +299,9 @@ impl VehicleMechanics {
         if self.faults.belt || gone(&["engine.belt", "engine.pulley_crank"]) {
             out.flags |= HEAVY_STEERING;
         }
+        if self.faults.mount {
+            out.flags |= LOOSE_MOUNT;
+        }
         if gone(&[
             "engine.shaft_in",
             "engine.shaft_out",
@@ -299,6 +321,75 @@ impl VehicleMechanics {
             }
         }
         out
+    }
+}
+
+/// Rapport engagé et pédale d'une voiture, pour les joueurs qui ne la conduisent pas : ils voient
+/// la même vitesse passée et entendent les mêmes coups de gaz. Écrit par le serveur, en petites
+/// marches : rien ne part tant que rien ne change.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VehicleGears {
+    /// Rapport engagé : −1, 0 ou 1 à 8.
+    pub gear: i8,
+    /// Accélérateur, en huitièmes.
+    pub gas: u8,
+    /// Régime au point mort, en quarantaines de tours par minute ; 0 embrayé : il se déduit des
+    /// roues.
+    pub revs: u8,
+}
+
+impl VehicleGears {
+    fn of(car: &crate::CarState) -> Self {
+        Self {
+            gear: car.gear,
+            gas: (car.gas.clamp(0.0, 1.0) * 8.0).round() as u8,
+            revs: if car.gear == 0 {
+                (car.rpm / 40.0).round().clamp(1.0, 255.0) as u8
+            } else {
+                0
+            },
+        }
+    }
+
+    /// Accélérateur (0 à 1).
+    #[must_use]
+    pub fn gas(&self) -> f32 {
+        f32::from(self.gas) / 8.0
+    }
+
+    /// Régime envoyé (tr/min) ; 0 : à déduire des roues.
+    #[must_use]
+    pub fn rpm(&self) -> f32 {
+        f32::from(self.revs) * 40.0
+    }
+}
+
+/// Tient [`VehicleGears`] à jour pour une voiture dont on règle la boîte ou la mécanique : les
+/// autres se devinent assez bien à leur vitesse.
+pub(crate) fn tell(world: &mut World, vehicle: Entity) {
+    let Ok(e) = world.get_entity(vehicle) else {
+        return;
+    };
+    let watched = e.contains::<VehicleMechanics>()
+        || e.get::<crate::VehicleEquipment>()
+            .is_some_and(|q| q.gearbox == crate::Gearbox::Manual);
+    let real = e
+        .get::<Vehicle>()
+        .is_some_and(|v| v.params.real_car().is_some());
+    let old = e.get::<VehicleGears>().copied();
+    let new = (watched && real)
+        .then(|| {
+            e.get::<crate::VehicleState>()
+                .map(|s| VehicleGears::of(&s.car))
+        })
+        .flatten();
+    if new != old {
+        let mut e = world.entity_mut(vehicle);
+        match new {
+            Some(new) => e.insert(new),
+            None => e.remove::<VehicleGears>(),
+        };
     }
 }
 
