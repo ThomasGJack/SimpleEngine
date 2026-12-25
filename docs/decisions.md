@@ -2648,7 +2648,41 @@ Lancer un système vide coûte environ 50 ns sur un fil, et 5 à 6 µs avec l'ex
 | `banc_cpu`, foule de 20 000 marcheurs, 1 fil | 4,0 % | Navigation 87 % |
 | Ville RP sans joueur, partie lancée | 26 % | Ville vivante 22 %, circulation 16 % |
 
-Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign_ids` interroge à chaque tick tous les composants connus pour chaque objet sans identifiant, dont les ressources. Les quinze premières secondes d'une partie sont occupées par la mise en place du vent, exclue de ce relevé.
+Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign_ids` interroge à chaque tick tous les composants connus pour chaque objet sans identifiant, dont les ressources. La première carte du vent, calculée d'un bloc au deuxième tick, bloquait la partie environ deux secondes ; elle est exclue de ce relevé.
+
+Corrigé le même jour, sans changer un seul bit de l'état du monde (Ville RP, Dernier Virage et neuf parties enregistrées avant) :
+
+| Endroit | Choix | Effet sur la machine de 4 cœurs |
+|---|---|---|
+| Carte du vent | Cases rangées en damier : une couleur ne dépend que de l'autre, donc plusieurs fils et calcul par paquets sans changer l'ordre des additions. Tous les cœurs seulement quand la partie attend la carte | 2,35 s à 0,53 s ; 0,81 s sur un seul fil. Ouverture de Ville RP : 2,7 s à 1,1 s |
+| Mémoire de travail du vent | Environ dix nombres par case au lieu de sept pendant le calcul, toujours en un seul bloc rendu à la fin | Le prix du damier : environ 20 Mo de plus pendant le calcul de la plus grande carte |
+| Voisins dans une foule | Recopiés case par case, tri par comptage, table de hachage pour les files | 4 à 14 % de la navigation selon la scène et la séance |
+| Numérotation des objets | On part des composants de l'objet, une poignée, et non des centaines que connaît le registre | Dans le bruit de mesure sur le tick de Ville RP |
+| Essai non gardé | Parcourir les agents case par case au lieu de l'ordre des identifiants | Aucun gain mesurable |
+
+Mesures sur le PC fixe (Ryzen 7 9800X3D, Windows 11), le même jour, entre le moteur d'avant la phase (096850ef) et celui-ci (302f6b60). Médiane de cinq passages alternés pour `banc_cpu`, de trois pour Ville RP :
+
+| Mesure | Avant | Après | Écart |
+|---|---|---|---|
+| `banc_cpu`, ville, 1 fil | 1,97 ms | 1,68 ms | -15 % |
+| `banc_cpu`, ville, 16 fils | 0,79 ms | 0,69 ms | -13 % |
+| `banc_cpu`, 20 000 piétons, 1 fil | 3,84 ms | 3,08 ms | -20 % |
+| `banc_cpu`, 20 000 piétons, 16 fils | 2,35 ms | 1,88 ms | -20 % |
+| Ville RP sans joueur, tick 600 | 3,35 ms | 3,19 ms | -5 % |
+| Ouverture de Ville RP et quatre ticks | 1,61 s | 0,77 s | deux fois moins |
+| Compilation du serveur, une seule mesure | 316 s | 320 s | +1,5 % |
+
+Rejeu sous Windows : neuf parties enregistrées avec le moteur d'avant, identiques sur 200 ticks à 1, 4 et 16 fils ; Ville RP identique sur 400 ticks.
+
+| ECS seul, PC fixe | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 54 ns | 46 ns |
+| Supprimer dans le désordre | 69 ns | 139 ns |
+| Parcourir en lecture | 0,4 ns | 0,4 ns |
+| Lire un objet par son entité | 5,9 ns | 8,4 ns |
+| Ajouter puis retirer un composant | 10,5 ns | 11 ns |
+
+Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils ou plus, soit 29 fois plus. C'est la première chose à améliorer dans l'étape 3. L'ajout et le retrait de composants, lents sur la machine du nuage, ne le sont pas ici : ils passent après la suppression.
 
 ## Licences des briques embarquées — 2026-12-24
 

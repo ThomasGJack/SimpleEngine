@@ -3,7 +3,8 @@
 //! Le nom enregistré est celui écrit dans les fichiers `.sescene` (et plus tard utilisé par
 //! les outils MCP `set_component` / `get_component`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::any::TypeId;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::change_detection::Tick;
 use crate::component::Component;
@@ -200,6 +201,8 @@ pub struct ComponentRegistry {
     /// Place de chaque nom dans `entries` : le réseau, les scripts et les scènes cherchent un
     /// composant par son nom des centaines de milliers de fois par seconde.
     places: HashMap<&'static str, usize>,
+    /// Types enregistrés.
+    types: HashSet<TypeId>,
     /// Phase 157 : table des composants renommés d'une version à venir (tests) ; par défaut,
     /// celle livrée avec le moteur.
     replaced: Option<(std::sync::Arc<Replacements>, Version)>,
@@ -347,6 +350,7 @@ impl ComponentRegistry {
             return Err(EcsError::DuplicateName(name.to_owned()));
         }
         self.places.insert(name, self.entries.len());
+        self.types.insert(TypeId::of::<T>());
         self.entries.push(Registration {
             name,
             contains: contains_component::<T>,
@@ -568,11 +572,15 @@ impl ComponentRegistry {
     /// `true` si `entity` porte au moins un composant enregistré.
     #[must_use]
     pub fn has_any(&self, world: &World, entity: Entity) -> bool {
-        // Simple test de présence : sérialiser chaque composant coûtait ~40 ms par image
-        // pour 46 000 entités (rendu, phase 65).
-        world
-            .get_entity(entity)
-            .is_ok_and(|e| self.entries.iter().any(|entry| (entry.contains)(&e)))
+        // On part des composants de l'entité, une poignée, et non du registre, qui en connaît
+        // des centaines : la numérotation des objets pose la question à chaque tick (phase 218).
+        world.get_entity(entity).is_ok_and(|e| {
+            e.archetype().components().iter().any(|id| {
+                let info = world.components().get_info(*id);
+                info.and_then(crate::component::ComponentInfo::type_id)
+                    .is_some_and(|id| self.types.contains(&id))
+            })
+        })
     }
 
     /// Ajoute (ou remplace) le composant `name` sur `entity` à partir de son JSON.
