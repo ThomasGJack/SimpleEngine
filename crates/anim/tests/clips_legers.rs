@@ -348,9 +348,10 @@ fn animation_tells_the_common_budget_what_it_costs() {
         se_ecs::Transform3d::from_xyz(5000.0, 0.0, 0.0),
         se_core::SimLod::default(),
     ));
-    engine
-        .world
-        .spawn((se_ecs::Transform3d::default(), se_core::SimViewer::default()));
+    engine.world.spawn((
+        se_ecs::Transform3d::default(),
+        se_core::SimViewer::default(),
+    ));
     engine.tick();
     let detail = engine.world.resource::<se_detail::Detail>();
     let told = detail.others().iter().find(|o| o.name == "animation");
