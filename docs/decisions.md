@@ -2925,3 +2925,13 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 **Écarts expliqués.** Les notes graves du verre durent 8 à 66 % de trop, les plus aiguës plus du double. La plaque de duralumin était tenue par des élastiques, qui l'amortissent ; le calcul la laisse libre. Celle de Zenodo porte un capteur, son câble et du ruban adhésif, qui expliquent sans doute une partie de l'écart : ce n'est pas vérifié. La ligne « durées » du verre reste en attente dans le tableau de fidélité.
 
 **Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). Sur le PC fixe (Ryzen 7 9800X3D, 345f74eb) : 0,93 à 0,95 ms en cinq mesures, pour 1 ms permise ; la marge est mince. Refaire la mesure : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.
+
+## Monde de référence du rendu — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Une seule scène | `demos/lac-de-montagne`, un travelling de 30 s en clés serrées (`.secine`), ciel figé à la même heure et à la même graine | Deux vidéos ne se comparent que si seul le moteur a changé |
+| Ordre des trois vidéos | Moteur actuel, puis graphismes améliorés, puis optimisé à image identique | Demande de Thomas du 2026-12-25 |
+| Modèles hors du dépôt | Scripts et images de départ versionnés (33 Mo), 240 Mo de `.glb` à fabriquer par `tout.py` | Le dépôt est public : le cloner doit rester rapide |
+| Textures | Images générées avec Higgsfield, relief et rugosité déduits de la clarté | Accord de Thomas ; aucune image reprise d'ailleurs |
+| Montagnes | Loi d'incision des rivières, deux passes (19 m puis 9 m) | Les crêtes et les ravins sortent de l'érosion, pas d'un bruit |
