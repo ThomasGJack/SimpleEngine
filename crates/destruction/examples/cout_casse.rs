@@ -61,7 +61,11 @@ fn main() -> Result<(), String> {
             let out = hit(&mut engine.world, &blow)?;
             assert!(out["breaks"] == true, "{out}");
         }
-        let broken: Vec<f64> = (0..400).map(|_| tick(&mut engine)).collect();
+        let mut broken = vec![tick(&mut engine)];
+        let stats = (engine.world.get_resource::<se_physics::Physics3d>())
+            .map(se_physics::Physics3d::stats)
+            .unwrap_or_default();
+        broken.extend((1..400).map(|_| tick(&mut engine)));
         let rest = &broken[360..];
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
         let worst = broken.iter().copied().fold(0.0, f64::max);
@@ -74,6 +78,10 @@ fn main() -> Result<(), String> {
             broken[0],
             mean(&broken[..40]),
             mean(rest)
+        );
+        println!(
+            "  dont pas de physique à la casse : {:.2} ms, {} sous-pas, {} fil(s)",
+            stats.step_ms, stats.substeps, stats.threads
         );
         if turn == 2 {
             println!("premiers ticks : {:.2?}", &broken[..30]);

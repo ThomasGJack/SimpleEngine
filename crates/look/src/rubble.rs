@@ -107,6 +107,9 @@ pub struct RubbleViews {
     /// Modèle qui garde les images d'un verre trempé, par finesse des dés : fait à la première
     /// vitre brisée, prêté à toutes.
     dice: HashMap<u16, ModelId>,
+    /// Modèle qui garde le matériau ordinaire, prêté à tous les autres : un mur brisé en fait
+    /// des dizaines à la même image.
+    plain: Option<ModelId>,
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
 }
@@ -128,6 +131,17 @@ fn model_data(vertices: Vec<Vertex3d>, indices: Vec<u32>) -> ModelData {
         images: Vec::new(),
         skeleton: se_render::Skeleton::default(),
     }
+}
+
+/// Triangle minuscule, jamais dessiné : le modèle qui prête ses matériaux aux autres.
+fn speck() -> ModelData {
+    let corner = |x: f32, z: f32| Vertex3d {
+        position: [x, 0.0, z],
+        normal: [0.0, 1.0, 0.0],
+        uv: [x, z],
+    };
+    let vertices = vec![corner(0.0, 0.0), corner(0.0, 1e-3), corner(1e-3, 0.0)];
+    model_data(vertices, vec![0, 1, 2])
 }
 
 /// Facettes d'un polyèdre placé en `center`, texture à un mètre par répétition. `round` : forme
@@ -239,13 +253,21 @@ struct Dice {
 }
 
 impl RubbleViews {
+    /// Envoie un modèle au matériau ordinaire, celui de [`model_data`].
     fn upload(
         &mut self,
         (gpu, three): (&GpuContext, &mut Renderer3d),
         data: &ModelData,
     ) -> Result<ModelId> {
+        let like = match self.plain {
+            Some(model) => model,
+            None => {
+                let model = three.load_dynamic_model(gpu, &speck(), None)?;
+                *self.plain.insert(model)
+            }
+        };
         let slot = self.free.pop();
-        three.load_dynamic_model(gpu, data, slot)
+        three.load_dynamic_model_like(gpu, data, slot, like)
     }
 
     /// Oublie ce qui n'existe plus et rend les emplacements.
@@ -631,7 +653,8 @@ impl RubbleViews {
                 pile((&mut v, &mut i), dice.heap, k);
                 let mut data = model_data(v, i);
                 data.materials = vec![crumb_material()];
-                view.piles.push(self.upload((gpu, three), &data)?);
+                let slot = self.free.pop();
+                view.piles.push(three.load_dynamic_model(gpu, &data, slot)?);
             }
         }
         for s in &shards.loose {
@@ -743,13 +766,7 @@ impl RubbleViews {
         let like = match self.dice.get(&count) {
             Some(model) => *model,
             None => {
-                let corner = |x: f32, z: f32| Vertex3d {
-                    position: [x, 0.0, z],
-                    normal: [0.0, 1.0, 0.0],
-                    uv: [x, z],
-                };
-                let vertices = vec![corner(0.0, 0.0), corner(0.0, 1e-3), corner(1e-3, 0.0)];
-                let mut data = model_data(vertices, vec![0, 1, 2]);
+                let mut data = speck();
                 data.materials = vec![material.clone()];
                 data.images = dice_images()?.to_vec();
                 let model = three.load_dynamic_model(gpu, &data, None)?;
