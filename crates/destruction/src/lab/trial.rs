@@ -23,6 +23,19 @@ pub enum Trial {
     Impact,
 }
 
+impl Trial {
+    /// Nom de l'essai, en français.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Tension => "traction",
+            Self::Compression => "compression",
+            Self::Bending => "flexion",
+            Self::Impact => "choc",
+        }
+    }
+}
+
 /// Éprouvette, en unités SI.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Specimen {

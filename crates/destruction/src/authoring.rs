@@ -12,9 +12,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::components::{
-    Anchors, Breakable, DestructionSettings, Grain, Rubble, RubbleShards, SoftBody, SoftShape,
-    StructurePart,
+    Anchors, Breakable, DestructionSettings, Fissures, Grain, Rubble, RubbleShards, SoftBody,
+    SoftShape, StructurePart,
 };
+use crate::lab::TestBench;
 use crate::soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
 use crate::soft_mesh::CELLS;
 use crate::step::{Ruins, resistance_of};
@@ -247,7 +248,11 @@ pub struct Plan {
 
 pub(crate) type Components = Map<String, Value>;
 
-pub(crate) fn library(world: &World) -> Result<Library, String> {
+/// Matières connues du monde.
+///
+/// # Errors
+/// Données du moteur invalides.
+pub fn library(world: &World) -> Result<Library, String> {
     MatterLibrary::of(world).map_err(|e| e.to_string())
 }
 
@@ -425,6 +430,11 @@ pub fn object_command(
     let mut breakable;
     if let Some(entity) = draft.entity {
         let id = draft.id;
+        if world.get::<crate::lab::TestBench>(entity).is_some() {
+            return Err(format!(
+                "l'entité {id} est une machine d'essai : test_bench la règle et la relance"
+            ));
+        }
         if let Some(rubble) = world.get::<Rubble>(entity).cloned() {
             if world.get::<StructurePart>(entity).is_some() && request.repair {
                 return Err(format!(
@@ -962,12 +972,19 @@ pub fn describe_state(world: &mut World, only: Option<EntityId>) -> Value {
             keep(*id)
                 && (world.get::<Breakable>(*e).is_some()
                     || world.get::<Rubble>(*e).is_some()
-                    || world.get::<SoftBody>(*e).is_some())
+                    || world.get::<SoftBody>(*e).is_some()
+                    || world.get::<TestBench>(*e).is_some())
         })
         .collect();
     all.sort_unstable();
     let (mut whole, mut broken, mut soft) = (Vec::new(), Vec::new(), Vec::new());
+    let mut benches = Vec::new();
     for (id, e) in all {
+        if let Some(bench) = world.get::<TestBench>(e) {
+            let report = library(world).and_then(|l| crate::lab::run(&l, &bench.test));
+            benches.push(describe_bench(id, bench, report));
+            continue;
+        }
         let material = world.get::<RealMaterial>(e).map(|m| m.material.clone());
         if let Some(body) = world.get::<SoftBody>(e) {
             soft.push(describe_soft(world, e, id, body, material));
@@ -991,6 +1008,8 @@ pub fn describe_state(world: &mut World, only: Option<EntityId>) -> Value {
             whole.push(json!({
                 "id": id, "material": material, "strength": b.strength,
                 "anchors": b.anchors, "resistance": strength,
+                "wear": world.get::<Fissures>(e).map(|f| f.wear),
+                "cracks": world.get::<Fissures>(e).map(|f| &f.cracks),
             }));
         } else if let Some(r) = world.get::<Rubble>(e) {
             let shards = world.get::<RubbleShards>(e).cloned().unwrap_or_default();
@@ -1029,9 +1048,29 @@ pub fn describe_state(world: &mut World, only: Option<EntityId>) -> Value {
         "breakable": whole,
         "broken": broken,
         "soft": soft,
+        "benches": benches,
         "breaks": breaks,
         "problems": problems,
         "totals": ruins.map(Ruins::stats),
+    })
+}
+
+/// Machine d'essai : où elle en est, et son résultat.
+fn describe_bench(
+    id: Option<EntityId>,
+    bench: &TestBench,
+    report: Result<crate::lab::Report, String>,
+) -> Value {
+    let report = match report {
+        Ok(report) => report,
+        Err(problem) => return json!({ "id": id, "test": bench.test, "problem": problem }),
+    };
+    let [travel, force, cracked] = crate::lab::point_at(&report, bench.progress);
+    json!({
+        "id": id, "material": report.material, "trial": report.trial,
+        "progress": bench.progress, "running": bench.running,
+        "travel_mm": travel, "force_newtons": force, "cracked": cracked,
+        "strength_mpa": report.stress, "expected": report.expected, "verdict": report.verdict,
     })
 }
 

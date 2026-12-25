@@ -33,8 +33,8 @@ use serde::Serialize;
 
 use crate::burden::Burden;
 use crate::components::{
-    Anchors, Breakable, CrackKind, Cut, DestructionSettings, Fissure, Fissures, LooseShard, Rubble,
-    RubbleShards, StructurePart,
+    Anchors, Breakable, CrackKind, CrackLook, Cut, DestructionSettings, Fissure, Fissures,
+    LooseShard, Rubble, RubbleShards, StructurePart,
 };
 use crate::fissure::Growth;
 use crate::lab::{dice, fatigue};
@@ -71,6 +71,8 @@ const FAR: f32 = 127.0;
 const FEWEST: usize = 16;
 /// Vitesse (m/s) sous laquelle l'air ne freine plus un morceau.
 const BREEZE: f32 = 1.0;
+/// Au-delà de cette vitesse (m/s), un projectile traverse une vitre avant qu'elle bouge.
+const SHOT: f32 = 100.0;
 /// Cassures gardées pour les outils.
 const HISTORY: usize = 32;
 
@@ -501,6 +503,7 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     se_physics::add_physics3d_systems(engine, config);
     if first {
         engine.add_fixed_systems(after_physics.after(se_physics::physics3d_step));
+        engine.add_fixed_systems(crate::lab::bench_step.before(before_physics));
         crate::structure::install(engine);
         crate::ground::install(engine);
         engine.add_fixed_systems(crate::soft::after_physics.after(se_physics::physics3d_step));
@@ -1445,7 +1448,7 @@ fn apply_strike(
     } else {
         failure
     };
-    let detached = shatter(
+    let mut detached = shatter(
         world,
         physics,
         ruins,
@@ -1453,6 +1456,9 @@ fn apply_strike(
         target,
         (&resistance, &failure, local, shard),
     );
+    if impact.speed < SHOT {
+        detached += drop_splinters(world, physics, ruins, target);
+    }
     report(
         world,
         ruins,
@@ -1468,6 +1474,14 @@ fn inward(world: &World, entity: Entity, direction: Vec3) -> Vec3 {
         .get::<Transform3d>(entity)
         .map_or(Quat::IDENTITY, Transform3d::quat);
     (turn.inverse() * direction).normalize_or_zero()
+}
+
+fn fissures_of(world: &World, entity: Entity, family: &str) -> Fissures {
+    let known = world.get::<Fissures>(entity).cloned();
+    known.unwrap_or_else(|| Fissures {
+        texture: CrackLook::of_family(family),
+        ..Fissures::default()
+    })
 }
 
 /// Un choc trop faible use l'objet et y laisse une fissure ; à force, il cède.
@@ -1489,7 +1503,7 @@ fn tire(
     {
         return None;
     }
-    let mut state = world.get::<Fissures>(target).cloned().unwrap_or_default();
+    let mut state = fissures_of(world, target, &used.matter().family);
     state.wear = fatigue::wear(family, ratio, f64::from(state.wear)) as f32;
     let worn = state.wear;
     if family != "glass" {
@@ -1535,14 +1549,13 @@ fn star(
         return None;
     }
     let half = half_extents(&frame.shape);
-    let mut state = world.get::<Fissures>(target).cloned().unwrap_or_default();
+    let mut state = fissures_of(world, target, &used.matter().family);
     state.grow(
         Fissure {
             at: local,
             push: inward(world, target, impact.direction),
-            reach: failure
-                .radius
-                .clamp(0.15 * half.max_element(), 2.0 * half.max_element()),
+            // Une fissure du verre court jusqu'au bord.
+            reach: 1.4 * half.max_element(),
             depth: 1.0,
             kind: CrackKind::Star,
         },
@@ -1570,7 +1583,7 @@ fn strain(
         // Déchargé : un aller-retour de plus.
         ruins.peaks.remove(&entity);
         if fatigue::cycles(family, f64::from(peak.min(0.999))) < 1e6 {
-            let mut state = world.get::<Fissures>(entity).cloned().unwrap_or_default();
+            let mut state = fissures_of(world, entity, family);
             state.wear =
                 fatigue::wear(family, f64::from(peak.min(0.999)), f64::from(state.wear)) as f32;
             let done = state.wear >= 1.0;
@@ -1600,12 +1613,12 @@ fn strain(
     } else {
         local
     };
-    let mut state = world.get::<Fissures>(entity).cloned().unwrap_or_default();
+    let mut state = fissures_of(world, entity, family);
     let kind = kind_of(resistance, half);
     let wide = half.element_sum() - half.max_element() - half.min_element();
     let reach = match kind {
         CrackKind::Star => 1.5 * depth * half.max_element(),
-        CrackKind::Line => (3.0 * depth * wide).max(0.05 * wide),
+        CrackKind::Line => (5.0 * depth * wide).max(0.05 * wide),
     };
     if state.grow(
         Fissure {
@@ -1776,6 +1789,34 @@ fn report(
     }
 }
 
+/// Une vitre ordinaire étoilée ne tient plus que par son cadre : ce qui ne le touche pas tombe.
+/// Une balle, trop brève pour la secouer, n'y laisse qu'un trou.
+fn drop_splinters(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+) -> usize {
+    let radial = world
+        .get::<Rubble>(entity)
+        .is_some_and(|r| r.cut == Cut::Radial && r.shell.is_none());
+    let laminated = ruins
+        .brittle(&matter_name(world, entity))
+        .is_ok_and(|m| m.laminated);
+    let (Some(frame), Some(live)) = (Frame::of(world, entity), ruins.live.get(&entity)) else {
+        return 0;
+    };
+    if !radial || laminated || crate::structure::bearing(world, entity) {
+        return 0;
+    }
+    let shards = live.pattern.shards.iter().zip(&live.held).enumerate();
+    let free: Vec<usize> = shards
+        .filter(|(_, (s, held))| **held && !s.anchored)
+        .map(|(i, _)| i)
+        .collect();
+    loosen(world, physics, ruins, entity, &frame, free).len()
+}
+
 /// Brise un objet entier, ou agrandit la brèche d'un objet déjà brisé. Renvoie le nombre de
 /// morceaux détachés.
 fn shatter(
@@ -1826,6 +1867,23 @@ fn shatter(
         sound_break(world, ruins, entity, (resistance, at, &freed));
         freed.len()
     }
+}
+
+/// Lâche tous les morceaux d'un objet qui vient de rompre d'un coup.
+pub(crate) fn let_go(world: &mut World, entity: Entity) {
+    with_ruins(world, |world, physics, ruins| {
+        ruins.refresh_library(world);
+        rebuild(world, physics, ruins, entity, None);
+        let (Some(frame), Some(live)) = (Frame::of(world, entity), ruins.live.get(&entity)) else {
+            return;
+        };
+        let all = (0..live.held.len()).collect();
+        let freed = loosen(world, physics, ruins, entity, &frame, all);
+        ruins.announced.insert(entity);
+        if let Some(resistance) = known_resistance(world, ruins, entity) {
+            sound_break(world, ruins, entity, (&resistance, frame.center, &freed));
+        }
+    });
 }
 
 /// Remplace un objet entier par ses morceaux, tous encore en place.

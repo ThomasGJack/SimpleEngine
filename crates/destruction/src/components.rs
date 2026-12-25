@@ -63,6 +63,31 @@ pub enum CrackKind {
     Star,
 }
 
+/// Aspect d'une fissure selon la matière.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrackLook {
+    /// Béton, pierre, brique : trait qui zigzague entre les grains.
+    #[default]
+    Rough,
+    /// Verre : rayons presque droits, reliés par des cercles.
+    Clean,
+    /// Bois : la fissure saute d'une fibre à l'autre et file le long du fil.
+    Fibrous,
+}
+
+impl CrackLook {
+    /// Aspect d'une famille de matériaux.
+    #[must_use]
+    pub fn of_family(family: &str) -> Self {
+        match family {
+            "glass" | "ice" | "polymer" => Self::Clean,
+            "wood" => Self::Fibrous,
+            _ => Self::Rough,
+        }
+    }
+}
+
 /// Fissure visible d'un objet encore d'un seul tenant.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,6 +113,8 @@ pub struct Fissure {
 pub struct Fissures {
     /// Usure par les charges répétées (0 : neuf, 1 : rompu).
     pub wear: f32,
+    /// Aspect, selon la matière.
+    pub texture: CrackLook,
     /// Fissures, de la plus ancienne à la plus récente.
     pub cracks: Vec<Fissure>,
 }
@@ -443,7 +470,14 @@ impl Default for DestructionSettings {
 }
 
 /// Noms des composants envoyés aux clients. Les poses voyagent à part (voir [`crate::stream`]).
-pub const REPLICATED: &[&str] = &["Breakable", "Rubble", "SoftBody", "Material3d", "Fissures"];
+pub const REPLICATED: &[&str] = &[
+    "Breakable",
+    "Rubble",
+    "SoftBody",
+    "Material3d",
+    "Fissures",
+    "TestBench",
+];
 
 /// Enregistre les composants (sans effet s'ils le sont déjà).
 ///
@@ -457,6 +491,7 @@ pub fn register_destruction_components(registry: &mut ComponentRegistry) -> Resu
     registry.register::<Rubble>("Rubble")?;
     registry.register::<RubbleShards>("RubbleShards")?;
     registry.register::<Fissures>("Fissures")?;
+    registry.register::<crate::lab::TestBench>("TestBench")?;
     registry.register::<SoftBody>("SoftBody")?;
     registry.register::<SoftShape>("SoftShape")?;
     registry.register::<StructurePart>("StructurePart")?;

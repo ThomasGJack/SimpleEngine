@@ -27,7 +27,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "destruction_object",
-            description: "Crée un objet cassable (sans `id`), ou rend cassable, règle ou répare un objet existant (`id`, qui doit avoir un Collider3d) : seuls les champs donnés changent. `kind` : wall (mur de briques), pane (vitre), floor (plancher), crate (caisse creuse), vase, block (pierre). `position` : milieu du dessous ; `size` : largeur, hauteur, épaisseur en mètres. Il casse quand un choc ou une charge dépasse la résistance réelle de sa `material` (« brique », « verre », « béton », « chêne »…) ; les métaux et les caoutchoucs plient et sont refusés. `pieces` : nombre de morceaux (0 = selon le choc) ; `shell` : épaisseur des parois d'un objet creux ; `anchors` : bottom (posé), edges (tenu par ses bords), none ; `joint` : résistance du mortier en MPa ; `strength` : part de la résistance réelle (0.2 = très fragile) ; `repair: true` remet entier un objet brisé. Annulable en une fois.",
+            description: "Crée un objet cassable (sans `id`), ou rend cassable, règle ou répare un objet existant (`id`, qui doit avoir un Collider3d) : seuls les champs donnés changent. `kind` : wall (mur de briques), pane (vitre), floor (plancher), crate (caisse creuse), vase, block (pierre). `position` : milieu du dessous ; `size` : largeur, hauteur, épaisseur en mètres. Il casse quand un choc ou une charge dépasse la résistance réelle de sa `material` (« brique », « verre », « béton », « chêne »…) et à la façon de cette matière : longs éclats pour le verre, petits dés pour `glass_tempered` (verre trempé), étoile qui tient en place pour `glass_laminated` (verre feuilleté), échardes pour le bois ; les métaux et les caoutchoucs plient et sont refusés. `pieces` : nombre de morceaux (0 = selon le choc) ; `shell` : épaisseur des parois d'un objet creux ; `anchors` : bottom (posé), edges (tenu par ses bords), none ; `joint` : résistance du mortier en MPa ; `grain` : sens des fibres du bois, x, y ou z (défaut : le plus grand côté) ; `strength` : part de la résistance réelle (0.2 = très fragile) ; `repair: true` remet entier un objet brisé. Annulable en une fois.",
             schema: object(
                 json!({
                     "id": id,
@@ -43,6 +43,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "anchors": { "type": "string", "enum": ["bottom", "edges", "none"] },
                     "strength": { "type": "number", "minimum": 0, "maximum": 100 },
                     "joint": { "type": "number", "minimum": 0 },
+                    "grain": { "type": "string", "enum": ["x", "y", "z"] },
                     "seed": { "type": "integer", "minimum": 0 },
                     "movable": { "type": "boolean" },
                     "repair": { "type": "boolean" }
@@ -98,7 +99,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "destruction_state",
-            description: "Mesure la destruction au dernier tick : pour chaque objet cassable, la charge qu'il porte et la vitesse qui le casse ; pour chaque objet brisé, ses morceaux en place, détachés, en mouvement et retirés ; pour chaque corps mou, sa taille, son volume et son repos ; les dernières cassures (cause, force, énergie) et les problèmes avec leur remède. `id` : un seul objet.",
+            description: "Mesure la destruction au dernier tick : pour chaque objet cassable, la charge qu'il porte, la vitesse qui le casse, son usure et ses fissures ; pour chaque objet brisé, ses morceaux en place, détachés, en mouvement et retirés ; pour chaque corps mou, sa taille, son volume et son repos ; pour chaque machine d'essai, son avancement, sa force et son résultat ; les dernières cassures (cause, force, énergie) et les problèmes avec leur remède. `id` : un seul objet.",
             schema: object(json!({ "id": id }), &[]),
             permission: Permission::Read,
             hints: ToolHints::READ,

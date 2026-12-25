@@ -29,13 +29,14 @@ pub mod wire;
 
 pub use authoring::{
     HitRequest, ObjectKind, ObjectRequest, Plan, SettingsRequest, SoftKind, SoftRequest,
-    describe_state, hit, object_command, settings_command, soft_command,
+    describe_state, hit, library, object_command, settings_command, soft_command,
 };
 pub use components::{
-    Anchors, Breakable, Crack, CrackKind, Cut, DestructionSettings, Fissure, Fissures, Grain,
-    LooseShard, REPLICATED, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftShape, Straight,
-    StructurePart, StructureWear, register_destruction_components,
+    Anchors, Breakable, Crack, CrackKind, CrackLook, Cut, DestructionSettings, Fissure, Fissures,
+    Grain, LooseShard, REPLICATED, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftShape,
+    Straight, StructurePart, StructureWear, register_destruction_components,
 };
+pub use fissure::{Growth, Stroke, strokes};
 pub use pattern::{Pattern, Shard, half_extents, thinnest};
 pub use soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
 pub use soft_mesh::SoftMesh;

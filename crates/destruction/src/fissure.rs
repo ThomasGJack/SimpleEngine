@@ -11,7 +11,7 @@ use std::f32::consts::TAU;
 use glam::Vec3;
 use se_matter::Library;
 
-use crate::components::{CrackKind, Fissure, Fissures};
+use crate::components::{CrackKind, CrackLook, Fissure, Fissures};
 use crate::lab::Matter;
 
 /// Fissures gardées par objet.
@@ -87,30 +87,6 @@ pub struct Stroke {
     pub width: f32,
 }
 
-/// Aspect d'une fissure selon la matière.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Texture {
-    /// Béton, pierre, brique : trait qui zigzague entre les grains.
-    #[default]
-    Rough,
-    /// Verre : rayons presque droits, reliés par des cercles.
-    Clean,
-    /// Bois : la fissure saute d'une fibre à l'autre et file le long du fil.
-    Fibrous,
-}
-
-impl Texture {
-    /// Aspect d'une famille de matériaux.
-    #[must_use]
-    pub fn of_family(family: &str) -> Self {
-        match family {
-            "glass" | "ice" | "polymer" => Self::Clean,
-            "wood" => Self::Fibrous,
-            _ => Self::Rough,
-        }
-    }
-}
-
 struct Dice(u32);
 
 impl Dice {
@@ -128,7 +104,7 @@ impl Dice {
 
 /// Traits d'une fissure sur une boîte de demi-tailles `half`.
 #[must_use]
-pub fn strokes(crack: &Fissure, half: Vec3, texture: Texture) -> Vec<Stroke> {
+pub fn strokes(crack: &Fissure, half: Vec3, texture: CrackLook) -> Vec<Stroke> {
     let bits = crack.at.to_array().map(f32::to_bits);
     let seed = bits[0] ^ bits[1].rotate_left(11) ^ bits[2].rotate_left(22);
     let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9) | 1);
@@ -149,19 +125,21 @@ fn axes(half: Vec3, push: Vec3) -> (usize, usize, usize) {
     }
 }
 
-/// Largeur visible (m) d'une fissure qui coupe `depth` d'une épaisseur `thick`.
+/// Largeur dessinée (m) d'une fissure qui coupe `depth` d'une épaisseur `thick` : l'ouverture
+/// et ses bords ébréchés. Une vraie fissure naissante, dix fois plus fine, ne se verrait pas à
+/// deux mètres.
 fn width(thick: f32, depth: f32) -> f32 {
-    (0.008 * thick * depth).clamp(6e-4, 5e-3)
+    (0.015 * thick * depth.max(0.1)).clamp(0.02 * thick.min(0.1), 6e-3)
 }
 
-fn line(crack: &Fissure, half: Vec3, texture: Texture, dice: &mut Dice) -> Vec<Stroke> {
+fn line(crack: &Fissure, half: Vec3, texture: CrackLook, dice: &mut Dice) -> Vec<Stroke> {
     let (long, tense, wide) = axes(half, crack.push);
     let side = if crack.push[tense] < 0.0 { -1.0 } else { 1.0 };
     let thick = 2.0 * half[tense];
     let grain = match texture {
-        Texture::Rough => 0.05,
-        Texture::Clean => 0.01,
-        Texture::Fibrous => 0.35,
+        CrackLook::Rough => 0.05,
+        CrackLook::Clean => 0.01,
+        CrackLook::Fibrous => 0.35,
     } * thick.min(0.3);
     let place = |l: f32, t: f32, w: f32| {
         let mut p = Vec3::ZERO;
@@ -189,7 +167,7 @@ fn line(crack: &Fissure, half: Vec3, texture: Texture, dice: &mut Dice) -> Vec<S
         let w = from + (to - from) * i as f32 / steps as f32;
         across.push(place(l, side * half[tense], w));
         l = crack.at[long] + grain * dice.around();
-        if texture == Texture::Fibrous && i < steps {
+        if texture == CrackLook::Fibrous && i < steps {
             // Le long d'une fibre, puis à la suivante.
             across.push(place(l, side * half[tense], w));
         }
@@ -212,10 +190,10 @@ fn line(crack: &Fissure, half: Vec3, texture: Texture, dice: &mut Dice) -> Vec<S
         for i in 1..=steps {
             let t = side * (half[tense] - height * i as f32 / steps as f32);
             let next = crack.at[long] + grain * dice.around();
-            if texture == Texture::Fibrous {
+            if texture == CrackLook::Fibrous {
                 up.push(place(next, up[up.len() - 1][tense], w));
             }
-            l = if texture == Texture::Fibrous {
+            l = if texture == CrackLook::Fibrous {
                 next
             } else {
                 0.4 * l + 0.6 * next
@@ -246,7 +224,7 @@ fn clip(a: (f32, f32), b: (f32, f32), (hu, hv): (f32, f32)) -> Option<((f32, f32
     Some((end, t < 1.0))
 }
 
-fn star(crack: &Fissure, half: Vec3, texture: Texture, dice: &mut Dice) -> Vec<Stroke> {
+fn star(crack: &Fissure, half: Vec3, texture: CrackLook, dice: &mut Dice) -> Vec<Stroke> {
     let axis = crate::pattern::thinnest(half);
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
     let side = if crack.push[axis] < 0.0 { -1.0 } else { 1.0 };
@@ -264,10 +242,15 @@ fn star(crack: &Fissure, half: Vec3, texture: Texture, dice: &mut Dice) -> Vec<S
         p[v] = b;
         p
     };
-    let clean = texture == Texture::Clean;
-    let (rays, jagged) = if clean { (18, 0.05) } else { (7, 0.25) };
-    let rings = if clean { 5 } else { 0 };
-    let broad = width(2.0 * half[axis], crack.depth);
+    let clean = texture == CrackLook::Clean;
+    let (rays, jagged) = if clean { (26, 0.05) } else { (7, 0.25) };
+    let rings = if clean { 8 } else { 0 };
+    // Une fissure du verre se voit bien plus large qu'elle n'est : sa lèvre renvoie la lumière.
+    let broad = if clean {
+        1.8e-3
+    } else {
+        width(2.0 * half[axis], crack.depth)
+    };
     let first = dice.next();
     let mut out = Vec::new();
     // Croisement de chaque rayon et de chaque cercle.
@@ -370,7 +353,7 @@ mod tests {
     #[test]
     fn strokes_stay_on_the_object() {
         let beam = Vec3::new(1.0, 0.1, 0.05);
-        for texture in [Texture::Rough, Texture::Clean, Texture::Fibrous] {
+        for texture in [CrackLook::Rough, CrackLook::Clean, CrackLook::Fibrous] {
             for (kind, half) in [
                 (CrackKind::Line, beam),
                 (CrackKind::Star, Vec3::new(0.6, 0.003, 0.4)),
@@ -383,7 +366,7 @@ mod tests {
             }
         }
         // La poutre se fissure par le bas, à quarante pour cent de sa hauteur.
-        let all = strokes(&crack(CrackKind::Line), beam, Texture::Rough);
+        let all = strokes(&crack(CrackKind::Line), beam, CrackLook::Rough);
         let top = all
             .iter()
             .flat_map(|s| &s.points)

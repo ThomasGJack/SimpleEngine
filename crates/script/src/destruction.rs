@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use bevy_ecs::world::World;
 use se_command::{EntityId, entity_by_id};
+use se_destruction::lab::{BenchRequest, bench_command};
 use se_destruction::{Plan, describe_state, object_command, settings_command, soft_command};
 use se_ecs::ComponentRegistry;
 use serde::de::DeserializeOwned;
@@ -37,6 +38,17 @@ fn object(world: &mut World, registry: &ComponentRegistry, args: Value) -> Resul
 fn soft(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
     let plan = soft_command(world, registry, request(args)?)?;
     run(world, registry, plan)
+}
+
+fn bench(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let (plan, _) = bench_command(world, registry, &request(args)?)?;
+    run(world, registry, plan)
+}
+
+fn test(world: &mut World, _: &ComponentRegistry, args: Value) -> Result<Value, String> {
+    let test = request::<BenchRequest>(args)?.test(world)?;
+    let report = se_destruction::lab::run(&se_destruction::library(world)?, &test)?;
+    serde_json::to_value(report).map_err(|e| e.to_string())
 }
 
 fn settings(world: &mut World, registry: &ComponentRegistry, args: Value) -> Result<Value, String> {
@@ -79,7 +91,7 @@ const OBJECT: ApiSpec = api(
     "object",
     &[(
         "args",
-        "{id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}",
+        "{id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, grain: string?, seed: number?, movable: boolean?, repair: boolean?}",
     )],
     "EntityId",
     "Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.",
@@ -119,11 +131,35 @@ const SOFT: ApiSpec = api(
     "local gelee = destruction.soft({ shape = \"box\", size = { 0.6, 0.6, 0.6 }, position = { 0, 2, 0 }, young = 0.03 })\nlog.info(\"gelée\", gelee)",
 );
 
+const BENCH: ApiSpec = api(
+    "destruction",
+    "bench",
+    &[(
+        "args",
+        "{id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, duration: number?, run: boolean?, progress: number?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}",
+    )],
+    "EntityId",
+    "Pose une machine d'essai qui casse une matière, courbe en direct (trial : tension, compression, bending, impact), ou relance celle de id.",
+    "local machine = destruction.bench({ material = \"pin\", trial = \"bending\", position = { 0, 0, -3 } })\ndestruction.bench({ id = machine, trial = \"impact\" })",
+);
+
+const TEST: ApiSpec = api(
+    "destruction",
+    "test",
+    &[(
+        "args",
+        "{of: EntityId?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}",
+    )],
+    "any",
+    "Essaie une matière par le calcul seul : courbe, force, contrainte et écart avec la valeur mesurée (expected).",
+    "local essai = destruction.test({ material = \"chêne\", trial = \"bending\" })\nlog.info(essai.stress, \"MPa\", essai.verdict)",
+);
+
 const STATE: ApiSpec = api(
     "destruction",
     "state",
     &[("args", "{id: EntityId?}")],
-    "{breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}",
+    "{breakable: {any}, broken: {any}, soft: {any}, benches: {any}, breaks: {any}, problems: {any}, totals: any}",
     "Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.",
     "for _, objet in destruction.state({}).broken do\n    log.info(objet.id, objet.loose, \"morceaux tombés\")\nend",
 );
@@ -142,11 +178,13 @@ const SETTINGS: ApiSpec = api(
 
 pub(crate) fn install(ext: &mut ScriptExtensions) {
     type Call = fn(&mut World, &ComponentRegistry, Value) -> Result<Value, String>;
-    let calls: [(&ApiSpec, Call); 6] = [
+    let calls: [(&ApiSpec, Call); 8] = [
         (&OBJECT, object),
         (&HIT, hit),
         (&WEAKEN, weaken),
         (&SOFT, soft),
+        (&BENCH, bench),
+        (&TEST, test),
         (&STATE, state),
         (&SETTINGS, settings),
     ];

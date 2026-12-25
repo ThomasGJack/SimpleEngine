@@ -180,7 +180,7 @@ impl Matter {
             "glass" if trial == Trial::Tension => [0.1, 0.02, 0.006],
             "glass" => [0.012, 0.012, 0.012],
             // ISO 6892-1 : longueur 5,65·√S.
-            "metal" if trial == Trial::Tension => [0.0565, 0.01, 0.01],
+            "metal" if trial == Trial::Tension => [0.113, 0.02, 0.02],
             "metal" if trial == Trial::Compression => [0.015, 0.01, 0.01],
             "metal" => [0.2, 0.01, 0.01],
             // EN 12390.
@@ -256,7 +256,7 @@ impl Matter {
 }
 
 /// Essai demandé. Tout est facultatif sauf la matière.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct TestRequest {
     /// Matière réelle, en français ou en anglais.
@@ -264,16 +264,22 @@ pub struct TestRequest {
     /// Essai.
     pub trial: Trial,
     /// Longueur entre appuis, largeur, hauteur (m).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<[f64; 3]>,
     /// Entaille au milieu du côté tendu (m).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub notch: Option<f64>,
     /// Armatures, en part de la section.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rebar: Option<f64>,
     /// Angle entre l'effort et les fibres du bois (degrés).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub grain: Option<f64>,
     /// Masse lancée (kg), essai de choc.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mass: Option<f64>,
     /// Sa vitesse (m/s).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
 }
 
@@ -293,6 +299,13 @@ pub struct Expected {
 pub struct Report {
     /// Matériau.
     pub material: String,
+    /// Famille du matériau.
+    pub family: String,
+    /// Densité (kg/m³).
+    pub density: f64,
+    /// Verre feuilleté : ses éclats restent collés à un film.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub laminated: bool,
     /// Essai.
     pub trial: Trial,
     /// Longueur entre appuis, largeur, hauteur (m).
@@ -430,6 +443,9 @@ pub fn run(library: &Library, request: &TestRequest) -> Result<Report, String> {
         .then(|| dice::counted(matter.temper, matter.behaviour.young(), matter.poisson));
     Ok(Report {
         verdict: verdict(&matter, &specimen, trial, &curve, blow.as_ref()),
+        family: matter.family,
+        density: matter.density,
+        laminated: matter.laminated,
         material: matter.material,
         trial,
         size: [specimen.span, specimen.width, specimen.height],
@@ -448,17 +464,37 @@ pub fn run(library: &Library, request: &TestRequest) -> Result<Report, String> {
     })
 }
 
-/// Courbe allégée : le pic et les coudes restent.
+/// Courbe telle que la machine l'enregistre, allégée : le pic et les coudes restent.
+///
+/// Sa traverse n'avance que dans un sens. Quand la matière rend son énergie plus vite que cela,
+/// la force tombe d'un coup, sans course.
 fn thin(curve: &Curve) -> Vec<[f64; 3]> {
     let points = &curve.points;
     let top = curve.peak().force;
     let step = points.len().div_ceil(POINTS).max(1);
-    points
-        .iter()
-        .enumerate()
-        .filter(|(i, p)| i % step == 0 || p.force >= top || i + 1 == points.len())
-        .map(|(_, p)| [p.travel * 1e3, p.force, p.crack])
-        .collect()
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    let (mut far, mut back) = (f64::NEG_INFINITY, false);
+    for (i, p) in points.iter().enumerate() {
+        if p.travel < far {
+            if !back && let Some(from) = i.checked_sub(1).map(|k| points[k]) {
+                out.push([from.travel * 1e3, from.force, from.crack]);
+            }
+            back = true;
+            continue;
+        }
+        if back {
+            out.push([far * 1e3, p.force, p.crack]);
+            back = false;
+        } else if i % step == 0 || p.force >= top || i + 1 == points.len() {
+            out.push([p.travel * 1e3, p.force, p.crack]);
+        }
+        far = p.travel;
+    }
+    if back {
+        out.push([far * 1e3, 0.0, 1.0]);
+    }
+    out.dedup();
+    out
 }
 
 fn verdict(

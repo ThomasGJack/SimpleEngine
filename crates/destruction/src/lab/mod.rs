@@ -5,8 +5,12 @@ pub mod bench;
 pub mod dice;
 pub mod fatigue;
 pub mod fibre;
+pub mod machine;
 pub mod section;
 pub mod trial;
 
 pub use bench::{Expected, Matter, Report, TestRequest, run};
+pub use machine::{
+    BenchRequest, Layout, TestBench, bench_command, bench_step, moment, parts_at, point_at,
+};
 pub use trial::{Beam, Curve, Point, Specimen, Struck, Trial};

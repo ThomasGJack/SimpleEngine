@@ -10,17 +10,24 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::query::With;
 use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Quat, Vec3};
-use se_destruction::geometry::Convex;
+use se_destruction::geometry::{Convex, OUTER};
+use se_destruction::lab::TestBench;
 use se_destruction::rebar::{Rod, rods};
 use se_destruction::{
-    Breakable, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftMesh,
-    SoftShape,
+    Breakable, CrackLook, Cut, Fissures, LooseShard, Pattern, Rubble, RubbleShards, SmoothMotion,
+    SoftBody, SoftMesh, SoftShape, strokes,
 };
 use se_ecs::{Material3d, Model3d, Transform3d, local_origin};
 use se_physics::{Collider3d, ColliderShape3d};
 use se_render::{
     GpuContext, MaterialData, MeshData, ModelData, ModelId, ModelInstance, RenderError, Renderer3d,
     Vertex3d,
+};
+
+use crate::bench::{BenchView, Wanted, paints};
+use crate::cracks::{
+    PILES, crack_material, crumb_material, dice_images, dice_material, foot, pile, push_stroke,
+    seams,
 };
 
 type Result<T> = std::result::Result<T, RenderError>;
@@ -55,6 +62,11 @@ struct BrokenView {
     rods: Vec<Vec<Rod>>,
     still_rods: Option<ModelId>,
     loose_rods: BTreeMap<u16, ModelId>,
+    /// Fissures autour de ce qui est parti.
+    seams: Option<ModelId>,
+    /// Verre trempé : tas de dés prêts, morceaux déjà égrenés et vitesse la plus forte de chacun.
+    piles: Vec<ModelId>,
+    crumbled: HashMap<u16, f32>,
     /// Deux derniers états connus et le tick du second.
     before: HashMap<u16, Pose>,
     now: HashMap<u16, Pose>,
@@ -78,12 +90,23 @@ struct WholeView {
     model: ModelId,
 }
 
+struct CrackView {
+    state: Fissures,
+    half: Vec3,
+    model: ModelId,
+}
+
 /// Modèles 3D des objets brisés et mous d'un moteur de rendu.
 #[derive(Default)]
 pub struct RubbleViews {
     broken: HashMap<Entity, BrokenView>,
     softs: HashMap<Entity, SoftView>,
     whole: HashMap<Entity, WholeView>,
+    cracks: HashMap<Entity, CrackView>,
+    benches: HashMap<Entity, BenchView>,
+    /// Modèle qui garde les images d'un verre trempé, par finesse des dés : fait à la première
+    /// vitre brisée, prêté à toutes.
+    dice: HashMap<u16, ModelId>,
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
 }
@@ -207,6 +230,14 @@ struct Moment {
     step: f32,
 }
 
+/// Aspect d'un verre trempé en morceaux.
+struct Dice {
+    like: ModelId,
+    material: MaterialData,
+    /// Dés d'un tas, leur côté et leur épaisseur (m).
+    heap: (usize, f32, f32),
+}
+
 impl RubbleViews {
     fn upload(
         &mut self,
@@ -227,6 +258,23 @@ impl RubbleViews {
                 free.extend(std::mem::take(&mut view.loose).into_values());
                 free.extend(view.still_rods.take());
                 free.extend(std::mem::take(&mut view.loose_rods).into_values());
+                free.extend(view.seams.take());
+                free.append(&mut view.piles);
+            }
+            keep
+        });
+        self.cracks.retain(|e, view| {
+            let keep = world.get::<Fissures>(*e).is_some();
+            if !keep {
+                free.push(view.model);
+            }
+            keep
+        });
+        self.benches.retain(|e, view| {
+            let keep = world.get::<TestBench>(*e).is_some_and(|b| view.fits(b));
+            if !keep {
+                free.append(&mut view.fixed);
+                free.extend(view.moving.iter_mut().filter_map(Option::take));
             }
             keep
         });
@@ -249,6 +297,57 @@ impl RubbleViews {
         });
     }
 
+    /// Dessine les fissures d'un objet encore entier. Leur modèle n'est refait que quand elles
+    /// s'allongent.
+    fn show_cracks(
+        &mut self,
+        scene: &mut RubbleScene<'_>,
+        (world, entity): (&World, Entity),
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        place: Transform3d,
+    ) -> Result<()> {
+        let (Some(state), Some(collider)) = (
+            world.get::<Fissures>(entity),
+            world.get::<Collider3d>(entity),
+        ) else {
+            return Ok(());
+        };
+        if state.cracks.is_empty() || !matches!(collider.shape, ColliderShape3d::Box { .. }) {
+            return Ok(());
+        }
+        let half = collider.shape.scaled(place.scale).half_size();
+        let model = match self.cracks.get(&entity) {
+            Some(v) if v.state.cracks == state.cracks && v.half == half => v.model,
+            old => {
+                self.free.extend(old.map(|v| v.model));
+                self.cracks.remove(&entity);
+                let clean = state.texture == CrackLook::Clean;
+                let (mut v, mut i) = (Vec::new(), Vec::new());
+                for crack in &state.cracks {
+                    for stroke in strokes(crack, half, state.texture) {
+                        push_stroke((&mut v, &mut i), &stroke, Vec3::ZERO, clean);
+                    }
+                }
+                if i.is_empty() {
+                    return Ok(());
+                }
+                let model = self.upload((gpu, three), &model_data(v, i))?;
+                let state = state.clone();
+                self.cracks.insert(entity, CrackView { state, half, model });
+                model
+            }
+        };
+        let turn = place.quat();
+        let at = place.seen_from(scene.origin).translation + turn * (collider.offset * place.scale);
+        Look::crack(state.texture).push(
+            scene,
+            entity,
+            model,
+            Mat4::from_rotation_translation(turn, at),
+        );
+        Ok(())
+    }
+
     /// Ajoute à la scène les objets brisés, les corps mous, et les objets cassables sans modèle.
     ///
     /// # Errors
@@ -264,6 +363,8 @@ impl RubbleViews {
             With<Rubble>,
             With<SoftBody>,
             With<Breakable>,
+            With<Fissures>,
+            With<TestBench>,
         )>>();
         let mut entities: Vec<Entity> = found.iter(world).collect();
         if entities.is_empty() && self.is_empty() {
@@ -293,6 +394,18 @@ impl RubbleViews {
             let local = local_origin(place.position());
             let shift = (local - scene.origin).as_vec3();
             let look = Look::of(world, entity);
+            if world.get::<Fissures>(entity).is_some() {
+                let place = world
+                    .get::<se_core::PreviousTransform3d>(entity)
+                    .map_or(place, |p| p.0.lerp(&place, alpha));
+                self.show_cracks(scene, (world, entity), (gpu, three), place)?;
+            }
+            if let Some(bench) = world.get::<TestBench>(entity) {
+                self.show_bench(scene, (world, entity, bench), (gpu, three), place)?;
+                if world.get::<Rubble>(entity).is_none() {
+                    continue;
+                }
+            }
             if world.get::<Rubble>(entity).is_some() {
                 let place = (place.seen_from(local), shift);
                 self.show_broken(scene, world, (gpu, three), (entity, place), now, &look)?;
@@ -330,7 +443,77 @@ impl RubbleViews {
     }
 
     fn is_empty(&self) -> bool {
-        self.broken.is_empty() && self.softs.is_empty() && self.whole.is_empty()
+        self.broken.is_empty()
+            && self.softs.is_empty()
+            && self.whole.is_empty()
+            && self.cracks.is_empty()
+            && self.benches.is_empty()
+    }
+
+    /// Dessine une machine d'essai. Son bâti n'est construit qu'une fois ; l'éprouvette et la
+    /// courbe ne sont refaites que quand l'essai avance.
+    fn show_bench(
+        &mut self,
+        scene: &mut RubbleScene<'_>,
+        (world, entity, bench): (&World, Entity, &TestBench),
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+        place: Transform3d,
+    ) -> Result<()> {
+        let mut view = match self.benches.remove(&entity) {
+            Some(view) => view,
+            None => {
+                let Some(mut view) = BenchView::new(world, bench) else {
+                    return Ok(());
+                };
+                let [frame, steel, ink, known] = view.still();
+                for (v, i) in [frame, steel, view.head(), ink, known] {
+                    if !i.is_empty() {
+                        let model = self.upload((gpu, three), &model_data(v, i))?;
+                        view.fixed.push(model);
+                    }
+                }
+                view
+            }
+        };
+        let smooth = world.contains_resource::<SmoothMotion>();
+        let whole = world.get::<Rubble>(entity).is_none();
+        if let Wanted::Moving(parts) = view.follow(bench.progress, smooth, whole) {
+            for (slot, (v, i)) in view.moving.iter_mut().zip(parts) {
+                self.free.extend(slot.take());
+                if !i.is_empty() {
+                    *slot = Some(self.upload((gpu, three), &model_data(v, i))?);
+                }
+            }
+        }
+        let at = place.seen_from(scene.origin).matrix();
+        let head = at * Mat4::from_translation(Vec3::Y * view.contact());
+        let [frame, steel, ink, known, line] = paints().map(|material| Look {
+            material: Some(material),
+            tint: [1.0; 4],
+        });
+        // Même ordre que l'envoi ci-dessus ; le trait de la mesure peut manquer.
+        let still = [
+            (&frame, at),
+            (&steel, at),
+            (&steel, head),
+            (&ink, at),
+            (&known, at),
+        ];
+        for (model, (look, at)) in view.fixed.iter().zip(still) {
+            look.push(scene, entity, *model, at);
+        }
+        let [specimen, cracks, trace] = view.moving;
+        if let Some(model) = specimen {
+            Look::of(world, entity).push(scene, entity, model, at);
+        }
+        if let Some(model) = cracks {
+            Look::crack(view.crack_look()).push(scene, entity, model, at);
+        }
+        if let Some(model) = trace {
+            line.push(scene, entity, model, at);
+        }
+        self.benches.insert(entity, view);
+        Ok(())
     }
 
     fn show_broken(
@@ -356,6 +539,9 @@ impl RubbleViews {
                 rods: rods(rubble, &pattern),
                 still_rods: None,
                 loose_rods: BTreeMap::new(),
+                seams: None,
+                piles: Vec::new(),
+                crumbled: HashMap::new(),
                 pattern,
                 still: None,
                 loose: BTreeMap::new(),
@@ -405,6 +591,15 @@ impl RubbleViews {
             if !i.is_empty() {
                 view.still_rods = Some(self.upload((gpu, three), &model_data(v, i))?);
             }
+            self.free.extend(view.seams.take());
+            let clean = matches!(rubble.cut, Cut::Radial);
+            let (mut v, mut i) = (Vec::new(), Vec::new());
+            for stroke in seams(&view.pattern, &view.held, clean) {
+                push_stroke((&mut v, &mut i), &stroke, rubble.offset, clean);
+            }
+            if !i.is_empty() {
+                view.seams = Some(self.upload((gpu, three), &model_data(v, i))?);
+            }
             for i in &shards.gone {
                 self.free.extend(view.loose.remove(i));
                 self.free.extend(view.loose_rods.remove(i));
@@ -417,8 +612,27 @@ impl RubbleViews {
         }
         let steel = Look::rebar();
         if let Some(model) = view.still_rods {
-            let at = Mat4::from_rotation_translation(turn, place.translation);
+            let at = Mat4::from_rotation_translation(turn, place.translation + shift);
             steel.push(scene, entity, model, at);
+        }
+        if let Some(model) = view.seams {
+            let at = Mat4::from_rotation_translation(turn, place.translation + shift);
+            let look = match rubble.cut {
+                Cut::Radial => CrackLook::Clean,
+                Cut::Splinters => CrackLook::Fibrous,
+                _ => CrackLook::Rough,
+            };
+            Look::crack(look).push(scene, entity, model, at);
+        }
+        let dice = self.dice_of(&view, (gpu, three))?;
+        if let (Some(dice), true) = (&dice, view.piles.is_empty()) {
+            for k in 0..PILES as u32 {
+                let (mut v, mut i) = (Vec::new(), Vec::new());
+                pile((&mut v, &mut i), dice.heap, k);
+                let mut data = model_data(v, i);
+                data.materials = vec![crumb_material()];
+                view.piles.push(self.upload((gpu, three), &data)?);
+            }
         }
         for s in &shards.loose {
             let Some(shard) = view.pattern.shards.get(usize::from(s.shard)) else {
@@ -430,11 +644,25 @@ impl RubbleViews {
                 Some(model) => *model,
                 None => {
                     let (mut v, mut i) = (Vec::new(), Vec::new());
-                    push_convex((&mut v, &mut i), &shard.shape, seat, round);
+                    if dice.is_some() {
+                        // Vu de près, le bord d'un paquet n'est qu'une rangée de dés de plus.
+                        let mut skin = shard.shape.clone();
+                        skin.faces.retain(|f| f.tag >= OUTER);
+                        push_convex((&mut v, &mut i), &skin, seat, round);
+                    } else {
+                        push_convex((&mut v, &mut i), &shard.shape, seat, round);
+                    }
                     if i.is_empty() {
                         continue;
                     }
-                    let model = self.upload((gpu, three), &model_data(v, i))?;
+                    let mut data = model_data(v, i);
+                    let model = if let Some(dice) = &dice {
+                        data.materials = vec![dice.material.clone()];
+                        let slot = self.free.pop();
+                        three.load_dynamic_model_like(gpu, &data, slot, dice.like)?
+                    } else {
+                        self.upload((gpu, three), &data)?
+                    };
                     view.loose.insert(s.shard, model);
                     model
                 }
@@ -456,6 +684,28 @@ impl RubbleViews {
                 (p, q)
             };
             let at = Mat4::from_rotation_translation(q, p + shift) * Mat4::from_translation(-seat);
+            if dice.is_some() {
+                // Un paquet de dés s'égrène quand il touche quelque chose.
+                let speed = s.velocity.length();
+                let fastest = view.crumbled.entry(s.shard).or_insert(0.0);
+                *fastest = if s.resting || speed < 0.6 * *fastest && *fastest > 1.0 {
+                    f32::MAX
+                } else {
+                    fastest.max(speed)
+                };
+                if *fastest == f32::MAX {
+                    let index = usize::from(s.shard);
+                    let low = p + shift - Vec3::Y * foot(&shard.shape, q);
+                    let spin = Quat::from_rotation_y(index as f32 * 2.4);
+                    let at = Mat4::from_rotation_translation(spin, low);
+                    if let Some(heap) = view.piles.get(index % PILES) {
+                        Look::plain().push(scene, entity, *heap, at);
+                    }
+                } else {
+                    Look::plain().push(scene, entity, model, at);
+                }
+                continue;
+            }
             look.push(scene, entity, model, at);
             let bars = view.rods.get(usize::from(s.shard));
             let bars = bars.map_or(&[][..], Vec::as_slice);
@@ -478,6 +728,45 @@ impl RubbleViews {
         }
         self.broken.insert(entity, view);
         Ok(())
+    }
+
+    /// Aspect d'une vitre trempée brisée ; `None` pour toute autre matière.
+    fn dice_of(
+        &mut self,
+        view: &BrokenView,
+        (gpu, three): (&GpuContext, &mut Renderer3d),
+    ) -> Result<Option<Dice>> {
+        let Cut::Dice(count) = view.rubble.cut else {
+            return Ok(None);
+        };
+        let material = dice_material(count);
+        let like = match self.dice.get(&count) {
+            Some(model) => *model,
+            None => {
+                let corner = |x: f32, z: f32| Vertex3d {
+                    position: [x, 0.0, z],
+                    normal: [0.0, 1.0, 0.0],
+                    uv: [x, z],
+                };
+                let vertices = vec![corner(0.0, 0.0), corner(0.0, 1e-3), corner(1e-3, 0.0)];
+                let mut data = model_data(vertices, vec![0, 1, 2]);
+                data.materials = vec![material.clone()];
+                data.images = dice_images()?.to_vec();
+                let model = three.load_dynamic_model(gpu, &data, None)?;
+                self.dice.insert(count, model);
+                model
+            }
+        };
+        let side = 0.05 / f32::from(count.max(1)).sqrt();
+        let thick = 2.0 * view.pattern.half.min_element();
+        let n = view.pattern.shards.len().max(1) as f32;
+        let area = 8.0 * view.pattern.half.element_product() / thick.max(1e-4) / n;
+        let each = (area / (side * side)).round().clamp(1.0, 400.0) as usize;
+        Ok(Some(Dice {
+            like,
+            material,
+            heap: (each, side, thick),
+        }))
     }
 
     fn show_soft(
@@ -580,6 +869,21 @@ impl Look {
         Self {
             material: world.get::<Material3d>(entity).cloned(),
             tint: world.get::<Rubble>(entity).map_or([1.0; 4], |r| r.tint),
+        }
+    }
+
+    fn crack(look: CrackLook) -> Self {
+        Self {
+            material: Some(crack_material(look)),
+            tint: [1.0; 4],
+        }
+    }
+
+    /// La matière du modèle, telle quelle.
+    fn plain() -> Self {
+        Self {
+            material: None,
+            tint: [1.0; 4],
         }
     }
 

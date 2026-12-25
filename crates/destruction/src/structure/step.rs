@@ -30,8 +30,8 @@ use super::model::{Building, Outcome};
 use super::shape::{Block3, Part, TOUCH, plane_between};
 use crate::burden::Burden;
 use crate::components::{
-    Anchors, Breakable, Crack, CrackKind, Cut, DestructionSettings, Fissure, Fissures, Rubble,
-    Straight, StructurePart, StructureWear,
+    Anchors, Breakable, Crack, CrackKind, CrackLook, Cut, DestructionSettings, Fissure, Fissures,
+    Rubble, Straight, StructurePart, StructureWear,
 };
 use crate::step::{
     BreakReport, Fallen, Frame, Ruins, break_up, forget, loosen, matter_name, modified, settings,
@@ -1247,7 +1247,18 @@ fn show_cracks(world: &mut World, entity: Entity, cracks: &[Crack]) {
     };
     let back = t.quat().inverse();
     let down = back * Vec3::NEG_Y;
-    let mut state = Fissures::default();
+    let wood = world
+        .get::<RealMaterial>(entity)
+        .zip(se_command::MatterLibrary::of(world).ok())
+        .and_then(|(m, l)| Some(l.material(&m.material).ok()?.family == "wood"));
+    let mut state = Fissures {
+        texture: CrackLook::of_family(if wood == Some(true) {
+            "wood"
+        } else {
+            "concrete"
+        }),
+        ..Fissures::default()
+    };
     for c in cracks.iter().filter(|c| c.soft < 0.98) {
         state.grow(
             Fissure {

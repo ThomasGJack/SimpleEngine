@@ -4,6 +4,7 @@
 use bevy_ecs::entity::Entity;
 use egui::{RichText, Ui};
 use se_command::EntityId;
+use se_destruction::lab::{BenchRequest, TestBench, Trial, bench_command};
 use se_destruction::{
     Breakable, HitRequest, ObjectKind, ObjectRequest, Plan, Rubble, SoftBody, SoftRequest,
     describe_state, hit, object_command, soft_command,
@@ -23,6 +24,13 @@ const KINDS: [(&str, ObjectKind); 6] = [
     ("Bloc de pierre", ObjectKind::Block),
 ];
 
+const TRIALS: [(&str, Trial); 4] = [
+    ("Traction", Trial::Tension),
+    ("Compression", Trial::Compression),
+    ("Flexion", Trial::Bending),
+    ("Choc", Trial::Impact),
+];
+
 impl Viewer<'_> {
     /// Entrées du menu « Autre » de la hiérarchie ; `true` si l'une est choisie.
     pub(super) fn destruction_create_ui(&mut self, ui: &mut Ui) -> bool {
@@ -33,6 +41,18 @@ impl Viewer<'_> {
                     plan = Some(self.object_plan(ObjectRequest {
                         kind: Some(kind),
                         ..ObjectRequest::default()
+                    }));
+                }
+            }
+        });
+        ui.menu_button("Machine d'essai", |ui| {
+            for (label, trial) in TRIALS {
+                if ui.button(label).clicked() {
+                    plan = Some(self.bench_plan(&BenchRequest {
+                        trial: Some(trial),
+                        material: Some("pine".to_owned()),
+                        run: Some(true),
+                        ..BenchRequest::default()
                     }));
                 }
             }
@@ -60,7 +80,76 @@ impl Viewer<'_> {
         soft_command(&mut self.state.engine.world, &registry, request)
     }
 
+    fn bench_plan(&mut self, request: &BenchRequest) -> Result<Plan, String> {
+        let registry = self.state.engine.registry.clone();
+        bench_command(&mut self.state.engine.world, &registry, request).map(|(plan, _)| plan)
+    }
+
+    /// Réglages d'une machine d'essai : matière, essai, relance et résultat.
+    fn bench_ui(&mut self, ui: &mut Ui, id: EntityId, bench: &TestBench) {
+        theme::section(ui, "Machine d'essai");
+        let mut request = None;
+        let state = describe_state(&mut self.state.engine.world, Some(id));
+        let line = &state["benches"][0];
+        if let Some(text) = line["problem"].as_str() {
+            ui.label(RichText::new(text).color(color::muted()));
+        } else {
+            let mpa = line["strength_mpa"].as_f64().unwrap_or(0.0);
+            ui.label(match line["expected"]["gap"].as_f64() {
+                Some(gap) => format!("Cède à {mpa:.1} MPa, à {gap:+.1} % de la valeur mesurée"),
+                None => format!("Cède à {mpa:.1} MPa"),
+            });
+            if let Some(verdict) = line["verdict"].as_str() {
+                ui.label(RichText::new(verdict).color(color::muted()));
+            }
+        }
+        ui.horizontal(|ui| {
+            for (label, trial) in TRIALS {
+                if ui
+                    .selectable_label(bench.test.trial == trial, label)
+                    .clicked()
+                {
+                    request = Some(BenchRequest {
+                        trial: Some(trial),
+                        ..BenchRequest::default()
+                    });
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            for (label, material) in [
+                ("Pin", "pine"),
+                ("Béton", "concrete"),
+                ("Verre", "glass"),
+                ("Verre trempé", "glass_tempered"),
+                ("Acier", "steel"),
+            ] {
+                if ui.button(label).clicked() {
+                    request = Some(BenchRequest {
+                        material: Some(material.to_owned()),
+                        ..BenchRequest::default()
+                    });
+                }
+            }
+        });
+        if ui.button("Relancer l'essai").clicked() {
+            request = Some(BenchRequest::default());
+        }
+        if let Some(request) = request {
+            let plan = self.bench_plan(&BenchRequest {
+                id: Some(id),
+                run: Some(true),
+                ..request
+            });
+            self.run_destruction(plan);
+        }
+    }
+
     pub(super) fn destruction_ui(&mut self, ui: &mut Ui, id: EntityId, entity: Entity) {
+        if let Some(bench) = self.state.engine.world.get::<TestBench>(entity).cloned() {
+            self.bench_ui(ui, id, &bench);
+            return;
+        }
         let world = &self.state.engine.world;
         let breakable = world.get::<Breakable>(entity).cloned();
         let soft = world.get::<SoftBody>(entity).cloned();
