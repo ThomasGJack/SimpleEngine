@@ -29,7 +29,7 @@ pub(crate) use crate::convert::*;
 use crate::family::Families;
 use crate::joints::{JointSet3d, Lines};
 use crate::knocks::{ContactKnocks, KnockRecorder};
-use crate::layers::{CollisionLayer, CollisionMask};
+use crate::layers::{CollisionLayer, CollisionMask, layer_of};
 use crate::pairs::{Pairs, library_changed};
 use crate::query3d::owner;
 pub use crate::shape3d::ColliderShape3d;
@@ -406,6 +406,26 @@ const FAST: f32 = 1.0;
 /// Trajet par sous-pas (m) surveillé d'avance pour un objet qui rebondit.
 const BOUNCE_LOOKAHEAD: f32 = 1.0;
 
+/// Profondeur de chair (m) d'un os de ragdoll avant l'os lui-même, rangée au-dessus de l'entité
+/// propriétaire (voir [`with_flesh`]).
+#[must_use]
+pub fn flesh_depth(collider: &rp::Collider) -> f32 {
+    if layer_of(collider) == CollisionLayer::Ragdoll {
+        f32::from_bits((collider.user_data >> 64) as u32)
+    } else {
+        0.0
+    }
+}
+
+/// `user_data` d'un os de ragdoll de `entity` couvert de `depth` mètres de chair (phase 181).
+///
+/// Sa forme est celle de la peau. Le solveur ne l'arrête qu'une fois la chair écrasée : avant,
+/// c'est le pilote du corps qui la fait résister, comme un ressort amorti.
+#[must_use]
+pub fn with_flesh(entity: Entity, depth: f32) -> u128 {
+    u128::from(entity.to_bits()) | (u128::from(depth.max(0.0).to_bits()) << 64)
+}
+
 /// Règles de contact du moteur.
 ///
 /// - Les colliders d'une même entité ne se touchent pas (membres d'un ragdoll entre eux, ou
@@ -454,9 +474,19 @@ impl rp::PhysicsHooks for ContactRules {
             context.rigid_body2.and_then(|h| bodies.get(h)),
         );
         let pull = self.acceleration(two) - self.acceleration(one);
+        // Sous la chair, l'os : le solveur ne voit que lui, la chair s'écrase avant.
+        let flesh = [context.collider1, context.collider2]
+            .map(|h| context.colliders.get(h).map_or(0.0, flesh_depth))
+            .iter()
+            .sum::<f32>();
         let Some(manifold) = context.rigid_mut() else {
             return;
         };
+        if flesh > 0.0 {
+            for contact in manifold.solver_contacts.iter_mut() {
+                contact.dist += rp::Real::from(flesh);
+            }
+        }
         let normal = *manifold.normal;
         // Point le plus proche : c'est lui qui touchera le premier.
         let Some(contact) = manifold
@@ -2571,7 +2601,9 @@ mod tests {
             boxes.push(e);
         }
         let mut stats = Vec::new();
-        for tick in 0..300u64 {
+        // Assez long pour que la boule tombée de la pile s'arrête et s'endorme, quel que soit
+        // le tick où elle la quitte : il change avec l'arrondi des sinus de chaque système.
+        for tick in 0..600u64 {
             match tick {
                 60 => {
                     engine

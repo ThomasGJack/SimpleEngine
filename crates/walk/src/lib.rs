@@ -15,11 +15,13 @@ mod server;
 pub use client::{ClientCharacters, Colliders};
 pub use server::ServerCharacters;
 
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use se_net::{
     BUTTON_WALK_CROUCH, BUTTON_WALK_JUMP, BUTTON_WALK_SPRINT, MoveInput, NetPose, WalkState,
 };
-use se_physics::{CharacterConfig, CharacterInput, CharacterState, CharacterView};
+use se_physics::{
+    CharacterConfig, CharacterInput, CharacterMotion, CharacterState, CharacterView, turn_toward,
+};
 use se_wind::WindField;
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +113,7 @@ fn intent(input: MoveInput, speed: f32, three_d: bool) -> CharacterInput {
         jump: input.pressed(BUTTON_WALK_JUMP),
         crouch: input.pressed(BUTTON_WALK_CROUCH),
         sprint: input.pressed(BUTTON_WALK_SPRINT),
+        facing: None,
         air: Vec3::ZERO,
     }
 }
@@ -151,11 +154,27 @@ fn feet_of(pose: &NetPose) -> Vec3 {
     Vec3::new(p.x, pose.height, -p.y)
 }
 
-/// En 3D, le personnage regarde où il va.
-fn face(pose: &mut NetPose, input: MoveInput) {
-    let direction = input.direction();
-    if direction != glam::Vec2::ZERO {
-        pose.transform.rotation = se_net::yaw_towards(direction);
+/// En 3D, le personnage regarde où il va. Réaliste, il tourne à la vitesse d'une personne et
+/// avance dans la direction de son corps.
+fn face(
+    pose: &mut NetPose,
+    wanted: &mut CharacterInput,
+    config: Option<&CharacterConfig>,
+    state: &CharacterState,
+    dt: f32,
+) {
+    if wanted.wish == Vec3::ZERO {
+        return;
+    }
+    let yaw = |way: Vec3| (-way.x).atan2(-way.z);
+    if config.is_some_and(|c| c.motion == CharacterMotion::Realistic) {
+        let from = Quat::from_rotation_y(pose.transform.rotation) * Vec3::NEG_Z;
+        let speed = state.moving.length();
+        let way = turn_toward(from, wanted.wish, Vec3::Y, speed, dt);
+        wanted.facing = Some(way);
+        pose.transform.rotation = yaw(way);
+    } else {
+        pose.transform.rotation = yaw(wanted.wish);
     }
 }
 

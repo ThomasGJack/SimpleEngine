@@ -3,8 +3,9 @@ use glam::{Vec2, Vec3};
 use se_ecs::world::World;
 use se_ecs::{Transform, Transform3d};
 use se_physics::{
-    BodyKind, CharacterConfig, CharacterInput, CharacterState, CharacterView, Collider, Collider3d,
-    ColliderShape3d, Physics, Physics3d, Physics3dConfig, PhysicsConfig, RigidBody, RigidBody3d,
+    BodyKind, CharacterConfig, CharacterInput, CharacterMotion, CharacterState, CharacterView,
+    Collider, Collider3d, ColliderShape3d, Physics, Physics3d, Physics3dConfig, PhysicsConfig,
+    RigidBody, RigidBody3d,
 };
 
 const DT: f32 = 0.05;
@@ -69,6 +70,36 @@ impl Scene {
             })
             .collect()
     }
+}
+
+/// Réaliste (phase 190) : les marches se prennent à 0,31 m/s, l'arrêt demande plusieurs pas, et
+/// aucun mur ni vide devant ne ralentit.
+#[test]
+fn realiste_ralentit_dans_un_escalier_et_s_arrete_en_plusieurs_pas() {
+    let mut s = Scene::new(Vec3::ZERO);
+    s.config.motion = CharacterMotion::Realistic;
+    for i in 0..12 {
+        let top = 0.2 * (i + 1) as f32;
+        let at = Vec3::new(2.0 + 0.28 * i as f32 + 5.0, top * 0.5, 0.0);
+        s.block(at, Vec3::new(10.0, top, 4.0), 0.0);
+    }
+    s.go(Vec3::X * 1.11, false, false, 30);
+    assert!((s.state.moving.length() - 1.11).abs() < 1e-3);
+    let path = s.go(Vec3::X * 1.11, false, false, 300);
+    let steady: Vec<_> = path.iter().filter(|p| p.y > 0.5 && p.y < 2.1).collect();
+    let speed = (steady[steady.len() - 1].x - steady[0].x) / ((steady.len() - 1) as f32 * DT);
+    assert!((speed - 0.31).abs() < 0.0155, "{speed} m/s dans l'escalier");
+    s.feet = Vec3::new(-20.0, 0.0, 0.0);
+    s.go(Vec3::NEG_X * 2.64, false, false, 40);
+    let from = s.feet.x;
+    s.go(Vec3::ZERO, false, false, 25);
+    let far = from - s.feet.x;
+    assert!((far - 1.6).abs() < 0.08, "arrêt en {far} m");
+    // La première image après l'appui avance déjà.
+    s.go(Vec3::ZERO, false, false, 20);
+    let from = s.feet.x;
+    s.go(Vec3::X * 1.11, false, false, 1);
+    assert!(s.feet.x - from > 0.01);
 }
 
 #[test]

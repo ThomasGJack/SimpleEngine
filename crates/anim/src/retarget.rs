@@ -178,13 +178,20 @@ impl BoneMap {
         map
     }
 
-    /// Paire dont l'os cible est le plus proche de la racine (le bassin).
+    /// Paire du bassin ; sans bassin reconnu, celle dont l'os cible est le plus proche de la
+    /// racine. Un nœud d'armature relié au-dessus du bassin ne porte aucun mouvement.
     #[must_use]
     pub fn root_pair(&self, target: &Skeleton) -> Option<(usize, usize)> {
+        let hips = |t: usize| {
+            target
+                .nodes
+                .get(t)
+                .is_some_and(|n| standard_name(&n.name).unwrap_or(&n.name) == "bassin")
+        };
         self.pairs
             .iter()
             .copied()
-            .min_by_key(|(_, t)| depth(target, *t))
+            .min_by_key(|(_, t)| (!hips(*t), depth(target, *t)))
     }
 }
 
@@ -238,6 +245,14 @@ pub fn retarget_clip(
                     && is_descendant(source, *sc, *si)
             })
             .copied();
+    }
+    // Au-dessus du bassin, rien ne bouge : son mouvement dans le modèle contient déjà tout.
+    if let Some((_, r)) = root {
+        for (t, slot) in src_of.iter_mut().enumerate() {
+            if is_descendant(target, r, t) {
+                *slot = None;
+            }
+        }
     }
     for f in 0..frames {
         let time = (f as f32 / fps).min(clip.duration);

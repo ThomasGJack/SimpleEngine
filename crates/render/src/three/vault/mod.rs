@@ -24,7 +24,7 @@ use crate::three::pipelines::{Job, RenderPipeline};
 use glam::{DVec2, DVec3, Mat4, Vec2, Vec3};
 
 use crate::three::clouds::{CloudScene, living_source};
-use crate::three::nature::{NatureTargets, Sky, exact_inverse};
+use crate::three::nature::{NatureTargets, Sky, exact_inverse, heavens_source};
 use crate::three::pipelines;
 use crate::three::post::SkyVault;
 use crate::{Camera3d, GpuContext};
@@ -324,6 +324,7 @@ fn source(living: bool, more: &str) -> String {
         .replace("AIR_HEIGHT", &AIR_SIZE.1.to_string());
     [
         include_str!("../nature/common.wgsl"),
+        &heavens_source(),
         &living_source(1),
         include_str!("air.wgsl"),
         &vault,

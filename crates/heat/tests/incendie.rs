@@ -31,6 +31,7 @@ fn meadow(wind: [f32; 2], grass: f32, wet: f32) -> Scene {
     engine.world.spawn((
         Environment {
             year: Some(YearClock {
+                place: None,
                 day: 220.0,
                 seconds_per_day: 86_400.0,
                 latitude: 44.0,

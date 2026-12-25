@@ -412,3 +412,60 @@ fn ai_breaks_a_window_and_hears_it() {
     assert_eq!(console["world"]["breaks"], 0.5, "{console}");
     std::fs::remove_dir_all(&h.assets).unwrap();
 }
+
+/// Phase 195 : « compare le bruit de ce verre à la référence ».
+#[test]
+fn a_computed_sound_is_compared_to_the_real_one() {
+    let mut h = Harness::new("reference");
+    let board = json_of(&h.ok("sound_reference", json!({})));
+    assert!(board["objects"].as_array().unwrap().len() >= 5);
+
+    let glass = json_of(&h.ok("sound_reference", json!({ "object": "verre" })));
+    assert!(
+        glass["check"]["pitch_percent"].as_f64().unwrap() < 5.0,
+        "{glass}"
+    );
+    for side in ["real", "computed"] {
+        let spectrum = &glass["comparison"][side]["spectrum"];
+        assert!(spectrum.as_array().unwrap().len() > 10);
+    }
+    for file in ["measured_sound", "computed_sound"] {
+        assert!(h.assets.join(glass[file].as_str().unwrap()).exists());
+    }
+    let err = h
+        .call("sound_reference", json!({ "object": "tambour" }))
+        .unwrap_err();
+    assert!(err.contains("verre_a_pied"), "{err}");
+
+    // Sans enregistrement, les deux outils disent où les poser.
+    for (tool, args) in [
+        ("sound_reference", json!({ "recording": "verre" })),
+        ("sound_blind_test", json!({})),
+    ] {
+        let err = h.call(tool, args).unwrap_err();
+        assert!(err.contains("references/sons"), "{err}");
+    }
+
+    let folder = h.assets.join("references/sons");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::copy(
+        h.assets.join(glass["measured_sound"].as_str().unwrap()),
+        folder.join("verre.wav"),
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("verre.toml"),
+        "name = \"Verre\"\nsound = \"verre.wav\"\nsource = \"essai\"\nkind = \"impact\"\nfloor = \"concrete\"\ndrop = 0.1\n[object]\nmaterial = \"glass\"\nradius = 0.03\nheight = 0.05\nwall = 0.0008\n",
+    )
+    .unwrap();
+    let judged = json_of(&h.ok("sound_reference", json!({ "recording": "verre" })));
+    assert!(judged["comparison"]["spectral_db"].as_f64().unwrap() > 0.0);
+    assert!(
+        judged["level_db"].is_null(),
+        "micro non étalonné : {judged}"
+    );
+    let kit = json_of(&h.ok("sound_blind_test", json!({ "count": 3 })));
+    assert_eq!(kit["pairs"].as_array().unwrap().len(), 1);
+    assert!(h.assets.join("captures/reference/paire_01_b.wav").exists());
+    std::fs::remove_dir_all(&h.assets).unwrap();
+}

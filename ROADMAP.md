@@ -423,7 +423,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** test de 24 h, coupures provoquées de la base, du serveur et du réseau, rapport automatique.
 - **Validé si :** 1000 bots pendant 24 h : mémoire stable, aucune perte d'inventaire, tick sous 50 ms.
-- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. L'essai de 24 h, commencé le même jour sur le serveur OVH, dira si cette montée s'arrête ; son résultat sera ajouté ici.
+- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. **Essai de 24 h** (main `e567e756`, serveur OVH, 24 au 25 décembre 2026, mêmes réglages) : réussi sur les quatre critères. Mémoire : 97 Mo au départ, 185 Mo après 1 h, 189 Mo après 4 h, 193 Mo après 9 h, 198 Mo après 16 h, 201 Mo après 24 h (maximum 201 Mo) : la montée ralentit, d'environ 0,6 Mo par heure après la mise en route à 0,3 Mo par heure sur les 8 dernières heures. 4 310 650 objets suivis, aucun perdu ; 1 727 735 ticks, aucun en retard, 6,3 ms en moyenne, 26 ms au pire ; 95 coupures provoquées, toutes rattrapées en 1,4 s au plus ; aucune erreur dans le journal.
 
 ## Bloc AK — Interface en jeu
 
@@ -774,6 +774,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
+- **État (25 décembre 2026) :** codée, reste à mesurer sur le PC fixe. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Reste : coût de miel et eau, de cinq liquides et de la cascade en 1080p sur le PC fixe ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
 - **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
@@ -1118,6 +1119,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent sons de contact en même temps prennent moins de 1 ms d'un cœur par bloc de 10 ms de son, sur le PC fixe ;
   - **débutant :** un objet posé dans la scène avec sa matière a le bon son sans fichier audio à chercher ;
   - par MCP, « compare le bruit de ce verre à la référence » rend l'écart, les deux spectres et les deux sons.
+- **État (25 décembre 2026) :** tout est codé, sauf la preuve par de vrais enregistrements. RealImpact ne porte pas de licence sur ses données : rien n'en a été repris. Le calcul est jugé contre six objets mesurés en laboratoire, dont quatre n'ont pas réglé le calcul (`docs/decisions.md`). Reste à faire : dix objets enregistrés, un moteur à régime connu, l'essai à l'aveugle, et la durée des notes, encore trop longue pour un verre à pied et une plaque pendue. Coût tenu sur le PC fixe : 0,95 ms au pire.
 
 ## Bloc AW — Nature vérifiée
 

@@ -13,7 +13,7 @@ macro_rules! embedded {
     ($($name:literal),+ $(,)?) => { [$(($name, include_str!(concat!("../data/", $name)))),+] };
 }
 
-const FILES: [(&str, &str); 24] = embedded![
+const FILES: [(&str, &str); 25] = embedded![
     "sources.toml",
     "finishes.toml",
     "spectra.toml",
@@ -31,6 +31,7 @@ const FILES: [(&str, &str); 24] = embedded![
     "materials/paper.toml",
     "materials/plastic.toml",
     "materials/rubber.toml",
+    "materials/safety_glass.toml",
     "materials/soil.toml",
     "materials/stone.toml",
     "materials/textile.toml",
@@ -44,7 +45,7 @@ type ReadFile = (&'static str, Result<Parsed, MatterError>);
 
 /// Lit les fichiers livrés sur plusieurs cœurs, rendus dans l'ordre donné.
 #[cfg(not(target_arch = "wasm32"))]
-fn parse_together(files: [(&'static str, &'static str); 24]) -> Vec<ReadFile> {
+fn parse_together(files: [(&'static str, &'static str); 25]) -> Vec<ReadFile> {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
@@ -83,7 +84,7 @@ fn parse_together(files: [(&'static str, &'static str); 24]) -> Vec<ReadFile> {
 
 /// Le navigateur n'a qu'un fil.
 #[cfg(target_arch = "wasm32")]
-fn parse_together(files: [(&'static str, &'static str); 24]) -> Vec<ReadFile> {
+fn parse_together(files: [(&'static str, &'static str); 25]) -> Vec<ReadFile> {
     files
         .into_iter()
         .map(|(file, text)| (file, parse_file(file, text)))

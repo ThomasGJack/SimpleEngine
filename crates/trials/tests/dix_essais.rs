@@ -35,7 +35,31 @@ fn un_essai_inconnu_donne_la_liste() {
     assert_eq!(one[0].lines[2].kind, Kind::Behaviour);
 }
 
-/// Le projet `demos/essais-physique` contient les scènes du banc, à la virgule près.
+/// Même texte, aux derniers chiffres des nombres près : le sinus d'une pente n'est pas arrondi
+/// pareil par tous les systèmes.
+fn same_text(a: &str, b: &str) -> bool {
+    let split = |c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
+    let (mut a, mut b) = (a.split_inclusive(split), b.split_inclusive(split));
+    loop {
+        let (x, y) = match (a.next(), b.next()) {
+            (None, None) => return true,
+            (Some(x), Some(y)) => (x, y),
+            _ => return false,
+        };
+        if x == y {
+            continue;
+        }
+        let (u, v) = (x.trim_end_matches(split), y.trim_end_matches(split));
+        let (Ok(p), Ok(q)) = (u.parse::<f64>(), v.parse::<f64>()) else {
+            return false;
+        };
+        if x[u.len()..] != y[v.len()..] || (p - q).abs() > 1e-6 * p.abs().max(1.0) {
+            return false;
+        }
+    }
+}
+
+/// Le projet `demos/essais-physique` contient les scènes du banc, aux arrondis près.
 /// `SE_ECRIRE=1` les réécrit.
 #[test]
 fn le_projet_contient_les_memes_scenes() {
@@ -47,9 +71,8 @@ fn le_projet_contient_les_memes_scenes() {
             std::fs::write(&file, text).unwrap();
         }
         let found = std::fs::read_to_string(&file).unwrap_or_default();
-        assert_eq!(
-            found,
-            text,
+        assert!(
+            same_text(&found, text),
             "{} : relancer avec SE_ECRIRE=1",
             file.display()
         );

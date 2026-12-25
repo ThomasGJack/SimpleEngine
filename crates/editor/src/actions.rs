@@ -685,6 +685,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
+        label: "Relancer l'essai",
+        place: "Inspecteur (Machine d'essai)",
+        mcp: tools(&["test_bench"]),
+    },
+    EditorAction {
         label: "Rendre porteur",
         place: "Inspecteur (Structure porteuse)",
         mcp: tools(&["structure_object", "structure_state"]),
@@ -748,6 +753,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Ciel simple",
         place: "Inspecteur (Ciel et météo)",
         mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Astres visibles",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["visible_sky"]),
+    },
+    EditorAction {
+        label: "Deux lunes",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["set_heavens"]),
+    },
+    EditorAction {
+        label: "Ciel de la Terre",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["set_heavens"]),
+    },
+    EditorAction {
+        label: "(réglages) ville, date, heure, lumière des villes",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["place_sky"]),
     },
     EditorAction {
         label: "Averse, Orage et Front orageux",
@@ -1022,6 +1047,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Tout vérifier",
         place: "Fidélité",
         mcp: tools(&["fidelity_check"]),
+    },
+    EditorAction {
+        label: "Commencer l'essai",
+        place: "Fidélité",
+        mcp: tools(&["sound_blind_test", "sound_reference"]),
     },
     // Cinématique (phase 59)
     EditorAction {

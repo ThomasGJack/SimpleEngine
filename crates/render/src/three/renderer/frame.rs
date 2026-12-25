@@ -26,6 +26,55 @@ pub struct ModelInstance {
     /// Poids des blend shapes (phase 32) : `[début, nombre]` dans [`Frame3d::morph_weights`],
     /// dans l'ordre de [`Renderer3d::morph_names`] ; ignoré si le nombre diffère. `None` = 0.
     pub morph_weights: Option<[u32; 2]>,
+    /// Phase 181 : chair déformée. Demande [`Self::joints`] ; `None` = peau au repos.
+    pub flesh: Option<FleshCells>,
+}
+
+/// Phase 181 : chair d'un personnage, rangée dans [`Frame3d::flesh`] par
+/// `se_anim::flesh::FleshBody::pack`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FleshCells {
+    /// Première matrice.
+    pub start: u32,
+    /// Nombre de matrices.
+    pub count: u32,
+    /// Ce que montre la peau.
+    pub look: FleshLook,
+}
+
+/// Aspect de la peau d'un [`FleshCells`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FleshLook {
+    /// La peau et ses matériaux.
+    #[default]
+    Skin,
+    /// Carte de déformation : teintée du bleu (0) au rouge (35 mm et plus).
+    Strain,
+    /// Rien : une vue d'étude dessine le corps à sa place.
+    Hidden,
+}
+
+impl FleshCells {
+    /// Peau ordinaire, `count` matrices à partir de `start`.
+    #[must_use]
+    pub fn new(start: u32, count: u32) -> Self {
+        Self {
+            start,
+            count,
+            look: FleshLook::Skin,
+        }
+    }
+}
+
+impl FleshLook {
+    /// Bits de poids fort ajoutés à la place des cellules (`flesh.wgsl`).
+    pub(super) fn bits(self) -> u32 {
+        match self {
+            Self::Skin => 0,
+            Self::Strain => 1 << 31,
+            Self::Hidden => 1 << 30,
+        }
+    }
 }
 
 impl ModelInstance {
@@ -40,6 +89,7 @@ impl ModelInstance {
             joints: None,
             material: None,
             morph_weights: None,
+            flesh: None,
         }
     }
 }
@@ -91,6 +141,8 @@ pub struct Frame3d<'a> {
     /// Matrices d'os calculées hors du moteur de rendu, désignées par
     /// [`ModelInstance::joints`].
     pub joint_palette: &'a [Mat4],
+    /// Chair des personnages (phase 181), désignée par [`ModelInstance::flesh`].
+    pub flesh: &'a [Mat4],
     /// Personnages de foule (phase 33) : animation sur GPU, LOD, imposteurs ; voir
     /// [`Renderer3d::load_crowd_model`].
     pub crowd: &'a [CrowdAgent],
@@ -144,6 +196,13 @@ pub struct Frame3d<'a> {
 }
 
 impl<'a> Frame3d<'a> {
+    /// Chair de `instance`, si elle en a une.
+    pub(super) fn flesh(&self, instance: &ModelInstance) -> Option<(&'a [Mat4], FleshLook)> {
+        let f = instance.flesh.filter(|f| f.count > 0)?;
+        let cells = (self.flesh).get(f.start as usize..f.start as usize + f.count as usize)?;
+        Some((cells, f.look))
+    }
+
     /// Caméra que suivent les effets communs à toute l'image (ombres du soleil, Lueur) :
     /// celle du milieu des yeux en stéréo, sinon la caméra.
     pub(in crate::three) fn shared_camera(&self) -> &Camera3d {
@@ -163,6 +222,7 @@ impl<'a> Frame3d<'a> {
             dt: 1.0 / 60.0,
             continuous: false,
             joint_palette: &[],
+            flesh: &[],
             crowd: &[],
             morph_weights: &[],
             sky: None,

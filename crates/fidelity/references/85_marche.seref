@@ -11,7 +11,8 @@ expected = 1.11
 unit = "m/s"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "walk/speed"
 
 [[line]]
 id = "marche-cadence"
@@ -20,7 +21,8 @@ expected = 102.0
 unit = "pas/min"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "walk/cadence"
 
 [[line]]
 id = "marche-foulee"
@@ -29,7 +31,8 @@ expected = 1.31
 unit = "m"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "walk/stride"
 
 [[line]]
 id = "marche-appui"
@@ -38,7 +41,8 @@ expected = 63.0
 unit = "%"
 tolerance = "5 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "walk/stance"
 
 [[line]]
 id = "marche-genou"
@@ -46,7 +50,8 @@ title = "Marche : flexion du genou en vol"
 accept = [60.0, 72.0]
 unit = "°"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "walk/knee"
 
 [[line]]
 id = "course-vitesse"
@@ -55,7 +60,8 @@ expected = 2.75
 unit = "m/s"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "run/speed"
 
 [[line]]
 id = "course-foulee"
@@ -64,7 +70,8 @@ expected = 2.26
 unit = "m"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "run/stride"
 
 [[line]]
 id = "course-appui"
@@ -73,7 +80,8 @@ expected = 31.0
 unit = "%"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "run/stance"
 
 [[line]]
 id = "course-force"
@@ -82,7 +90,8 @@ expected = 2.55
 unit = ""
 tolerance = "0.45"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "run/force"
 
 [[line]]
 id = "escalier"
@@ -91,4 +100,93 @@ expected = 0.62
 unit = "m"
 tolerance = "3 %"
 source = "captures de mouvement de la fiche 15"
-phase = 190
+probe = "gait"
+measure = "stairs/climb"
+
+[[line]]
+id = "course-cadence"
+title = "Course : cadence"
+expected = 149.0
+unit = "pas/min"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "run/cadence"
+
+[[line]]
+id = "course-genou"
+title = "Course : flexion du genou en vol"
+accept = [90.0, 106.0]
+unit = "°"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "run/knee"
+
+[[line]]
+id = "arret-duree"
+title = "Arrêt de course : durée jusqu'à 0,2 m/s"
+expected = 1.25
+unit = "s"
+tolerance = "5 %"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "stop/time"
+
+[[line]]
+id = "arret-distance"
+title = "Arrêt de course : distance"
+expected = 1.6
+unit = "m"
+tolerance = "5 %"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "stop/length"
+
+[[line]]
+id = "arret-glissement"
+title = "Arrêt de course : pied qui glisse"
+accept = [0.0, 1.0]
+unit = "cm"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "stop/slip"
+
+[[line]]
+id = "virage-allure"
+title = "Virage de 91° : allure la plus lente"
+expected = 0.55
+unit = "m/s"
+tolerance = "10 %"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "corner/speed"
+
+[[line]]
+id = "escalier-montee"
+title = "Escalier : vitesse en montant"
+expected = 0.31
+unit = "m/s"
+tolerance = "5 %"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "stairs/up"
+
+[[line]]
+id = "escalier-descente"
+title = "Escalier : vitesse en descendant"
+expected = 0.30
+unit = "m/s"
+tolerance = "5 %"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "stairs/down"
+
+[[line]]
+id = "escalier-reception"
+title = "Escalier : réception en descente, en poids du corps"
+expected = 1.57
+unit = ""
+tolerance = "0.3"
+source = "captures de mouvement de la fiche 15"
+probe = "gait"
+measure = "stairs/landing"

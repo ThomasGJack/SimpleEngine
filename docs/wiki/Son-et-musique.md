@@ -50,6 +50,37 @@ Un objet physique qui tombe, frotte ou se casse sonne d'après sa [matière](Phy
 - Pour un seul objet, ajoute `ContactSound` : `{ "volume": 0 }` le rend muet.
 - « Fais entendre du verre qui tombe sur du granit » : `world_sound_check` essaie deux matières et compare le résultat aux lois de la physique.
 
+- Pour un verre à moitié plein : `ContactSound` avec `{ "fill": 0.5 }`.
+- Pour des bottes de cuir et un personnage de 90 kg : `ContactSound` sur le personnage, avec `{ "material": "leather", "weight": 90 }`.
+
+### Comparer un son à la réalité
+
+« Compare le bruit de ce verre à la référence » : l'IA (`sound_reference`) met le calcul en face d'un vrai objet frappé en laboratoire. Elle rend l'écart de chaque note, les deux spectres et deux fichiers WAV dans `captures/reference`.
+
+Tu peux aussi juger le moteur avec tes propres enregistrements. Pose le son et sa fiche dans `assets/references/sons` :
+
+```toml
+# verre.toml, à côté de verre.wav
+name = "Verre de cuisine"
+sound = "verre.wav"
+source = "Enregistré par moi, CC0"
+distance = 1.0        # du micro au choc, en mètres
+keep = 0.25           # secondes gardées : arrête avant le premier rebond
+kind = "impact"
+floor = "concrete"
+drop = 0.5            # hauteur de chute, en mètres
+[object]
+material = "glass"
+radius = 0.035
+height = 0.1
+wall = 0.002
+mass = 0.2
+```
+
+Pour un pas : `kind = "step"`, `floor`, `sole`, `weight` et `speed`. Pour un moteur : `kind = "engine"`, `preset`, `cylinders`, `rpm` et `load`.
+
+Ouvre ensuite le panneau **Fidélité** et **Lequel est le vrai ?** : dix paires à écouter, et le résultat à la fin. Un enregistrement sert à juger ; le jeu joue toujours le son calculé.
+
 ## Musique dynamique
 
 La musique change avec l'état du jeu. Décris les états dans `assets/audio/music.toml` :

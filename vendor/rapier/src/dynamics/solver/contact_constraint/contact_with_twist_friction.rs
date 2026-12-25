@@ -810,6 +810,10 @@ impl ContactWithTwistFriction<SimdReal> {
         );
         let warmstart_twist_impulses: [_; SIMD_WIDTH] =
             utils::canonicalize_zero(self.twist_part.impulse).into();
+        // SimpleEngine : frottement de tout le pas, dans le même repère (mesure des chocs).
+        let tangent_impulses = utils::canonicalize_zero(
+            self.tangent_part.impulse_accumulator + self.tangent_part.impulse,
+        );
 
         for k in 0..self.num_contacts as usize {
             let warmstart_impulses: [_; SIMD_WIDTH] =
@@ -830,6 +834,8 @@ impl ContactWithTwistFriction<SimdReal> {
                     active_contact.data.impulse = impulses[ii].into();
                     active_contact.data.warmstart_tangent_impulse =
                         warmstart_tangent_impulses.extract(ii).map(Real::from);
+                    active_contact.data.tangent_impulse =
+                        tangent_impulses.extract(ii).map(Real::from);
                     {
                         active_contact.data.warmstart_tangent_world =
                             Vector::new(wx[ii].into(), wy[ii].into(), wz[ii].into());

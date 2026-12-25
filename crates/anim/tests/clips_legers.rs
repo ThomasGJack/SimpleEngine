@@ -334,3 +334,28 @@ fn poses_are_the_same_on_one_core_and_on_all() {
     assert_eq!(all[jobs[7].start..jobs[7].start + count], alone[..]);
     assert_eq!(all[jobs[7].start - 1], Mat4::ZERO);
 }
+
+#[test]
+fn animation_tells_the_common_budget_what_it_costs() {
+    let mut engine = se_core::Engine::new(20.0).unwrap();
+    se_detail::install_detail(&mut engine);
+    se_anim::install_anim(&mut engine, assets(), true).unwrap();
+    engine.world.insert_resource(se_core::SimLodConfig {
+        enabled: true,
+        ..se_core::SimLodConfig::default()
+    });
+    engine.world.spawn((
+        se_ecs::Transform3d::from_xyz(5000.0, 0.0, 0.0),
+        se_core::SimLod::default(),
+    ));
+    engine.world.spawn((
+        se_ecs::Transform3d::default(),
+        se_core::SimViewer::default(),
+    ));
+    engine.tick();
+    let detail = engine.world.resource::<se_detail::Detail>();
+    let told = detail.others().iter().find(|o| o.name == "animation");
+    let told = told.unwrap();
+    assert!(told.ms > 0.0);
+    assert!(told.eased.as_ref().unwrap().ends_with(": 1"));
+}

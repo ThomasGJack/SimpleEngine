@@ -1,0 +1,7 @@
+Star catalogue (crates/astro/src/etoiles.csv)
+
+Coordinates, magnitudes and spectral types come from Wikidata (https://www.wikidata.org).
+Wikidata's structured data is available under the Creative Commons CC0 1.0 Universal
+Public Domain Dedication: https://creativecommons.org/publicdomain/zero/1.0/
+
+No attribution is required. The file is built by tools/ciel/etoiles.py.

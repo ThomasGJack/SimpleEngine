@@ -340,6 +340,12 @@ pub(crate) fn dress(world: &mut World, entity: Entity, spec: &CarSpec) -> Result
             None => car.remove::<se_audio::EngineSound>(),
         };
     }
+    if car.get::<se_vehicle::TyreEffects>() != spec.tyre_effects.as_ref() {
+        match spec.tyre_effects {
+            Some(tyres) => car.insert(tyres),
+            None => car.remove::<se_vehicle::TyreEffects>(),
+        };
+    }
     if car.get::<Vehicle>() == Some(&wanted) {
         return Ok(());
     }

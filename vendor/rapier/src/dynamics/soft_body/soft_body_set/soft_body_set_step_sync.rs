@@ -7,7 +7,7 @@ use crate::dynamics::soft_body::{SoftBody, SoftBodyHandle, SoftBodyTearEvent};
 use crate::dynamics::{
     ImpulseJointSet, IntegrationParameters, IslandManager, MultibodyJointSet, RigidBodySet,
 };
-use crate::geometry::{ColliderHandle, ColliderPosition, ColliderSet};
+use crate::geometry::{ColliderHandle, ColliderPosition, ColliderSet, SharedShape};
 use crate::math::{DIM, Pose, Real, Vector};
 use crate::pipeline::EventHandler;
 #[cfg(not(feature = "std"))]
@@ -247,7 +247,11 @@ impl SoftBodySet {
         #[cfg(not(feature = "parallel"))]
         outcomes.extend(soft_bodies.iter_mut().map(sync));
 
-        for (((sb, _), outcome), handle) in soft_bodies.iter_mut().zip(outcomes).zip(handles) {
+        // SimpleEngine: the surfaces to deform, `(body, cluster, mesh)` and the collider's pose.
+        let mut surfaces: Vec<([usize; 3], ColliderHandle, Pose)> = Vec::new();
+        for (bi, (((sb, _), outcome), handle)) in
+            (soft_bodies.iter_mut().zip(outcomes).zip(handles)).enumerate()
+        {
             let Some(margin) = outcome.margin else {
                 continue;
             };
@@ -269,17 +273,16 @@ impl SoftBodySet {
             // The cluster proxies first (pose, velocity, reduced mass): the colliders are
             // expressed in the fresh whole-body frame.
             Self::update_cluster_proxies(sb, bodies, colliders);
-            for cluster in sb.clusters.iter().filter(|cluster| cluster.is_live()) {
+            for (ci, cluster) in (sb.clusters.iter().enumerate()).filter(|(_, c)| c.is_live()) {
                 let frame = bodies
                     .get(cluster.proxy())
                     .map(|rb| rb.pos.position)
                     .unwrap_or(Pose::IDENTITY);
-                for mesh in cluster.meshes() {
+                for (mi, mesh) in cluster.meshes().enumerate() {
                     if let Some(co) = colliders.get_mut(mesh.collider()) {
                         // Deformed in place, in the collider's frame: parry refits the BVH.
                         co.deform_pose(frame);
-                        let pose = *co.position();
-                        co.deform_shape(|shape| mesh.deform_shape(sb, &pose, shape));
+                        surfaces.push(([bi, ci, mi], mesh.collider(), *co.position()));
                         synced_colliders.push(mesh.collider());
                     }
                 }
@@ -305,6 +308,37 @@ impl SoftBodySet {
                     }
                 }
             }
+        }
+
+        // SimpleEngine: the surfaces are deformed side by side, each out of the set meanwhile.
+        let place = SharedShape::ball(1.0);
+        let mut shapes: Vec<SharedShape> = (surfaces.iter())
+            .map(|(_, handle, _)| {
+                colliders
+                    .index_mut_internal(*handle)
+                    .take_deformed_shape(place.clone())
+            })
+            .collect();
+        let deform = |(shape, ([bi, ci, mi], _, pose)): (
+            &mut SharedShape,
+            &([usize; 3], ColliderHandle, Pose),
+        )| {
+            let sb = &*soft_bodies[*bi].0;
+            if let Some(mesh) = sb.clusters[*ci].meshes().nth(*mi) {
+                mesh.deform_shape(sb, pose, shape.make_mut());
+            }
+        };
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::*;
+            shapes.par_iter_mut().zip(&surfaces).for_each(deform);
+        }
+        #[cfg(not(feature = "parallel"))]
+        shapes.iter_mut().zip(&surfaces).for_each(deform);
+        for (shape, (_, handle, _)) in shapes.into_iter().zip(&surfaces) {
+            colliders
+                .index_mut_internal(*handle)
+                .replace_deformed_shape(shape);
         }
     }
 

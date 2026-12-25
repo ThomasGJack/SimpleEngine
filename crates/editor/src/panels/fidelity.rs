@@ -263,6 +263,11 @@ impl Viewer<'_> {
                 ui.ctx().request_repaint_after(Duration::from_millis(250));
             }
         });
+        let records = self
+            .state
+            .assets_root
+            .join(se_audio::real::REFERENCE_FOLDER);
+        self.ui_state.blind.show(ui, &records);
         if let Some(error) = &progress.error {
             ui.label(RichText::new(error).color(color::error()));
         }

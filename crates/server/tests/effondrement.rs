@@ -19,6 +19,15 @@ use serde_json::json;
 
 const PLAYERS: usize = 10;
 
+/// Plus grand écart (m) entre les morceaux posés de `a` et les mêmes chez `b`.
+fn resting_gap(a: &Seen, b: &Seen) -> f32 {
+    let pairs = a.shards.loose.iter().zip(&b.shards.loose);
+    pairs
+        .filter(|(x, _)| x.resting)
+        .map(|(x, y)| x.position.distance(y.position))
+        .fold(0.0, f32::max)
+}
+
 #[test]
 fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
     let store = MemoryWorldStore::new();
@@ -95,17 +104,22 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
     assert!(bystanders <= 2, "{bystanders} voisins cassés");
 
     // Les 10 joueurs voient la même ruine.
-    let (mut worst, mut shards) = (0.0_f32, 0);
+    // Quelques gravats coincés peuvent glisser longtemps : tant qu'ils bougent, l'écran les
+    // rattrape. Ce qui est posé est à sa place exacte.
+    let (mut still, mut creeping, mut shards) = (0.0_f32, 0.0_f32, 0);
     for s in &screens {
         for (id, (net, there)) in &truth {
             let entity = s.net.mirror_entity(net.0).unwrap();
             let here = seen(&s.engine.world, entity);
-            worst = worst.max(gap(&parts[id], there, &here));
+            let any = gap(&parts[id], there, &here);
+            creeping = creeping.max(any);
+            still = still.max(resting_gap(there, &here));
             shards += here.shards.loose.len();
         }
     }
-    println!("{shards} morceaux vus, écart le plus grand {worst:.4} m");
-    assert!(worst < 0.15, "{worst} m");
+    println!("{shards} morceaux vus, écart {still:.4} m posés, {creeping:.4} m en mouvement");
+    assert!(still < 0.05, "{still} m");
+    assert!(creeping < 0.15, "{creeping} m");
     assert!(peak < LIMIT, "{peak} octets/s");
 
     // Arrêt, puis nouveau départ sur la même base.
@@ -119,7 +133,7 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
     );
     let mut table = Table::new(&store);
     assert_eq!(table.game.building.ruins, truth.len());
-    let mut worst = [0.0_f32; 2];
+    let (mut still, mut worst) = (0.0_f32, [0.0_f32; 2]);
     for (step, worst) in worst.iter_mut().enumerate() {
         // Au premier tick, puis 5 s plus tard.
         for _ in 0..(100 * step).max(1) {
@@ -131,12 +145,14 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
             let (_, now) = &after[id];
             assert_eq!(before.fallen, now.fallen, "{}", parts[id]);
             *worst = worst.max(gap(&parts[id], before, now));
+            still = still.max(resting_gap(before, now));
         }
     }
     println!(
-        "après redémarrage : écart le plus grand {:.4} m, {:.4} m après 5 s",
+        "après redémarrage : {still:.4} m posés, {:.4} m au plus, {:.4} m après 5 s",
         worst[0], worst[1]
     );
+    assert!(still < 0.02, "{still} m");
     assert!(worst[0] < 0.02, "{} m", worst[0]);
     // Les quelques morceaux qui bougeaient encore à l'arrêt finissent de se poser.
     assert!(worst[1] < 0.2, "{} m", worst[1]);

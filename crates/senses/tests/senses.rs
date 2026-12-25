@@ -290,7 +290,7 @@ fn a_thrown_bottle_and_a_starting_radio_are_heard() {
 
 #[test]
 fn a_guard_hears_a_window_break_behind_him() {
-    use se_audio::contact::{BodySpec, Broken, Burst, Outline, WorldSounds};
+    use se_audio::contact::{BodySpec, Broken, Burst, Outline, Support, WorldSounds};
     let mut e = engine();
     let g = guard(&mut e, Senses::default());
     let pane = e
@@ -303,6 +303,8 @@ fn a_guard_hears_a_window_break_behind_him() {
         outline: Outline::Box(size),
         mass,
         wall: None,
+        support: Support::Free,
+        fill: 0.0,
     };
     e.world.resource_mut::<WorldSounds>().break_apart(Broken {
         entity: pane,

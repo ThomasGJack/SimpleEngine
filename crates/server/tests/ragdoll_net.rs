@@ -54,6 +54,8 @@ struct Seen {
     hands_first: Option<bool>,
     final_root: Option<glam::Vec3>,
     falls: u32,
+    /// Chaque nœud du corps, à la dernière image où il était au sol.
+    lying: Vec<[f32; 3]>,
 }
 
 const HANDS: [&str; 2] = ["main.G", "main.D"];
@@ -69,6 +71,9 @@ fn observe(world: &mut World, seen: &mut Seen) {
     }
     seen.falls = rag.falls;
     seen.final_root = Some(t.translation);
+    if rag.state == RagdollState::Down {
+        seen.lying.clone_from(&rag.points);
+    }
     if matches!(rag.state, RagdollState::Falling | RagdollState::Down)
         && seen.hands_first.is_none()
         && let Some(assets) = world.get_resource::<AnimAssets>()
@@ -258,6 +263,14 @@ fn npc_pushed_down_the_stairs_falls_and_gets_up_on_two_clients() {
             "client {root} ≠ serveur {server_root}"
         );
     }
+    // Phase 181 : le corps entier est couché pareil chez les deux joueurs, pas que sa racine.
+    let [alice, bob] = [&seen[0].lying, &seen[1].lying];
+    assert!(!alice.is_empty() && alice.len() == bob.len());
+    let gap = (alice.iter().zip(bob))
+        .map(|(a, b)| glam::Vec3::from(*a).distance(glam::Vec3::from(*b)))
+        .fold(0.0, f32::max);
+    println!("plus grand écart entre les deux corps couchés : {gap:.4} m");
+    assert!(gap < 0.02, "corps couchés à {gap} m l'un de l'autre");
     assert!(
         server_root.y < 1.0,
         "relevé plus bas dans l'escalier : {server_root}"
