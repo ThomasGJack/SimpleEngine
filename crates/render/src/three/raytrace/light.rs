@@ -430,7 +430,7 @@ impl PathLight {
                     self.frame,
                     u32::from(kept == STILL_SAMPLES),
                     u32::from(adaptive),
-                    0,
+                    self.settled,
                 ],
                 sun_dir: (-f.sun_dir.normalize_or(Vec3::NEG_Y))
                     .extend(f32::from(u8::from(f.sun_on)))
