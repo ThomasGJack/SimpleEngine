@@ -1,9 +1,10 @@
 //! Pression : le liquide ne se comprime pas, et l'air ne le retient pas.
 
 use super::Liquid;
-use super::grid::{AXES, BLOCK, Grid};
+use super::grid::{AXES, BLOCK, CELLS, Grid};
 
-const CHUNK: usize = 2048;
+/// Inconnues par lot : assez pour qu'un autre cœur gagne plus qu'il ne coûte à réveiller.
+const CHUNK: usize = 8192;
 const NONE: u32 = u32::MAX;
 const ROUNDS: usize = 300;
 /// Erreur acceptée, rapportée au départ.
@@ -35,6 +36,9 @@ fn sweep<const N: usize>(
     vectors: [&mut [f32]; N],
     work: impl Fn(usize, [&mut [f32]; N]) -> f64 + Sync,
 ) -> f64 {
+    if vectors[0].len() <= CHUNK {
+        return work(0, vectors);
+    }
     let mut chunks = vectors.map(|v| v.chunks_mut(CHUNK));
     let count = chunks[0].len();
     let mut parts: Vec<Part<N>> = (0..count)
@@ -166,10 +170,12 @@ impl Grid {
     /// Rend les vitesses incompressibles. Rend le nombre de tours du calcul.
     pub fn press_last(&mut self, liquid: &Liquid, dt: f32, second: bool) -> usize {
         if second {
-            self.pressure.fill(0.0);
+            self.second.resize(self.pressure.len(), 0.0);
+            std::mem::swap(&mut self.pressure, &mut self.second);
         }
         let rounds = self.press(liquid, dt, CATCH_UP);
         if second {
+            self.second.clone_from(&self.pressure);
             // Le pas suivant part de la première : c'est elle qui porte le poids du liquide.
             std::mem::swap(&mut self.pressure, &mut self.balance);
         }
@@ -184,7 +190,7 @@ impl Grid {
         }
         let grid = &*self;
         let scale = dt / (liquid.density * grid.cell * grid.cell);
-        let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 512, |own, i| {
+        let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 2048, |own, i| {
             let i = *i as usize;
             let mut row = Row {
                 near: [own as u32; 6],
@@ -282,7 +288,7 @@ impl Grid {
             let mut velocity = std::mem::take(&mut self.velocity[a]);
             let grid = &*self;
             let place = &place;
-            se_core::par_for_each_mut(&mut velocity, 4096, |i, v| {
+            se_core::par_for_each_mut(&mut velocity, CELLS, |i, v| {
                 if !wet[i / BLOCK] {
                     return;
                 }

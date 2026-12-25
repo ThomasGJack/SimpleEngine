@@ -65,7 +65,8 @@ fn poured(celsius: f64) -> (f32, Engine, u64) {
     run(&mut engine, 30);
     let mut drops = engine.world.query::<(&EntityId, &se_liquid::LiquidDrops)>();
     let (id, drops) = drops.iter(&engine.world).next().unwrap();
-    let (_, skin, _) = drops.flowing_skin(0.0).expect("écoulement complet");
+    let (_, shown, _) = drops.flowing_skin(0.0).expect("écoulement complet");
+    let skin = &shown.skin;
     let wide = (skin.points.iter())
         .map(|p| p.at.x.hypot(p.at.z))
         .fold(0.0, f32::max);

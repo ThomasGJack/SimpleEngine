@@ -2346,6 +2346,27 @@ fn quality_of(settings: Option<&RenderSettings>, detected: Quality) -> Quality {
     }
 }
 
+/// Dit aux liquides versés d'où l'image les regarde : ils règlent leur finesse sur la taille d'un
+/// pixel. Avec plusieurs vues, chacune compte : tout reste au plus fin.
+pub(crate) fn watch_liquids(
+    world: &mut World,
+    views: &[Camera3d],
+    origin: DVec3,
+    size: (u32, u32),
+) {
+    let eye = match views {
+        [camera] => Some(se_detail::Eye::new(
+            origin + camera.position.as_dvec3(),
+            camera.target - camera.position,
+            camera.fov_y,
+            size.0.max(1) as f32,
+            size.1.max(1) as f32,
+        )),
+        _ => None,
+    };
+    world.insert_resource(se_liquid::LiquidEye(eye));
+}
+
 /// Finesse des liquides versés à ce niveau : au plus bas, ils restent des gouttes.
 fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
     let cells = match quality {
@@ -2899,6 +2920,7 @@ pub fn extract_window(
     let views = scene.view_list(camera);
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    watch_liquids(world, &cameras, scene.origin, (w, h));
     let panels = models.panels.prepare(
         world,
         &models.asset_root,
@@ -3306,6 +3328,10 @@ fn offscreen_frame<T>(
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
     crate::world_panels::sync(&mut engine.world, &engine.registry, &models.asset_root);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    // Une capture prise d'ailleurs ne change pas ce que le joueur regarde.
+    if eye.is_none() {
+        watch_liquids(&mut engine.world, &cameras, scene.origin, size);
+    }
     let panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,

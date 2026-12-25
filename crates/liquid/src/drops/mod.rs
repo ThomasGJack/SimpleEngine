@@ -23,12 +23,11 @@ use se_matter::Fluid;
 use se_physics::{NearSolid, Physics3d, QueryFilter3d};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::bulk::Skin;
 use crate::flow::{FlowField, FlowSheet, FlowView};
 use crate::ripples::TankRipples;
 use crate::tank::pour_into;
 use crate::{Cache, LiquidReport};
-pub use full::LiquidDetail;
+pub use full::{Dressed, LiquidDetail, LiquidEye, Shown, SkinDresser};
 use solver::{Matter, Moving, Spout};
 
 /// Gouttes calculées à la fois, au plus.
@@ -283,7 +282,7 @@ impl LiquidDrops {
     /// Écoulement complet : numéro de la peau à dessiner `behind` secondes avant la fin du tick,
     /// cette peau, et ce qu'il lui reste à reculer (s).
     #[must_use]
-    pub fn flowing_skin(&self, behind: f32) -> Option<(usize, &Skin, f32)> {
+    pub fn flowing_skin(&self, behind: f32) -> Option<(usize, &Shown, f32)> {
         self.full.as_ref()?.skin(behind)
     }
 

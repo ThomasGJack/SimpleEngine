@@ -41,6 +41,20 @@ pub struct Parcel {
     pub bared: f32,
 }
 
+impl Parcel {
+    /// Une seule particule pour deux ; `share` : part de la seconde.
+    fn joined(&self, other: &Self, share: f32) -> Self {
+        let mix = |a: f32, b: f32| a + (b - a) * share;
+        Self {
+            at: self.at.lerp(other.at, share),
+            velocity: self.velocity.lerp(other.velocity, share),
+            spin: std::array::from_fn(|a| self.spin[a].lerp(other.spin[a], share)),
+            kelvin: mix(self.kelvin, other.kelvin),
+            bared: mix(self.bared, other.bared),
+        }
+    }
+}
+
 /// Bec : un tube d'où le liquide sort à vitesse égale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Nozzle {
@@ -132,7 +146,7 @@ impl Bulk {
     /// Volume total (m³).
     #[must_use]
     pub fn volume(&self) -> f32 {
-        self.parcels.len() as f32 * self.parcel_volume()
+        (self.parcels.len() as f32 + self.rest) * self.parcel_volume()
     }
 
     /// Le décor a changé : les parois seront relevées de nouveau.
@@ -191,17 +205,83 @@ impl Bulk {
         }
     }
 
-    /// Double le volume des cellules : une particule sur deux porte celui de deux.
+    /// Double le volume des cellules : deux particules voisines n'en font plus qu'une, avec leur
+    /// élan, leur chaleur et leur centre.
     pub fn coarsen(&mut self) {
-        let mut odd = false;
-        self.parcels.retain(|_| {
-            odd = !odd;
-            odd
-        });
-        self.cell *= 2.0_f32.cbrt();
+        // Rangées par petites cases qui se suivent, deux voisines de liste sont voisines de place.
+        let place = |p: &Parcel| {
+            let c = (p.at / (0.5 * self.cell)).floor().as_ivec3();
+            let (even, odd) = (c.y & 1 == 0, (c.x >> 1) & 1 == 0);
+            // Une rangée sur deux à l'envers : le bout de l'une touche le début de l'autre.
+            (c.z, c.y, if even == odd { c.x } else { -c.x })
+        };
+        let mut order: Vec<_> = (0_u32..)
+            .zip(&self.parcels)
+            .map(|(n, p)| (place(p), n))
+            .collect();
+        order.sort_unstable();
+        let near = 1.5 * self.cell;
+        let mut alone: Option<Parcel> = None;
+        let mut merged = Vec::with_capacity(self.parcels.len() / 2 + 1);
+        let mut left = order
+            .iter()
+            .map(|(_, n)| self.parcels[*n as usize])
+            .peekable();
+        while let Some(p) = left.next() {
+            if let Some(q) = left.next_if(|q| q.at.distance_squared(p.at) < near * near) {
+                merged.push(p.joined(&q, 0.5));
+            } else if let Some(q) = alone.take() {
+                // Deux isolées : l'une prend le volume de l'autre, sans quitter sa place.
+                merged.push(Parcel {
+                    at: p.at,
+                    ..p.joined(&q, 0.5)
+                });
+            } else {
+                alone = Some(p);
+            }
+        }
+        self.rest /= 2.0;
+        if let Some(p) = alone {
+            // La moitié qui manque à cette dernière est prise sur les prochaines gouttes.
+            merged.push(p);
+            self.rest -= 0.5;
+        }
+        self.parcels = merged;
+        self.resize(2.0);
+    }
+
+    /// Divise par deux le volume des cellules : chaque particule en fait deux, écartées de part et
+    /// d'autre de son centre avec le mouvement qu'elle connaît autour d'elle.
+    pub fn refine(&mut self) {
+        let far = 0.25 * self.cell;
+        let mut split = Vec::with_capacity(self.parcels.len() * 2);
+        for p in &self.parcels {
+            self.released = self.released.wrapping_add(1);
+            let n = self.released;
+            let y = 2.0 * spread(n, 0.754_877_666) - 1.0;
+            let (sin, cos) = (spread(n, 0.569_840_29) * std::f32::consts::TAU).sin_cos();
+            let flat = (1.0 - y * y).max(0.0).sqrt();
+            let step = Vec3::new(flat * cos, y, flat * sin) * far;
+            let change = Vec3::from_array(p.spin.map(|s| s.dot(step)));
+            for side in [-1.0, 1.0] {
+                split.push(Parcel {
+                    at: p.at + step * side,
+                    velocity: p.velocity + change * side,
+                    ..*p
+                });
+            }
+        }
+        self.parcels = split;
+        self.rest *= 2.0;
+        self.resize(0.5);
+    }
+
+    /// Change le volume des cellules, déjà fait pour les particules.
+    fn resize(&mut self, times: f32) {
+        self.cell *= times.cbrt();
         self.grid = Grid::new(self.cell);
         for owed in &mut self.owed {
-            *owed /= 2.0;
+            *owed /= times;
         }
     }
 

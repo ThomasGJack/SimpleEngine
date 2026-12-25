@@ -5,10 +5,10 @@
 use glam::Vec3;
 
 use super::Liquid;
-use super::grid::{AXES, BLOCK, Grid};
+use super::grid::{AXES, BLOCK, CELLS, Grid};
 use super::pressure::solve;
 
-const CHUNK: usize = 1024;
+const CHUNK: usize = 8192;
 const NONE: u32 = u32::MAX;
 const ROUNDS: usize = 200;
 /// Erreur acceptée, rapportée au but.
@@ -79,7 +79,7 @@ impl Grid {
         thick.resize(self.depth.len(), if varies { 0.0 } else { usual });
         if varies {
             let grid = &*self;
-            se_core::par_for_each_mut(&mut thick, 4096, |i, out| {
+            se_core::par_for_each_mut(&mut thick, CELLS, |i, out| {
                 if i >= BLOCK && grid.full[i] > 0.0 || grid.wall_at_center(i) <= 0.0 {
                     *out = liquid.thickness.at(grid.kelvin[i]);
                     if liquid.yield_stress > 0.0 {
@@ -106,7 +106,7 @@ impl Grid {
         let mut faces: Vec<(usize, u32, f32)> = Vec::new();
         for a in AXES {
             let mut parts = vec![0.0_f32; grid.depth.len()];
-            se_core::par_for_each_mut(&mut parts, 4096, |i, out| {
+            se_core::par_for_each_mut(&mut parts, CELLS, |i, out| {
                 if grid.weight[a][i] > 0.0 && i >= BLOCK {
                     *out = grid.part((grid.depth[i] + grid.depth[grid.down(a, i)]) / 2.0);
                 }
@@ -195,8 +195,8 @@ impl Grid {
             diagonal: 1.0,
         });
         goal.push(0.0);
-        // Un liquide épais tombe à vitesse presque constante : la viscosité va reprendre une grande
-        // part de l'élan que vient de donner la pesanteur, autant partir de là.
+        // Un liquide épais tombe à vitesse presque constante : la viscosité reprend à chaque pas à peu
+        // près l'élan que donne la pesanteur. Une face nouvelle part de la moitié de cet élan.
         let guess = if numbers > 1.0 {
             push * 0.5
         } else {
@@ -204,7 +204,12 @@ impl Grid {
         };
         let mut x: Vec<f32> = faces
             .iter()
-            .map(|(a, i, _)| grid.velocity[*a][*i as usize] - guess[*a])
+            .map(|(a, i, _)| {
+                let i = *i as usize;
+                let known = grid.drag[*a].get(i).copied().unwrap_or(0.0);
+                let change = if known == 0.0 { -guess[*a] } else { known * dt };
+                grid.velocity[*a][i] + change
+            })
             .chain([0.0])
             .collect();
         let mut stress = vec![0.0_f32; strains.len()];
@@ -233,9 +238,15 @@ impl Grid {
             },
             (ROUNDS, ERROR),
         );
+        for drag in &mut self.drag {
+            drag.clear();
+            drag.resize(self.depth.len(), 0.0);
+        }
         for ((a, i, _), v) in faces.iter().zip(&x) {
+            let i = *i as usize;
             if v.is_finite() {
-                self.velocity[*a][*i as usize] = *v;
+                self.drag[*a][i] = (*v - self.velocity[*a][i]) / dt;
+                self.velocity[*a][i] = *v;
             }
         }
         self.held = names.map(|names| names.iter().map(|n| *n != NONE).collect());
@@ -259,7 +270,7 @@ impl Grid {
         for _ in 0..RINGS {
             let grid = &*self;
             let mut found = vec![None; known.len()];
-            se_core::par_for_each_mut(&mut found, 4096, |i, out| {
+            se_core::par_for_each_mut(&mut found, CELLS, |i, out| {
                 if i < BLOCK || known[i] || grid.weight[axis][i] < 0.0 {
                     return;
                 }

@@ -519,3 +519,51 @@ fn heat_thins_liquids_as_measured() {
         );
     }
 }
+
+/// Changer de finesse garde le volume, l'élan, le centre et le niveau du liquide.
+#[test]
+fn a_change_of_detail_keeps_what_matters() {
+    let mut bulk = Bulk::new(liquid(998.0, 1e-3, 0.072), 0.004);
+    let walls = |p: Vec3| {
+        let high = Vec3::new(0.08, 1.0, 0.08);
+        (boxed(p, Vec3::ZERO, high), Vec3::ZERO)
+    };
+    bulk.fill(Vec3::ZERO, Vec3::new(0.04, 0.06, 0.08), |_| true);
+    bulk.advance(0.1, &walls);
+    let look = |b: &Bulk| {
+        let n = b.parcels.len() as f32;
+        let sum =
+            |f: fn(&se_liquid::bulk::Parcel) -> Vec3| b.parcels.iter().map(f).sum::<Vec3>() / n;
+        (b.volume(), sum(|p| p.at), sum(|p| p.velocity))
+    };
+    let before = look(&bulk);
+    let mut same = bulk.clone();
+    for change in [Bulk::coarsen, Bulk::refine, Bulk::refine, Bulk::coarsen] {
+        change(&mut bulk);
+        let after = look(&bulk);
+        assert!(
+            (after.0 / before.0 - 1.0).abs() < 1e-4,
+            "volume {} puis {}",
+            before.0,
+            after.0
+        );
+        assert!(
+            after.1.distance(before.1) < 1e-4,
+            "centre {} puis {}",
+            before.1,
+            after.1
+        );
+        assert!(
+            after.2.distance(before.2) < 2e-3,
+            "élan {} puis {}",
+            before.2,
+            after.2
+        );
+    }
+    // La suite est celle du même liquide laissé tranquille.
+    bulk.advance(1.5, &walls);
+    same.advance(1.5, &walls);
+    let (mean, own) = (look(&bulk).1.y, look(&same).1.y);
+    println!("niveau moyen {mean:.4}, sans changement {own:.4}");
+    assert!((mean / own - 1.0).abs() < 0.03);
+}

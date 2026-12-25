@@ -57,7 +57,10 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
-pub use drops::{Droplet, LiquidDetail, LiquidDrops, MAX_DROPS, ThreadPoint};
+pub use drops::{
+    Dressed, Droplet, LiquidDetail, LiquidDrops, LiquidEye, MAX_DROPS, Shown, SkinDresser,
+    ThreadPoint,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use flow::stream;
 pub use flow::{
@@ -615,6 +618,7 @@ pub fn install_liquids(engine: &mut Engine) {
     });
     engine.world.insert_resource(LiquidReport::default());
     engine.world.insert_resource(Basins::default());
+    se_detail::install_detail(engine);
     engine.add_fixed_systems(liquid_step.before(se_physics::physics3d_step));
 }
 
