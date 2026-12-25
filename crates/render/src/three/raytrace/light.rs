@@ -27,10 +27,12 @@ const DIRECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const GUIDE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
 /// Écart entre deux tranches d'uniformes (alignement des décalages dynamiques).
 const SLOT: u64 = 512;
-/// Passes du filtre spatial (pas de 1, 2, 4, 8 et 16 pixels).
-const FILTER_PASSES: u32 = 5;
-/// Passes pour une image isolée, dont chaque pixel a déjà beaucoup de tirages.
-const STILL_FILTER_PASSES: u32 = 3;
+/// Pas des passes du filtre spatial, en pixels : vue immobile, vue qui bouge (moins de passes pour
+/// presque la même portée), image isolée, dont chaque pixel a déjà beaucoup de tirages.
+/// Toujours un nombre impair : `compose` lit le tampon que remplit la dernière.
+const SETTLED_STEPS: [u32; 5] = [1, 2, 4, 8, 16];
+const MOVING_STEPS: [u32; 3] = [1, 3, 9];
+const ISOLATED_STEPS: [u32; 3] = [1, 2, 4];
 /// Images moyennées au plus quand la caméra ou la scène bouge.
 const MOVING_FRAMES: f32 = 32.0;
 /// Tirages moyennés tant que rien ne bouge : l'image rejoint la référence.
@@ -334,7 +336,7 @@ impl PathLight {
             filters,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.light_params"),
-                size: SLOT * u64::from(FILTER_PASSES),
+                size: SLOT * SETTLED_STEPS.len() as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -403,6 +405,16 @@ impl PathLight {
         })
     }
 
+    fn filter_steps(&self, isolated: bool) -> &'static [u32] {
+        if isolated {
+            &ISOLATED_STEPS
+        } else if self.settled > 0 {
+            &SETTLED_STEPS
+        } else {
+            &MOVING_STEPS
+        }
+    }
+
     fn write_params(
         &self,
         gpu: &GpuContext,
@@ -410,6 +422,7 @@ impl PathLight {
         size: (u32, u32),
         (kept, flags): (f32, u32),
         adaptive: bool,
+        steps: &[u32],
     ) {
         let past = self.past.unwrap_or(Past {
             steady_view_proj: steady,
@@ -417,7 +430,7 @@ impl PathLight {
             scene: 0,
         });
         let forget = f.reset || self.past.is_none();
-        for pass in 0..FILTER_PASSES {
+        for (pass, &step) in (0u64..).zip(steps) {
             let params = Params {
                 inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
                 view_proj: f.view_proj.to_cols_array_2d(),
@@ -425,7 +438,7 @@ impl PathLight {
                 prev_view_proj: past.steady_view_proj.to_cols_array_2d(),
                 camera: f.camera.extend(f32::from(u8::from(forget))).to_array(),
                 prev_camera: past.camera.extend(kept).to_array(),
-                size: [size.0, size.1, 1 << pass, flags],
+                size: [size.0, size.1, step, flags],
                 pace: [
                     self.frame,
                     u32::from(kept == STILL_SAMPLES),
@@ -439,7 +452,7 @@ impl PathLight {
             };
             gpu.queue.write_buffer(
                 &self.params,
-                u64::from(pass) * SLOT,
+                pass * SLOT,
                 bytemuck::bytes_of(&params),
             );
         }
@@ -530,7 +543,8 @@ impl PathLight {
         let flags = (req.samples.max(1) << 1) | u32::from(velocity.is_some());
         self.frame = self.frame.wrapping_add(1);
         let view = (f, req.steady_view_proj);
-        self.write_params(gpu, view, size, (kept, flags), req.adaptive);
+        let steps = self.filter_steps(req.still);
+        self.write_params(gpu, view, size, (kept, flags), req.adaptive, steps);
         let previous = self.current;
         self.current = 1 - previous;
         let current = self.current;
@@ -617,12 +631,7 @@ impl PathLight {
         );
         if req.denoise {
             let mut read = [diffuse, specular];
-            let passes = if req.still {
-                STILL_FILTER_PASSES
-            } else {
-                FILTER_PASSES
-            };
-            for pass in 0..=passes {
+            for pass in 0..=steps.len() as u32 {
                 let [a, b] = &t.work[(pass % 2) as usize];
                 let (pipeline, slot) = match pass {
                     0 => (&self.filters.get().variance, 0),
@@ -664,7 +673,7 @@ impl PathLight {
             return;
         };
         let [diffuse, specular, state] = &t.history[self.current];
-        let [a, b] = &t.work[(FILTER_PASSES % 2) as usize];
+        let [a, b] = &t.work[SETTLED_STEPS.len() % 2];
         let (diffuse, specular) = if denoised {
             (a, b)
         } else {
@@ -706,6 +715,14 @@ impl PathLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_filter_ends_in_the_buffer_read_by_compose() {
+        for steps in [&SETTLED_STEPS[..], &MOVING_STEPS, &ISOLATED_STEPS] {
+            assert_eq!(steps.len() % 2, SETTLED_STEPS.len() % 2);
+            assert!(steps.len() <= SETTLED_STEPS.len());
+        }
+    }
 
     #[test]
     fn params_fit_a_slot_and_the_shader() {
