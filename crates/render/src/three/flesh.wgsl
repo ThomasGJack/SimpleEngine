@@ -99,6 +99,8 @@ fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec
         tilt += normalize(bone * (turn * (n - slope))) * weights[b];
     }
     let skin = skinned + shift;
+    // Un os qui porte la moitié d'un sommet suffit à le sortir : son voisin ne voit pas toujours
+    // la même surface.
     var held = vec3<f32>(0.0);
     for (var b = 0u; b < 4u; b++) {
         let head = start + 2u * ids[b];
@@ -109,10 +111,10 @@ fn flesh(place: u32, base: u32, position: vec3<f32>, normal: vec3<f32>, ids: vec
         var push = vec3<f32>(0.0);
         for (var k = 0u; k < 3u; k++) {
             let wall = joints[head + 1u][k];
-            let depth = wall.w - dot(wall.xyz, skin + push);
+            let depth = wall.w - dot(wall.xyz, skin + held + push);
             push += wall.xyz * clamp(depth * max(flesh_fade(k, along[b]), joints[head + 1u][3][k]), 0.0, 0.06);
         }
-        held += push * weights[b];
+        held += push * min(2.0 * weights[b], 1.0);
     }
     out.position = skin + held;
     if (place & FLESH_STRAIN) != 0u {
