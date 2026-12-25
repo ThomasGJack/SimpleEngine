@@ -138,6 +138,8 @@ struct CarView {
     pending: Option<(Wreck, Receiver<Folded>)>,
     /// Dégâts à l'image précédente, pour voir ce qui vient de casser.
     before: Option<VehicleDamage>,
+    /// Heure où le moteur s'est mis à fumer sous nos yeux ; 0 : il fumait déjà.
+    smoke_from: f32,
     motion: Motion,
     mechanism: Mechanism,
 }
@@ -459,6 +461,7 @@ impl CarViews {
                     wreck: None,
                     pending: None,
                     before: None,
+                    smoke_from: 0.0,
                     motion: Motion::default(),
                     mechanism: Mechanism::default(),
                 }
@@ -497,6 +500,11 @@ impl CarViews {
         if !holds || view.before.is_none() {
             if known {
                 self.burst(scene, &car, &view, damage, &base);
+                let engine =
+                    |d: Option<&VehicleDamage>| d.is_some_and(|d| d.engine != EngineTrouble::None);
+                if engine(damage) && !engine(view.before.as_ref()) {
+                    view.smoke_from = scene.time;
+                }
             }
             view.before = Some(damage.cloned().unwrap_or_default());
         }
@@ -796,8 +804,10 @@ impl CarViews {
             (slot.tint, slot.material) = shell;
             slot.transform = body_at;
         }
-        if let Some(damage) = damage {
-            trouble(scene, row, damage.engine, &car, &car_at, fires);
+        if let Some(damage) = damage.filter(|_| !holds) {
+            // La fumée monte en deux secondes, elle n'est pas là d'un coup.
+            let risen = ((scene.time - view.smoke_from) / 2.0).clamp(0.0, 1.0);
+            trouble(scene, row, (damage.engine, risen), &car, &car_at, fires);
         }
         let sockets = car.lit_sockets(wreck);
         self.cars.insert(row.entity, view);
@@ -1114,11 +1124,11 @@ fn swing(role: Role, speed: f32, instant: f64, entity: Entity) -> f32 {
     }
 }
 
-/// Fumée ou feu du moteur.
+/// Fumée ou feu du moteur ; `risen` : part de la fumée déjà montée.
 fn trouble(
     scene: &mut Scene3d,
     row: &Row,
-    engine: EngineTrouble,
+    (engine, risen): (EngineTrouble, f32),
     car: &CarModel,
     at: &Mat4,
     fires: &mut usize,
@@ -1176,7 +1186,7 @@ fn trouble(
             shape: EmitterKind::Disk,
             radius: 0.3,
             size,
-            color_start: [dark, dark, dark, alpha],
+            color_start: [dark, dark, dark, alpha * risen],
             color_end: [dark, dark, dark, 0.0],
             additive: false,
             lit: true,

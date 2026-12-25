@@ -4,12 +4,12 @@
 -- L'état est dans le composant « Data » de cet objet (« Jeu ») : les écrans le lisent.
 
 local CAR: string = "Berline"
-local TRIALS: { string } = { "acceleration", "freinage", "braquage", "virages", "dos_dane" }
+local TRIALS: { string } = { "acceleration", "freinage", "braquage", "virages", "dos_dane", "mur", "poteau", "poteau_lateral" }
 local WHEELS: { string } = { "fl", "fr", "rl", "rr" }
 local WHEEL_RADIUS: number = 0.32
 
 type Step = { until_s: number, kmh: number?, throttle: number?, steer: number?, text: string }
-type Trial = { kmh: number, gear: number, slow: number, cutaway: boolean, steps: { Step } }
+type Trial = { kmh: number, gear: number, slow: number, cutaway: boolean, steps: { Step }, sideways: boolean? }
 
 local PLANS: { [string]: Trial } = {
     acceleration = { kmh = 0, gear = 1, slow = 1, cutaway = false, steps = {
@@ -35,7 +35,20 @@ local PLANS: { [string]: Trial } = {
         { until_s = 4.8, kmh = 14.5, text = "Dos-d'âne : l'avant, puis l'arrière ; les roues arrière décollent" },
         { until_s = 9.5, kmh = 14.5, text = "Obstacle sous la roue droite seule : roulis et tangage combinés" },
     } },
+    mur = { kmh = 51, gear = 3, slow = 0.5, cutaway = false, steps = {
+        { until_s = 3, throttle = 0, text = "Vraies voitures : 38 g après 51 ms, 98 ms en tout, presque pas de rebond" },
+    } },
+    poteau = { kmh = 41, gear = 2, slow = 0.5, cutaway = false, steps = {
+        { until_s = 3, throttle = 0, text = "Le poteau n'engage que le métal qu'il rencontre : il entre bien plus loin qu'un mur" },
+    } },
+    poteau_lateral = { kmh = 34, gear = 0, slow = 0.1, cutaway = false, sideways = true, steps = {
+        { until_s = 2, throttle = 0, text = "Vraie voiture : 17,5 g après 34 ms, la portière enfoncée d'une trentaine de centimètres" },
+    } },
 }
+
+-- Ralenti pendant le choc, et points de la courbe (un tous les 2 ms).
+local SHOCK_SPEED: number = 0.05
+local POINTS: number = 60
 
 -- Sans fenêtre (serveur, tests, IA), il n'y a ni touches ni écran.
 local function has_player(): boolean
@@ -52,12 +65,25 @@ local function launch(car: number, plan: Trial)
         state.car.wheel_speed = { spin, spin, spin, spin }
         state.car.gear, state.car.pitch_rate, state.car.roll_rate = plan.gear, 0, 0
     end
+    if plan.sideways then
+        -- Vers la gauche, à 75° de l'axe de la voiture, comme sur le chariot d'essai.
+        state.velocity, state.speed = { -v * math.sin(math.rad(75)), 0, -v * math.cos(math.rad(75)) }, v * math.cos(math.rad(75))
+    end
     entity.set(car, "VehicleState", state)
     entity.patch(car, "Transform3d", { translation = { 0, 0.5, 0 }, rotation = { 0, 0, 0 } })
 end
 
+local function forget_shock(state: any)
+    state.seen, state.hit_at = 0, nil
+    state.choc_vitesse, state.choc_pic, state.choc_instant = "–", "–", "–"
+    state.choc_duree, state.choc_creux, state.choc_rebond = "–", "–", "–"
+    for i = 0, POINTS - 1 do state["g_" .. i] = 0 end
+end
+
 local function start(car: number, state: any)
     local plan = PLANS[state.essai]
+    if #vehicle.black_box(car) > 0 then vehicle.repair(car) end
+    forget_shock(state)
     state.time, state.manual = 0, false
     state.slow = plan.slow
     state.cutaway = plan.cutaway
@@ -111,6 +137,43 @@ local function measure(car: number, state: any, motion: any, dt: number)
     state.rayon = if turn > 0.05 then round(math.abs(motion.speed) / turn, 1) else "–"
 end
 
+-- La boîte noire : le temps ralentit juste avant le contact, la courbe se dessine pendant le
+-- choc, puis le jeu reprend sa vitesse.
+local function shock(car: number, state: any, motion: any, dt: number)
+    if state.essai ~= "mur" and state.essai ~= "poteau" and state.essai ~= "poteau_lateral" then
+        return
+    end
+    local shocks = vehicle.black_box(car)
+    local first = shocks[1]
+    if first == nil then
+        -- L'avant est à 2,3 m du centre, l'obstacle à 12 m : deux ticks avant de le toucher.
+        local ahead = 11.4 - 2.3 + motion.position[3]
+        if state.essai ~= "poteau_lateral" and not state.manual and state.slow > SHOCK_SPEED and ahead < 1.6 then
+            state.slow = SHOCK_SPEED
+            scene.speed(state.slow)
+        end
+        return
+    end
+    if state.hit_at == nil then
+        state.hit_at = state.time
+        state.choc_vitesse = round(first.speed_kmh, 0)
+        state.choc_rebond = round(first.rebound * 100, 0)
+    end
+    local ms = (state.time - state.hit_at + dt) * 1000
+    if ms >= first.peak_ms then
+        state.choc_pic, state.choc_instant = round(first.peak_g, 1), round(first.peak_ms, 0)
+    end
+    if ms >= first.stop_ms then state.choc_creux = round(first.depth_cm[2], 0) end
+    if ms >= first.pulse_ms then state.choc_duree = round(first.pulse_ms, 0) end
+    for i = 0, POINTS - 1 do
+        state["g_" .. i] = if i * 2 <= ms then first.decel_g[i + 1] or 0 else 0
+    end
+    if ms > 250 and state.slow < 0.5 then
+        state.slow = 0.5
+        scene.speed(state.slow)
+    end
+end
+
 -- Point à `ahead` mètres devant la voiture, `right` à sa droite et `up` au-dessus du sol.
 local function near(place: any, yaw: number, ahead: number, right: number, up: number): { number }
     local p = place.translation
@@ -135,6 +198,13 @@ local function film(state: any, place: any, motion: any)
         camera.zoom(35)
     elseif trial == "virages" then
         camera.place(near(place, yaw, 7.2, -0.7, 1.55), near(place, yaw, 0, 0.1, 0.75))
+        camera.zoom(35)
+    elseif trial == "mur" or trial == "poteau" then
+        -- Caméra posée à côté de l'obstacle : on voit la tôle se plier, pas le décor filer.
+        camera.place({ 6.3, 1.7, -11.2 }, { 0, 0.65, -9.6 })
+        camera.zoom(35)
+    elseif trial == "poteau_lateral" then
+        camera.place({ -5.6, 2.1, -4.4 }, { -0.9, 0.65, -0.3 })
         camera.zoom(35)
     elseif trial == "dos_dane" then
         camera.place(near(place, yaw, 2.6, 4.9, 1.3), near(place, yaw, 0.15, 0, 0.42))
@@ -221,6 +291,7 @@ function on_tick(self: number, dt: number)
     state.time += dt
     motion = entity.get(car, "VehicleState")
     measure(car, state, motion, dt)
+    shock(car, state, motion, dt)
     film(state, entity.get(car, "Transform3d"), motion)
     entity.set(self, "Data", state)
 end
