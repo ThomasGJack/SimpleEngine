@@ -281,11 +281,9 @@ impl Detail {
         // Limites posées sur un système ou une famille.
         for limit in &settings.limits {
             let hit = |s: &System| s.spec.pool == pool && limit.covers(&s.spec);
-            let fits = |b: usize| {
-                let sum: f32 = systems.iter().filter(|s| hit(s)).map(|s| s.cost[b]).sum();
-                sum <= limit.ms
-            };
-            let floor = lowest(fits);
+            let cost =
+                |b: usize| -> f32 { systems.iter().filter(|s| hit(s)).map(|s| s.cost[b]).sum() };
+            let floor = lowest(cost, limit.ms);
             for s in systems.iter_mut().filter(|s| hit(s)) {
                 s.floor = s.floor.max(floor);
             }
@@ -299,10 +297,11 @@ impl Detail {
             }),
         };
         let wanted = state.budget.map_or(0, |budget| {
-            lowest(|b| {
+            let cost = |b: usize| -> f32 {
                 let here = systems.iter().filter(|s| s.spec.pool == pool);
-                here.map(|s| s.cost[b.max(s.floor)]).sum::<f32>() <= budget
-            })
+                here.map(|s| s.cost[b.max(s.floor)]).sum()
+            };
+            lowest(cost, budget)
         });
         // La tolérance ne redescend qu'une fois par tour, au passage du premier système de la part.
         let first = systems.iter().position(|s| s.spec.pool == pool);
@@ -351,12 +350,14 @@ impl Detail {
     }
 }
 
-/// Premier rang qui convient, le dernier à défaut. Le coût ne fait que baisser avec le rang.
-fn lowest(fits: impl Fn(usize) -> bool) -> usize {
+/// Premier rang qui tient dans `budget`. Quand rien n'y tient, le premier au coût le plus bas :
+/// tolérer plus d'erreur que cela ne ferait rien gagner. Le coût ne fait que baisser avec le rang.
+fn lowest(cost: impl Fn(usize) -> f32, budget: f32) -> usize {
+    let budget = budget.max(cost(BINS - 1));
     let (mut lo, mut hi) = (0, BINS - 1);
     while lo < hi {
         let middle = (lo + hi) / 2;
-        if fits(middle) {
+        if cost(middle) <= budget {
             hi = middle;
         } else {
             lo = middle + 1;
