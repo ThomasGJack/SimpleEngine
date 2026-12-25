@@ -369,6 +369,7 @@ impl Renderer3d {
         let rts = settings.ray_tracing;
         let rt_shadows = ((frame.ray_traced_shadows && !covered) || rts.wants_shadows())
             && (sun_shadows || !plan.point_passes.is_empty());
+        let rt_shadows = self.ready_rays(gpu, frame, &settings, rt_shadows);
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_light = rt_light && !empty;
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
@@ -755,6 +756,9 @@ impl Renderer3d {
             None
         };
         self.rt_used = rt_group.is_some();
+        if !empty {
+            self.drawn_rays = self.rt_used;
+        }
         self.massive.prepare(
             gpu,
             encoder,
