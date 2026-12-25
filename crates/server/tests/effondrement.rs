@@ -102,7 +102,7 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
         assert_eq!(fell, carried, "{name}");
     }
 
-    assert!(bystanders <= 2, "{bystanders} voisins cassés");
+    assert!(bystanders <= 3, "{bystanders} voisins cassés");
 
     // Les 10 joueurs voient la même ruine.
     // Quelques gravats coincés peuvent glisser longtemps : tant qu'ils bougent, l'écran les

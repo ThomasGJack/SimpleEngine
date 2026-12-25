@@ -24,7 +24,6 @@ use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
 use se_physics::convert::{from_exact, from_q, from_v, pose_at, pose_of, single, v};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
-use se_physics::rapier3d::parry::transformation::try_convex_hull;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
     BodyKind, BulletImpacts, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask,
@@ -38,6 +37,7 @@ use crate::components::{
     LooseShard, Rubble, RubbleShards, StructurePart,
 };
 use crate::fissure::Growth;
+use crate::geometry::Convex;
 use crate::lab::{dice, fatigue};
 use crate::pattern::{Pattern, Shard, half_extents, thinnest};
 use crate::strength::{Blow, Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
@@ -154,20 +154,28 @@ const CUT_PER_TICK: usize = 200;
 /// coûte plus qu'il ne fait gagner.
 const HULLS_PER_TASK: usize = 16;
 
+/// Forme de collision d'un morceau. Ses faces sont connues depuis la découpe : l'enveloppe de ses
+/// sommets n'est cherchée que si l'arrondi les a mal refermées.
+fn hull(shape: &Convex) -> Option<rp::SharedShape> {
+    let closed = shape.closed_mesh().and_then(|(points, sides)| {
+        let points = points.iter().map(|p| v(*p)).collect();
+        rp::SharedShape::convex_mesh(points, &sides)
+    });
+    closed.or_else(|| {
+        let points: Vec<rp::Vector> = shape.points().iter().map(|p| v(*p)).collect();
+        rp::SharedShape::convex_hull(&points)
+    })
+}
+
 /// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
     se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
-        let points: Vec<rp::Vector> = shard.shape.points().iter().map(|p| v(*p)).collect();
-        let Ok((points, sides)) = try_convex_hull(&points) else {
-            return Hulls {
-                held: None,
-                loose: None,
-            };
-        };
-        // La même forme, à peine plus petite : ses faces ne sont pas à chercher de nouveau.
-        let small = points.iter().map(|p| v(from_v(*p) * SHRINK)).collect();
-        let held = rp::SharedShape::convex_mesh(points, &sides);
-        let loose = rp::SharedShape::convex_mesh(small, &sides);
+        let held = hull(&shard.shape);
+        let loose = held.as_ref().and_then(|held| {
+            let small = held.as_convex_polyhedron()?.clone();
+            let small = small.scaled(v(Vec3::splat(SHRINK)))?;
+            Some(rp::SharedShape::new(small))
+        });
         Hulls { held, loose }
     })
 }
@@ -2858,32 +2866,36 @@ mod tests {
     use crate::components::Cut;
 
     #[test]
-    fn a_loose_shard_has_the_hull_of_its_smaller_points() {
+    fn the_faces_of_a_cut_give_the_same_solid_as_the_hull_of_its_points() {
+        let (mut closed, mut all) = (0, 0);
         for (cut, half) in [
             (Cut::Radial, Vec3::new(0.6, 0.7, 0.003)),
+            (Cut::Dice(60), Vec3::new(0.6, 0.7, 0.003)),
             (Cut::Splinters, Vec3::new(0.75, 0.015, 0.1)),
             (Cut::Blocks, Vec3::new(1.5, 1.1, 0.1)),
         ] {
-            for seed in 0..20 {
+            for seed in 0..40 {
                 let pattern = Pattern::new(&Rubble {
                     shape: ColliderShape3d::Box { half_extents: half },
                     seed,
                     cut,
                     ..crate::pattern::tests::wall(40)
                 });
-                for (hull, shard) in hulls(&pattern).iter().zip(&pattern.shards) {
-                    let points = shard.shape.points();
-                    let small: Vec<_> = points.iter().map(|p| v(*p * SHRINK)).collect();
-                    let alone = rp::SharedShape::convex_hull(&small).unwrap();
-                    let (a, b) = (
-                        hull.loose.as_ref().unwrap().as_convex_polyhedron().unwrap(),
-                        alone.as_convex_polyhedron().unwrap(),
-                    );
-                    // Le même solide au bit près ; seul le numéro de ses faces peut changer.
-                    assert_eq!(a.points(), b.points(), "{cut:?}, graine {seed}");
-                    assert_eq!(a.faces().len(), b.faces().len(), "{cut:?}, graine {seed}");
+                for shard in &pattern.shards {
+                    all += 1;
+                    closed += usize::from(shard.shape.closed_mesh().is_some());
+                    let points: Vec<_> = shard.shape.points().iter().map(|p| v(*p)).collect();
+                    let known = hull(&shard.shape).unwrap();
+                    let sought = rp::SharedShape::convex_hull(&points).unwrap();
+                    let (known, sought) = (known.mass_properties(1.0), sought.mass_properties(1.0));
+                    let gap = known.mass() / sought.mass() - 1.0;
+                    assert!(gap.abs() < 1e-4, "{cut:?}, graine {seed} : {gap}");
+                    let gap = known.local_com.distance(sought.local_com);
+                    assert!(gap < 1e-5, "{cut:?}, graine {seed} : {gap} m");
                 }
             }
         }
+        println!("{closed} morceaux fermés sur {all}");
+        assert!(closed * 100 > all * 90, "{closed} sur {all}");
     }
 }
