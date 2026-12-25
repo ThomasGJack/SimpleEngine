@@ -1022,6 +1022,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le mode court dure moins de 3 minutes sur le PC fixe ; le tableau n'ajoute rien au temps d'image d'un jeu ;
   - **débutant :** le panneau dit en une phrase par sujet « fidèle », « proche » ou « à revoir », avec une image ou une courbe ; aucun réglage n'est demandé ;
   - par MCP, « est-ce que mon moteur est toujours fidèle ? » rend le tableau, les lignes rouges et leur cause probable.
+- **État :** en cours. Le tableau répond par commande, par MCP et dans l'éditeur ; les bancs cités et les dix essais de la phase 179 y sont, et les trois défauts volontaires rougissent leurs lignes. Sur le PC fixe (RTX 5070 Ti, 2026-12-25), deux lancements de suite donnent les mêmes verdicts. Il reste à confirmer que le mode court tient sous 3 minutes depuis que la lumière est mesurée en 1080p (4 min 9 s avant allègement), et à publier la page de résultats.
 
 ### [ ] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)

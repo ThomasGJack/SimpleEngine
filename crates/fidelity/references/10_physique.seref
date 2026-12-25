@@ -1,0 +1,182 @@
+# Banc de la phase 150. Valeurs attendues et tolérances viennent du banc, comme dans
+# l'outil `physics_reference` : elles suivent la matière et le pas de temps.
+version = 1
+id = "physique"
+title = "Lois de la physique"
+order = 10
+
+[[line]]
+id = "chute-distance"
+title = "Chute de 2 s dans le vide : distance"
+unit = "m"
+probe = "physics"
+measure = "fall/distance"
+source = "½ g t²"
+
+[[line]]
+id = "chute-vitesse"
+title = "Chute de 2 s dans le vide : vitesse"
+unit = "m/s"
+probe = "physics"
+measure = "fall/vitesse"
+source = "g t"
+
+[[line]]
+id = "chute-energie"
+title = "Chute : énergie de mouvement sur énergie de chute"
+unit = ""
+probe = "physics"
+measure = "fall/énergie cinétique / énergie de chute"
+source = "conservation de l'énergie"
+
+[[line]]
+id = "pendule-periode"
+title = "Pendule : période"
+unit = "s"
+probe = "physics"
+measure = "pendulum/période"
+source = "2π √(L/g), corrigée de l'amplitude"
+
+[[line]]
+id = "pendule-energie"
+title = "Pendule : énergie après dix battements"
+unit = "J"
+probe = "physics"
+measure = "pendulum/énergie après dix battements"
+source = "conservation de l'énergie"
+
+[[line]]
+id = "pendule-fil"
+title = "Pendule : allongement du fil"
+unit = "m"
+probe = "physics"
+measure = "pendulum/allongement du fil"
+source = "fil sans élasticité"
+
+[[line]]
+id = "rebond-1"
+title = "Balle lâchée : premier rebond"
+unit = "m"
+probe = "physics"
+measure = "bounce/premier rebond"
+source = "e² h"
+
+[[line]]
+id = "rebond-2"
+title = "Balle lâchée : deuxième rebond"
+unit = "m"
+probe = "physics"
+measure = "bounce/deuxième rebond"
+source = "e⁴ h"
+
+[[line]]
+id = "pente-angle"
+title = "Pente où une caisse se met à glisser"
+unit = "°"
+probe = "physics"
+measure = "incline/angle de glissement"
+source = "arctan µ (Coulomb)"
+
+[[line]]
+id = "pente-frottement"
+title = "Frottement mesuré pendant la glissade"
+unit = ""
+probe = "physics"
+measure = "incline/frottement en glissant"
+source = "µ du matériau (Coulomb)"
+
+[[line]]
+id = "choc-elan"
+title = "Deux boules : quantité de mouvement après le choc"
+unit = "kg·m/s"
+probe = "physics"
+measure = "collision/quantité de mouvement"
+source = "conservation de la quantité de mouvement"
+
+[[line]]
+id = "choc-boule-1"
+title = "Deux boules : vitesse de la première"
+unit = "m/s"
+probe = "physics"
+measure = "collision/vitesse de la première boule"
+source = "choc à restitution connue (Newton)"
+
+[[line]]
+id = "choc-boule-2"
+title = "Deux boules : vitesse de la seconde"
+unit = "m/s"
+probe = "physics"
+measure = "collision/vitesse de la seconde boule"
+source = "choc à restitution connue (Newton)"
+
+[[line]]
+id = "choc-energie"
+title = "Deux boules : énergie après le choc"
+unit = "J"
+probe = "physics"
+measure = "collision/énergie après le choc"
+source = "choc à restitution connue (Newton)"
+
+[[line]]
+id = "pile-glisse"
+title = "Pile de caisses : déplacement au repos"
+unit = "m"
+probe = "physics"
+measure = "stack/déplacement en 52 s"
+source = "équilibre : une pile posée ne bouge pas"
+
+[[line]]
+id = "pile-tremble"
+title = "Pile de caisses : tremblement"
+unit = "m/s"
+probe = "physics"
+measure = "stack/tremblement"
+source = "équilibre : vitesse nulle"
+
+[[line]]
+id = "pile-enfonce"
+title = "Pile de caisses : enfoncement"
+unit = "m"
+probe = "physics"
+measure = "stack/pénétration au repos"
+source = "deux solides ne se traversent pas"
+
+[[line]]
+id = "chaine-elan"
+title = "Corps articulé en vol : quantité de mouvement"
+unit = "kg·m/s"
+probe = "physics"
+measure = "articulated/quantité de mouvement"
+source = "conservation de la quantité de mouvement"
+
+[[line]]
+id = "chaine-centre"
+title = "Corps articulé en vol : dérive du centre de masse"
+unit = "m"
+probe = "physics"
+measure = "articulated/écart du centre de masse à la ligne droite"
+source = "première loi de Newton"
+
+[[line]]
+id = "chaine-moment"
+title = "Corps articulé en vol : moment cinétique après 5 s"
+unit = "kg·m²/s"
+probe = "physics"
+measure = "articulated/moment cinétique après 5 s"
+source = "conservation du moment cinétique"
+
+[[line]]
+id = "chaine-energie"
+title = "Corps articulé en vol : énergie après 5 s"
+unit = "J"
+probe = "physics"
+measure = "articulated/énergie après 5 s"
+source = "conservation de l'énergie"
+
+[[line]]
+id = "chaine-jeu"
+title = "Corps articulé en vol : jeu des articulations"
+unit = "m"
+probe = "physics"
+measure = "articulated/jeu des articulations"
+source = "articulations rigides"

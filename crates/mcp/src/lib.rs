@@ -44,6 +44,7 @@ mod editing;
 mod electric;
 mod engine_sound;
 mod environment;
+mod fidelity;
 mod figure;
 mod fingers;
 mod fire;
@@ -118,11 +119,12 @@ pub use build::{
 };
 pub use building::show_buildings;
 pub use catalog::{AppTools, DOMAINS, Domain, all_tools, domain_coverage, tool_group};
-pub use components::{ENGINE_COMPONENTS, starting_value};
+pub use components::{ENGINE_COMPONENTS, USUAL_DENSITY, starting_value};
 pub use config::{
     ClientEntry, DEFAULT_PORT, McpConfig, McpConfigError, Permission, generate_token,
 };
 pub use creator::{CreatorStudio, creator_api, creator_local, prepare_saves};
+pub use debug::{GoldenShot, golden_shots};
 pub use deploy::{DEFAULT_SAVE_DIR, DeployJobs, deploy_status, start_deploy};
 pub use dispatch::{RunState, ScreenshotFn, ScreenshotRequest, ToolContext, handle_request};
 pub use hints::ToolHints;

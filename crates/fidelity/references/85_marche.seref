@@ -1,0 +1,94 @@
+version = 1
+id = "marche"
+title = "Marche et course"
+order = 85
+sheet = "docs/references-calculees/docs/15_marche.md"
+
+[[line]]
+id = "marche-vitesse"
+title = "Marche : vitesse"
+expected = 1.11
+unit = "m/s"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "marche-cadence"
+title = "Marche : cadence"
+expected = 102.0
+unit = "pas/min"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "marche-foulee"
+title = "Marche : foulée"
+expected = 1.31
+unit = "m"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "marche-appui"
+title = "Marche : part du cycle en appui"
+expected = 63.0
+unit = "%"
+tolerance = "5 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "marche-genou"
+title = "Marche : flexion du genou en vol"
+accept = [60.0, 72.0]
+unit = "°"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "course-vitesse"
+title = "Course : vitesse"
+expected = 2.75
+unit = "m/s"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "course-foulee"
+title = "Course : foulée"
+expected = 2.26
+unit = "m"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "course-appui"
+title = "Course : part du cycle en appui"
+expected = 31.0
+unit = "%"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "course-force"
+title = "Course : force du sol, en poids du corps"
+expected = 2.55
+unit = ""
+tolerance = "0.45"
+source = "captures de mouvement de la fiche 15"
+phase = 190
+
+[[line]]
+id = "escalier"
+title = "Trois marches : montée du centre de masse"
+expected = 0.62
+unit = "m"
+tolerance = "3 %"
+source = "captures de mouvement de la fiche 15"
+phase = 190

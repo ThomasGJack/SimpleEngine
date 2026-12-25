@@ -6,8 +6,8 @@ Copie de [Rapier](https://github.com/dimforge/rapier) 0.36.1 (Dimforge, licence 
 `[patch.crates-io]` du `Cargo.toml` principal les substitue à ceux de crates.io.
 
 Règle : le résultat de la simulation reste identique, au bit près, à celui de Rapier 0.36.1. Seul
-le temps de calcul change. Deux exceptions, voulues et mesurées : la résolution des contacts en 3D et
-les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
+le temps de calcul change. Trois exceptions, voulues et mesurées : la résolution des contacts en 3D, les
+corps mous et le vol des corps libres en 3D, décrites plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
 
 ## Ce qui change
 
@@ -57,6 +57,17 @@ points posée passe de 8,6 à environ 3 ms par tick.
 - `src/dynamics/soft_body/soft_body_shape_matching.rs` : rotation d'une cellule par la méthode de
   Newton, deux ou trois passages au lieu de huit.
 - `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts.
+
+## Vol exact d'un corps libre (3D)
+
+Le solveur avance la vitesse, puis la position avec cette nouvelle vitesse : un corps en vol prenait
+un retard d'un demi-sous-pas interne. Quand ni contact ni articulation n'a changé sa vitesse (à 1 %
+près de l'effet de la gravité), sa position avance maintenant à la vitesse moyenne du sous-pas. Sous
+une force constante, la parabole est exacte. Les particules des corps mous ne sont pas concernées.
+
+- `src/dynamics/solver/velocity_solver.rs`, `staged_island_solver/helpers.rs` : vitesse qu'aurait
+  chaque corps sans contact (`free_linvels`).
+- `src/dynamics/solver/staged_island_solver/worker.rs` : comparaison et avance de la position.
 
 ## Changer de version
 

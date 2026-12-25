@@ -53,7 +53,7 @@
 - [Mises à jour à chaud](Ressources-et-mises-a-jour-a-chaud)
 - [Architecture](Architecture)
 - [Technologies](Technologies)
-- [Performances](Performances)
+- [Performances](Performances) · [Fidélité](Fidelite-du-moteur)
 
 **En ligne et publication**
 - [Multijoueur](Multijoueur)

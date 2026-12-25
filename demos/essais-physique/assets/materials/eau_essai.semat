@@ -1,0 +1,20 @@
+# Eau des essais de référence : 1000 kg/m³ tout rond (celle du moteur pèse 998,2 à 20 °C).
+version = 1
+
+[source.essais]
+title = "Essais de physique de référence, docs/reference-physique/README.md"
+url = "projet"
+licence = "celle du projet"
+
+[[material]]
+id = "eau_essai"
+name_fr = "Eau des essais"
+name_en = "Trial water"
+family = "liquid"
+tags = ["aqueous", "liquid"]
+finish = "polished"
+shading = "glass"
+spectrum = "water"
+density = { value = 1000.0, unit = "kg/m3", source = "essais" }
+viscosity = { value = 0.001002, unit = "Pa.s", source = "essais" }
+ior = { value = 1.333, unit = "1", source = "essais" }

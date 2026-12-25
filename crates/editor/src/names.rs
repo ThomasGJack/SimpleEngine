@@ -124,6 +124,13 @@ pub const COMPONENTS: &[Named] = &[
     n("Collider3d", "Solide", Icon::Shield, Physics),
     n("RigidBody", "Poids et chute", Icon::Down, Physics),
     n("RigidBody3d", "Poids et chute", Icon::Down, Physics),
+    n(
+        "ImposedDrag",
+        "Freinage de l'air mesuré",
+        Icon::Wind,
+        Physics,
+    ),
+    n("PhysicsTrial", "Essai de physique", Icon::Wrench, Physics),
     n("Joints2d", "Attaches et charnières", Icon::Wrench, Physics),
     n("Joints3d", "Attaches et charnières", Icon::Wrench, Physics),
     n("Breakable", "Peut se casser", Icon::Warning, Physics),

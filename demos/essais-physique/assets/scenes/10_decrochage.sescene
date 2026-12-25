@@ -1,0 +1,102 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 8.0,
+          "near": 78.00364,
+          "far": 4560.0728
+        },
+        "Name": "Caméra",
+        "PhysicsTrial": {
+          "trial": "10",
+          "time": 0.0
+        },
+        "Transform3d": {
+          "translation": [1.5, 227.57576, 390.0182],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.35, -1.0, -0.6],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 3.0,
+          "ambient": [0.18, 0.2, 0.24],
+          "shadows": true
+        },
+        "Name": "Soleil"
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 12.0,
+          "day_length": 1440.0,
+          "weather": "clear",
+          "wind": [0.0, 0.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 0.0,
+          "roughness": 0.05
+        },
+        "Name": "Air immobile"
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 1.0
+            }
+          },
+          "friction": 0.02,
+          "restitution": 0.0,
+          "density": 262.60565,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Avion",
+        "PhysicsTrial": {
+          "trial": "10",
+          "time": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [34.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": true
+        },
+        "Transform3d": {
+          "translation": [0.0, 220.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "models/vehicles/plane.glb",
+          "tint": [1.0, 1.0, 1.0, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.0, 220.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [2.0, 2.0, 2.0]
+        }
+      }
+    }
+  ]
+}

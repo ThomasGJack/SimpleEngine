@@ -1,6 +1,7 @@
 //! Composants expliqués : à quoi ils servent, leurs champs et une valeur de départ
 //! (outil `describe_component`, menu « Ajouter un composant » de l'éditeur).
 
+use se_command::MatterLibrary;
 use se_ecs::ComponentRegistry;
 use serde_json::{Map, Value, json};
 
@@ -45,7 +46,7 @@ const USUAL: &[(&str, &str)] = &[
     ),
     (
         "Collider3d",
-        "Forme solide 3D : {\"box\": {\"half_extents\": [x, y, z]}}, {\"sphere\": {\"radius\": 0.5}}, {\"capsule\" ou \"cylinder\": {\"half_height\": 0.5, \"radius\": 0.5}}.",
+        "Forme solide 3D : {\"box\": {\"half_extents\": [x, y, z]}}, {\"sphere\": {\"radius\": 0.5}}, {\"capsule\" ou \"cylinder\": {\"half_height\": 0.5, \"radius\": 0.5}}. density en kg/m³ : 100 si rien n'est dit, un objet creux ordinaire ; hollow : creux intérieur, de 0 (plein) à 1 (ballon).",
     ),
     (
         "CharacterController",
@@ -134,6 +135,11 @@ pub const ENGINE_COMPONENTS: [&str; 53] = [
     "WildfireView",
 ];
 
+/// Masse volumique (kg/m³) d'un objet dont on n'a choisi ni le poids ni la matière : celle d'une
+/// caisse ou d'un ballon ordinaire, creux. À 1 kg/m³, la valeur d'un fichier qui n'en dit rien, un
+/// objet flotterait dans l'air comme un ballon de baudruche.
+pub const USUAL_DENSITY: f32 = 100.0;
+
 /// Valeur de départ d'un composant ajouté depuis l'Inspecteur ou par l'IA : complète, prête à être réglée.
 #[must_use]
 pub fn starting_value(name: &str) -> Value {
@@ -146,7 +152,9 @@ pub fn starting_value(name: &str) -> Value {
         "AudioOccluder" | "ReverbZone" => json!({"size": [4, 3, 4]}),
         "CityPiece" => json!({"kind": "maison"}),
         "Collider" => json!({"shape": {"box": {"half_extents": [0.5, 0.5]}}}),
-        "Collider3d" => json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}}),
+        "Collider3d" => {
+            json!({"shape": {"box": {"half_extents": [0.5, 0.5, 0.5]}}, "density": USUAL_DENSITY})
+        }
         "CraftingStation" => json!({"kind": "établi"}),
         "HitBody" => {
             json!({"zones": [{"part": "head", "a": [0, 1.6, 0], "b": [0, 1.6, 0], "radius": 0.15}]})
@@ -260,6 +268,25 @@ fn fields(registry: &ComponentRegistry, name: &str) -> Vec<String> {
 }
 
 impl ToolContext<'_> {
+    /// Donne un poids crédible à un solide 3D posé sans `density` : le sien s'il en avait déjà
+    /// un, celui de sa matière réelle, sinon [`USUAL_DENSITY`].
+    pub(crate) fn weigh(&self, collider: &mut Value, material: Option<&str>, before: Option<f32>) {
+        let Some(fields) = collider.as_object_mut() else {
+            return;
+        };
+        if fields.contains_key("density") {
+            return;
+        }
+        let real = || {
+            let library = MatterLibrary::of(&self.engine.world).ok()?;
+            let material = library.material(material?).ok()?;
+            #[allow(clippy::cast_possible_truncation)]
+            Some(library.physics(material, false).density.value as f32)
+        };
+        let density = before.or_else(real).unwrap_or(USUAL_DENSITY);
+        fields.insert("density".to_owned(), json!(density));
+    }
+
     pub(crate) fn describe_component(&mut self, args: &Map<String, Value>) -> Out {
         let registry = &self.engine.registry;
         let role = |name: &str| USUAL.iter().find(|(n, _)| *n == name).map(|(_, doc)| *doc);

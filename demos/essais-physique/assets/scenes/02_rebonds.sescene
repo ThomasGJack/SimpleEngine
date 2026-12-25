@@ -1,0 +1,425 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 8.0,
+          "near": 5.344194,
+          "far": 3106.8838
+        },
+        "Name": "Caméra",
+        "Transform3d": {
+          "translation": [0.0, 1.5051903, 26.720968],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.35, -1.0, -0.6],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 3.0,
+          "ambient": [0.18, 0.2, 0.24],
+          "shadows": true
+        },
+        "Name": "Soleil"
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 12.0,
+          "day_length": 1440.0,
+          "weather": "clear",
+          "wind": [0.0, 0.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 0.0,
+          "roughness": 0.05
+        },
+        "Name": "Air immobile"
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.62, 0.66, 0.67, 1.0]
+        },
+        "Name": "Fond",
+        "Transform3d": {
+          "translation": [0.0, 1.5051903, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.304499, 4.8442907, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.692, 1.0, 3.0]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.88,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Dalle",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-2.0415225, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.0415225, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.384, 2.0, 6.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.05
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.88,
+          "density": 95.49296,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Super balle",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-2.0415225, 2.55, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.55, 0.02, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.0415225, 2.55, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 0.1, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.692, 1.0, 3.0]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.78,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Dalle",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-0.66089964, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-0.66089964, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.384, 2.0, 6.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.12
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.78,
+          "density": 85.65631,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Basket",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-0.66089964, 2.62, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.6, 0.16, 0.03, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-0.66089964, 2.62, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.24, 0.24, 0.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.692, 1.0, 3.0]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.35,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Dalle",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.7231834, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.7231834, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.384, 2.0, 6.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.037
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.35,
+          "density": 3299.1665,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Pétanque",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.7231834, 2.537, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.7231834, 2.537, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.074, 0.074, 0.074]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.692, 1.0, 3.0]
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.15,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Dalle",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [2.1072664, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [2.1072664, -1.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.384, 2.0, 6.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.14
+            }
+          },
+          "friction": 0.5,
+          "restitution": 0.15,
+          "density": 261.00482,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Médecine-ball",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [2.1072664, 2.64, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.03, 0.15, 0.07, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [2.1072664, 2.64, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.28, 0.28, 0.28]
+        }
+      }
+    }
+  ]
+}

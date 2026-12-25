@@ -1,0 +1,10 @@
+# Démo technique SimpleEngine : double-clique sur ce fichier pour l'ouvrir dans l'éditeur.
+version = 1
+engine = "0.2.2"
+name = "Essais de physique"
+description = "Dix scènes de physique dont le résultat est connu : chute, rebonds, gravités, frottement, pente, tir, choc, flottaison, décollage et décrochage. Une scène par essai, filmée comme sa vidéo de référence."
+game_version = "0.1.0"
+executable = "EssaisPhysique"
+assets = "assets"
+start_scene = "scenes/01_chute_vide_air.sescene"
+filter = "linear"

@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec3};
 use se_matter::drag_coefficient;
-use se_physics::ColliderShape3d;
+use se_physics::{ColliderShape3d, ImposedDrag};
 
 /// Résistance au roulement d'une balle sur un sol dur (sans unité).
 const ROLLING: f32 = 0.02;
@@ -26,6 +26,8 @@ pub struct Airfoil {
     unit_inertia: Vec3,
     volume: f32,
     round: bool,
+    /// Coefficient fixe d'une sphère, à la place de celui qui suit la vitesse.
+    fixed: Option<f32>,
     /// Sphère ou capsule : roule au lieu de basculer.
     rolls: bool,
     /// Cylindre d'axe Y : roule quand il est couché.
@@ -85,6 +87,7 @@ impl Airfoil {
                     unit_inertia: Vec3::new(s.y + s.z, s.x + s.z, s.x + s.y) / 3.0,
                     volume: 8.0 * h.x * h.y * h.z,
                     round: false,
+                    fixed: None,
                     rolls: false,
                     wheel: false,
                 }
@@ -98,6 +101,7 @@ impl Airfoil {
                     unit_inertia: Vec3::splat(0.4 * r * r),
                     volume: 4.0 / 3.0 * pi * r.powi(3),
                     round: true,
+                    fixed: None,
                     rolls: true,
                     wheel: false,
                 }
@@ -117,6 +121,7 @@ impl Airfoil {
                     unit_inertia: Vec3::new(s.y + s.z, s.x + s.z, s.x + s.y) / 5.0,
                     volume: pi * r * r * (2.0 * h + 4.0 / 3.0 * r),
                     round: false,
+                    fixed: None,
                     rolls: true,
                     wheel: false,
                 }
@@ -137,6 +142,7 @@ impl Airfoil {
                 unit_inertia: Vec3::ONE,
                 volume: 0.0,
                 round: false,
+                fixed: None,
                 rolls: false,
                 wheel: false,
             };
@@ -165,9 +171,30 @@ impl Airfoil {
             unit_inertia: solid.unit_inertia,
             volume: solid.volume,
             round: false,
+            fixed: None,
             rolls: false,
             wheel,
         }
+    }
+
+    /// La même forme avec une traînée connue d'avance : ni effet de la vitesse, ni aspiration
+    /// du dessus (voir [`ImposedDrag`]).
+    #[must_use]
+    pub fn imposed(mut self, law: ImposedDrag) -> Self {
+        let law = law.checked();
+        let air = law.air_density.unwrap_or(AIR_DENSITY) / AIR_DENSITY;
+        let h = self.half;
+        let faces = if self.rolls {
+            // Sphère ou capsule : la surface vraie est déjà là, sans son coefficient.
+            let pi = std::f32::consts::PI;
+            let side = 4.0 * (h.y - h.x).max(0.0) * h.x + pi * h.x * h.x;
+            Vec3::new(side, pi * h.x * h.x, side)
+        } else {
+            4.0 * Vec3::new(h.y * h.z, h.x * h.z, h.x * h.y)
+        };
+        self.drag = faces;
+        self.fixed = Some(law.coefficient * air);
+        self
     }
 
     /// Volume (m³).
@@ -179,7 +206,11 @@ impl Airfoil {
     /// Plus grande force possible (N) sous un vent de `speed` m/s, aspiration comprise.
     #[must_use]
     pub fn most(&self, speed: f32) -> f32 {
-        let coefficient = if self.round { 1.0 } else { 1.0 + ROOF_SUCTION };
+        let coefficient = match self.fixed {
+            Some(c) => c,
+            None if self.round => 1.0,
+            None => 1.0 + ROOF_SUCTION,
+        };
         // Chaque axe reçoit au plus la part de vent qui le traverse : le pire borne la somme.
         0.5 * AIR_DENSITY * self.drag.max_element() * coefficient * speed * speed
     }
@@ -217,7 +248,9 @@ impl Airfoil {
 
     /// Force par m/s de vent relatif, par axe local.
     fn pressure(&self, speed: f32) -> Vec3 {
-        let shape = if self.round {
+        let shape = if let Some(coefficient) = self.fixed {
+            self.drag * coefficient
+        } else if self.round {
             let reynolds = AIR_DENSITY * speed.max(1e-3) * 2.0 * self.half.x / AIR_VISCOSITY;
             self.drag * drag_coefficient(f64::from(reynolds)) as f32
         } else {
@@ -257,7 +290,7 @@ impl Airfoil {
             }
         }
         let mut force = rotation * force;
-        if !self.round {
+        if !self.round && self.fixed.is_none() {
             let height = self.half_height(rotation);
             let near = (-gap.max(0.0) / (0.5 * height).max(1e-3)).exp();
             let flat = Vec3::new(wind.x, 0.0, wind.z).length_squared();

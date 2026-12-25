@@ -1,0 +1,68 @@
+version = 1
+id = "feu"
+title = "Feu"
+order = 90
+sheet = "docs/references-calculees/docs/16_feu.md"
+
+[[line]]
+id = "hauteur"
+title = "Feu de 60 kW : hauteur de flamme"
+expected = 0.8
+unit = "m"
+tolerance = "15 %"
+source = "Heskestad"
+phase = 191
+
+[[line]]
+id = "axe-030"
+title = "Température à 0,30 m"
+expected = 873.0
+accept = [611.0, 1222.0]
+unit = "°C"
+source = "fiche 16 : McCaffrey pour l'axe"
+phase = 191
+
+[[line]]
+id = "axe-060"
+title = "Température à 0,60 m"
+expected = 591.0
+accept = [414.0, 827.0]
+unit = "°C"
+source = "fiche 16 : McCaffrey pour l'axe"
+phase = 191
+
+[[line]]
+id = "axe-090"
+title = "Température à 0,90 m"
+expected = 401.0
+unit = "°C"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+phase = 191
+
+[[line]]
+id = "axe-120"
+title = "Température à 1,20 m"
+expected = 272.0
+unit = "°C"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+phase = 191
+
+[[line]]
+id = "axe-150"
+title = "Température à 1,50 m"
+expected = 194.0
+unit = "°C"
+tolerance = "20 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+phase = 191
+
+[[line]]
+id = "battement"
+title = "Battement de la flamme"
+expected = 2.4
+unit = "Hz"
+tolerance = "25 %"
+source = "fiche 16 : McCaffrey pour l'axe"
+phase = 191

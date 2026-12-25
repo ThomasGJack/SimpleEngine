@@ -514,9 +514,9 @@ impl Physics {
             self.families
                 .refresh(world, entry.entity, &mut self.family_changes);
             if let Some(c) = &entry.collider {
-                let changed = self
-                    .pairs
-                    .refresh(world, entry.entity, c.friction, c.restitution);
+                let changed =
+                    self.pairs
+                        .refresh(world, entry.entity, c.friction, c.restitution, 1.0);
                 if changed && self.links.contains_key(&entry.entity) {
                     self.family_changes.push(entry.entity);
                 }

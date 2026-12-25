@@ -1,0 +1,59 @@
+version = 1
+id = "choc"
+title = "Choc de voiture"
+order = 70
+sheet = "docs/references-calculees/docs/12_choc.md"
+
+[[line]]
+id = "pic"
+title = "Mur à 56 km/h : décélération la plus forte"
+expected = 38.0
+accept = [28.0, 48.0]
+unit = "g"
+source = "essais réels de la fiche 12"
+phase = 187
+
+[[line]]
+id = "instant"
+title = "Mur à 56 km/h : instant du pic"
+expected = 51.0
+accept = [40.0, 62.0]
+unit = "ms"
+source = "essais réels de la fiche 12"
+phase = 187
+
+[[line]]
+id = "duree"
+title = "Mur à 56 km/h : durée du choc"
+expected = 98.0
+accept = [83.0, 113.0]
+unit = "ms"
+source = "essais réels de la fiche 12"
+phase = 187
+
+[[line]]
+id = "restitution"
+title = "Mur à 56 km/h : restitution"
+expected = 0.12
+accept = [0.1, 0.22]
+unit = ""
+source = "essais réels de la fiche 12"
+phase = 187
+
+[[line]]
+id = "poteau-g"
+title = "Poteau de côté : décélération la plus forte"
+expected = 17.5
+unit = "g"
+tolerance = "25 %"
+source = "essais réels de la fiche 12"
+phase = 187
+
+[[line]]
+id = "poteau-rebond"
+title = "Poteau de côté : restitution"
+expected = 0.169
+accept = [0.12, 0.22]
+unit = ""
+source = "essais réels de la fiche 12"
+phase = 187
