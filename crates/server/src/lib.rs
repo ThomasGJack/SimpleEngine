@@ -374,6 +374,9 @@ impl GameServer {
         for name in se_space::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
+        // Les clients placent un vaisseau d'après sa trajectoire : en retard, il resterait au sol
+        // puis sauterait de plusieurs mètres au décollage.
+        replication.add_prompt("SpaceTrack", &engine.registry)?;
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
