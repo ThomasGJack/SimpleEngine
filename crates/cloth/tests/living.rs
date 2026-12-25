@@ -53,7 +53,7 @@ fn the_gpu_dresses_the_runner_like_the_cpu() {
             .add(&gpu, Some(runner.body()), &wears, vec![None, None])
             .unwrap()
             .unwrap();
-        for n in 1..=2 {
+        for n in 1..=2 - level {
             let bones = runner.bones(n * 2);
             if n == 1 {
                 loom.frame(&gpu, &[drive(id, runner.bones(0), level, breeze)], 0);

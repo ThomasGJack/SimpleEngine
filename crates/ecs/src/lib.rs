@@ -40,6 +40,7 @@ extern crate self as se_ecs;
 mod aim_target;
 mod body;
 mod clock;
+mod clothes;
 mod color_text;
 mod components;
 mod components2d;
@@ -87,6 +88,10 @@ pub use body::{
     Sitting, Thrown, map_body_targets,
 };
 pub use clock::{LONG_PLAY, add_exact, fold_loop, is_zero};
+pub use clothes::{
+    Clothes, Covers, FABRICS, Fabric, FabricInfo, GARMENTS, Garment, GarmentInfo, MOST_GARMENTS,
+    garment_named,
+};
 pub use components::{Name, Sprite, SpriteFilter, Transform};
 pub use components2d::{
     AutoTileRule, Billboard, BillboardMode, Light2d, Light2dKind, Lighting2d, Occluder2d,

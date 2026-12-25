@@ -293,6 +293,7 @@ impl ComponentRegistry {
         // Phase 158 : vent.
         let _ = registry.register::<crate::WindSource>("WindSource");
         let _ = registry.register::<crate::WindCloth>("WindCloth");
+        let _ = registry.register::<crate::Clothes>("Clothes");
         let _ = registry.register::<crate::WindBlocker>("WindBlocker");
         // Phase 156 : gaz et pression.
         let _ = registry.register::<crate::GasVolume>("GasVolume");

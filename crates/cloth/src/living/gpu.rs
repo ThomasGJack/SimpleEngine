@@ -9,8 +9,8 @@ use glam::{Mat4, Vec3};
 use se_render::GpuContext;
 
 use super::cpu::{
-    APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, WAKE, WAKE_REACH,
-    bend_limit,
+    APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD, WAKE,
+    WAKE_REACH, bend_limit,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -18,7 +18,7 @@ use crate::ClothError;
 /// Groupes de calcul sur une ligne de la grille.
 const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
-const RECORD: usize = 72;
+const RECORD: usize = 73;
 /// Mots de la description d'un niveau.
 const MESH: usize = 14;
 /// Finesses décrites dans une fiche.
@@ -298,6 +298,8 @@ struct Outfit {
     pieces: Vec<Piece>,
     /// Mot où la carte note la plus grande vitesse de chaque pièce.
     stats: u32,
+    /// Région (0 ou 1) où sont les positions.
+    flip: u32,
     fresh: bool,
 }
 
@@ -364,12 +366,15 @@ const STAGES: [(Stage, &str); 16] = [
 /// Groupes d'une étape : première place dans la liste, nombre.
 type Span = (u32, u32);
 
+/// Étape, ses réglages, son nombre de groupes et la pièce qu'elle montre.
+type Order = (Stage, u32, u32, Option<(OutfitId, usize)>);
+
 /// Travail d'une image : groupes de 64 éléments, et étapes dans l'ordre.
 #[derive(Default)]
 struct Plan {
     blocks: Vec<[u32; 4]>,
     passes: Vec<u8>,
-    steps: Vec<(Stage, u32, u32, Option<(OutfitId, usize)>)>,
+    steps: Vec<Order>,
 }
 
 impl Plan {
@@ -423,8 +428,6 @@ pub struct GpuLoom {
     frame: [wgpu::Buffer; 4],
     outfits: HashMap<OutfitId, Outfit>,
     next: u64,
-    /// Région où sont les positions.
-    flip: u32,
     speeds: Speeds,
     reading: Arc<std::sync::atomic::AtomicU32>,
 }
@@ -443,6 +446,7 @@ fn constants() -> String {
         ("APART", APART),
         ("FACING", FACING),
         ("PART", PART),
+        ("SPREAD", SPREAD),
         ("DEEPEST", DEEPEST),
         ("BUCKLED", BUCKLED),
         ("TURN", std::f32::consts::TAU),
@@ -554,7 +558,6 @@ impl GpuLoom {
             ],
             outfits: HashMap::new(),
             next: 0,
-            flip: 0,
             speeds: Speeds::default(),
             reading: Arc::default(),
         }
@@ -595,6 +598,7 @@ impl GpuLoom {
             body: None,
             pieces: Vec::new(),
             stats: 0,
+            flip: 0,
             fresh: true,
         };
         if self.reserve(gpu, &mut outfit, body, wears, shown).is_none() {
@@ -725,7 +729,7 @@ impl GpuLoom {
             .cloned()
     }
 
-    /// Avance les tenues de `drives` d'une image de `steps` pas (arrondis au nombre pair).
+    /// Avance les tenues de `drives` d'une image de `steps` pas.
     pub fn frame(&mut self, gpu: &GpuContext, drives: &[Drive], steps: u32) {
         let drives: Vec<&Drive> = (drives.iter())
             .filter(|d| self.outfits.contains_key(&d.id))
@@ -733,7 +737,6 @@ impl GpuLoom {
         if drives.is_empty() {
             return;
         }
-        let steps = steps.div_ceil(2) * 2;
         let (records, bones, tasks) = self.records(&drives);
         let plan = self.plan(&tasks, steps);
         self.send(gpu, &records, &bones, &plan);
@@ -741,6 +744,7 @@ impl GpuLoom {
         for drive in &drives {
             if let Some(outfit) = self.outfits.get_mut(&drive.id) {
                 outfit.fresh = false;
+                outfit.flip ^= steps & 1;
                 for (piece, (level, _)) in outfit.pieces.iter_mut().zip(&drive.pieces) {
                     piece.level = (*level).min(piece.wear.shape.levels.len() - 1);
                 }
@@ -869,6 +873,7 @@ impl GpuLoom {
                 floats.extend(drive.shift.to_array());
                 floats.push(breeze.turning() * STEP);
                 r.extend(floats.iter().map(|v| v.to_bits()));
+                r.push(outfit.flip);
                 debug_assert_eq!(r.len(), RECORD);
                 records.extend(r);
                 let last = shape.levels.len().min(LEVELS) - 1;
@@ -904,7 +909,7 @@ impl GpuLoom {
         let base = Pass {
             from_t: 0.0,
             to_t: 0.0,
-            flip: self.flip,
+            flip: 0,
             first_block: 0,
             level: 0,
             step: 0,
@@ -981,25 +986,17 @@ impl GpuLoom {
                 .map(|t| [t.rec, 0, count(t, t.level)]),
             0,
         );
-        // Les étapes du milieu sont les mêmes à chaque pas : une suite à l'endroit, une à
-        // l'envers.
-        let middle: [Vec<(Stage, u32, u32)>; 2] = [false, true].map(|backwards| {
+        // Les étapes du milieu sont les mêmes à chaque pas.
+        let middle: Vec<(Stage, u32, u32)> = {
             let from = plan.steps.len();
-            let turn = |v: &[Span]| -> Vec<Span> {
-                if backwards {
-                    v.iter().rev().copied().collect()
-                } else {
-                    v.to_vec()
-                }
-            };
             for (l, c) in coarse.iter().enumerate() {
                 let at = Pass {
                     level: l as u32,
                     ..base
                 };
                 plan.stage(Stage::Save, c.verts, at);
-                for span in turn(&c.batches) {
-                    plan.stage(Stage::SweepCoarse, span, at);
+                for span in &c.batches {
+                    plan.stage(Stage::SweepCoarse, *span, at);
                 }
                 plan.stage(Stage::Moved, c.verts, at);
                 for (m, span) in &c.follow {
@@ -1013,31 +1010,30 @@ impl GpuLoom {
                     );
                 }
             }
-            for span in turn(&fine) {
-                plan.stage(Stage::Sweep, span, base);
+            for span in &fine {
+                plan.stage(Stage::Sweep, *span, base);
             }
             plan.stage(Stage::Leash, tied, base);
             let steps = plan.steps.split_off(from);
             steps.into_iter().map(|(s, at, n, _)| (s, at, n)).collect()
-        });
+        };
         for n in 0..steps {
             let at = Pass {
                 from_t: n as f32 / steps as f32,
                 to_t: (n + 1) as f32 / steps as f32,
-                flip: self.flip,
+                flip: n & 1,
                 step: n,
                 last: u32::from(n + 1 == steps),
                 ..base
             };
             plan.stage(Stage::Predict, moving, at);
-            for (stage, settings, count) in &middle[n as usize % 2] {
+            for (stage, settings, count) in &middle {
                 plan.steps.push((*stage, *settings, *count, None));
             }
             plan.stage(Stage::HoldApart, moving, at);
-            self.flip ^= 1;
         }
         let end = Pass {
-            flip: self.flip,
+            flip: steps & 1,
             ..base
         };
         let finest = tasks.iter().map(|t| t.finest).max().unwrap_or(0);
@@ -1226,7 +1222,10 @@ impl GpuLoom {
         id: OutfitId,
         piece: usize,
     ) -> Result<Option<PieceState>, ClothError> {
-        let Some(piece) = (self.outfits.get(&id)).and_then(|o| o.pieces.get(piece)) else {
+        let Some(outfit) = self.outfits.get(&id) else {
+            return Ok(None);
+        };
+        let Some(piece) = outfit.pieces.get(piece) else {
             return Ok(None);
         };
         let n = u64::from(piece.cap);
@@ -1240,7 +1239,7 @@ impl GpuLoom {
         let region = |k: u64| (u64::from(piece.state) + k * n) * 16;
         encoder.copy_buffer_to_buffer(
             &self.state.buffer,
-            region(u64::from(self.flip)),
+            region(u64::from(outfit.flip)),
             &staging,
             0,
             n * 16,

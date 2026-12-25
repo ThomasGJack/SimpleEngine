@@ -6,7 +6,7 @@
 struct Pass {
     from_t: f32,
     to_t: f32,
-    // 1 : les positions sont dans la seconde région.
+    // 1 : nombre impair de pas faits depuis le début de l'image.
     flip: u32,
     first_block: u32,
     level: u32,
@@ -60,6 +60,7 @@ const R_PHASE: u32 = 66u;
 const R_SWAY: u32 = 67u;
 const R_SHIFT: u32 = 68u;
 const R_TURN: u32 = 71u; // avance du battement par pas
+const R_FLIP: u32 = 72u; // région des positions au début de l'image
 
 // Fiche d'un porteur.
 const B_STATE: u32 = 0u;
@@ -138,8 +139,8 @@ fn slot(rec: u32, region: u32, i: u32) -> u32 {
 fn track(rec: u32, kind: u32, i: u32) -> u32 {
     return recs[rec + R_TRACK] + kind * recs[rec + R_CAP] + i;
 }
-fn at_x(rec: u32, i: u32) -> u32 { return slot(rec, S_X + pass_.flip, i); }
-fn at_next(rec: u32, i: u32) -> u32 { return slot(rec, S_X + 1u - pass_.flip, i); }
+fn at_x(rec: u32, i: u32) -> u32 { return slot(rec, S_X + (pass_.flip ^ recs[rec + R_FLIP]), i); }
+fn at_next(rec: u32, i: u32) -> u32 { return slot(rec, S_X + (1u ^ pass_.flip ^ recs[rec + R_FLIP]), i); }
 
 fn rest_of(rec: u32, i: u32) -> vec4<f32> {
     let at = recs[rec + R_REST] + i * 4u;
@@ -623,19 +624,31 @@ fn against(p: vec3<f32>, face: u32, other: u32, own: u32) -> Neighbour {
     }
     let was = state[at_x(other, ids.x)].xyz * c.bary.x + state[at_x(other, ids.y)].xyz * c.bary.y
         + state[at_x(other, ids.z)].xyz * c.bary.z;
-    out.on = true;
     out.normal = n / size;
     out.height = dot(p - c.at, out.normal);
+    // À côté d'un pli, pas en face.
+    if length(p - c.at - out.normal * out.height) > rec_num(other + R_FABRIC + 5u) { return out; }
+    out.on = true;
     out.carried = c.at - was;
     return out;
 }
 
-fn part(near: Neighbour, moved_by: vec3<f32>, side: f32, thickness: f32, grip: f32) -> vec3<f32> {
+struct Parted {
+    go: vec3<f32>,
+    lift: vec3<f32>,
+};
+
+fn part(near: Neighbour, moved_by: vec3<f32>, side: f32, thickness: f32, grip: f32) -> Parted {
     let slide = moved_by - near.carried;
     let leaving = dot(slide, near.normal) * side;
-    let push = min(0.5 * (thickness - near.height * side), PART * STEP - leaving);
-    if push <= 0.0 { return vec3(0.0); }
-    return near.normal * (side * push) + rub(slide, near.normal, push, grip) * 0.5;
+    let stop = select(-leaving, -0.5 * leaving, leaving < 0.0);
+    let push = min(0.5 * (thickness - near.height * side), SPREAD * STEP + stop);
+    if push <= 0.0 { return Parted(vec3(0.0), vec3(0.0)); }
+    let out = near.normal * side;
+    return Parted(
+        out * push + rub(slide, near.normal, push, grip) * 0.5,
+        out * max(push - max(stop, 0.0), 0.0),
+    );
 }
 
 struct Touch {
@@ -692,15 +705,18 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
     let grip = rec_num(rec + R_FABRIC + 6u);
     let own_at = track(rec, T_OWN, u.i);
     let own = tracks[own_at];
+    var lift = vec3(0.0);
     if own != NONE {
         let side = select(1.0, -1.0, (own & BEHIND) != 0u);
         let near = against(p, own & ~BEHIND, rec, u.i);
         var known = near.face | (own & BEHIND);
         if near.on {
-            if near.height * side < -2.0 * thickness {
+            if near.height * side < -thickness {
                 known = NONE;
             } else {
-                p += part(near, p - start, side, thickness, grip);
+                let away = part(near, p - start, side, thickness, grip);
+                p += away.go;
+                lift += away.lift;
             }
         }
         tracks[own_at] = known;
@@ -715,10 +731,11 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
         let near = against(p, known, other, NONE);
         tracks[at] = near.face;
         if near.on && near.height * side > -DEEPEST {
-            p += part(near, p - start, side, thickness, grip);
+            let away = part(near, p - start, side, thickness, grip);
+            p += away.go;
+            lift += away.lift;
         }
     }
-    var lift = vec3(0.0);
     let body = recs[rec + R_BODY];
     if body != NONE {
         let skin_track = track(rec, T_SKIN, u.i);
@@ -899,7 +916,7 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
         let found = seek_cloth(p, other, NONE, CELL, 0.0);
         if found == NONE { continue; }
         let theirs = mesh_now(other);
-        let base = slot(other, S_X + pass_.flip, 0u);
+        let base = at_x(other, 0u);
         let c = walk_cloth(p, first_panel(theirs, found), theirs, base);
         let layer = track(rec, T_LAYER + k, u.i);
         let known = tracks[layer];
@@ -925,7 +942,7 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
             if distance(rest_of(rec, ids[k]).xyz, there) < 2.0 * edge { return; }
         }
     }
-    let base = slot(rec, S_X + pass_.flip, 0u);
+    let base = at_x(rec, 0u);
     let c = walk_cloth(p, first_panel(mesh, found), mesh, base);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
@@ -943,7 +960,7 @@ fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l:
     let i = data[recs[u.rec + R_RENDER] + u.i];
     let mesh = mesh_of(u.rec, recs[u.rec + R_FINEST]);
     let starts = data[mesh + M_AROUND_START] + i;
-    let base = slot(u.rec, S_X + pass_.flip, 0u);
+    let base = at_x(u.rec, 0u);
     var sum = vec3(0.0);
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let ids = panel_ids(mesh, data[data[mesh + M_AROUND] + k]);

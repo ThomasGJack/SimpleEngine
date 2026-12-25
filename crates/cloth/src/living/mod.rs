@@ -10,15 +10,17 @@
 
 mod body;
 mod cpu;
-mod fabric;
+
 mod gpu;
 mod shape;
+mod tailor;
 pub mod trial;
 mod wear;
 
 pub use body::{Body, bone_of, nearest};
 pub use cpu::{Breeze, Loom, Piece, Pose, STEP};
-pub use fabric::{FABRICS, Fabric, FabricInfo};
 pub use gpu::{Drive, GpuLoom, OutfitId, Output, PieceState};
+pub use se_ecs::{FABRICS, Fabric, FabricInfo};
 pub use shape::{BLOCK, BUCKLED, Cut, Fold, Links, Mesh, Panel, Shape, sheet};
+pub use tailor::{DRESSING, Fitting, Mannequin, tailor};
 pub use wear::Wear;

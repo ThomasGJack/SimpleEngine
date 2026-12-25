@@ -232,9 +232,11 @@ impl Piece {
         let feel = |start: u32| {
             let mut face = start;
             let mut close = Vec3::ZERO;
+            let mut edge = false;
             for _ in 0..8 {
-                let (next, at, _) = walk(p, face, &body.rings, corners);
+                let (next, at, bary) = walk(p, face, &body.rings, corners);
                 close = at;
+                edge = body.open[next as usize] && bary.min_element() <= 1e-4;
                 if next == face {
                     break;
                 }
@@ -242,7 +244,12 @@ impl Piece {
             }
             let [a, b, c] = corners(face);
             let normal = (b - a).cross(c - a).normalize_or_zero();
-            (close.distance(p).copysign((p - close).dot(normal)), normal)
+            let away = close.distance(p);
+            // Au-delà du bord d'un trou, il n'y a pas de peau.
+            if edge {
+                return (away, normal);
+            }
+            (away.copysign((p - close).dot(normal)), normal)
         };
         let (near, normal) = feel(self.skin[i]);
         if self.limb[i] == NONE {
@@ -359,7 +366,7 @@ impl Piece {
 
     /// Rend au tissu sa longueur, du plus grossier au plus fin. Les maillages grossiers ne font
     /// que retenir ce qui est trop tendu : un pli raccourcit sans effort la corde qui l'enjambe.
-    fn tighten(&mut self, backwards: bool) {
+    fn tighten(&mut self) {
         let shape = Arc::clone(&self.shape);
         for level in 0..self.level {
             let mesh = &shape.levels[level];
@@ -373,7 +380,7 @@ impl Piece {
                     }
                 })
                 .collect();
-            sweep(&mut self.x, &weight, mesh, &shape.fabric, true, backwards);
+            sweep(&mut self.x, &weight, mesh, &shape.fabric, true);
             // Les sommets ajoutés suivent leurs deux voisins.
             for i in 0..mesh.count {
                 self.next[i] = self.x[i] - self.next[i];
@@ -391,7 +398,7 @@ impl Piece {
         }
         let mesh = &shape.levels[self.level];
         let weight = std::mem::take(&mut self.weight);
-        sweep(&mut self.x, &weight, mesh, &shape.fabric, false, backwards);
+        sweep(&mut self.x, &weight, mesh, &shape.fabric, false);
         self.weight = weight;
     }
 
@@ -415,18 +422,10 @@ impl Piece {
     }
 }
 
-fn sweep(
-    x: &mut [Vec3],
-    weight: &[f32],
-    mesh: &Mesh,
-    fabric: &super::Fabric,
-    taut: bool,
-    backwards: bool,
-) {
-    let batches = mesh.batches.len() - 1;
-    for k in 0..batches {
-        let b = if backwards { batches - 1 - k } else { k };
-        for panel in &mesh.panels[mesh.batches[b] as usize..mesh.batches[b + 1] as usize] {
+fn sweep(x: &mut [Vec3], weight: &[f32], mesh: &Mesh, fabric: &super::Fabric, taut: bool) {
+    // Toujours dans le même ordre : en changer d'un pas à l'autre ferait vibrer le tissu tendu.
+    for batch in mesh.batches.windows(2) {
+        for panel in &mesh.panels[batch[0] as usize..batch[1] as usize] {
             let ids = panel.corners.map(|i| i as usize);
             let moved = settle(
                 ids.map(|i| x[i]),
@@ -665,7 +664,6 @@ pub struct Loom {
     /// Corps habillé.
     pub body: Option<Arc<Body>>,
     poses: [Vec<Vec3>; 4],
-    odd: bool,
 }
 
 impl Loom {
@@ -683,7 +681,6 @@ impl Loom {
             pieces: Vec::new(),
             body,
             poses,
-            odd: false,
         }
     }
 
@@ -764,13 +761,12 @@ impl Loom {
             let (from, to) = (n as f32 / steps as f32, (n + 1) as f32 / steps as f32);
             for piece in &mut self.pieces {
                 piece.predict(to);
-                piece.tighten(self.odd);
+                piece.tighten();
                 piece.leash();
                 if let Some(air) = &mut piece.air {
                     air.advance(STEP);
                 }
             }
-            self.odd = !self.odd;
             for k in 0..self.pieces.len() {
                 let next = self.hold_apart(k, from, to);
                 self.pieces[k].next = next;
@@ -914,8 +910,12 @@ impl Loom {
                 own[i] = face | (own[i] & BEHIND);
                 match d {
                     // Trop enfoncé : le tissu était déjà emmêlé, le séparer de force l'agiterait.
-                    Some(near) if near.height * side < -2.0 * fabric.thickness => own[i] = NONE,
-                    Some(near) => p += near.part(p - start, side, fabric),
+                    Some(near) if near.height * side < -fabric.thickness => own[i] = NONE,
+                    Some(near) => {
+                        let (go, lift) = near.part(p - start, side, fabric);
+                        p += go;
+                        lifts[i] += lift;
+                    }
                     None => {}
                 }
             }
@@ -930,7 +930,9 @@ impl Loom {
                 if let Some(near) = d
                     && near.height * side > -DEEPEST
                 {
-                    p += near.part(p - start, side, fabric);
+                    let (go, lift) = near.part(p - start, side, fabric);
+                    p += go;
+                    lifts[i] += lift;
                 }
             }
             if let Some(body) = &self.body {
@@ -996,8 +998,11 @@ impl Loom {
     }
 }
 
-/// Vitesse (m/s) à laquelle deux couches trop proches s'écartent, au plus.
+/// Vitesse (m/s) à laquelle un tissu trop près de la peau s'en écarte, au plus.
 pub(super) const PART: f32 = 0.3;
+
+/// Même chose pour deux couches.
+pub(super) const SPREAD: f32 = 0.1;
 
 /// Autre tissu tout près.
 struct Neighbour {
@@ -1009,17 +1014,29 @@ struct Neighbour {
 }
 
 impl Neighbour {
-    /// Moitié de la correction, l'autre couche fait l'autre : elle arrête le rapprochement et
-    /// freine le glissement, sans lancer les couches l'une loin de l'autre.
-    fn part(&self, moved: Vec3, side: f32, fabric: &super::Fabric) -> Vec3 {
+    /// Moitié de la correction, l'autre couche fait l'autre, et ce qui, dans ce déplacement,
+    /// n'est pas de la vitesse : le contact arrête le rapprochement et freine le glissement, il
+    /// ne lance pas les couches l'une loin de l'autre.
+    fn part(&self, moved: Vec3, side: f32, fabric: &super::Fabric) -> (Vec3, Vec3) {
         let push = fabric.thickness - self.height * side;
         let slide = moved - self.carried;
+        // Chacune ne reprend que la moitié du rapprochement : à deux, elles l'arrêtent. Plus, et
+        // elles échangeraient leurs vitesses sans fin.
         let leaving = slide.dot(self.normal) * side;
-        let push = (0.5 * push).min(PART * STEP - leaving);
+        let stop = if leaving < 0.0 {
+            -0.5 * leaving
+        } else {
+            -leaving
+        };
+        let push = (0.5 * push).min(SPREAD * STEP + stop);
         if push <= 0.0 {
-            return Vec3::ZERO;
+            return (Vec3::ZERO, Vec3::ZERO);
         }
-        self.normal * (side * push) + rub(slide, self.normal, push, fabric.grip) * 0.5
+        let out = self.normal * side;
+        (
+            out * push + rub(slide, self.normal, push, fabric.grip) * 0.5,
+            out * (push - stop.max(0.0)).max(0.0),
+        )
     }
 }
 
@@ -1047,9 +1064,15 @@ fn against(
     let was: Vec3 = (0..3)
         .map(|k| other.before[ids[k] as usize] * bary[k])
         .sum();
+    let height = (p - close).dot(normal);
+    let aside = (p - close - normal * height).length();
+    if aside > other.shape.fabric.thickness {
+        // À côté d'un pli, pas en face.
+        return (face, None);
+    }
     let near = Neighbour {
         normal,
-        height: (p - close).dot(normal),
+        height,
         carried: close - was,
     };
     (face, Some(near))

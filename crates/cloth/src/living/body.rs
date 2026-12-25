@@ -11,6 +11,11 @@ const SEED_GAP: f32 = 0.025;
 /// Plus long côté d'un triangle (m) : au-delà, un repère serait trop loin de son bord.
 const LONGEST: f32 = 0.05;
 
+/// Épaisseur (m) sous laquelle un morceau du modèle en cache un autre.
+const HIDDEN: f32 = 0.06;
+/// Distance (m) sous laquelle un autre morceau prolonge la peau.
+const BESIDE: f32 = 0.03;
+
 /// Forme de la peau, sans sa pose.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Body {
@@ -119,13 +124,13 @@ impl Body {
             open.extend([[p, middle, r], [middle, q, r]]);
         }
         let weld = welded(&points);
-        let faces: Vec<[u32; 3]> = done
-            .into_iter()
-            .filter(|f| {
+        let (done, joined) = outer(&points, &weld, done);
+        let (faces, beside): (Vec<[u32; 3]>, Vec<bool>) = (done.into_iter().zip(joined))
+            .filter(|(f, _)| {
                 let [a, b, c] = f.map(|i| weld[i as usize]);
                 a != b && b != c && a != c
             })
-            .collect();
+            .unzip();
         let count = points.len();
         let mut pairs = Vec::new();
         for (k, face) in faces.iter().enumerate() {
@@ -143,9 +148,8 @@ impl Body {
         let shared = |a: u32, b: u32| {
             pairs.partition_point(|p| *p <= (a, b)) - pairs.partition_point(|p| *p < (a, b))
         };
-        let open = joined
-            .iter()
-            .map(|f| (0..3).any(|k| shared(f[k], f[(k + 1) % 3]) < 2))
+        let open = (joined.iter().zip(&beside))
+            .map(|(f, beside)| !beside && (0..3).any(|k| shared(f[k], f[(k + 1) % 3]) < 2))
             .collect();
         let mut taken: std::collections::HashMap<[i32; 3], Vec<Vec3>> =
             std::collections::HashMap::new();
@@ -234,8 +238,85 @@ impl Body {
     }
 }
 
+/// Morceau du modèle auquel appartient chaque triangle.
+pub(super) fn groups(points: &[Vec3], faces: &[[u32; 3]]) -> Vec<u32> {
+    joined_groups(&welded(points), faces)
+}
+
+fn joined_groups(weld: &[u32], faces: &[[u32; 3]]) -> Vec<u32> {
+    fn top(group: &mut [u32], mut i: u32) -> u32 {
+        while group[i as usize] != i {
+            group[i as usize] = group[group[i as usize] as usize];
+            i = group[i as usize];
+        }
+        i
+    }
+    let mut group: Vec<u32> = (0..weld.len() as u32).collect();
+    for f in faces {
+        let a = top(&mut group, weld[f[0] as usize]);
+        for i in &f[1..] {
+            let b = top(&mut group, weld[*i as usize]);
+            group[b as usize] = a;
+        }
+    }
+    faces
+        .iter()
+        .map(|f| top(&mut group, weld[f[0] as usize]))
+        .collect()
+}
+
+/// Retire les triangles cachés sous un autre morceau du modèle : la peau sous un short, le haut
+/// d'un bras dans l'épaule. Le tissu ne touche que ce qui se voit. Dit aussi quels triangles
+/// restants ont un autre morceau tout près : la peau continue là, même au bord de l'un.
+fn outer(points: &[Vec3], weld: &[u32], faces: Vec<[u32; 3]>) -> (Vec<[u32; 3]>, Vec<bool>) {
+    let groups = joined_groups(weld, &faces);
+    if groups.windows(2).all(|g| g[0] == g[1]) {
+        let alone = vec![false; faces.len()];
+        return (faces, alone);
+    }
+    let corners = |f: &[u32; 3]| f.map(|i| points[i as usize]);
+    let cell = |p: Vec3| (p / HIDDEN).floor().as_ivec3();
+    let mut near: std::collections::HashMap<[i32; 3], Vec<u32>> = std::collections::HashMap::new();
+    for (k, f) in faces.iter().enumerate() {
+        let [a, b, c] = corners(f);
+        near.entry(cell((a + b + c) / 3.0).to_array())
+            .or_default()
+            .push(k as u32);
+    }
+    let beside = |k: usize| {
+        let [a, b, c] = corners(&faces[k]);
+        let p = (a + b + c) / 3.0;
+        let at = cell(p);
+        let mut best = (HIDDEN * HIDDEN, 1.0);
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for z in -1..=1 {
+                    let list = near.get(&[at.x + x, at.y + y, at.z + z]);
+                    for &other in list.into_iter().flatten() {
+                        if groups[other as usize] == groups[k] {
+                            continue;
+                        }
+                        let [u, v, w] = corners(&faces[other as usize]);
+                        let close = nearest(p, [u, v, w]).0;
+                        let away = close.distance_squared(p);
+                        if away < best.0 {
+                            best = (away, (p - close).dot((v - u).cross(w - u)));
+                        }
+                    }
+                }
+            }
+        }
+        best
+    };
+    (0..faces.len())
+        .map(|k| (faces[k], beside(k)))
+        .filter(|(_, (_, height))| *height >= 0.0)
+        .map(|(f, (away, _))| (f, away < BESIDE * BESIDE))
+        .unzip()
+}
+
 /// Normales lissées ; les coutures d'image sont ignorées.
-fn smooth(points: &[Vec3], faces: &[[u32; 3]]) -> Vec<Vec3> {
+pub(super) fn smooth(points: &[Vec3], faces: &[[u32; 3]]) -> Vec<Vec3> {
     let weld = welded(points);
     let mut sum = vec![Vec3::ZERO; points.len()];
     for f in faces {
