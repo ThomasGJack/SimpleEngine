@@ -1,10 +1,10 @@
 //! Fonctions `crowd.*` (Luau) et outils `crowd_*` (MCP) de la phase 139 : files d'attente,
 //! groupes, abris au combat, réglage de l'évitement. Le mouvement lui-même est dans `se_nav`.
 
-use bevy_ecs::prelude::{Entity, Local, Query, Res, ResMut, With, Without};
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::FixedStep;
+use se_ecs::prelude::{Entity, Local, Query, Res, ResMut, With, Without};
 use se_ecs::{Name, Transform3d};
 use se_nav::{
     CrowdBodies, CrowdBody, NavAgent, NavCover, NavCrowd, NavGroup, NavMode, NavQueue,

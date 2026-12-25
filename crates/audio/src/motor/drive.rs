@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 
 use super::design::EngineSound;
 

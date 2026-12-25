@@ -1,8 +1,8 @@
 //! Dialogues à choix : nœuds, conditions (quêtes, objets, niveaux, drapeaux) et actions
 //! (lancer ou rendre une quête, donner, prendre, payer, poser un drapeau, embaucher).
 
-use bevy_ecs::component::Component;
 use se_command::EntityId;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

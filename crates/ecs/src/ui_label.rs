@@ -5,7 +5,7 @@
 //! d'écran aussi, et l'outil MCP `read_ui` le lit tel quel (même sans fenêtre) : l'IA sait
 //! ce que voit le joueur.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Texte affiché à l'écran.

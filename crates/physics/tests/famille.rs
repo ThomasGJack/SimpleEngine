@@ -2,8 +2,8 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::world::World;
 use se_ecs::{AttachedTo, Transform, Transform3d};
 use se_physics::{
     BodyKind, Collider, Collider3d, ColliderShape3d, Physics, Physics3d, Physics3dConfig,

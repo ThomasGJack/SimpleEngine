@@ -1,8 +1,8 @@
 //! `trail.*` : faire suivre un trajet Sillage (`.setrail`) à une entité pendant la partie. L'état
 //! est le composant `TrailPlayback`, qui marche aussi posé dans une scène, sans script.
 
-use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_script::api;
 use se_trail::{TrailLibrary, TrailMode, TrailPlayback};
 use serde_json::{Value, json};

@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

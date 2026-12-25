@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_assets::{AssetManifest, SyncReport, resolve_in};
 use se_core::{PreviousTransform, SceneOrder};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{EntityId, Sprite, SpriteFilter, Transform};
 use se_render::{TextureFilter, TextureId};
 

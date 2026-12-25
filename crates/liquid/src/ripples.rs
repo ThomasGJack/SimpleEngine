@@ -7,10 +7,10 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{LiquidTank, Transform3d};
 use se_physics::{BodyKind, Collider3d, RigidBody3d};
 

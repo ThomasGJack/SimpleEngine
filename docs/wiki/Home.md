@@ -56,5 +56,16 @@ Avant la sortie, lis [Plateformes](Plateformes), puis [Publier et vendre son jeu
 
 Tu peux [contribuer](Contribuer) sans écrire de code. Des [tâches faciles](https://github.com/ThomasGJack/SimpleEngine/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) sont réservées aux nouveaux venus.
 
+## Ce qui arrive
+
+La **feuille de route 3** a commencé le 25 décembre 2026. Son but : le réalisme à la portée d'un débutant. Chaque système sera comparé à des mesures et à des vidéos réelles, coûtera le moins possible en images par seconde et sera juste du premier coup, sans réglage. Elle avance par vagues :
+
+1. **A. Mesurer et partager le temps** (en cours) : tableau de fidélité, une seule porte vers l'ECS et sa mesure, simulation à détail variable, dix essais de physique de référence ;
+2. **B. Bases du réalisme** : lumière, corps, liquides, voiture, marche et matières ;
+3. **C. Ce qui s'appuie dessus**, puis **D. Nature, gestes et machines** ;
+4. **E. Petite IA**, qui apprend du calcul exact pour aller plus vite.
+
+À tout moment, des aides pour les débutants avancent à côté, à commencer par les écrans de chargement (en cours). Rien de tout cela n'est encore dans une version : le détail est dans la [feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md#feuille-de-route-3).
+
 > [!NOTE]
 > Le projet est jeune : la version 0.2.2 date du 25 décembre 2026. Ce wiki suit la branche `main`, qui peut avoir un peu d'avance sur elle. [Installer SimpleEngine](Installer-SimpleEngine) t'aide à choisir entre les deux.

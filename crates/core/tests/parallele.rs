@@ -5,9 +5,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::*;
 use se_core::{Engine, ParallelSystems, SystemFaults, TickPlan};
 use se_ecs::Transform3d;
+use se_ecs::prelude::*;
 
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 struct Speed(f32);

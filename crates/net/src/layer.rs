@@ -6,7 +6,7 @@
 //! les spectateurs de l'ancienne couche et apparaître pour ceux de la nouvelle, sans
 //! déconnexion (intérieur d'une maison, phase de quête, instance légère…).
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Couche d'une entité répliquée (absente = couche 0, le monde commun).

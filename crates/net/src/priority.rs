@@ -17,7 +17,7 @@
 //! - l'accumulation donne le **temps depuis le dernier envoi** : une entité lointaine finit
 //!   toujours par passer. La priorité retombe à 0 quand l'entité est envoyée.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Importance par défaut d'un joueur (ou d'un bot).

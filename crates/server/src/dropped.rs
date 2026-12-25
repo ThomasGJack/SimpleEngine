@@ -1,11 +1,11 @@
 //! Objets lâchés : un objet à porter sans corps physique tombe jusqu'au sol au lieu de rester
 //! suspendu là où étaient les mains.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Has, With};
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Has, With};
+use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use se_net::Player;
 use se_physics::{Collider3d, Physics3d, Physics3dConfig, QueryFilter3d, RayQuery3d, RigidBody3d};

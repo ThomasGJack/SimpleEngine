@@ -4,12 +4,12 @@
 //! le MCP en fait des `Command` annulables, le gameplay (bouton « monter » d'un joueur) les
 //! applique directement avec [`enter_vehicle`] / [`exit_vehicle`].
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Without;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, IdAllocator};
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::query::Without;
+use se_ecs::world::World;
 
 use crate::VehicleError;
 use crate::components::{Seated, Seats, Vehicle, VehicleAi};

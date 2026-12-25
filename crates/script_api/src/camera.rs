@@ -1,12 +1,12 @@
 //! `camera.*` : la caméra du jeu, une entité comme une autre (`Camera3d` ou [`Camera2d`]).
 //! Tout l'état est dans l'ECS : un script rechargé garde sa caméra.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{Command, EntityId, assign_ids, entity_by_id};
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, ComponentRegistry, Transform, Transform3d};
 use se_script::api;
 use serde::{Deserialize, Serialize};
@@ -56,7 +56,7 @@ pub struct ScriptCamera;
 #[must_use]
 pub fn is_scripted(world: &mut World) -> bool {
     world
-        .query_filtered::<(), bevy_ecs::query::With<ScriptCamera>>()
+        .query_filtered::<(), se_ecs::query::With<ScriptCamera>>()
         .iter(world)
         .next()
         .is_some()
@@ -127,9 +127,9 @@ pub(crate) const FUNCTIONS: Functions = &[
 /// `Camera2d`.
 pub(crate) fn camera_entity(world: &mut World) -> Option<(EntityId, Entity, bool)> {
     let mut cameras = world
-        .query_filtered::<(&EntityId, Entity, Option<&Camera3d>), bevy_ecs::query::Or<(
-            bevy_ecs::query::With<Camera3d>,
-            bevy_ecs::query::With<Camera2d>,
+        .query_filtered::<(&EntityId, Entity, Option<&Camera3d>), se_ecs::query::Or<(
+            se_ecs::query::With<Camera3d>,
+            se_ecs::query::With<Camera2d>,
         )>>();
     cameras
         .iter(world)

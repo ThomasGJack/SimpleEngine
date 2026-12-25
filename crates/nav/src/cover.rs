@@ -6,13 +6,13 @@
 //! mur. Il change d'abri dès que l'adversaire le contourne, et deux PNJ ne prennent pas la
 //! même place.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::system::{Query, Res};
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{FixedStep, Tick};
 use se_ecs::Transform3d;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::system::{Query, Res};
 use se_physics::{Physics3d, QueryFilter3d, RayQuery3d};
 use serde::{Deserialize, Serialize};
 
@@ -224,7 +224,7 @@ pub fn nav_step_cover(
         &mut NavAgent,
         &mut NavCover,
     )>,
-    others: Query<(&EntityId, &Transform3d), bevy_ecs::query::Without<NavCover>>,
+    others: Query<(&EntityId, &Transform3d), se_ecs::query::Without<NavCover>>,
     nav: Option<Res<NavWorld>>,
     physics: Option<Res<Physics3d>>,
     step: Option<Res<FixedStep>>,

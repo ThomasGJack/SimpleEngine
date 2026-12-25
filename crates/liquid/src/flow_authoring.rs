@@ -1,10 +1,10 @@
 //! Créer, régler et mesurer l'eau qui coule : étendues, sources, pompes, vannes, seaux versés.
 //! Les mêmes demandes servent au MCP, à Luau et à l'éditeur.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{Command, EntityId, entity_by_id};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
 };
@@ -202,7 +202,7 @@ fn positive_or_zero(name: &str, value: f32) -> Result<f32, String> {
     }
 }
 
-fn known<T: bevy_ecs::component::Component + Clone>(
+fn known<T: se_ecs::component::Component + Clone>(
     world: &mut World,
     id: EntityId,
     component: &str,
@@ -347,7 +347,7 @@ pub fn flow_command(world: &mut World, request: FlowRequest) -> Result<Plan, Str
             });
         }
         if request.reset {
-            let mut worn = world.query_filtered::<&EntityId, bevy_ecs::query::With<TerrainWear>>();
+            let mut worn = world.query_filtered::<&EntityId, se_ecs::query::With<TerrainWear>>();
             commands.extend(worn.iter(world).map(|id| Command::RemoveComponent {
                 id: *id,
                 name: TERRAIN_WEAR.to_owned(),

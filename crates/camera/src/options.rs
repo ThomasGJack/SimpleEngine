@@ -1,7 +1,7 @@
 //! Choix du joueur, lus dans les écrans du jeu : un menu d'options n'a qu'à nommer ses réglages
 //! `options.camera.*`, sans script.
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_ui::{AccessibilitySettings, UiFlow, UiValue};
 
 /// Tremblement, 0 à 100 ; 50 : celui du jeu.

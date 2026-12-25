@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::contact::{WORLD_SOUND_KIND, WorldSoundSender, WorldSounds};
 use se_ecs::Transform3d;
+use se_ecs::world::World;
 use se_net::{NetServer, Player};
 
 /// Hauteur des oreilles au-dessus de la position du joueur (m).

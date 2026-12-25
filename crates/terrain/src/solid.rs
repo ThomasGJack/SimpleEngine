@@ -14,11 +14,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::{Mut, World};
 use glam::{Vec2, Vec3};
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::{Mut, World};
 use se_physics::{
     BodyKind, CollisionLayer, Physics3d, RigidBody3d, StaticCollider3d, StaticShape3d,
 };

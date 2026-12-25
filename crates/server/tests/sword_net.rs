@@ -25,8 +25,6 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_anim::{
     AnimAssets, AnimEvents, Emote, advance_local, entity_joint_positions, held_transforms,
@@ -34,6 +32,8 @@ use se_anim::{
 };
 use se_combat::Health;
 use se_command::CommandHistory;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Animator, ComponentRegistry, MoveLock, Name, Transform3d};
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};

@@ -1,8 +1,8 @@
 //! Réglages et plan d'une ville vivante, identiques au serveur et chez chaque client.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::component::Component;
+use se_ecs::world::World;
 use se_ecs::{Name, ScatterField, Transform3d};
 use se_populate::{
     City, CityParams, Kit, Rect, SIDEWALK_HEIGHT, Side, Street, TrafficNetwork, default_kit,
@@ -412,7 +412,7 @@ pub fn spawn_forest(
     world: &mut World,
     city: &City,
     trees: u32,
-) -> (Vec<bevy_ecs::entity::Entity>, u64) {
+) -> (Vec<se_ecs::entity::Entity>, u64) {
     let mut entities = Vec::new();
     let mut placed = 0u64;
     if trees == 0 {

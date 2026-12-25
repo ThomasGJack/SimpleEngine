@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

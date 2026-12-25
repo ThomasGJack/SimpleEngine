@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::resource::Resource;
 use glam::{DVec2, Vec2, Vec3};
 use se_ecs::Environment;
+use se_ecs::resource::Resource;
 use se_sky::Outflow;
 
 use crate::flow::FlowMap;

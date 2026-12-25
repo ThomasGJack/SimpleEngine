@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_gas::{
     Plan, blast_command, describe_point, describe_state, ignite_command, link_command,
     piston_command, volume_command,

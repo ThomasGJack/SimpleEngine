@@ -26,10 +26,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::AnimAssets;

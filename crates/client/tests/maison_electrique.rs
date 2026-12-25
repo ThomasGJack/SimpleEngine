@@ -7,8 +7,8 @@
 
 use std::path::Path;
 
-use bevy_ecs::entity::Entity;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Cable, Device, Electric, Heat, Name, Power};
 
 struct House(Engine);

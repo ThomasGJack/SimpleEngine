@@ -11,13 +11,13 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
 use se_command::entity_by_id;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, With};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{EntityId, LiquidFlow, LiquidSource, LiquidTank, Transform3d, Water};
 use se_matter::Fluid;
 use se_physics::{NearSolid, Physics3d, QueryFilter3d};

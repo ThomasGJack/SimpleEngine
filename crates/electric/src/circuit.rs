@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
+use se_ecs::entity::Entity;
 use se_ecs::{BulbKind, Cable, Device, Electric, ElectricState, Fault, Pole, Power};
 use se_matter::{Conductor, STEFAN_BOLTZMANN};
 

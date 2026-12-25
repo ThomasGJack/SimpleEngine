@@ -1,6 +1,6 @@
 //! Phase 111 : un système qui panique est isolé, signalé et désactivé ; la partie continue.
 //!
-//! `bevy_ecs` attrape la panique d'un système et la confie à un gestionnaire d'erreurs :
+//! L'ECS attrape la panique d'un système et la confie à un gestionnaire d'erreurs :
 //! [`capture_error`] la note au lieu de la relancer. À la fin du tick, [`crate::Engine`] range
 //! la faute dans la ressource [`SystemFaults`] et ne lance plus ce système. Les autres
 //! systèmes du tick, le réseau et les sauvegardes ne sont pas touchés.
@@ -12,9 +12,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use bevy_ecs::error::{BevyError, ErrorContext, Severity};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::error::{ErrorContext, Severity, SystemError};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde::Serialize;
 
 /// Fautes gardées en mémoire (les plus anciennes partent d'abord).
@@ -126,7 +126,7 @@ thread_local! {
 
 /// Lance l'ordonnancement d'un moteur sur ce fil. Un système en panique sur un autre fil
 /// (phase 112) n'a pas accès à ce moteur : sa faute voyage dans une panique, que l'exécuteur de
-/// `bevy_ecs` rend ici une fois tous les systèmes finis.
+/// L'ECS rend ici une fois tous les systèmes finis.
 ///
 /// Renvoie `false` si c'est arrivé : l'exécuteur doit être remplacé (son état n'a pas été remis
 /// à zéro). Avec deux paniques au même tick, la seconde est vue au tick suivant.
@@ -154,7 +154,7 @@ pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// Gestionnaire d'erreurs du moteur : note la faute, ne relance jamais la panique.
-pub(crate) fn capture_error(mut error: BevyError, context: ErrorContext) {
+pub(crate) fn capture_error(mut error: SystemError, context: ErrorContext) {
     let fatal = matches!(error.severity(), Severity::Error | Severity::Panic);
     if !fatal {
         return;

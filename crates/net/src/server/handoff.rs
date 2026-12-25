@@ -17,9 +17,9 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec2;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Name, Sprite, Transform};
 use serde::{Deserialize, Serialize};
 

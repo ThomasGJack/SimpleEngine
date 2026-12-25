@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::resource::Resource;
 use glam::Vec3;
+use se_ecs::component::Component;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 /// Écart entre deux points de la courbe calculée (m).

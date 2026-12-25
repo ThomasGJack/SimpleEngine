@@ -4,11 +4,11 @@
 //! propriétaire (un `Terrain`, une ville…) dont le fichier ou les réglages font foi. Le
 //! monde physique n'en garde qu'un cache, retiré avec l'entité.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::shape::{HeightField, HeightFieldCellStatus, HeightFieldFlags, TriMeshFlags};
 use rapier3d::prelude as rp;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 use crate::PhysicsError;
 use crate::layers::{CollisionLayer, CollisionMask};

@@ -105,9 +105,8 @@ Une brique extérieure est choisie de préférence en Rust. Les exceptions sont 
 ## Ce qui n'est pas prêt
 
 - iOS n'est pas pris en charge, et Android n'a pas encore été mesuré sur un vrai téléphone.
-- L'essai de 1 000 joueurs pendant 24 heures d'affilée reste à faire.
-- Les API et les formats peuvent encore changer : le projet est en version 0.1.
+- Les API et les formats peuvent encore changer : le projet est en version 0.2.
 
-La [feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md) montre ce qui est terminé et ce qui vient.
+La [feuille de route](https://github.com/ThomasGJack/SimpleEngine/blob/main/ROADMAP.md) montre ce qui est terminé et ce qui vient. La feuille de route 3, commencée le 25 décembre 2026, vise un réalisme comparé au réel, presque gratuit en images par seconde ; rien n'en est encore livré.
 
 Suite : [les mesures et comment les refaire](Performances), [l'architecture](Architecture) ou [le rendu 2D et 3D](Rendu-2D-et-3D).

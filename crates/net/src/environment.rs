@@ -3,9 +3,9 @@
 //!
 //! Sert au serveur vers ses joueurs, et entre les zones d'un même monde (`se_shard`).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{Environment, LivingSky, YearClock};
 
 /// Environnement d'un monde et son ciel vivant (phase 159).

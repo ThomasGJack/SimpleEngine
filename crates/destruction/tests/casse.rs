@@ -2,7 +2,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::Engine;
@@ -10,6 +9,7 @@ use se_destruction::{
     Anchors, Breakable, DestructionSettings, Rubble, RubbleShards, Ruins,
     install_physics_with_destruction, weaken,
 };
+use se_ecs::entity::Entity;
 use se_ecs::{RealMaterial, Transform3d, Water};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, KinematicMass, Physics3d,

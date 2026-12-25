@@ -480,6 +480,16 @@ li:not(.fait) > .fiche__etat, .fiche__etat--avenir { color: var(--accent); backg
 .horizon h3 { font-size: 1.4rem; margin: 6px 0; }
 .horizon__liste { list-style: none; padding: 0; margin: 16px auto 0; max-width: 640px; display: grid; gap: 8px; text-align: left; }
 .horizon__liste li { background: var(--panel); border: 1px solid var(--bord); border-radius: 10px; padding: 12px 14px; }
+.fdr3 { margin: 0 auto 40px; max-width: 860px; padding: 26px 24px; border-radius: 16px; border: 1px solid var(--bord); background: radial-gradient(700px 220px at 50% 0, rgba(240, 138, 60, .10), transparent 70%), var(--panel); }
+.fdr3 h3 { font-size: 1.35rem; margin: 6px 0 10px; }
+.fdr3 > p { color: var(--texte-2); }
+.fdr3 > p b { color: var(--texte); }
+.fdr3__vagues { list-style: none; padding: 0; margin: 18px 0 0; display: grid; gap: 8px; }
+.fdr3__vagues li { background: var(--bg-2); border: 1px solid var(--bord); border-radius: 10px; padding: 11px 14px; }
+.fdr3__vagues li.fdr3__encours { border-color: rgba(240, 138, 60, .55); }
+.fdr3__vagues small { display: block; color: var(--texte-2); font-size: .86rem; margin-top: 3px; }
+.fdr3__etat { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; font-size: .74rem; font-weight: 600; background: rgba(240, 138, 60, .18); color: var(--texte); }
+.fdr3__etat--prevu { background: transparent; border: 1px solid var(--bord); color: var(--texte-2); font-weight: 500; }
 .horizon__liste small { display: block; color: var(--texte-2); font-size: .86rem; margin-top: 2px; }
 
 @media (max-width: 620px) {

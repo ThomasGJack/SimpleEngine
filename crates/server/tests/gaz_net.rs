@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use bevy_ecs::world::World;
 use se_command::CommandHistory;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Model3d, Name, SmokeFire, Transform3d};
 use se_mcp::{McpLog, McpRequest, RunState, ToolContext, handle_request};
 use se_net::{ClientOptions, MoveInput, NetClient, ServerConfig};

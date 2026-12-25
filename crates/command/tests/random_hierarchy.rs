@@ -4,9 +4,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::world::World;
 use se_command::{Command, CommandHistory, CommandSource, EntityId, world_snapshot};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde_json::{Value, json};
 
 /// Tirages, et dimension du monde de l'essai.

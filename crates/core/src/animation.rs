@@ -1,8 +1,8 @@
 //! Avance des animations squelettiques (phase 18) : le temps de chaque [`Animator`] vit dans
 //! l'ECS et progresse à pas fixe, comme le reste de la logique.
 
-use bevy_ecs::system::{Query, Res};
 use se_ecs::Animator;
+use se_ecs::system::{Query, Res};
 
 use crate::FixedStep;
 

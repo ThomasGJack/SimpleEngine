@@ -3,11 +3,11 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::entity::Entity;
 use client::capture::Capturer;
 use glam::Vec3;
 use se_anim::{ActiveRagdoll, AnimGraph, GroundProvider, install_anim};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Name, Transform3d};
 use se_mcp::ScreenshotRequest;
 use se_physics::{ground_height_3d, register_physics3d_components};

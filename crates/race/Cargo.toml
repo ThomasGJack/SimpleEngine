@@ -20,7 +20,6 @@ se_script.workspace = true
 se_audio.workspace = true
 se_ui.workspace = true
 se_gen.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

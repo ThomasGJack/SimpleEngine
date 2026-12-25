@@ -1,8 +1,6 @@
 //! Démolition : un boulet part vers le point touché ; murs, vitres et caisses cassent selon
 //! leur vraie matière (`se_destruction`).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
 use glam::Vec3;
 use se_command::{EntityId, assign_ids};
 use se_core::Engine;
@@ -10,6 +8,8 @@ use se_destruction::{
     DestructionSettings, ObjectKind, ObjectRequest, Ruins, install_physics_with_destruction,
     object_command,
 };
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
 use se_ecs::{Environment, Material3d, Pattern, RealMaterial, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 

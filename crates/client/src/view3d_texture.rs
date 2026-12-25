@@ -6,10 +6,10 @@
 use std::path::Path;
 
 use anyhow::Result;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Mat4, Vec3};
 use se_ecs::ComponentRegistry;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_render::{
     Camera3d, FieldId, FieldSettings, GpuContext, ModelData, RenderError, Renderer3d,
     ScatterInstance, ShaderId,

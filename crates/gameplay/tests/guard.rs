@@ -3,11 +3,11 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{EntityId, SenseEvent, Signal, Signals, assign_ids};
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
 use se_gameplay::{GameData, GameplayConfig, install};
 use se_nav::{CrowdSettings, NavConfig, build_nav_world, install_nav};
 use se_physics::{Collider3d, ColliderShape3d, Physics3dConfig, install_physics3d};

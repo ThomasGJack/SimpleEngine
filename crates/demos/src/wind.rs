@@ -1,10 +1,10 @@
 //! Tempête : le vent réel du moteur (`se_wind`) pousse chaque objet selon sa forme et son poids.
 //! Le mur abrite ce qui est derrière lui.
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::assign_ids;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{
     Environment, GrassField, Material3d, ParticleBlend, ParticleEmitter, Pattern, SmokeFire,
     Transform3d, Weather,
