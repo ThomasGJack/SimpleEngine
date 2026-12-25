@@ -12,6 +12,7 @@ use super::rail::{Rail, RailTrack, Rails, connect};
 use super::state::LandState;
 use super::units::sync_units;
 use crate::models::write_glb;
+use crate::solid::any;
 use crate::workshop::shape::{METAL, Pose, Sketch, quad};
 
 /// Début du chemin d'un tronçon de voie dessiné.
@@ -43,6 +44,9 @@ struct Drawn {
 /// Recalcule la ressource [`Rails`] si une voie a changé. L'ordre des voies ne dépend que de
 /// leur forme : il est le même sur le serveur et chez chaque client.
 pub fn refresh_rails(world: &mut World) {
+    if !any::<RailTrack>(world) && !world.contains_resource::<Drawn>() {
+        return;
+    }
     let tracks: Vec<&RailTrack> = world.query::<&RailTrack>().iter(world).collect();
     let same = world
         .get_resource::<Drawn>()
@@ -81,6 +85,9 @@ fn pieces(rail: &Rail) -> (usize, f32) {
 }
 
 fn draw_rails(world: &mut World) {
+    if !world.contains_resource::<Drawn>() {
+        return;
+    }
     let rails = world.get_resource::<Rails>().cloned().unwrap_or_default();
     let now: Vec<u32> = rails.0.iter().map(|r| r.id).collect();
     let Some(mut drawn) = world.get_resource_mut::<Drawn>() else {
@@ -117,7 +124,10 @@ fn draw_rails(world: &mut World) {
 pub fn refresh(world: &mut World) {
     refresh_rails(world);
     draw_rails(world);
-    let shown = world.remove_resource::<ShownLand>().unwrap_or_default();
+    let shown = world
+        .get_resource_mut::<ShownLand>()
+        .map(|mut s| std::mem::take(&mut *s))
+        .unwrap_or_default();
     sync_units(world, &shown.0);
     if !shown.0.is_empty() {
         world.insert_resource(shown);

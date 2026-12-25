@@ -10,7 +10,7 @@ use std::sync::Arc;
 use se_command::MatterLibrary;
 use se_ecs::RealMaterial;
 use se_ecs::change_detection::{DetectChanges, Tick};
-use se_ecs::entity::Entity;
+use se_ecs::entity::{Entity, EntityHash};
 use se_ecs::world::World;
 use se_matter::{Library, Surface};
 
@@ -76,7 +76,7 @@ struct Known {
 
 #[derive(Debug, Clone, Default)]
 struct Table {
-    skins: HashMap<Entity, Skin>,
+    skins: HashMap<Entity, Skin, EntityHash>,
     known: Vec<Known>,
     /// Contact des matières `i` et `j`, dans les deux ordres.
     contacts: HashMap<(usize, usize), [f32; 3]>,

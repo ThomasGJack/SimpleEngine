@@ -15,7 +15,7 @@ use rapier3d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
 use se_ecs::component::Component;
-use se_ecs::entity::{Entity, EntityIndexSet};
+use se_ecs::entity::{Entity, EntityHash, EntityIndexSet};
 use se_ecs::lifecycle::RemovedComponents;
 use se_ecs::query::{Changed, Or, QueryState, With};
 use se_ecs::resource::Resource;
@@ -369,6 +369,9 @@ pub struct Physics3dStats {
     pub removed: usize,
     /// Sous-pas du dernier tick.
     pub substeps: usize,
+    /// Rien d'autre que des corps cinématiques n'était éveillé, et ils n'approchaient de rien : ils
+    /// ont été posés à leur place, sans vrai pas.
+    pub glided: bool,
     /// Fils de calcul utilisés.
     pub threads: usize,
     /// Trop de corps bougent : le dernier tick a fait moins de sous-pas (voir
@@ -699,6 +702,16 @@ struct KinematicMove {
     to: rp::Pose,
 }
 
+impl KinematicMove {
+    /// Pose à la fraction `t` du trajet.
+    fn at(&self, t: f32) -> rp::Pose {
+        rp::Pose::from_parts(
+            self.from.translation.lerp(self.to.translation, t.into()),
+            self.from.rotation.slerp(self.to.rotation, t.into()),
+        )
+    }
+}
+
 /// Morceau de décor immobile rendu par [`Physics3d::scenery`].
 #[derive(Clone)]
 pub struct Scenery3d {
@@ -766,8 +779,9 @@ struct Entry {
 /// État de la simulation 3D (ressource ECS, reconstruite depuis l'ECS).
 #[derive(Resource)]
 pub struct Physics3d {
-    world: rp::PhysicsWorld,
-    links: HashMap<Entity, Link>,
+    /// Dans sa propre mémoire : plus de cent Ko, que chaque échange de la ressource recopierait.
+    world: Box<rp::PhysicsWorld>,
+    links: HashMap<Entity, Link, EntityHash>,
     seen: SeenBodies,
     /// Contacts du pas en cours (phase 135).
     contacts: ContactRecorder3d,
@@ -777,9 +791,9 @@ pub struct Physics3d {
     /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
     removed_colliders: Vec<(rp::ColliderHandle, Option<(u64, bool)>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
-    known: HashSet<Entity>,
+    known: HashSet<Entity, EntityHash>,
     /// Entités ignorées, avec la raison (gardées tant qu'elles ne changent pas).
-    skipped: HashMap<Entity, (SortKey, PhysicsError)>,
+    skipped: HashMap<Entity, (SortKey, PhysicsError), EntityHash>,
     warnings: Vec<PhysicsError>,
     warnings_dirty: bool,
     /// Tick ECS de la dernière synchronisation (détection de changement).
@@ -823,6 +837,8 @@ pub struct Physics3d {
     /// Pilotes des sous-pas, dans l'ordre des entités.
     drivers: BTreeMap<Entity, Box<dyn PhysicsDriver>>,
     kinematic_moves: Vec<KinematicMove>,
+    /// Tampon des mêmes déplacements, pour un tick sans vrai pas.
+    glides: Vec<rp::KinematicGlide>,
     /// Durée du tick en cours (s).
     tick_dt: f32,
     /// Objets attachés les uns aux autres.
@@ -878,10 +894,10 @@ impl Reaction {
 impl Default for Physics3d {
     fn default() -> Self {
         Self {
-            world: rp::PhysicsWorld {
+            world: Box::new(rp::PhysicsWorld {
                 narrow_phase: rp::NarrowPhase::with_query_dispatcher(crate::boxes::Dispatcher),
                 ..rp::PhysicsWorld::default()
-            },
+            }),
             links: Default::default(),
             seen: Default::default(),
             contacts: Default::default(),
@@ -914,6 +930,7 @@ impl Default for Physics3d {
             scenery_revision: 0,
             drivers: Default::default(),
             kinematic_moves: Default::default(),
+            glides: Vec::new(),
             tick_dt: Default::default(),
             families: Default::default(),
             pairs: Default::default(),
@@ -1227,25 +1244,49 @@ impl Physics3d {
         self.listened = world.contains_resource::<ContactKnocks>();
         self.prepare(world, &config);
         let active = self.handles.len();
+        let count = self.rhythm(dt, active, &config);
+        self.stats.substeps = count;
+        self.stats.glided = self.coast(count);
+        if self.stats.glided {
+            self.newborn = 0;
+            self.finish(world);
+            self.since = Some(world.increment_change_tick());
+            self.stats.threads = 1;
+            self.lines.stretch(world, &self.joints, &self.world);
+            self.count_up(
+                [started, synced_at, web_time::Instant::now()],
+                [synced, 0, removed],
+            );
+            return;
+        }
         let mut workers = std::mem::take(&mut self.workers);
         // Des morceaux encore emboîtés se touchent tous : leur premier pas est le plus lourd.
         let load = active + 3 * std::mem::take(&mut self.newborn);
         let ((stepped, written), threads) = workers.run(config.threads, load, || {
-            self.advance(world, dt, active, &config);
+            self.advance(world, dt, count);
             let stepped = web_time::Instant::now();
             (stepped, self.write_back_all(world))
         });
         self.workers = workers;
         self.stats.threads = threads;
         self.lines.stretch(world, &self.joints, &self.world);
+        self.count_up([started, synced_at, stepped], [synced, written, removed]);
+    }
+
+    /// Bilan du tick : début, fin de la recopie, fin du calcul ; corps recopiés, réécrits,
+    /// retirés.
+    fn count_up(&mut self, at: [web_time::Instant; 3], bodies: [usize; 3]) {
+        let [started, synced_at, stepped] = at;
+        let [synced, written_back, removed] = bodies;
         let done = web_time::Instant::now();
         self.stats = Physics3dStats {
             bodies: self.body_count(),
             active_bodies: self.world.islands.active_bodies().count(),
             synced,
-            written_back: written,
+            written_back,
             removed,
             substeps: self.stats.substeps,
+            glided: self.stats.glided,
             threads: self.stats.threads,
             reduced: self.stats.reduced,
             statics: self.static_count(),
@@ -1493,9 +1534,14 @@ impl Physics3d {
         self.push_external_forces(world);
     }
 
-    /// Un tick de simulation, contacts signalés aux scripts.
-    fn advance(&mut self, world: &mut World, dt: f32, active: usize, config: &Physics3dConfig) {
-        self.stats.substeps = self.substeps(dt, active, config);
+    /// Un tick de simulation en `count` sous-pas, contacts signalés aux scripts.
+    fn advance(&mut self, world: &mut World, dt: f32, count: usize) {
+        self.substeps(dt, count);
+        self.finish(world);
+    }
+
+    /// Après le pas : forces oubliées, contacts et chocs signalés.
+    fn finish(&mut self, world: &mut World) {
         self.clear_external_forces();
         self.statics_changed = false;
         self.report_contacts(world);
@@ -1637,8 +1683,9 @@ impl Physics3d {
         }
     }
 
-    /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
-    fn substeps(&mut self, dt: f32, active: usize, config: &Physics3dConfig) -> usize {
+    /// Choisit le nombre de sous-pas égaux d'un tick de `dt` secondes et règle les contacts en
+    /// conséquence. Renvoie ce nombre.
+    fn rhythm(&mut self, dt: f32, active: usize, config: &Physics3dConfig) -> usize {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
         let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
         let full = steps(config.substep_rate);
@@ -1670,6 +1717,40 @@ impl Physics3d {
         p.soft_bodies.contact_stiffening = 1.0;
         // Résolution directe jusqu'aux plus gros maillages permis : elle est gardée d'un pas à l'autre.
         p.soft_bodies.fem.max_dense_dofs = 4000;
+        count
+    }
+
+    /// Tick où rien d'autre que des corps cinématiques n'est éveillé, et où ils ne s'approchent
+    /// de rien : les poser à leur place donne le même résultat qu'un vrai pas, pour bien moins
+    /// cher (cent voitures sur une route vide). Renvoie faux, sans avoir rien changé, s'il faut
+    /// un vrai pas.
+    fn coast(&mut self, count: usize) -> bool {
+        if self.new_bodies || !self.drivers.is_empty() {
+            return false;
+        }
+        let mut glides = std::mem::take(&mut self.glides);
+        glides.clear();
+        glides.extend(self.kinematic_moves.iter().map(|m| rp::KinematicGlide {
+            body: m.body,
+            before: if count == 1 {
+                m.from
+            } else {
+                m.at((count - 1) as f32 / count as f32)
+            },
+            to: m.to,
+        }));
+        let done = self.world.glide(&glides);
+        self.glides = glides;
+        if done {
+            self.reactions = std::mem::take(&mut self.owed);
+            self.knocks.quiet();
+        }
+        done
+    }
+
+    /// Avance d'un tick de `dt` secondes en `count` sous-pas égaux.
+    fn substeps(&mut self, dt: f32, count: usize) {
+        let h = dt / count as f32;
         self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();
@@ -1680,14 +1761,7 @@ impl Physics3d {
             let t = i as f32 / count as f32;
             for m in &self.kinematic_moves {
                 if let Some(rb) = self.world.bodies.get_mut(m.body) {
-                    let next = if i == count {
-                        m.to
-                    } else {
-                        rp::Pose::from_parts(
-                            m.from.translation.lerp(m.to.translation, t.into()),
-                            m.from.rotation.slerp(m.to.rotation, t.into()),
-                        )
-                    };
+                    let next = if i == count { m.to } else { m.at(t) };
                     rb.set_next_kinematic_position(next);
                 }
             }
@@ -1707,7 +1781,6 @@ impl Physics3d {
             self.collect_reactions();
         }
         self.drivers = drivers;
-        count
     }
 
     /// Ajoute les impulsions de contact des corps dynamiques sur les véhicules cinématiques :
@@ -1980,6 +2053,7 @@ impl Physics3d {
         let Some(link) = self.links.get_mut(&entry.entity) else {
             return Ok(());
         };
+        link.id = entry.id;
         let seen = match link.body {
             Some(body) => self.seen.get_mut(body).unwrap_or(&mut link.placed),
             None => &mut link.placed,
@@ -1988,24 +2062,28 @@ impl Physics3d {
         let moved = before.position != t.position() || before.rotation != t.rotation;
         match (link.body, entry.body) {
             (Some(handle), Some(body)) => {
+                if body.kind == BodyKind::Kinematic {
+                    // Lu sans `get_mut`, qui compterait comme un changement à prendre en compte.
+                    let Some(rb) = self.world.bodies.get(handle).filter(|_| moved) else {
+                        return Ok(());
+                    };
+                    let (from, to) = (*rb.position(), pose(t));
+                    let jump = single((from.translation - to.translation).length());
+                    if jump <= TELEPORT_SPEED * self.tick_dt {
+                        self.kinematic_moves.push(KinematicMove {
+                            body: handle,
+                            from,
+                            to,
+                        });
+                    } else if let Some(rb) = self.world.bodies.get_mut(handle) {
+                        rb.set_position(to, true);
+                    }
+                    return Ok(());
+                }
                 let Some(rb) = self.world.bodies.get_mut(handle) else {
                     return Ok(());
                 };
-                if body.kind == BodyKind::Kinematic {
-                    if moved {
-                        let (from, to) = (*rb.position(), pose(t));
-                        let jump = single((from.translation - to.translation).length());
-                        if jump > TELEPORT_SPEED * self.tick_dt {
-                            rb.set_position(to, true);
-                        } else {
-                            self.kinematic_moves.push(KinematicMove {
-                                body: handle,
-                                from,
-                                to,
-                            });
-                        }
-                    }
-                } else if moved {
+                if moved {
                     rb.set_position(pose(t), true);
                 }
                 if body.kind == BodyKind::Dynamic {
@@ -2026,7 +2104,6 @@ impl Physics3d {
         if moved && link.is_scenery() {
             self.scenery_revision += 1;
         }
-        link.id = entry.id;
         Ok(())
     }
 
@@ -2246,6 +2323,10 @@ impl Physics3d {
     }
 }
 
+/// Monde physique vide, gardé pour remplacer le vrai pendant [`physics3d_step`].
+#[derive(Resource, Default)]
+struct Stand(Option<Box<Physics3d>>);
+
 /// Système exclusif : un pas de physique 3D par tick.
 pub fn physics3d_step(world: &mut World) {
     let dt = world
@@ -2254,12 +2335,23 @@ pub fn physics3d_step(world: &mut World) {
     let mut config = *world.get_resource_or_insert_with(Physics3dConfig::default);
     world.get_resource_or_insert_with(Physics3d::default);
     crate::controller::step_3d(world, dt);
-    world.resource_scope(|world, mut physics: Mut<Physics3d>| {
-        if let Some(budget) = physics.scene_budget(world) {
-            config.full_detail_bodies = budget.full_detail_bodies as usize;
-        }
-        physics.step(world, dt, config);
-    });
+    // Sorti du monde le temps du pas, un monde vide à sa place. `resource_scope` retirerait la
+    // ressource puis la remettrait : bien plus long, à chaque tick, que d'en échanger le contenu.
+    let mut stand = world.get_resource_or_insert_with(Stand::default);
+    let mut physics = stand.0.take().unwrap_or_default();
+    std::mem::swap(
+        &mut *physics,
+        &mut *world.get_resource_or_insert_with(Physics3d::default),
+    );
+    if let Some(budget) = physics.scene_budget(world) {
+        config.full_detail_bodies = budget.full_detail_bodies as usize;
+    }
+    physics.step(world, dt, config);
+    std::mem::swap(
+        &mut *physics,
+        &mut *world.get_resource_or_insert_with(Physics3d::default),
+    );
+    world.get_resource_or_insert_with(Stand::default).0 = Some(physics);
 }
 
 /// Enregistre « RigidBody3d » et « Collider3d ». Sans effet s'ils le sont déjà : plusieurs

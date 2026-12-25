@@ -425,8 +425,20 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
     let mut hits = Vec::new();
     let mut crashes = Vec::new();
     if !pairs.is_empty() {
+        // Seules celles qui ont une voisine sont recopiées ; elles gardent leur ordre.
+        let mut place = vec![usize::MAX; spots.len()];
+        for &(i, j) in &pairs {
+            (place[i], place[j]) = (0, 0);
+        }
+        for (rank, p) in place.iter_mut().filter(|p| **p == 0).enumerate() {
+            *p = rank;
+        }
+        let pairs: Vec<_> = pairs.iter().map(|&(i, j)| (place[i], place[j])).collect();
         let mut cars: Vec<Car> = found
             .into_iter()
+            .zip(&place)
+            .filter(|(_, p)| **p != usize::MAX)
+            .map(|(car, _)| car)
             .map(|(_, _, entity, v, state, driven, shell, hull)| {
                 let hull = hull
                     .cloned()
