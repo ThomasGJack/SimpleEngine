@@ -4,7 +4,7 @@
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_vehicle::equipment::Gearbox;
-use se_vehicle::mechanics::{STOPPED, health_of};
+use se_vehicle::mechanics::{STOPPED, bench_wheels, health_of};
 use se_vehicle::mechanism::Drive;
 use se_vehicle::real::engine::likely_gear;
 use se_vehicle::real::state::ENGINE_CUT;
@@ -65,7 +65,12 @@ pub(super) fn drive(
         }
     };
     let own_mechanics = world.get::<VehicleMechanics>(car);
-    let creeps = gear != 0 && motion.speed.abs() < CREEP && gas < 0.2;
+    let bench = motion.speed.abs() < 0.3 && own_mechanics.is_some_and(|m| m.bench);
+    let rolled = match real.filter(|_| bench && running && !shifting) {
+        Some(p) => bench_wheels(p, gear, motion.rpm).map(|w| w * motion.dt.clamp(-0.2, 0.2)),
+        None => motion.rolled,
+    };
+    let creeps = !bench && gear != 0 && motion.speed.abs() < CREEP && gas < 0.2;
     Drive {
         running,
         rpm: motion.rpm,
@@ -74,7 +79,7 @@ pub(super) fn drive(
         clutch: f32::from(u8::from(shifting || creeps)),
         gear,
         steer: motion.steer,
-        rolled: motion.rolled,
+        rolled,
         turn: lights.turn,
         faults: own_mechanics.map(|m| m.faults.clone()).unwrap_or_default(),
         dead: 1.0 - health.power(),

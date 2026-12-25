@@ -513,6 +513,7 @@ impl CarViews {
         let own = world.get::<VehicleEquipment>(row.entity);
         let own = own.unwrap_or(&self.plain);
         let drive = engine::drive(world, row.entity, vehicle, own, &view.motion);
+        view.motion.bench(drive.rolled, own.pace());
         let dt = view.motion.dt;
         let mechanics = world.get::<VehicleMechanics>(row.entity);
         let hood = view.mechanism.hood.max(own.hood);

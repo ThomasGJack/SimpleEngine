@@ -97,6 +97,39 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::SET,
         },
         ToolDef {
+            name: "vehicle_mechanics",
+            description: "Montre et règle la mécanique visible de la voiture `id` : moteur, boîte, différentiel, échappement et roulements calculés d'après ses réglages ; toute voiture en a une, rien à assembler. `view` suffit pour commencer : closed (rien), hood (capot ouvert), transparent, section (carters coupés du côté de l'œil), exploded (pièces écartées et nommées) ; une voiture sans conducteur tourne alors au banc et au ralenti. `gear` : -1 marche arrière, 0 point mort, 1 à 8 (passe en boîte manuelle). `slow_motion` : 0.001 à 1, vitesse de la mécanique à l'écran. `focus` : engine, gearbox, differential, exhaust, bearings ou all, groupe montré seul ; `exploded` : 0 à 1 ; `section`, `transparent`, `labels` (noms des pièces dans la langue du joueur), `flow` (trajet du couple en orange, temps de chaque cylindre en couleur), `bench` (moteur en marche sans conducteur, roues motrices dans le vide) : true ou false. Choisir : `cylinders` de 1 à 12 et `layout` en_ligne, v, a_plat ou electrique (own : celui de la voiture), l'image et le bruit changent, pas la puissance ; `gears` : démultiplications de la boîte, ex. [3.5, 2.0, 1.37, 1.0, 0.82]. Démonter : `remove` et `refit` (nom ou liste, refit \"all\" remonte tout), `replace` : {\"flywheel\": \"models/volant.glb\"}. Pannes : `faults` {\"dead_cylinders\": [3], \"belt\": true, \"timing\": true, \"mount\": true, \"gear\": 2}, qui changent l'image, le bruit et la conduite ; `repair: true` remet tout à neuf. Sans champ : lit l'état (cylindrée, ordre d'allumage, dents, vitesse de chaque arbre, santé, noms des pièces) ; `parts` : engine, gearbox, differential, exhaust, bearings ou all, donne en plus l'état et la vitesse de chaque pièce. Se placer ensuite avec screenshot (`eye`, `look_at`). Annulable.",
+            schema: object(
+                json!({
+                    "id": { "type": "integer", "minimum": 1 },
+                    "view": { "type": "string", "enum": ["closed", "hood", "transparent", "section", "exploded"] },
+                    "gear": { "type": "integer", "minimum": -1, "maximum": 8 },
+                    "slow_motion": { "type": "number", "minimum": 0.001, "maximum": 1 },
+                    "focus": { "type": "string", "enum": ["all", "engine", "gearbox", "differential", "exhaust", "bearings"] },
+                    "exploded": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "section": { "type": "boolean" },
+                    "transparent": { "type": "boolean" },
+                    "hood": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "labels": { "type": "boolean" },
+                    "flow": { "type": "boolean" },
+                    "bench": { "type": "boolean" },
+                    "cylinders": { "type": "integer", "minimum": 0, "maximum": 12 },
+                    "layout": { "type": "string", "enum": ["own", "en_ligne", "v", "a_plat", "electrique"] },
+                    "gears": { "type": "array", "items": { "type": "number" }, "minItems": 1, "maxItems": 8 },
+                    "gearbox": { "type": "string", "enum": ["automatic", "manual"] },
+                    "remove": {},
+                    "refit": {},
+                    "replace": { "type": "object" },
+                    "faults": { "type": "object" },
+                    "repair": { "type": "boolean" },
+                    "parts": { "type": "string", "enum": ["all", "engine", "gearbox", "differential", "exhaust", "bearings"] }
+                }),
+                &["id"],
+            ),
+            permission: Scenes,
+            hints: ToolHints::SET,
+        },
+        ToolDef {
             name: "vehicle_equip",
             description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : off, pause, slow, fast ; `rear_wiper` ; `parking_brake` ; `aids: false` coupe les aides à la conduite (antiblocage, antipatinage, correcteur de trajectoire, volant retenu au clavier ; en jeu, touche G). `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
             schema: object(
@@ -592,6 +625,7 @@ impl ToolContext<'_> {
             "vehicle_show" => self.vehicle_show(args),
             "vehicle_damage" => self.vehicle_damage(args),
             "vehicle_equip" => self.vehicle_equip(client, args),
+            "vehicle_mechanics" => self.vehicle_mechanics(client, args),
             "vehicle_damage_settings" => self.vehicle_damage_settings(client, args),
             "vehicle_crash" => self.vehicle_crash(client, args),
             other => return self.call_workshop(client, other, args),
@@ -749,6 +783,31 @@ impl ToolContext<'_> {
                 format!("véhicule {id} équipé")
             }
             None => format!("équipement du véhicule {id}"),
+        };
+        Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_mechanics(&mut self, client: &str, args: &Map<String, Value>) -> Out {
+        use se_vehicle::mechanics::tools::{mechanics_command, mechanics_report};
+        let id = arg_entity(args, "id")?;
+        let mut asked = args.clone();
+        asked.remove("id");
+        let parts = asked.remove("parts").filter(|v| !v.is_null());
+        let parts = parts.as_ref().map(|v| v.as_str().unwrap_or_default());
+        let done = if asked.is_empty() {
+            None
+        } else {
+            let command = mechanics_command(&mut self.engine.world, id, &asked)?;
+            Some(self.execute(client, "vehicle_mechanics", command)?)
+        };
+        let mut value = mechanics_report(&mut self.engine.world, id, parts)?;
+        value["id"] = json!(id.0);
+        let summary = match done {
+            Some(out) => {
+                value["summary"] = out["summary"].clone();
+                format!("mécanique du véhicule {id} réglée")
+            }
+            None => format!("mécanique du véhicule {id}"),
         };
         Ok((vec![json_text(&value)], summary))
     }

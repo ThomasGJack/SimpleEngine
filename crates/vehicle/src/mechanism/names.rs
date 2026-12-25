@@ -142,6 +142,15 @@ pub enum Part {
 }
 
 impl Part {
+    /// Cylindre dont la pièce fait partie, à partir de 0.
+    #[must_use]
+    pub fn cylinder(self) -> Option<usize> {
+        match self {
+            Self::Piston(i) | Self::Rod(i) | Self::Valve(_, i) => Some(i.into()),
+            _ => None,
+        }
+    }
+
     /// Caché par les carters : dessiné seulement en vue éclatée.
     #[must_use]
     pub fn inside(self) -> bool {

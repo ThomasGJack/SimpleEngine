@@ -68,6 +68,9 @@ pub struct VehicleMechanics {
     pub replaced: BTreeMap<String, String>,
     /// Pannes.
     pub faults: Faults,
+    /// Au banc : le moteur tourne sans conducteur et, à l'arrêt, les roues motrices tournent
+    /// dans le vide au rapport engagé, comme sur un pont élévateur.
+    pub bench: bool,
 }
 
 impl Default for VehicleMechanics {
@@ -83,6 +86,7 @@ impl Default for VehicleMechanics {
             removed: Vec::new(),
             replaced: BTreeMap::new(),
             faults: Faults::default(),
+            bench: false,
         }
     }
 }
@@ -436,6 +440,20 @@ pub fn plans(
         None => sound,
     };
     Some((EnginePlan::of_sound(&sized(&sound, &p)), GearPlan::of(&p)))
+}
+
+/// Vitesse (rad/s) de chaque roue d'une voiture arrêtée au banc : les roues motrices suivent le
+/// moteur à travers la boîte et le pont.
+#[must_use]
+pub fn bench_wheels(p: &RealCarParams, gear: i8, rpm: f32) -> [f32; 4] {
+    let ratio = crate::real::engine::total_ratio(p, gear);
+    if ratio == 0.0 {
+        return [0.0; 4];
+    }
+    let spin = rpm / 60.0 * std::f32::consts::TAU / ratio;
+    let front = if p.front_drive > 0.0 { spin } else { 0.0 };
+    let rear = if p.front_drive < 1.0 { spin } else { 0.0 };
+    [front, front, rear, rear]
 }
 
 /// Ce que les pannes de `own` font entendre d'un moteur `design`, au régime `rpm` et au rapport

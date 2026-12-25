@@ -378,7 +378,10 @@ pub fn vehicle_step_system(world: &mut World) {
         }
         let running = online
             || world.get::<VehicleAi>(entity).is_some()
-            || world.get::<VehicleControls>(entity).is_some();
+            || world.get::<VehicleControls>(entity).is_some()
+            || world
+                .get::<crate::VehicleMechanics>(entity)
+                .is_some_and(|m| m.bench);
         if !running && parked.sleeps(world, entity, ticks) {
             continue;
         }
@@ -575,6 +578,8 @@ pub const REPLICATED_COMPONENTS: &[&str] = &[
     "VehicleRigging",
     "VehicleLights",
     "VehicleEquipment",
+    "VehicleMechanics",
+    "VehicleGears",
     "RailTrack",
     "VehicleDamage",
     "VehicleDebris",

@@ -412,7 +412,7 @@ impl WorksViews {
                 }
             }
             let place = apart * mechanism.pose(rig, i, around);
-            let dead = piece.cylinder.is_some_and(|c| m.is_dead(c));
+            let dead = item.part.cylinder().is_some_and(|c| m.is_dead(c));
             let mut material = None;
             if m.flow {
                 if let (Some(c), Part::Piston(_)) = (piece.cylinder, item.part)

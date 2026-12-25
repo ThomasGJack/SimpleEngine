@@ -128,6 +128,16 @@ impl Motion {
         self.sway.matrix()
     }
 
+    /// Voiture au banc : les roues suivent `rolled` (rad), au ralenti `pace` de la mécanique.
+    pub(super) fn bench(&mut self, rolled: [f32; 4], pace: f32) {
+        if rolled == self.rolled {
+            return;
+        }
+        for (turn, (new, old)) in self.turn.iter_mut().zip(rolled.iter().zip(self.rolled)) {
+            *turn -= f64::from(new * pace - old);
+        }
+    }
+
     pub(super) fn advance(
         &mut self,
         scene: &Scene3d,
