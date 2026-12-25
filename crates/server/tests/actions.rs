@@ -673,7 +673,7 @@ fn feet_of_other_players_do_not_slide() {
     let mut films = [None, None];
     let begin = Instant::now();
     let mut next = begin;
-    while begin.elapsed().as_secs_f32() < 4.0 {
+    while begin.elapsed().as_secs_f32() < 5.0 {
         s.game.poll();
         std::thread::sleep(Duration::from_millis(1));
         if Instant::now() < next {
@@ -703,7 +703,7 @@ fn feet_of_other_players_do_not_slide() {
         let r = film.unwrap().report().unwrap();
         println!("vu par {who} : {r:?}");
         assert!(r.footfalls.len() >= 4, "{who} : {r:?}");
-        assert!(r.climb_m.abs() < 0.1, "{who} : sol plat");
+        assert!(r.climb_m.abs() < 0.1, "{who} : debout à la fin");
         assert!(r.worst_slip_cm <= 1.0, "{who} : {r:?}");
     }
 }

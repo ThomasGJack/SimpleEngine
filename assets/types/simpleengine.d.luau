@@ -608,6 +608,10 @@ declare anim: {
     hold: (id: EntityId, item: EntityId, bone: string?) -> (),
     -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
     release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
+    -- Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.
+    stride: (id: EntityId, on: boolean?) -> (),
+    -- Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.
+    gait: (id: EntityId, on: boolean?) -> {kind: "standing" | "walking" | "running", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?,
 }
 
 -- Console

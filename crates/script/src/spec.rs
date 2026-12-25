@@ -1226,7 +1226,7 @@ pub const ENGINE_API: &[ApiSpec] = &[
         &[ID, ("on", "boolean?")],
         GAIT,
         "Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.",
-        "local marche = anim.gait(self)\nif marche and not marche.good then log.warn(marche.problems[1]) end",
+        "function on_tick(self: EntityId)\n    local marche = anim.gait(self)\n    if marche and not marche.good then\n        log.warn(marche.problems[1])\n    end\nend",
     ),
     api(
         "net",
