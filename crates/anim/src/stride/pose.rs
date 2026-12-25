@@ -4,11 +4,10 @@ use std::f32::consts::PI;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 
-use super::Stride;
 use super::cycle::{ModelGait, STRAIGHT};
 use super::state::{Body, Moment, StrideState};
 use crate::body::rotation;
-use crate::gait::{GRAVITY, Leg};
+use crate::gait::Leg;
 use crate::pose::LocalPose;
 use crate::skeleton::Skeleton;
 
@@ -20,7 +19,6 @@ const ANKLE: f32 = 0.75;
 /// du modèle, mesurée depuis `origin`.
 #[must_use]
 pub fn stride_pose(
-    stride: &Stride,
     state: &StrideState,
     skeleton: &Skeleton,
     (origin, root): (DVec3, Mat4),
@@ -45,21 +43,7 @@ pub fn stride_pose(
     // en marche.
     let lift = (m.base - m.place.y) as f32 + m.squash.max(-0.35 * size) - m.low;
     pelvis.y += lift / scale.max(1e-6);
-    // Équilibre : la force du sol passe par le centre de masse.
-    let turn = rotation(&root).inverse();
-    let speed = turn * m.velocity.with_y(0.0);
-    let inward = turn * (Vec3::Y.cross(m.velocity.with_y(0.0)) * m.spin);
-    let pull = (turn * m.effort * 0.55 + inward * 0.35).with_y(0.0) * stride.lean;
-    let angle = (pull.length() / GRAVITY).atan().min(0.32);
-    let lean = match pull.try_normalize() {
-        Some(way) if !m.air => Quat::from_axis_angle(Vec3::Y.cross(way).normalize(), angle),
-        _ => Quat::IDENTITY,
-    };
-    // En montant, le buste avance : environ 15° dans un escalier.
-    let across = gait.walker.forward.cross(Vec3::Y);
-    let facing = speed.dot(gait.walker.forward).signum();
-    let uphill = (m.climb * facing).clamp(-0.2, 0.8) * 0.24 * stride.lean * m.gait;
-    let tilt = Quat::from_axis_angle(across, -uphill);
+    let (lean, tilt) = m.posture(&body);
     gait.put_pelvis(&mut pose, lean * pelvis, lean * tilt);
     stand_on(&m, &body, skeleton, &mut pose, root, &near);
     pose
@@ -124,8 +108,6 @@ fn stand_on(
         let height = (long[side].powi(2) - to.with_y(0.0).length_squared()).max(0.0).sqrt();
         drop = drop.max((to.y - height) * m.holds(side));
     }
-    #[allow(clippy::print_stdout)]
-    if std::env::var("DBG").is_ok() { println!("   reste {:.3} base {:.3} bas {:.3} besoin {:.3} phase {:.2} {:?} {:?}", drop, m.base-m.place.y, m.low, m.need, m.phase, [m.feet[0].planted, m.feet[1].planted], [m.holds(0), m.holds(1)]); }
     if drop > 0.0 {
         let local = rotation(&above).inverse() * (Vec3::NEG_Y * drop.min(0.35 * walker.leg))
             / above.to_scale_rotation_translation().0;

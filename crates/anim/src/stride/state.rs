@@ -7,7 +7,7 @@ use bevy_ecs::component::Component;
 use glam::{DVec3, Quat, Vec3};
 
 use super::cycle::{ModelGait, STRAIGHT, read, rolled, size_of};
-use super::{CLIMB, cadence, duty, forefoot, running, smoothstep, wrap};
+use super::{CLIMB, Stride, cadence, duty, forefoot, running, smoothstep, wrap};
 use crate::gait::GRAVITY;
 
 /// Pas de calcul (s) : un tick en compte plusieurs.
@@ -89,6 +89,8 @@ pub(super) struct Moment {
     pub need: f32,
     /// Inclinaison : accélération lissée (m/s²).
     pub effort: Vec3,
+    /// Réglage de l'inclinaison : 1 = naturelle.
+    lean: f32,
     pub air: bool,
     pub feet: [Foot; 2],
 }
@@ -180,6 +182,7 @@ impl StrideState {
             low_speed: 0.0,
             need: 0.0,
             effort: Vec3::ZERO,
+            lean: 1.0,
             air: false,
             feet,
         };
@@ -195,6 +198,7 @@ impl StrideState {
     /// sous un point du monde, cherché vers le bas.
     pub fn step(
         &mut self,
+        stride: &Stride,
         (place, yaw, scale): (DVec3, f32, f32),
         dt: f32,
         ground: &dyn Fn(DVec3) -> Option<f64>,
@@ -216,6 +220,7 @@ impl StrideState {
             }
             self.now.base = place.y;
         }
+        self.now.lean = stride.lean;
         self.before = self.now;
         self.dt = dt;
         self.before.look(&body, place, yaw, dt, ground);
@@ -348,7 +353,9 @@ impl Moment {
             self.feet[side].relief = self.relief(body, side, goal, ground);
         }
         // Il se relève moins vite qu'il ne descend : pas d'aller-retour à chaque pas.
-        let kept = self.need - 0.12 * body.size().sqrt() * dt;
+        // Dans un escalier, il garde les genoux souples.
+        let lasting = 0.45 + 3.0 * smoothstep((self.climb.abs() - 0.2) / 0.3);
+        let kept = self.need * (-dt / (lasting * body.size().sqrt())).exp();
         self.need = self.foresee(body).max(kept);
     }
 
@@ -587,7 +594,9 @@ impl Moment {
         self.spin += (spin - self.spin) * toward(16.0, h);
         // Tourner en avançant demande aussi une accélération, vers l'intérieur.
         let pull = change.clamp_length_max(0.45 * GRAVITY);
-        self.effort += (pull - self.effort) * toward(7.0 / time, h);
+        // En vol, rien ne redresse ni ne penche le corps.
+        let grip = if self.feet.iter().any(|f| f.planted) { 7.0 } else { 1.0 };
+        self.effort += (pull - self.effort) * toward(grip / time, h);
         self.squash_speed +=
             (-180.0 / size * self.squash - 24.0 / time * self.squash_speed) * h;
         self.squash += self.squash_speed * h;
@@ -639,6 +648,26 @@ impl Moment {
         self.reach(body, h);
     }
 
+    /// Inclinaison du corps autour du sol sous lui, puis du bassin seul (repère du modèle).
+    pub fn posture(&self, body: &Body<'_>) -> (Quat, Quat) {
+        // Équilibre : la force du sol passe par le centre de masse.
+        let turn = Quat::from_rotation_y(-self.yaw);
+        let flat = self.velocity.with_y(0.0);
+        let inward = Vec3::Y.cross(flat) * self.spin;
+        let pull = turn * (self.effort * 0.55 + inward * 0.35).with_y(0.0) * self.lean;
+        let angle = (pull.length() / GRAVITY).atan().min(0.32);
+        let lean = match pull.try_normalize() {
+            Some(way) if !self.air => Quat::from_axis_angle(Vec3::Y.cross(way), angle),
+            _ => Quat::IDENTITY,
+        };
+        // En montant, le buste avance : environ 15° dans un escalier.
+        let forward = body.gait.walker.forward;
+        let facing = (turn * flat).dot(forward).signum();
+        let uphill = (self.climb * facing).clamp(-0.2, 0.8) * 0.24 * self.lean * self.gait;
+        let tilt = Quat::from_axis_angle(forward.cross(Vec3::Y), -uphill);
+        (lean, tilt)
+    }
+
     /// Ce que le corps doit descendre pour que chaque jambe atteigne ses appuis d'ici un tiers de
     /// seconde.
     fn foresee(&self, body: &Body<'_>) -> f32 {
@@ -649,6 +678,7 @@ impl Moment {
         let step = period * 0.5 / body.scale.max(1e-3).sqrt();
         let pace = flat.length() / time;
         let mut need = 0.0f32;
+        let (lean, tilt) = self.posture(body);
         let late = self.base - self.level();
         // Une jambe est la plus tendue quand son pied se pose et quand il se lève.
         let mut times = [0.0; 3];
@@ -685,7 +715,7 @@ impl Moment {
             let (phase, strength) = then.captured();
             let hips = body
                 .gait
-                .hips(phase, (strength, self.run), pace, (step, self.duty));
+                .hips(phase, (strength, self.run), pace, (step, self.duty), (lean, tilt));
             for side in 0..2 {
                 if !then.feet[side].planted {
                     continue;
@@ -901,7 +931,7 @@ impl Moment {
         let live = self.gait;
         // Une montée se pose à plat, une descente par l'avant du pied.
         let stairs = smoothstep((self.climb.abs() - 0.35) / 0.3);
-        let tread = if self.climb < 0.0 { -0.35 } else { 0.0 };
+        let tread = if self.climb < 0.0 { -0.5 } else { 0.0 };
         if foot.planted {
             let phase = self.foot_phase(side);
             let x = if self.stepping {
@@ -964,7 +994,8 @@ impl Moment {
         let mut place = foot.from.at + gap.with_y(0.0) * f64::from(ahead);
         place += (across * (out * size)).as_dvec3();
         place.y += gap.y * f64::from(high) + f64::from(lift * size * reach + clear);
-        let free = smoothstep(s / 0.15) * (1.0 - smoothstep((s - 0.85) / 0.15));
+        let settle = if gap.y < 0.0 { 0.55 } else { 0.85 };
+        let free = smoothstep(s / 0.15) * (1.0 - smoothstep((s - settle) / (1.0 - settle)));
         place.y += f64::from(self.over(body, side, place, pitch) * free);
         let yaw = foot.from.yaw + wrap(foot.to.yaw - foot.from.yaw) * smoothstep(s);
         let slope = foot.from.slope + (foot.to.slope - foot.from.slope) * s;

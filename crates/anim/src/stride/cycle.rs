@@ -426,6 +426,7 @@ impl ModelGait {
         (gait, run): (f32, f32),
         speed: f32,
         (step, duty): (f32, f32),
+        (lean, tilt): (Quat, Quat),
     ) -> [Vec3; 2] {
         let i = (phase.rem_euclid(1.0) * POSES as f32) as usize % POSES;
         let (walk, fast, stand) = (&self.walk_frames[i], &self.run_frames[i], &self.stand);
@@ -436,7 +437,10 @@ impl ModelGait {
             pelvis.y += (self.run_height(phase, fast.center, speed, (step, duty)) - low) * run;
         }
         let pelvis = stand.pelvis.lerp(pelvis, gait);
-        [0, 1].map(|s| pelvis + stand.hips[s].lerp(walk.hips[s].lerp(fast.hips[s], run), gait))
+        [0, 1].map(|s| {
+            let hip = stand.hips[s].lerp(walk.hips[s].lerp(fast.hips[s], run), gait);
+            lean * (pelvis + tilt * hip)
+        })
     }
 
     fn walk_height(&self, captured: f32, speed: f32, step: f32) -> f32 {

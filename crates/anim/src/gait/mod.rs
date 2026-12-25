@@ -236,7 +236,6 @@ impl GaitRecorder {
                 self.worst = Some((joint.bone, over));
             }
         }
-        if std::env::var("DBG").is_ok() { for k in 0..2 { println!("   sol {k} {:?}", (0..3).map(|i| format!("z{:.3} y{:.3} g{:.3}", -sample.sole[k][i].z, sample.sole[k][i].y, sample.ground[k][i])).collect::<Vec<_>>()); } }
         if self.samples.len() >= self.capacity {
             self.samples.remove(0);
         }
