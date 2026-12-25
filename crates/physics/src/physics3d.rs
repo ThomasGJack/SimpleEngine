@@ -1061,6 +1061,12 @@ impl Physics3d {
         self.reactions.remove(&entity).unwrap_or_default()
     }
 
+    /// Vrai si le véhicule `entity` a reçu un choc qu'il n'a pas encore lu.
+    #[must_use]
+    pub fn has_reaction(&self, entity: Entity) -> bool {
+        self.reactions.contains_key(&entity)
+    }
+
     /// Rend `impulse` (N·s), reçue au point `at`, au véhicule cinématique `entity`, en plus de ce
     /// que les corps poussés lui renverront pendant le prochain pas : l'élan pris par un mur qui
     /// casse.

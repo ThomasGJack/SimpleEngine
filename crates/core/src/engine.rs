@@ -146,6 +146,39 @@ impl GamePaused {
     }
 }
 
+/// Vitesse du jeu solo : 1 normale, 0,5 deux fois plus lente. Tout ralentit ensemble, physique
+/// comprise, et chaque tick reste le même : seul leur rythme à l'horloge change. En ligne, le
+/// temps est celui du serveur.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct GameSpeed(f32);
+
+impl GameSpeed {
+    /// Vitesses admises : cent fois plus lent, quatre fois plus vite.
+    pub const RANGE: std::ops::RangeInclusive<f32> = 0.01..=4.0;
+
+    /// Règle la vitesse de `world`.
+    ///
+    /// # Errors
+    /// Vitesse hors de [`Self::RANGE`].
+    pub fn set(world: &mut World, speed: f32) -> Result<(), String> {
+        if !Self::RANGE.contains(&speed) {
+            return Err(format!(
+                "vitesse de jeu {speed} hors limites : de {} à {} (1 = normale)",
+                Self::RANGE.start(),
+                Self::RANGE.end()
+            ));
+        }
+        world.insert_resource(Self(speed));
+        Ok(())
+    }
+
+    /// Vitesse en cours.
+    #[must_use]
+    pub fn of(world: &World) -> f32 {
+        world.get_resource::<Self>().map_or(1.0, |s| s.0)
+    }
+}
+
 /// Décide au début de chaque tick si le jeu est en pause (un menu qui l'arrête est ouvert).
 #[derive(Resource, Clone, Copy)]
 pub struct PauseWhen(pub fn(&World) -> bool);
@@ -771,8 +804,15 @@ impl Engine {
         }
     }
 
-    /// Avance le temps réel de `elapsed` et exécute les ticks dus. Renvoie leur nombre.
+    /// Avance le temps réel de `elapsed`, à la vitesse de [`GameSpeed`], et exécute les ticks
+    /// dus. Renvoie leur nombre.
     pub fn advance(&mut self, elapsed: Duration) -> u32 {
+        let speed = GameSpeed::of(&self.world);
+        let elapsed = if speed == 1.0 {
+            elapsed
+        } else {
+            elapsed.mul_f32(speed)
+        };
         let ticks = self.clock.accumulate(elapsed);
         for _ in 0..ticks {
             self.tick();
@@ -907,6 +947,18 @@ mod tests {
         assert_eq!(prev.translation.x, 0.0);
         let shown = interpolated_transform(&engine.world.entity(e), engine.alpha()).unwrap();
         assert!((shown.translation.x - 0.05).abs() < 1e-5, "{shown:?}");
+    }
+
+    #[test]
+    fn a_slowed_game_plays_the_same_ticks_later() {
+        let mut engine = Engine::new(20.0).unwrap();
+        GameSpeed::set(&mut engine.world, 0.5).unwrap();
+        assert_eq!(engine.advance(Duration::from_millis(60)), 0);
+        assert!((engine.alpha() - 0.6).abs() < 1e-3);
+        assert_eq!(engine.advance(Duration::from_millis(60)), 1);
+        let refused = GameSpeed::set(&mut engine.world, 0.0).unwrap_err();
+        assert!(refused.contains("0.01 à 4"), "{refused}");
+        assert_eq!(GameSpeed::of(&engine.world), 0.5);
     }
 
     #[test]

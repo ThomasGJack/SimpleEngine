@@ -32,7 +32,7 @@ pub fn full_torque(p: &RealCarParams, rpm: f32) -> f32 {
             rpm,
             p.idle_rpm,
             p.torque_rpm,
-            0.65 * p.torque_nm,
+            p.torque_idle * p.torque_nm,
             p.torque_nm,
         )
     } else if rpm < p.power_rpm {
@@ -116,10 +116,20 @@ fn accepted(p: &RealCarParams, car: &CarState, forward: f32) -> i8 {
     }
 }
 
+/// Temps qui reste au passage de rapport après `dt` secondes. Négatif : l'embrayage se referme.
+fn elapse(p: &RealCarParams, shift: f32, dt: f32) -> f32 {
+    let left = shift - dt;
+    match (left > 0.0, p.flywheel > 0.5) {
+        (true, _) => left,
+        (false, true) => -1.0,
+        (false, false) => 0.0,
+    }
+}
+
 /// Boîte manuelle : engage le rapport demandé, le temps d'un débrayage.
 pub fn shift_by_hand(p: &RealCarParams, car: &mut CarState, forward: f32, dt: f32) {
     if car.shift > 0.0 {
-        car.shift = (car.shift - dt).max(0.0);
+        car.shift = elapse(p, car.shift, dt);
         return;
     }
     let gear = accepted(p, car, forward);
@@ -138,7 +148,7 @@ pub fn shift(p: &RealCarParams, car: &mut CarState, speed: f32, reverse: bool, d
     let rate = if car.gas > car.haste { 4.0 } else { 0.3 };
     car.haste += (car.gas - car.haste).clamp(-rate * dt, rate * dt);
     if car.shift > 0.0 {
-        car.shift = (car.shift - dt).max(0.0);
+        car.shift = elapse(p, car.shift, dt);
         return;
     }
     let old = car.gear;

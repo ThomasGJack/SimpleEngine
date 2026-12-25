@@ -6,9 +6,9 @@
 
 use std::sync::Arc;
 
-use se_ecs::world::World;
 use se_detail::{describe, settings_command, settle};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde_json::Value;
 
 use crate::ScriptExtensions;

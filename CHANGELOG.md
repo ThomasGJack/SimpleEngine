@@ -13,6 +13,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Objets creux** : `hollow` d'un `Collider3d`, de 0 (plein) à 1 (ballon, tuyau). Le poids ne change pas, l'objet est plus dur à faire tourner.
 - **Traînée mesurée** : le composant `ImposedDrag` donne à un objet son vrai coefficient de traînée, dans l'air et dans l'eau.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
+- **Une voiture comparée à une référence, roue par roue.** La nouvelle berline `propulsion` du catalogue refait les cinq essais d'une vidéo de référence : accélération, freinage, braquage, virages et dos-d'âne. « Compare cette voiture à la référence » rend le tableau des 46 mesures, par l'IA, en Luau ou dans l'atelier de l'éditeur, avec la courbe de chaque roue.
+- **La charge de chaque roue à l'écran** (touche F4) : une flèche par roue, et les axes de braquage qui se croisent au centre du virage. `vehicle_status` et `vehicle.wheels` donnent les mêmes mesures.
+- **Toutes les aides à la conduite d'un bouton** : G en course, croix du bas à la manette, ou `vehicle_equip`.
+- **Ralenti du jeu en solo** : `scene.speed` en Luau, `speed` dans l'outil `run`.
+- **Démo « Voiture de référence »** (`demos/voiture-reference`) : une scène par essai, filmée du même endroit que la vidéo.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
 - **Démo « Piste d'essai »** (`demos/piste-essais`) : le break Cévenne, son écran central cliquable et sa caméra de recul, sur un centre d'essai avec virage relevé, ralentisseurs, bosses alternées, pavés, tôle ondulée, tremplins, pente à 30 % et gué.
@@ -20,6 +25,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
+
+### Modifié
+- **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
 
 ### Interne
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.

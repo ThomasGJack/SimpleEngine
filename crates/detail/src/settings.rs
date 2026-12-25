@@ -1,9 +1,9 @@
 //! Réglages du créateur, dans la scène : un temps par image, et c'est tout.
 
-use se_ecs::component::Component;
-use se_ecs::world::{Mut, World};
 use se_command::{Command, EntityId, IdAllocator};
 use se_core::{Engine, TickProfile};
+use se_ecs::component::Component;
+use se_ecs::world::{Mut, World};
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

@@ -1,8 +1,8 @@
 //! Vue en couleurs : où le calcul est fin, où il est allégé.
 
+use glam::{DVec3, Vec3};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
-use glam::{DVec3, Vec3};
 use serde::Serialize;
 
 use crate::plan::Detail;

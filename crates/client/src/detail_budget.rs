@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
-use se_ecs::world::World;
 use se_core::TickProfile;
 use se_detail::{Detail, Other, Pool};
+use se_ecs::world::World;
 use se_render::{PostSettings, RenderProfile};
 
 /// Temps d'une image à la cadence de l'écran.
