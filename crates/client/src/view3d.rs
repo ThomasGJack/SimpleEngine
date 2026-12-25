@@ -2004,6 +2004,20 @@ pub fn compare_offscreen(
     })
 }
 
+/// Donne à `draw` l'image prête à dessiner (banc d'écart de la lumière).
+///
+/// # Errors
+/// Modèle introuvable, erreur GPU.
+pub fn with_offscreen_frame<T>(
+    renderer: &mut OffscreenRenderer,
+    size: (u32, u32),
+    engine: &mut se_core::Engine,
+    models: &mut SceneModels,
+    draw: impl FnOnce(&mut OffscreenRenderer, &se_render::Frame3d<'_>) -> Result<T, se_render::RenderError>,
+) -> Result<T> {
+    offscreen_frame(renderer, size, engine, models, (None, None), true, |r, _, f| draw(r, &f[0]))
+}
+
 /// Comme [`render_offscreen`], mais soumet l'image sans relire les pixels (mesures de
 /// performance, exemple `crowd --offscreen --bench`).
 ///
