@@ -89,20 +89,41 @@ pub fn running(speed: f32, size: f32) -> f32 {
 #[must_use]
 pub fn cadence(speed: f32, size: f32) -> f32 {
     let v = reference_speed(speed, size).max(0.0);
-    let walk = 102.0 * (v / 1.11).sqrt();
-    let run = 148.5 * (v / 2.75).max(0.1).powf(0.25);
+    let (walk, run) = (cadence_of(false, v), cadence_of(true, v));
     (walk + (run - walk) * running(speed, size)) / size.max(1e-3).sqrt()
 }
 
+fn cadence_of(run: bool, v: f32) -> f32 {
+    if run {
+        148.5 * (v / 2.75).max(0.1).powf(0.25)
+    } else {
+        102.0 * (v / 1.11).sqrt()
+    }
+}
+
 /// Part du cycle où chaque pied porte. Marche : 63 % à 1,11 m/s, un peu plus en allant moins
-/// vite. Course : 31 % à 2,75 m/s, l'appui raccourcit avec la racine de la vitesse.
+/// vite. Course : 31 % à 2,75 m/s, l'appui raccourcit avec la vitesse (0,16 s à 6 m/s, comme Weyand 2000).
 #[must_use]
 pub fn duty(speed: f32, size: f32) -> f32 {
     let v = reference_speed(speed, size).max(0.0);
-    let walk = (0.63 - 0.08 * (v - 1.11)).clamp(0.56, 0.72);
-    let contact = 0.25 * (2.75 / v.max(1.0)).sqrt();
-    let run = (contact * 148.5 * (v / 2.75).max(0.1).powf(0.25) / 120.0).clamp(0.15, 0.4);
+    let (walk, run) = (duty_of(false, v), duty_of(true, v));
     walk + (run - walk) * running(speed, size)
+}
+
+fn duty_of(run: bool, v: f32) -> f32 {
+    if run {
+        let contact = 0.25 * (2.75 / v.max(1.0)).powf(0.6);
+        (contact * cadence_of(true, v) / 120.0).clamp(0.15, 0.4)
+    } else {
+        (0.63 - 0.08 * (v - 1.11)).clamp(0.56, 0.72)
+    }
+}
+
+/// Ce que le milieu de l'appui avance, en course, quand l'appui s'allonge (m, taille de
+/// référence) : la jambe s'étend autant vers l'avant que vers l'arrière.
+fn forefoot(v: f32) -> f32 {
+    let contact = |v: f32| 2.0 * v * 60.0 / cadence_of(true, v) * duty_of(true, v);
+    (contact(v) - contact(2.75)).max(0.0) * 0.3
 }
 
 /// Angle ramené entre −π et π.

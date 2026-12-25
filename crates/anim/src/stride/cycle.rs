@@ -18,6 +18,7 @@ use glam::{Mat4, Quat, Vec3};
 use crate::assets::AnimAssets;
 use crate::body::{position, rotation};
 use crate::error::AnimError;
+use super::{cadence_of, duty_of, forefoot};
 use crate::gait::{GRAVITY, Leg, REFERENCE_LEG, Sole, Walker, record_clip};
 use crate::joints::MassModel;
 use crate::pose::LocalPose;
@@ -29,6 +30,8 @@ const HUMAN: &[u8] = include_bytes!("../../data/humain.glb");
 const POINTS: usize = 32;
 /// Poses gardées par cycle.
 const POSES: usize = 48;
+/// Vitesses où la hauteur du bassin est préparée : une par demi-mètre par seconde.
+const SPEEDS: usize = 20;
 /// Part de sa longueur dont une jambe en appui peut s'étendre : le genou garde 6°.
 pub(super) const STRAIGHT: f32 = 0.9986;
 
@@ -45,7 +48,8 @@ pub(super) fn rolled(leg: &Leg, forward: Vec3, pitch: f32) -> Vec3 {
 pub(super) struct FootCurve {
     stance_pitch: Vec<f32>,
     swing_pitch: Vec<f32>,
-    /// Part du trajet faite pendant le vol.
+    /// Avance sur le corps pendant le vol : 0 au décollage, 1 à la pose, en part du chemin fait
+    /// par le corps pendant un appui.
     ahead: Vec<f32>,
     /// Hauteur au-dessus du sol (m, taille de référence).
     lift: Vec<f32>,
@@ -182,9 +186,12 @@ fn extract(skeleton: &Arc<Skeleton>, name: &str) -> Option<Cycle> {
         for (i, s) in swing.iter().enumerate() {
             let x = i as f32 / POINTS as f32;
             // Départ et arrivée exactement au sol.
-            let fix = |v: f32, a: f32, b: f32| (v - a * (1.0 - x) - b * x) * 0.5;
+            // La correction s'efface vite : le reste du vol est celui de la capture.
+            let fix =
+                |v: f32, a: f32, b: f32| (v - a * (1.0 - x).powi(6) - b * x.powi(6)) * 0.5;
             curve.swing_pitch[i] += s.0 * 0.5;
-            curve.ahead[i] += fix(s.1, first.1, last.1 - 1.0);
+            let duty = (lift - strike) / period;
+            curve.ahead[i] += (fix(s.1, first.1, last.1 - 1.0) - (1.0 - duty) * x * 0.5) / duty;
             curve.lift[i] += fix(s.2, first.2, last.2).max(0.0);
             curve.out[i] += fix(s.3, first.3, last.3);
         }
@@ -215,6 +222,9 @@ pub struct ModelGait {
     stand: Frame,
     /// Hauteur moyenne du bassin en marche et en course.
     heights: [f32; 2],
+    /// Ce que le bassin descend quand la foulée s'allonge, en marche et en course, de 0 à 10 m/s
+    /// (taille de référence).
+    lower: [[f32; SPEEDS + 1]; 2],
     /// Pivot de mesure du bassin (repère du modèle → repère de son parent).
     pelvis_parent: Mat4,
 }
@@ -248,9 +258,26 @@ impl ModelGait {
         let human = human().ok_or_else(|| fail("mouvements humains illisibles".to_owned()))?;
         let map = BoneMap::auto(&human.skeleton, skeleton);
         let masses = MassModel::of(skeleton);
-        let frame = |clip: &crate::AnimationClip, t: f32| {
+        let person = Walker::of(&human.skeleton, None)
+            .ok_or_else(|| fail("mouvements humains sans jambes".to_owned()))?;
+        // Entre les deux hanches : ce point suit celui de la personne, à l'échelle des jambes,
+        // quelle que soit la forme du bassin du modèle.
+        let hips = |walker: &Walker, globals: &[Mat4]| {
+            let [a, b] = [0, 1].map(|s| position(&globals[walker.legs[s].chain[0]]));
+            (a + b) * 0.5
+        };
+        let ratio = walker.leg / person.leg;
+        let frame = |(source, clip): &(&crate::AnimationClip, crate::AnimationClip), t: f32| {
             let pose = LocalPose::sample(skeleton, clip, t, true);
             let globals = pose.globals(skeleton, Mat4::IDENTITY);
+            let seen = LocalPose::sample(&human.skeleton, source, t, true)
+                .globals(&human.skeleton, Mat4::IDENTITY);
+            let wanted = map.facing * hips(&person, &seen) * ratio;
+            let shift = wanted - hips(&walker, &globals);
+            let globals: Vec<Mat4> = globals
+                .iter()
+                .map(|g| Mat4::from_translation(shift) * *g)
+                .collect();
             let pelvis = position(&globals[walker.pelvis]);
             Frame {
                 pose,
@@ -263,7 +290,7 @@ impl ModelGait {
                 .skeleton
                 .clip_index(name)
                 .and_then(|i| human.skeleton.clips.get(i));
-            clip.map(|c| retarget_clip(&human.skeleton, c, skeleton, &map, 60.0))
+            clip.map(|c| (c, retarget_clip(&human.skeleton, c, skeleton, &map, 60.0)))
                 .ok_or_else(|| fail(format!("mouvement humain « {name} » absent")))
         };
         let frames = |name: &str, cycle: &Cycle| -> Result<Vec<Frame>, AnimError> {
@@ -271,7 +298,7 @@ impl ModelGait {
             Ok((0..POSES)
                 .map(|i| {
                     let phase = cycle.start + i as f32 / POSES as f32;
-                    frame(&clip, phase.rem_euclid(1.0) * clip.duration)
+                    frame(&clip, phase.rem_euclid(1.0) * clip.0.duration)
                 })
                 .collect())
         };
@@ -284,6 +311,7 @@ impl ModelGait {
             walk: human.walk.clone(),
             run: human.run.clone(),
             heights: [0.0; 2],
+            lower: [[0.0; SPEEDS + 1]; 2],
             pelvis_parent: parent
                 .and_then(|p| rest.get(p))
                 .map_or(Mat4::IDENTITY, Mat4::inverse),
@@ -291,7 +319,19 @@ impl ModelGait {
         };
         let mean = |f: &[Frame]| f.iter().map(|f| f.pelvis.y).sum::<f32>() / f.len() as f32;
         gait.heights = [mean(&gait.walk_frames), mean(&gait.run_frames)];
-        gait.heights[0] += gait.rise();
+        // Le squelette de la capture garde les genoux trop pliés en appui (fiche 15,
+        // « Limites ») : le bassin est remonté jusqu'à ce que la jambe d'appui soit presque
+        // tendue, une fois par pas, comme chez une vraie personne. Pas plus de 3 % de la jambe.
+        let most = 0.03 * gait.walker.leg;
+        let own = [gait.clearance(false, 1.11), gait.clearance(true, 2.75)];
+        gait.heights[0] += own[0].clamp(-most, most);
+        for i in 0..=SPEEDS {
+            let v = i as f32 * 0.5;
+            for (k, own) in own.iter().enumerate() {
+                gait.lower[k][i] =
+                    (gait.clearance(k == 1, v.max(0.5)) - own).clamp(-0.15 * gait.walker.leg, 0.0);
+            }
+        }
         // Debout : jambes presque tendues, pieds à plat.
         let legs = &gait.walker.legs;
         gait.stand.pelvis.y += gait
@@ -321,16 +361,35 @@ impl ModelGait {
         rotation(&self.pelvis_parent).inverse() * local
     }
 
-    /// Le squelette de la capture garde les genoux trop pliés en appui (fiche 15, « Limites ») :
-    /// le bassin est remonté jusqu'à ce que la jambe d'appui soit presque tendue, une fois par
-    /// pas, comme chez une vraie personne.
-    fn rise(&self) -> f32 {
+    /// Ce que le bassin peut monter, au moment le plus contraint d'un cycle à `speed` m/s
+    /// (taille de référence), pour que les jambes en appui atteignent leur pied.
+    fn clearance(&self, run: bool, speed: f32) -> f32 {
         let w = &self.walker;
-        let stride = 1.306 * w.size();
-        let duty = self.walk.duty;
-        let mut rise = f32::INFINITY;
-        for (i, frame) in self.walk_frames.iter().enumerate() {
+        let (cycle, frames, natural) = if run {
+            (&self.run, &self.run_frames, 2.75)
+        } else {
+            (&self.walk, &self.walk_frames, 1.11)
+        };
+        let step = 60.0 / cadence_of(run, speed);
+        let stride = 2.0 * speed * step * w.size();
+        let duty = duty_of(run, speed);
+        let mid = cycle.mid + if run { forefoot(speed) } else { 0.0 };
+        let time = w.size().sqrt();
+        let bounce = walk_bounce(speed * step);
+        let mean = frames.iter().map(|f| f.pelvis.y).sum::<f32>() / POSES as f32;
+        let center = frames.iter().map(|f| f.center).sum::<f32>() / POSES as f32;
+        // Une foulée plus longue se finit talon plus haut.
+        let push = 0.6 * (speed / natural - 1.0).clamp(0.0, 1.0);
+        let mut free = f32::INFINITY;
+        for (i, frame) in frames.iter().enumerate() {
             let phase = i as f32 / POSES as f32;
+            let up = if run {
+                ballistic(phase * 2.0, step * time, duty * 2.0)
+                    - (frame.center - center)
+                    - (frame.pelvis.y - mean)
+            } else {
+                (frame.pelvis.y - mean) * (bounce - 1.0)
+            };
             for side in 0..2 {
                 let p = (phase + 0.5 * side as f32).fract();
                 if p >= duty {
@@ -340,27 +399,32 @@ impl ModelGait {
                 let leg = &w.legs[side];
                 let right = w.forward.cross(Vec3::Y);
                 let out = if side == 0 { -right } else { right };
-                let ankle = w.forward
-                    * (self.walk.mid * w.size() + stride * (duty * 0.5 - p))
-                    + out * (self.walk.side * w.size())
-                    + rolled(leg, w.forward, self.walk.curve.stance(x));
-                rise = rise.min(self.reach(frame, side, ankle));
+                let pitch = cycle.curve.stance(x) - push * super::smoothstep((x - 0.35) / 0.3);
+                let ankle = w.forward * (mid * w.size() + stride * (duty * 0.5 - p))
+                    + out * (cycle.side * w.size())
+                    + rolled(leg, w.forward, pitch);
+                free = free.min(self.reach(frame, side, ankle) - up);
             }
         }
-        // Seul le réglage de la capture est repris : pas plus de 3 % de la jambe.
-        rise.clamp(-0.03 * w.leg, 0.03 * w.leg)
+        free
+    }
+
+    /// Hauteur moyenne du bassin à `speed` m/s (taille de référence).
+    fn height(&self, run: bool, speed: f32) -> f32 {
+        let k = usize::from(run);
+        self.heights[k] + read(&self.lower[k], speed / (SPEEDS as f32 * 0.5))
     }
 
     /// Pose du corps (jambes comprises, avant de les poser) et bassin, dans le repère du modèle.
     /// `phase` : 0 à la pose du pied gauche ; `gait` : 0 debout à 1 en marche ou en course ;
-    /// `run` : 0 marche, 1 course ; `bounce` : pour la marche, amplitude verticale par rapport à
-    /// la capture ; `step` : durée d'un pas (s) et part d'appui, pour la course.
+    /// `run` : 0 marche, 1 course ; `speed` : vitesse (m/s, taille de référence) ; `step` : durée
+    /// d'un pas (s) et part d'appui.
     pub(super) fn body(
         &self,
         phase: f32,
         gait: f32,
         run: f32,
-        bounce: f32,
+        speed: f32,
         (step, duty): (f32, f32),
     ) -> (LocalPose, Vec3) {
         let pick = |frames: &[Frame]| {
@@ -382,7 +446,8 @@ impl ModelGait {
         let walking = || {
             let (pose, mut pelvis, _) = sample(&self.walk_frames);
             let mean = self.walk_frames.iter().map(|f| f.pelvis.y).sum::<f32>() / POSES as f32;
-            pelvis.y = self.heights[0] + (pelvis.y - mean) * bounce;
+            let bounce = walk_bounce(speed * step / self.walker.size().sqrt());
+            pelvis.y = self.height(false, speed) + (pelvis.y - mean) * bounce;
             (pose, pelvis)
         };
         let running = || {
@@ -390,7 +455,7 @@ impl ModelGait {
             let mean = self.run_frames.iter().map(|f| f.center).sum::<f32>() / POSES as f32;
             // Le centre de masse suit la pesanteur : chute libre en vol, appui en demi-sinus.
             pelvis.y =
-                self.heights[1] + ballistic(phase * 2.0, step, duty * 2.0) - (center - mean);
+                self.height(true, speed) + ballistic(phase * 2.0, step, duty * 2.0) - (center - mean);
             (pose, pelvis)
         };
         let (mut pose, mut pelvis) = if run <= 0.0 {
@@ -425,6 +490,12 @@ fn mix(a: &mut LocalPose, b: &LocalPose, w: f32) {
         a.translation = a.translation.lerp(b.translation, w);
         a.rotation = a.rotation.lerp(b.rotation, w);
     }
+}
+
+/// Amplitude verticale d'une marche par rapport à la capture : le carré de la longueur du pas
+/// (pendule inversé), `step` en mètres pour la taille de référence.
+fn walk_bounce(step: f32) -> f32 {
+    (step / 0.653).powi(2).clamp(0.0, 1.8)
 }
 
 /// Hauteur, autour de sa moyenne, d'un corps qui court : `x` compte les pas depuis une pose,

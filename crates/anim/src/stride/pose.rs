@@ -1,5 +1,7 @@
 //! Pose du corps au-dessus des pieds : cycles captés, équilibre, puis jambes posées.
 
+use std::f32::consts::PI;
+
 use glam::{DVec3, Mat4, Quat, Vec3};
 
 use super::Stride;
@@ -9,6 +11,10 @@ use crate::body::rotation;
 use crate::gait::{GRAVITY, Leg};
 use crate::pose::LocalPose;
 use crate::skeleton::Skeleton;
+
+/// Amplitude d'une cheville en l'air, de part et d'autre du repos (rad) : flexion plantaire de
+/// 45° environ (Boone et Azen 1979 : 56° ± 6).
+const ANKLE: f32 = 0.75;
 
 /// Pose de la foulée à la part `alpha` (0 à 1) du dernier pas de temps. `root` : place affichée
 /// du modèle, mesurée depuis `origin`.
@@ -26,13 +32,11 @@ pub fn stride_pose(
     let m = state.at(&body, alpha);
     let size = body.size();
     let step = 60.0 / m.cadence.max(1.0) / scale.max(1e-3).sqrt();
-    // Amplitude verticale : le carré de la longueur du pas (pendule inversé).
-    let paced = m.velocity.with_y(0.0).length() * 60.0 / m.cadence.max(1.0) / (0.653 * size);
-    let bounce = (paced * paced).clamp(0.0, 1.6);
+    let pace = m.velocity.with_y(0.0).length() / size.sqrt();
     let back = m.ahead < 0.0;
     let phase = if back { m.duty - m.phase } else { m.phase };
     let strength = m.gait * m.ahead.abs();
-    let (mut pose, mut pelvis) = gait.body(phase, strength, m.run, bounce, (step, m.duty));
+    let (mut pose, mut pelvis) = gait.body(phase, strength, m.run, pace, (step, m.duty));
     if m.air {
         // Les bras s'ouvrent un peu, les jambes se posent plus bas.
         pelvis.y -= 0.02 * gait.walker.leg;
@@ -84,31 +88,55 @@ fn stand_on(
         above *= pose.nodes[i].matrix();
     }
     let to_model = rotation(&root).inverse();
-    let feet = [0, 1].map(|side| {
-        let (at, turn, pitch) = m.ankle(body, side);
-        (near(at), to_model * turn, pitch)
-    });
     let hips = |pose: &LocalPose| {
         let pelvis = above * pose.nodes[walker.pelvis].matrix();
-        let at = [0, 1].map(|s| {
-            pelvis.transform_point3(pose.nodes[walker.legs[s].chain[0]].translation)
-        });
+        let at = [0, 1]
+            .map(|s| pelvis.transform_point3(pose.nodes[walker.legs[s].chain[0]].translation));
         (pelvis, at)
     };
     let (_, at) = hips(pose);
-    // Une jambe n'atteint pas son pied : le bassin descend, sans à-coup.
+    let long = walker.legs.each_ref().map(|l| l.bones.iter().sum::<f32>() * STRAIGHT);
+    // Une jambe n'atteint pas son pied : le talon se lève d'abord, puis le bassin descend. Un
+    // pied en l'air vient à la jambe.
     let mut drop = 0.0f32;
+    let mut feet = [0, 1].map(|side| {
+        let foot = |more: f32| {
+            let (at, turn, pitch) = m.ankle(body, side, more);
+            (near(at), to_model * turn, pitch)
+        };
+        let short = |f: &(Vec3, Quat, f32)| (at[side] - f.0).length() > long[side];
+        let mut now = foot(0.0);
+        // Pied vertical, se lever encore ne rapproche plus la cheville.
+        let room = m.heel_room(side).min(1.35 + now.2);
+        if room > 0.0 && short(&now) {
+            let (mut low, mut high) = (0.0, room);
+            for _ in 0..8 {
+                let half = (low + high) * 0.5;
+                if short(&foot(half)) {
+                    low = half;
+                } else {
+                    high = half;
+                }
+            }
+            now = foot(high);
+        }
+        now
+    });
     for side in 0..2 {
         let to = at[side] - feet[side].0;
-        let long = walker.legs[side].bones.iter().sum::<f32>() * STRAIGHT;
-        let flat = to.with_y(0.0).length_squared();
-        let height = (long * long - flat).max(0.0).sqrt();
-        drop = drop.max(to.y - height);
+        let height = (long[side].powi(2) - to.with_y(0.0).length_squared()).max(0.0).sqrt();
+        drop = drop.max((to.y - height) * m.holds(side));
     }
     if drop > 0.0 {
         let local = rotation(&above).inverse() * (Vec3::NEG_Y * drop.min(0.35 * walker.leg))
             / above.to_scale_rotation_translation().0;
         pose.nodes[walker.pelvis].translation += local;
+    }
+    let (_, at) = hips(pose);
+    for side in 0..2 {
+        if m.holds(side) < 1.0 {
+            feet[side].0 = at[side] + (feet[side].0 - at[side]).clamp_length_max(long[side]);
+        }
     }
     let (pelvis, at) = hips(pose);
     let ahead = rotation(&pelvis) * walker.pelvis_rest.inverse() * walker.forward;
@@ -121,8 +149,15 @@ fn stand_on(
         .normalize_or(walker.forward);
         let leg = &walker.legs[side];
         let shank = place_leg(pose, rotation(&pelvis), leg, at[side], ankle, bend, walker.forward);
-        pose.nodes[leg.chain[2]].rotation =
-            (shank.inverse() * turn * leg.foot_rest).normalize();
+        let foot = shank.inverse() * turn * leg.foot_rest;
+        // En l'air, la cheville garde l'amplitude d'une cheville.
+        let rest = leg.shank_rest.inverse() * leg.foot_rest;
+        let free = 1.0 - m.holds(side);
+        let (axis, angle) = (foot * rest.inverse()).normalize().to_axis_angle();
+        let angle = if angle > PI { angle - 2.0 * PI } else { angle };
+        let most = angle.clamp(-ANKLE, ANKLE);
+        let foot = Quat::from_axis_angle(axis, angle + (most - angle) * free) * rest;
+        pose.nodes[leg.chain[2]].rotation = foot.normalize();
         // Le pied se lève sur ses orteils, qui restent à plat.
         if let Some(toe) = leg.toe {
             let hold = if m.feet[side].planted {

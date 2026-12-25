@@ -7,7 +7,7 @@ use bevy_ecs::component::Component;
 use glam::{DVec3, Quat, Vec3};
 
 use super::cycle::{ModelGait, rolled, size_of};
-use super::{CLIMB, cadence, duty, running, smoothstep, wrap};
+use super::{CLIMB, cadence, duty, forefoot, running, smoothstep, wrap};
 use crate::gait::GRAVITY;
 
 /// Pas de calcul (s) : un tick en compte plusieurs.
@@ -408,9 +408,10 @@ impl Moment {
         let half = self.duty * period * 0.5;
         let g = body.gait;
         let mix = |walk: f32, run: f32| walk + (run - walk) * self.run;
+        let pace = self.velocity.with_y(0.0).length() / size.sqrt();
         let forward = g.walker.forward;
         let stance = body.stance(side);
-        let moving = forward * (mix(g.walk.mid, g.run.mid) * size * self.ahead)
+        let moving = forward * (mix(g.walk.mid, g.run.mid + forefoot(pace)) * size * self.ahead)
             + body.outward(side) * (mix(g.walk.side, g.run.side) * size);
         let offset = stance.lerp(moving, self.gait);
         let turn = |t: f32| (self.spin * t).clamp(-1.2, 1.2);
@@ -712,7 +713,7 @@ impl Moment {
             let m = |a: f32, b: f32| a + (b - a) * self.run;
             (
                 m(w.pitch, r.pitch),
-                m(w.ahead, r.ahead),
+                (1.0 - self.duty) * x + self.duty * m(w.ahead, r.ahead),
                 m(w.lift, r.lift),
                 m(w.out, r.out),
             )
@@ -746,9 +747,11 @@ impl Moment {
         (place, pitch, yaw, slope)
     }
 
-    /// Cheville d'un pied (monde) et rotation du pied depuis le repos.
-    pub fn ankle(&self, body: &Body<'_>, side: usize) -> (DVec3, Quat, f32) {
+    /// Cheville d'un pied (monde), rotation du pied depuis le repos et relevé de la pointe. Le
+    /// talon se lève de `more` radians en plus, autour de l'avant du pied.
+    pub fn ankle(&self, body: &Body<'_>, side: usize, more: f32) -> (DVec3, Quat, f32) {
         let (at, pitch, yaw, slope) = self.sole(body, side);
+        let pitch = pitch - more;
         let w = &body.gait.walker;
         let across = w.forward.cross(Vec3::Y);
         let base = Quat::from_rotation_y(yaw) * Quat::from_axis_angle(across, slope);
@@ -758,5 +761,30 @@ impl Moment {
             base * Quat::from_axis_angle(across, pitch),
             pitch,
         )
+    }
+
+    /// Ce que le talon d'un pied peut encore se lever (rad) pour que la jambe l'atteigne : en
+    /// fin d'appui, puis de moins en moins en l'air.
+    pub fn heel_room(&self, side: usize) -> f32 {
+        if self.air || !self.stepping {
+            return 0.0;
+        }
+        let part = if self.feet[side].planted {
+            smoothstep((self.foot_phase(side) / self.duty - 0.35) / 0.3)
+        } else {
+            1.0 - smoothstep(self.swing(side) / 0.5)
+        };
+        part * 0.9
+    }
+
+    /// Part d'un pied que le bassin doit atteindre : 1 en appui, 0 en plein vol.
+    pub fn holds(&self, side: usize) -> f32 {
+        if self.air {
+            0.0
+        } else if self.feet[side].planted {
+            1.0
+        } else {
+            smoothstep((self.swing(side) - 0.75) / 0.25)
+        }
     }
 }

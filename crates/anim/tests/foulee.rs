@@ -103,3 +103,47 @@ fn explore() {
         show(&format!("{v} m/s"), &r);
     }
 }
+
+#[test]
+fn compare() {
+    use se_anim::LocalPose;
+    let p = reference();
+    let w = &p.gait.walker;
+    let line = |name: &str, g: &[Mat4], root: Vec3| {
+        let at = |i: usize| g[i].w_axis.truncate() - root;
+        let pel = at(w.pelvis);
+        let mut s = format!("{name} bassin {:.3} {:.3}", pel.y, pel.z);
+        for l in &w.legs {
+            let [a, b, c] = l.chain.map(at);
+            let knee = (b - a).angle_between(c - b).to_degrees();
+            let hip = (-(b - a).z).atan2(-(b - a).y).to_degrees();
+            s += &format!(" | h{hip:4.0} k{knee:4.0} chev z{:.2} y{:.3}", -(c.z), c.y);
+        }
+        println!("{s}");
+    };
+    for (clip, v) in [("marche", 1.6f32), ("course", 4.0)] {
+        let c = &p.skeleton.clips[p.skeleton.clip_index(clip).unwrap()];
+        println!("clip {clip}");
+        for i in 0..20 {
+            let g = LocalPose::sample(&p.skeleton, c, c.duration * i as f32 / 20.0, true)
+                .globals(&p.skeleton, Mat4::IDENTITY);
+            line(&format!("{i:2}"), &g, Vec3::ZERO);
+        }
+        let stride = Stride::default();
+        let mut s = StrideState::standing(p.gait.clone(), DVec3::ZERO, 0.0, 1.0);
+        let at = |t: f32| DVec3::Z * f64::from(-v * t);
+        let mut seen = 0;
+        println!("foulée {clip}");
+        for tick in 1..=110 {
+            s.step((at(tick as f32 * TICK), 0.0, 1.0), TICK, &|p| (p.y >= 0.0).then_some(0.0));
+            if tick < 80 || seen > 28 { continue; }
+            for f in 0..2 {
+                seen += 1;
+                let t = (tick as f32 - 1.0 + f as f32 * 0.5) * TICK;
+                let root = Mat4::from_translation(at(t).as_vec3());
+                let pose = stride_pose(&stride, &s, &p.skeleton, (DVec3::ZERO, root), f as f32 * 0.5);
+                line(&format!("{:.2}", s.phase().0), &pose.globals(&p.skeleton, root), at(t).as_vec3());
+            }
+        }
+    }
+}
