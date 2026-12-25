@@ -6020,6 +6020,7 @@ dependencies = [
  "se_matter",
  "se_physics",
  "se_rope",
+ "se_sky",
  "se_trials",
  "se_vcs",
  "se_vehicle",

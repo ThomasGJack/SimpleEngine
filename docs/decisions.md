@@ -3015,3 +3015,25 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où sont les flaques | Dans les creux du décor, lus sur 1 m, et dans les défauts de quelques millimètres propres à chaque sorte de sol | Une flaque suit le terrain du créateur, sans motif posé d'avance |
+| Partage en ligne | Rien n'est envoyé de plus que le ciel : chaque machine calcule les mêmes flaques depuis la pluie et le séchage des six dernières heures (`LivingSky.falls`) | Un joueur arrivé après l'averse voit le même sol mouillé. Protocole 28 (27 : phase 204) |
+| Eau suivie | Carrés de 64 m autour des voitures et de la caméra, un pas toutes les deux secondes ; rien du tout quand il ne pleut pas et que tout est sec | L'eau change lentement ; un grand monde ne coûte pas plus |
+| Gouttes à l'écran | Trois boîtes autour de la caméra, chacune avec les plus grosses gouttes de la loi de Marshall et Palmer ; au-delà de 24 m, le voile de pluie d'avant | Une goutte lointaine est plus fine qu'un pixel. Le nombre dessiné ne dépend pas de la violence de la pluie |
+| Couleur mouillée | Une seule formule, d'après Twomey, Bohren et Mergenthaler, réglée sur les albédos d'Ångström | Tient pour le sable et le terreau, sans réglage par matière |
+| Aquaplanage | Relation de Horne au-dessus des sculptures ; en dessous, exposants de Huebner et de Gallaway | Horne ne parle que d'une route inondée |
+| Eau sur les vitres | Dessinée dans la matière `glass` : gouttes, coulures, buée ; les balais effacent ce qu'ils viennent de passer | Aucune image en plus, donc rien pour une scène sèche. Le dessin est le nôtre |
+| Buée | Pièce à 21 °C, humide quand il pleut ; elle vient quand la vitre passe sous le point de rosée | Un choix : aucune mesure de l'habitacle n'existe dans le jeu |
+| Essuie-glaces | `auto` par défaut | Un débutant n'a pas à savoir qu'il faut les allumer ; les autres réglages restent |
+| « Fais pleuvoir » | Un vrai phénomène du ciel vient de l'ouest ; sa taille, sa force et son départ sont corrigés d'après la prévision pour tenir la pluie demandée | Tout le reste (éclairs, vent, son, flaques) en découle, sans scène écrite d'avance |
+| Séchage | Temps réel, environ une heure pour une route au soleil ; `speed` de `set_sky` l'accélère | Le raccourcir en cachette fausserait la mesure |
+| Façades mouillées dans les vitres | Le reflet relit la couleur de l'image jusqu'à une brillance de 0,3, puis passe peu à peu au calcul jusqu'à 0,8 (0,15 d'un coup auparavant) | Chaque coulure d'un mur changeait de méthode : la vitrine montrait une mosaïque claire et sombre. Le reflet garde un peu de la brillance vue depuis la caméra |
+| Deux sources d'eau derrière une roue | La gerbe des dérapages laisse la place à celle de la pluie dès que l'eau au sol est connue ; elle reste pour une rivière, ou un temps réglé sans ciel vivant | Les deux se superposaient. Le réglage `dust` de `TyreEffects` agit sur les deux |
+
+**Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
+
+**Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.

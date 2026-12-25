@@ -85,6 +85,22 @@ impl Viewer<'_> {
         egui::CollapsingHeader::new("Ciel et météo")
             .default_open(true)
             .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let hint = "Tout s'enchaîne en jeu : le vent, la pluie, les flaques, puis la \
+                                route qui sèche";
+                    if ui.button("Faire pleuvoir").on_hover_text(hint).clicked() {
+                        self.sky_tool("make_it_rain", json!({ "thunder": false, "mm_h": 10 }));
+                    }
+                    let hint = "Un orage entier passe sur la scène, du premier coup de tonnerre \
+                                jusqu'au soleil revenu";
+                    if ui
+                        .button("Faire venir un orage")
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        self.sky_tool("make_it_rain", json!({}));
+                    }
+                });
                 let Some(sky) = sky else {
                     ui.label("Ciel simple : la même météo partout.");
                     if ui.button("Passer au ciel vivant").clicked() {

@@ -51,7 +51,7 @@ impl Renderer3d {
             gpu,
             encoder,
             self.nature.shared().1,
-            (&sky, clouds),
+            (&sky, clouds, frame.camera.position),
             (steps, seed > 0),
         );
         self.clouds.draw_alone(
@@ -80,7 +80,7 @@ impl Renderer3d {
             gpu,
             encoder,
             self.nature.shared().1,
-            (sky, clouds),
+            (sky, clouds, frame.camera.position),
             (steps, frame.continuous),
         );
         if !frame.continuous {
