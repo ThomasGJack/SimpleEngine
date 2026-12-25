@@ -26,6 +26,7 @@ use std::f32::consts::PI;
 use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
+pub(crate) use cycle::HUMAN;
 pub use cycle::{GaitCache, ModelGait};
 pub use pose::stride_pose;
 pub(crate) use state::Placed;

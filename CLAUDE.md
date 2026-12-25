@@ -108,6 +108,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
 | `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
+| `.seref` | Références du tableau de fidélité : valeur attendue, unité, source, tolérance, et la scène ou le banc qui la mesure | TOML |
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

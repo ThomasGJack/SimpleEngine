@@ -10,8 +10,8 @@ use se_physics::momentum;
 use serde::{Deserialize, Serialize};
 
 use super::{GaitRecorder, GaitReport, Sole};
-use crate::skeleton::Skeleton;
-use crate::stride::{ModelGait, Stride, StrideState, stride_pose};
+use crate::skeleton::{Skeleton, skeleton_from_glb_bytes};
+use crate::stride::{HUMAN, ModelGait, Stride, StrideState, stride_pose};
 
 /// Pas de temps du jeu (s) et images entre deux.
 const TICK: f32 = 0.05;
@@ -94,6 +94,22 @@ pub type Path<'a> = &'a dyn Fn(f32) -> (DVec3, f32);
 pub type Watcher<'a> = &'a mut dyn FnMut(f32, &[Mat4], f32);
 
 impl Subject {
+    /// La personne captée dont viennent les cycles du moteur (fiche 15).
+    ///
+    /// # Errors
+    /// Données du moteur illisibles.
+    pub fn reference() -> Result<Self, String> {
+        let skeleton = Arc::new(skeleton_from_glb_bytes(HUMAN)?);
+        let gait = ModelGait::build("humain.glb", &skeleton, None).map_err(|e| e.to_string())?;
+        let gait = Arc::new(gait);
+        Ok(Self {
+            skeleton,
+            gait,
+            sole: None,
+            scale: 1.0,
+        })
+    }
+
     /// Rapport de taille à la personne de référence.
     #[must_use]
     pub fn size(&self) -> f32 {

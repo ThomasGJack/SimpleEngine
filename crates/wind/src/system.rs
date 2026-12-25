@@ -14,8 +14,8 @@ use se_ecs::world::World;
 use se_ecs::{AttachedTo, EntityId, Environment, LivingSky, Transform3d, WindBlocker, WindSource};
 use se_liquid::LiquidReport;
 use se_physics::{
-    BodyKind, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, Physics3d,
-    Physics3dConfig, RigidBody3d, Scenery3d,
+    BodyKind, CharacterController, Collider3d, ColliderShape3d, ExternalForce3d, ImposedDrag,
+    Physics3d, Physics3dConfig, RigidBody3d, Scenery3d,
 };
 use serde::Serialize;
 
@@ -151,6 +151,7 @@ type Movable = (
     &'static Collider3d,
     &'static Transform3d,
     Option<&'static ExternalForce3d>,
+    Option<&'static ImposedDrag>,
 );
 
 /// Météo de la scène, et ses nuages s'ils vivent.
@@ -167,6 +168,7 @@ struct Rest {
     density: f32,
     friction: f32,
     gravity_scale: f32,
+    law: Option<ImposedDrag>,
 }
 
 /// Vent et gravité pour lesquels les réponses de [`Rest`] valent.
@@ -554,7 +556,7 @@ fn collect_pushes(
         cache.climate = Some(climate);
     }
     let bodies = bodies.query(world);
-    for (rank, (entity, id, body, collider, t, forced)) in bodies.iter().enumerate() {
+    for (rank, (entity, id, body, collider, t, forced, law)) in bodies.iter().enumerate() {
         let other = forced.map_or(Vec3::ZERO, |f| f.force);
         let forced = forced.is_some();
         // Ce qui trempe flotte ou glisse sur le fond : rien ne le retient.
@@ -577,6 +579,7 @@ fn collect_pushes(
             density: collider.density,
             friction: collider.friction,
             gravity_scale: body.gravity_scale,
+            law: law.copied(),
         };
         if resting
             && body.kind == BodyKind::Dynamic
@@ -602,7 +605,10 @@ fn collect_pushes(
         {
             continue;
         }
-        let foil = Airfoil::new(&collider.shape, t.scale);
+        let mut foil = Airfoil::new(&collider.shape, t.scale);
+        if let Some(law) = law {
+            foil = foil.imposed(*law);
+        }
         let mass = collider.density * foil.volume();
         if !(mass.is_finite() && mass > 0.0) {
             continue;

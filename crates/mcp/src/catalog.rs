@@ -105,6 +105,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "physics_sweep",
             "physics_world",
             "physics_reference",
+            "physics_trials",
             "physics_load",
             "physics_show",
             "joint_create",
@@ -316,6 +317,9 @@ const GROUPS: &[(&str, &[&str])] = &[
             "golden_check",
             "perf_baseline",
             "perf_check",
+            "fidelity_check",
+            "fidelity_board",
+            "fidelity_accept",
         ],
     ),
     (

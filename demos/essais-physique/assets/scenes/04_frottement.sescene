@@ -1,0 +1,352 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 8.0,
+          "near": 9.3604355,
+          "far": 3187.2087
+        },
+        "Name": "Caméra",
+        "Transform3d": {
+          "translation": [0.0, 2.569697, 46.802177],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.35, -1.0, -0.6],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 3.0,
+          "ambient": [0.18, 0.2, 0.24],
+          "shadows": true
+        },
+        "Name": "Soleil"
+      }
+    },
+    {
+      "components": {
+        "Environment": {
+          "time_of_day": 12.0,
+          "day_length": 1440.0,
+          "weather": "clear",
+          "wind": [0.0, 0.0],
+          "season": "summer",
+          "snow": 0.0,
+          "gusts": 0.0,
+          "roughness": 0.05
+        },
+        "Name": "Air immobile"
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.62, 0.66, 0.67, 1.0]
+        },
+        "Name": "Fond",
+        "Transform3d": {
+          "translation": [0.0, 2.569697, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [14.545455, 8.484848, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [12.0, 0.1, 1.0]
+            }
+          },
+          "friction": 0.4,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "sliding_friction": 0.3
+        },
+        "Name": "Étagère",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.0, 3.352, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.0, 3.352, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [24.0, 0.2, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.4, 0.4, 0.4]
+            }
+          },
+          "friction": 0.4,
+          "restitution": 0.0,
+          "density": 39.0625,
+          "sensor": false,
+          "sliding_friction": 0.3
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Carton",
+        "PhysicsTrial": {
+          "trial": "04",
+          "time": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.82, 3.852, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.5, 0.27, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.82, 3.852, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [12.0, 0.1, 1.0]
+            }
+          },
+          "friction": 0.4,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "sliding_friction": 0.3
+        },
+        "Name": "Étagère",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.0, 1.6259999, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.0, 1.6259999, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [24.0, 0.2, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.4, 0.4, 0.4]
+            }
+          },
+          "friction": 0.4,
+          "restitution": 0.0,
+          "density": 78.125,
+          "sensor": false,
+          "sliding_friction": 0.3
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Bois",
+        "PhysicsTrial": {
+          "trial": "04",
+          "time": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.82, 2.126, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.5, 0.27, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.82, 2.126, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [12.0, 0.1, 1.0]
+            }
+          },
+          "friction": 0.4,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false,
+          "sliding_friction": 0.3
+        },
+        "Name": "Étagère",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [4.0, -0.1, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.0, -0.1, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [24.0, 0.2, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.4, 0.4, 0.4]
+            }
+          },
+          "friction": 0.4,
+          "restitution": 0.0,
+          "density": 390.62497,
+          "sensor": false,
+          "sliding_friction": 0.3
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Acier",
+        "PhysicsTrial": {
+          "trial": "04",
+          "time": 0.0
+        },
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-3.82, 0.4, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.82, 0.4, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.8, 0.8]
+        }
+      }
+    }
+  ]
+}

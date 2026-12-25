@@ -1,0 +1,131 @@
+version = 1
+id = "corps"
+title = "Corps qui tombe"
+order = 87
+sheet = "docs/reference-corps-voiture/README.md"
+
+[[line]]
+id = "trebuchement-vitesse"
+title = "Trébuchement : vitesse du bassin"
+expected = 2.1
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "trebuchement-force"
+title = "Trébuchement : force au sol"
+expected = 3.4
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "poussee-vitesse"
+title = "Poussée dans le dos : vitesse du bassin"
+expected = 4.1
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "poussee-force"
+title = "Poussée dans le dos : force au sol"
+expected = 7.4
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "tonus-vitesse"
+title = "Perte totale de tonus : vitesse du bassin"
+expected = 2.3
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "tonus-force"
+title = "Perte totale de tonus : force au sol"
+expected = 4.8
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "escalier-vitesse"
+title = "Chute dans l'escalier : vitesse du bassin"
+expected = 5.0
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "escalier-force"
+title = "Chute dans l'escalier : force au sol"
+expected = 8.6
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "dos-vitesse"
+title = "Chute à plat de 1,9 m : vitesse du bassin"
+expected = 5.4
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "dos-force"
+title = "Chute à plat de 1,9 m : force au sol"
+expected = 12.2
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "roulee-vitesse"
+title = "Saut et réception roulée : vitesse du bassin"
+expected = 4.8
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "roulee-force"
+title = "Saut et réception roulée : force au sol"
+expected = 8.6
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "pente-vitesse"
+title = "Roulade sur pente : vitesse du bassin"
+expected = 2.9
+unit = "m/s"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181
+
+[[line]]
+id = "pente-force"
+title = "Roulade sur pente : force au sol"
+expected = 2.7
+unit = "kN"
+tolerance = "30 %"
+source = "vidéo du mainteneur, valeurs affichées"
+phase = 181

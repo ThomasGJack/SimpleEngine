@@ -25,7 +25,8 @@ use crate::pose::LocalPose;
 use crate::retarget::{BoneMap, retarget_clip};
 use crate::skeleton::{Skeleton, skeleton_from_glb_bytes};
 
-const HUMAN: &[u8] = include_bytes!("../../data/humain.glb");
+/// Personne captée et ses trois mouvements.
+pub(crate) const HUMAN: &[u8] = include_bytes!("../../data/humain.glb");
 /// Points d'une courbe du pied.
 const POINTS: usize = 32;
 /// Poses gardées par cycle.

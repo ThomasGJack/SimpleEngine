@@ -165,6 +165,12 @@ impl GpuContext {
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
 
+    /// `true` si le processeur dessine à la place d'une carte graphique.
+    #[must_use]
+    pub fn is_software(&self) -> bool {
+        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
+    }
+
     /// Attend que le GPU ait fini tout le travail soumis (mesure du temps GPU, `--bench`).
     ///
     /// # Errors

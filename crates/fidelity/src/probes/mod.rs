@@ -1,0 +1,68 @@
+//! Sondes livrées avec le tableau : celles qui n'ont pas besoin de carte graphique.
+
+mod gait;
+mod liquid;
+mod physics;
+mod scene;
+mod sound;
+mod trials;
+mod vehicle;
+
+use std::time::Instant;
+
+pub use gait::Gait;
+pub use liquid::Liquids;
+pub use physics::Physics;
+pub use scene::{Install, Scenes};
+pub use sound::Sounds;
+pub use trials::Trials;
+pub use vehicle::Vehicles;
+
+use crate::file::Tolerance;
+use crate::probe::Probe;
+
+/// Nom de la sonde des scènes jouées sans code.
+pub const SCENE: &str = "scene";
+
+/// Toutes ces sondes.
+#[must_use]
+pub fn all() -> Vec<Box<dyn Probe>> {
+    vec![
+        Box::new(Physics),
+        Box::new(Trials),
+        Box::new(Vehicles),
+        Box::new(Liquids),
+        Box::new(Sounds),
+        Box::new(Gait),
+        Box::new(Scenes::default()),
+    ]
+}
+
+/// Lance `work` et rend sa durée (ms). Un essai très court est refait : le plus rapide de cinq
+/// passages varie bien moins qu'un seul.
+fn timed<T>(mut work: impl FnMut() -> T) -> (T, f64) {
+    let mut once = || {
+        let start = Instant::now();
+        let out = work();
+        (out, start.elapsed().as_secs_f64() * 1000.0)
+    };
+    let (mut out, mut best) = once();
+    if best < 20.0 {
+        for _ in 0..4 {
+            let (again, ms) = once();
+            if ms < best {
+                (out, best) = (again, ms);
+            }
+        }
+    }
+    (out, best)
+}
+
+/// Tolérance d'un banc, dans l'unité qu'il emploie.
+fn tolerance(value: f64, unit: &str, of: &str) -> Tolerance {
+    if unit == "%" && of != "%" {
+        Tolerance::Percent(value)
+    } else {
+        Tolerance::Absolute(value)
+    }
+}

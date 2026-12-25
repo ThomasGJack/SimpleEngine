@@ -121,10 +121,23 @@ pub struct Collider3d {
     /// Centre de la forme dans le repère de l'entité (m), avant l'échelle.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: Vec3,
+    /// Frottement une fois que l'objet glisse, s'il est plus faible qu'au départ (`friction`).
+    /// Absent : le même. Deux vrais matériaux gardent celui de leur couple.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sliding_friction: Option<f32>,
+    /// Creux intérieur, de 0 (plein) à 1 (paroi très mince) : un ballon, une caisse vide ; un
+    /// cylindre creux est un tube ouvert (tuyau, anneau). Le poids ne change pas (`density` est
+    /// la masse divisée par le volume extérieur) ; l'objet est plus dur à faire tourner.
+    #[serde(default, skip_serializing_if = "is_full")]
+    pub hollow: f32,
 }
 
 fn is_default_layer(layer: &CollisionLayer) -> bool {
     *layer == CollisionLayer::default()
+}
+
+fn is_full(hollow: &f32) -> bool {
+    *hollow == 0.0
 }
 
 fn is_zero(v: &Vec3) -> bool {
@@ -151,6 +164,8 @@ impl Collider3d {
             layer: CollisionLayer::Object,
             collides_with: CollisionMask::ALL,
             offset: Vec3::ZERO,
+            sliding_friction: None,
+            hollow: 0.0,
         }
     }
 
@@ -176,7 +191,46 @@ impl Collider3d {
         if !(self.friction.is_finite() && self.friction >= 0.0) {
             return Err(format!("friction = {} (doit être ≥ 0)", self.friction));
         }
+        if let Some(sliding) = self.sliding_friction
+            && !(sliding.is_finite() && sliding >= 0.0)
+        {
+            return Err(format!("sliding_friction = {sliding} (doit être ≥ 0)"));
+        }
+        if !(0.0..=1.0).contains(&self.hollow) {
+            return Err(format!(
+                "hollow = {} (de 0, plein, à 1, paroi très mince)",
+                self.hollow
+            ));
+        }
         positive("density", self.density)
+    }
+
+    /// Part du frottement qui reste en glissant.
+    fn slide_ratio(&self) -> f32 {
+        self.sliding_friction
+            .map_or(1.0, |s| (s / self.friction.max(1e-6)).min(1.0))
+    }
+
+    /// Masse et inertie d'un objet creux.
+    fn hollow_mass(&self, shape: &rp::SharedShape) -> rp::MassProperties {
+        let full = shape.mass_properties(self.density.into());
+        let h = rp::Real::from(self.hollow);
+        let mut inertia = full.principal_inertia();
+        if matches!(self.shape, ColliderShape3d::Cylinder { .. }) {
+            // Tube ouvert : la cavité garde toute la longueur, I = m (R² + r²) / 2 sur l'axe.
+            let axis = inertia.y;
+            inertia += rp::Vector::new(0.5, 1.0, 0.5) * (axis * h * h);
+        } else {
+            // Coque fermée : cavité de même forme, (1 − h⁵) / (1 − h³), 5/3 à la limite.
+            let cavity = 1.0 + h + h * h;
+            inertia *= (cavity + h.powi(3) + h.powi(4)) / cavity;
+        }
+        rp::MassProperties::with_principal_inertia_frame(
+            full.local_com,
+            full.mass(),
+            inertia,
+            full.principal_inertia_local_frame,
+        )
     }
 }
 
@@ -363,8 +417,6 @@ struct ContactRules {
     families: Families,
     pairs: Pairs,
     gravity: rp::Vector,
-    /// Moitié d'un pas interne du solveur (s).
-    half_step: f32,
 }
 
 impl ContactRules {
@@ -384,6 +436,16 @@ impl rp::PhysicsHooks for ContactRules {
             [Some(a), Some(b)] => self.pairs.between(a, b),
             _ => None,
         };
+        let slides = match skins {
+            [Some(a), Some(b)] => self.pairs.slide_ratio(a, b),
+            _ => None,
+        };
+        // Frottement au départ : la moyenne des deux objets, comme `rapier3d`.
+        let rest = [context.collider1, context.collider2]
+            .iter()
+            .filter_map(|h| context.colliders.get(*h))
+            .map(|c| 0.5 * c.friction())
+            .sum::<rp::Real>();
         let (one, two) = (
             context.rigid_body1.and_then(|h| bodies.get(h)),
             context.rigid_body2.and_then(|h| bodies.get(h)),
@@ -407,6 +469,12 @@ impl rp::PhysicsHooks for ContactRules {
         // La normale va du premier corps vers le second : ils se rapprochent si c'est > 0.
         let relative = speed(one, contact.anchor1) - speed(two, contact.anchor2);
         let approach = relative.dot(normal);
+        if let Some(ratio) = slides
+            && pair.is_none_or(|p| !p.use_friction)
+        {
+            let slip = (relative - normal * approach).length();
+            *manifold.friction = rp::Real::from(crate::pairs::sliding(single(slip), ratio)) * rest;
+        }
         if let Some(pair) = pair {
             if pair.use_friction {
                 let slip = (relative - normal * approach).length();
@@ -422,15 +490,12 @@ impl rp::PhysicsHooks for ContactRules {
         if approach <= 0.0 || pull == 0.0 || e <= 0.0 || e >= 1.0 {
             return;
         }
-        // Le solveur avance vitesse puis position : la vitesse qu'il garde est celle d'un
-        // demi-pas interne plus tôt.
-        let lag = pull * rp::Real::from(self.half_step);
         // Travail de la gravité entre maintenant et le contact exact : positif s'il reste un
         // écart à parcourir, négatif si le corps est déjà enfoncé.
         let work = 2.0 * pull * contact.dist;
-        let impact = ((approach + lag).powi(2) + work).max(0.0);
+        let impact = (approach * approach + work).max(0.0);
         // Un corps enfoncé doit en plus remonter jusqu'à la surface.
-        let after = (e * e * impact - work.min(0.0)).sqrt() + lag;
+        let after = (e * e * impact - work.min(0.0)).sqrt();
         // À 1 et plus, `rapier3d` croirait à un rebond sans fin.
         *manifold.restitution = (after / approach).clamp(0.0, 0.999);
     }
@@ -1298,9 +1363,13 @@ impl Physics3d {
             self.families
                 .refresh(world, entry.entity, &mut self.family_changes);
             if let Some(c) = &entry.collider
-                && self
-                    .pairs
-                    .refresh(world, entry.entity, c.friction, c.restitution)
+                && self.pairs.refresh(
+                    world,
+                    entry.entity,
+                    c.friction,
+                    c.restitution,
+                    c.slide_ratio(),
+                )
                 && self.links.contains_key(&entry.entity)
             {
                 // Autre matière : le contact se recalcule, et un objet posé sur une pente
@@ -1331,7 +1400,9 @@ impl Physics3d {
                 let mut hooks = c.active_hooks();
                 hooks.set(
                     rp::ActiveHooks::MODIFY_SOLVER_CONTACTS,
-                    bouncing || self.pairs.contains(entity),
+                    bouncing
+                        || self.pairs.contains(entity)
+                        || link.collider_settings.sliding_friction.is_some(),
                 );
                 c.set_active_hooks(hooks);
             }
@@ -1481,12 +1552,10 @@ impl Physics3d {
     }
 
     fn contact_rules(&self) -> ContactRules {
-        let p = &self.world.integration_parameters;
         ContactRules {
             families: self.families.clone(),
             pairs: self.pairs.clone(),
             gravity: self.world.gravity,
-            half_step: single(p.dt) * 0.5 / p.num_solver_iterations.max(1) as f32,
         }
     }
 
@@ -1936,13 +2005,15 @@ impl Physics3d {
         let t = &entry.transform;
         let mut hooks = rp::ActiveHooks::empty();
         // Seuls les objets qui rebondissent, ou d'une vraie matière, paient ces corrections.
-        let special = collider.restitution > 0.0 || has_matter;
+        let special =
+            collider.restitution > 0.0 || has_matter || collider.sliding_friction.is_some();
         hooks.set(rp::ActiveHooks::MODIFY_SOLVER_CONTACTS, special);
         hooks.set(
             rp::ActiveHooks::FILTER_CONTACT_PAIRS,
             self.families.contains(entry.entity),
         );
-        let shape = rp::ColliderBuilder::new(shape)
+        let hollow = (collider.hollow > 0.0).then(|| collider.hollow_mass(&shape));
+        let mut shape = rp::ColliderBuilder::new(shape)
             .friction(collider.friction.into())
             .restitution(collider.restitution.into())
             .density(collider.density.into())
@@ -1957,6 +2028,9 @@ impl Physics3d {
                 rp::ActiveCollisionTypes::default()
             })
             .active_hooks(hooks);
+        if let Some(mass) = hollow {
+            shape = shape.mass_properties(mass);
+        }
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -2164,6 +2238,7 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
     registry.register::<Joints3d>("Joints3d")?;
     registry.register::<JointLine>("JointLine")?;
     registry.register::<PhysicsBudget>("PhysicsBudget")?;
+    registry.register::<crate::ImposedDrag>("ImposedDrag")?;
     crate::joints::link_entities(registry, "Joints3d");
     crate::world::register_controller(registry)
 }
@@ -2407,7 +2482,12 @@ mod tests {
                     engine.world.spawn((
                         EntityId(500),
                         Transform3d::from_xyz(2.0, 6.0, 0.5),
-                        RigidBody3d::new(BodyKind::Dynamic),
+                        // Sans frein, une boule qui quitte la pile roulerait sans fin.
+                        RigidBody3d {
+                            linear_damping: 0.5,
+                            angular_damping: 0.5,
+                            ..RigidBody3d::new(BodyKind::Dynamic)
+                        },
                         Collider3d::new(ColliderShape3d::Sphere { radius: 0.4 }),
                     ));
                     engine.world.get_mut::<Collider3d>(boxes[9]).unwrap().shape =
