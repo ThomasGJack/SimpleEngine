@@ -170,3 +170,19 @@ fn everything_opens_and_the_mechanics_show() {
     s.shot("6_braquee", [-1.5, 0.35, -3.6], [-0.2, 0.32, -1.3]);
     s.shot("7_dessous", [0.0, 0.04, -3.2], [0.0, 0.42, -1.2]);
 }
+
+#[test]
+fn zz_driver() {
+    let Some(mut s) = Session::new() else { return };
+    s.json("vehicle_spawn", json!({ "type": "vehicles/cevenne.sevehicle", "position": [0, 0, 0], "yaw": 0 }));
+    for (x, z, c) in [(-6.0, -16.0, [0.8, 0.1, 0.1, 1.0]), (3.0, -14.0, [0.1, 0.3, 0.8, 1.0]), (0.0, -30.0, [0.8, 0.7, 0.2, 1.0])] {
+        s.json("create_entity", json!({ "components": {
+            "Transform3d": { "translation": [x, 1.5, z], "scale": [3, 3, 3] },
+            "Model3d": { "model": "@cube", "tint": c } } }));
+    }
+    s.json("step", json!({ "n": 20 }));
+    let q = s.json("set_render_quality", json!({ "quality": "ultra" }));
+    println!("{q}");
+    s.shot("volant_ultra", [-0.38, 1.18, 0.25], [-0.3, 1.05, -6.0]);
+    s.shot("dehors_ultra", [-2.6, 1.5, -4.2], [0.0, 0.9, 0.0]);
+}

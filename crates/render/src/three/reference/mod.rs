@@ -164,6 +164,8 @@ pub(crate) struct SceneInstance<'a> {
     pub approximate: bool,
     /// Surface d'une lampe : ne brille que du côté de ses normales.
     pub lamp: bool,
+    /// Maillage ouvert : une vitre y est une feuille, pas un bloc de verre.
+    pub open: bool,
     /// Matière découpée par l'alpha de sa texture.
     pub cut: bool,
     /// Matière vernie : « ultra » garde aussi son rendu ordinaire.
@@ -1140,7 +1142,8 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
                 | (u32::from(i.approximate) << 2)
                 | (u32::from(i.lamp) << 3)
                 | (u32::from(i.cut) << 4)
-                | (u32::from(i.coated) << 5),
+                | (u32::from(i.coated) << 5)
+                | (u32::from(i.open && std::env::var_os("SE_NOTHIN").is_none()) << 6),
         ],
         texture: [texel, width, height, maps],
         material: i.material.unwrap_or_else(OverrideGpu::none),
