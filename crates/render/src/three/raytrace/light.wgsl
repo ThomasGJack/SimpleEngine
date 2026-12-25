@@ -323,7 +323,7 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
-    if count < 24.0 {
+    if count < 12.0 {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
     return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
@@ -614,14 +614,20 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     let slide = shift(params.camera.xyz + dir * (g.t + depth)) - shift(world);
                     let bend = bending(p, g, dir, world, slide);
                     var depth_behind = depth / max(1.0 + depth * bend, 0.1);
+                    let ball = g.glass && abs(bend) >= 0.05;
                     if g.glass {
                         // Une vitre plane montre l'objet où il est ; une boule de verre le renverse,
                         // et son image reste alors sur la surface.
-                        depth_behind = select(0.0, depth, abs(bend) < 0.05);
+                        depth_behind = select(depth, 0.0, ball);
                     }
                     let image = params.camera.xyz + dir * (g.t + depth_behind);
                     let back = uv + shift(image) + moved;
                     seen = recall(back, g, t);
+                    if ball && slides(slide) {
+                        // Ce qu'elle montre se déplace à sa façon : une longue moyenne en gardait
+                        // plusieurs copies, et l'objet vu dedans paraissait coupé en marches.
+                        seen.state.y = min(seen.state.y, WET_KEPT);
+                    }
                     if crisp && slides(slide) && !shows(seen, depth) {
                         // L'image d'avant montrait autre chose à cet endroit du reflet.
                         if g.roughness < POLISHED {
