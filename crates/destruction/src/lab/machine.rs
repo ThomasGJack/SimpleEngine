@@ -5,9 +5,9 @@
 //! refont la même courbe ([`super::run`]) ; quand l'éprouvette rompt, ses morceaux sont un
 //! [`Rubble`] comme les autres.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_command::{EntityId, entity_by_id};
 use se_core::FixedStep;

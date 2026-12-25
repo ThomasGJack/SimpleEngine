@@ -1,7 +1,7 @@
 //! Phase 204 : chaque matière casse à sa façon, se fissure avant de céder et s'use.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
+use se_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::Engine;

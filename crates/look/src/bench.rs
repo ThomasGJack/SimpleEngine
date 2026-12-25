@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_destruction::lab::{Layout, Report, TestBench, TestRequest, Trial, moment, point_at, run};
 use se_destruction::{CrackKind, CrackLook, Fissure, strokes};
