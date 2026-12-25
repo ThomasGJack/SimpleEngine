@@ -851,7 +851,11 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     if wide {
         kernel = array<f32, 3>(0.375, 0.25, 0.0625);
     }
-    let tolerance = mix(4.0, 1.0, min(f32(params.pace.w) / 32.0, 1.0));
+    // Vue immobile : l'image finale est la moyenne de toutes, où le grain fin s'efface seul. Le
+    // lissage s'y resserre donc peu à peu et rend les ombres de contact. Pas sur un pixel encore
+    // très bruité : son grain large, lui, resterait en taches.
+    let calm = 1.0 - smoothstep(vec2<f32>(0.05), vec2<f32>(0.2), grain / max(l, vec2<f32>(1e-4)));
+    let tolerance = 4.0 - 3.0 * calm * min(f32(params.pace.w) / 32.0, 1.0);
     let full_sun = sunlight(g.normal);
     let own_sun = sun_part(state);
     let own = kernel[0] * kernel[0];
