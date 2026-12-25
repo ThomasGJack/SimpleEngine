@@ -6,6 +6,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::world::{Mut, World};
 use glam::{Mat4, Vec3};
 use se_anim::active_ragdoll::{RagdollSim, step};
+use se_anim::flesh::muscles::JointTorque;
 use se_anim::{
     ActiveRagdoll, BodyPart, FallScene, ImpactTrace, LocalPose, REFERENCE_MASS, RagdollState,
     Skeleton, load_skeleton_glb,
@@ -23,6 +24,8 @@ pub struct Run {
     pub trace: ImpactTrace,
     /// Pose de chaque tick, et secondes depuis le départ de la chute.
     pub poses: Vec<(f32, Vec<Mat4>)>,
+    /// Couples des muscles à chaque tick ; vide avant la chute.
+    pub torques: Vec<Vec<JointTorque>>,
     /// Ordre dans lequel les membres ont touché (sans les pieds, déjà au sol).
     pub touched: Vec<(f32, String)>,
     pub state: RagdollState,
@@ -61,6 +64,7 @@ pub fn play(scene: &FallScene, skeleton: &Skeleton) -> Run {
     };
     let mut sim: Option<RagdollSim> = None;
     let mut poses = Vec::new();
+    let mut torques = Vec::new();
     let mut touched: Vec<(f32, String)> = Vec::new();
     let start = Mat4::from_rotation_translation(scene.rotation(), scene.start);
     let standing = if scene.walk > 0.0 {
@@ -114,10 +118,12 @@ pub fn play(scene: &FallScene, skeleton: &Skeleton) -> Run {
             }
         }
         poses.push((at, pose));
+        torques.push(sim.as_ref().map(RagdollSim::torques).unwrap_or_default());
     }
     Run {
         trace: sim.as_ref().map(RagdollSim::trace).unwrap_or_default(),
         poses,
+        torques,
         touched,
         state: rag.state,
         world,

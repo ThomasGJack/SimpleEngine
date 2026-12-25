@@ -210,9 +210,7 @@ fn lighter_flesh_stays_close_to_the_finest() {
             flesh
         })
         .collect();
-    let mut worst = [0.0f32; 3];
-    let mut sums = [0.0f64; 3];
-    let mut count = 0;
+    let mut gaps: [Vec<f32>; 3] = Default::default();
     let mut spent = [0.0f64; 4];
     for pair in run.poses.windows(2) {
         for f in 1..=FRAMES {
@@ -226,22 +224,26 @@ fn lighter_flesh_stays_close_to_the_finest() {
             for p in points.iter().step_by(5) {
                 let at = |f: &FleshBody| f.displace(p.at, p.ids, p.weights, &pose);
                 let best = at(&all[3]);
-                count += 1;
-                for k in 0..3 {
-                    let far = (at(&all[k]) - best).length();
-                    worst[k] = worst[k].max(far);
-                    sums[k] += f64::from(far) * f64::from(far);
+                for (gaps, flesh) in gaps.iter_mut().zip(&all) {
+                    gaps.push((at(flesh) - best).length());
                 }
             }
         }
     }
     let frames = (run.poses.len() - 1) * FRAMES;
-    for k in 0..3 {
+    let mut kept = [0.0; 3];
+    for (k, gaps) in gaps.iter_mut().enumerate() {
+        gaps.sort_unstable_by(f32::total_cmp);
+        let at = |part: f64| gaps[((gaps.len() - 1) as f64 * part) as usize] * 1e3;
+        kept[k] = at(0.95);
         println!(
-            "niveau {k} : écart moyen {:.2} mm, pire {:.1} mm",
-            (sums[k] / f64::from(count)).sqrt() * 1e3,
-            worst[k] * 1e3
+            "niveau {k} : 95 % des sommets à moins de {:.2} mm, 99 % à moins de {:.2} mm, pire {:.1} mm",
+            at(0.95),
+            at(0.99),
+            at(1.0)
         );
     }
     println!("µs par image : {:.0?}", spent.map(|s| s * 1e6 / frames as f64));
+    // Critère de la phase : la chair allégée à moins de 2 mm de la complète.
+    assert!(kept[2] < 2.0 && kept[2] <= kept[1] && kept[1] <= kept[0], "{kept:?}");
 }

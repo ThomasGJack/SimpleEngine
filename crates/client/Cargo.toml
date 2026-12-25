@@ -7,7 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rayon.workspace = true
 se_destruction.workspace = true
+se_detail.workspace = true
 se_gameplay.workspace = true
 se_core.workspace = true
 se_camera.workspace = true

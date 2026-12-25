@@ -70,6 +70,8 @@ pub struct SceneModels {
     pub overlay: Vec<OverlayModel>,
     /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
     pub hidden: Option<Entity>,
+    /// Chair des personnages (phase 181).
+    pub(crate) flesh: crate::flesh_view::FleshView,
     /// Modèles de l'image précédente (phase 146).
     pub(crate) kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
@@ -554,6 +556,7 @@ impl SceneModels {
             preload_seen: None,
             arrivals: None,
             overlay: Vec::new(),
+            flesh: crate::flesh_view::FleshView::default(),
             hidden: None,
             eye: None,
             far: None,
@@ -1001,6 +1004,8 @@ pub struct Scene3d {
     pub characters: Vec<crate::character_view::CharacterSlot>,
     /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
     pub joint_palette: Vec<glam::Mat4>,
+    /// Chair des personnages (phase 181).
+    pub flesh: crate::flesh_view::FleshFrame,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
@@ -1245,6 +1250,13 @@ impl Scene3d {
             low_ratio: height_factor(WindPatch::LOW_HEIGHT, roughness)
                 / height_factor(WindPatch::HIGH_HEIGHT, roughness).max(1e-3),
         });
+    }
+
+    /// Avance la chair des personnages d'une scène dessinée aussitôt lue. `fresh` : image isolée.
+    pub(crate) fn advance_flesh(&mut self, dt: f32, fresh: bool) {
+        let mut list = [self.instances.as_mut_slice()];
+        self.flesh
+            .advance(&mut list, &self.joint_palette, self.origin, dt, fresh);
     }
 
     /// Boîte englobante des instances et des personnages de foule.
@@ -1568,6 +1580,7 @@ impl Scene3d {
                     dt: settings.dt,
                     continuous: settings.continuous,
                     joint_palette: &self.joint_palette,
+                    flesh: &self.flesh.cells,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
                     clouds: self.clouds.as_ref(),
@@ -1718,6 +1731,7 @@ where
         wheels: Vec::new(),
         car_lamps: Vec::new(),
         morph_weights: Vec::new(),
+        flesh: crate::flesh_view::FleshFrame::default(),
         sky: None,
         living: None,
         clouds: None,
@@ -2759,6 +2773,7 @@ impl WindowFrame {
             .extract(&mut next, world, (gpu, &mut *three), (None, 1.0))?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
+        models.flesh.look_ahead(&next, world, three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         self.blend = crate::frame_blend::Blend3d::new(
             (&self.scene, self.objects(), &self.agents, &cameras),
@@ -2791,6 +2806,22 @@ impl WindowFrame {
         dt: f32,
     ) -> Result<FrameStatus, se_render::RenderError> {
         self.settings.dt = dt;
+        self.blend_to(t);
+        self.move_flesh(dt);
+        self.draw(renderer)
+    }
+
+    /// Avance la chair jusqu'à l'image qui va être dessinée.
+    fn move_flesh(&mut self, dt: f32) {
+        let mut lists: Vec<&mut [ModelInstance]> =
+            self.instances.iter_mut().map(Vec::as_mut_slice).collect();
+        let scene = &mut self.scene;
+        scene
+            .flesh
+            .advance(&mut lists, &scene.joint_palette, scene.origin, dt, false);
+    }
+
+    fn blend_to(&mut self, t: f32) {
         if let Some(blend) = &self.blend {
             blend.apply(
                 t.clamp(0.0, 1.0),
@@ -2805,7 +2836,6 @@ impl WindowFrame {
                 *panel = crate::frame_blend::mix_panel(from, to, t.clamp(0.0, 1.0));
             }
         }
-        self.draw(renderer)
     }
 }
 
@@ -2821,7 +2851,8 @@ pub fn render_window_kept(
     models: &mut SceneModels,
     dt: f32,
 ) -> Result<(FrameStatus, WindowFrame)> {
-    let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
+    let mut frame = extract_window(renderer, world, registry, alpha, models, dt)?;
+    frame.move_flesh(dt);
     let status = frame.draw(renderer)?;
     publish_window(renderer, world, models)?;
     Ok((status, frame))
@@ -2901,6 +2932,12 @@ pub fn extract_window(
     let views = scene.view_list(camera);
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    models.flesh.read(
+        &mut scene,
+        world,
+        renderer.renderer_3d()?,
+        (&cameras, (w, h), dt),
+    );
     let panels = models.panels.prepare(
         world,
         &models.asset_root,
@@ -3303,11 +3340,18 @@ fn offscreen_frame<T>(
     // Une suite d'images garde ses cartes de nuages ; une capture isolée les recalcule.
     scene.look_up(models, &camera, (0.0, continuous));
     let views = scene.view_list(camera);
+    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    models.flesh.read(
+        &mut scene,
+        &mut engine.world,
+        renderer.renderer_3d()?,
+        (&cameras, size, frame.dt),
+    );
+    scene.advance_flesh(frame.dt, !continuous);
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
     crate::world_panels::sync(&mut engine.world, &engine.registry, &models.asset_root);
-    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
     let panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,

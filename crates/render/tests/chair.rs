@@ -91,7 +91,7 @@ fn shoot(
     r: &mut OffscreenRenderer,
     ground: ModelId,
     body: ModelInstance,
-    palette: &[Mat4],
+    (palette, flesh): (&[Mat4], &[Mat4]),
     eye: Vec3,
     name: &str,
 ) -> ImageData {
@@ -99,6 +99,7 @@ fn shoot(
     let camera = Camera3d::look_at(eye, Vec3::new(0.0, 0.1, 1.0));
     let mut frame = Frame3d::new(camera, &instances);
     frame.joint_palette = palette;
+    frame.flesh = flesh;
     let image = r.render_3d(&frame).unwrap();
     if let Some(dir) = std::env::var_os("SE_SHOT_DIR") {
         let path = std::path::Path::new(&dir).join(format!("chair-{name}.png"));
@@ -136,19 +137,18 @@ fn drawn_flesh_matches_the_computed_one() {
     let ground = r
         .load_model(&ModelData::plane(10.0, [0.3, 0.32, 0.35, 1.0]))
         .unwrap();
-    let mut palette = l.pose.clone();
-    let start = palette.len() as u32;
-    l.flesh.pack(&mut palette);
+    let mut cells = Vec::new();
+    l.flesh.pack(&mut cells);
     let bones = ModelInstance {
-        joints: Some([0, start]),
+        joints: Some([0, l.pose.len() as u32]),
         ..ModelInstance::new(skinned, l.root)
     };
     let fleshy = ModelInstance {
-        flesh: Some([start, palette.len() as u32 - start]),
+        flesh: Some([0, cells.len() as u32]),
         ..bones
     };
     let eye = Vec3::new(1.6, 0.35, 1.0);
-    let mut shot = |body, name| shoot(&mut r, ground, body, &palette, eye, name);
+    let mut shot = |body, name| shoot(&mut r, ground, body, (&l.pose, &cells), eye, name);
     let wanted = shot(ModelInstance::new(still, l.root), "calculee");
     let drawn = shot(fleshy, "dessinee");
     let bare = shot(bones, "sans");

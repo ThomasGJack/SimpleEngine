@@ -26,7 +26,7 @@ pub struct ModelInstance {
     /// Poids des blend shapes (phase 32) : `[début, nombre]` dans [`Frame3d::morph_weights`],
     /// dans l'ordre de [`Renderer3d::morph_names`] ; ignoré si le nombre diffère. `None` = 0.
     pub morph_weights: Option<[u32; 2]>,
-    /// Phase 181 : chair déformée, `[début, nombre]` dans [`Frame3d::joint_palette`], rangée
+    /// Phase 181 : chair déformée, `[début, nombre]` dans [`Frame3d::flesh`], rangée
     /// par `se_anim::flesh::FleshBody::pack`. Demande [`Self::joints`] ; `None` = peau au repos.
     pub flesh: Option<[u32; 2]>,
 }
@@ -95,6 +95,8 @@ pub struct Frame3d<'a> {
     /// Matrices d'os calculées hors du moteur de rendu, désignées par
     /// [`ModelInstance::joints`].
     pub joint_palette: &'a [Mat4],
+    /// Chair des personnages (phase 181), désignée par [`ModelInstance::flesh`].
+    pub flesh: &'a [Mat4],
     /// Personnages de foule (phase 33) : animation sur GPU, LOD, imposteurs ; voir
     /// [`Renderer3d::load_crowd_model`].
     pub crowd: &'a [CrowdAgent],
@@ -151,7 +153,7 @@ impl<'a> Frame3d<'a> {
     /// Chair de `instance`, si elle en a une.
     pub(super) fn flesh(&self, instance: &ModelInstance) -> Option<&'a [Mat4]> {
         let [start, n] = instance.flesh.filter(|[_, n]| *n > 0)?;
-        self.joint_palette
+        self.flesh
             .get(start as usize..start as usize + n as usize)
     }
 
@@ -174,6 +176,7 @@ impl<'a> Frame3d<'a> {
             dt: 1.0 / 60.0,
             continuous: false,
             joint_palette: &[],
+            flesh: &[],
             crowd: &[],
             morph_weights: &[],
             sky: None,

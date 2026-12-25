@@ -12,6 +12,7 @@ use std::f32::consts::TAU;
 
 use glam::{Affine3A, Mat3A, Mat4, Vec3, Vec3A, Vec4};
 
+use super::muscles::{self, JointTorque, Limb, MUSCLES};
 use super::pads::Softness;
 use super::skin::{BodySkin, BoneSkin};
 use crate::anatomy::BodyPart;
@@ -43,6 +44,10 @@ const JUMP: f32 = 60.0;
 /// Enfoncement (m) au-delà duquel la peau n'est plus ramenée en surface : c'est le geste qui
 /// traverse le décor, pas la chair.
 const RESCUE: f32 = 0.06;
+/// Marge (m) cherchée autour d'un membre, qui évite de chercher à l'image suivante.
+const SEARCH: f32 = 0.4;
+/// Images pendant lesquelles un membre loin de tout est cru sur parole.
+const TRUST: u8 = 16;
 /// Où chercher le décor, en part de la longueur d'un membre.
 const PROBES: [f32; 3] = [0.15, 0.5, 0.85];
 /// Demi-largeur (part de la longueur) où compte une surface trouvée, et où elle s'efface.
@@ -95,8 +100,18 @@ struct Patch {
     skin: usize,
     joint: usize,
     part: BodyPart,
+    /// 1 du côté +X du corps, −1 de l'autre, 0 au milieu.
+    side: f32,
+    /// Nappe du membre porteur.
+    parent: Option<usize>,
+    /// Repère du relevé → personnage, au repos.
+    rest: Affine3A,
     level: usize,
     sheet: Sheet,
+    /// Ce que les muscles tendus ajoutent à la peau, cellule par cellule (m).
+    swell: Vec<Vec3A>,
+    /// Plus grand gonflement (m).
+    swollen: f32,
     /// Écart à la peau au repos, dans le repère du relevé (m).
     shift: Vec<Vec3A>,
     speed: Vec<Vec3A>,
@@ -109,9 +124,16 @@ struct Patch {
     wide: [f32; 3],
     /// Appuis à la dernière image calculée, dans le repère du relevé.
     pressed: [(Vec3A, f32); 3],
+    /// Pour chaque point de [`PROBES`] sans rien autour : où il était, et le rayon libre. Tant
+    /// qu'il y reste, inutile de chercher.
+    clear: [(Vec3, f32); 3],
+    /// Appels de [`FleshBody::look_around`] avant de ne plus croire `clear`.
+    trust: u8,
     place: Option<Affine3A>,
     drift: Option<Affine3A>,
     awake: bool,
+    /// Trop petite à l'écran : peau au repos, rien n'est cherché ni calculé.
+    off: bool,
     calm: f32,
     /// Temps depuis lequel ni l'os ni l'appui ne bougent (s).
     quiet: f32,
@@ -130,6 +152,12 @@ pub struct FleshBody {
     patches: Vec<Patch>,
     /// Pour chaque os de la palette : nappe, et repère de liaison → relevé.
     joints: Vec<Option<(usize, Affine3A)>>,
+    /// Tension des muscles (0 à 1), côté +X puis côté −X ([`MUSCLES`]).
+    tension: [[f32; MUSCLES.len()]; 2],
+    /// Tension dont le gonflement est dessiné.
+    drawn: [[f32; MUSCLES.len()]; 2],
+    /// Centre de gravité et sa vitesse à l'image d'avant (m, m/s) ; accélération lissée.
+    balance: Option<[Vec3; 3]>,
 }
 
 impl FleshBody {
@@ -147,25 +175,52 @@ impl FleshBody {
                 skin: k,
                 joint,
                 part: bone.part,
+                side: 0.0,
+                parent: None,
+                rest: Affine3A::IDENTITY,
                 level: 0,
                 sheet: Sheet::default(),
+                swell: Vec::new(),
+                swollen: 0.0,
                 shift: Vec::new(),
                 speed: Vec::new(),
                 planes: [Vec4::ZERO; 3],
                 walls: [Vec4::ZERO; 3],
                 wide: [0.0; 3],
                 pressed: [(Vec3A::ZERO, 0.0); 3],
+                clear: [(Vec3::ZERO, 0.0); 3],
+                trust: (k % usize::from(TRUST)) as u8,
                 place: None,
                 drift: None,
                 awake: false,
+                off: false,
                 calm: 0.0,
                 quiet: 0.0,
                 mark: Vec::new(),
                 touch: Vec::new(),
                 reach: 0.0,
             };
+            if let Some(bind) = skin.inverse_bind.get(joint) {
+                let rest = (bone.to_chart * Affine3A::from_mat4(*bind)).inverse();
+                let at = rest.transform_point3(Vec3::Z * (bone.length * 0.5));
+                if bone.part.is_paired() {
+                    patch.side = at.x.signum();
+                }
+                patch.rest = rest;
+            }
             patch.refine(bone, 0);
             patches.push(patch);
+        }
+        for i in 0..patches.len() {
+            let mut at = skeleton.nodes[body.bones[patches[i].skin].node].parent;
+            while let Some(node) = at {
+                patches[i].parent =
+                    (patches.iter()).position(|p| body.bones[p.skin].node == node);
+                if patches[i].parent.is_some() {
+                    break;
+                }
+                at = skeleton.nodes[node].parent;
+            }
         }
         // Un os sans relevé (vertèbre, doigt) suit la nappe du membre qui le porte.
         let joints = (skeleton.skins.iter())
@@ -188,7 +243,113 @@ impl FleshBody {
             build,
             patches,
             joints,
+            tension: [[0.0; MUSCLES.len()]; 2],
+            drawn: [[0.0; MUSCLES.len()]; 2],
+            balance: None,
         })
+    }
+
+    /// Tension des muscles (0 à 1), côté +X du corps puis côté −X, dans l'ordre de [`MUSCLES`].
+    #[must_use]
+    pub fn tension(&self) -> &[[f32; MUSCLES.len()]; 2] {
+        &self.tension
+    }
+
+    /// Tend les muscles. `torques` : couples donnés par le ragdoll ; `Err(raidissement)` : ceux
+    /// qu'il faut pour tenir la pose et suivre son mouvement, tous les muscles raidis d'autant. `mass` :
+    /// masse du corps (kg).
+    pub fn pull(
+        &mut self,
+        torques: Result<&[JointTorque], f32>,
+        body: &BodySkin,
+        root: &Mat4,
+        pose: &[Mat4],
+        mass: f32,
+        dt: f32,
+    ) {
+        if dt <= 0.0 || !dt.is_finite() {
+            return;
+        }
+        let scale = mass / crate::anatomy::BODY_MASS;
+        let wanted = match torques {
+            Ok(torques) => muscles::tensions(torques, scale),
+            Err(brace) => {
+                let limbs = self.limbs(body, root, pose);
+                let push = self.reaction(&limbs, mass, dt);
+                let mut joints = muscles::holding(&limbs, mass, push);
+                joints.iter_mut().for_each(|j| j.brace = brace);
+                muscles::tensions(&joints, scale)
+            }
+        };
+        let mut moved = 0.0f32;
+        let now = self.tension.iter_mut().flatten();
+        for ((now, wanted), drawn) in now
+            .zip(wanted.iter().flatten())
+            .zip(self.drawn.iter().flatten())
+        {
+            muscles::follow(now, *wanted, dt);
+            moved = moved.max((*now - drawn).abs());
+        }
+        // Un écart de tension plus petit déplacerait la peau de moins d'un dixième de millimètre.
+        if moved > 0.01 {
+            self.drawn = self.tension;
+            for patch in &mut self.patches {
+                patch.swell(&self.drawn);
+            }
+        }
+    }
+
+    /// Membres dans un repère fixe.
+    fn limbs(&self, body: &BodySkin, root: &Mat4, pose: &[Mat4]) -> Vec<Limb> {
+        let root = Affine3A::from_mat4(*root);
+        let places: Vec<Affine3A> = (0..self.patches.len())
+            .map(|i| root * self.place(i, pose).unwrap_or(self.patches[i].rest))
+            .collect();
+        let limb = |(i, p): (usize, &Patch)| {
+            let length = body.bones[p.skin].length;
+            let ends = [0.0, length].map(|z| places[i].transform_point3(Vec3::Z * z));
+            // Tronc et tête sont portés par le bas.
+            let joint = match p.part {
+                BodyPart::Torso | BodyPart::Head => ends[1],
+                BodyPart::Foot => ends[0].lerp(ends[1], 0.25),
+                _ => ends[0],
+            };
+            let turned = p.parent.map_or(Mat3A::IDENTITY, |k| {
+                unit(&places[k].matrix3) * unit(&self.patches[k].rest.matrix3).transpose()
+            });
+            Limb {
+                part: p.part,
+                side: p.side,
+                parent: p.parent,
+                joint,
+                ends,
+                frame: turned,
+            }
+        };
+        self.patches.iter().enumerate().map(limb).collect()
+    }
+
+    /// Force que le sol doit donner au corps (N) : son poids, plus ce qui accélère son centre de
+    /// gravité.
+    fn reaction(&mut self, limbs: &[Limb], mass: f32, dt: f32) -> Vec3 {
+        let center = |l: &Limb| l.ends[0].lerp(l.ends[1], l.part.segment().center);
+        let whole: f32 = limbs.iter().map(|l| l.part.segment().mass).sum();
+        let sum: Vec3 = (limbs.iter())
+            .map(|l| center(l) * l.part.segment().mass)
+            .sum();
+        let now = sum / whole.max(1e-6);
+        let [at, speed, gained] = self.balance.unwrap_or([now, Vec3::ZERO, Vec3::ZERO]);
+        let moving = (now - at) / dt;
+        if moving.length() > JUMP {
+            self.balance = None;
+            return Vec3::Y * (9.81 * mass);
+        }
+        let k = 1.0 - (-dt / 0.06).exp();
+        let smooth = speed + (moving - speed) * k;
+        let gain = gained + ((smooth - speed) / dt - gained) * k;
+        self.balance = Some([now, smooth, gain]);
+        let push = Vec3::from(-GRAVITY) + gain.clamp_length_max(20.0);
+        push * mass
     }
 
     /// Change la corpulence ou la fermeté.
@@ -246,7 +407,38 @@ impl FleshBody {
         let level = level.min(LEVELS.len() - 1);
         if patch.level != level {
             patch.refine(&body.bones[patch.skin], level);
+            patch.swell(&self.drawn);
         }
+    }
+
+    /// Finesse de la nappe `i` choisie par le détail variable : 0 = peau au repos, sans calcul,
+    /// `n` = [`LEVELS`]`[n - 1]`.
+    pub fn set_detail(&mut self, body: &BodySkin, i: usize, detail: usize) {
+        let patch = &mut self.patches[i];
+        if detail == 0 {
+            patch.off = true;
+            patch.awake = false;
+            patch.reach = 0.0;
+            patch.shift.fill(Vec3A::ZERO);
+            patch.speed.fill(Vec3A::ZERO);
+            patch.drift = None;
+            patch.swollen = 0.0;
+        } else {
+            if std::mem::take(&mut patch.off) {
+                patch.swell(&self.drawn);
+            }
+            self.set_level(body, i, detail - 1);
+        }
+    }
+
+    /// Centre de la nappe `i` dans le repère du personnage, et rayon de la boule qui la contient.
+    #[must_use]
+    pub fn ball(&self, body: &BodySkin, i: usize, pose: &[Mat4]) -> Option<(Vec3, f32)> {
+        let place = self.place(i, pose)?;
+        let bone = &body.bones[self.patches[i].skin];
+        let center = place.transform_point3(Vec3::Z * (bone.length * 0.5));
+        let scale = place.matrix3.x_axis.length();
+        Some((center, (bone.length * 0.5 + self.patches[i].mean_radius()) * scale))
     }
 
     /// Cherche le décor autour de chaque membre. `root` et `pose` : comme [`Self::step`], mesurés
@@ -262,18 +454,38 @@ impl FleshBody {
         let root = Affine3A::from_mat4(*root);
         let scale = root.matrix3.x_axis.length();
         for i in 0..self.patches.len() {
-            let Some(place) = self.place(i, pose) else {
+            let Some(place) = self.place(i, pose).filter(|_| !self.patches[i].off) else {
                 continue;
             };
             let place = root * place;
             let patch = &mut self.patches[i];
             let length = body.bones[patch.skin].length;
             let widest = patch.sheet.radius.iter().copied().fold(0.0, f32::max);
-            let far = (widest + 0.05) * scale;
+            // Ce que le membre peut parcourir d'ici le prochain appel, en plus.
+            let speed = patch.drift.map_or(0.0, |d| d.translation.length());
+            let close = (widest + 0.05) * scale;
+            let far = close + (speed * 0.05).min(0.4);
             let axis =
                 PROBES.map(|along| Vec3::from(place.transform_point3(Vec3::Z * (along * length))));
-            let mut found = axis.map(|at| {
-                surface_in(world, at, far, filter).and_then(|(near, inside)| {
+            // Un objet peut s'être approché : tout est revérifié de temps en temps, chaque membre à
+            // son tour.
+            if patch.trust == 0 {
+                patch.trust = TRUST;
+                patch.clear = [(Vec3::ZERO, 0.0); 3];
+            }
+            patch.trust -= 1;
+            let clear = &mut patch.clear;
+            let mut found = [0, 1, 2].map(|k| {
+                let at = axis[k];
+                if at.distance(clear[k].0) + far < clear[k].1 {
+                    return None;
+                }
+                let hit = surface_in(world, at, far + SEARCH, filter);
+                let gap = hit.map_or(far + SEARCH, |(near, inside)| {
+                    if inside { 0.0 } else { at.distance(near) }
+                });
+                clear[k] = (at, gap);
+                hit.filter(|_| gap <= far).and_then(|(near, inside)| {
                     let away = if inside { near - at } else { at - near };
                     let normal = away.try_normalize()?;
                     Some((normal.extend(normal.dot(near)), near))
@@ -302,8 +514,10 @@ impl FleshBody {
             // le long du membre. Sur une arête (nez de marche), elle ne compte que près d'elle.
             patch.wide = found.map(|f| {
                 let hollow = f.is_some_and(|(plane, _)| {
-                    (found.iter()).all(|o| {
-                        o.is_some_and(|(_, q)| plane.truncate().dot(q) - plane.w > -0.002)
+                    found.iter().zip(&axis).all(|(o, at)| {
+                        o.is_some_and(|(_, q)| {
+                            at.distance(q) <= close && plane.truncate().dot(q) - plane.w > -0.002
+                        })
                     })
                 });
                 f32::from(u8::from(hollow))
@@ -326,7 +540,7 @@ impl FleshBody {
         }
         let root = Affine3A::from_mat4(*root);
         for i in 0..self.patches.len() {
-            let Some(place) = self.place(i, pose) else {
+            let Some(place) = self.place(i, pose).filter(|_| !self.patches[i].off) else {
                 continue;
             };
             let build = self.build;
@@ -390,7 +604,7 @@ impl FleshBody {
         let skin = at + out;
         for (patch, z, w) in along {
             let mut most = Vec3A::ZERO;
-            if self.patches[patch].reach == 0.0 {
+            if !self.patches[patch].shows() {
                 continue;
             }
             for (k, wall) in self.patches[patch].walls.iter().enumerate() {
@@ -408,7 +622,7 @@ impl FleshBody {
     /// `true` si une nappe s'écarte de la peau au repos : il y a quelque chose à dessiner.
     #[must_use]
     pub fn shows(&self) -> bool {
-        self.patches.iter().any(|p| p.reach > 0.0)
+        self.patches.iter().any(Patch::shows)
     }
 
     /// Ajoute à `out` la chair au format du shader (`flesh.wgsl`) : deux matrices par os de la
@@ -419,7 +633,7 @@ impl FleshBody {
         let starts: Vec<usize> = (self.patches.iter())
             .map(|p| {
                 let at = end;
-                if p.reach > 0.0 {
+                if p.shows() {
                     end += p.shift.len().div_ceil(4);
                 }
                 at
@@ -430,7 +644,7 @@ impl FleshBody {
         for (head, joint) in heads.chunks_exact_mut(2).zip(&self.joints) {
             let Some((k, chart)) = joint else { continue };
             let p = &self.patches[*k];
-            if p.reach == 0.0 {
+            if !p.shows() {
                 continue;
             }
             let [columns, lines] = LEVELS[p.level];
@@ -449,10 +663,12 @@ impl FleshBody {
             );
         }
         let mut free = cells.iter_mut();
-        for p in self.patches.iter().filter(|p| p.reach > 0.0) {
-            for (four, slot) in p.shift.chunks(4).zip(&mut free) {
-                for (k, d) in four.iter().enumerate() {
-                    *slot.col_mut(k) = Vec3::from(*d).extend(0.0);
+        for p in self.patches.iter().filter(|p| p.shows()) {
+            // `zip` prendrait une matrice de trop à la fin de chaque nappe.
+            for (four, swell) in p.shift.chunks(4).zip(p.swell.chunks(4)) {
+                let Some(slot) = free.next() else { return };
+                for (k, (d, s)) in four.iter().zip(swell).enumerate() {
+                    *slot.col_mut(k) = Vec3::from(*d + *s).extend(0.0);
                 }
             }
         }
@@ -517,10 +733,64 @@ impl Patch {
         }
         self.sheet = sheet;
         self.level = level;
+        self.swell.clear();
+        self.swell.resize(count, Vec3A::ZERO);
+        self.swollen = 0.0;
     }
 
     fn sample(&self, p: Vec3A) -> Vec3A {
-        sample(&self.shift, LEVELS[self.level], self.length(), p)
+        let (grid, length) = (LEVELS[self.level], self.length());
+        sample(&self.shift, grid, length, p) + sample(&self.swell, grid, length, p)
+    }
+
+    /// `true` si la peau s'écarte de celle que donnent les os.
+    fn shows(&self) -> bool {
+        self.reach > 0.0 || self.swollen > 1e-4
+    }
+
+    /// Gonfle la peau au-dessus des muscles tendus : le milieu monte, les bouts s'affinent.
+    fn swell(&mut self, tension: &[[f32; MUSCLES.len()]; 2]) {
+        self.swollen = 0.0;
+        self.swell.clear();
+        self.swell.resize(self.shift.len(), Vec3A::ZERO);
+        if self.off {
+            return;
+        }
+        let length = self.length();
+        let to_chart = self.rest.matrix3.inverse();
+        for (side, tension) in [1.0, -1.0].into_iter().zip(tension) {
+            if self.side * side < 0.0 {
+                continue;
+            }
+            // Devant et dehors, vus du relevé.
+            let front = to_chart * Vec3A::NEG_Z;
+            let out = to_chart * Vec3A::new(side, 0.0, 0.0);
+            for (muscle, t) in MUSCLES.iter().zip(tension) {
+                let Some((part, middle, half, turn, wide, height)) = muscle.bulge else {
+                    continue;
+                };
+                if part != self.part || *t < 0.005 {
+                    continue;
+                }
+                let height = height * 1e-3 * muscles::swelling(*t);
+                let (sin, cos) = turn.to_radians().sin_cos();
+                let aim = (front * cos + out * sin).with_z(0.0).normalize_or_zero();
+                for (k, p) in self.sheet.at.iter().enumerate() {
+                    let along = (p.z / length - middle) / half;
+                    let toward = p.with_z(0.0).normalize_or_zero().dot(aim);
+                    let around = toward.clamp(-1.0, 1.0).acos().to_degrees() / wide;
+                    if along.abs() >= 1.3 || around >= 1.3 {
+                        continue;
+                    }
+                    let window = |x: f32| (1.0 - (x / 1.3).powi(2)).powi(2);
+                    // Le volume reste celui du muscle : ce qui monte au milieu manque au bout.
+                    let shape = window(along) * (1.0 - 2.2 * along * along);
+                    let rise = height * window(around) * shape;
+                    self.swell[k] += self.sheet.normal[k] * rise;
+                    self.swollen = self.swollen.max(rise.abs());
+                }
+            }
+        }
     }
 
     /// Volume gagné par rapport au repos (m³).
@@ -741,6 +1011,15 @@ impl Patch {
             self.shift[i] += self.sheet.normal[i] * (rise * share[i].x);
         }
     }
+}
+
+/// Rotation seule, sans l'échelle.
+fn unit(m: &Mat3A) -> Mat3A {
+    Mat3A::from_cols(
+        m.x_axis.normalize_or_zero(),
+        m.y_axis.normalize_or_zero(),
+        m.z_axis.normalize_or_zero(),
+    )
 }
 
 fn sub(a: &Mat3A, b: &Mat3A, k: f32) -> Mat3A {

@@ -55,6 +55,7 @@ use serde::{Deserialize, Serialize};
 use crate::anatomy::{BODY_MASS, BodyPart};
 use crate::body::{position, rotation};
 use crate::flesh::BoneSkin;
+use crate::flesh::muscles::{self, JointTorque};
 use crate::flesh::pads::{ImpactTrace, Impulses, Pad, Softness};
 use crate::getup::{Lying, getup_pose};
 use crate::ik::{align_hinge, two_bone_ik};
@@ -592,11 +593,16 @@ struct Rig {
     felt: Mutex<Felt>,
 }
 
+/// Temps de lissage du couple des muscles (s).
+const TORQUE_TIME: f32 = 0.02;
+
 /// Résistance de la chair et mesure de ce que le corps reçoit.
 #[derive(Default)]
 struct Felt {
     impulses: Impulses,
     trace: ImpactTrace,
+    /// Couple lissé de chaque articulation, dans l'ordre des os (N·m), et son raidissement.
+    torques: Vec<(Vec3, f32)>,
 }
 
 /// Masse, centre et inertie d'un membre dans le repère de son os.
@@ -741,6 +747,27 @@ impl RagdollSim {
     #[must_use]
     pub fn trace(&self) -> ImpactTrace {
         self.0.felt().trace.clone()
+    }
+
+    /// Couple que donnent les muscles à chaque articulation, lissé sur quelques centièmes de
+    /// seconde.
+    #[must_use]
+    pub fn torques(&self) -> Vec<JointTorque> {
+        let felt = self.0.felt();
+        (self.0.parts.iter().zip(&felt.torques))
+            .filter_map(|(part, (torque, brace))| {
+                Some(JointTorque {
+                    part: part.role.part()?,
+                    side: if part.role.part()?.is_paired() {
+                        part.center.x.signum()
+                    } else {
+                        0.0
+                    },
+                    torque: *torque,
+                    brace: *brace,
+                })
+            })
+            .collect()
     }
 
     /// Retire les os du monde physique.
@@ -991,6 +1018,21 @@ impl Rig {
         let mut felt = self.felt();
         if let Some(sample) = felt.impulses.measure(world, &self.pads, h) {
             felt.trace.push(sample);
+        }
+        // Le solveur garde l'impulsion de chaque moteur pendant son dernier petit pas, vue du
+        // membre porteur : de signe contraire au couple reçu par le membre porté.
+        let steps = world.integration_parameters.num_solver_iterations.max(1) as f32;
+        let k = 1.0 - (-h / TORQUE_TIME).exp();
+        felt.torques.resize(self.parts.len(), (Vec3::ZERO, 0.0));
+        for (part, felt) in self.parts.iter().zip(&mut felt.torques) {
+            let Some(joint) = part.joint.and_then(|j| world.impulse_joints.get(j)) else {
+                continue;
+            };
+            let motors = &joint.data.motors;
+            let push = [3, 4, 5].map(|axis| motors[axis].impulse as f32);
+            felt.0 += (Vec3::from(push) * -steps / h - felt.0) * k;
+            let hertz = (motors[3].stiffness as f32).sqrt() / std::f32::consts::TAU;
+            felt.1 += (muscles::brace(hertz) - felt.1) * k;
         }
     }
 
@@ -1450,6 +1492,21 @@ fn tone(state: RagdollState) -> Tone {
             arms: 0.8,
             assist: false,
         },
+    }
+}
+
+impl ActiveRagdoll {
+    /// Raidissement moyen des muscles (0 à 1) dans l'état du corps, pour un client qui n'a pas sa
+    /// physique.
+    #[must_use]
+    pub fn bracing(&self) -> f32 {
+        let of = |state| muscles::brace(tone(state).legs);
+        match self.state {
+            RagdollState::Falling => of(RagdollState::Falling) * self.tone.clamp(0.0, 1.0),
+            RagdollState::Stumbling => of(RagdollState::Stumbling),
+            RagdollState::Down => of(RagdollState::Down),
+            RagdollState::Standing | RagdollState::GettingUp => 0.0,
+        }
     }
 }
 
