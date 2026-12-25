@@ -10,6 +10,7 @@ mod heavens;
 mod liquid;
 
 use crate::three::pipelines::RenderPipeline;
+use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DVec3, Vec2, Vec3};
@@ -393,6 +394,8 @@ pub struct GrassPatch {
 
 /// Brins par place de la grille (`BLADES` dans `grass.wgsl`).
 const BLADES: u32 = 3;
+/// Places par côté d'un carré de la grille (`TILE` dans `grass.wgsl`).
+const GRASS_TILE: u32 = 32;
 
 /// Lumières de l'image, cartes d'ombre du soleil et des lampes.
 pub(crate) type GrassLights<'a> = (
@@ -411,6 +414,62 @@ impl GrassPatch {
         // Au plus ~1 million de brins par zone.
         let side = ((radius * 2.0 / spacing).ceil() as u32).clamp(2, 1024);
         (radius * 2.0 / side as f32, side)
+    }
+
+    /// Instances à dessiner : les carrés de la grille qui touchent la zone, le rayon d'affichage
+    /// et l'image. `rest` : reste de l'origine dans une place ([`GrassUniform`]). Une zone de 5 m
+    /// de large parcourait sinon le million de places autour de la caméra.
+    fn visible_tiles(&self, view_proj: glam::Mat4, eye: Vec3, rest: Vec2) -> Vec<Range<u32>> {
+        let (spacing, side) = self.grid();
+        let radius = self.radius.clamp(1.0, 200.0);
+        let tiles = side.div_ceil(GRASS_TILE);
+        let count = GRASS_TILE * GRASS_TILE;
+        let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
+        // Un brin couché par le vent sort de sa place d'au plus sa longueur.
+        let reach = self.height * 1.4;
+        let margin = Vec2::splat(reach + spacing);
+        let middle = Vec2::new(self.center.x, self.center.z);
+        let edge = self.area * 0.5 + spacing;
+        let planes = {
+            let (x, y, z, w) = (
+                view_proj.row(0),
+                view_proj.row(1),
+                view_proj.row(2),
+                view_proj.row(3),
+            );
+            [w + x, w - x, w + y, w - y, z]
+        };
+        let mut found: Vec<Range<u32>> = Vec::new();
+        for tile in 0..tiles * tiles {
+            let at = Vec2::new((tile % tiles) as f32, (tile / tiles) as f32) * GRASS_TILE as f32;
+            let lo = (first + at) * spacing - rest;
+            let hi = lo + GRASS_TILE as f32 * spacing;
+            let apart = (lo - middle).max(middle - hi);
+            let near = Vec2::new(eye.x, eye.z).clamp(lo - spacing, hi + spacing);
+            if apart.x > edge.x
+                || apart.y > edge.y
+                || near.distance(Vec2::new(eye.x, eye.z)) > radius
+            {
+                continue;
+            }
+            let (lo, hi) = (lo - margin, hi + margin);
+            let low = Vec3::new(lo.x, self.center.y - reach, lo.y);
+            let high = Vec3::new(hi.x, self.center.y + reach, hi.y);
+            // Le coin le plus avancé vers l'intérieur de chaque plan.
+            let hidden = planes.iter().any(|p| {
+                let n = p.truncate();
+                n.dot(Vec3::select(n.cmpge(Vec3::ZERO), high, low)) + p.w < 0.0
+            });
+            if hidden {
+                continue;
+            }
+            let range = tile * count..(tile + 1) * count;
+            match found.last_mut() {
+                Some(last) if last.end == range.start => last.end = range.end,
+                _ => found.push(range),
+            }
+        }
+        found
     }
 }
 
@@ -740,6 +799,8 @@ pub struct NatureRenderer {
     depth_layout: wgpu::BindGroupLayout,
     cover_layout: wgpu::BindGroupLayout,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Instances visibles de chaque zone d'herbe.
+    grass_tiles: Vec<Vec<Range<u32>>>,
     /// Empreinte du ciel (image de référence, phase 149).
     sky_key: u64,
     /// Phase 113 : origine de l'image.
@@ -951,6 +1012,7 @@ impl NatureRenderer {
             depth_layout,
             cover_layout,
             items: Vec::new(),
+            grass_tiles: Vec::new(),
             sky_key: 0,
             origin: DVec3::ZERO,
         }
@@ -1091,11 +1153,17 @@ impl NatureRenderer {
         // Tout sauf les matrices : ce qui change le ciel vu dans une direction donnée.
         self.sky_key = super::reference::hash_words(1, &bytemuck::bytes_of(&uniform)[128..]);
         let mut bytes: Vec<Vec<u8>> = Vec::new();
+        self.grass_tiles.clear();
         for g in grass {
             let (spacing, side) = g.grid();
             // Brins numérotés depuis le centre du monde : les mêmes quelle que soit l'origine.
             let cells = (self.origin / f64::from(spacing)).floor();
             let rest = self.origin - cells * f64::from(spacing);
+            self.grass_tiles.push(g.visible_tiles(
+                glam::Mat4::from_cols_array_2d(&uniform.view_proj),
+                Vec3::from_slice(&uniform.camera[..3]),
+                Vec2::new(rest.x as f32, rest.z as f32),
+            ));
             bytes.push(
                 bytemuck::bytes_of(&GrassUniform {
                     center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
@@ -1199,11 +1267,10 @@ impl NatureRenderer {
         pass.set_bind_group(2, clouds, &[]);
         pass.set_bind_group(3, &lit, &[]);
         pass.set_pipeline(&pipelines.grass);
-        for (i, g) in grass.iter().enumerate() {
-            if let Some((_, group)) = self.items.get(i) {
-                let (_, side) = g.grid();
-                pass.set_bind_group(1, group, &[]);
-                pass.draw(0..15 * BLADES, 0..side * side);
+        for ((_, group), tiles) in self.items.iter().zip(&self.grass_tiles) {
+            pass.set_bind_group(1, group, &[]);
+            for range in tiles {
+                pass.draw(0..15 * BLADES, range.clone());
             }
         }
     }
@@ -1395,5 +1462,46 @@ mod tests {
         };
         let (_, side) = g.grid();
         assert!(side <= 1024);
+    }
+
+    /// Aucun brin visible n'est oublié, et une zone étroite ne parcourt plus toute la grille.
+    #[test]
+    fn grass_tiles_keep_every_visible_blade() {
+        let g = GrassPatch {
+            center: Vec3::new(3.0, 0.2, -6.0),
+            area: Vec2::new(12.0, 5.0),
+            density: 60.0,
+            height: 0.3,
+            radius: 20.0,
+            color: Vec3::ONE,
+        };
+        let eye = Vec3::new(-2.0, 1.6, 4.0);
+        let view_proj = Camera3d::look_at(eye, Vec3::new(4.0, 0.0, -7.0)).view_projection(1.6);
+        let rest = Vec2::new(0.03, 0.05);
+        let tiles = g.visible_tiles(view_proj, eye, rest);
+        let (spacing, side) = g.grid();
+        let first = ((Vec2::new(eye.x, eye.z) + rest) / spacing).floor() - (side / 2) as f32;
+        let mut seen = 0;
+        for z in 0..side {
+            for x in 0..side {
+                let base = (first + Vec2::new(x as f32 + 0.5, z as f32 + 0.5)) * spacing - rest;
+                let rel = (base - Vec2::new(3.0, -6.0)).abs();
+                let clip = view_proj * Vec3::new(base.x, 0.2, base.y).extend(1.0);
+                let ndc = clip.truncate() / clip.w;
+                if rel.x > 6.0 || rel.y > 2.5 || clip.w <= 0.0 || ndc.x.abs().max(ndc.y.abs()) > 1.0
+                {
+                    continue;
+                }
+                let tile = x / GRASS_TILE + side.div_ceil(GRASS_TILE) * (z / GRASS_TILE);
+                let instance = tile * GRASS_TILE * GRASS_TILE;
+                assert!(tiles.iter().any(|r| r.contains(&instance)), "{x} {z}");
+                seen += 1;
+            }
+        }
+        let drawn: u32 = tiles.iter().map(|r| r.end - r.start).sum();
+        assert!(
+            seen > 500 && drawn < side * side / 3,
+            "{seen} {drawn} {side}"
+        );
     }
 }

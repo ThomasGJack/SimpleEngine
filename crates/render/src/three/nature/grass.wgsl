@@ -34,6 +34,8 @@ struct GrassOut {
 
 // Brins dessinés par place de la grille : ils poussent en touffe.
 const BLADES: u32 = 3u;
+// Carrés de la grille, dessinés ou non d'un bloc (`GrassPatch::visible_tiles`).
+const TILE: u32 = 32u;
 
 @vertex
 fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32) -> GrassOut {
@@ -45,7 +47,11 @@ fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32)
     let cam = nature.camera.xyz;
     // Grille fixe dans le monde (les brins ne glissent pas quand la caméra bouge).
     let origin = floor((cam.xz + grass.origin.zw) / spacing) - f32(side / 2u);
-    let local = origin + vec2<f32>(f32(ii % side), f32(ii / side));
+    let tiles = (side + TILE - 1u) / TILE;
+    let tile = ii / (TILE * TILE);
+    let within = ii % (TILE * TILE);
+    let place = vec2<u32>(tile % tiles, tile / tiles) * TILE + vec2<u32>(within % TILE, within / TILE);
+    let local = origin + vec2<f32>(place);
     // Numéro du brin dans le monde ; le motif recommence tous les 8192 brins, pour rester fin.
     let absolute = local + grass.origin.xy;
     let cell = absolute - 8192.0 * round(absolute / 8192.0) + vec2<f32>(0.0, 0.37) * f32(blade);
@@ -56,7 +62,7 @@ fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32)
     let dist = distance(base, cam.xz);
     // Hors zone ou trop loin : brin dégénéré (éliminé par le GPU). Moins dense au loin.
     let keep = clamp(1.6 - dist / grass.center.w * 1.6, 0.0, 1.0);
-    if abs(rel.x) > grass.size.x * 0.5 || abs(rel.y) > grass.size.y * 0.5
+    if any(place >= vec2<u32>(side)) || abs(rel.x) > grass.size.x * 0.5 || abs(rel.y) > grass.size.y * 0.5
         || dist > grass.center.w || hash21(cell * 3.1) > keep {
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
