@@ -25,6 +25,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Moins de travail caché après l'ouverture d'un jeu 3D.** Le moteur compilait à côté du jeu les shaders de réglages, de liquides et de matières dont la scène ne se servait pas. Il ne prépare plus que ceux qu'elle utilise ; un changement de qualité garde l'ancien réglage jusqu'à ce que tout soit prêt, sans rien cacher entre-temps.
 - **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : bien moins de grain dans les reflets d'une boule chromée** (environ 40 % de moins à l'arrêt, un quart en marchant). Il en reste quand la caméra tourne très vite.
+- **Lumière ultra : un sol en plein soleil garde sa luminosité quand on marche**, au lieu de s'éclaircir dans un sens et de s'assombrir dans l'autre.
+- **Lumière ultra : des ombres plus nettes et plus sombres**, au soleil comme derrière une vitre ou dans un miroir. Le soleil débordait un peu à l'intérieur.
+- **Lumière ultra : dans une boule de verre, un objet ne paraît plus coupé en marches** quand la caméra bouge.
 - **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
 - **Lumière ultra : des vitres lisses.** Un pare-brise au soleil n'est plus moucheté de points clairs.
 - **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
