@@ -262,7 +262,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
 | `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
-| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Liquids`, `Sounds`, `Scenes`, `Gait` (marche, phase 190) | Bancs sans carte graphique, et scènes jouées sans code |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Liquids`, `Sounds`, `Scenes`, `Gait` (marche, phase 190), `Cloths` (tissu, phase 189) | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
@@ -2038,7 +2038,7 @@ Tests : `crates/cloth/tests/solver.rs` (CPU = PyTorch < 1e-4 sur `tests/data/ned
 | `gpu` | `crates/cloth/src/living/gpu.rs`, `loom.wgsl` | `GpuLoom` (`add`, `remove`, `frame`, `read`, `speeds`, `gpu_ms`), `Drive`, `Output`, `OutfitId` | Les mêmes étapes sur la carte graphique, écrites dans le tampon de sommets du rendu |
 | `body` | `crates/cloth/src/living/body.rs` | `Body`, `nearest` | Peau de contact, triangles réels |
 | `tailor` | `crates/cloth/src/living/tailor.rs` | `Mannequin`, `tailor`, `Fitting`, `DRESSING` | Taille une tenue sur un corps, et la lui enfile |
-| `wear`, `trial` | `crates/cloth/src/living/` | `Wear`, `Runner`, `Measures` | Pièce portée ; coureur de référence et ses mesures |
+| `wear`, `trial` | `crates/cloth/src/living/` | `Wear`, `Runner` (`reference`, `run`), `Measures`, `flag`, `Flag` | Pièce portée ; coureur et drapeau de référence, et leurs mesures |
 
 Étoffes, vêtements et composant `Clothes` : `crates/ecs/src/clothes.rs` (`Fabric`, `FABRICS`, `GARMENTS`, `Garment`, `ClothesReport`). À l'écran : `crates/client/src/clothes_view.rs` (`LivingClothes` : finesse, sommeil, habillage), `crates/client/src/wardrobe.rs` (tailleur sur un autre fil, trames), `crates/client/src/flag_view.rs` (drapeaux). Outils MCP : `crates/mcp/src/clothes.rs`. Luau : `crates/script/src/clothes.rs`. Éditeur : `crates/editor/src/panels/clothes.rs`. Tests : `crates/cloth/tests/living.rs` (coureur et drapeau contre la référence, GPU = CPU), `crates/cloth/tests/tailor.rs` (dix vêtements en marche), `crates/client/tests/vetements189.rs` (critère MCP). Images et coût : `cargo run --release -p client --example vetements`.
 

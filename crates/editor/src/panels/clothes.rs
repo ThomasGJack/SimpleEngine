@@ -20,7 +20,7 @@ fn state_label(state: &str) -> &str {
         "habille" => "Le personnage s'habille…",
         "simule" => "Tissu calculé",
         "dort" => "Tissu au repos : ne coûte rien",
-        "colle" => "Loin de la caméra : suit les os",
+        "colle" => "Suit les os : corps lointain ou image trop lourde",
         "refuse" => "Tenue refusée",
         other => other,
     }
@@ -89,6 +89,15 @@ fn piece_ui(ui: &mut Ui, piece: &mut Garment) -> bool {
 }
 
 impl Viewer<'_> {
+    /// Propose d'habiller un corps humain qui ne porte rien ; habillé, sa carte « Vêtements »
+    /// prend la suite.
+    pub(super) fn clothes_offer(&mut self, ui: &mut Ui, id: EntityId, entity: Entity) {
+        if self.state.engine.world.get::<Clothes>(entity).is_none() {
+            self.clothes_ui(ui, id, entity);
+        }
+    }
+
+    /// Réglages de la tenue, et essayage.
     pub(super) fn clothes_ui(&mut self, ui: &mut Ui, id: EntityId, entity: Entity) {
         let world = &self.state.engine.world;
         let assets = world.get_resource::<AnimAssets>();
@@ -116,7 +125,9 @@ impl Viewer<'_> {
             .and_then(|r| r.0.get(&entity))
             .cloned();
 
-        theme::section(ui, "Vêtements");
+        if worn.is_none() {
+            theme::section(ui, "Vêtements");
+        }
         let current = worn.clone().unwrap_or_default();
         let waiting = self.ui_state.clothes.pending.take();
         let mut next = waiting

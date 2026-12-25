@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec2, Vec3};
 use se_render::SkinVertex;
 
-use super::{Body, Breeze, Cut, Fabric, Loom, Piece, STEP, Shape, Wear, bone_of};
+use super::{Body, Breeze, Cut, Fabric, Loom, Piece, Pose, STEP, Shape, Wear, bone_of, sheet};
 use crate::ClothError;
 
 /// Vitesse du coureur (m/s).
@@ -107,7 +107,119 @@ fn many<T>(n: usize, mut one: impl FnMut() -> Option<T>) -> Option<Vec<T>> {
     (0..n).map(|_| one()).collect()
 }
 
+/// Drapeau de 1,5 × 1 m de la fiche (14a), moyennes après 10 s (m, m/s).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Flag {
+    /// Hauteur du bout au-dessus du bas de la hampe.
+    pub height: f32,
+    /// Distance du bout à la hampe, le long du vent.
+    pub reach: f32,
+    /// Balancement de côté, par seconde.
+    pub swing: f32,
+    /// Allongement : milieu, 99 %, au plus.
+    pub stretch: [f32; 3],
+    /// Vitesse moyenne du tissu.
+    pub speed: f32,
+}
+
+/// Haut de la hampe du drapeau d'essai, dont le milieu est à 5,1 m du sol.
+pub const HOIST: Vec3 = Vec3::new(0.0, 5.6, 0.0);
+
+/// Fait voler le drapeau `seconds` secondes dans l'air `wind(instant, point)`, qui souffle vers
+/// +X, à la finesse `level` (0 à 2).
+///
+/// # Errors
+/// Patron refusé.
+pub fn flag(
+    seconds: f32,
+    level: usize,
+    wind: impl Fn(f32, &[Vec3; 8]) -> [Vec3; 8],
+) -> Result<Flag, ClothError> {
+    let (points, faces) = sheet([1.5, 1.0], [9, 6]);
+    let shape = Arc::new(Shape::new(
+        "drapeau",
+        Fabric::named("polyester").unwrap_or_default(),
+        &points,
+        &faces,
+        |_| (Cut::Along(Vec3::X), 1.0),
+        2,
+        |p| if p.x < 1e-4 { 1.0 } else { 0.0 },
+    )?);
+    let start: Vec<Vec3> = (shape.rest.iter())
+        .map(|p| HOIST + *p + Vec3::Z * 0.03 * p.x * (7.0 * p.x + 5.0 * p.y).sin())
+        .collect();
+    let mut piece = Piece::new(Arc::clone(&shape), level, start);
+    let mut air = Breeze::even(Vec3::ZERO);
+    let [a, b] = [Vec3::new(0.0, -1.2, -0.6), Vec3::new(1.5, 0.2, 0.6)].map(|c| HOIST + c);
+    air.corners = [a, b];
+    air.flutter = 1.5;
+    piece.air = Some(air);
+    let corners = std::array::from_fn(|k| {
+        let pick = |bit: usize, lo: f32, hi: f32| if k >> bit & 1 == 0 { lo } else { hi };
+        Vec3::new(pick(0, a.x, b.x), pick(1, a.y, b.y), pick(2, a.z, b.z))
+    });
+    let mut loom = Loom::new(None);
+    loom.add(piece);
+    // Bout : milieu du bord libre.
+    let middle = Vec3::new(1.5, -0.5, 0.0);
+    let tip = (0..loom.pieces[0].x.len())
+        .min_by(|a, b| {
+            let d = |i: usize| shape.rest[i].distance(middle);
+            d(*a).total_cmp(&d(*b))
+        })
+        .unwrap_or(0);
+    let (mut out, mut mean, mut frames, mut windows) = (Flag::default(), Vec3::ZERO, 0, 0);
+    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+    for n in 0..(seconds * FRAMES) as u32 {
+        let time = n as f32 / FRAMES;
+        if let Some(air) = &mut loom.pieces[0].air {
+            air.wind = wind(time, &corners);
+        }
+        loom.frame((1.0 / FRAMES / STEP).round() as u32, Pose::default());
+        if time < 10.0 {
+            continue;
+        }
+        let piece = &loom.pieces[0];
+        let at = piece.x[tip] - HOIST;
+        mean += at;
+        frames += 1;
+        (lo, hi) = (lo.min(at.z), hi.max(at.z));
+        if frames % FRAMES as u32 == 0 {
+            windows += 1;
+            out.swing += hi - lo;
+            (lo, hi) = (f32::MAX, f32::MIN);
+            let mut all = piece.stretch();
+            all.sort_by(f32::total_cmp);
+            out.stretch[0] += all[all.len() / 2] - 1.0;
+            out.stretch[1] += all[all.len() * 99 / 100] - 1.0;
+            out.stretch[2] = out.stretch[2].max(all[all.len() - 1] - 1.0);
+            out.speed += piece.v.iter().map(|v| v.length()).sum::<f32>() / piece.v.len() as f32;
+        }
+    }
+    let mean = mean / frames.max(1) as f32;
+    let windows = windows.max(1) as f32;
+    Ok(Flag {
+        height: mean.y + 1.0,
+        reach: mean.x,
+        swing: out.swing / windows,
+        stretch: [
+            out.stretch[0] / windows,
+            out.stretch[1] / windows,
+            out.stretch[2],
+        ],
+        speed: out.speed / windows,
+    })
+}
+
 impl Runner {
+    /// Le coureur de la fiche, livré avec le moteur.
+    ///
+    /// # Errors
+    /// Jamais, sauf fichier abîmé.
+    pub fn reference() -> Result<Self, ClothError> {
+        Self::read(include_bytes!("../../tests/data/course.bin"))
+    }
+
     /// Lit le fichier `course.bin`.
     ///
     /// # Errors

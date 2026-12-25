@@ -13,11 +13,7 @@ fn main() -> anyhow::Result<()> {
         .ok()
         .and_then(|l| l.parse().ok())
         .unwrap_or(0);
-    let data = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/data/course.bin"
-    ))?;
-    let runner = Runner::read(&data)?;
+    let runner = Runner::reference()?;
     let out = std::env::var("SORTIE").ok();
     let clock = std::time::Instant::now();
     let runner = &runner;

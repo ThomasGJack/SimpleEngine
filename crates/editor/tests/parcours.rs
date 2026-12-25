@@ -82,6 +82,7 @@ journeys! {
     sauver_rouvrir => "sauver-rouvrir",
     selection_multiple => "selection-multiple",
     tous_les_panneaux => "tous-les-panneaux",
+    vetements => "vetements",
     vue_3d => "vue-3d",
 }
 

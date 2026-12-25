@@ -2038,7 +2038,7 @@ impl Viewer<'_> {
 
         ui.add_space(6.0);
         self.body_ui(ui, id, entity);
-        self.clothes_ui(ui, id, entity);
+        self.clothes_offer(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
         self.sky_ui(ui, id, entity);
@@ -2153,6 +2153,10 @@ impl Viewer<'_> {
             "Data" => {
                 self.data_fields(ui, id, entity);
                 true
+            }
+            "Clothes" => {
+                self.clothes_ui(ui, id, entity);
+                false
             }
             _ => {
                 self.color_field(ui, id, entity, name);
