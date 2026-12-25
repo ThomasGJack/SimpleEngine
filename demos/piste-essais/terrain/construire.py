@@ -309,7 +309,7 @@ def forme(v, t):
     return {"mesh": {"vertices": v.tolist(), "triangles": t.tolist()}}
 
 
-entite("Ciel", Environment={"time_of_day": 10.2, "day_length": 0, "weather": "clear", "season": "summer",
+entite("Ciel", RenderSettings={"exposure": {"compensation": 0.0}}, Environment={"time_of_day": 10.2, "day_length": 0, "weather": "clear", "season": "summer",
                             "wind": [2.5, 1.0], "roughness": .05})
 entite("Sol", Transform3d=place(0, 0, 0), Model3d={"model": "models/piste/sol.glb"})
 entite("Collines", Transform3d=place(0, 0, 0), Model3d={"model": "models/piste/collines.glb"})

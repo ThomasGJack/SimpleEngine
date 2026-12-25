@@ -138,7 +138,19 @@ local function toggle_music(state: any)
     end
 end
 
+-- Assis dans la voiture, l'œil s'habitue à l'ombre : l'image s'éclaircit, et le dehors avec elle.
+local INSIDE: { [string]: boolean } = { conducteur = true, ecran = true }
+
+local function expose(view: string)
+    local settings = world.query("RenderSettings")[1]
+    if settings ~= nil then
+        local more = if INSIDE[view] then 1.1 else 0
+        entity.patch(settings, "RenderSettings", { exposure = { compensation = more } })
+    end
+end
+
 local function set_view(car: number, state: any, view: string)
+    expose(view)
     state.view = view
     state.view_name = VIEW_NAMES[view]
     state.look = { 0, 0 }

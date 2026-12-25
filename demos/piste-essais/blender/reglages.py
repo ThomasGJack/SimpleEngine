@@ -10,8 +10,8 @@ from habitacle import STYLES
 
 ORANGE = (.80, .20, .035)
 _matieres.AMBIANCES[NOM] = {
-    "interior": (.042, .042, .044), "insert": (.072, .073, .078), "surpiqure": ORANGE,
-    "tableau": (.040, .040, .042), "bas": (.050, .050, .052), "ciel": (.40, .40, .39), "moquette": (.042, .042, .044),
+    "interior": (.085, .084, .083), "insert": (.165, .163, .160), "surpiqure": ORANGE,
+    "tableau": (.066, .065, .064), "bas": (.105, .103, .101), "ciel": (.52, .51, .49), "moquette": (.090, .088, .086),
     "ceinture": (.026, .026, .027), "deco": "alu", "accent": (1.0, .32, .05), "chiffres": (.92, .96, 1.0),
     "insert_carte": "tissu", "etrier": (.62, .10, .015), "jante": (.050, .052, .056),
 }
@@ -41,7 +41,9 @@ def paillettes():
 def matieres(m):
     """Matières propres au break, à côté de celles de l'atelier."""
     f = _matieres.matiere
-    m["paint"] = f("paint", (.60, .118, .013), .25, .90, coat=1, normal=cartes.image("paillettes_fines", paillettes()), force=.35, tuile=.09)
+    # Le vernis porte les reflets nets ; dessous, les paillettes étalent la lumière. Une base trop lisse
+    # doublerait chaque reflet d'un second bord, haché par les paillettes.
+    m["paint"] = f("paint", (.55, .105, .012), .46, .70, coat=1, normal=cartes.image("paillettes_fines", paillettes()), force=.16, tuile=.09)
     im = cartes.image
     cuir, matelas = im("cuir_fin", sellerie_break.carte_cuir()), im("matelas_cretes", sellerie_break.carte_matelas())
     a = _matieres.AMBIANCES[NOM]

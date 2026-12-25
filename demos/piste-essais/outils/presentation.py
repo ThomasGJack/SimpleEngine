@@ -82,11 +82,17 @@ try:
         return json.loads(outil("vehicle_status"))["vehicles"][0]
 
     depart = etat()
+    scene = json.loads((ASSETS / "scenes/piste.sescene").read_text(encoding="utf8"))
+    ciel = next(e["id"] for e in scene["entities"] if e["components"].get("Name") == "Ciel")
     outil("vehicle_equip", id=voiture, gearbox="automatic")
     outil("press_action", actions=["feux"], ticks=2)
     with zipfile.ZipFile(out / "images.zip", "w") as paquet:
         for nom, duree, kmh, camera in PLANS:
             v = kmh / 3.6
+            # Comme en jeu : dans l'habitacle, l'œil s'habitue à l'ombre.
+            image_reglee = json.loads(outil("get_component", id=ciel, component="RenderSettings"))
+            image_reglee["exposure"] = {"compensation": 1.1 if nom in ("e_volant", "f_siege") else 0.0}
+            outil("set_component", id=ciel, component="RenderSettings", value=image_reglee)
             # À l'arrêt, sur le parking du départ ; en mouvement, sur le goudron du cercle de dérapage.
             place, lacet = ([92, .5, 40], 0) if kmh else (depart["position"], math.radians(depart["heading_deg"]))
             pose("VehicleState", {"position": place, "yaw": lacet, "speed": v, "velocity": [0, 0, -v],

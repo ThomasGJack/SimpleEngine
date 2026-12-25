@@ -2999,6 +2999,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | État | Neuve : ni usure, ni poussière, ni rayure | Demande du mainteneur |
 | Tracé de la caisse | Lignes de caractère (courbes à courbure continue) reliées par des sections aux arêtes arrondies | Un pli se règle à un seul endroit et les reflets restent lisses |
 | Fond des jours de tôle | Teinte de la caisse à l'ombre, au lieu du noir | Un jour de 4 mm fait moins d'un pixel à quelques mètres : le noir se hachait en pointillés |
+| Peinture | Le vernis porte seul les reflets nets ; la base à paillettes est satinée (rugosité 0,46) | Une base lisse doublait chaque reflet d'un second bord, haché par les paillettes |
+| Habitacle sombre | Exposition plus claire de 1,1 IL dans les vues intérieures (`essai.luau`), cuirs anthracite | La lumière calculée est juste (écart de 2 % avec la référence par lancer de rayons) : c'est l'œil qui doit s'habituer à l'ombre |
 | Coutures | Un maillage par point, avec son trou dans le cuir | Une image de couture se voit dès que l'on approche la caméra |
 | Allègement | `blender/alleger.py` retire du `.glb` les coordonnées de texture inutiles ; les niveaux de détail restent ceux du moteur | 18,6 à 16,3 Mo, image identique ; une seconde voiture simplifiée à la main ferait double entretien |
 | Noms des pièces, cotes, fiche du véhicule | Identiques à la version 1 | Animations, scripts, conduite et collisions ne changent pas |
