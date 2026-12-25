@@ -3,6 +3,9 @@
 //! Sans ce composant, le moteur calcule la traînée d'après la forme et la vitesse
 //! (`se_wind`, `se_liquid`). C'est ce qu'il faut dans un jeu ; un essai de référence, lui,
 //! impose ses propres coefficients.
+//!
+//! Une scène sans `Environment` n'a pas d'air ; un seul objet qui porte ce composant y met un air
+//! calme, pour tous les objets.
 
 use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};

@@ -10,8 +10,8 @@ use glam::Vec3;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
 use se_ecs::{
-    Camera3d, DirectionalLight, Environment, LocalTransform, Model3d, Name, Parent, PhysicsTrial,
-    Transform3d, Water, WaterKind, ensure_id,
+    Camera3d, DirectionalLight, LocalTransform, Model3d, Name, Parent, PhysicsTrial, Transform3d,
+    Water, WaterKind, ensure_id,
 };
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, ImposedDrag, RigidBody3d};
 
@@ -25,6 +25,9 @@ const AIR: f32 = 1.225;
 /// Champ vertical des caméras (°) : presque sans perspective.
 const FOV: f32 = 8.0;
 
+/// Distance du fond derrière les objets (m).
+const BEHIND: f32 = 6.0;
+
 const RED: [f32; 3] = [0.55, 0.02, 0.09];
 const YELLOW: [f32; 3] = [0.75, 0.45, 0.03];
 const DARK: [f32; 3] = [0.02, 0.02, 0.04];
@@ -35,7 +38,9 @@ const ORANGE: [f32; 3] = [0.6, 0.16, 0.03];
 const GREEN: [f32; 3] = [0.03, 0.15, 0.07];
 const BLUE: [f32; 3] = [0.06, 0.26, 0.6];
 const GROUND: [f32; 3] = [0.16, 0.17, 0.18];
-const BACKDROP: [f32; 3] = [0.62, 0.66, 0.67];
+const BACKDROP: [f32; 3] = [0.93, 0.97, 1.0];
+const DAYLIGHT: [f32; 3] = [0.5, 0.78, 1.0];
+const NAVY: [f32; 3] = [0.03, 0.12, 0.42];
 
 /// Un objet suivi par l'essai.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,7 +227,7 @@ fn paint(model: &str, color: [f32; 3]) -> Model3d {
 }
 
 impl Stage<'_> {
-    /// Caméra, lumière et air immobile.
+    /// Caméra et lumière.
     fn frame(&mut self, view: &View) {
         let camera = view.camera(Vec3::Y * view.center());
         self.world.spawn((Name::new("Caméra"), camera));
@@ -231,23 +236,19 @@ impl Stage<'_> {
 
     fn sun(&mut self) {
         let light = DirectionalLight {
-            direction: Vec3::new(-0.35, -1.0, -0.6),
+            direction: Vec3::new(-0.45, -0.75, -0.9),
+            ambient: [0.2; 3],
+            intensity: 2.4,
             ..DirectionalLight::default()
         };
+        // Pas d'`Environment` : ni vent, ni brume devant une caméra placée à 80 m.
         self.world.spawn((Name::new("Soleil"), light));
-        let calm = Environment {
-            time_of_day: 12.0,
-            wind: [0.0; 2],
-            gusts: 0.0,
-            ..Environment::default()
-        };
-        self.world.spawn((Name::new("Air immobile"), calm));
     }
 
     /// Mur clair derrière la scène, comme le fond des vidéos.
     fn backdrop(&mut self, view: &View) {
         let size = Vec3::new(2400.0 / view.scale, 1400.0 / view.scale, 0.1);
-        let place = Vec3::new(0.0, view.center(), -3.0);
+        let place = Vec3::new(0.0, view.center(), -BEHIND);
         self.shown("Fond", "@cube", BACKDROP, place, size);
     }
 
@@ -260,11 +261,16 @@ impl Stage<'_> {
 
     /// Visuel d'un objet déjà posé, `size` fois une forme de 1 m.
     fn dress(&mut self, entity: Entity, model: Model3d, size: Vec3, turn: Vec3) {
+        self.dress_at(entity, model, Vec3::ZERO, size, turn);
+    }
+
+    /// Comme [`Self::dress`], à la place `offset` dans le repère de l'objet.
+    fn dress_at(&mut self, entity: Entity, model: Model3d, offset: Vec3, size: Vec3, turn: Vec3) {
         let Some(id) = ensure_id(self.world, entity) else {
             return;
         };
         let place = self.world.get::<Transform3d>(entity).copied();
-        let mut local = placed(Vec3::ZERO);
+        let mut local = placed(offset);
         local.scale = size;
         local.rotation = turn;
         let parent = Parent {
@@ -273,6 +279,7 @@ impl Stage<'_> {
         };
         // Placé comme son parent en attendant le premier tick.
         let mut at = place.unwrap_or(local);
+        at.translation += offset;
         at.scale = size;
         self.world.spawn((Name::new("Visuel"), at, model, parent));
     }
@@ -331,14 +338,34 @@ impl Stage<'_> {
             ColliderShape3d::Box { half_extents } => ("@cube", 2.0 * *half_extents),
             _ => ("", Vec3::ONE),
         };
-        if !model.is_empty() {
+        if !model.is_empty() && drawn > 0.0 {
             self.dress(entity, paint(model, spec.color), size * drawn, Vec3::ZERO);
+            self.marks(entity, &spec, size * drawn);
         }
         self.tracked.push(Tracked {
             name: spec.name,
             entity,
         });
         entity
+    }
+
+    /// Coutures d'une balle, panneau d'une caisse : on voit l'objet tourner.
+    fn marks(&mut self, entity: Entity, spec: &Body, size: Vec3) {
+        match spec.shape {
+            ColliderShape3d::Sphere { .. } => {
+                let dark = spec.color.map(|c| 0.35 * c);
+                let seam = Vec3::new(1.012, 0.03, 1.012) * size;
+                for turn in [Vec3::ZERO, Vec3::Z * 90.0] {
+                    self.dress(entity, paint("@cylindre", dark), seam, turn);
+                }
+            }
+            ColliderShape3d::Box { .. } if size.y > 0.1 => {
+                let light = spec.color.map(|c| (1.2 * c).min(1.0));
+                let panel = Vec3::new(0.8, 0.8, 1.01) * size;
+                self.dress(entity, paint("@cube", light), panel, Vec3::ZERO);
+            }
+            _ => {}
+        }
     }
 
     /// Fait mener un objet par l'essai.
@@ -498,31 +525,13 @@ fn jump(stage: &mut Stage) {
         let tube = Vec3::new(2.0 * radius, 2.0 * (JUMPER - radius), 2.0 * radius);
         stage.dress(entity, paint("@cylindre", color), tube, Vec3::ZERO);
         for end in [-1.0, 1.0] {
-            stage.end_cap(entity, color, radius, end * (JUMPER - radius));
+            let at = Vec3::Y * end * (JUMPER - radius);
+            let round = Vec3::splat(2.0 * radius);
+            stage.dress_at(entity, paint("@sphere", color), at, round, Vec3::ZERO);
         }
-    }
-}
-
-impl Stage<'_> {
-    fn end_cap(&mut self, entity: Entity, color: [f32; 3], radius: f32, y: f32) {
-        let Some(id) = ensure_id(self.world, entity) else {
-            return;
-        };
-        let mut local = Transform3d::from_xyz(0.0, y, 0.0);
-        local.scale = Vec3::splat(2.0 * radius);
-        let mut at = self
-            .world
-            .get::<Transform3d>(entity)
-            .copied()
-            .unwrap_or(local);
-        at.translation.y += y;
-        at.scale = local.scale;
-        let parent = Parent {
-            id,
-            local: Some(LocalTransform::D3(local)),
-        };
-        self.world
-            .spawn((Name::new("Visuel"), at, paint("@sphere", color), parent));
+        let visor = Vec3::new(0.12, JUMPER - radius, 0.0);
+        let size = Vec3::new(0.32, 0.13, 0.53);
+        stage.dress_at(entity, paint("@cube", DARK), visor, size, Vec3::ZERO);
     }
 }
 
@@ -569,6 +578,25 @@ pub(crate) const ROLLERS: [&str; 4] = [
     "Anneau creux",
 ];
 
+impl Stage<'_> {
+    /// Tube creux de l'essai « 05 », axe selon Y comme un cylindre.
+    fn ring(&mut self, entity: Entity) {
+        const PARTS: u8 = 24;
+        let step = 360.0 / f32::from(PARTS);
+        let thick = 0.03;
+        let radius = ROLLER - 0.5 * thick;
+        for i in 0..PARTS {
+            let angle = step * f32::from(i);
+            let (sin, cos) = angle.to_radians().sin_cos();
+            let at = radius * Vec3::new(cos, 0.0, -sin);
+            // Un secteur plus clair montre la rotation.
+            let color = if i < 3 { RED } else { STEEL };
+            let size = Vec3::new(thick, 0.3, 0.043);
+            self.dress_at(entity, paint("@cube", color), at, size, Vec3::Y * angle);
+        }
+    }
+}
+
 /// Direction de la pente de l'essai « 05 ».
 pub(crate) fn downhill() -> Vec3 {
     let angle = SLOPE.to_radians();
@@ -614,11 +642,15 @@ fn slope(stage: &mut Stage) {
             // Cylindre couché, axe selon Z.
             body.place.rotation = Vec3::new(90.0, 0.0, 0.0);
         }
-        let entity = stage.add(body);
+        // L'anneau est dessiné à part : un tube, et non un disque plein.
+        let entity = stage.add_scaled(body, if i == 3 { 0.0 } else { 1.0 });
         if i == 3
             && let Some(mut collider) = stage.world.get_mut::<Collider3d>(entity)
         {
             collider.hollow = 1.0;
+        }
+        if i == 3 {
+            stage.ring(entity);
         }
     }
 }
@@ -639,7 +671,8 @@ fn throw(stage: &mut Stage) {
         zero: 940.0,
     };
     stage.frame(&view);
-    let colors = [[0.1, 0.1, 0.1], STEEL, WHITE, YELLOW];
+    stage.backdrop(&view);
+    let colors = [[0.1; 3], STEEL, [0.42; 3], YELLOW];
     let speed = 20.0 * std::f32::consts::FRAC_1_SQRT_2;
     for (i, ((name, mass, radius, drag), color)) in SHOTS.into_iter().zip(colors).enumerate() {
         // Un couloir par objet ; le sol touche l'objet, dont le centre part de la hauteur 0.
@@ -722,6 +755,10 @@ fn float(stage: &mut Stage) {
     stage.frame(&view);
     stage.backdrop(&view);
     let bed = 2.9;
+    // L'eau vue par la tranche, comme dans un aquarium.
+    let deep = Vec3::new(0.0, -0.5 * bed, 0.2 - BEHIND);
+    let size = Vec3::new(14.0, bed, 0.1);
+    stage.shown("Profondeur", "@cube", [0.09, 0.34, 0.62], deep, size);
     stage.ground(-bed, 14.0, surface(0.5, 0.15));
     let water = Water {
         kind: WaterKind::River,
@@ -758,6 +795,142 @@ pub(crate) const PLANE_RADIUS: f32 = 1.0;
 /// Altitude de départ de l'essai « 10 » (m).
 pub(crate) const HIGH: f32 = 220.0;
 
+/// Pièce d'un modèle : forme, couleur, place (m), taille (m), rotation (°).
+type Part = (&'static str, [f32; 3], [f32; 3], [f32; 3], [f32; 3]);
+
+/// Petit avion à aile haute des vidéos : nez vers +X, roues 1 m sous le centre.
+const PLANE: [Part; 17] = [
+    (
+        "@sphere",
+        WHITE,
+        [0.9, 0.1, 0.0],
+        [4.6, 1.3, 1.15],
+        [0.0; 3],
+    ),
+    (
+        "@sphere",
+        WHITE,
+        [-1.2, 0.25, 0.0],
+        [6.6, 0.72, 0.62],
+        [0.0; 3],
+    ),
+    (
+        "@sphere",
+        NAVY,
+        [0.4, 0.12, 0.0],
+        [5.4, 0.16, 1.19],
+        [0.0; 3],
+    ),
+    ("@cube", DARK, [0.45, 0.72, 0.0], [1.7, 0.5, 1.0], [0.0; 3]),
+    (
+        "@cube",
+        WHITE,
+        [0.45, 0.72, 0.0],
+        [0.1, 0.52, 1.02],
+        [0.0; 3],
+    ),
+    (
+        "@cube",
+        WHITE,
+        [0.5, 1.03, 0.0],
+        [1.6, 0.14, 11.0],
+        [0.0; 3],
+    ),
+    (
+        "@cube",
+        NAVY,
+        [-4.05, 0.95, 0.0],
+        [0.85, 1.5, 0.1],
+        [0.0, 0.0, 28.0],
+    ),
+    ("@cube", NAVY, [-4.0, 0.35, 0.0], [0.9, 0.08, 3.2], [0.0; 3]),
+    (
+        "@sphere",
+        NAVY,
+        [3.2, 0.1, 0.0],
+        [0.5, 0.34, 0.34],
+        [0.0; 3],
+    ),
+    ("@cube", DARK, [3.3, 0.1, 0.0], [0.05, 1.8, 0.14], [0.0; 3]),
+    (
+        "@cube",
+        STEEL,
+        [0.1, -0.55, 0.6],
+        [0.09, 0.7, 0.09],
+        [30.0, 0.0, 0.0],
+    ),
+    (
+        "@cube",
+        STEEL,
+        [0.1, -0.55, -0.6],
+        [0.09, 0.7, 0.09],
+        [-30.0, 0.0, 0.0],
+    ),
+    (
+        "@cube",
+        STEEL,
+        [2.3, -0.55, 0.0],
+        [0.09, 0.6, 0.09],
+        [0.0; 3],
+    ),
+    (
+        "@cylindre",
+        DARK,
+        [0.1, -0.78, 0.9],
+        [0.44, 0.16, 0.44],
+        [90.0, 0.0, 0.0],
+    ),
+    (
+        "@cylindre",
+        DARK,
+        [0.1, -0.78, -0.9],
+        [0.44, 0.16, 0.44],
+        [90.0, 0.0, 0.0],
+    ),
+    (
+        "@cylindre",
+        DARK,
+        [2.3, -0.8, 0.0],
+        [0.4, 0.14, 0.4],
+        [90.0, 0.0, 0.0],
+    ),
+    (
+        "@cube",
+        STEEL,
+        [0.45, 0.45, 1.5],
+        [0.08, 1.5, 0.06],
+        [55.0, 0.0, 0.0],
+    ),
+];
+
+impl Stage<'_> {
+    /// Ciel clair et nuages derrière l'avion ; collines au bord de la piste.
+    fn horizon(&mut self, ground: bool) {
+        let place = Vec3::new(200.0, 150.0, -120.0);
+        let size = Vec3::new(1600.0, 700.0, 0.1);
+        self.shown("Ciel", "@cube", DAYLIGHT, place, size);
+        let base = if ground { 14.0 } else { HIGH - 70.0 };
+        for i in 0..40_u8 {
+            let i = f32::from(i);
+            // Suite régulière sans motif visible.
+            let spread = (i * 0.618_034).fract();
+            let x = -60.0 + 14.0 * i;
+            if ground {
+                let size = Vec3::new(20.0 + 9.0 * spread, 5.0 + 3.0 * spread, 3.0);
+                let at = Vec3::new(1.1 * x, -0.3, -20.0);
+                self.shown("Colline", "@sphere", [0.32, 0.48, 0.34], at, size);
+            } else {
+                let at = Vec3::new(x, base + 90.0 * spread, -60.0);
+                for (dx, dy, width) in [(0.0, 0.0, 8.0), (-3.0, -0.8, 6.0), (3.2, -0.9, 5.5)] {
+                    let at = at + Vec3::new(dx, dy, 0.0);
+                    let size = Vec3::new(width, 0.6 * width, 2.0);
+                    self.shown("Nuage", "@sphere", [0.95; 3], at, size);
+                }
+            }
+        }
+    }
+}
+
 fn fly(stage: &mut Stage, trial: &str) {
     let ground = trial == "09";
     let (place, speed, drawn) = if ground {
@@ -773,18 +946,22 @@ fn fly(stage: &mut Stage, trial: &str) {
     let camera = stage.world.spawn((Name::new("Caméra"), camera)).id();
     stage.driven(camera, trial);
     stage.sun();
+    stage.horizon(ground);
     if ground {
         let runway = Transform3d::from_xyz(200.0, -1.0, 0.0);
         let size = Vec3::new(600.0, 2.0, 12.0);
         stage.solid("Piste", runway, size, surface(0.02, 0.0));
         for i in -5..45 {
-            let at = Vec3::new(10.0 * i as f32 - 1.6, 0.01, 3.0);
-            let size = Vec3::new(3.2, 0.02, 0.25);
+            // Peinte sur la tranche de la piste, seule face que voit la caméra.
+            let at = Vec3::new(10.0 * i as f32 - 1.6, -0.4, 6.0);
+            let size = Vec3::new(3.2, 0.14, 0.04);
             stage.shown("Marque", "@cube", WHITE, at, size);
         }
-        let grass = Vec3::new(200.0, -1.1, 0.0);
-        let size = Vec3::new(1600.0, 2.0, 900.0);
-        stage.shown("Herbe", "@cube", [0.13, 0.26, 0.09], grass, size);
+        let green = [0.13, 0.26, 0.09];
+        for (top, z, depth) in [(-0.05, -12.0, 12.0), (-0.9, 6.5, 0.8)] {
+            let at = Vec3::new(200.0, top - 2.0, z);
+            stage.shown("Herbe", "@cube", green, at, Vec3::new(900.0, 4.0, depth));
+        }
     }
     let body = Body::new("Avion", ball(PLANE_RADIUS), 1100.0, WHITE, place)
         .friction(0.02)
@@ -803,10 +980,12 @@ fn fly(stage: &mut Stage, trial: &str) {
         body.drag,
     );
     let entity = stage.world.spawn(parts).id();
-    let model = Model3d::new("models/vehicles/plane.glb");
-    // Le modèle regarde vers −Z.
-    let turn = Vec3::new(0.0, -90.0, 0.0);
-    stage.dress(entity, model, Vec3::splat(drawn), turn);
+    for (model, color, at, size, turn) in PLANE {
+        let model = paint(model, color);
+        let turn = Vec3::from_array(turn);
+        let (at, size) = (Vec3::from_array(at), Vec3::from_array(size));
+        stage.dress_at(entity, model, drawn * at, drawn * size, turn);
+    }
     stage.driven(entity, trial);
     stage.tracked.push(Tracked {
         name: "Avion",

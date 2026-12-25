@@ -19,10 +19,10 @@
     {
       "components": {
         "DirectionalLight": {
-          "direction": [-0.35, -1.0, -0.6],
+          "direction": [-0.45, -0.75, -0.9],
           "color": [1.0, 0.97, 0.92],
-          "intensity": 3.0,
-          "ambient": [0.18, 0.2, 0.24],
+          "intensity": 2.4,
+          "ambient": [0.2, 0.2, 0.2],
           "shadows": true
         },
         "Name": "Soleil"
@@ -30,28 +30,13 @@
     },
     {
       "components": {
-        "Environment": {
-          "time_of_day": 12.0,
-          "day_length": 1440.0,
-          "weather": "clear",
-          "wind": [0.0, 0.0],
-          "season": "summer",
-          "snow": 0.0,
-          "gusts": 0.0,
-          "roughness": 0.05
-        },
-        "Name": "Air immobile"
-      }
-    },
-    {
-      "components": {
         "Model3d": {
           "model": "@cube",
-          "tint": [0.62, 0.66, 0.67, 1.0]
+          "tint": [0.93, 0.97, 1.0, 1.0]
         },
         "Name": "Fond",
         "Transform3d": {
-          "translation": [0.0, 3.7578475, -3.0],
+          "translation": [0.0, 3.7578475, -6.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [21.524664, 12.556054, 0.1]
         }
@@ -150,6 +135,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.9899998, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -192,6 +191,20 @@
           "translation": [-3.9899998, 0.75, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.9899998, 0.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -244,6 +257,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.9899998, 1.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -286,6 +313,20 @@
           "translation": [-3.9899998, 1.75, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.9899998, 1.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -338,6 +379,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.9899998, 2.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -380,6 +435,20 @@
           "translation": [-3.488, 0.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.488, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -432,6 +501,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.488, 0.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -474,6 +557,20 @@
           "translation": [-3.488, 1.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.488, 1.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -526,6 +623,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.488, 1.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -568,6 +679,20 @@
           "translation": [-3.488, 2.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.488, 2.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -620,6 +745,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.9859998, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -662,6 +801,20 @@
           "translation": [-2.9859998, 0.75, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.9859998, 0.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -714,6 +867,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.9859998, 1.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -761,6 +928,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.9859998, 1.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -803,6 +984,20 @@
           "translation": [-2.9859998, 2.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.9859998, 2.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -850,6 +1045,34 @@
           "translation": [-7.69, 1.15, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.44, 0.44, 0.44]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.1925, 0.0069999998, 0.0315, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-7.69, 1.15, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.44528, 0.0132, 0.44528]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.1925, 0.0069999998, 0.0315, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-7.69, 1.15, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.44528, 0.0132, 0.44528]
         }
       }
     },
@@ -946,6 +1169,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.656, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -988,6 +1225,20 @@
           "translation": [4.656, 0.75, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.656, 0.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1040,6 +1291,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.656, 1.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1082,6 +1347,20 @@
           "translation": [4.656, 1.75, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.656, 1.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1134,6 +1413,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.656, 2.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1176,6 +1469,20 @@
           "translation": [5.158, 0.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.158, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1228,6 +1535,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.158, 0.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1270,6 +1591,20 @@
           "translation": [5.158, 1.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.158, 1.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1322,6 +1657,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.158, 1.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1364,6 +1713,20 @@
           "translation": [5.158, 2.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.158, 2.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1416,6 +1779,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.66, 0.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1458,6 +1835,20 @@
           "translation": [5.66, 0.75, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.66, 0.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1510,6 +1901,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.66, 1.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1557,6 +1962,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.66, 1.75, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -1599,6 +2018,20 @@
           "translation": [5.66, 2.25, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [5.66, 2.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.4, 0.4, 0.505]
         }
       }
     },
@@ -1646,6 +2079,34 @@
           "translation": [0.95600003, 1.15, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.44, 0.44, 0.44]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.0069999998, 0.0069999998, 0.0139999995, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.95600003, 1.15, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.44528, 0.0132, 0.44528]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.0069999998, 0.0069999998, 0.0139999995, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.95600003, 1.15, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.44528, 0.0132, 0.44528]
         }
       }
     }

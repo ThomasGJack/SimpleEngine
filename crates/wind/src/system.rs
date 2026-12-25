@@ -247,6 +247,15 @@ pub fn is_settling(world: &World) -> bool {
             .is_none_or(|c| c.map.is_none() || c.job.is_some())
 }
 
+/// Un objet à la traînée mesurée fait exister l'air, même dans une scène sans `Environment`.
+fn has_measured_drag(world: &mut World) -> bool {
+    world.component_id::<ImposedDrag>().is_some()
+        && !world
+            .query_filtered::<(), With<ImposedDrag>>()
+            .query(world)
+            .is_empty()
+}
+
 fn refresh(
     world: &mut World,
     environments: &mut QueryState<Air>,
@@ -263,7 +272,7 @@ fn refresh(
         .get_resource::<RotorWashes>()
         .is_some_and(|w| !w.0.is_empty());
     let any_source = blowing || !sources.query(world).is_empty();
-    if environment.is_none() && !any_source {
+    if environment.is_none() && !any_source && !has_measured_drag(world) {
         if world.contains_resource::<WindField>() {
             world.remove_resource::<WindField>();
         }

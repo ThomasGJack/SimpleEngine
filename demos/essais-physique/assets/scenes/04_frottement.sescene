@@ -19,10 +19,10 @@
     {
       "components": {
         "DirectionalLight": {
-          "direction": [-0.35, -1.0, -0.6],
+          "direction": [-0.45, -0.75, -0.9],
           "color": [1.0, 0.97, 0.92],
-          "intensity": 3.0,
-          "ambient": [0.18, 0.2, 0.24],
+          "intensity": 2.4,
+          "ambient": [0.2, 0.2, 0.2],
           "shadows": true
         },
         "Name": "Soleil"
@@ -30,28 +30,13 @@
     },
     {
       "components": {
-        "Environment": {
-          "time_of_day": 12.0,
-          "day_length": 1440.0,
-          "weather": "clear",
-          "wind": [0.0, 0.0],
-          "season": "summer",
-          "snow": 0.0,
-          "gusts": 0.0,
-          "roughness": 0.05
-        },
-        "Name": "Air immobile"
-      }
-    },
-    {
-      "components": {
         "Model3d": {
           "model": "@cube",
-          "tint": [0.62, 0.66, 0.67, 1.0]
+          "tint": [0.93, 0.97, 1.0, 1.0]
         },
         "Name": "Fond",
         "Transform3d": {
-          "translation": [0.0, 2.569697, -3.0],
+          "translation": [0.0, 2.569697, -6.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [14.545455, 8.484848, 0.1]
         }
@@ -156,6 +141,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.82, 3.852, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.64000005, 0.64000005, 0.808]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -253,6 +252,20 @@
     },
     {
       "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.6, 0.32400003, 0.10800001, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.82, 2.126, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.64000005, 0.64000005, 0.808]
+        }
+      }
+    },
+    {
+      "components": {
         "Collider3d": {
           "shape": {
             "box": {
@@ -345,6 +358,20 @@
           "translation": [-3.82, 0.4, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "scale": [0.8, 0.8, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.192, 0.21600002, 0.264, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-3.82, 0.4, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.64000005, 0.64000005, 0.808]
         }
       }
     }

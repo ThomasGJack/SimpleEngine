@@ -340,10 +340,18 @@ impl Run {
         // La balle ne démolit rien ; le boulet emporte presque tout (14 dans la référence).
         let holds = (moved(scenes::BRICKS[0]), 0.0);
         let falls = (moved(scenes::BRICKS[1]), 14.0);
-        vec![
-            TrialLine::absolute(light, what, holds, 0.0).behaviour(),
-            TrialLine::absolute(heavy, what, falls, 4.0).behaviour(),
-        ]
+        // Avant de toucher le mur, le vol du projectile se compare image par image.
+        let flight = |line: TrialLine, name: &str| {
+            let which = [("essai", name), ("corps", "projectile")];
+            let wanted = self.csv.series(&which, "y_centre_m");
+            match self.paths.iter().find(|p| p.name == name) {
+                Some(ball) => line.with_gap(self.gap(HEIGHT, &ball.heights(0.0), &wanted, 0.3)),
+                None => line,
+            }
+        };
+        let holds = TrialLine::absolute(light, what, holds, 0.0).behaviour();
+        let falls = TrialLine::absolute(heavy, what, falls, 4.0).behaviour();
+        vec![flight(holds, light), flight(falls, heavy)]
     }
 
     fn float(&self) -> Vec<TrialLine> {
