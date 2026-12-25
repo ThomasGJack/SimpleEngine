@@ -150,11 +150,16 @@ fn a_five_centimetre_cylinder_pushes_1180_newtons() {
             }
             .apply(&mut engine.world, &registry)
             .unwrap();
-            seconds(&mut engine, 4.0);
+            // Arrivée en butée, la charge s'envole de la tige puis la renfonce : sans frottement,
+            // rien n'amortit ce va-et-vient. On juge le point le plus haut, pas un instant du rebond.
+            let mut up = 0.0f32;
+            for _ in 0..80 {
+                engine.tick();
+                up = up.max(place(&mut engine, EntityId(900)).y - top - 0.1);
+            }
             let e = entity_by_id(&mut engine.world, rod).unwrap();
             let force = engine.world.get::<se_ecs::GasPiston>(e).unwrap().force;
             assert!((force - 1178.0).abs() < 12.0, "{force} N");
-            let up = place(&mut engine, EntityId(900)).y - top - 0.1;
             assert_eq!(up > 0.2, lifts, "chambre {chamber}, {mass} kg : {up} m");
         }
     }
