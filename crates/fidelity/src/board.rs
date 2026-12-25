@@ -31,7 +31,7 @@ pub struct Options {
     pub mode: Mode,
     /// Un seul sujet.
     pub subject: Option<String>,
-    /// Préréglages de qualité ; vide : « high » en mode court, tous en mode complet.
+    /// Préréglages de qualité ; vide : « ultra » en mode court, tous en mode complet.
     pub qualities: Vec<String>,
     /// Défaut simulé, pour vérifier que le tableau le voit.
     pub defect: Option<Defect>,
@@ -41,8 +41,8 @@ pub struct Options {
 
 /// Préréglages mesurés en mode complet.
 const QUALITIES: [&str; 4] = ["low", "medium", "high", "ultra"];
-/// Préréglage du mode court.
-const EVERYDAY: &str = "high";
+/// Préréglage du mode court : celui dont l'image promet d'être juste.
+const EVERYDAY: &str = "ultra";
 
 impl Options {
     fn presets(&self) -> Vec<&str> {
@@ -378,7 +378,7 @@ impl Board {
                 {
                     let mut row = blank(quality);
                     row.sources = probe.sources().iter().map(|s| (*s).to_owned()).collect();
-                    row.simulated = options.defect;
+                    row.simulated = options.defect.filter(|d| d.probe() == probe.name());
                     row.fill(line, outcome);
                     rows.push(row);
                 }

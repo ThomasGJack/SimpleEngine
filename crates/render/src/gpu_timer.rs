@@ -149,8 +149,9 @@ impl GpuTimer {
                     for (slot, chunk) in ts.iter_mut().zip(data.as_chunks::<8>().0) {
                         *slot = u64::from_le_bytes(*chunk);
                     }
-                    // Horodatages invalides (pilote) : on garde l'ancienne valeur.
-                    if ts[1] > ts[0] {
+                    // Horodatages invalides (pilote) : on garde l'ancienne valeur. Un premier
+                    // horodatage jamais écrit vaut zéro, et la différence serait une date.
+                    if ts[0] != 0 && ts[1] > ts[0] {
                         #[allow(clippy::cast_precision_loss)]
                         let ns = (ts[1] - ts[0]) as f64 * self.period_ns;
                         self.last_ms = Some(ns / 1e6);

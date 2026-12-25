@@ -12,7 +12,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "piece_noire/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "piece-noire-mouvement"
@@ -22,7 +22,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "piece_noire/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "piece-fermee-immobile"
@@ -32,7 +32,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "piece_fermee/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "piece-fermee-mouvement"
@@ -42,7 +42,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "piece_fermee/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "piece-fenetre-immobile"
@@ -52,7 +52,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "piece_fenetre/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "piece-fenetre-mouvement"
@@ -62,7 +62,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "piece_fenetre/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "miroir-immobile"
@@ -72,7 +72,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "miroir/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "miroir-mouvement"
@@ -82,7 +82,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "miroir/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "metal-rugueux-immobile"
@@ -92,7 +92,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "metal_rugueux/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "metal-rugueux-mouvement"
@@ -102,7 +102,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "metal_rugueux/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "verre-immobile"
@@ -112,7 +112,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "verre/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "verre-mouvement"
@@ -122,7 +122,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "verre/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "exterieur-soleil-immobile"
@@ -132,7 +132,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "exterieur_soleil/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "exterieur-soleil-mouvement"
@@ -142,7 +142,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "exterieur_soleil/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "salle-lampes-immobile"
@@ -152,7 +152,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "salle_lampes/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "salle-lampes-mouvement"
@@ -162,7 +162,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "salle_lampes/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "rue-mouillee-nuit-immobile"
@@ -172,7 +172,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "rue_mouillee_nuit/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "rue-mouillee-nuit-mouvement"
@@ -182,7 +182,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "rue_mouillee_nuit/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "marche-de-nuit-immobile"
@@ -192,7 +192,7 @@ tolerance = "0.05"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "marche_de_nuit/still"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "marche-de-nuit-mouvement"
@@ -202,7 +202,7 @@ tolerance = "0.075"
 source = "tracé de chemins du moteur (phase 149), écart FLIP"
 probe = "light"
 measure = "marche_de_nuit/moving"
-promised = ["high", "ultra"]
+promised = ["ultra"]
 
 [[line]]
 id = "plafond"

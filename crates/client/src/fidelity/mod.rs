@@ -8,6 +8,7 @@ pub mod pour;
 pub mod speed;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use se_debug::{PerfBaseline, PerfReport};
 use se_ecs::RenderQuality;
@@ -37,26 +38,50 @@ fn picture(title: &str, image: &ImageData) -> Result<Picture, ProbeError> {
     })
 }
 
+/// Dossier provisoire, effacé avec son propriétaire.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("se_fidelite_{}_{n}", std::process::id())))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// Lumière temps réel face au tracé de chemins. Mesures : « scène/still », « scène/moving ».
 pub struct Light {
     assets: PathBuf,
     trial: LightTrial,
+    /// Images de référence du tableau en cours : une seule par scène, pour toutes les qualités.
+    references: Folder,
 }
 
 impl Light {
     /// Scènes de `assets`, essai réglé par `trial` ; la qualité est celle du tableau.
     #[must_use]
     pub fn new(assets: PathBuf, trial: LightTrial) -> Self {
-        Self { assets, trial }
+        Self {
+            assets,
+            trial,
+            references: Folder::new(),
+        }
     }
 }
 
-/// Réglages du tableau. L'exemple `banc_ecart_lumiere` rend les mêmes valeurs avec les mêmes.
+/// Réglages du tableau : l'image d'un joueur déjà là depuis une seconde, en 1080p. L'exemple
+/// `banc_ecart_lumiere` rend les mêmes valeurs avec les mêmes.
 #[must_use]
 pub fn light_trial() -> LightTrial {
     LightTrial {
-        size: (1280, 720),
-        samples: 512,
+        game: true,
+        settle: 60,
         ..LightTrial::default()
     }
 }
@@ -80,6 +105,7 @@ impl Probe for Light {
         let (w, h) = self.trial.size;
         let mut renderer =
             OffscreenRenderer::new(w, h).map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        std::fs::create_dir_all(&self.references.0).map_err(failed)?;
         let mut out = Vec::new();
         for scene in light::SCENES
             .into_iter()
@@ -89,6 +115,7 @@ impl Probe for Light {
             let trial = LightTrial {
                 quality,
                 lamps: if faulty { 2.0 } else { 1.0 },
+                references: Some(self.references.0.clone()),
                 ..self.trial.clone()
             };
             let m =
