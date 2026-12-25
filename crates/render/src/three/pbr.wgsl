@@ -1522,6 +1522,19 @@ fn fs_detail(in: DetailOut, @builtin(front_facing) front: bool) -> FragmentOut {
     return shade(plain_vertex(in), front, detail_color(in), read_detail(in, front));
 }
 
+// Pré-passe de profondeur d'un feuillage : la même découpe que `shade`, sans rien éclairer.
+@fragment
+fn fs_cut(in: DetailOut) {
+    var alpha = material.base_color.a * in.tint.a;
+    let read = textureSample(base_texture, base_sampler, place_uv(in, 0u)).a;
+    if material.params.z > 0.5 {
+        alpha = alpha * read;
+    }
+    if alpha * in.color.a < material.finish.w {
+        discard;
+    }
+}
+
 // Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
 // `fs_oit` : profondeur opaque testée à la main (pas d'attache de profondeur), puis le
 // fragment est ajouté à la liste de son pixel (mode exact) ou mélangé de façon pondérée

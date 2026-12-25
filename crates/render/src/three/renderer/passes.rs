@@ -806,7 +806,7 @@ impl Renderer3d {
                 && mesh.skin.is_none()
                 && mesh.morph.is_none()
         };
-        let (Some(targets), Some(pipeline)) = (
+        let (Some(targets), Some([pipeline, cut])) = (
             self.post.targets.as_ref(),
             for_samples(&self.depth_pipelines, msaa),
         ) else {
@@ -831,6 +831,7 @@ impl Renderer3d {
         pass.set_bind_group(0, &self.groups.scene, &[slot_offset(MAIN_VIEW)]);
         pass.set_vertex_buffer(1, self.instances.slice(..));
         let mut compacted = false;
+        let mut cutting = false;
         for (index, g) in groups.iter().enumerate() {
             // Un shader de matériau peut jeter des pixels.
             if g.transparent || !g.opaque || g.shader.is_some() {
@@ -841,7 +842,25 @@ impl Renderer3d {
             };
             let sorted = self.group_source(&mut pass, (index, g), indirect, &mut compacted);
             for (mesh_index, mesh) in model.level(g.lod).iter().enumerate() {
-                if hides(g, mesh) {
+                let holes = mesh.cut
+                    && !mesh.see_through
+                    && !g.layers_and_style
+                    && mesh.skin.is_none()
+                    && mesh.morph.is_none();
+                let holed = mesh
+                    .detail
+                    .as_ref()
+                    .filter(|_| holes)
+                    .zip(model.materials.get(mesh.material));
+                if holed.is_some() || hides(g, mesh) {
+                    if cutting != holed.is_some() {
+                        cutting = holed.is_some();
+                        pass.set_pipeline(if cutting { cut } else { pipeline });
+                    }
+                    if let Some((detail, material)) = holed {
+                        pass.set_bind_group(1, material, &[]);
+                        pass.set_vertex_buffer(3, detail.slice(..));
+                    }
                     pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                     self.draw_mesh(&mut pass, g, sorted, (mesh_index, mesh.index_count));
