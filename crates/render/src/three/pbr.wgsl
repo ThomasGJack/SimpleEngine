@@ -851,7 +851,7 @@ fn varnished(in: VertexOut, cn: vec3<f32>, v: vec3<f32>, l: vec3<f32>, alpha: f3
     let kept = reflection_kept(coat_roughness);
     var out = scene_out(below + env * fc * kept, alpha, cn, coat_roughness);
     out.indirect = vec4<f32>(diffuse, dot(env, LUMA) * kept);
-    out.specular = vec4<f32>(vec3<f32>(fc), 1.0);
+    out.specular = vec4<f32>(vec3<f32>(fc), reflection_left(dot(env, LUMA) * (1.0 - kept)));
     out.normal = vec4<f32>(cn * (1.0 + sun_share(sunlight * under, out.color.rgb)), coat_roughness);
     return out;
 }
@@ -1085,6 +1085,12 @@ fn reflection_kept(roughness: f32) -> f32 {
     return select(smoothstep(limit * 0.75, limit, roughness), 0.0, limit >= 1.0);
 }
 
+// Luminance du reflet laissé aux rayons, sur 8 bits et jamais nulle. Il n'est ajouté qu'après les
+// liquides : `liquid_copy.wgsl` le remet dans l'image qu'ils reflètent.
+fn reflection_left(luminance: f32) -> f32 {
+    return (1.0 + 254.0 * sqrt(luminance / (1.0 + luminance))) / 255.0;
+}
+
 // Vrai si l'éclairage « ultra » dessine lui-même le verre, réfraction comprise.
 fn glass_is_traced() -> bool {
     return lights.gi_counts.w > 0.5 && scene.camera_pos.w < 0.5;
@@ -1099,7 +1105,7 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
     var out = scene_out(direct + light.env * specular * kept + diffuse, alpha, n, m.roughness);
     let luminance = dot(light.env, vec3<f32>(0.2126, 0.7152, 0.0722));
     out.indirect = vec4<f32>(diffuse, luminance * kept);
-    out.specular = vec4<f32>(specular, 1.0);
+    out.specular = vec4<f32>(specular, reflection_left(luminance * (1.0 - kept)));
     out.normal = vec4<f32>(n * (1.0 + sun_share(sunlight, out.color.rgb)), m.roughness);
     return out;
 }

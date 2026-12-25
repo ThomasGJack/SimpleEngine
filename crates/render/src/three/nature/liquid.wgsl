@@ -126,8 +126,19 @@ fn heat_glow(kelvin: f32) -> vec3<f32> {
 fn illumination(at: vec3<f32>) -> vec3<f32> {
     let sun = max(nature.sun.y, 0.0);
     return nature.sun_color.rgb * nature.sun_color.w * sun * (1.0 - fresnel(1.0, 1.333, sun)) / PI
-        * cloud_shadow(at)
+        * cloud_shadow(at) * (1.0 - sun_hidden(at))
         + nature.ambient.rgb;
+}
+
+// Un lac à l'ombre d'une montagne ne reçoit que le ciel. Trop petite pour la sonde de reflets,
+// une cuve garde le plein soleil.
+fn sun_hidden(at: vec3<f32>) -> f32 {
+    if !probe_in_middle() {
+        return 0.0;
+    }
+    let toward = from_probe(at, nature.sun.xyz);
+    // Flou : le bord d'une ombre aussi lointaine s'étale sur des mètres.
+    return clamp(textureSampleLevel(surroundings_cube, smooth_edge, toward, 2.0).a, 0.0, 1.0);
 }
 
 // --- Image déjà dessinée ------------------------------------------------------------------
@@ -142,12 +153,17 @@ struct Hit {
     sure: f32,
 };
 
+// Vrai si l'étendue est assez grande pour que la sonde de reflets se tienne en son milieu.
+fn probe_in_middle() -> bool {
+    return liquid.center.w <= 1.5 && min(liquid.size.x, liquid.size.z) >= 22.3;
+}
+
 // Direction, vue de la sonde au milieu d'un lac (`above_water`, lights.rs), de la rive que le rayon
 // rencontre : les arbres d'une rive proche montent plus haut que vus du milieu.
 fn from_probe(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     let half = liquid.size.xz * 0.45;
     let here = origin - liquid.center.xyz;
-    if liquid.center.w > 1.5 || min(half.x, half.y) < 10.0 || any(abs(here.xz) >= half) {
+    if !probe_in_middle() || any(abs(here.xz) >= half) {
         return dir;
     }
     let sides = select(vec2<f32>(-1.0), vec2<f32>(1.0), dir.xz >= vec2<f32>(0.0));
@@ -187,7 +203,7 @@ fn depth_ahead(origin: vec3<f32>, dir: vec3<f32>, reach: f32, usual: f32) -> f32
 
 fn sureness(uv: vec2<f32>) -> f32 {
     let border = min(uv, 1.0 - uv);
-    return smoothstep(0.0, 0.05, min(border.x, border.y));
+    return smoothstep(0.0, 0.015, min(border.x, border.y));
 }
 
 // Longueur de rayon encore dans l'image, au plus `reach` : tous les pas y sont utiles.
@@ -296,6 +312,7 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
             }
             if !miss.hidden && c.w - drawn_at(at) < 0.3 * c.w {
                 miss.hidden = true;
+                miss.distance = hi;
                 miss.color = textureSampleLevel(background, linear_sampler, at, 0.0).rgb;
                 miss.sure = sureness(at);
             }
@@ -317,12 +334,18 @@ fn seen(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
             let there = drawn_at(uv);
             if there < 1e29 && there > 0.8 * FAR_IN_AIR * clip.w {
                 hit.hidden = true;
+                hit.distance = there / clip.w;
                 hit.color = textureSampleLevel(background, linear_sampler, uv, 0.0).rgb;
                 hit.sure = sureness(uv);
             }
         }
     }
     let sure = select(0.0, hit.sure, hit.found || hit.hidden);
+    if sure > 0.0 {
+        // L'image relue n'a pas encore son air : sans lui, une montagne pâle s'y refléterait noire.
+        let air = air_between(origin.y + nature.origin.y, dir.y * hit.distance, hit.distance, dir);
+        hit.color = hit.color * (1.0 - air.hidden) + air.light;
+    }
     if sure >= 1.0 {
         return hit.color;
     }

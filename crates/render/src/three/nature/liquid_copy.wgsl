@@ -2,6 +2,7 @@
 
 @group(0) @binding(0) var color: texture_2d<f32>;
 @group(0) @binding(1) var depth: texture_2d<f32>;
+@group(0) @binding(2) var specular: texture_2d<f32>;
 
 struct Copy {
     @location(0) color: vec4<f32>,
@@ -18,6 +19,11 @@ fn vs_copy(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 fn fs_copy(@builtin(position) at: vec4<f32>) -> Copy {
     var out: Copy;
     out.color = textureLoad(color, vec2<i32>(at.xy), 0);
+    // Reflet laissé aux rayons (`reflection_left`, pbr.wgsl), ajouté seulement après les liquides :
+    // sans lui, les arbres reflétés dans un lac seraient presque noirs.
+    let left = textureLoad(specular, vec2<i32>(at.xy), 0);
+    let share = clamp((left.a * 255.0 - 1.0) / 254.0, 0.0, 0.998);
+    out.color += vec4<f32>(left.rgb * share * share / (1.0 - share * share), 0.0);
     out.depth = textureLoad(depth, vec2<i32>(at.xy), 0).r;
     return out;
 }
