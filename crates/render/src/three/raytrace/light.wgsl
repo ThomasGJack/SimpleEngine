@@ -25,6 +25,10 @@ struct Params {
     // x : numéro de l'image ; y : 1 si ni la vue ni la scène ne changent ;
     // z : 1 si les pixels bien connus attendent leur tour.
     pace: vec4<u32>,
+    // xyz : vers le soleil ; w : 1 s'il éclaire.
+    sun_dir: vec4<f32>,
+    // rgb : lumière du soleil.
+    sun_light: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -512,6 +516,33 @@ const SHARP_GROWTH: f32 = 0.5;
 
 // État : x tirages accumulés (diffus), y (reflet), z distance du point reflété (0 : inconnue),
 // w 1 si la lumière calculée remplace la scène tramée.
+// Lumière diffuse gardée `past`, remise au point de vue de cette image : une surface mate renvoie
+// plus de soleil vers lui qu'à l'opposé (`relief.wgsl`). Sans cela, le sol gardait l'éclat vu d'où la
+// caméra était une demi-seconde plus tôt : trop clair en marchant dans un sens, trop sombre dans l'autre.
+fn seen_from_here(past: vec4<f32>, g: Guide, world: vec3<f32>, dir: vec3<f32>) -> vec4<f32> {
+    let to_sun = params.sun_dir.xyz;
+    let n_dot_l = dot(g.normal, to_sun);
+    if params.sun_dir.w < 0.5 || g.glass || n_dot_l <= 0.0 {
+        return past;
+    }
+    let before = normalize(params.prev_camera.xyz - world);
+    let now_facing = max(dot(g.normal, -dir), 1e-4);
+    let past_facing = max(dot(g.normal, before), 1e-4);
+    let now = brdf_relief_shape(brdf_relief(now_facing, g.roughness), now_facing, n_dot_l, -dot(dir, to_sun));
+    let old = brdf_relief_shape(brdf_relief(past_facing, g.roughness), past_facing, n_dot_l, dot(before, to_sun));
+    // Part du soleil dans cette lumière : presque tout en plein soleil, rien à l'ombre, où il ne
+    // reste que la lumière du ciel et des murs, qui vient de partout.
+    let full = luminance(params.sun_light.rgb) * n_dot_l * old / 3.14159265;
+    let l = luminance(past.rgb);
+    let sunny = clamp(l / max(full, 1e-6) - SHADE, 0.0, 1.0);
+    let share = min(sunny * full / max(l, 1e-6), 1.0);
+    let gain = mix(1.0, now / max(old, 1e-3), share);
+    return past * vec4<f32>(vec3<f32>(gain), gain * gain);
+}
+
+// Lumière d'un endroit à l'ombre, en part du plein soleil.
+const SHADE: f32 = 0.15;
+
 @compute @workgroup_size(8, 8)
 fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= params.size.xy) {
@@ -556,6 +587,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
             let t = distance(world, params.prev_camera.xyz);
             var past = recall(past_uv, g, t);
             if past.weight > 0.0 {
+                past.diffuse = seen_from_here(past.diffuse, g, world, dir);
                 var now: Recent;
                 if (params.size.w & 1u) != 0u {
                     now = recent(p, g, world);

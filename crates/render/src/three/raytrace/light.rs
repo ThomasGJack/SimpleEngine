@@ -6,6 +6,7 @@
 //! remplace la scène tramée sur les objets connus des rayons ; les autres (personnages animés,
 //! herbe, foules) gardent leur éclairage ordinaire.
 
+use crate::three::brdf::RELIEF_WGSL;
 use crate::three::pipelines::{ComputePipeline, Later, RenderPipeline};
 use glam::{Mat4, Vec3};
 
@@ -46,6 +47,8 @@ struct Params {
     prev_camera: [f32; 4],
     size: [u32; 4],
     pace: [u32; 4],
+    sun_dir: [f32; 4],
+    sun_light: [f32; 4],
 }
 
 /// Ce que la passe doit faire à cette image.
@@ -204,6 +207,11 @@ struct Pass<'a> {
     output: [&'a wgpu::TextureView; 3],
 }
 
+/// Shader du débruitage et de l'écriture dans la scène.
+pub(crate) fn light_filters_source() -> String {
+    format!("{RELIEF_WGSL}\n{}", include_str!("light.wgsl"))
+}
+
 /// Passes du débruitage et écriture dans la scène.
 #[derive(Clone)]
 pub(crate) struct LightFilters {
@@ -220,7 +228,7 @@ impl LightFilters {
     pub(crate) fn new(device: &wgpu::Device, depth_format: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.light"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("light.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(light_filters_source().into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.light_layout"),
@@ -424,6 +432,10 @@ impl PathLight {
                     u32::from(adaptive),
                     0,
                 ],
+                sun_dir: (-f.sun_dir.normalize_or(Vec3::NEG_Y))
+                    .extend(f32::from(u8::from(f.sun_on)))
+                    .to_array(),
+                sun_light: f.sun_color.extend(0.0).to_array(),
             };
             gpu.queue.write_buffer(
                 &self.params,

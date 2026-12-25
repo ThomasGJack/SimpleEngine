@@ -1199,7 +1199,7 @@ mod tests {
         validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
         validate(include_str!("cache.wgsl"));
-        validate(include_str!("../raytrace/light.wgsl"));
+        validate(&crate::three::raytrace::light_filters_source());
     }
 
     #[test]
