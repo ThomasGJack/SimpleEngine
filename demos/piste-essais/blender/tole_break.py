@@ -102,11 +102,14 @@ class ToleBreak(Tole):
             if mat == "paint" and part.split("_")[0] in ("hood", "trunk", "fender", "bumper"):
                 mesh, normals = self.nappe.revers(faces, .016, ring)
                 a.ajouter(part, mesh, "well", normals=normals, miroir=whole)
+            elif part.startswith("door"):  # par le jour entre deux garnitures, on ne voit pas l'envers peint
+                mesh, normals = self.nappe.revers(faces, .034, ring)
+                a.ajouter(part, mesh, "well", normals=normals, miroir=whole)
         self._passages(wheels)
         self._fonds()
 
     def _tole(self, part, mesh, normals, nb, mat, whole):
-        """Pose la tôle et son arête, puis le chant à part, en noir mat.
+        """Pose la tôle et son arête, puis le chant à part, mat et sombre.
 
         Dans un jour de 4 mm le ciel n'arrive pas : un chant peint renverrait des pointillés clairs.
         """
@@ -121,7 +124,19 @@ class ToleBreak(Tole):
         self.a.ajouter(part, m, mat, normals=n, miroir=whole)
         if chant:
             m, n = _garder(verts, normals, chant)
-            self.a.ajouter(part, m, "well", normals=n, miroir=whole)
+            self.a.ajouter(part, m, "jour", normals=n, miroir=whole)
+
+    def _hors_arches(self, verts, faces):
+        """Arrête les fonds au bord des passages de roue : au-delà, ils pendraient devant le pneu."""
+        car, verts, dedans = self.car, [tuple(v) for v in verts], set()
+        for i, (x, y, z) in enumerate(verts):
+            for essieu in car.axles:
+                d = math.dist((y, z), (essieu, car.s["wheel"]))
+                if abs(x) > .60 and d < car.arch + .004:
+                    k = (car.arch + .004) / d
+                    verts[i] = (x, essieu + (y - essieu) * k, car.s["wheel"] + (z - car.s["wheel"]) * k)
+                    dedans.add(i)
+        return verts, [f for f in faces if not dedans.issuperset(f)]
 
     def _fonds(self):
         """Fond sombre sous chaque jour, solidaire de la caisse."""
@@ -135,7 +150,8 @@ class ToleBreak(Tole):
         for path in paths:
             mesh = car.groove(path)
             faces = [f for f in mesh[1] if not self._ouvert(mesh[0], f)]
-            a.ajouter("body.seams", (mesh[0], faces), "well", orient=(0, 0, .5), miroir=True)
+            verts, faces = self._hors_arches(mesh[0], faces)
+            a.ajouter("body.seams", (verts, faces), "jour", orient=(0, 0, .5), miroir=True)
 
     # --- Toit ---
     def baies(self):

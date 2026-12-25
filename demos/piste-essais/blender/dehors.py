@@ -224,7 +224,11 @@ class Dehors(Exterieur):
         for k, (y0, y1) in enumerate(((.700, -.140), (-.160, -1.125))):
             part = ("door_f*", "door_r*")[k]
             path = [Vector(car.cabin(car.f_de(yy), .085)) + Vector(car.cabin_normal(car.f_de(yy), .085)) * .0035 for yy in np.linspace(y0, y1, 12)]
-            self.a.ajouter(part, balayer(path, rond(.0070, .0035, 8, 3), up=(0, 0, 1)), "laque")
+            self.a.ajouter(part, balayer(path, rond(.0068, .0036, 10, 3), up=(0, 0, 1)), "satin")
+        # Le jonc satiné continue sous la custode et remonte derrière elle.
+        fin = [(car.f_de(yy), .085 + dt) for yy, dt in ((-1.150, 0), (-1.35, .02), (-1.55, .05), (-1.75, .09), (-1.90, .16), (-1.965, .32), (-1.985, .56), (-1.955, .86))]
+        path = lisse([Vector(car.cabin(f, tt)) + Vector(car.cabin_normal(f, tt)) * .0035 for f, tt in fin], 5)
+        self.a.ajouter("body", balayer(path, rond(.0068, .0036, 10, 3), up=(1, 0, .2), scale=lambda k: 1 - .75 * max(0, k - .6) / .4), "satin", miroir=True)
 
     def trappe(self):
         t, car = self.t, self.car
@@ -238,11 +242,11 @@ class Dehors(Exterieur):
         car, s = self.car, self.s
         base = s["wheelbase"] / 2 - car.arch - .012
         sections = []
-        for k in range(25):
-            y = base - 2 * base * k / 24
+        for k in range(33):
+            y = base - 2 * base * (.5 - .5 * math.cos(math.pi * k / 32))
             u = car.along(y)
             p, q = Vector(car.surface(u, 2.0)), Vector(car.surface(u, 1.0))
-            fade = min(1, (min(k, 24 - k) / 2.0) ** .6)
+            fade = math.sin(math.pi * k / 32) ** .35 if 0 < k < 32 else 0
             out = .024 * fade
             sections.append([(p.x - .006, y, p.z + .002), (p.x + out * .5, y, p.z - .012), (p.x + out, y, p.z - .040), (p.x + out * .9, y, p.z - .052),
                              (q.x + (p.x - q.x) * .9 + out, y, q.z + .002), (q.x + (p.x - q.x) * .7, y, q.z - .014), (q.x - .02, y, q.z - .006)])

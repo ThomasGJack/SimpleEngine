@@ -689,6 +689,9 @@ class Mecanique:
         a.ajouter("body.bay", (verts, faces), "sombre", orient=("vers", (0, 1, 0)), miroir=True)
         # Joues d'aile et chapelles d'amortisseur.
         cheek = [[(.520, y, z0), (.520, y, .72), (.545, y, .795), (.640, y, .815)] for y, z0 in ((.96, .50), (1.10, .62), (1.35, .70), (1.60, .62), (1.98, .48))]
+        for r in cheek:  # le capot plonge vers l'avant : le bord de la joue descend avec lui
+            baisse = .055 * min(max((r[0][1] - 1.55) / .43, 0), 1)
+            r[2], r[3] = (r[2][0], r[2][1], r[2][2] - baisse), (r[3][0], r[3][1], r[3][2] - baisse)
         verts = [p for r in cheek for p in r]
         faces = [(i * 4 + j, i * 4 + j + 1, i * 4 + j + 5, i * 4 + j + 4) for i in range(4) for j in range(3)]
         a.ajouter("body.bay", (verts, faces), "paint", orient=("vers", (-1, 0, 1)), miroir=True)
@@ -706,7 +709,7 @@ class Mecanique:
             a.ajouter("body.bay", boite((0, y + .057, .30 + .0125 * k), (.70, .003, .0018), 0), "metal")
         for x in (-.385, .385):
             a.ajouter("body.bay", boite((x, y + .040, .480), (.040, .044, .410), .008), "trim")
-        a.ajouter("body.bay", boite((0, y + .040, .735), (1.04, .070, .045), .010), "paint")
+        a.ajouter("body.bay", boite((0, y + .030, .722), (.90, .070, .045), .010), "paint")
         a.ajouter("body.bay", boite((0, y + .040, .232), (.90, .060, .050), .010), "noir_epoxy")
         for i, x in enumerate((-.185, .185), 1):
             c = Vector((x, y + .004, .480))

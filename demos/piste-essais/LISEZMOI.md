@@ -50,4 +50,6 @@ La voiture démarre au point mort : **E** passe la première. L'écran central s
 
 Refaire la voiture demande de relancer `terrain/construire.py` : la scène reprend la fiche `assets/vehicles/cevenne.sevehicle`.
 
-La voiture, son nom et son logo sont inventés.
+Le script accepte aussi le module `bpy` de Python : `python blender/construire.py -- assets/models/voitures`.
+
+La voiture, son dessin, son nom et son logo sont inventés.

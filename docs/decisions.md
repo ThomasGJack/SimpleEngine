@@ -2990,3 +2990,15 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Break Cévenne, version 2 — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Dessin | Entièrement original, sans photo ni plan d'une voiture existante | Demande du mainteneur : le genre du break sportif, aucun droit d'un constructeur |
+| État | Neuve : ni usure, ni poussière, ni rayure | Demande du mainteneur |
+| Tracé de la caisse | Lignes de caractère (courbes à courbure continue) reliées par des sections aux arêtes arrondies | Un pli se règle à un seul endroit et les reflets restent lisses |
+| Fond des jours de tôle | Teinte de la caisse à l'ombre, au lieu du noir | Un jour de 4 mm fait moins d'un pixel à quelques mètres : le noir se hachait en pointillés |
+| Coutures | Un maillage par point, avec son trou dans le cuir | Une image de couture se voit dès que l'on approche la caméra |
+| Allègement | `blender/alleger.py` retire du `.glb` les coordonnées de texture inutiles ; les niveaux de détail restent ceux du moteur | 18,6 à 16,3 Mo, image identique ; une seconde voiture simplifiée à la main ferait double entretien |
+| Noms des pièces, cotes, fiche du véhicule | Identiques à la version 1 | Animations, scripts, conduite et collisions ne changent pas |
