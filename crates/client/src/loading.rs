@@ -900,10 +900,10 @@ impl LoadingScreen {
                 .render(&camera, &sprites)
                 .context("écran de chargement")?;
             let now = Instant::now();
-            if let Some(before) = self.painted.replace(now) {
-                if now - before > self.longest.0 {
-                    self.longest = (now - before, self.since_begin);
-                }
+            if let Some(before) = self.painted.replace(now)
+                && now - before > self.longest.0
+            {
+                self.longest = (now - before, self.since_begin);
             }
             Ok(())
         })?;
