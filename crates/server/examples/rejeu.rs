@@ -17,7 +17,7 @@
 //! premier écart, avec le tick et les composants qui diffèrent.
 //!
 //! `vitesse CONFIG TICKS FILS` compare la durée du tick quand les systèmes tournent l'un après
-//! l'autre, en parallèle, et avec le réglage automatique.
+//! l'autre, en parallèle, et avec le réglage automatique, puis donne les étapes les plus longues.
 
 use std::path::Path;
 use std::time::Instant;
@@ -135,7 +135,7 @@ fn speed(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
             }
         }
     }
-    for (mode, _, times) in &mut games {
+    for (mode, game, times) in &mut games {
         times.sort_by(f64::total_cmp);
         let at = |share: f64| times[((times.len() - 1) as f64 * share) as usize];
         println!(
@@ -144,6 +144,15 @@ fn speed(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
             at(0.5),
             at(0.95)
         );
+        if *mode == ParallelSystems::Never {
+            let report = game.engine.tick_profile().report();
+            println!("  dont {:.3} ms dans les systèmes :", report.total.mean_ms);
+            let mut stages = report.stages;
+            stages.sort_by(|a, b| b.mean_ms.total_cmp(&a.mean_ms));
+            for stage in stages.iter().filter(|s| s.mean_ms >= 0.02) {
+                println!("  {:>7.3} ms  {}", stage.mean_ms, stage.name);
+            }
+        }
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! Côté serveur : la ville habitée (piétons, circulation, voitures à conduire, commerces).
 
-use std::collections::HashMap;
+use se_core::CellMap;
 use std::sync::Arc;
 
 use glam::{Vec2, Vec3};
@@ -172,6 +172,10 @@ type CarSpot = (Vec2, Vec2, bool);
 /// Demi-tailles (largeur, longueur) d'une voiture, marge comprise (m).
 const CAR_HALF: Vec2 = Vec2::new(1.25, 2.5);
 
+/// Distance (m), sur chaque axe, au-delà de laquelle un point ne peut plus toucher une voiture :
+/// un peu plus que sa demi-diagonale.
+const CAR_REACH: Vec2 = Vec2::splat(2.8);
+
 /// Piéton au contact d'une voiture (centre et avant) : position ramenée au bord et avancée le
 /// long de la carrosserie, sens suivi.
 fn slide_around(
@@ -226,7 +230,7 @@ fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
         Vec2::new(-yaw.sin(), -yaw.cos())
     };
     // Voitures par case : centre, avant, garée ou non.
-    let mut grid: HashMap<(i32, i32), Vec<CarSpot>> = HashMap::new();
+    let mut grid: CellMap<(i32, i32), Vec<CarSpot>> = CellMap::default();
     let mut cars = world
         .query_filtered::<(&Transform3d, Has<TrafficCar>), Or<(With<TrafficCar>, With<VehicleState>)>>(
         );
@@ -237,9 +241,10 @@ fn hold_walkers_with(world: &mut World, traffic: Option<&TrafficSim>, dt: f32) {
             .push((p, ahead(t.rotation.y), !traffic));
     }
     let car_at = |p: Vec2| {
-        let (cx, cz) = cell(p);
-        (cx - 1..=cx + 1)
-            .flat_map(|x| (cz - 1..=cz + 1).map(move |z| (x, z)))
+        // Seules les cases où peut se trouver le centre d'une voiture qui touche `p`.
+        let ((x0, z0), (x1, z1)) = (cell(p - CAR_REACH), cell(p + CAR_REACH));
+        (x0..=x1)
+            .flat_map(|x| (z0..=z1).map(move |z| (x, z)))
             .filter_map(|key| grid.get(&key))
             .flatten()
             .find(|(at, forward, _)| {
