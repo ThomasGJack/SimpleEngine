@@ -183,10 +183,14 @@ fn scene(b: &mut Bench) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// Entités vivantes, objets internes compris.
+/// Entités vivantes, objets internes compris. Les ressources du moteur, créées au premier tick,
+/// sont aussi des entités : elles ne comptent pas.
 fn alive(b: &mut Bench) -> usize {
     let world = &mut b.state.engine.world;
-    world.query::<()>().iter(world).count()
+    world
+        .query_filtered::<(), se_ecs::prelude::Without<se_ecs::resource::IsResource>>()
+        .iter(world)
+        .count()
 }
 
 #[test]
