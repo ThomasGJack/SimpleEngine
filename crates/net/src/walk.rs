@@ -5,10 +5,10 @@
 //! personnage ([`WalkState`] : vitesse de chute, accroupi, plateforme) voyage exactement dans
 //! l'instantané de son joueur, pour que la prédiction reparte du même point que le serveur.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 use crate::interpolation::NetPose;
 use crate::movement::MoveInput;

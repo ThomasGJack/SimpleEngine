@@ -1,7 +1,7 @@
 //! Comparaison de ce que voit un joueur avec le monde du serveur, commune aux longues parties.
 
-use bevy_ecs::prelude::*;
 use glam::{Quat, Vec3};
+use se_ecs::prelude::*;
 use se_ecs::{Parent, Transform3d};
 use se_net::{NetClient, NetId, Player, Replicated, ReplicationRegistry};
 use server::GameServer;

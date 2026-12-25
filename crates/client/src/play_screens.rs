@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_input::{InputDevice, InputMap};
 use se_ui::{FlowEvent, UiFlow, UiValue};
 use serde::{Deserialize, Serialize};

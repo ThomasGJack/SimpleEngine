@@ -1,7 +1,7 @@
 //! Les commandes : seule façon de modifier le monde depuis l'éditeur, le MCP ou les scripts.
 
-use bevy_ecs::world::World;
 use se_core::SceneOrder;
+use se_ecs::world::World;
 use se_ecs::{
     AttachedTo, ComponentRegistry, KeepWhenParentRemoved, LocalTransform, PARENT, Parent,
     SerializedComponents, check_attach, children_of, descendants_of, ensure_id, find_entity,
@@ -216,7 +216,7 @@ fn is_transform(name: &str) -> bool {
 /// Vérifie le [`Parent`] demandé pour `child` (`None` : entité pas encore créée).
 fn check_parent(
     world: &mut World,
-    child: Option<bevy_ecs::entity::Entity>,
+    child: Option<se_ecs::entity::Entity>,
     value: &Value,
 ) -> Result<(), CommandError> {
     let parent: Parent =
@@ -356,7 +356,7 @@ fn delete(
 
 /// L'entité est attachée et son placement `name` découle de sa position locale. Un
 /// `Transform` posé sur un enfant placé en 3D, par exemple, n'en découle pas.
-fn follows_parent(world: &World, entity: bevy_ecs::entity::Entity, name: &str) -> bool {
+fn follows_parent(world: &World, entity: se_ecs::entity::Entity, name: &str) -> bool {
     let (Some(parent), Some(local)) = (
         world.get::<AttachedTo>(entity),
         world.get::<Parent>(entity).and_then(|p| p.local),
@@ -374,7 +374,7 @@ fn follows_parent(world: &World, entity: bevy_ecs::entity::Entity, name: &str) -
 fn placement(
     world: &World,
     registry: &ComponentRegistry,
-    entities: &[bevy_ecs::entity::Entity],
+    entities: &[se_ecs::entity::Entity],
 ) -> Result<Vec<Placement>, CommandError> {
     let mut places = Vec::with_capacity(entities.len());
     for e in entities {
@@ -398,7 +398,7 @@ fn placement(
 fn placement_at_stake(
     world: &World,
     registry: &ComponentRegistry,
-    entity: bevy_ecs::entity::Entity,
+    entity: se_ecs::entity::Entity,
     name: &str,
     replaced: bool,
 ) -> Result<Vec<Placement>, CommandError> {
@@ -412,7 +412,7 @@ fn placement_at_stake(
         return Ok(Vec::new());
     }
     // Sa place ne découle pas de son parent : la recalculer donnerait autre chose.
-    let loose = |e: &bevy_ecs::entity::Entity| {
+    let loose = |e: &se_ecs::entity::Entity| {
         world.get::<Parent>(*e).is_some()
             && !follows_parent(world, *e, "Transform3d")
             && !follows_parent(world, *e, "Transform")

@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::entity::Entity;
 use glam::{Mat4, Quat, Vec2, Vec3};
+use se_ecs::entity::Entity;
 use se_render::{
     Camera2d, Camera3d, CrowdAgent, FrameStatus, ModelInstance, RenderError, Sprite, WindowRenderer,
 };
@@ -804,8 +804,8 @@ mod tests {
     /// Une image intermédiaire est celle que le monde ECS aurait donnée au même instant.
     #[test]
     fn a_blended_scene_matches_the_world_at_that_time() {
-        use bevy_ecs::world::World;
         use se_core::PreviousTransform3d;
+        use se_ecs::world::World;
         use se_ecs::{ComponentRegistry, Model3d, Transform3d};
 
         let registry = ComponentRegistry::with_base_components();
@@ -862,7 +862,7 @@ mod tests {
     /// où il a été montré, un nouveau apparaît à sa place.
     #[test]
     fn a_new_object_does_not_stop_the_others() {
-        use bevy_ecs::world::World;
+        use se_ecs::world::World;
         use se_ecs::{ComponentRegistry, Model3d, Transform3d};
 
         let registry = ComponentRegistry::with_base_components();

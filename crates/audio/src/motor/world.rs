@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
 use glam::{Quat, Vec3};
+use se_ecs::entity::Entity;
 
 use super::design::EngineSound;
 use super::drive::{EngineDrive, TyreGround};

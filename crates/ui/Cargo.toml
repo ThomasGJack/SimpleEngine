@@ -19,7 +19,7 @@ thiserror.workspace = true
 serde.workspace = true
 toml.workspace = true
 serde_json.workspace = true
-bevy_ecs.workspace = true
+se_ecs.workspace = true
 
 [features]
 # Rendu par sprites (se_render / wgpu). Sans lui : mise en page, écrans .seui et navigation

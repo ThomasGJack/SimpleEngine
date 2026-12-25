@@ -224,7 +224,7 @@ impl RealCarParams {
             traction_control: 0.0,
             stability_control: 0.0,
             steer_help: 0.0,
-            ..self.clone()
+            ..*self
         }
     }
 

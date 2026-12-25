@@ -1,9 +1,9 @@
 //! Vue : portée, angle, et rayons contre les vrais colliders du monde.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::entity::Entity;
 use se_ecs::root_of;
+use se_ecs::world::World;
 use se_physics::{Physics, Physics3d};
 
 use crate::component::{SeeThrough, Sight};

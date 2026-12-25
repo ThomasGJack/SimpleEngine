@@ -2,14 +2,14 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_anim::{
     BONE_ALIASES, body_report, check_bone, entity_joint_positions, held_transforms, install_anim,
     load_skeleton_glb, step_sockets,
 };
 use se_core::Engine;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Animator, BoneSocket, HandTarget, LookAt, Model3d, Parent, Reach, Transform3d, ensure_id,
 };

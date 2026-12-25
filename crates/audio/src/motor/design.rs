@@ -1,6 +1,6 @@
 //! Ce qui donne son caractère au bruit d'un moteur : cylindres, échappement, admission, turbo.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Cylindres au plus.

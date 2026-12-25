@@ -106,7 +106,9 @@ L'éditeur, l'IA et les scripts passent par les mêmes commandes ; ce que font l
 
 ## Feuille de route
 
-La prochaine étape est la version 0.2, pensée pour les débutants. Le reste avance système par système : lumière, météo, endurance des serveurs, mobile. Une étape n'est cochée que lorsque son critère mesurable est rempli. Tout est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).
+La version 0.2, pensée pour les débutants, est sortie. La **feuille de route 3** a commencé le 25 décembre 2026. Son but : le réalisme à la portée d'un débutant, dans un moteur fidèle (comparé à des mesures et des vidéos réelles, avec l'écart écrit), presque gratuit en images par seconde, et juste du premier coup, sans réglage. Elle avance par vagues : A, mesurer et partager le temps de calcul ; B, les bases du réalisme (lumière, corps, liquides, voiture, marche, matières) ; C, ce qui s'appuie dessus ; D, nature, gestes et machines ; E, une petite IA qui apprend du calcul exact ; et, à tout moment, des aides pour les débutants.
+
+En cours : la vague A (tableau de fidélité, une seule porte vers l'ECS et sa mesure, simulation à détail variable, dix essais de physique de référence) et les écrans de chargement. Rien de cela n'est encore dans une version. Une étape n'est cochée que lorsque son critère mesurable est rempli. Tout est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).
 
 ## Participer
 

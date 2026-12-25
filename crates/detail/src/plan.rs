@@ -1,6 +1,6 @@
 //! Partage du temps entre les systèmes : une seule tolérance pour tous.
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use serde::{Deserialize, Serialize};
 
 use crate::law::Law;

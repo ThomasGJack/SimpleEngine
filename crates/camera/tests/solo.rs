@@ -1,10 +1,10 @@
 //! La caméra du joueur dans un jeu en solo : un vrai mur, la première personne, un véhicule.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec3};
 use se_camera::solo::HiddenBody;
 use se_core::{Engine, ShownPose};
+use se_ecs::entity::Entity;
 use se_ecs::{Camera3d, DriveView, EntityId, FootView, Name, PlayerCamera, Transform3d};
 use se_physics::{
     BodyKind, CharacterController, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d,

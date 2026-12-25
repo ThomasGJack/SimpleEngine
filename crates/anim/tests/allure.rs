@@ -7,12 +7,12 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::entity::Entity;
 use glam::{Mat4, Vec3};
 use se_anim::{
     Allure, AnimAssets, LocalPose, MotionDbCache, evaluate_entity, install_anim, predict_allure,
 };
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{Model3d, Transform3d};
 
 fn assets() -> PathBuf {

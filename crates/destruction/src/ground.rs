@@ -3,11 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::prelude::*;
 use glam::{Quat, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
 use se_ecs::Transform3d;
+use se_ecs::prelude::*;
 use se_nav::{LooseSolids, NavSolid};
 use se_physics::Collider3d;
 

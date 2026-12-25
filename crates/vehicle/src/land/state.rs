@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::arm::{ArmState, MAX_LINKS};
 use super::trailer::{MAX_TRAILERS, TowState};
 use super::train::{CarOnRail, Link, MAX_CARS, MAX_TURNOUTS, RailState};
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 
 /// Ce que garde un engin terrestre d'un pas à l'autre, en plus de l'état commun.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]

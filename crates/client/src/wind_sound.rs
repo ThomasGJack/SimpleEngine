@@ -1,8 +1,8 @@
 //! Le vent s'entend (phase 158) : souffle, sifflement et feuillage, fabriqués par calcul et
 //! réglés à chaque image par le vent à l'oreille du joueur ([`se_wind::WindSound`]).
 
-use bevy_ecs::world::World;
 use se_audio::{AudioEngine, Bus, Hearing, VoiceId};
+use se_ecs::world::World;
 use se_wind::{WindField, WindSound};
 
 const RATE: u32 = 24_000;

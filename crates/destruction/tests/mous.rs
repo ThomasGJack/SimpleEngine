@@ -2,11 +2,11 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::Engine;
 use se_destruction::{SoftBody, SoftShape, Softs, install_physics_with_destruction};
+use se_ecs::entity::Entity;
 use se_ecs::{RealMaterial, Transform3d, Water};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 

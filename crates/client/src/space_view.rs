@@ -4,8 +4,8 @@
 //! dans la même proportion : exactement la même image, sans plan lointain à des millions de
 //! mètres.
 
-use bevy_ecs::world::World;
 use glam::{DMat4, DVec3, Vec3};
+use se_ecs::world::World;
 use se_space::view::{Horizon, horizons};
 
 use se_render::PlanetBelow;
@@ -121,5 +121,5 @@ pub fn look(world: &mut World, eye: DVec3, alpha: f32) -> Option<SpaceView> {
 }
 
 /// Tick affiché par un client en réseau.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy)]
+#[derive(se_ecs::resource::Resource, Debug, Clone, Copy)]
 pub struct ShownTick(pub f64);

@@ -8,10 +8,10 @@
 
 use std::collections::BTreeSet;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use glam::{Quat, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_terrain::{TerrainSolids, TerrainWear, WearKey};
 
 use super::arm::{Arm, ArmState};

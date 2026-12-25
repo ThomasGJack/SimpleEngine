@@ -7,9 +7,9 @@
 //! de `se_vehicle` (installé au premier appel) les fait avancer, côté éditeur comme côté
 //! serveur.
 
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{Command, EntityId};
+use se_ecs::world::World;
 use se_ecs::{Name, Transform3d};
 use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::damage::tools::mend_commands;
@@ -309,8 +309,6 @@ pub(crate) fn arg_between(
             }),
     }
 }
-
-/// Roues d'une voiture, dans l'ordre du moteur.
 
 /// Pression d'un pneu au manomètre (bars), à sa température du moment.
 fn tyre_pressure(p: &RealCarParams, c: &se_vehicle::CarState, wheel: usize) -> f64 {

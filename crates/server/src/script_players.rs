@@ -6,10 +6,10 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_command::{EntityId, Signal, Signals, assign_ids};
 use se_ecs::ComponentRegistry;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 
 /// Joueurs déjà annoncés aux scripts.
 #[derive(Debug, Default)]

@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use se_ecs::{
     AdvancedRendering, GpuLossRequest, GpuRecoveries, GpuRecoveryStep, HdrMode, HdrOutput,
 };

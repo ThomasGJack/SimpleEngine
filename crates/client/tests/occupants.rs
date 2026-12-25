@@ -132,7 +132,7 @@ impl Session {
         std::fs::write(PathBuf::from(dir).join(name), png.unwrap()).unwrap();
     }
 
-    fn get<T: bevy_ecs::component::Component + Clone>(&mut self, id: u64) -> Option<T> {
+    fn get<T: se_ecs::component::Component + Clone>(&mut self, id: u64) -> Option<T> {
         let e = se_ecs::find_entity(&mut self.engine.world, EntityId(id))?;
         self.engine.world.get::<T>(e).cloned()
     }

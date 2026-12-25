@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec2, Vec3};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{
     Environment, LivingSky, Model3d, RealMaterial, Season, Transform3d, Weather, local_origin,
 };

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 
 use crate::error::{BrainError, BrainResult, list_or_none};
 use crate::file::{LoadedBrain, load_brain};

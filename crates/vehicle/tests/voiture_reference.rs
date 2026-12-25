@@ -1,5 +1,6 @@
 //! Phase 182 : la berline de référence tient les valeurs de la vidéo, au plus fin comme avec les
 //! pas variables ; les voitures lointaines suivent les mêmes lois ; les voitures garées dorment.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use glam::Vec2;
 use se_command::EntityId;
@@ -51,7 +52,7 @@ fn the_sedan_holds_every_line_of_the_table() {
 #[test]
 fn the_wheels_carry_exactly_the_weight() {
     let p = sedan();
-    let params = VehicleParams::RealCar(p.clone());
+    let params = VehicleParams::RealCar(p);
     let ground = SimpleGround::flat();
     let mut s = initial_state(&params, &ground, Vec2::ZERO, None, 0.3);
     for _ in 0..100 {
@@ -73,7 +74,7 @@ fn the_wheels_carry_exactly_the_weight() {
 #[test]
 fn a_far_car_follows_the_same_road() {
     let p = sedan();
-    let params = VehicleParams::RealCar(p.clone());
+    let params = VehicleParams::RealCar(p);
     let ground = SimpleGround::flat().with_hills(3.0, 120.0);
     let run = |ticks: u32, exact: bool| {
         let mut s = initial_state(&params, &ground, Vec2::ZERO, None, 0.0);
@@ -103,7 +104,7 @@ fn a_far_car_follows_the_same_road() {
     }
 }
 
-fn park(ground: SimpleGround) -> (Engine, bevy_ecs::entity::Entity) {
+fn park(ground: SimpleGround) -> (Engine, se_ecs::entity::Entity) {
     let mut engine = Engine::new(20.0).unwrap();
     se_vehicle::install(&mut engine).unwrap();
     let mut vehicle = Vehicle::new(se_vehicle::VehicleKind::Car);

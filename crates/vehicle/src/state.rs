@@ -1,8 +1,8 @@
 //! État dynamique d'un véhicule (composant `VehicleState`), et son encodage binaire exact
 //! envoyé au conducteur pour sa prédiction.
 
-use bevy_ecs::component::Component;
 use glam::{DVec3, Quat, Vec3};
+use se_ecs::component::Component;
 use se_ecs::{Transform3d, join_position, split_position};
 use serde::{Deserialize, Serialize};
 

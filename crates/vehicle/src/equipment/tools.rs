@@ -1,10 +1,10 @@
 //! Équiper une voiture depuis un script, l'éditeur ou MCP : régler, appuyer sur un bouton, savoir
 //! lequel on regarde.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{Command, EntityId};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use serde_json::{Map, Value, json};
 

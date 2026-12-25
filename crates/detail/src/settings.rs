@@ -1,9 +1,9 @@
 //! Réglages du créateur, dans la scène : un temps par image, et c'est tout.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::{Mut, World};
 use se_command::{Command, EntityId, IdAllocator};
 use se_core::Engine;
+use se_ecs::component::Component;
+use se_ecs::world::{Mut, World};
 use se_ecs::{ComponentRegistry, EcsError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -96,7 +96,7 @@ pub fn install_detail(engine: &mut Engine) {
 }
 
 /// Système : les réglages de la scène passent dans le socle.
-fn read_settings(world: &mut World, found: &mut bevy_ecs::query::QueryState<&DetailSettings>) {
+fn read_settings(world: &mut World, found: &mut se_ecs::query::QueryState<&DetailSettings>) {
     let first = found.iter(world).next();
     let Some(detail) = world.get_resource::<Detail>() else {
         return;

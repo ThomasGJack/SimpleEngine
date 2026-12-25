@@ -6,11 +6,11 @@
 //! tick : le moment du premier contact est cherché le long du pas, puis la fin du pas est
 //! refaite avec les vitesses d'après le choc.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_ecs::{Transform3d, local_origin};
 
 use crate::components::{ScriptedMotion, Vehicle};

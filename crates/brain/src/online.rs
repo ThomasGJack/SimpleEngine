@@ -20,10 +20,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_core::FixedStep;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 
 use crate::component::Brain;

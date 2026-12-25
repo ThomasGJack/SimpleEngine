@@ -53,7 +53,7 @@ fn walk(origin: DVec3, speed: f32, ticks: u32) -> Vec<Vec3> {
     );
     let entity = engine
         .world
-        .query::<(bevy_ecs::entity::Entity, &se_command::EntityId)>()
+        .query::<(se_ecs::entity::Entity, &se_command::EntityId)>()
         .iter(&engine.world)
         .find(|(_, i)| i.0 == id)
         .unwrap()

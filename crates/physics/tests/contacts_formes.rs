@@ -3,10 +3,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{RealMaterial, Transform3d};
 use se_matter::Surface;
 use se_physics::{

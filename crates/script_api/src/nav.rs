@@ -1,11 +1,11 @@
 //! `nav.*` : déplacer un personnage en contournant les obstacles (`se_nav`).
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, Signal, Signals};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform3d};
 use se_nav::{CrowdSettings, NavAgent, NavConfig, NavState, NavWorld, Rng, build_nav_world};
 use se_script::api;

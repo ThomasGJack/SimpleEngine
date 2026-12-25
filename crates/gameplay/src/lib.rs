@@ -98,9 +98,9 @@ pub use tx::{EntityIndex, GameComponent, Pending, Staged, Tx, find_entity, publi
 
 use std::path::PathBuf;
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::schedule::IntoScheduleConfigs;
 use se_core::Engine;
+use se_ecs::resource::Resource;
+use se_ecs::schedule::IntoScheduleConfigs;
 use se_ecs::{ComponentRegistry, EcsError};
 
 /// Copie du registre des composants, pour les systèmes qui appliquent des transactions.

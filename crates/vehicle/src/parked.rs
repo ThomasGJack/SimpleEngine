@@ -4,11 +4,11 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
+use se_ecs::change_detection::Tick;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_physics::Physics3d;
 
 use crate::components::Vehicle;

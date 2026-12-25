@@ -3,7 +3,7 @@
 //! Purement visuel : seul le client simule (crate `se_cloth`), le serveur ne fait que porter
 //! le réglage, jamais répliquer des sommets.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Solveurs acceptés par [`Cloth::solver`].

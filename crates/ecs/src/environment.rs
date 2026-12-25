@@ -2,7 +2,7 @@
 //! l'herbe dense. L'[`Environment`] est décidé par le serveur et envoyé à tous les clients :
 //! tout le monde voit la même météo à la même heure.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 

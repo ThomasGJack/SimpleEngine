@@ -15,16 +15,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::lifecycle::RemovedComponents;
-use bevy_ecs::query::{Changed, Or, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::system::SystemState;
-use bevy_ecs::world::{Mut, World};
 use glam::Vec2;
 use rapier2d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
+use se_ecs::entity::Entity;
+use se_ecs::lifecycle::RemovedComponents;
+use se_ecs::query::{Changed, Or, With};
+use se_ecs::resource::Resource;
+use se_ecs::system::SystemState;
+use se_ecs::world::{Mut, World};
 use se_ecs::{AttachedTo, ComponentRegistry, EcsError, RealMaterial, Transform};
 
 use crate::character2d::owner;
@@ -241,7 +241,7 @@ pub struct Physics {
     skipped: HashMap<Entity, (SortKey, PhysicsError)>,
     warnings: Vec<PhysicsError>,
     /// Tick ECS de la dernière synchronisation.
-    since: Option<bevy_ecs::change_detection::Tick>,
+    since: Option<se_ecs::change_detection::Tick>,
     removed: Option<SystemState<RemovedReaders>>,
     /// [`se_ecs::RemovalsForgotten`] à la dernière lecture des retraits.
     removals_read: u64,

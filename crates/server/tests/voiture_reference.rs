@@ -5,8 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
 use se_net::ServerConfig;
 use se_script::{LogLevel, ScriptHost};
 use se_vehicle::{VehicleParams, VehicleState, VehicleType, Wheels, real::WheelReading};
@@ -15,6 +15,9 @@ use server::GameServer;
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demos/voiture-reference/assets")
 }
+
+/// L'état et les quatre roues à la fin d'un tick.
+type Moment = (VehicleState, [WheelReading; 4]);
 
 struct Trial {
     server: GameServer,
@@ -39,7 +42,7 @@ impl Trial {
     }
 
     /// Joue `seconds` secondes et rend, à chaque tick, l'état et les roues.
-    fn play(&mut self, seconds: f32) -> Vec<(VehicleState, [WheelReading; 4])> {
+    fn play(&mut self, seconds: f32) -> Vec<Moment> {
         let mut out = Vec::new();
         for _ in 0..(seconds * 20.0) as usize {
             self.server.tick();
@@ -89,7 +92,12 @@ fn full_throttle_reaches_100_as_in_the_video() {
             expected,
             0.03 * expected,
         );
-        near("débattement à l'arrêt (mm)", run[15].1[i].travel * 1000.0, 0.0, 1.0);
+        near(
+            "débattement à l'arrêt (mm)",
+            run[15].1[i].travel * 1000.0,
+            0.0,
+            1.0,
+        );
     }
     // Instant exact, entre deux ticks.
     let kmh = |k: usize| run[k].0.speed * 3.6;
@@ -133,9 +141,8 @@ fn the_front_wheels_turn_around_one_point() {
 fn a_left_turn_loads_the_right_wheels() {
     let run = Trial::new("virages").play(3.2);
     let settled = &run[46..62];
-    let mean = |f: &dyn Fn(&(VehicleState, [WheelReading; 4])) -> f32| {
-        settled.iter().map(f).sum::<f32>() / settled.len() as f32
-    };
+    let mean =
+        |f: &dyn Fn(&Moment) -> f32| settled.iter().map(f).sum::<f32>() / settled.len() as f32;
     near("roulis", mean(&|m| m.0.roll.to_degrees().abs()), 4.3, 0.5);
     for (i, expected) in [2000.0, 4600.0, 1700.0, 3950.0].into_iter().enumerate() {
         near("charge", mean(&|m| m.1[i].load), expected, 0.15 * expected);

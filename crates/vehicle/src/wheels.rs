@@ -4,10 +4,10 @@
 //! Les mesures se déduisent de l'état de la voiture et du sol, au moment où on les demande : elles
 //! ne coûtent rien quand personne ne regarde, et rien de plus ne passe sur le réseau.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec2, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::components::Vehicle;

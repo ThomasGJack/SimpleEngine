@@ -2,7 +2,7 @@
 //!
 //! Le vent général est dans [`crate::Environment`] ; le calcul est dans `se_wind`.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Sorte de source locale.

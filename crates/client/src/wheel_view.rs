@@ -5,12 +5,12 @@
 //! Couleurs de la vidéo de référence : gris au repos, rouge surchargée, bleu allégée.
 
 use anyhow::Result;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::prelude::With;
-use bevy_ecs::world::World;
 use glam::{EulerRot, Mat4, Quat, Vec3};
 use se_core::PreviousTransform3d;
 use se_ecs::Transform3d;
+use se_ecs::entity::Entity;
+use se_ecs::prelude::With;
+use se_ecs::world::World;
 use se_render::{
     GpuContext, MaterialOverride, ModelId, ModelInstance, Renderer3d, ShadingModel, Vertex3d,
 };

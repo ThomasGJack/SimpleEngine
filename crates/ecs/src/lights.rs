@@ -2,7 +2,7 @@
 //! position vient du [`crate::Transform3d`] de l'entité. Le cycle jour / nuit est porté par
 //! [`crate::Environment`] (phase 22).
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Sorte de lampe (phase 121).

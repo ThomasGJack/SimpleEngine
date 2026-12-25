@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-use bevy_ecs::component::Component;
 use glam::{Quat, Vec2, Vec3};
+use se_ecs::component::Component;
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer, ShapePart3d, Shared, SolidShape};
 use serde::{Deserialize, Serialize};
 
