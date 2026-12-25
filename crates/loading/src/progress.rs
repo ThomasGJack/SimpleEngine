@@ -322,7 +322,13 @@ impl Loading {
     /// Commence un chargement. `key` : ce qui est chargé (`launch:scenes/a.sescene`) ; `guide` :
     /// durées attendues ([`crate::Timings::guide`]) ; `steps` : étapes prévues.
     #[must_use]
-    pub fn begin(key: &str, guide: Timeline, steps: &[&str]) -> Self {
+    pub fn begin(key: &str, mut guide: Timeline, steps: &[&str]) -> Self {
+        // Prévues dès le début, ou jamais.
+        for id in [steps::DOWNLOAD, steps::CONNECT] {
+            if !steps.contains(&id) {
+                guide.skip(id);
+            }
+        }
         Self {
             key: key.to_owned(),
             guide,
@@ -687,6 +693,14 @@ mod tests {
         (steps::SHADERS, 1.0, 7.0, 52),
         (steps::PREPARE, 7.0, 7.8, 0),
     ];
+
+    #[test]
+    fn a_step_that_will_not_happen_takes_no_room() {
+        let whole = Timings::default().guide("online:x").total;
+        let loading = Loading::begin("online:x", Timings::default().guide("x"), &[steps::CONNECT]);
+        assert_eq!(loading.expected(), whole - 8.0);
+        assert_eq!(loading.guide.steps[steps::CONNECT].start, 0.0);
+    }
 
     #[test]
     fn the_second_launch_follows_real_time() {

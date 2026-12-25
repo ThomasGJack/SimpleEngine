@@ -93,6 +93,22 @@ impl Timeline {
             })
     }
 
+    /// Retire l'étape `id`, qui n'aura pas lieu : les suivantes commencent plus tôt.
+    pub(crate) fn skip(&mut self, id: &str) {
+        let Some(gone) = self.steps.remove(id) else {
+            return;
+        };
+        let (from, spared) = (gone.end, gone.end - gone.start);
+        for step in self.steps.values_mut().filter(|s| s.start >= from) {
+            step.start -= spared;
+            step.end -= spared;
+            for moment in &mut step.curve {
+                moment.at -= spared;
+            }
+        }
+        self.total = self.steps.values().map(|s| s.end).fold(0.0, f64::max);
+    }
+
     /// Déroulement supposé d'un premier chargement.
     fn first() -> Self {
         let mut out = Self::default();
