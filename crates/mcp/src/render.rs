@@ -21,7 +21,7 @@ use crate::tools::{ToolDef, object};
 use crate::{Permission, ToolContext, ToolHints};
 
 /// Effets réglables par `set_render_effect` (clés du composant `RenderSettings`).
-pub(crate) const EFFECTS: [&str; 28] = [
+pub(crate) const EFFECTS: [&str; 29] = [
     "render_scale",
     "anti_aliasing",
     "msaa",

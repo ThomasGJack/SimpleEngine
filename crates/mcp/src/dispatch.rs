@@ -1273,6 +1273,7 @@ impl ToolContext<'_> {
                 let summary = format!("modèle « {rel} » inspecté");
                 Ok((vec![json_text(&info)], summary))
             }
+            "model_relief" => self.model_relief(client, args),
             "build_game" => crate::build::start(&mut self.engine.world, self.assets_root, args),
             "build_status" => crate::build::status(&mut self.engine.world),
             other if let Some(change) = file_change(self.assets_root, other, args) => {
