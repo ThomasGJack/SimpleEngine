@@ -17,6 +17,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 anyhow.workspace = true
+se_ecs.workspace = true
+se_wind.workspace = true
 
 [lints]
 workspace = true
