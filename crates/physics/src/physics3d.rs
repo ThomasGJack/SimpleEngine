@@ -1709,7 +1709,9 @@ impl Physics3d {
             },
             to: m.to,
         }));
-        let done = self.world.glide(&glides);
+        // Rien ne bouge : autant d'appels que de sous-pas, pour laisser le même monde qu'eux.
+        let calls = if glides.is_empty() { count } else { 1 };
+        let done = (0..calls).all(|_| self.world.glide(&glides));
         self.glides = glides;
         if done {
             self.reactions = std::mem::take(&mut self.owed);
@@ -1974,9 +1976,13 @@ impl Physics3d {
                 "RigidBody3d sans Collider3d (ajouter un composant « Collider3d »)".to_owned(),
             );
         };
-        collider
-            .validate()
-            .map_err(|e| format!("Collider3d invalide : {e} ; formes : {SHAPES_3D}"))?;
+        // Forme déjà acceptée : rien à revoir.
+        let known = |l: &Link| l.collider_settings == *collider;
+        if !self.links.get(&entry.entity).is_some_and(known) {
+            collider
+                .validate()
+                .map_err(|e| format!("Collider3d invalide : {e} ; formes : {SHAPES_3D}"))?;
+        }
         if collider.shape.is_surface()
             && !collider.sensor
             && entry.body.is_some_and(|b| b.kind == BodyKind::Dynamic)
