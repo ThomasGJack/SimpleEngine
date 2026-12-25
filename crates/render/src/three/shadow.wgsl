@@ -43,6 +43,8 @@ fn vs_occluder(in: VertexIn) -> @builtin(position) vec4<f32> {
     return shadow_pass.light_view_proj * world;
 }
 
+//#flesh
+
 fn placed_skinned(in: VertexIn, skin: SkinIn) -> vec4<f32> {
     let base = in.joint_info.x;
     let m = joints[base + skin.joint_ids.x] * skin.weights.x
@@ -50,7 +52,10 @@ fn placed_skinned(in: VertexIn, skin: SkinIn) -> vec4<f32> {
         + joints[base + skin.joint_ids.z] * skin.weights.z
         + joints[base + skin.joint_ids.w] * skin.weights.w;
     let model = mat4x4<f32>(in.model_0, in.model_1, in.model_2, in.model_3);
-    return shadow_pass.light_view_proj * model * (m * vec4<f32>(in.position, 1.0));
+    let p = (m * vec4<f32>(in.position, 1.0)).xyz;
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    let f = flesh(in.joint_info.w, base, in.position, up, skin.joint_ids, skin.weights, p, up);
+    return shadow_pass.light_view_proj * model * vec4<f32>(f.position, 1.0);
 }
 
 @vertex

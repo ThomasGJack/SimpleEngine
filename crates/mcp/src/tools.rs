@@ -363,6 +363,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
     defs.extend(crate::body::defs());
+    defs.extend(crate::gait::defs());
+    defs.extend(crate::flesh::defs());
     // Phase 25 : 2D avancée.
     defs.extend(crate::twod::defs());
     defs.extend(crate::code::code_tool_defs());
@@ -374,6 +376,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::mixer::mixer_tool_defs());
     defs.extend(crate::audio_space::audio_space_tool_defs());
+    defs.extend(crate::sound_reference::sound_reference_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
@@ -423,12 +426,14 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
+    defs.extend(crate::heavens::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
     defs.extend(crate::ropes::defs());
     defs.extend(crate::destruction::defs());
+    defs.extend(crate::lab::defs());
     defs.extend(crate::detail::defs());
     defs.extend(crate::structure::defs());
     defs.extend(crate::wind::defs());

@@ -46,7 +46,10 @@ pub mod compress;
 pub mod emote;
 pub mod error;
 pub mod eval;
+pub mod falls;
+pub mod flesh;
 pub mod foot_ik;
+pub mod gait;
 pub mod gale;
 pub mod getup;
 pub mod glb;
@@ -60,10 +63,11 @@ pub mod ragdoll;
 pub mod retarget;
 pub mod sitting;
 pub mod skeleton;
+pub mod stride;
 pub mod system;
 
 pub use action::{AnimEvent, AnimEvents, ClipEvent, RootKey, RootMotion, RootMotionRule, RootPose};
-pub use active_ragdoll::{ActiveRagdoll, RagdollState};
+pub use active_ragdoll::{ActiveRagdoll, Launch, RagdollState};
 pub use allure::{
     ALLURE_LOCAL_FIELDS, Allure, AllureTrack, MotionDatabase, MotionDbCache, Playhead,
     predict_allure,
@@ -83,9 +87,12 @@ pub use emote::{Emote, EmoteClock};
 pub use error::AnimError;
 pub use eval::{
     PoseResult, advanced_anim_entities, entity_joint_positions, entity_palette, entity_palettes,
-    evaluate_entity, has_advanced_anim, is_authored_clip,
+    evaluate_entity, has_advanced_anim, has_told_anim, is_authored_clip,
 };
+pub use falls::{Block, FallScene, REFERENCE_MASS, ReferenceFall, Staging};
+pub use flesh::{BodySkin, BoneSkin, ImpactSample, ImpactTrace, Impulses};
 pub use foot_ik::{FlatGround, FootIk, FootState, GroundProvider, GroundQuery, LegChain};
+pub use gait::{GaitProbe, GaitReport, GaitSummary};
 pub use getup::{Lying, getup_pose};
 pub use graph::{
     AnimGraph, AnimGraphAsset, Blending, CondOp, Condition, GRAPH_EXTENSION, GRAPH_VERSION, Motion,
@@ -102,8 +109,9 @@ pub use retarget::{BoneMap, MIXAMO_BONES, normalize_bone_name, retarget_clip, st
 pub use sitting::{SittingReport, sitting_report};
 pub use skeleton::{
     AnimChannel, AnimProperty, AnimationClip, Interpolation, NodeData, PoseJob, Skeleton, SkinData,
-    load_skeleton_glb, original_curves, sample_poses,
+    load_skeleton_glb, original_curves, sample_poses, skeleton_from_glb_bytes,
 };
+pub use stride::{Stride, StrideState};
 pub use system::{
     AnimSettings, advance_local, anim_step, install_anim, predict_local, register_anim_components,
     sync_allure_clock,

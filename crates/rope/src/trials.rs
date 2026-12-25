@@ -206,7 +206,7 @@ pub fn capstan(turns: f64, radius: f64) -> Trial {
     let mut pull = hold;
     let mut slipped = 0.0;
     let expected = hold * (0.3 * full).exp();
-    let (mut worst, mut passes, mut start, mut mean) = (0, 0, 0.0, 0.0);
+    let mut start = 0.0;
     for step in 0..6000 {
         let c = &mut w.chains[0];
         let grain = Grain {
@@ -221,16 +221,13 @@ pub fn capstan(turns: f64, radius: f64) -> Trial {
             pull += expected / 4000.0;
         }
         c.nodes[n].load = away * pull;
-        let e = w.step(h, std::slice::from_ref(&post), 0.0);
-        worst = worst.max(e.passes);
-        passes += e.passes;
+        w.step(h, std::slice::from_ref(&post), 0.0);
         let place = w.chains[0].nodes[0].at.y;
         if step % 60 == 0 {
             start = place;
         }
         if step > 500 && place - start > 0.0025 {
             slipped = pull;
-            mean = passes as f64 / step as f64;
             break;
         }
     }
@@ -313,11 +310,11 @@ pub fn four_strands(loss: f64) -> Result<[Trial; 2], String> {
     reeve.rest = w.reeved_length(&reeve);
     w.reeves.push(reeve);
     let h = 1.0 / 120.0;
-    let (mut mean, mut passes) = (0.0, 0);
+    let mut mean = 0.0;
     for step in 0..1200 {
         let speed = 0.1 * ((step as f64 - 240.0) / 120.0).clamp(0.0, 1.0);
         w.reeves[0].feed(-speed * h);
-        passes += w.step(h, &[], 0.0).passes;
+        w.step(h, &[], 0.0);
         if step >= 960 {
             mean += w.reeves[0].tension[4] / 240.0;
         }

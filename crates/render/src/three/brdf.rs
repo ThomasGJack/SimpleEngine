@@ -16,6 +16,8 @@ pub(crate) const FALLOFF_WGSL: &str = include_str!("falloff.wgsl");
 pub(crate) const OVERRIDE_WGSL: &str = include_str!("override.wgsl");
 /// Motifs procéduraux (WGSL).
 pub(crate) const PATTERN_WGSL: &str = include_str!("pattern.wgsl");
+/// Peau déformée par la chair (WGSL), pour un shader qui déclare `joints`.
+pub(crate) const FLESH_WGSL: &str = include_str!("flesh.wgsl");
 /// Grain des sols vus de près (WGSL).
 const GROUND_WGSL: &str = include_str!("ground.wgsl");
 
@@ -28,6 +30,7 @@ pub(crate) fn material_source() -> String {
             &format!("{BRDF_WGSL}\n{FALLOFF_WGSL}\n{LAMP_WGSL}\n{LAMP_AREA_WGSL}"),
             1,
         )
+        .replacen("//#flesh", FLESH_WGSL, 1)
         .replacen("//#pattern", PATTERN_WGSL, 1)
         .replacen("//#ground", GROUND_WGSL, 1)
 }

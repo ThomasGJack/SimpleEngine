@@ -1,25 +1,44 @@
 //! Pression : le liquide ne se comprime pas, et l'air ne le retient pas.
 
 use super::Liquid;
-use super::grid::{AXES, BLOCK, Grid};
+use super::grid::{AXES, BLOCK, CELLS, Grid};
+use super::levels::Levels;
 
-const CHUNK: usize = 2048;
+/// Inconnues par lot : assez pour qu'un autre cœur gagne plus qu'il ne coûte à réveiller.
+pub(super) const CHUNK: usize = 8192;
 const NONE: u32 = u32::MAX;
+/// Cellules à partir desquelles le calcul par niveaux rembourse sa préparation.
+const DEEP: usize = 1000;
 const ROUNDS: usize = 300;
 /// Erreur acceptée, rapportée au départ.
 const ERROR: f64 = 1e-3;
 /// Part d'un tassement rattrapée à chaque pas, et tassement compté au plus.
 const CATCH_UP: f32 = 0.2;
 const CROWDED: f32 = 0.3;
+/// Un creux dans le liquide se referme plus vite : sinon l'eau brassée gonfle.
+const HOLLOW: f32 = 2.5;
+const VOID: f32 = 0.5;
 /// Plus petite distance à la surface, en cellules.
 const NEAREST: f32 = 0.1;
 
 #[derive(Clone, Copy)]
-struct Row {
-    near: [u32; 6],
-    link: [f32; 6],
-    inverse: f32,
-    diagonal: f32,
+pub(super) struct Row {
+    pub near: [u32; 6],
+    pub link: [f32; 6],
+    pub inverse: f32,
+    pub diagonal: f32,
+}
+
+impl Row {
+    /// Cette ligne, `i`, appliquée à `v`.
+    pub fn times(&self, v: &[f32], i: usize) -> f32 {
+        let mut sum = self.diagonal * v[i];
+        // Une voisine absente a un lien nul, vers la cellule elle-même.
+        for (n, link) in self.near.iter().zip(&self.link) {
+            sum -= link * v[*n as usize];
+        }
+        sum
+    }
 }
 
 /// Morceau de vecteur calculé par un fil, et sa part du produit scalaire.
@@ -31,10 +50,13 @@ struct Part<'a, const N: usize> {
 
 /// Découpe des vecteurs de même longueur, calcule chaque morceau et ajoute leurs sommes dans
 /// l'ordre : le résultat ne dépend pas du nombre de fils.
-fn sweep<const N: usize>(
+pub(super) fn sweep<const N: usize>(
     vectors: [&mut [f32]; N],
     work: impl Fn(usize, [&mut [f32]; N]) -> f64 + Sync,
 ) -> f64 {
+    if vectors[0].len() <= CHUNK {
+        return work(0, vectors);
+    }
     let mut chunks = vectors.map(|v| v.chunks_mut(CHUNK));
     let count = chunks[0].len();
     let mut parts: Vec<Part<N>> = (0..count)
@@ -51,45 +73,53 @@ fn sweep<const N: usize>(
     parts.iter().map(|p| p.sum).sum()
 }
 
-fn product(a: f32, b: f32) -> f64 {
+pub(super) fn product(a: f32, b: f32) -> f64 {
     f64::from(a * b)
 }
 
+/// Prépare un tour en divisant par la diagonale.
+pub(super) fn by_diagonal(
+    inverse: impl Fn(usize) -> f32 + Sync,
+) -> impl FnMut(&[f32], &mut [f32]) -> f64 {
+    move |rest, eased| {
+        sweep([eased], |from, [eased]| {
+            let mut sum = 0.0;
+            for (k, out) in eased.iter_mut().enumerate() {
+                let r = rest[from + k];
+                *out = r * inverse(from + k);
+                sum += product(r, *out);
+            }
+            sum
+        })
+    }
+}
+
 /// Gradient conjugué : cherche `x` tel que `row(state, x, i) = goal[i]`, où `prepare` met `state` à
-/// jour pour chaque vecteur essayé. Rend le nombre de tours.
+/// jour pour chaque vecteur essayé. `ease` approche la solution d'un reste et rend leur produit.
+/// Rend le nombre de tours.
 pub(super) fn solve<S: Sync>(
     x: &mut [f32],
     goal: &[f32],
-    inverse: impl Fn(usize) -> f32 + Sync,
     state: &mut S,
     prepare: impl Fn(&mut S, &[f32]),
     row: impl Fn(&S, &[f32], usize) -> f32 + Sync,
+    mut ease: impl FnMut(&[f32], &mut [f32]) -> f64,
     (rounds, error): (usize, f64),
 ) -> usize {
     let n = x.len();
-    let (mut rest, mut way) = (vec![0.0; n], vec![0.0; n]);
-    let mut eased = vec![0.0; n];
+    let (mut rest, mut eased) = (vec![0.0; n], vec![0.0; n]);
+    let wanted = ease(goal, &mut eased) * error * error;
     prepare(state, x);
-    let (first, inverse, row, own) = (&*x, &inverse, &row, &*state);
-    let mut size = sweep(
-        [&mut rest, &mut eased, &mut way],
-        |from, [rest, eased, way]| {
-            let mut sum = 0.0;
-            for k in 0..rest.len() {
-                let i = from + k;
-                rest[k] = goal[i] - row(own, first, i);
-                eased[k] = rest[k] * inverse(i);
-                way[k] = eased[k];
-                sum += product(rest[k], eased[k]);
-            }
-            sum
-        },
-    );
+    let (first, row, own) = (&*x, &row, &*state);
+    sweep([&mut rest], |from, [rest]| {
+        for (k, out) in rest.iter_mut().enumerate() {
+            *out = goal[from + k] - row(own, first, from + k);
+        }
+        0.0
+    });
+    let mut size = ease(&rest, &mut eased);
+    let mut way = eased.clone();
     let mut pushed = vec![0.0; n];
-    let wanted: f64 = (goal.iter().enumerate())
-        .map(|(i, g)| product(*g, g * inverse(i)))
-        .sum();
-    let wanted = wanted * error * error;
     for round in 0..rounds {
         if size <= wanted || size <= 1e-30 {
             return round;
@@ -108,20 +138,14 @@ pub(super) fn solve<S: Sync>(
             return round;
         }
         let far = (size / along) as f32;
-        let next = sweep(
-            [&mut *x, &mut rest, &mut eased],
-            |from, [x, rest, eased]| {
-                let mut sum = 0.0;
-                for k in 0..x.len() {
-                    let i = from + k;
-                    x[k] += way[i] * far;
-                    rest[k] -= pushed[i] * far;
-                    eased[k] = rest[k] * inverse(i);
-                    sum += product(rest[k], eased[k]);
-                }
-                sum
-            },
-        );
+        sweep([&mut *x, &mut rest], |from, [x, rest]| {
+            for k in 0..x.len() {
+                x[k] += way[from + k] * far;
+                rest[k] -= pushed[from + k] * far;
+            }
+            0.0
+        });
+        let next = ease(&rest, &mut eased);
         let keep = (next / size) as f32;
         size = next;
         for (w, e) in way.iter_mut().zip(&eased) {
@@ -166,10 +190,12 @@ impl Grid {
     /// Rend les vitesses incompressibles. Rend le nombre de tours du calcul.
     pub fn press_last(&mut self, liquid: &Liquid, dt: f32, second: bool) -> usize {
         if second {
-            self.pressure.fill(0.0);
+            self.second.resize(self.pressure.len(), 0.0);
+            std::mem::swap(&mut self.pressure, &mut self.second);
         }
         let rounds = self.press(liquid, dt, CATCH_UP);
         if second {
+            self.second.clone_from(&self.pressure);
             // Le pas suivant part de la première : c'est elle qui porte le poids du liquide.
             std::mem::swap(&mut self.pressure, &mut self.balance);
         }
@@ -184,7 +210,7 @@ impl Grid {
         }
         let grid = &*self;
         let scale = dt / (liquid.density * grid.cell * grid.cell);
-        let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 512, |own, i| {
+        let rows: Vec<(Row, f32)> = se_core::par_map(&grid.liquid, 2048, |own, i| {
             let i = *i as usize;
             let mut row = Row {
                 near: [own as u32; 6],
@@ -228,9 +254,9 @@ impl Grid {
                 }
             }
             // Des particules trop serrées ou trop espacées reprennent peu à peu leur place.
-            let crowd = (grid.full[i] - 1.0).clamp(-CROWDED, CROWDED);
+            let crowd = (grid.full[i] - 1.0).clamp(-VOID, CROWDED);
             if inside || crowd > 0.0 {
-                goal += catch_up * crowd / dt;
+                goal += catch_up * if crowd < 0.0 { HOLLOW * crowd } else { crowd } / dt;
             }
             row.inverse = if row.diagonal > 0.0 {
                 1.0 / row.diagonal
@@ -245,23 +271,20 @@ impl Grid {
             .iter()
             .map(|i| grid.pressure[*i as usize])
             .collect();
-        let rounds = solve(
-            &mut x,
-            &goal,
-            |i| rows[i].inverse,
-            &mut (),
-            |(), _| {},
-            |(), v, i| {
-                let row = &rows[i];
-                let mut sum = row.diagonal * v[i];
-                // Une voisine absente a un lien nul, vers la cellule elle-même.
-                for (n, link) in row.near.iter().zip(&row.link) {
-                    sum -= link * v[*n as usize];
-                }
-                sum
-            },
-            (ROUNDS, ERROR),
-        );
+        let limits = (ROUNDS, ERROR);
+        let rounds = if rows.len() < DEEP {
+            let inverse = by_diagonal(|i| rows[i].inverse);
+            let row = |(): &(), v: &[f32], i: usize| rows[i].times(v, i);
+            solve(&mut x, &goal, &mut (), |(), _| {}, row, inverse, limits)
+        } else {
+            let place = (grid.liquid.iter())
+                .map(|i| grid.cell_at(*i as usize))
+                .collect();
+            let mut levels = Levels::new(rows.clone(), place);
+            let row = |(): &(), v: &[f32], i: usize| rows[i].times(v, i);
+            let ease = |rest: &[f32], out: &mut [f32]| levels.cycle(rest, out);
+            solve(&mut x, &goal, &mut (), |(), _| {}, row, ease, limits)
+        };
         self.pressure.fill(0.0);
         for (i, p) in self.liquid.iter().zip(&x) {
             self.pressure[*i as usize] = if p.is_finite() { *p } else { 0.0 };
@@ -282,7 +305,7 @@ impl Grid {
             let mut velocity = std::mem::take(&mut self.velocity[a]);
             let grid = &*self;
             let place = &place;
-            se_core::par_for_each_mut(&mut velocity, 4096, |i, v| {
+            se_core::par_for_each_mut(&mut velocity, CELLS, |i, v| {
                 if !wet[i / BLOCK] {
                     return;
                 }

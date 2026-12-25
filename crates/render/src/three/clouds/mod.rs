@@ -13,7 +13,7 @@ use glam::{Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::GpuContext;
-use crate::three::nature::{NatureTargets, Sky, sun_transmittance};
+use crate::three::nature::{NatureTargets, Sky, heavens_source, sun_transmittance};
 use crate::three::pipelines;
 
 /// Côté du bruit 3D.
@@ -269,6 +269,7 @@ pub(crate) fn living_source(group: u32) -> String {
 fn sky_source(more: &str) -> String {
     [
         include_str!("../nature/common.wgsl"),
+        &heavens_source(),
         &living_source(1),
         more,
     ]

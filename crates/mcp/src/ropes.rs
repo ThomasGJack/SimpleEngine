@@ -18,6 +18,15 @@ use crate::nav_levels::{box_entity, create, cube_if_missing, position_schema};
 use crate::tools::object;
 use crate::{Permission, ToolDef, ToolHints};
 
+/// Noms des outils de ce module.
+pub(crate) const TOOLS: &[&str] = &[
+    "rope_create",
+    "rope_set",
+    "rope_state",
+    "bridge_create",
+    "bridge_load",
+];
+
 /// Cordes et ponts décrits au plus par `rope_state` sans `id`.
 const MOST: usize = 100;
 /// Mesures de tension rendues au plus le long d'une corde.

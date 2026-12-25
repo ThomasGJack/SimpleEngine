@@ -1,6 +1,7 @@
 //! Création du moteur de rendu et préparation des pipelines.
 
 use super::*;
+use crate::three::brdf::FLESH_WGSL;
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
@@ -42,7 +43,11 @@ impl Renderer3d {
         let shader = pbr_module(device, "se_render.pbr_shader", None);
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.shadow_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("../shadow.wgsl")
+                    .replacen("//#flesh", FLESH_WGSL, 1)
+                    .into(),
+            ),
         });
 
         let gi_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

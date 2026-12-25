@@ -81,6 +81,8 @@ Dans l'éditeur, le menu **Autres** crée un **Objet cassable**. L'inspecteur a 
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/destruction-verre.jpg" alt="Une vitre brisée en éclats" width="760"></p>
 
+Chaque matière casse à sa façon : longs éclats, petits dés du verre trempé, échardes du bois, fissures du béton. La page [Casse en laboratoire](Casse-en-laboratoire) les montre, avec une machine d'essai.
+
 En ligne, tous les joueurs voient les mêmes morceaux. `destruction_settings` limite leur nombre : 800 débris au plus par défaut.
 
 ## Objets mous

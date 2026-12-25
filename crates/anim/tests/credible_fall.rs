@@ -238,18 +238,52 @@ fn gets_up_clear_of_walls_a_hundred_kilometres_away() {
     tumble_down_stairs(DVec3::new(98.0 * 1024.0, 0.0, -98.0 * 1024.0));
 }
 
+/// Balayage large : trente chutes ne montrent pas un défaut rare. À lancer à la main avant de
+/// toucher aux chutes : `cargo test --release -p se_anim --test credible_fall -- --ignored`.
+/// `SE_SEED=400` joue les 400 poussées suivantes de chaque sens.
+///
+/// Relevé le 25 décembre 2026 sur trois séries : 7, 3 et 6 défauts, tous un membre qui frôle un
+/// meuble ou une marche pendant une à trois images, avec ou sans le vol exact de la phase 179.
+#[test]
+#[ignore = "balayage de 1200 chutes"]
+fn large_sweep_of_falls() {
+    let failures = tumble(DVec3::ZERO, 400);
+    println!("{} défauts sur 1200 : {failures:#?}", failures.len());
+    assert!(failures.len() <= 8);
+}
+
 fn tumble_down_stairs(origin: DVec3) {
+    let failures = tumble(origin, 10);
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `count` poussées dans chaque sens, réparties sur les cœurs ; renvoie les défauts.
+fn tumble(origin: DVec3, count: usize) -> Vec<String> {
     // Trois sens de départ (de face, de dos, de côté) et des poussées variées.
     let mut cases = Vec::new();
     for yaw in [0.0f32, 180.0, 90.0] {
-        for k in 0..10 {
-            let k = k as f32;
+        for k in 0..count {
+            let k = (k + std::env::var("SE_SEED").map_or(0, |s| s.parse().unwrap())) as f32;
             let push = Vec3::new((k * 2.4).sin() * 1.2, 0.0, -2.0 - (k * 0.37).fract() * 2.6);
             cases.push((yaw, push.to_array()));
         }
     }
+    let cases: Vec<_> = cases.into_iter().enumerate().collect();
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..cores)
+            .map(|core| {
+                let own: Vec<_> = cases.iter().skip(core).step_by(cores).copied().collect();
+                scope.spawn(move || tumble_each(origin, own))
+            })
+            .collect();
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    })
+}
+
+fn tumble_each(origin: DVec3, cases: Vec<(usize, (f32, [f32; 3]))>) -> Vec<String> {
     let mut failures = Vec::new();
-    for (n, (yaw, push)) in cases.into_iter().enumerate() {
+    for (n, (yaw, push)) in cases {
         let mut s = furnished_stairs(origin);
         s.yaw = yaw;
         let mut states = Vec::new();
@@ -349,7 +383,7 @@ fn tumble_down_stairs(origin: DVec3) {
         };
         wrong(
             s.rag.state != RagdollState::Standing,
-            format!("chute {n} : pas relevé"),
+            format!("chute {n} : pas relevé, {states:?}"),
         );
         wrong(worst.0 >= 1.0, format!("chute {n} : {}", worst.1));
         wrong(worst_up.0 >= 1.0, format!("relevé {n} : {}", worst_up.1));
@@ -363,40 +397,90 @@ fn tumble_down_stairs(origin: DVec3) {
             format!("relevé {n} : {fast} à {fastest} m/s"),
         );
     }
-    assert!(failures.is_empty(), "{failures:#?}");
+    failures
 }
 
 /// Phase 113 : la même chute, à 100 km du centre du monde.
+///
+/// Un corps qui heurte un escalier amplifie tout arrondi, au centre aussi : une seule direction ne
+/// prouve rien. Quarante chutes lointaines sont donc comparées à leur jumelle du centre, et à la
+/// même chute du centre dont la poussée change d'un millionième de mètre par seconde.
 #[test]
 fn falls_the_same_a_hundred_kilometres_away() {
+    const FALLS: usize = 40;
     let far = DVec3::new(98.0 * 1024.0, 0.0, -98.0 * 1024.0);
-    let mut pair = [furnished_stairs(DVec3::ZERO), furnished_stairs(far)];
-    let mut fallen = false;
-    let mut worst = 0.0f32;
-    for tick in 0..40 {
-        for s in &mut pair {
-            if tick == 4 {
-                s.rag.push = [0.4, 0.0, -3.0];
-            }
-            s.step();
-        }
-        let [near, away] = &pair;
-        assert_eq!(near.rag.state, away.rag.state, "tick {tick}");
-        fallen |= near.rag.state == RagdollState::Falling;
-        for (a, b) in near.rag.points.iter().zip(&away.rag.points) {
-            worst = worst.max(Vec3::from(*a).distance(Vec3::from(*b)));
-        }
-        // Identiques avant le premier choc, puis à moins d'un millimètre : les efforts de contact
-        // sont arrondis à 32 bits. Au-delà du tick 20, un tel écart décide d'un contact : la chute
-        // reste la même, au détail près.
-        let limit = match tick {
-            0..12 => 1e-6,
-            12..20 => 1e-3,
-            _ => 0.5,
-        };
-        assert!(worst < limit, "tick {tick} : écart de {worst} m");
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let drifts: Vec<[[f32; 4]; 2]> = std::thread::scope(|scope| {
+        let runs: Vec<_> = (0..cores)
+            .map(|core| {
+                scope.spawn(move || {
+                    (core..FALLS)
+                        .step_by(cores)
+                        .map(|n| drift_from_centre(far, n as f32))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        runs.into_iter().flat_map(|r| r.join().unwrap()).collect()
+    });
+    let median = |of: usize, period: usize| {
+        let mut all: Vec<f32> = drifts.iter().map(|d| d[of][period]).collect();
+        all.sort_by(f32::total_cmp);
+        all[all.len() / 2]
+    };
+    for period in 0..4 {
+        println!(
+            "période {period} : {:.5} m à 100 km, {:.5} m au centre",
+            median(0, period),
+            median(1, period)
+        );
     }
-    assert!(fallen);
+    // Avant la poussée, rien ne doit bouger, dans aucune chute.
+    assert!(drifts.iter().all(|d| d[0][0] < 1e-6));
+    // Tant que les pieds appuient : un dixième de millimètre.
+    assert!(median(0, 1) < 2e-4, "{} m", median(0, 1));
+    // Ensuite les chocs amplifient : pas plus loin du centre qu'au centre.
+    for period in 2..4 {
+        let (away, centre) = (median(0, period), median(1, period));
+        assert!(away < 2.0 * centre, "{away} m, contre {centre} m au centre");
+    }
+}
+
+/// Plus grand écart à la chute du centre, à `far` puis avec une poussée à peine différente, avant
+/// la poussée, avant le tick 12, avant le tick 18 et jusqu'à deux secondes.
+fn drift_from_centre(far: DVec3, n: f32) -> [[f32; 4]; 2] {
+    let push = [
+        -1.2 + 2.4 * (n * 0.618).fract(),
+        0.0,
+        -2.0 - 2.6 * (n * 0.37).fract(),
+    ];
+    let mut near = furnished_stairs(DVec3::ZERO);
+    let mut others = [furnished_stairs(far), furnished_stairs(DVec3::ZERO)];
+    let mut worst = [[0.0f32; 4]; 2];
+    let mut fallen = false;
+    for tick in 0..40 {
+        if tick == 4 {
+            near.rag.push = push;
+            others[0].rag.push = push;
+            others[1].rag.push = [push[0] + 1e-6, push[1], push[2]];
+        }
+        near.step();
+        fallen |= near.rag.state == RagdollState::Falling;
+        let period = match tick {
+            0..5 => 0,
+            5..12 => 1,
+            12..18 => 2,
+            _ => 3,
+        };
+        for (other, worst) in others.iter_mut().zip(&mut worst) {
+            other.step();
+            for (a, b) in near.rag.points.iter().zip(&other.rag.points) {
+                worst[period] = worst[period].max(Vec3::from(*a).distance(Vec3::from(*b)));
+            }
+        }
+    }
+    assert!(fallen, "chute {n} : il est resté debout");
+    worst
 }
 
 /// Bousculé au-dessus du vide (bord de toit, passerelle qui cède) : ses jambes ne le tirent pas

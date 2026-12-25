@@ -55,6 +55,7 @@ impl ServerCharacters {
         for input in &walk.inputs[..walk.count] {
             let mut wanted = intent(*input, speed, true);
             wanted.air = air_at(wind, &config, feet_of(&out.pose), out.state.crouched);
+            face(&mut out.pose, &mut wanted, Some(&config), &out.state, dt);
             let (step, feet) = physics.move_character_exact(
                 &config,
                 out.pose.feet(),
@@ -64,7 +65,6 @@ impl ServerCharacters {
                 Some(walk.avatar),
             );
             out.pose.set_feet(feet);
-            face(&mut out.pose, *input);
             out.state = step.state;
             out.pushes.extend(step.pushes);
             out.carried += step.carried;

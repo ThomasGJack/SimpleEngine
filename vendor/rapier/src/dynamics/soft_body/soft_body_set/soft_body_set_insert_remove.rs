@@ -67,6 +67,8 @@ impl SoftBodySet {
             contact_load: 0.0,
             load_extra_substeps: 0,
             elastic_slack: 0.0,
+            impact_substeps: u8::MAX,
+            extra_substeps: 0,
             origin: None,
             pieces: Vec::new(),
             user_data: 0,

@@ -170,6 +170,18 @@ declare liquid: {
     at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
 
+-- Corps humain : chair, muscles, chutes de référence
+declare body: {
+    -- Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
+    fall: (id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?) -> (),
+    -- Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
+    set: (id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?}) -> (),
+    -- Montre la peau, les muscles, le squelette, la déformation de la chair ou l'intérieur du corps, et active body.measure.
+    study: (id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside") -> (),
+    -- Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.
+    measure: (id: EntityId) -> {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?,
+}
+
 -- Gaz réels : pression, fuites, vérins, explosions
 declare gas: {
     -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
@@ -271,13 +283,17 @@ declare vehicle: {
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
-    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, grain: string?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
     -- Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
     hit: (args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}) -> boolean,
     -- Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
     soft: (args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}) -> EntityId,
+    -- Pose une machine d'essai qui casse une matière, courbe en direct (trial : tension, compression, bending, impact), ou relance celle de id.
+    bench: (args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, duration: number?, run: boolean?, progress: number?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}) -> EntityId,
+    -- Essaie une matière par le calcul seul : courbe, force, contrainte et écart avec la valeur mesurée (expected).
+    test: (args: {of: EntityId?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}) -> any,
     -- Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
-    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
+    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, benches: {any}, breaks: {any}, problems: {any}, totals: any},
     -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
 }
@@ -608,6 +624,10 @@ declare anim: {
     hold: (id: EntityId, item: EntityId, bone: string?) -> (),
     -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
     release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
+    -- Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.
+    stride: (id: EntityId, on: boolean?) -> (),
+    -- Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.
+    gait: (id: EntityId, on: boolean?) -> {kind: "standing" | "walking" | "running", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?,
 }
 
 -- Console

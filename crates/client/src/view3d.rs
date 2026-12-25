@@ -76,6 +76,8 @@ pub struct SceneModels {
     pub overlay: Vec<OverlayModel>,
     /// Phase 84 : entité à ne pas dessiner (son propre corps, vu depuis sa tête).
     pub hidden: Option<Entity>,
+    /// Chair des personnages (phase 181).
+    pub(crate) flesh: crate::flesh_view::FleshView,
     /// Modèles de l'image précédente (phase 146).
     pub(crate) kept: crate::model_cache::ModelCache,
     /// Phase 124 : entités en mouvement à l'image précédente.
@@ -563,6 +565,7 @@ impl SceneModels {
             preload_seen: None,
             arrivals: None,
             overlay: Vec::new(),
+            flesh: crate::flesh_view::FleshView::default(),
             hidden: None,
             eye: None,
             far: None,
@@ -874,7 +877,8 @@ impl SceneModels {
 
     /// Rend la scène après le dessin : sa liste de modèles resservira à l'image suivante si rien
     /// ne change (phase 146). Facultatif : sans cet appel, la liste est refaite.
-    pub fn recycle(&mut self, scene: Scene3d) {
+    pub fn recycle(&mut self, mut scene: Scene3d) {
+        scene.instances.truncate(scene.entities.len());
         self.kept
             .give_back(scene.revision, scene.instances, scene.entities);
     }
@@ -1010,6 +1014,8 @@ pub struct Scene3d {
     pub characters: Vec<crate::character_view::CharacterSlot>,
     /// Palette d'os partagée par les pièces d'un même personnage (`Frame3d::joint_palette`).
     pub joint_palette: Vec<glam::Mat4>,
+    /// Chair des personnages (phase 181).
+    pub flesh: crate::flesh_view::FleshFrame,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
@@ -1256,6 +1262,13 @@ impl Scene3d {
         });
     }
 
+    /// Avance la chair des personnages d'une scène dessinée aussitôt lue. `fresh` : image isolée.
+    pub(crate) fn advance_flesh(&mut self, dt: f32, fresh: bool) {
+        let mut list = [&mut self.instances];
+        self.flesh
+            .advance(&mut list, &self.joint_palette, self.origin, dt, fresh);
+    }
+
     /// Boîte englobante des instances et des personnages de foule.
     #[must_use]
     pub fn bounds(&self, renderer: &Renderer3d) -> Option<(Vec3, Vec3)> {
@@ -1444,6 +1457,7 @@ impl Scene3d {
             joints: None,
             material: None,
             morph_weights: None,
+            flesh: None,
         }));
         out.into()
     }
@@ -1576,6 +1590,7 @@ impl Scene3d {
                     dt: settings.dt,
                     continuous: settings.continuous,
                     joint_palette: &self.joint_palette,
+                    flesh: &self.flesh.cells,
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
                     clouds: self.clouds.as_ref(),
@@ -1726,6 +1741,7 @@ where
         wheels: Vec::new(),
         car_lamps: Vec::new(),
         morph_weights: Vec::new(),
+        flesh: crate::flesh_view::FleshFrame::default(),
         sky: None,
         living: None,
         clouds: None,
@@ -1990,6 +2006,7 @@ where
             joints,
             material,
             morph_weights: None,
+            flesh: None,
         });
         scene.entities.push(entity);
         // Sans palette CPU, le GPU échantillonne l'`Animator`.
@@ -2373,6 +2390,27 @@ fn quality_of(settings: Option<&RenderSettings>, detected: Quality) -> Quality {
     }
 }
 
+/// Dit aux liquides versés d'où l'image les regarde : ils règlent leur finesse sur la taille d'un
+/// pixel. Avec plusieurs vues, chacune compte : tout reste au plus fin.
+pub(crate) fn watch_liquids(
+    world: &mut World,
+    views: &[Camera3d],
+    origin: DVec3,
+    size: (u32, u32),
+) {
+    let eye = match views {
+        [camera] => Some(se_detail::Eye::new(
+            origin + camera.position.as_dvec3(),
+            camera.target - camera.position,
+            camera.fov_y,
+            size.0.max(1) as f32,
+            size.1.max(1) as f32,
+        )),
+        _ => None,
+    };
+    world.insert_resource(se_liquid::LiquidEye(eye));
+}
+
 /// Finesse des liquides versés à ce niveau : au plus bas, ils restent des gouttes.
 fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
     let cells = match quality {
@@ -2632,7 +2670,7 @@ impl WindowFrame {
     /// Objets de la scène, sans les sprites tournés vers la caméra.
     fn objects(&self) -> &[ModelInstance] {
         match self.instances.first() {
-            Some(list) if self.scene.billboards.is_empty() => list,
+            Some(list) if self.scene.billboards.is_empty() => self.scene.flesh.own(list),
             _ => &self.scene.instances,
         }
     }
@@ -2643,6 +2681,7 @@ impl WindowFrame {
         if self.scene.billboards.is_empty()
             && let Some(mut list) = self.instances.pop()
         {
+            list.truncate(self.scene.entities.len());
             if let Some(blend) = &self.blend {
                 blend.put_back(&mut list);
             }
@@ -2787,6 +2826,7 @@ impl WindowFrame {
             .extract(&mut next, world, (gpu, &mut *three), 1.0)?;
         let agents = models.crowd.extract(&mut next, world, gpu, three);
         let _ = next.apply_animations(three);
+        models.flesh.look_ahead(&next, world, three);
         let cameras: Vec<Camera3d> = self.views.iter().map(|v| v.1).collect();
         self.blend = crate::frame_blend::Blend3d::new(
             (&self.scene, self.objects(), &self.agents, &cameras),
@@ -2819,6 +2859,27 @@ impl WindowFrame {
         dt: f32,
     ) -> Result<FrameStatus, se_render::RenderError> {
         self.settings.dt = dt;
+        self.blend_to(t);
+        self.move_flesh(dt);
+        self.send_flesh(renderer)?;
+        self.draw(renderer)
+    }
+
+    /// Avance la chair jusqu'à l'image qui va être dessinée.
+    fn move_flesh(&mut self, dt: f32) {
+        let mut lists: Vec<&mut Vec<ModelInstance>> = self.instances.iter_mut().collect();
+        let scene = &mut self.scene;
+        scene
+            .flesh
+            .advance(&mut lists, &scene.joint_palette, scene.origin, dt, false);
+    }
+
+    fn send_flesh(&self, renderer: &mut WindowRenderer) -> Result<(), se_render::RenderError> {
+        let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+        self.scene.flesh.upload(gpu, three)
+    }
+
+    fn blend_to(&mut self, t: f32) {
         if let Some(blend) = &self.blend {
             blend.apply(
                 t.clamp(0.0, 1.0),
@@ -2833,7 +2894,6 @@ impl WindowFrame {
                 *panel = crate::frame_blend::mix_panel(from, to, t.clamp(0.0, 1.0));
             }
         }
-        self.draw(renderer)
     }
 }
 
@@ -2849,7 +2909,9 @@ pub fn render_window_kept(
     models: &mut SceneModels,
     dt: f32,
 ) -> Result<(FrameStatus, WindowFrame)> {
-    let frame = extract_window(renderer, world, registry, alpha, models, dt)?;
+    let mut frame = extract_window(renderer, world, registry, alpha, models, dt)?;
+    frame.move_flesh(dt);
+    frame.send_flesh(renderer)?;
     let status = frame.draw(renderer)?;
     publish_window(renderer, world, models)?;
     Ok((status, frame))
@@ -2933,6 +2995,13 @@ pub fn extract_window(
     let views = scene.view_list(camera);
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    watch_liquids(world, &cameras, scene.origin, (w, h));
+    models.flesh.read(
+        &mut scene,
+        world,
+        renderer.gpu_and_renderer_3d()?,
+        (&cameras, (w, h), dt),
+    )?;
     let panels = models.panels.prepare(
         world,
         &models.asset_root,
@@ -3358,11 +3427,24 @@ fn offscreen_frame<T>(
     // Une suite d'images garde ses cartes de nuages ; une capture isolée les recalcule.
     scene.look_up(models, &camera, (0.0, continuous));
     let views = scene.view_list(camera);
+    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    models.flesh.read(
+        &mut scene,
+        &mut engine.world,
+        renderer.gpu_and_renderer_3d()?,
+        (&cameras, size, frame.dt),
+    )?;
+    scene.advance_flesh(frame.dt, !continuous);
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    scene.flesh.upload(gpu, three)?;
     let instances = scene.view_instances(&views);
     let movers = scene.movers();
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(&engine.world);
     crate::world_panels::sync(&mut engine.world, &engine.registry, &models.asset_root);
-    let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
+    // Une capture prise d'ailleurs ne change pas ce que le joueur regarde.
+    if eye.is_none() {
+        watch_liquids(&mut engine.world, &cameras, scene.origin, size);
+    }
     let panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,

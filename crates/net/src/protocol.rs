@@ -77,7 +77,10 @@ pub struct AccountProof {
 /// envoyées au serveur (message `script_error`) ;
 /// 26 = équipement des voitures (composant `VehicleEquipment` : ouvertures, boîte manuelle, boutons)
 /// et demande à la boîte dans l'état de la voiture conduite (un octet) ;
-/// 29 = phase 205 (27 : phase 204, 28 : phase 194) : forme des cordes, câbles et ponts suspendus (composant `RopeLine`).
+/// 27 = casse comme en laboratoire (phase 204) : verre trempé en dés, sens du fil du bois,
+/// composants `Fissures` et `TestBench` ;
+/// 28 : phase 194 ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
+/// `RopeLine`).
 pub const PROTOCOL_VERSION: u32 = 29;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.

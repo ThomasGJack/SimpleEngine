@@ -41,6 +41,7 @@ pub const SHOWN: &[&str] = &[
     "Character",
     "Cloth",
     "FootIk",
+    "Stride",
     "Figure",
     // Rendu 2D.
     "Light2d",

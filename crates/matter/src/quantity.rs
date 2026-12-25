@@ -64,6 +64,8 @@ properties! {
     ShearStrength = "shear_strength", "MPa", "résistance au cisaillement", 1e-3, 10000.0;
     /// Ténacité : résistance à la propagation d'une fissure.
     FractureToughness = "fracture_toughness", "MPa.m^0.5", "ténacité", 1e-4, 1000.0;
+    /// Compression gardée à la surface d'un verre trempé, qui s'ajoute à sa résistance.
+    SurfaceCompression = "surface_compression", "MPa", "compression de surface (trempe)", 1.0, 1500.0;
     /// Dureté Mohs.
     HardnessMohs = "hardness_mohs", "Mohs", "dureté Mohs", 0.1, 10.0;
     /// Dureté Vickers.

@@ -207,6 +207,24 @@ impl SoftBody {
         self.elastic_slack = slack.max(0.0);
     }
 
+    /// SimpleEngine: at most this many of the extra substeps that
+    /// [`SoftBodiesSettings::max_extra_substeps`](crate::dynamics::SoftBodiesSettings) allows while
+    /// the body is hit. Fewer make a hard landing cheaper and its bounce less exact.
+    pub fn set_impact_substeps(&mut self, most: u8) {
+        self.impact_substeps = most;
+    }
+
+    /// SimpleEngine: extra substeps the last step's shock asked for, before
+    /// [`Self::set_impact_substeps`] limits them.
+    pub fn extra_substeps(&self) -> u8 {
+        self.extra_substeps
+    }
+
+    /// SimpleEngine: `true` if the surface touched something during the last two steps.
+    pub fn is_touching(&self) -> bool {
+        self.contact_approach_speeds.iter().any(Option::is_some)
+    }
+
     /// SimpleEngine: see [`Self::set_elastic_slack`].
     pub fn elastic_slack(&self) -> Real {
         self.elastic_slack
