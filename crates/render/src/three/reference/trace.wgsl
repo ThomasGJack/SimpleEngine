@@ -1036,6 +1036,9 @@ const CACHE_ROUGHNESS: f32 = 0.5;
 const CACHE_WIDE: f32 = 8.0;
 // Côté des plus grandes, en cases larges.
 const CACHE_WIDER: f32 = 4.0;
+// Derrière une vitre, presque chaque pixel visite le mur qu'il montre : des cases de taille normale se
+// remplissent vite, alors que des cases larges y effaçaient les ombres.
+const CACHE_PANE: f32 = 1.0;
 // Rugosité à partir de laquelle une case large sert : l'éclat, qui suit le regard, vient surtout de
 // l'éclairage direct, qu'elle ne contient pas.
 const WIDE_ROUGHNESS: f32 = 0.25;
@@ -1368,16 +1371,16 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 // Un point trop proche du précédent verrait le grain des cases. Le premier rebond, qui
                 // éclaire directement ce qu'on voit, suit toujours son chemin : lu dans le cache, il
                 // rendait un mur jusqu'à 15 % trop clair et un autre 10 % trop sombre.
-                // Vu dans un reflet net, un point est lu dans le cache : le suivre rendait un miroir
-                // granuleux.
-                if (bounce > 1u || through_mirror) && distance(s.position, from_point) > size * 1.5 {
+                // Vu dans un reflet net, un point garde lui aussi son éclairage direct, calculé plus bas :
+                // lu ici, le bord des ombres reflétées était flou.
+                if bounce > 1u && !through_mirror && distance(s.position, from_point) > size * 1.5 {
                     // Lecture décalée au hasard dans le plan : les bords des cases disparaissent.
                     let shake = vec3<f32>(rand(), rand(), rand()) - 0.5;
                     let near = s.position + (shake - s.geometric * dot(shake, s.geometric)) * size;
                     let at = cache_find(cache_place(near, s.geometric, size, 0u), false);
                     if at != CACHE_NONE {
                         let known = cache_read(at);
-                        if known.w >= select(CACHE_ENOUGH, CACHE_SURE, through_mirror) && rand() >= CACHE_REFRESH {
+                        if known.w >= CACHE_ENOUGH && rand() >= CACHE_REFRESH {
                             radiance += gain * known.rgb;
                             break;
                         }
@@ -1414,7 +1417,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 // gardent que la lumière qui rebondit, sans l'éclairage direct, calculé juste au-dessus.
                 var stop = false;
                 let gain = through * max(m.diffuse_albedo + m.specular_albedo, vec3<f32>(0.01));
-                var size = cache_size(s.position) * CACHE_WIDE;
+                var size = cache_size(s.position) * select(CACHE_WIDE, CACHE_PANE, bounce == 0u);
                 // Deux largeurs : la plus grande est connue dès les premières images et sert en
                 // attendant l'autre.
                 for (var level = 0u; level < 3u; level++) {
