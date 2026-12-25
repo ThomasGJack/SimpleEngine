@@ -5679,6 +5679,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_astro"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "serde_json",
+]
+
+[[package]]
 name = "se_audio"
 version = "0.2.2"
 dependencies = [
@@ -6019,6 +6027,7 @@ version = "0.2.2"
 dependencies = [
  "bevy_ecs",
  "glam 0.34.3",
+ "se_astro",
  "se_compat",
  "serde",
  "serde_json",

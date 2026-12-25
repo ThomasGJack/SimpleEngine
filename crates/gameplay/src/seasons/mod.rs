@@ -239,6 +239,9 @@ fn running(tx: &mut Tx<'_>) -> GameResult<(EntityId, Environment, YearClock)> {
 
 /// Mois (1 à 12) et jour du mois.
 fn calendar(clock: &YearClock) -> (u32, u32) {
+    if let Some(date) = clock.date() {
+        return (date.month, date.day);
+    }
     let mut left = clock.day_of_year() as u32;
     for (i, days) in MONTH_DAYS.iter().enumerate() {
         if left < *days {
@@ -309,13 +312,13 @@ fn s_set(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
         let into = MONTH_DAYS[..month - 1].iter().sum::<u32>()
             + (day.max(1) as u32).min(MONTH_DAYS[month - 1])
             - 1;
-        let year = (clock.day / YearClock::DAYS).floor() * YearClock::DAYS;
-        let wanted = year + f64::from(into);
+        let year = clock.year();
+        let wanted = clock.day_number(year, into);
         // La date avance toujours : le mois demandé est le prochain, sauf au premier réglage.
         clock.day = if fresh || wanted >= clock.day.floor() {
             wanted
         } else {
-            wanted + YearClock::DAYS
+            clock.day_number(year + 1, into)
         };
     }
     env.year = Some(clock);
@@ -369,7 +372,7 @@ fn s_state(tx: &mut Tx<'_>, _: &Args<'_>) -> GameResult<Value> {
         .unwrap_or_default();
     Ok(json!({
         "date": day_in_words(&clock),
-        "year": (clock.day / YearClock::DAYS).floor(),
+        "year": clock.year(),
         "season": clock.season(),
         "year_minutes": round(clock.seconds_per_day * 365.0 / 60.0, 2),
         "daylight_hours": round(w.daylight, 1),

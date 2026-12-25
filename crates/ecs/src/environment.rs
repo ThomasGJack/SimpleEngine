@@ -4,7 +4,10 @@
 
 use bevy_ecs::component::Component;
 use glam::Vec3;
+use se_astro::{Date, EPOCH, Ephemeris, Place, SkyView, sun_seen};
 use serde::{Deserialize, Serialize};
+
+use crate::Heavens;
 
 /// Météo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -210,23 +213,41 @@ pub struct Environment {
     /// découlent, et la neige suit le [`crate::Climate`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<YearClock>,
+    /// Ciel réglé à la main (phase 211) : lumière des villes, soleil et lunes inventés.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heavens: Option<Heavens>,
 }
 
 fn is_still(drift: &[f32; 2]) -> bool {
     *drift == [0.0; 2]
 }
 
+/// Lieu réel (phase 211) : avec lui, le soleil, la lune et les étoiles sont ceux de ce lieu, à
+/// cette date et à cette heure.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RealPlace {
+    /// Longitude (degrés, positive à l'est).
+    pub longitude: f32,
+    /// Avance de l'heure du jeu sur le temps universel (heures) : 1 à Paris l'hiver, 2 l'été.
+    pub utc_offset: f32,
+}
+
 /// Date qui avance (phase 162).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct YearClock {
-    /// Jours écoulés depuis le 1er janvier de l'an 0.
+    /// Jours écoulés depuis le 1er janvier de l'an 0 : années de 365 jours, ou vrai calendrier
+    /// avec ses 29 février quand `place` est donné.
     pub day: f64,
     /// Durée réelle (s) d'un jour de calendrier ; 0 : date figée. Réglée à part de
     /// `day_length`, pour voir passer les saisons sans que le soleil tourne à toute vitesse.
     pub seconds_per_day: f32,
     /// Latitude (degrés, positive au nord).
     pub latitude: f32,
+    /// Lieu réel (phase 211) ; absent : soleil à l'heure solaire, sans longitude.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<RealPlace>,
 }
 
 impl Default for YearClock {
@@ -235,25 +256,86 @@ impl Default for YearClock {
             day: 105.0,
             seconds_per_day: 1440.0,
             latitude: 46.0,
+            place: None,
         }
     }
 }
 
 impl YearClock {
-    /// Jours d'une année.
+    /// Jours d'une année (en moyenne, avec le vrai calendrier).
     pub const DAYS: f64 = 365.0;
 
-    /// Jour de l'année (0 à 365).
+    /// Date du vrai calendrier, si un lieu réel est choisi.
+    #[must_use]
+    pub fn date(&self) -> Option<Date> {
+        self.place
+            .map(|_| Date::from_number(self.day.floor() as i64))
+    }
+
+    /// Choisit un jour du vrai calendrier et un lieu réel.
+    pub fn go_to_place(&mut self, date: Date, place: Place, utc_offset: f64) {
+        self.day = date.number() as f64;
+        self.latitude = place.latitude as f32;
+        self.place = Some(RealPlace {
+            longitude: place.longitude as f32,
+            utc_offset: utc_offset as f32,
+        });
+    }
+
+    /// Année.
+    #[must_use]
+    pub fn year(&self) -> i64 {
+        self.date().map_or_else(
+            || (self.day / Self::DAYS).floor() as i64,
+            |d| i64::from(d.year),
+        )
+    }
+
+    /// Le jour `day` de l'année (0 à 364, sans 29 février) de l'année `year`, compté comme `day`.
+    #[must_use]
+    pub fn day_number(&self, year: i64, day: u32) -> f64 {
+        if self.place.is_none() {
+            return year as f64 * Self::DAYS + f64::from(day);
+        }
+        let year = year as i32;
+        let first = Date {
+            year,
+            month: 1,
+            day: 1,
+        };
+        // Après le 28 février, une année bissextile a un jour d'avance.
+        let leap = Date::year_days(year) - 365;
+        (first.number() + i64::from(day + if day >= 59 { leap } else { 0 })) as f64
+    }
+
+    /// Jour de l'année (0 à 365). Une année bissextile est ramenée à 365 jours : les saisons
+    /// tombent toujours au même endroit.
     #[must_use]
     pub fn day_of_year(&self) -> f32 {
+        if let Some(date) = self.date() {
+            let into = f64::from(date.day_of_year()) + self.day.rem_euclid(1.0);
+            return (into * Self::DAYS / f64::from(Date::year_days(date.year))) as f32;
+        }
         self.day.rem_euclid(Self::DAYS) as f32
+    }
+
+    /// Lieu et instant (jour julien, temps universel) à `hour`, si un lieu réel est choisi.
+    #[must_use]
+    pub fn moment(&self, hour: f64) -> Option<(Place, f64)> {
+        let real = self.place?;
+        let place = Place {
+            latitude: f64::from(self.latitude),
+            longitude: f64::from(real.longitude),
+        };
+        let hour = hour - f64::from(real.utc_offset);
+        Some((place, EPOCH + self.day.floor() + hour / 24.0))
     }
 
     /// Jour de l'année vu du nord : au sud, les saisons sont décalées de six mois.
     #[must_use]
     pub fn northern_day(&self) -> f32 {
         let shift = if self.latitude < 0.0 { 182.5 } else { 0.0 };
-        (self.day + shift).rem_euclid(Self::DAYS) as f32
+        (self.day_of_year() + shift).rem_euclid(Self::DAYS as f32)
     }
 
     /// Inclinaison du soleil (radians) ce jour-là (Allen et al., FAO-56, équation 24).
@@ -291,6 +373,9 @@ impl YearClock {
     /// Hauteur du soleil (sinus) à `hour`.
     #[must_use]
     pub fn sun_height(&self, hour: f32) -> f32 {
+        if self.place.is_some() {
+            return self.to_sun(hour)[1];
+        }
         let (lat, dec) = (self.latitude.to_radians(), self.declination());
         let angle = (hour - 12.0) * std::f32::consts::PI / 12.0;
         lat.sin() * dec.sin() + lat.cos() * dec.cos() * angle.cos()
@@ -299,6 +384,9 @@ impl YearClock {
     /// Vecteur unité du sol vers le soleil (X à l'est, Z au sud).
     #[must_use]
     pub fn to_sun(&self, hour: f32) -> [f32; 3] {
+        if let Some((place, ut)) = self.moment(f64::from(hour)) {
+            return sun_seen(place, ut).apparent().as_vec3().to_array();
+        }
         let (lat, dec) = (self.latitude.to_radians(), self.declination());
         let angle = (hour - 12.0) * std::f32::consts::PI / 12.0;
         [
@@ -346,6 +434,7 @@ impl Default for Environment {
             roughness: Self::default_roughness(),
             wind_drift: [0.0; 2],
             year: None,
+            heavens: None,
         }
     }
 }
@@ -391,10 +480,18 @@ impl Environment {
         if self.day_length > 0.0 {
             let hours = f64::from(dt) * 24.0 / f64::from(self.day_length);
             crate::add_exact(&mut self.time_of_day, &mut self.time_rest, hours);
-            self.time_of_day = self.time_of_day.rem_euclid(24.0);
         }
+        let midnights = (self.time_of_day / 24.0).floor();
+        self.time_of_day = self.time_of_day.rem_euclid(24.0);
         if let Some(year) = &mut self.year {
-            if year.seconds_per_day > 0.0 {
+            if year.place.is_some() && year.seconds_per_day == self.day_length {
+                // L'heure mène la date : elle change à minuit pile, sinon la lune sauterait
+                // d'un jour.
+                if self.day_length > 0.0 {
+                    let hour = f64::from(self.time_of_day) / 24.0;
+                    year.day = year.day.floor() + f64::from(midnights) + hour;
+                }
+            } else if year.seconds_per_day > 0.0 {
                 year.day += f64::from(dt / year.seconds_per_day);
             }
             // La neige est calculée par le climat (crate `se_seasons`).
@@ -459,6 +556,21 @@ impl Environment {
         let to_sun = [horizontal, elevation.sin().max(-0.4) * 1.0, -0.35];
         let len = (to_sun[0] * to_sun[0] + to_sun[1] * to_sun[1] + to_sun[2] * to_sun[2]).sqrt();
         [-to_sun[0] / len, -to_sun[1] / len, -to_sun[2] / len]
+    }
+
+    /// Lieu et instant réels (jour julien, temps universel), s'il y en a (phase 211).
+    #[must_use]
+    pub fn moment(&self) -> Option<(Place, f64)> {
+        let hour = f64::from(self.time_of_day) + f64::from(self.time_rest);
+        self.year.and_then(|y| y.moment(hour))
+    }
+
+    /// Tout le ciel du lieu réel : lune, planètes, étoiles, éclipses. Une dizaine de
+    /// microsecondes de calcul.
+    #[must_use]
+    pub fn real_sky(&self) -> Option<SkyView> {
+        let (place, ut) = self.moment()?;
+        Some(SkyView::new(&Ephemeris::at(ut), place, ut))
     }
 
     /// Hauteur du soleil, de −1 (minuit) à 1 (zénith).
@@ -653,6 +765,7 @@ mod tests {
                 day: 0.0,
                 seconds_per_day: 1.0,
                 latitude: 46.0,
+                ..YearClock::default()
             }),
             ..Environment::default()
         };
@@ -693,6 +806,49 @@ mod tests {
             ..env.year.unwrap()
         };
         assert_eq!(south.season(), Summer);
+    }
+
+    /// Phase 211 : l'heure et la date passent minuit ensemble, 29 février compris.
+    #[test]
+    fn a_real_place_keeps_the_true_calendar() {
+        let mut clock = YearClock {
+            seconds_per_day: 240.0,
+            ..YearClock::default()
+        };
+        let lyon = Place {
+            latitude: 45.76,
+            longitude: 4.84,
+        };
+        clock.go_to_place(Date::parse("2028-02-28").unwrap(), lyon, 1.0);
+        let mut env = Environment {
+            time_of_day: 23.0,
+            day_length: 240.0,
+            year: Some(clock),
+            ..Environment::default()
+        };
+        let mut before = env.real_sky().unwrap().moon.direction;
+        let mut seen = vec![];
+        for _ in 0..600 {
+            env.advance(1.0);
+            let moon = env.real_sky().unwrap().moon.direction;
+            // Une seconde de jeu vaut ici six minutes : 1,5° de ciel.
+            assert!(moon.angle_between(before).to_degrees() < 1.7, "{env:?}");
+            before = moon;
+            let date = env.year.unwrap().date().unwrap();
+            if seen.last() != Some(&date) {
+                seen.push(date);
+            }
+        }
+        let days: Vec<_> = seen.iter().map(|d| (d.month, d.day)).collect();
+        assert_eq!(days, [(2, 28), (2, 29), (3, 1), (3, 2)]);
+        // Midi solaire à Lyon le 24 décembre : 12 h 41, soleil à 20,8°.
+        clock.go_to_place(Date::parse("2026-12-24").unwrap(), lyon, 1.0);
+        let height = clock.sun_height(12.68).asin().to_degrees();
+        assert!((height - 20.87).abs() < 0.1, "{height}");
+        assert!(clock.sun_height(12.68) > clock.sun_height(12.3));
+        assert!(clock.sun_height(12.68) > clock.sun_height(13.0));
+        let day = clock.day_number(clock.year(), 357);
+        assert_eq!((day, clock.season()), (clock.day, Season::Winter));
     }
 
     #[test]

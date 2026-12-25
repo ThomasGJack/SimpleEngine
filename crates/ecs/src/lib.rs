@@ -43,6 +43,7 @@ mod environment;
 mod error;
 mod gas;
 mod heat;
+mod heavens;
 mod hierarchy;
 mod id;
 mod layers;
@@ -95,13 +96,14 @@ pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
 pub use environment::{
-    Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,
+    Environment, GrassField, RealPlace, Season, Wake, Water, WaterKind, Weather, YearClock,
 };
 pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
 };
 pub use heat::{Face, Heat, HeatSource, HeatState, RoomAir, Spray, SprayAgent};
+pub use heavens::{Heavens, Moon};
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,
