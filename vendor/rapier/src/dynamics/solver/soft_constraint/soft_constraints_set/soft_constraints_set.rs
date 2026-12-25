@@ -11,6 +11,7 @@ use crate::dynamics::solver::solver_body::SolverVel;
 use crate::dynamics::{SoftBody, SoftBodyHandle};
 use crate::math::{AngVector, AngularInertia, Real, Rotation, Vector};
 
+use super::super::narrow::Narrow;
 use super::super::soft_contact::SoftContact;
 use super::super::soft_element_constraint::{SoftElasticConstraint, SoftScalarConstraint};
 use super::*;
@@ -180,6 +181,10 @@ pub(crate) struct SoftConstraintsSet {
     /// `soft_fem::SoftFemSet::assemble_responses`): a vector per particle, per constraint side and
     /// direction, addressed by the constraints' `fem` records. Empty without FEM bodies.
     pub fem_responses: Vec<Vector>,
+    /// SimpleEngine: the contacts' responses, and the velocity changes of the FEM particles by the
+    /// contact chunk being solved, per solver slot (zero between two chunks).
+    pub contact_responses: Vec<Narrow>,
+    pub contact_changes: Vec<Narrow>,
     /// The FEM sides of the intersection-volume constraints (see [`FemOverlapSide`]).
     pub overlap_fem_sides: Vec<FemOverlapSide>,
     /// The particle attachments of the awake soft bodies, group-major.

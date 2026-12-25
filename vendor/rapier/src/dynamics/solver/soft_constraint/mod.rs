@@ -2,6 +2,7 @@
 
 pub(crate) use self::soft_constraints_set::SoftConstraintsSet;
 
+pub(crate) mod narrow;
 pub(crate) mod soft_attachment;
 pub(crate) mod soft_constraints_set;
 pub(crate) mod soft_contact;

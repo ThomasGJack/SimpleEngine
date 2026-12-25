@@ -2,6 +2,7 @@
 //! and a solver body or another surface element (surface-vs-surface and self contacts). Same model
 //! as the rigid kernel: speculation, softness bias, Coulomb friction, warm start, total impulses.
 
+use super::narrow::{Narrow, add_scaled, widen};
 use crate::dynamics::IntegrationParameters;
 use crate::dynamics::solver::solver_body::SolverBodies;
 use crate::geometry::ColliderHandle;
@@ -39,7 +40,7 @@ pub(crate) const CONTACT_ANCHORS: usize = DIM + 1;
 
 /// A contact side on a FEM soft body: the constraint acts through the body's augmented mass, not
 /// the anchors' lumped masses (see `soft_fem`). The responses `A⁻¹Jᵀ` (normal, then tangents)
-/// live in `SoftConstraintsSet::fem_responses`, one vector per particle, from `start`.
+/// live in `SoftConstraintsSet::contact_responses`, one vector per particle, from `start`.
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct FemContactSide {
     /// Solver slot of the body's first particle (its particles' slots are contiguous).
@@ -57,7 +58,7 @@ pub(crate) struct FemContactSide {
 impl FemContactSide {
     /// The response along direction `which` (`0`: the normal, `1 + j`: tangent `j`).
     #[inline]
-    fn response<'a>(&self, pool: &'a [Vector], which: usize) -> &'a [Vector] {
+    fn response<'a>(&self, pool: &'a [Narrow], which: usize) -> &'a [Narrow] {
         let n = self.num_particles as usize;
         let start = self.start as usize + which * n;
         &pool[start..start + n]
@@ -286,7 +287,8 @@ impl SoftContact {
     pub(crate) fn apply(
         &self,
         bodies: &mut SolverBodies,
-        pool: &[Vector],
+        pool: &[Narrow],
+        changes: &mut [Narrow],
         which: usize,
         dir: Vector,
         ii_torque: AngVector,
@@ -296,9 +298,8 @@ impl SoftContact {
         for side in self.fem.iter().flatten() {
             let u = side.response(pool, which);
             let first = side.first_slot as usize;
-            for (i, ui) in u.iter().enumerate() {
-                bodies.vels[first + i].linear += *ui * lambda;
-            }
+            #[allow(clippy::unnecessary_cast)]
+            add_scaled(&mut changes[first..first + u.len()], u, lambda as f32);
         }
         if !support_fem {
             for k in 0..CONTACT_ANCHORS {
@@ -329,12 +330,17 @@ impl SoftContact {
     /// Relative velocity of the surface point w.r.t. the other side's contact point, dotted
     /// with `dir` (its torque term given).
     #[inline]
-    fn relative_velocity(&self, bodies: &SolverBodies, dir: Vector, torque: AngVector) -> Real {
+    fn relative_velocity(&self, bodies: &SolverBodies, changes: &[Narrow], dir: Vector, torque: AngVector) -> Real {
+        // SimpleEngine: a FEM particle's velocity, with what this chunk already changed.
+        let linear = |id: u32| match changes.get(id as usize) {
+            Some(change) => bodies.get_vel(id).linear + widen(*change),
+            None => bodies.get_vel(id).linear,
+        };
         let mut vs = Vector::ZERO;
         for k in 0..CONTACT_ANCHORS {
             let id = self.particles[k];
             if id != u32::MAX {
-                vs += bodies.get_vel(id).linear * self.weights[k];
+                vs += linear(id) * self.weights[k];
             }
         }
         let mut dvel = dir.gdot(vs);
@@ -343,22 +349,23 @@ impl SoftContact {
             for k in 0..CONTACT_ANCHORS {
                 let id = e.particles[k];
                 if id != u32::MAX {
-                    vo += bodies.get_vel(id).linear * e.weights[k];
+                    vo += linear(id) * e.weights[k];
                 }
             }
             dvel -= dir.gdot(vo);
         } else if self.body != u32::MAX {
-            let vo = bodies.get_vel(self.body);
-            dvel += -dir.gdot(vo.linear) + torque.gdot(vo.angular);
+            let angular = bodies.get_vel(self.body).angular;
+            dvel += -dir.gdot(linear(self.body)) + torque.gdot(angular);
         }
         dvel
     }
 
     /// Applies the accumulated (warm-start) impulses.
-    pub fn warmstart(&self, bodies: &mut SolverBodies, pool: &[Vector]) {
+    pub fn warmstart(&self, bodies: &mut SolverBodies, pool: &[Narrow], changes: &mut [Narrow]) {
         self.apply(
             bodies,
             pool,
+            changes,
             0,
             self.dir,
             self.ii_torque_dir,
@@ -368,6 +375,7 @@ impl SoftContact {
             self.apply(
                 bodies,
                 pool,
+                changes,
                 1 + j,
                 self.tangents[j],
                 self.ii_torque_tangent[j],
@@ -377,19 +385,19 @@ impl SoftContact {
     }
 
     /// One Gauss-Seidel iteration: normal part then Coulomb friction.
-    pub fn solve(&mut self, bodies: &mut SolverBodies, pool: &[Vector]) {
+    pub fn solve(&mut self, bodies: &mut SolverBodies, pool: &[Narrow], changes: &mut [Narrow]) {
         // Normal.
-        let dvel = self.relative_velocity(bodies, self.dir, self.torque_dir) + self.rhs_normal;
+        let dvel = self.relative_velocity(bodies, changes, self.dir, self.torque_dir) + self.rhs_normal;
         let new_impulse = (self.cfm_normal * (self.impulse_normal - self.r_normal * dvel)).max(0.0);
         let delta = new_impulse - self.impulse_normal;
         self.impulse_normal = new_impulse;
-        self.apply(bodies, pool, 0, self.dir, self.ii_torque_dir, delta);
+        self.apply(bodies, pool, changes, 0, self.dir, self.ii_torque_dir, delta);
 
         // Friction: per-tangent update, then a clamp to the disc of radius μλ.
         let limit = self.friction * self.impulse_normal;
         let mut new_tangent = self.impulse_tangent;
         for j in 0..DIM - 1 {
-            let dvel = self.relative_velocity(bodies, self.tangents[j], self.torque_tangent[j])
+            let dvel = self.relative_velocity(bodies, changes, self.tangents[j], self.torque_tangent[j])
                 + self.rhs_tangent[j];
             new_tangent[j] -= self.r_tangent[j] * dvel;
         }
@@ -412,6 +420,7 @@ impl SoftContact {
             self.apply(
                 bodies,
                 pool,
+                changes,
                 1 + j,
                 self.tangents[j],
                 self.ii_torque_tangent[j],

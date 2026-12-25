@@ -25,8 +25,13 @@ pub(crate) struct SkylineCholesky {
     row_start: Vec<usize>,
     /// The factor `L` (lower triangle, row by row over the envelope).
     values: Vec<Real>,
+    /// SimpleEngine: the same factor in single precision, empty when it would not be accurate.
+    narrow: Vec<f32>,
     /// The permuted right-hand side, then solution, of a solve.
     scratch: Vec<Real>,
+    narrow_scratch: Vec<f32>,
+    /// SimpleEngine: the systems solved side by side.
+    lanes: Vec<[f32; LANES]>,
 }
 
 impl SkylineCholesky {
@@ -74,7 +79,10 @@ impl SkylineCholesky {
             first,
             row_start,
             values: vec![0.0; envelope],
+            narrow: Vec::new(),
             scratch: vec![0.0; n * DIM],
+            narrow_scratch: vec![0.0; n * DIM],
+            lanes: Vec::new(),
         }
     }
 
@@ -86,16 +94,18 @@ impl SkylineCholesky {
 
     /// Factorizes `matrix` (same pattern as the one this was built from). Returns `false` when
     /// the matrix is not positive definite (the factor is then unusable).
-    #[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN pivot must fail the factorization.
     pub fn factorize(&mut self, matrix: &BlockMatrix) -> bool {
         let Self {
             inv_perm,
             first,
             row_start,
             values,
+            narrow,
+            lanes,
             ..
         } = self;
         let n_dofs = first.len();
+        narrow.clear();
         values.fill(0.0);
         // The lower triangle of the permuted matrix into the envelope.
         for r in 0..matrix.num_rows() {
@@ -117,95 +127,412 @@ impl SkylineCholesky {
                 }
             });
         }
-        // Row-oriented Cholesky: row `i` of `L` from the rows above it, all inside the envelope.
-        for i in 0..n_dofs {
-            let fi = first[i] as usize;
-            let ri = row_start[i];
-            for j in fi..i {
-                let fj = first[j] as usize;
-                let rj = row_start[j];
-                let k0 = fi.max(fj);
-                let mut sum = values[ri + j - fi];
-                if k0 < j {
-                    let a = &values[ri + k0 - fi..ri + j - fi];
-                    let b = &values[rj + k0 - fj..rj + j - fj];
-                    sum -= dot(a, b);
+        // Single precision first; a matrix too stiff for it starts again in full precision.
+        #[allow(clippy::unnecessary_cast)]
+        narrow.extend(values.iter().map(|v| *v as f32));
+        if factorize_lanes(first, row_start, narrow, lanes) {
+            let (mut least, mut most) = (f32::MAX, 0.0f32);
+            for i in 0..n_dofs {
+                let pivot = narrow[row_start[i + 1] - 1];
+                least = least.min(pivot);
+                most = most.max(pivot);
+            }
+            if most * most <= NARROW_RATIO * least * least {
+                return true;
+            }
+        }
+        narrow.clear();
+        factorize_rows(first, row_start, values)
+    }
+
+    /// SimpleEngine: the answers to a unit push on each axis of [`BATCH`] particles at once, handed
+    /// to `answer(lane, particle, component, value)`, lane `DIM p + axis` for the `p`-th of
+    /// `particles` (`u32::MAX`: none). `false` when the factor is not in single precision.
+    pub fn solve_units(
+        &mut self,
+        particles: &[u32; BATCH],
+        mut answer: impl FnMut(usize, usize, usize, f32),
+    ) -> bool {
+        if self.narrow.is_empty() {
+            return false;
+        }
+        let n = self.first.len();
+        self.lanes.clear();
+        self.lanes.resize(n, [0.0; LANES]);
+        let mut start = n;
+        for (k, &p) in particles.iter().enumerate() {
+            if p == u32::MAX {
+                continue;
+            }
+            let row = self.inv_perm[p as usize] as usize * DIM;
+            start = start.min(row);
+            for d in 0..DIM {
+                self.lanes[row + d][k * DIM + d] = 1.0;
+            }
+        }
+        solve_lanes(&self.first, &self.row_start, &self.narrow, start, &mut self.lanes);
+        for (rows, &p) in self.lanes.chunks_exact(DIM).zip(&self.perm) {
+            for (d, row) in rows.iter().enumerate() {
+                for (lane, value) in row.iter().enumerate() {
+                    answer(lane, p as usize, d, *value);
                 }
-                values[ri + j - fi] = sum / values[rj + j - fj];
             }
-            let mut diag = values[ri + i - fi];
-            for k in fi..i {
-                let l = values[ri + k - fi];
-                diag -= l * l;
-            }
-            if !(diag > 0.0) {
-                return false;
-            }
-            values[ri + i - fi] = diag.sqrt();
         }
         true
     }
 
     /// Solves `A x = b` with the last factorization (`b` and `x` per particle).
+    ///
+    /// SimpleEngine: in single precision when the matrix is well enough conditioned for it: half
+    /// the memory to read, twice the terms at a time.
     pub fn solve(&mut self, b: &[Vector], x: &mut [Vector]) {
-        let Self {
-            perm,
-            first,
-            row_start,
-            values,
-            scratch,
-            ..
-        } = self;
-        let n_dofs = first.len();
-        for (i, &p) in perm.iter().enumerate() {
-            for d in 0..DIM {
-                scratch[i * DIM + d] = b[p as usize][d];
-            }
-        }
-        // Forward: L y = b.
-        for i in 0..n_dofs {
-            let fi = first[i] as usize;
-            let ri = row_start[i];
-            let mut sum = scratch[i];
-            if fi < i {
-                let row = &values[ri..ri + i - fi];
-                sum -= dot(row, &scratch[fi..i]);
-            }
-            scratch[i] = sum / values[ri + i - fi];
-        }
-        // Backward: Lᵀ x = y.
-        for i in (0..n_dofs).rev() {
-            let fi = first[i] as usize;
-            let ri = row_start[i];
-            let xi = scratch[i] / values[ri + i - fi];
-            scratch[i] = xi;
-            let row = &values[ri..ri + i - fi];
-            for (y, l) in scratch[fi..i].iter_mut().zip(row) {
-                *y -= l * xi;
-            }
-        }
-        for (i, &p) in perm.iter().enumerate() {
-            for d in 0..DIM {
-                x[p as usize][d] = scratch[i * DIM + d];
-            }
+        if self.narrow.is_empty() {
+            gather(&self.perm, b, &mut self.scratch, |v| v);
+            solve_rows(&self.first, &self.row_start, &self.values, &mut self.scratch);
+            scatter(&self.perm, &self.scratch, x, |v| v);
+        } else {
+            gather(&self.perm, b, &mut self.narrow_scratch, |v| v as f32);
+            solve_rows(&self.first, &self.row_start, &self.narrow, &mut self.narrow_scratch);
+            scatter(&self.perm, &self.narrow_scratch, x, |v| v as Real);
         }
     }
 }
 
-/// SimpleEngine: the dot product, eight terms at a time so that the processor's vectors serve; the
-/// order of the additions is fixed, the result is the same everywhere.
-#[inline]
-fn dot(a: &[Real], b: &[Real]) -> Real {
-    let (a8, a_end) = a.as_chunks::<8>();
-    let (b8, b_end) = b.as_chunks::<8>();
-    let mut acc = [0.0 as Real; 8];
-    for (x, y) in a8.iter().zip(b8) {
-        for k in 0..8 {
-            acc[k] += x[k] * y[k];
+/// SimpleEngine: largest ratio between the pivots of a matrix solved in single precision: past it
+/// the rounding would show in the softest motions.
+const NARROW_RATIO: f32 = 1.0e5;
+
+/// SimpleEngine: particles answered at once by [`SkylineCholesky::solve_units`], and the systems
+/// solved side by side for them.
+pub(crate) const BATCH: usize = 8;
+const LANES: usize = BATCH * DIM;
+
+/// SimpleEngine: `out −= u · weight`, lane by lane.
+#[inline(always)]
+fn subtract_scaled(out: &mut [f32; LANES], u: &[f32; LANES], weight: f32) {
+    let u = *u;
+    let mut sum = *out;
+    for (o, u) in sum.iter_mut().zip(&u) {
+        *o -= *u * weight;
+    }
+    *out = sum;
+}
+
+/// SimpleEngine: Cholesky in place, [`LANES`] rows at a time side by side: they are solved
+/// together against the rows above (a forward substitution), then among themselves. `false` when
+/// the matrix is not positive definite.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN pivot must fail the factorization.
+fn factorize_lanes(
+    first: &[u32],
+    row_start: &[usize],
+    values: &mut [f32],
+    lanes: &mut Vec<[f32; LANES]>,
+) -> bool {
+    #[inline(always)]
+    fn run(
+        first: &[u32],
+        row_start: &[usize],
+        values: &mut [f32],
+        lanes: &mut [[f32; LANES]],
+    ) -> bool {
+        let n = first.len();
+        for start in (0..n).step_by(LANES) {
+            let end = (start + LANES).min(n);
+            let from = first[start..end].iter().min().map_or(start, |f| *f as usize);
+            lanes[from..end].fill([0.0; LANES]);
+            for (lane, r) in (start..end).enumerate() {
+                let fr = first[r] as usize;
+                for (x, v) in lanes[fr..=r].iter_mut().zip(&values[row_start[r]..]) {
+                    x[lane] = *v;
+                }
+            }
+            for j in from..start {
+                let fj = first[j] as usize;
+                let k0 = fj.max(from);
+                let row = &values[row_start[j] + k0 - fj..row_start[j] + j - fj + 1];
+                let Some((pivot, row)) = row.split_last() else { continue };
+                let (above, rest) = lanes.split_at_mut(j);
+                let mut sum = rest[0];
+                for (l, y) in row.iter().zip(&above[k0..]) {
+                    subtract_scaled(&mut sum, y, *l);
+                }
+                let inv = 1.0 / *pivot;
+                for v in &mut sum {
+                    *v *= inv;
+                }
+                rest[0] = sum;
+            }
+            let count = end - start;
+            let (above, block) = lanes[from..end].split_at_mut(start - from);
+            for x in above.iter() {
+                for (d, w) in block.iter_mut().zip(x) {
+                    subtract_scaled(d, x, *w);
+                }
+            }
+            for c in 0..count {
+                let pivot = block[c][c];
+                if !(pivot > 0.0) {
+                    return false;
+                }
+                let inv = 1.0 / f32::sqrt(pivot);
+                for v in &mut block[c] {
+                    *v *= inv;
+                }
+                let (done, rest) = block.split_at_mut(c + 1);
+                let x = &done[c];
+                for (d, o) in rest.iter_mut().zip(&x[c + 1..]) {
+                    subtract_scaled(d, x, *o);
+                }
+            }
+            for (lane, r) in (start..end).enumerate() {
+                let fr = first[r] as usize;
+                for (x, v) in lanes[fr..=r].iter().zip(&mut values[row_start[r]..]) {
+                    *v = x[lane];
+                }
+            }
+        }
+        true
+    }
+    lanes.resize(first.len(), [0.0; LANES]);
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    {
+        #[target_feature(enable = "avx2")]
+        fn wide(
+            first: &[u32],
+            row_start: &[usize],
+            values: &mut [f32],
+            lanes: &mut [[f32; LANES]],
+        ) -> bool {
+            run(first, row_start, values, lanes)
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has these instructions.
+            return unsafe { wide(first, row_start, values, lanes) };
         }
     }
-    let end: Real = a_end.iter().zip(b_end).map(|(x, y)| x * y).sum();
-    acc.iter().sum::<Real>() + end
+    run(first, row_start, values, lanes)
+}
+
+/// SimpleEngine: [`solve_rows`] for [`LANES`] right-hand sides at once, all zero before `start`.
+fn solve_lanes(
+    first: &[u32],
+    row_start: &[usize],
+    values: &[f32],
+    start: usize,
+    x: &mut [[f32; LANES]],
+) {
+    #[inline(always)]
+    fn run(
+        first: &[u32],
+        row_start: &[usize],
+        values: &[f32],
+        start: usize,
+        x: &mut [[f32; LANES]],
+    ) {
+        let n = first.len();
+        for i in start..n {
+            let fi = first[i] as usize;
+            let from = fi.max(start);
+            let row = &values[row_start[i] + from - fi..row_start[i] + i - fi + 1];
+            let Some((pivot, row)) = row.split_last() else { continue };
+            let (above, rest) = x.split_at_mut(i);
+            let mut sum = rest[0];
+            for (l, y) in row.iter().zip(&above[from..]) {
+                subtract_scaled(&mut sum, y, *l);
+            }
+            for v in &mut sum {
+                *v /= *pivot;
+            }
+            rest[0] = sum;
+        }
+        for i in (0..n).rev() {
+            let fi = first[i] as usize;
+            let row = &values[row_start[i]..row_start[i] + i - fi + 1];
+            let Some((pivot, row)) = row.split_last() else { continue };
+            let (above, rest) = x.split_at_mut(i);
+            let mut xi = rest[0];
+            for v in &mut xi {
+                *v /= *pivot;
+            }
+            rest[0] = xi;
+            for (l, y) in row.iter().zip(&mut above[fi..]) {
+                subtract_scaled(y, &xi, *l);
+            }
+        }
+    }
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    {
+        #[target_feature(enable = "avx2")]
+        fn wide(
+            first: &[u32],
+            row_start: &[usize],
+            values: &[f32],
+            start: usize,
+            x: &mut [[f32; LANES]],
+        ) {
+            run(first, row_start, values, start, x);
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has these instructions.
+            return unsafe { wide(first, row_start, values, start, x) };
+        }
+    }
+    run(first, row_start, values, start, x);
+}
+
+fn gather<T>(perm: &[u32], b: &[Vector], out: &mut [T], cast: impl Fn(Real) -> T) {
+    for (o, &p) in out.chunks_exact_mut(DIM).zip(perm) {
+        let v = b[p as usize];
+        for (d, o) in o.iter_mut().enumerate() {
+            *o = cast(v[d]);
+        }
+    }
+}
+
+fn scatter<T: Copy>(perm: &[u32], y: &[T], x: &mut [Vector], cast: impl Fn(T) -> Real) {
+    for (y, &p) in y.chunks_exact(DIM).zip(perm) {
+        for (d, y) in y.iter().enumerate() {
+            x[p as usize][d] = cast(*y);
+        }
+    }
+}
+
+/// SimpleEngine: `L Lᵀ x = b` in place, on the widest vectors of the processor. The operations and
+/// their order are the same on all of them, and so is the result.
+fn solve_rows<T: Number>(first: &[u32], row_start: &[usize], values: &[T], x: &mut [T]) {
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    {
+        #[target_feature(enable = "avx2")]
+        fn wide<T: Number>(first: &[u32], row_start: &[usize], values: &[T], x: &mut [T]) {
+            solve_rows_with(first, row_start, values, x);
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has these instructions.
+            return unsafe { wide(first, row_start, values, x) };
+        }
+    }
+    solve_rows_with(first, row_start, values, x);
+}
+
+#[inline(always)]
+fn solve_rows_with<T: Number>(first: &[u32], row_start: &[usize], values: &[T], x: &mut [T]) {
+    let n = first.len();
+    // Forward: L y = b.
+    for i in 0..n {
+        let fi = first[i] as usize;
+        let row = &values[row_start[i]..row_start[i] + i - fi + 1];
+        let Some((pivot, row)) = row.split_last() else { continue };
+        let sum = x[i] - dot(row, &x[fi..i]);
+        x[i] = sum / *pivot;
+    }
+    // Backward: Lᵀ x = y.
+    for i in (0..n).rev() {
+        let fi = first[i] as usize;
+        let row = &values[row_start[i]..row_start[i] + i - fi + 1];
+        let Some((pivot, row)) = row.split_last() else { continue };
+        let xi = x[i] / *pivot;
+        x[i] = xi;
+        for (y, l) in x[fi..i].iter_mut().zip(row) {
+            *y = *y - *l * xi;
+        }
+    }
+}
+
+/// SimpleEngine: row-oriented Cholesky in place, on the widest vectors of the processor (see
+/// [`solve_rows`]); `false` when the matrix is not positive definite.
+fn factorize_rows<T: Number>(first: &[u32], row_start: &[usize], values: &mut [T]) -> bool {
+    #[cfg(all(target_arch = "x86_64", feature = "std"))]
+    {
+        #[target_feature(enable = "avx2")]
+        fn wide<T: Number>(first: &[u32], row_start: &[usize], values: &mut [T]) -> bool {
+            factorize_rows_with(first, row_start, values)
+        }
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: the processor has these instructions.
+            return unsafe { wide(first, row_start, values) };
+        }
+    }
+    factorize_rows_with(first, row_start, values)
+}
+
+#[inline(always)]
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // A NaN pivot must fail the factorization.
+fn factorize_rows_with<T: Number>(
+    first: &[u32],
+    row_start: &[usize],
+    values: &mut [T],
+) -> bool {
+    // Row `i` of `L` from the rows above it, all inside the envelope.
+    for i in 0..first.len() {
+        let fi = first[i] as usize;
+        let (above, row) = values.split_at_mut(row_start[i]);
+        let row = &mut row[..i - fi + 1];
+        for j in fi..i {
+            let fj = first[j] as usize;
+            let other = &above[row_start[j]..row_start[j] + j - fj + 1];
+            let k0 = fi.max(fj);
+            let sum = row[j - fi] - dot(&row[k0 - fi..j - fi], &other[k0 - fj..j - fj]);
+            row[j - fi] = sum / other[j - fj];
+        }
+        let left = &row[..i - fi];
+        let diag = row[i - fi] - dot(left, left);
+        if !(diag > T::ZERO) {
+            return false;
+        }
+        row[i - fi] = diag.sqrt();
+    }
+    true
+}
+
+/// SimpleEngine: the two precisions of the solves.
+trait Number:
+    Copy
+    + PartialOrd
+    + core::ops::Add<Output = Self>
+    + core::ops::Sub<Output = Self>
+    + core::ops::Mul<Output = Self>
+    + core::ops::Div<Output = Self>
+{
+    const ZERO: Self;
+    fn sqrt(self) -> Self;
+}
+
+impl Number for f32 {
+    const ZERO: Self = 0.0;
+    fn sqrt(self) -> Self {
+        f32::sqrt(self)
+    }
+}
+
+impl Number for f64 {
+    const ZERO: Self = 0.0;
+    fn sqrt(self) -> Self {
+        f64::sqrt(self)
+    }
+}
+
+/// SimpleEngine: the dot product, sixteen terms at a time so that the processor's vectors serve;
+/// the order of the additions is fixed, the result is the same everywhere.
+#[inline(always)]
+fn dot<T: Number>(a: &[T], b: &[T]) -> T {
+    let (a16, a_end) = a.as_chunks::<16>();
+    let (b16, b_end) = b.as_chunks::<16>();
+    let mut acc = [T::ZERO; 16];
+    for (x, y) in a16.iter().zip(b16) {
+        for k in 0..16 {
+            acc[k] = acc[k] + x[k] * y[k];
+        }
+    }
+    let mut sum = T::ZERO;
+    for (x, y) in a_end.iter().zip(b_end) {
+        sum = sum + *x * *y;
+    }
+    for width in [8, 4, 2, 1] {
+        for k in 0..width {
+            acc[k] = acc[k] + acc[k + width];
+        }
+    }
+    sum + acc[0]
 }
 
 /// The reverse Cuthill-McKee ordering of a graph (new index to node): a breadth-first order
@@ -365,6 +692,8 @@ mod tests {
             let err = (ax[k] - rhs[k]).length();
             assert!(err < 1.0e-4, "residual {err} at row {k}");
         }
-        assert_eq!(x[id(3, 2) as usize], rhs[id(3, 2) as usize]);
+        // SimpleEngine: exact but for the rounding of single precision.
+        let pinned = id(3, 2) as usize;
+        assert!((x[pinned] - rhs[pinned]).length() < 1.0e-7);
     }
 }
