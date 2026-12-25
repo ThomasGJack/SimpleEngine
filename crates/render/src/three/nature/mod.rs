@@ -29,6 +29,7 @@ use heavens::HeavensUniform;
 use crate::three::clouds::shade_source;
 use crate::three::cover;
 use crate::three::post::{SceneWrite, scene_targets};
+use crate::three::rain::RainRenderer;
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -46,6 +47,8 @@ pub struct Sky {
     pub fog_height: f32,
     /// Précipitations (0 à 1).
     pub precipitation: f32,
+    /// Pluie (mm/h) ; 0 : déduite de `precipitation`.
+    pub rain_rate: f32,
     /// `true` : il neige (sinon il pleut, si `precipitation` > 0).
     pub snowing: bool,
     /// Neige accumulée au sol et sur la végétation (0 à 1).
@@ -82,6 +85,7 @@ impl Default for Sky {
             fog_density: 0.0004,
             fog_height: 400.0,
             precipitation: 0.0,
+            rain_rate: 0.0,
             snowing: false,
             snow_cover: 0.0,
             wind: Vec2::new(2.0, 1.0),
@@ -103,6 +107,19 @@ impl Sky {
     #[must_use]
     pub fn to_sun(&self) -> Vec3 {
         (-self.sun_direction).normalize_or(Vec3::Y)
+    }
+
+    /// Pluie qui tombe (mm/h), 0 s'il neige.
+    #[must_use]
+    pub fn rain(&self) -> f32 {
+        if self.snowing || self.vacuum > 0.0 {
+            0.0
+        } else if self.rain_rate > 0.0 {
+            self.rain_rate
+        } else {
+            // L'inverse de la clarté perdue sous la pluie (`se_look::weather_at`).
+            -12.0 * (1.0 - self.precipitation.clamp(0.0, 0.985)).ln()
+        }
     }
 
     /// 1 la nuit, 0 le jour (transition au crépuscule).
@@ -542,6 +559,46 @@ impl NatureTargets {
             shader,
             (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
             (1, false, SceneWrite::Veil),
+        )
+    }
+
+    /// Pipeline de petites bandes (gouttes, brume) par-dessus les mêmes images.
+    pub(crate) fn strip_pipeline(
+        device: &wgpu::Device,
+        (label, layout): (&str, &wgpu::PipelineLayout),
+        (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+    ) -> RenderPipeline {
+        let targets = scene_targets(
+            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            SceneWrite::Veil,
+        );
+        let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
+        crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(vs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..wgpu::PrimitiveState::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &resolved,
+                }),
+                multiview_mask: None,
+                cache: None,
+            },
         )
     }
 
@@ -1141,14 +1198,20 @@ impl NatureRenderer {
         }
     }
 
-    /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
+    /// Dispositions de la passe par-dessus l'image : ciel, profondeur, abri.
+    pub(crate) fn over_layouts(&self) -> [&wgpu::BindGroupLayout; 3] {
+        [&self.layout, &self.depth_layout, &self.cover_layout]
+    }
+
+    /// Brouillard, neige et pluie, dans une passe à part qui lit la profondeur `depth`.
     /// `targets` : image HDR, lumière indirecte et reflet ; `cover` : abri de la pluie.
-    pub fn draw_post(
+    pub(crate) fn draw_post(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (targets, depth): ([&wgpu::TextureView; 3], &wgpu::TextureView),
         cover: (&wgpu::TextureView, &wgpu::Buffer),
+        rain: &RainRenderer,
     ) {
         let cover_group = cover::group(&gpu.device, &self.cover_layout, cover);
         let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1165,6 +1228,7 @@ impl NatureRenderer {
         pass.set_bind_group(1, &depth_group, &[]);
         pass.set_bind_group(2, &cover_group, &[]);
         pass.draw(0..3, 0..1);
+        rain.draw(&mut pass);
     }
 }
 

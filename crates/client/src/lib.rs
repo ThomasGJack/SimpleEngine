@@ -90,6 +90,8 @@ pub mod pong;
 mod preload;
 pub mod race_net;
 pub mod race_view;
+mod rain_sound;
+mod rain_view;
 pub mod reader;
 pub mod render_thread;
 mod smoke_fire;

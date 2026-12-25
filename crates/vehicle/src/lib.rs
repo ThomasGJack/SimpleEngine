@@ -57,6 +57,8 @@ pub mod paint;
 pub mod params;
 pub mod parked;
 pub mod physics;
+pub mod puddles;
+pub mod rain_trial;
 pub mod real;
 pub mod righting;
 pub mod road;
@@ -105,6 +107,8 @@ pub use params::{
     BoatParams, CarParams, HorseParams, MotoParams, PlaneParams, VehicleKind, VehicleParams,
 };
 pub use physics::{GRAVITY, initial_state, resting_height, step, step_hull};
+pub use puddles::Puddles;
+pub use rain_trial::{RainMoment, RainReport, RainTrial, rain_trial};
 pub use real::{CarState, PRESETS, RealCarParams};
 pub use road::road_weather;
 pub use seats::{

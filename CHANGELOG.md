@@ -8,6 +8,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Ajouté
 - **Le break Cévenne redessiné, neuf comme en concession.** Carrosserie aux plis francs, projecteurs à trois modules, bandeau de feux sur toute la largeur, jantes de 19 pouces à doubles branches, disques percés, pneus au flanc marqué, sièges sport matelassés aux coutures posées point par point, peinture à paillettes. Dessin entièrement original ; conduite, animations et commandes inchangées.
+- **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
+- **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
+- **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.
+- **Des éclairs en plusieurs décharges**, dont la lumière tremble, et **le bruit de la pluie** : gouttes, averse, tambour sur un toit ou dans l'habitacle.
+- **Essai de pluie mesuré** : `rain_trial` donne minute par minute l'eau au sol, l'adhérence, la distance d'arrêt et le temps de séchage.
 - **Des dérapages qui suivent le sol.** Chaque roue a son bruit : la gomme crisse sur le goudron et le béton, saute de pavé en pavé, fait claquer les cailloux, frotte sourdement sur l'herbe et chuinte sur une route mouillée. Le crissement est calculé (la gomme colle, se tend, lâche) et réglé contre de vrais dérapages enregistrés.
 - **Fumée, poussière et traces de pneus.** Fumée de gomme et traces noires sur sol dur, poussière et cailloux sur le gravier, mottes et brins d'herbe sur la pelouse, gerbes d'eau sous la pluie. Toutes les voitures et les motos en profitent sans réglage, en solo comme en ligne. « Mets plus de fumée à cette voiture » : outil MCP `vehicle_tyres`, composant `TyreEffects`.
 - **De vraies cordes.** Ficelle, corde, câble d'acier, chaîne, élastique et tuyau pendent, s'enroulent, frottent, s'usent et cassent à leur vraie charge ; poulies et treuils démultiplient l'effort. « Attache la caisse à la grue avec un câble » suffit (`rope_create`, `rope_set`, `rope_state`).
@@ -25,7 +30,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des corps en chair.** Un personnage qui tombe s'écrase au sol, ballotte et reprend sa forme : cuisses, ventre et dos cèdent là où ils touchent, sans traverser le sol. Ses muscles gonflent quand ils se tendent. Tous les personnages en profitent sans réglage, modèles importés compris ; corpulence et fermeté se règlent. La peau n'est calculée qu'une fois par image, et plus du tout quand le corps est immobile.
 - **Sept chutes de référence prêtes à lancer** : trébuchement, poussée, malaise, escalier, chute à plat, saut et roulade, pente. « Fais tomber ce personnage dans l'escalier et montre ses muscles » monte la scène, la joue et donne la force au sol, la vitesse du bassin et l'écrasement de la chair, comparés à une vidéo.
 - **Voir l'intérieur d'un corps** : muscles colorés selon leur tension, os et articulations selon leur butée, carte de déformation, vues côte à côte et film au ralenti. Par l'IA (`body_study`, `body_views`, `body_film`), en Luau (`body.study`) ou dans la section **Corps** de l'inspecteur.
-- **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
+- **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code. Résultats sur RTX 5070 Ti dans `docs/fidelite.md` : 251 mesures sur 252 dans leur tolérance, mode court en 85 secondes.
 - **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
 - **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.
 - **Objets creux** : `hollow` d'un `Collider3d`, de 0 (plein) à 1 (ballon, tuyau). Le poids ne change pas, l'objet est plus dur à faire tourner.
@@ -54,6 +59,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
+- **La part de l'ECS dans le tick** : `get_tick_profile` dit combien de temps prennent le lancement des systèmes, leurs conditions et l'application des commandes. Le tableau de fidélité suit aussi la vitesse de l'ECS sur chaque machine.
+- **README, wiki et site** : ils présentent `se_ecs`, notre copie améliorée, au lieu de `bevy_ecs`. La licence et les auteurs de Bevy restent cités.
 
 - **Des sons comparés à de vrais objets.** « Compare le bruit de ce verre à la référence » (`sound_reference`) juge le calcul contre six objets frappés en laboratoire, et rend l'écart, les deux spectres et les deux sons. Le même outil juge vos propres enregistrements d'objets, de pas et de moteurs, posés dans `references/sons` avec une courte fiche.
 - **« Lequel est le vrai ? »** : dans le panneau « Fidélité », dix paires à écouter, l'enregistrement contre le calcul. L'IA prépare le même essai avec `sound_blind_test`.
@@ -61,13 +68,15 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
-- **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+- **Une ville vivante demande environ un quart de temps de calcul en moins au serveur.** Piétons, circulation et envoi aux joueurs ne refont plus le travail qui ne change rien. Le résultat est identique.
+- **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
+- **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
 - **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
 - **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
 - **Objets mous deux à quatre fois plus rapides** (mesuré sur quatre cœurs de serveur) : chaque objet ne recalcule que ce qui a assez bougé, et les objets isolés se partagent entre les cœurs. Volume à moins de 0,04 % du calcul complet. Un bloc mou posé sur un autre finit en moyenne à environ 4 mm du calcul complet.
 - **Le bruit des chocs est plus juste.** Une plaque jetée vibre par ses bords libres : ses notes sont à 1 à 3 % près de celles mesurées, au lieu de 45 à 96 %. Un verre ou un bol sonne comme un verre. Un objet tenu, posé ou en vol s'éteint différemment, le choc lui-même s'entend, et une plaque est plus forte de face que par la tranche.
 - **Cent bruits de choc à la fois**, au lieu de 32, pour deux fois et demie moins de calculs : les 16 plus forts gardent tout leur relief au casque, les autres leur volume, leur distance et leur côté.
-- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, avec le même résultat au bit près. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent environ dix fois moins qu'avant ce changement.
+- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, sans changer leur trajet. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent plus de vingt fois moins.
 
 ### Interne
 - **Protocole réseau 29** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil ; cordes et ponts suspendus.
@@ -75,6 +84,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
+- Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
+- **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
 - **Un sol en terre (`earth`) comptait comme du goudron** : la voiture y adhérait et y crissait comme sur la route. Il glisse maintenant comme de la terre. La pelouse de la piste d'essais est devenue de la vraie herbe.
 - Deux objets mous qui se touchaient ne donnaient pas le même résultat à chaque lancement ; il est maintenant identique, quel que soit le nombre de cœurs.
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
@@ -97,6 +109,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : bien moins de grain dans les reflets d'une boule chromée** (environ 40 % de moins à l'arrêt, un quart en marchant). Il en reste quand la caméra tourne très vite.
 - **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
+- **Plus de petits triangles gris sur une vitre au soleil.** Penchée par rapport au soleil, elle se faisait de l'ombre à elle-même par endroits.
 - **Lumière ultra : des vitres lisses.** Un pare-brise au soleil n'est plus moucheté de points clairs.
 - **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
 - **Une capture est aussi lisse que le jeu.** L'outil `screenshot` dessine plusieurs images de la même scène figée : fini les joints de carrosserie et les nuages en pointillés.

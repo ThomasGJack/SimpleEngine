@@ -29,7 +29,6 @@ pub const MAX_SWITCHES: usize = 64;
 #[serde(rename_all = "snake_case")]
 pub enum Wipers {
     /// À l'arrêt, en bas de la vitre.
-    #[default]
     Off,
     /// Un passage de temps en temps.
     Pause,
@@ -37,6 +36,23 @@ pub enum Wipers {
     Slow,
     /// Rapides.
     Fast,
+    /// Un capteur de pluie choisit.
+    #[default]
+    Auto,
+}
+
+impl Wipers {
+    /// Balayage sous `rain` mm/h : le réglage, ou ce que choisit le capteur.
+    #[must_use]
+    pub fn under(self, rain: f32) -> Self {
+        match self {
+            Self::Auto if rain < 0.2 => Self::Off,
+            Self::Auto if rain < 3.0 => Self::Pause,
+            Self::Auto if rain < 15.0 => Self::Slow,
+            Self::Auto => Self::Fast,
+            own => own,
+        }
+    }
 }
 
 /// Boîte de vitesses.
@@ -95,7 +111,7 @@ impl Default for VehicleEquipment {
             windows: [0.0; 4],
             hood: 0.0,
             trunk: 0.0,
-            wipers: Wipers::Off,
+            wipers: Wipers::Auto,
             rear_wiper: false,
             parking_brake: false,
             aids: true,

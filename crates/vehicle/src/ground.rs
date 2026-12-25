@@ -100,6 +100,13 @@ pub trait Ground: Send + Sync {
         self.surface(x, z)
     }
 
+    /// Film et flaque laissés par la pluie sous un point posé au sol (phase 194). Par défaut :
+    /// inconnus, l'eau de la route vient alors de la météo.
+    fn puddle(&self, at: Vec3) -> Option<se_sky::Puddle> {
+        let _ = at;
+        None
+    }
+
     /// Sol qu'un engin peut creuser au point `at`, posé sur le sol, et sa hauteur du moment.
     /// Par défaut : aucun.
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
@@ -249,6 +256,10 @@ impl Ground for AtLevel<'_> {
 
     fn rails(&self) -> &[Arc<Rail>] {
         self.ground.rails()
+    }
+
+    fn puddle(&self, at: Vec3) -> Option<se_sky::Puddle> {
+        self.ground.puddle(at)
     }
 
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {

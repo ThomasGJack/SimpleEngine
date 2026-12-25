@@ -125,6 +125,55 @@ pub fn aquaplaning_speed(pressure: f32) -> f32 {
     17.6 * pressure.max(0.1).sqrt()
 }
 
+/// Eau (mm) au-delà de laquelle un pneu flotte à la vitesse de Horne ; plus mince, l'eau a le
+/// temps de s'échapper et la vitesse monte (Huebner et al., 1986 : hauteur à la puissance −0,259).
+const FLOODED: f32 = 2.5;
+/// Profondeur (mm) des sculptures d'un pneu neuf, et d'un pneu usé jusqu'à la corde du témoin.
+const NEW_TREAD: f32 = 8.0;
+const BALD_TREAD: f32 = 1.6;
+
+/// Profondeur (mm) des sculptures d'un pneu usé à `wear`.
+#[must_use]
+pub fn tread_depth(wear: f32) -> f32 {
+    NEW_TREAD - (NEW_TREAD - BALD_TREAD) * wear.clamp(0.0, 1.0)
+}
+
+/// Vitesse (m/s) à laquelle un pneu gonflé à `pressure` bar perd le contact dans `depth` mm d'eau.
+/// Au-dessus des sculptures, la relation de Horne ; en dessous, les sculptures évacuent une part
+/// de l'eau (Gallaway et al., 1979 : leur profondeur à la puissance 0,06).
+#[must_use]
+pub fn floating_speed(pressure: f32, depth: f32, tread: f32) -> f32 {
+    let thin = (FLOODED / depth.max(0.01)).max(1.0).powf(0.259);
+    // Trente-deuxièmes de pouce, l'unité de la relation.
+    let grooves = (tread.max(0.0) / 0.794 + 1.0).powf(0.06);
+    let room = (1.0 - depth / tread.max(0.1)).clamp(0.0, 1.0);
+    aquaplaning_speed(pressure) * thin * (1.0 + (grooves - 1.0) * room)
+}
+
+/// Freinage (N) de l'eau qu'un pneu large de `width` m pousse devant lui.
+#[must_use]
+pub fn water_drag(width: f32, depth: f32, speed: f32) -> f32 {
+    0.5 * 1000.0 * width * depth.max(0.0) * 0.001 * speed * speed
+}
+
+/// Eau sous une roue.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct UnderWheel {
+    /// Route mouillée (0 sèche, 1 trempée).
+    pub wet: f32,
+    /// Hauteur d'eau (mm), si elle est connue.
+    pub depth: Option<f32>,
+}
+
+impl From<f32> for UnderWheel {
+    fn from(wet: f32) -> Self {
+        Self { wet, depth: None }
+    }
+}
+
+/// Largeur (m) d'un pneu de voiture.
+const TYRE_WIDTH: f32 = 0.2;
+
 impl Tyre {
     /// Pneu dans son état du moment, sur un revêtement donné. `air` : voir [`hot_pressure`] ;
     /// `flat` : voir [`flatness`], 1 pour un pneu éclaté.
@@ -133,21 +182,32 @@ impl Tyre {
     pub fn new(
         p: &RealCarParams,
         on: SurfaceGrip,
-        wet: f32,
+        water: impl Into<UnderWheel>,
         speed: f32,
         temperature: f32,
         wear: f32,
         (air, flat): (f32, f32),
         nominal: f32,
     ) -> Self {
+        let UnderWheel { wet, depth } = water.into();
         let pressure = hot_pressure(p.tyre_pressure, air, temperature);
         // Trop ou trop peu gonflé : moins de gomme au sol.
         let inflated = pressure / (p.tyre_best_pressure * 1.1).max(0.1);
         let gap = inflated - 1.0;
         let inflation = (1.0 - 0.25 * gap * gap).max(0.6);
         let worn = 1.0 - 0.2 * ((wear - 0.8) / 0.2).clamp(0.0, 1.0) - 0.3 * wear * wet;
-        let float = ((speed / aquaplaning_speed(pressure) - 0.8) / 0.4).clamp(0.0, 1.0);
-        let water = 1.0 - 0.7 * float * wet * wet;
+        let past = |floating: f32| ((speed / floating - 0.8) / 0.4).clamp(0.0, 1.0);
+        let water = match depth {
+            // Une mince pellicule laisse toujours toucher les grains du bitume.
+            Some(mm) => {
+                let lost = 0.7 + 0.2 * (mm / FLOODED).min(1.0);
+                1.0 - lost * past(floating_speed(pressure, mm, tread_depth(wear)))
+            }
+            None => 1.0 - 0.7 * past(aquaplaning_speed(pressure)) * wet * wet,
+        };
+        let pushed = depth.map_or(0.0, |mm| {
+            water_drag(TYRE_WIDTH, mm, speed) / nominal.max(1.0)
+        });
         let blend = |full: f32, empty: f32| full + (empty - full) * flat;
         let mu = p.tyre_grip
             * on.grip
@@ -158,7 +218,8 @@ impl Tyre {
         let soft = on.softness * (1.0 / inflated.max(0.01)).clamp(0.3, 3.0).powf(0.3);
         let rolling =
             p.rolling_resistance * on.rolling * (1.0 / inflated.max(0.01)).clamp(0.3, 4.0)
-                + 0.12 * flat;
+                + 0.12 * flat
+                + pushed;
         let peak_angle = p.tyre_peak_angle * soft * blend(1.0, 2.5);
         Self {
             mu: mu.max(0.01),
@@ -337,5 +398,18 @@ mod tests {
             s = heat_and_wear(&p, s, 0.0, 0.0, 20.0, 0.0, 0.05);
         }
         assert!((s.0 - 20.0).abs() < 1.0, "{s:?}");
+    }
+
+    #[test]
+    fn depth_tread_and_pressure_decide_when_a_tyre_floats() {
+        let kmh = |bar, mm, tread| floating_speed(bar, mm, tread) * 3.6;
+        // Route inondée : Horne, quelle que soit la sculpture.
+        assert!((kmh(2.3, 10.0, 8.0) - 96.0).abs() < 2.0);
+        assert!((kmh(2.3, 10.0, 1.6) - 96.0).abs() < 2.0);
+        assert!(kmh(2.3, 0.5, 8.0) > 130.0);
+        assert!(kmh(2.3, 3.0, 8.0) > kmh(2.3, 3.0, 1.6) + 2.0);
+        assert!(kmh(1.6, 3.0, 8.0) < kmh(2.3, 3.0, 8.0) - 10.0);
+        // 1 cm d'eau à 72 km/h : 400 N par roue.
+        assert!((water_drag(0.2, 10.0, 20.0) - 400.0).abs() < 1.0);
     }
 }

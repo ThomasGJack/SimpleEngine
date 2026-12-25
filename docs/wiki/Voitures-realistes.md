@@ -125,6 +125,8 @@ Tiens **R** une seconde (croix du bas sur la manette, **Redresser** sur l'écran
 ## Sol, météo et chocs
 
 - L'adhérence change avec le sol : asphalte, terre, herbe, sable, neige, glace. La pluie et la neige de la scène comptent aussi.
+- Sous la pluie, chaque roue sent l'eau qu'elle traverse. Dans une flaque, un pneu à 2,3 bar flotte vers 96 km/h ; un pneu usé ou mou flotte plus tôt.
+- Les essuie-glaces partent seuls quand il pleut. `vehicle_equip` avec `wipers` les règle (`auto`, `off`, `pause`, `slow`, `fast`).
 - Deux véhicules qui se percutent réagissent selon leur masse, leur vitesse et l'endroit du choc. Tous les joueurs voient le même choc.
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.

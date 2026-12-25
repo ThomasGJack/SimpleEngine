@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use glam::{DVec3, Quat, Vec2, Vec3};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
-use se_ecs::query::{Has, With, Without};
+use se_ecs::query::{Has, QueryData, QueryFilter, QueryState, With, Without};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_ecs::{
@@ -26,6 +26,7 @@ use crate::hull::{Placed, VehicleHull};
 use crate::land::dig::{Earth, earth};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
+use crate::puddles::Puddles;
 use crate::state::VehicleState;
 use crate::surface::Surface;
 
@@ -58,6 +59,31 @@ pub(crate) fn any<T: Component>(world: &World) -> bool {
     })
 }
 
+/// Requête gardée d'un tick à l'autre : la préparer coûte plus que parcourir cent véhicules.
+#[derive(Resource)]
+struct Kept<D: QueryData + 'static, F: QueryFilter + 'static>(Option<QueryState<D, F>>);
+
+/// Lit `world` avec la requête `D`, `F`, préparée une seule fois par monde.
+pub(crate) fn kept<D, F, R>(
+    world: &mut World,
+    read: impl FnOnce(&mut QueryState<D, F>, &World) -> R,
+) -> R
+where
+    D: QueryData + 'static,
+    F: QueryFilter + 'static,
+{
+    let known = world
+        .get_resource_mut::<Kept<D, F>>()
+        .and_then(|mut k| k.0.take());
+    let mut query = known.unwrap_or_else(|| world.query_filtered::<D, F>());
+    let out = read(&mut query, world);
+    match world.get_resource_mut::<Kept<D, F>>() {
+        Some(mut k) => k.0 = Some(query),
+        None => world.insert_resource(Kept(Some(query))),
+    }
+    out
+}
+
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
 const WALKABLE_Y: f32 = 0.6;
 /// Hauteur (m) au-dessus de la position du véhicule d'où partent les rayons vers le sol.
@@ -83,6 +109,7 @@ pub struct WorldGround<'a> {
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
     basins: Option<&'a se_liquid::Basins>,
+    puddles: Option<&'a Puddles>,
     base: GroundResource,
     exclude: Option<Entity>,
     origin: DVec3,
@@ -100,6 +127,7 @@ impl<'a> WorldGround<'a> {
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
             basins: world.get_resource::<se_liquid::Basins>(),
+            puddles: world.get_resource::<Puddles>(),
             base: GroundResource::of(world),
             exclude: vehicle,
             origin: DVec3::ZERO,
@@ -112,6 +140,18 @@ impl<'a> WorldGround<'a> {
         let (x, z) = self.place(x, z);
         self.basins?
             .surface_exactly(DVec3::new(x, f64::from(SKY), z))
+    }
+
+    /// Point du monde d'où ce sol est mesuré.
+    pub(crate) fn start(&self) -> DVec3 {
+        self.origin
+    }
+
+    /// Hauteur et revêtement de ce que la pluie touche en premier en (x, z).
+    pub(crate) fn top(&self, x: f32, z: f32) -> (f32, Surface) {
+        let height = (self.hit(x, z, DEPTH, 2.0 * DEPTH, solid_layers()))
+            .map_or_else(|| self.floor(x, z), |h| h.point.y);
+        (height, self.surface_from(x, z, height))
     }
 
     /// Fond de l'eau de la scène en (x, z), sauf si le sol de repli connaît lui-même cette eau :
@@ -364,6 +404,10 @@ impl Ground for WorldGround<'_> {
         })
     }
 
+    fn puddle(&self, at: Vec3) -> Option<se_sky::Puddle> {
+        self.puddles?.at(self.origin + at.as_dvec3())
+    }
+
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
         let terrains = self.terrains?;
         let (x, z) = self.round(at.x, at.z);
@@ -586,8 +630,8 @@ fn refresh_hulls(world: &mut World) -> bool {
     }
     let mut todo = Vec::new();
     let mut bare = false;
-    for (entity, vehicle, model, place, hull, source, state, solid) in world
-        .query::<(
+    kept::<
+        (
             Entity,
             &Vehicle,
             Option<&Model3d>,
@@ -596,45 +640,48 @@ fn refresh_hulls(world: &mut World) -> bool {
             Option<&HullSource>,
             Option<&VehicleState>,
             (Has<Collider3d>, Has<RigidBody3d>),
-        )>()
-        .iter(world)
-    {
-        bare |= solid != (true, true);
-        // Écrite à la main : on n'y touche pas.
-        if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
-            continue;
+        ),
+        (),
+        _,
+    >(world, |query, world| {
+        for (entity, vehicle, model, place, hull, source, state, solid) in query.iter(world) {
+            bare |= solid != (true, true);
+            // Écrite à la main : on n'y touche pas.
+            if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
+                continue;
+            }
+            let path = model.map_or("", |m| m.model.as_str());
+            let date = match clock.dates.get(path) {
+                Some(date) => *date,
+                None => *clock
+                    .dates
+                    .entry(path.to_owned())
+                    .or_insert(crate::hull::model_date(path)),
+            };
+            let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
+            let lowest = body_span(&vehicle.params).0;
+            let lost = state.map_or((0.0, 0.0), |s| {
+                let (front, rear) = crushed(&vehicle.params, s);
+                let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
+                (step(front), step(rear))
+            });
+            if let Some(s) = source
+                && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
+                && s.model == path
+            {
+                continue;
+            }
+            let now = HullSource {
+                model: path.to_owned(),
+                scale,
+                kind,
+                lowest,
+                lost,
+                date,
+            };
+            todo.push((entity, vehicle.params.clone(), now));
         }
-        let path = model.map_or("", |m| m.model.as_str());
-        let date = match clock.dates.get(path) {
-            Some(date) => *date,
-            None => *clock
-                .dates
-                .entry(path.to_owned())
-                .or_insert(crate::hull::model_date(path)),
-        };
-        let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
-        let lowest = body_span(&vehicle.params).0;
-        let lost = state.map_or((0.0, 0.0), |s| {
-            let (front, rear) = crushed(&vehicle.params, s);
-            let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
-            (step(front), step(rear))
-        });
-        if let Some(s) = source
-            && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
-            && s.model == path
-        {
-            continue;
-        }
-        let now = HullSource {
-            model: path.to_owned(),
-            scale,
-            kind,
-            lowest,
-            lost,
-            date,
-        };
-        todo.push((entity, vehicle.params.clone(), now));
-    }
+    });
     *world.get_resource_or_insert_with(HullClock::default) = clock;
     for (entity, params, source) in todo {
         let hull = VehicleHull::of_model(&source.model, &params, source.scale);
