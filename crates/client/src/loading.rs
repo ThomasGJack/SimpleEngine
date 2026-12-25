@@ -112,6 +112,11 @@ pub(crate) struct LoadingScreen {
     /// Dernier passage, et dernière image dessinée.
     last: Instant,
     drawn: Option<Instant>,
+    /// Dernière image réellement montrée, et plus long temps entre deux.
+    painted: Option<Instant>,
+    longest: Duration,
+    /// `SE_LOADING_HIDDEN=1` : même travail sans l'écran, pour mesurer ce qu'il coûte.
+    hidden: bool,
     /// Secondes réelles depuis le début de ce chargement.
     since_begin: f64,
     download: Option<Download>,
@@ -165,6 +170,9 @@ impl LoadingScreen {
             state: State::Idle,
             last: now,
             drawn: None,
+            painted: None,
+            longest: Duration::ZERO,
+            hidden: std::env::var_os("SE_LOADING_HIDDEN").is_some(),
             since_begin: 0.0,
             download: None,
             preload: None,
@@ -369,6 +377,7 @@ impl LoadingScreen {
         self.state = State::Loading;
         self.last = Instant::now();
         self.drawn = None;
+        (self.painted, self.longest) = (None, Duration::ZERO);
         self.since_begin = 0.0;
         self.accepted = false;
         self.preload = None;
@@ -456,6 +465,9 @@ impl LoadingScreen {
     }
 
     fn show_now(&mut self, world: &mut World) {
+        if self.hidden {
+            return;
+        }
         let fade = self.drawn.is_some();
         let Some(view) = &mut self.view else {
             return;
@@ -565,7 +577,7 @@ impl LoadingScreen {
                 file.display()
             ));
         }
-        self.messages.push(report(loading));
+        self.messages.push(report(loading, self.longest));
         Ok(())
     }
 
@@ -883,6 +895,10 @@ impl LoadingScreen {
             renderer
                 .render(&camera, &sprites)
                 .context("écran de chargement")?;
+            let now = Instant::now();
+            if let Some(before) = self.painted.replace(now) {
+                self.longest = self.longest.max(now - before);
+            }
             Ok(())
         })?;
         self.drawn = Some(Instant::now());
@@ -1077,7 +1093,7 @@ fn keep_image(
 }
 
 /// Ligne de la console : durée totale et de chaque étape.
-fn report(loading: &Loading) -> String {
+fn report(loading: &Loading, longest: Duration) -> String {
     let steps: Vec<String> = loading
         .steps()
         .iter()
@@ -1091,8 +1107,13 @@ fn report(loading: &Loading) -> String {
         format!(" ({})", steps.join(", "))
     };
     format!(
-        "chargement « {} » : {:.2} s{steps}",
+        "chargement « {} » : {:.2} s{steps}{}",
         loading.key(),
-        loading.elapsed()
+        loading.elapsed(),
+        if longest.is_zero() {
+            String::new()
+        } else {
+            format!(", image la plus longue {} ms", longest.as_millis())
+        }
     )
 }
