@@ -254,15 +254,74 @@ impl Convex {
     /// Sommets distincts.
     #[must_use]
     pub fn points(&self) -> Vec<Vec3> {
+        self.welded(|_| {})
+    }
+
+    /// Sommets distincts ; `seen` reçoit le numéro de chaque sommet des faces, dans l'ordre.
+    fn welded(&self, mut seen: impl FnMut(u32)) -> Vec<Vec3> {
         let (lo, hi) = self.bounds();
         let same = (1e-5 * (hi - lo).length()).max(1e-7);
-        let mut out: Vec<Vec3> = Vec::new();
+        let mut out: Vec<Vec3> = Vec::with_capacity(16);
         for p in self.faces.iter().flat_map(|f| &f.points) {
-            if out.iter().all(|q| q.distance_squared(*p) > same * same) {
+            let known = out
+                .iter()
+                .position(|q| q.distance_squared(*p) <= same * same);
+            let index = known.unwrap_or_else(|| {
                 out.push(*p);
-            }
+                out.len() - 1
+            });
+            seen(index as u32);
         }
         out
+    }
+
+    /// Sommets distincts et triangles qui ferment exactement le polyèdre. `None` si l'arrondi a
+    /// laissé un trou ou un pli : il faut alors chercher l'enveloppe de ses sommets.
+    #[must_use]
+    pub fn closed_mesh(&self) -> Option<(Vec<Vec3>, Vec<[u32; 3]>)> {
+        let mut corners = Vec::with_capacity(64);
+        let points = self.welded(|i| corners.push(i));
+        let mut triangles = Vec::with_capacity(2 * points.len());
+        let mut ring: Vec<u32> = Vec::with_capacity(16);
+        let mut rest = corners.as_slice();
+        for face in &self.faces {
+            let (own, after) = rest.split_at_checked(face.points.len())?;
+            rest = after;
+            // Une arête plus courte que l'écart entre deux sommets distincts disparaît.
+            ring.clear();
+            for &i in own {
+                if ring.last() != Some(&i) {
+                    ring.push(i);
+                }
+            }
+            if ring.len() > 1 && ring.first() == ring.last() {
+                ring.pop();
+            }
+            for k in 1..ring.len().saturating_sub(1) {
+                triangles.push([ring[0], ring[k], ring[k + 1]]);
+            }
+        }
+        // Un triangle sans surface n'a pas de sens : sommets alignés.
+        let flat = |t: &[u32; 3]| {
+            let [a, b, c] = t.map(|i| points[i as usize].as_dvec3());
+            let (ab, ac) = (b - a, c - a);
+            ab.cross(ac).length_squared() <= 1e-10 * ab.length_squared() * ac.length_squared()
+        };
+        if triangles.iter().any(flat) {
+            return None;
+        }
+        // Fermé : chaque arête est parcourue une fois dans chaque sens.
+        let mut edges: Vec<(u32, u32)> = triangles
+            .iter()
+            .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+            .collect();
+        edges.sort_unstable();
+        let once = edges.windows(2).all(|w| w[0] != w[1]);
+        let both = edges
+            .iter()
+            .all(|&(a, b)| a != b && edges.binary_search(&(b, a)).is_ok());
+        let ball = points.len() + triangles.len() == edges.len() / 2 + 2;
+        (once && both && ball).then_some((points, triangles))
     }
 
     /// Boîte englobante.

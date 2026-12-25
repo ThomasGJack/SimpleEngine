@@ -308,6 +308,12 @@ impl IslandManager {
             // A body turned fixed leaves the persistent islands (fixed bodies
             // are never island members).
             self.persistent.remove_body(bodies, handle);
+            // SimpleEngine : il quitte aussi la liste des corps éveillés. Il y restait pour
+            // toujours : un tas de gravats posé coûtait encore à chaque pas.
+            let ids = bodies[handle].ids;
+            if ids.active_island_id != u32::MAX {
+                self.rigid_body_removed_or_disabled(handle, &ids, bodies);
+            }
             return;
         }
 
