@@ -141,8 +141,8 @@ pub use pipelines::ShaderCount;
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
-    Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
-    Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
+    Quality, RayTracingSettings, Reflections, Relief, ShadowFilter, Shadows, SimpleEffect,
+    SkyVault, Ssao, Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::RayTracingStats;

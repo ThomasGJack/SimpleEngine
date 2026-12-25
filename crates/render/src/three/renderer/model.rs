@@ -56,7 +56,7 @@ impl MaterialUniform {
         let textured = f32::from(u8::from(m.base_color_texture.is_some()));
         Self {
             base_color: m.base_color,
-            emissive: [r, g, b, 0.0],
+            emissive: [r, g, b, maps.hollow()],
             params: [average.metallic, average.roughness, textured, maps.ground],
             factors: [
                 m.metallic,
@@ -151,6 +151,8 @@ pub(super) struct GpuMesh {
     pub(super) skin: Option<wgpu::Buffer>,
     /// Tangentes et couleurs des sommets ; `None` : matière simple.
     pub(super) detail: Option<wgpu::Buffer>,
+    /// Matière au relief creusé ([`MaterialMaps::hollow`]).
+    pub(super) relief: bool,
     /// Dessiné avec les transparents (verre ou matière mélangée du modèle).
     pub(super) see_through: bool,
     /// Matière découpée par l'alpha de sa texture.
@@ -765,6 +767,7 @@ impl RaySurfaces {
             material: mesh.material,
             skin: None,
             detail: detail_buffer(device, mesh),
+            relief: maps.hollow() > 0.0,
             see_through,
             cut,
             open: mesh.is_open(),
@@ -1113,6 +1116,7 @@ impl Renderer3d {
         };
         let device = &gpu.device;
         self.detail_used |= model.meshes.iter().any(|m| !m.detail.is_empty());
+        self.relief_used |= model.materials.iter().any(|m| m.maps.hollow() > 0.0);
         let morph_names = model.morph_names();
         if morph_names.len() > MAX_MORPH_TARGETS {
             return Err(RenderError::Model {

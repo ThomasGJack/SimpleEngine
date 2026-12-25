@@ -276,6 +276,7 @@ impl Renderer3d {
             samples: 1,
             layers_and_style: false,
             detail: false,
+            relief: false,
         };
         let ray_traced = || {
             let support = gpu.ray_tracing();
@@ -500,6 +501,8 @@ impl Renderer3d {
         Ok(Self {
             cut_shadow: None,
             detail_used: false,
+            relief_used: false,
+            relief_on: false,
             map_sampler,
             base_module: shader,
             base,
@@ -623,7 +626,7 @@ impl Renderer3d {
             shadow_pipeline_layout,
             occlusion_pause: 0,
             prepared_msaa: None,
-            prepared_kinds: (false, 0),
+            prepared_kinds: (false, false, 0),
             background: BackgroundWork::default(),
             background_planned: false,
             spare: BackgroundWork::default(),
@@ -724,7 +727,7 @@ impl Renderer3d {
         let msaa = self.post.msaa_for(settings.msaa);
         // Le premier modèle à cartes et chaque shader du jeu, même arrivés en cours de partie,
         // amènent leurs pipelines.
-        let kinds = (self.detail_used, self.custom.len());
+        let kinds = (self.detail_used, self.relief_used, self.custom.len());
         if self.prepared_msaa == Some(msaa) && self.prepared_kinds == kinds {
             return;
         }
@@ -761,6 +764,7 @@ impl Renderer3d {
                         samples: msaa,
                         layers_and_style: true,
                         detail,
+                        relief: false,
                     },
                 );
             }
@@ -902,6 +906,7 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: true,
+                relief: false,
             },
         );
         if self.cut_shadow.is_none() {
@@ -936,6 +941,15 @@ impl Renderer3d {
     /// Crée au besoin les pipelines PBR d'une variante (moteur, shaders de matériau, ombres
     /// ray tracées).
     pub(super) fn ensure_pbr(&mut self, device: &wgpu::Device, variant: PbrVariant) {
+        if variant.detail && !variant.relief && self.relief_used {
+            self.ensure_pbr(
+                device,
+                PbrVariant {
+                    relief: true,
+                    ..variant
+                },
+            );
+        }
         let layouts = (
             &self.pbr_layout,
             &self.pbr_morph_layout,
@@ -967,6 +981,7 @@ impl Renderer3d {
                 samples,
                 layers_and_style: false,
                 detail: false,
+                relief: false,
             },
         );
         if for_samples(&self.outlines, samples).is_none() {
