@@ -183,5 +183,5 @@ if __name__ == "__main__":
     p = cote / (h.shape[0] - 1)
     gy, gx = np.gradient(h, p)
     o = (1 + gx * .8 + gy * .5) / np.sqrt(1 + gx**2 + gy**2) / 1.4
-    Image.fromarray(np.uint8(np.clip(o * 200, 0, 255))).save("/tmp/mont.png")
+    Image.fromarray(np.uint8(np.clip(o * 200, 0, 255))).save("cache/montagnes.png")
     print("pente max", np.degrees(np.arctan(np.percentile(np.hypot(gx, gy), [50, 90, 99]))))

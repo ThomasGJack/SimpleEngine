@@ -68,6 +68,7 @@ struct Lights {
 
 struct Material {
     base_color: vec4<f32>,
+    // w : feuille mince, part de lumière qui la traverse (`leaf.wgsl`).
     emissive: vec4<f32>,
     // x : metallic, y : roughness, z : 1 si texture de couleur. Avec des cartes, moyennes de
     // la matière (captures de sondes). w : grain du sol vu de près (`ground.wgsl`).
@@ -657,7 +658,19 @@ fn sun_shadow_over(
         }
         return traced * cascade_shadow(world_pos, n, n_dot_l, pixel, i32(lights.main_cam_pos.w));
     }
-    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos);
+    let mapped = cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos);
+    if dot(world_pos - lights.main_cam_pos.xyz, lights.main_cam_fwd.xyz) < last_cascade_far() {
+        return mapped;
+    }
+    // Au-delà des cartes, une face dos au soleil reste au moins dans sa propre ombre : le relief de
+    // sa texture y allumait des éclats sur le versant sombre d'une montagne.
+    let face = cross(footprint[0], footprint[1]);
+    let toward = dot(face, normalize(-scene.light_dir.xyz)) * sign(dot(face, n) + 1e-20);
+    return mapped * smoothstep(0.0, 0.15, toward / max(length(face), 1e-20));
+}
+
+fn last_cascade_far() -> f32 {
+    return lights.cascade_far[max(i32(lights.main_cam_pos.w) - 1, 0)];
 }
 
 // Phase 121 : teinte prise par le soleil dans les objets transparents (cartes d'ombre).
@@ -1098,6 +1111,7 @@ fn scene_out_lit(direct: vec3<f32>, sunlight: vec3<f32>, alpha: f32, n: vec3<f32
 
 //#pattern
 //#ground
+//#leaf
 
 // Une lampe à carte d'ombre vue d'un point : sa lumière sans ombre et sa force.
 struct MappedLamp {
@@ -1708,7 +1722,8 @@ fn read_detail(in: DetailOut, front: bool) -> Detail {
     let spread = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
     let r2 = d.roughness * d.roughness;
     d.roughness = select(d.roughness, sqrt(sqrt(clamp(r2 * r2 + spread, 0.0, 1.0))), spread > 1e-5);
-    let facing = select(-1.0, 1.0, front);
+    // Une feuille garde sa normale : `leaf_normal` la tourne vers l'œil.
+    let facing = select(-1.0, 1.0, front || material.emissive.w > 0.0);
     d.smooth_normal = n * facing;
     d.normal = normalize(mapped) * facing;
     return d;
@@ -1739,6 +1754,13 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         } else if material.finish.w == 0.0 {
             base.a = material.base_color.a * in.tint.a;
         }
+    } else if scene.camera_pos.w > 0.5 && material.finish.w > 0.0 {
+        // Sonde : un feuillage se découpe aussi, sinon le ciel se voit à travers l'arbre reflété.
+        // Son image est petite et l'opacité y est moyennée : le seuil baisse.
+        if base.a < 0.6 * material.finish.w {
+            discard;
+        }
+        base.a = 1.0;
     }
     var n = normalize(in.normal);
     if !front {
@@ -1851,6 +1873,12 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();
+    // Une matière posée sur l'objet remplace celle du modèle : ce n'est plus une feuille.
+    let leaf = select(0.0, material.emissive.w, DETAIL && in.material_index == 0u);
+    let leaf_n = n;
+    if leaf > 0.0 {
+        n = leaf_normal(n, normalize(scene.camera_pos.xyz - in.world_pos));
+    }
     var myriade_light = vec3<f32>(0.0);
     if myriade_on {
         let mv = normalize(scene.camera_pos.xyz - in.world_pos);
@@ -1878,7 +1906,10 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     var n_dot_l = max(n_dot_l_raw, 0.0);
     let n_dot_v = max(dot(n, v), 1e-4);
     let m = brdf_view(base.rgb, metallic, roughness, n_dot_v);
-    let sun_parts = brdf_eval(m, n, v, l);
+    var sun_parts = brdf_eval(m, n, v, l);
+    if leaf > 0.0 {
+        sun_parts.diffuse = leaf_sun(base.rgb * m.diffuse_scale * PI, leaf_n, v, l, leaf);
+    }
     if toon {
         // Aplats : trois niveaux de lumière aux bords nets.
         n_dot_l = smoothstep(0.0, 0.04, n_dot_l) * 0.55 + smoothstep(0.45, 0.5, n_dot_l) * 0.45;
@@ -1893,8 +1924,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Dos au soleil, l'ombre ne change rien et n'est pas cherchée. Le tissu prend la lumière un peu
     // au-delà, le vernis suit une autre normale.
     var shadow = vec3<f32>(0.0);
-    if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) {
-        shadow = sun_shadow_over(in.world_pos, n, max(n_dot_l_raw, 0.0), in.clip.xy, footprint)
+    if n_dot_l_raw > 0.0 || (shading == 2u && n_dot_l_raw > -0.3) || (DETAIL && coat > 0.0) || leaf > 0.0 {
+        // Une feuille éclairée par derrière cherche son ombre du côté du soleil.
+        let lit_n = select(n, leaf_n * sign(dot(leaf_n, l) + 1e-6), leaf > 0.0);
+        let lit = select(max(n_dot_l_raw, 0.0), abs(dot(leaf_n, l)), leaf > 0.0);
+        shadow = sun_shadow_over(in.world_pos, lit_n, lit, in.clip.xy, footprint)
             * cloud_shadow(in.world_pos);
     }
     var diffuse = sun_parts.diffuse * shadow;
@@ -1955,6 +1989,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         // Creux que la lumière indirecte atteint mal. Les lampes et le soleil ont leurs ombres.
         indirect.diffuse *= d.occlusion;
         indirect.env *= clamp(pow(n_dot_v + d.occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + d.occlusion, 0.0, 1.0);
+    }
+    if leaf > 0.0 {
+        indirect.diffuse *= leaf_ambient(base.rgb, leaf);
     }
     let ambient_diffuse = indirect.diffuse;
     let env = indirect.env;

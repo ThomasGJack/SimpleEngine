@@ -592,7 +592,9 @@ impl Renderer3d {
             }
         }
         if let Some(position) = self.env_position {
-            let faces = lighting::cube_faces(position, 0.05, 500.0);
+            // Aussi loin que la caméra : une montagne se reflète dans un lac.
+            let far = frame.shared_camera().far.max(500.0);
+            let faces = lighting::cube_faces(position, 0.05, far);
             for &face in &plan.env_faces {
                 views.push((
                     ENV_VIEW_BASE + face as u32,
@@ -880,7 +882,7 @@ impl Renderer3d {
             || (volumes > 0 && self.effects.has_particles())
             || self.effects.interleaved();
         self.draw_scene(
-            encoder,
+            (&gpu.device, &mut *encoder),
             frame,
             (&culled.main, culled.occlusion.as_ref()),
             order.is_empty(),

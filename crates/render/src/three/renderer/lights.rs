@@ -250,6 +250,19 @@ pub(super) struct LightingPlan {
 /// Distance (m) laissée entre la sonde de réflexion et la boîte d'un objet.
 const PROBE_MARGIN: f32 = 0.3;
 
+/// `p`, ou le milieu de l'étendue d'eau qui le recouvre, juste au-dessus : sous l'eau, une sonde
+/// ne verrait que le fond ; du milieu, elle voit toutes les rives.
+fn above_water(p: Vec3, water: &[WaterSurface]) -> Vec3 {
+    water
+        .iter()
+        .filter(|w| w.flowing.is_none())
+        .find(|w| {
+            let d = (p.xz() - w.center.xz()).abs() * 2.0;
+            d.x < w.size.x && d.y < w.size.y && p.y < w.center.y + 2.0
+        })
+        .map_or(p, |w| w.center + Vec3::Y * 2.0)
+}
+
 impl Renderer3d {
     /// Nombre d'objets dont la boîte contient `p`.
     fn boxes_around(&self, instances: &[ModelInstance], p: Vec3) -> u32 {
@@ -634,9 +647,13 @@ impl Renderer3d {
                 self.env = Some(EnvCube::new(device, size));
                 self.groups_dirty = true;
             }
-            let wanted = frame
-                .reflection_probe
-                .map_or(Vec3::new(center.x, min.y + 1.5, center.z), |p| p.position);
+            let wanted = frame.reflection_probe.map_or_else(
+                || {
+                    let low = Vec3::new(center.x, min.y + 1.5, center.z);
+                    above_water(low, frame.water)
+                },
+                |p| p.position,
+            );
             // Phase 121 : une sonde placée d'office sort des objets ; elle ne bouge que si la
             // scène change de place ou si un objet vient sur elle.
             let kept = self

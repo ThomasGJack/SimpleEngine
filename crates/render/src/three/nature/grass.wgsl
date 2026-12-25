@@ -14,17 +14,32 @@ struct Patch {
 
 @group(1) @binding(0) var<uniform> grass: Patch;
 
+// Phase 20 : soleil et lampes, avec leurs ombres (`lights.wgsl`).
+@group(3) @binding(0) var<uniform> lights: Lights;
+@group(3) @binding(1) var shadow_map: texture_depth_2d_array;
+@group(3) @binding(2) var point_shadow_map: texture_depth_2d_array;
+@group(3) @binding(3) var shadow_sampler: sampler_comparison;
+
 struct GrassOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) color: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) height: f32,
-    @location(3) @interpolate(flat) sun: f32,
+    // Soleil reçu, ombres comprises (celle des brins au-dessus aussi).
+    @location(3) sun: vec3<f32>,
+    // Éclairement des lampes.
+    @location(4) lamps: vec3<f32>,
+    @location(5) to_eye: vec3<f32>,
 };
 
+// Brins dessinés par place de la grille : ils poussent en touffe.
+const BLADES: u32 = 3u;
+
 @vertex
-fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> GrassOut {
+fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32) -> GrassOut {
     var out: GrassOut;
+    let blade = index / 15u;
+    let vi = index % 15u;
     let side = u32(grass.color.w);
     let spacing = grass.size.z;
     let cam = nature.camera.xyz;
@@ -33,7 +48,7 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let local = origin + vec2<f32>(f32(ii % side), f32(ii / side));
     // Numéro du brin dans le monde ; le motif recommence tous les 8192 brins, pour rester fin.
     let absolute = local + grass.origin.xy;
-    let cell = absolute - 8192.0 * round(absolute / 8192.0);
+    let cell = absolute - 8192.0 * round(absolute / 8192.0) + vec2<f32>(0.0, 0.37) * f32(blade);
     let h = hash21(cell);
     let h2 = hash21(cell + 17.3);
     var base = (local + vec2<f32>(h, h2)) * spacing - grass.origin.zw;
@@ -46,15 +61,21 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
-    let height = grass.size.w * (0.6 + 0.8 * hash21(cell * 7.7)) * (1.0 + (1.0 - keep) * 0.5);
-    let width = 0.035 + 0.02 * h;
+    // Beaucoup de brins courts, quelques-uns qui dépassent.
+    let tall = hash21(cell * 7.7);
+    let height = grass.size.w * (0.45 + 0.6 * tall + 0.35 * tall * tall * tall);
+    // Demi-largeur vraie d'un brin (4 à 7 mm), jamais plus fine qu'un demi-pixel (image de
+    // mille lignes) : au loin, les
+    // brins gardés s'élargissent pour couvrir autant de sol.
+    let zoom = length(vec3<f32>(nature.view_proj[0].y, nature.view_proj[1].y, nature.view_proj[2].y));
+    let width = max(0.004 + 0.003 * h, dist * 0.001 / max(zoom, 0.1)) / max(sqrt(keep), 0.3);
     let angle = hash21(cell * 5.3) * 6.2831;
     let dir = vec2<f32>(cos(angle), sin(angle));
     // 7 sommets : 3 segments + pointe (bande de triangles indexée à la main).
     let seg = array<vec2<f32>, 7>(
-        vec2<f32>(-1.0, 0.0), vec2<f32>(1.0, 0.0),
-        vec2<f32>(-0.8, 0.33), vec2<f32>(0.8, 0.33),
-        vec2<f32>(-0.5, 0.66), vec2<f32>(0.5, 0.66),
+        vec2<f32>(-0.8, 0.0), vec2<f32>(0.8, 0.0),
+        vec2<f32>(-1.0, 0.33), vec2<f32>(1.0, 0.33),
+        vec2<f32>(-0.75, 0.7), vec2<f32>(0.75, 0.7),
         vec2<f32>(0.0, 1.0),
     );
     let tris = array<u32, 15>(0u, 1u, 2u, 2u, 1u, 3u, 2u, 3u, 4u, 4u, 3u, 5u, 4u, 5u, 6u);
@@ -67,17 +88,34 @@ fn vs_grass(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     let flutter = 1.0 + 0.12 * sin(nature.camera.w * (5.0 + 3.0 * h2) + h * 6.28);
     let lean = atan(push * push / 25.0 * flutter) * t;
     let along = wind / max(push, 1e-3);
-    let bend = (along * sin(lean) + dir * 0.15 * t * cos(lean)) * t * height;
+    // Un brin retombe sous son propre poids, plus ou moins selon sa raideur.
+    let droop = (0.15 + 0.55 * h2) * t;
+    let bend = (along * sin(lean) + dir * droop * cos(lean)) * t * height;
     var p = vec3<f32>(base.x, grass.center.y, base.y);
-    p += vec3<f32>(dir.y, 0.0, -dir.x) * v.x * width * (1.0 - t * 0.3);
-    p += vec3<f32>(bend.x, t * height * cos(lean), bend.y);
+    p += vec3<f32>(dir.y, 0.0, -dir.x) * v.x * width;
+    p += vec3<f32>(bend.x, t * height * cos(lean) * (1.0 - 0.3 * droop * droop), bend.y);
     out.clip = nature.view_proj * vec4<f32>(p, 1.0);
-    let tint = nature.tint.rgb;
-    let variation = 0.8 + 0.4 * h2;
-    out.color = grass.color.rgb * tint * variation;
-    out.normal = normalize(vec3<f32>(dir.x * 0.3, 1.0, dir.y * 0.3));
+    // Pied pâle et jauni, pointe verte ; un brin sur douze est sec.
+    let variation = 0.75 + 0.5 * h2;
+    let green = grass.color.rgb * nature.tint.rgb * variation;
+    let luma = dot(green, vec3<f32>(0.3, 0.6, 0.1));
+    let straw = luma * vec3<f32>(2.1, 1.55, 0.75);
+    let dry = max(select(0.0, 0.75, hash21(cell + 41.7) < 0.083), 0.45 * (1.0 - t) * (1.0 - t));
+    out.color = mix(green, straw, dry);
+    // Face du brin, qui bascule quand il retombe.
+    let slope = 2.0 * droop + 0.05;
+    out.normal = normalize(vec3<f32>(dir.x, slope, dir.y));
     out.height = t;
-    out.sun = cloud_shadow(vec3<f32>(base.x, grass.center.y, base.y));
+    // Ombre des brins au-dessus, puis celle du décor et des nuages.
+    let down = max(nature.sun.y, 0.15);
+    let canopy = exp(-(1.0 - t) * 0.55 / down);
+    out.sun = vec3<f32>(medium_sun(p + nature.sun.xyz * 0.02)) * canopy * cloud_shadow(vec3<f32>(base.x, grass.center.y, base.y));
+    out.lamps = vec3<f32>(0.0);
+    for (var i = 0; i < i32(lights.shadow.z); i++) {
+        out.lamps += medium_point(i, p);
+    }
+    out.lamps *= 0.3 + 0.7 * t;
+    out.to_eye = cam - p;
     return out;
 }
 
@@ -94,15 +132,24 @@ fn flat_out(color: vec4<f32>) -> FlatOut {
 
 @fragment
 fn fs_grass(in: GrassOut) -> FlatOut {
-    let n = in.normal;
     let l = nature.sun.xyz;
-    let ao = 0.35 + 0.65 * in.height;
+    let v = normalize(in.to_eye);
+    let snow = nature.params.w * smoothstep(0.2, 0.9, in.height);
+    let albedo = mix(in.color, vec3<f32>(0.9, 0.92, 0.95), snow);
+    let face = normalize(in.normal);
+    let n = face * select(-1.0, 1.0, dot(face, v) >= 0.0);
     let sun = nature.sun_color.rgb * nature.sun_color.w * in.sun;
-    var albedo = in.color;
-    albedo = mix(albedo, vec3<f32>(0.9, 0.92, 0.95), nature.params.w * smoothstep(0.2, 0.9, in.height));
-    let direct = albedo / PI * sun * max(dot(n, l), 0.0);
-    // Lumière qui traverse les brins (contre-jour).
-    let translucent = albedo * sun * 0.08;
-    let ambient = nature.ambient.rgb * albedo * 3.0;
-    return flat_out(vec4<f32>(tonemap((direct + translucent + ambient) * ao), 1.0));
+    // Une feuille mince : la face éclairée renvoie, l'autre laisse passer (`leaf.wgsl`).
+    let direct = leaf_sun(albedo, n, v, l, 1.0 - snow) * sun;
+    // Cuticule cireuse : un reflet large et faible.
+    let h = normalize(v + l);
+    let gloss = 0.04 * 3.0 * pow(max(dot(n, h), 0.0), 18.0) * max(dot(n, l), 0.0) * sun;
+    // Le ciel n'entre dans l'herbe que par le haut. `nature.ambient` est une luminance moyenne :
+    // vers le haut, le ciel en donne environ le double.
+    let open = 1.7 * (0.3 + 0.7 * in.height);
+    let ambient = nature.ambient.rgb * albedo * leaf_ambient(albedo, 1.0) * open;
+    // Sa cuticule reflète aussi le ciel, sans le teinter.
+    let sheen = nature.ambient.rgb * 0.04 * open;
+    let lamps = in.lamps * albedo * 0.5 / PI;
+    return flat_out(vec4<f32>(tonemap(direct + gloss + ambient + sheen + lamps), 1.0));
 }

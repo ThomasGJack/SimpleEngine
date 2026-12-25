@@ -391,6 +391,16 @@ pub struct GrassPatch {
     pub color: Vec3,
 }
 
+/// Brins par place de la grille (`BLADES` dans `grass.wgsl`).
+const BLADES: u32 = 3;
+
+/// Lumières de l'image, cartes d'ombre du soleil et des lampes.
+pub(crate) type GrassLights<'a> = (
+    &'a wgpu::Buffer,
+    &'a wgpu::TextureView,
+    &'a wgpu::TextureView,
+);
+
 impl GrassPatch {
     /// (écart entre brins, brins par côté de la grille autour de la caméra).
     #[must_use]
@@ -724,6 +734,9 @@ pub struct NatureRenderer {
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
     item_layout: wgpu::BindGroupLayout,
+    /// Lampes et ombres reçues par l'herbe.
+    lit_layout: wgpu::BindGroupLayout,
+    shadow_sampler: wgpu::Sampler,
     depth_layout: wgpu::BindGroupLayout,
     cover_layout: wgpu::BindGroupLayout,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
@@ -762,7 +775,13 @@ impl NatureRenderer {
         let sky = module("se_render.sky_shader", include_str!("sky.wgsl"));
         let grass = module(
             "se_render.grass_shader",
-            &[include_str!("grass.wgsl"), &shade_source(2)].concat(),
+            &[
+                &super::effects::lights_source(),
+                include_str!("grass.wgsl"),
+                super::brdf::LEAF_WGSL,
+                &shade_source(2),
+            ]
+            .concat(),
         );
         let post = module(
             "se_render.nature_post_shader",
@@ -812,6 +831,29 @@ impl NatureRenderer {
             label: Some("se_render.nature_item_layout"),
             entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
+        let seen_by_blades = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty,
+            count: None,
+        };
+        let shadow_maps = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Depth,
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        };
+        let lit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("se_render.grass_lights_layout"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX),
+                seen_by_blades(1, shadow_maps),
+                seen_by_blades(2, shadow_maps),
+                seen_by_blades(
+                    3,
+                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                ),
+            ],
+        });
         let depth_layout = depth_layout(device);
         let cover_layout = cover::layout(device);
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -821,7 +863,12 @@ impl NatureRenderer {
         });
         let item_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("se_render.nature_items"),
-            bind_group_layouts: &[Some(&layout), Some(&item_layout), Some(clouds)],
+            bind_group_layouts: &[
+                Some(&layout),
+                Some(&item_layout),
+                Some(clouds),
+                Some(&lit_layout),
+            ],
             immediate_size: 0,
         });
         let post_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -899,6 +946,8 @@ impl NatureRenderer {
             layout,
             group,
             item_layout,
+            lit_layout,
+            shadow_sampler: super::effects::medium_shadow_sampler(device),
             depth_layout,
             cover_layout,
             items: Vec::new(),
@@ -1119,24 +1168,42 @@ impl NatureRenderer {
     }
 
     /// Herbe : à dessiner après les objets opaques. `clouds` : groupe des nuages.
-    pub fn draw_grass(
+    /// `lights` : lumières de l'image, puis cartes d'ombre du soleil et des lampes.
+    pub(crate) fn draw_grass(
         &self,
+        device: &wgpu::Device,
         pass: &mut wgpu::RenderPass<'_>,
-        clouds: &wgpu::BindGroup,
+        (clouds, lights): (&wgpu::BindGroup, GrassLights<'_>),
         grass: &[GrassPatch],
         samples: u32,
     ) {
         let Some(pipelines) = self.scene(samples) else {
             return;
         };
+        if grass.is_empty() {
+            return;
+        }
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        let (uniform, sun_shadows, point_shadows) = lights;
+        let lit = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.grass_lights"),
+            layout: &self.lit_layout,
+            entries: &[
+                entry(0, uniform.as_entire_binding()),
+                entry(1, wgpu::BindingResource::TextureView(sun_shadows)),
+                entry(2, wgpu::BindingResource::TextureView(point_shadows)),
+                entry(3, wgpu::BindingResource::Sampler(&self.shadow_sampler)),
+            ],
+        });
         pass.set_bind_group(0, &self.group, &[]);
         pass.set_bind_group(2, clouds, &[]);
+        pass.set_bind_group(3, &lit, &[]);
         pass.set_pipeline(&pipelines.grass);
         for (i, g) in grass.iter().enumerate() {
             if let Some((_, group)) = self.items.get(i) {
                 let (_, side) = g.grid();
                 pass.set_bind_group(1, group, &[]);
-                pass.draw(0..15, 0..side * side);
+                pass.draw(0..15 * BLADES, 0..side * side);
             }
         }
     }

@@ -213,6 +213,10 @@ impl ModelData {
             read.maps.ground = json
                 .as_ref()
                 .map_or(0.0, |j| ground_strength(j, index, &read.name));
+            read.maps.leaf = json.as_ref().map_or(0.0, |j| {
+                let cut = matches!(read.maps.alpha, super::maps::AlphaMode::Cut(_));
+                leaf_strength(j, index, &read.name, cut && material.double_sided())
+            });
             materials.push(read);
         }
         // Image, dans l'ordre du fichier, posée de la même façon partout : le maillage la suit.
@@ -666,6 +670,22 @@ fn ground_strength(json: &serde_json::Value, index: usize, name: &str) -> f32 {
     }
 }
 
+/// Lumière qui traverse une feuille : `extras.se_leaf` de la matière, sinon 1 pour une image
+/// découpée à deux faces dont le nom est celui d'un feuillage. Un grillage reste opaque.
+fn leaf_strength(json: &serde_json::Value, index: usize, name: &str, thin: bool) -> f32 {
+    const PLANTS: [&str; 7] = [
+        "feuil", "leaf", "leaves", "foliage", "aiguille", "herbe", "grass",
+    ];
+    let asked = json
+        .pointer(&format!("/materials/{index}/extras/se_leaf"))
+        .and_then(serde_json::Value::as_f64);
+    if let Some(asked) = asked {
+        return asked.clamp(0.0, 1.0) as f32;
+    }
+    let name = name.to_lowercase();
+    f32::from(u8::from(thin && PLANTS.iter().any(|p| name.contains(p))))
+}
+
 /// Noms des blend shapes par maillage (`meshes[i].extras.targetNames`).
 fn morph_target_names(value: &serde_json::Value) -> std::collections::HashMap<usize, Vec<String>> {
     let mut out = std::collections::HashMap::new();
@@ -709,6 +729,21 @@ mod tests {
         assert_eq!(ground_strength(&json("Blender", none), 0, "sol"), 0.0);
         let asked = json("Blender", serde_json::json!({ "se_ground": 0.6 }));
         assert_eq!(ground_strength(&asked, 0, "pelouse"), 0.6);
+    }
+
+    /// Une feuille se reconnaît à son nom et à son image découpée ; `se_leaf` décide sinon.
+    #[test]
+    fn only_leaves_let_light_through() {
+        let json =
+            |extras: serde_json::Value| serde_json::json!({ "materials": [{ "extras": extras }] });
+        let none = json(serde_json::Value::Null);
+        assert_eq!(leaf_strength(&none, 0, "Feuillage_clair", true), 1.0);
+        assert_eq!(leaf_strength(&none, 0, "feuillage", false), 0.0);
+        assert_eq!(leaf_strength(&none, 0, "grillage", true), 0.0);
+        let asked = json(serde_json::json!({ "se_leaf": 0.4 }));
+        assert_eq!(leaf_strength(&asked, 0, "rideau", false), 0.4);
+        let off = json(serde_json::json!({ "se_leaf": 0 }));
+        assert_eq!(leaf_strength(&off, 0, "feuillage", true), 0.0);
     }
 
     #[test]

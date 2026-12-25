@@ -256,7 +256,8 @@ impl Renderer3d {
         // Fond vu par les sondes : couleur du ciel physique (brouillard) s'il y en a un.
         let [r, g, b, a] = frame.sky.map_or(frame.clear_color, |sky| {
             let c = sky.fog_color().as_dvec3();
-            [c.x, c.y, c.z, 1.0]
+            // Alpha nul : rien de dessiné dans cette direction (reflets de l'eau).
+            [c.x, c.y, c.z, 0.0]
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.probe_capture"),
@@ -553,7 +554,7 @@ impl Renderer3d {
     /// tampon HDR + normales.
     pub(super) fn draw_scene(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        (device, encoder): (&wgpu::Device, &mut wgpu::CommandEncoder),
         frame: &Frame3d<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         empty: bool,
@@ -605,7 +606,13 @@ impl Renderer3d {
             self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
         }
         if frame.sky.is_some() {
-            self.nature.draw_grass(&mut pass, clouds, frame.grass, msaa);
+            let lights = (
+                &self.lights_buffer,
+                &self.sun_shadows.view,
+                &self.point_shadows.view,
+            );
+            self.nature
+                .draw_grass(device, &mut pass, (clouds, lights), frame.grass, msaa);
         }
     }
 
@@ -676,6 +683,9 @@ impl Renderer3d {
             });
         }
         let last = order.len().saturating_sub(1);
+        let around = (self.env.as_ref())
+            .filter(|e| e.captured.iter().all(|c| *c))
+            .map(|e| &e.cube_view);
         for (i, item) in order.into_iter().enumerate() {
             self.post.copy_depth(&gpu.device, encoder);
             liquid.copy_image(gpu, encoder, &targets.hdr[0], targets.post_depth());
@@ -693,6 +703,7 @@ impl Renderer3d {
                     self.nature.shared().1,
                     self.clouds.shared().1,
                     &self.vault.mirror(),
+                    around,
                 ),
                 item,
                 &LiquidTargets {

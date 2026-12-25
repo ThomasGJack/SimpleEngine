@@ -48,6 +48,8 @@ struct Liquid {
 @group(2) @binding(7) var air_m: texture_2d<f32>;
 @group(2) @binding(8) var mirror_layer: texture_2d<f32>;
 @group(2) @binding(9) var smooth_edge: sampler;
+// Ce qui entoure l'eau, vu de la sonde de réflexion : objets seuls, l'alpha dit s'il y en a un.
+@group(2) @binding(10) var surroundings_cube: texture_cube<f32>;
 
 // --- Lois ---------------------------------------------------------------------------------
 
@@ -134,7 +136,67 @@ struct Hit {
     found: bool,
     color: vec3<f32>,
     distance: f32,
+    // Raté : le rayon finit caché derrière un objet, dont `color` est la couleur.
+    hidden: bool,
+    // 1 loin du bord de l'image, 0 tout contre : au-delà, rien n'est dessiné.
+    sure: f32,
 };
+
+// Direction, vue de la sonde au milieu d'un lac (`above_water`, lights.rs), de la rive que le rayon
+// rencontre : les arbres d'une rive proche montent plus haut que vus du milieu.
+fn from_probe(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    let half = liquid.size.xz * 0.45;
+    let here = origin - liquid.center.xyz;
+    if liquid.center.w > 1.5 || min(half.x, half.y) < 10.0 || any(abs(here.xz) >= half) {
+        return dir;
+    }
+    let sides = select(vec2<f32>(-1.0), vec2<f32>(1.0), dir.xz >= vec2<f32>(0.0));
+    let along = max(abs(dir.xz), vec2<f32>(1e-4));
+    let reach = (half - here.xz * sides) / along;
+    return here + dir * min(reach.x, reach.y) - vec3<f32>(0.0, 2.0, 0.0);
+}
+
+// Ce qu'un rayon trouve hors de l'image : les objets de la sonde de réflexion, puis le ciel.
+fn surroundings(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
+    let around = textureSampleLevel(surroundings_cube, smooth_edge, from_probe(origin, dir), 0.0);
+    let gap = 1.0 - clamp(around.a, 0.0, 1.0);
+    // La sonde est effacée à la couleur du brouillard : sa part est retirée des bords.
+    let objects = max(around.rgb - nature.fog_color.rgb * gap, vec3<f32>(0.0));
+    if gap <= 0.0 {
+        return objects;
+    }
+    return environment(dir) * gap + objects;
+}
+
+// Profondeur d'eau là où le rayon `dir` quitte l'image ; `usual` si le fond n'y est pas dessiné.
+fn depth_ahead(origin: vec3<f32>, dir: vec3<f32>, reach: f32, usual: f32) -> f32 {
+    let start = nature.view_proj * vec4<f32>(origin, 1.0);
+    let slope = nature.view_proj * vec4<f32>(dir, 0.0);
+    let clip = start + slope * on_screen(start, slope, reach);
+    if clip.w <= 1e-4 {
+        return usual;
+    }
+    let uv = clamp(to_uv(clip), vec2<f32>(0.0), vec2<f32>(1.0));
+    let depth = load_depth(uv);
+    if depth >= 1.0 {
+        return usual;
+    }
+    let below = origin.y - drawn_point(uv, depth).y;
+    return select(usual, min(below, usual), below > 0.05);
+}
+
+fn sureness(uv: vec2<f32>) -> f32 {
+    let border = min(uv, 1.0 - uv);
+    return smoothstep(0.0, 0.05, min(border.x, border.y));
+}
+
+// Longueur de rayon encore dans l'image, au plus `reach` : tous les pas y sont utiles.
+fn on_screen(start: vec4<f32>, slope: vec4<f32>, reach: f32) -> f32 {
+    let from_edge = vec4<f32>(start.w - start.xy, start.w + start.xy);
+    let closing = -vec4<f32>(slope.w - slope.xy, slope.w + slope.xy);
+    let t = select(vec4<f32>(reach), from_edge / max(closing, vec4<f32>(1e-6)), closing > vec4<f32>(1e-6));
+    return clamp(min(min(t.x, t.y), min(t.z, t.w)), 0.0, reach);
+}
 
 fn environment(dir: vec3<f32>) -> vec3<f32> {
     if nature.ambient.w < 0.5 {
@@ -191,12 +253,15 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
     var miss: Hit;
     miss.found = false;
     miss.distance = reach;
+    miss.hidden = false;
+    miss.sure = 1.0;
     let start = nature.view_proj * vec4<f32>(origin, 1.0);
     let slope = nature.view_proj * vec4<f32>(dir, 0.0);
+    let far = on_screen(start, slope, reach);
     var before = 0.0;
     for (var i = 1; i <= steps; i++) {
         let s = f32(i) / f32(steps);
-        let t = reach * s * s;
+        let t = far * s * s;
         let clip = start + slope * t;
         if clip.w <= 1e-4 {
             return miss;
@@ -225,8 +290,17 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
                 hit.found = true;
                 hit.color = textureSampleLevel(background, linear_sampler, at, 0.0).rgb;
                 hit.distance = hi;
+                hit.hidden = false;
+                hit.sure = sureness(at);
                 return hit;
             }
+            if !miss.hidden && c.w - drawn_at(at) < 0.3 * c.w {
+                miss.hidden = true;
+                miss.color = textureSampleLevel(background, linear_sampler, at, 0.0).rgb;
+                miss.sure = sureness(at);
+            }
+        } else {
+            miss.hidden = false;
         }
         before = t;
     }
@@ -234,11 +308,25 @@ fn trace(origin: vec3<f32>, dir: vec3<f32>, reach: f32, steps: i32) -> Hit {
 }
 
 fn seen(origin: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
-    let hit = trace(origin, dir, FAR_IN_AIR, 40);
-    if hit.found {
+    var hit = trace(origin, dir, FAR_IN_AIR, 40);
+    if !hit.found && !hit.hidden {
+        // Une montagne est plus loin que le rayon suivi : elle est vue dans sa direction même.
+        let clip = nature.view_proj * vec4<f32>(dir, 0.0);
+        let uv = to_uv(clip);
+        if clip.w > 1e-4 && all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0)) {
+            let there = drawn_at(uv);
+            if there < 1e29 && there > 0.8 * FAR_IN_AIR * clip.w {
+                hit.hidden = true;
+                hit.color = textureSampleLevel(background, linear_sampler, uv, 0.0).rgb;
+                hit.sure = sureness(uv);
+            }
+        }
+    }
+    let sure = select(0.0, hit.sure, hit.found || hit.hidden);
+    if sure >= 1.0 {
         return hit.color;
     }
-    return environment(dir);
+    return mix(surroundings(origin, dir), hit.color, sure);
 }
 
 // Ce qui est dessiné juste à cet endroit : un objet collé contre une paroi, comme la table sous
@@ -268,7 +356,9 @@ fn glitter(layer: vec4<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32) -> vec3
     let c2 = max(dot(n, h) * dot(n, h), 1e-4);
     let slopes = exp(-(1.0 - c2) / (c2 * variance)) / (PI * variance * c2 * c2);
     let f = reflectance(layer, max(dot(h, v), 0.0));
-    return f * slopes / (4.0 * max(dot(n, v), 0.05)) * nature.sun_color.rgb * nature.sun_color.w;
+    // Rien quand une montagne ou une maison cache le soleil.
+    let hidden = clamp(textureSampleLevel(surroundings_cube, smooth_edge, sun, 0.0).a, 0.0, 1.0);
+    return f * slopes / (4.0 * max(dot(n, v), 0.05)) * nature.sun_color.rgb * nature.sun_color.w * (1.0 - hidden);
 }
 
 struct LiquidOut {
@@ -678,12 +768,26 @@ fn fs_water(in: WaterOut) -> LiquidOut {
                 through *= mix(vec3<f32>(1.0), soaking(in.world, through, light), soaked);
             }
             body = through * transmission(layer, thick) + glow(layer, thick) * light;
-        } else if hit.found {
-            // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
-            let under = hit.distance * -down.y;
-            let ground = hit.color * select(vec3<f32>(1.0), soaking(in.world, hit.color, light), running);
-            body = ground * transmission(layer, hit.distance + under) + glow(layer, under) * light;
-        } else if running {
+        } else if !running || hit.found {
+            // Hors de l'image ou derrière un objet, ce fond n'est dessiné nulle part : un fond de
+            // terre moyen, à la profondeur du dernier endroit visible. Recopier un autre endroit de
+            // l'image y montrerait les objets deux fois.
+            var deep = liquid.size.y;
+            if !running {
+                deep = depth_ahead(in.world, down, bottom, deep);
+            }
+            let path = deep / max(-down.y, 0.05) + deep;
+            let unseen = 0.25 * light * transmission(layer, path) + glow(layer, deep) * light;
+            if hit.found {
+                // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
+                let under = hit.distance * -down.y;
+                let ground = hit.color * select(vec3<f32>(1.0), soaking(in.world, hit.color, light), running);
+                body = ground * transmission(layer, hit.distance + under) + glow(layer, under) * light;
+            }
+            if !running {
+                body = mix(unseen, body, select(0.0, hit.sure, hit.found));
+            }
+        } else {
             // Le rayon a manqué un fond pourtant proche (bord d'un mur, bord de l'image) : le
             // fond à cet endroit, vu tout droit.
             let straight = to_uv(nature.view_proj * vec4<f32>(in.world, 1.0));
@@ -696,12 +800,6 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let path = thick / max(-down.y, 0.05) + thick;
             body = ground * soaking(in.world, ground, light) * transmission(layer, path)
                 + glow(layer, thick) * light;
-        } else {
-            // Le rayon est sorti de l'image, ou passé derrière un objet : ce fond n'est dessiné nulle
-            // part. Un fond de terre moyen, à la profondeur de l'étendue ; recopier un autre endroit
-            // de l'image y montrerait les objets deux fois.
-            let path = liquid.size.y / max(-down.y, 0.05) + liquid.size.y;
-            body += 0.25 * light * transmission(layer, path);
         }
         color += body * (1.0 - f);
         // Une crête ne blanchit que si la vague est assez haute pour déferler : un clapot de

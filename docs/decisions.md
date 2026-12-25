@@ -2935,3 +2935,21 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Modèles hors du dépôt | Scripts et images de départ versionnés (33 Mo), 240 Mo de `.glb` à fabriquer par `tout.py` | Le dépôt est public : le cloner doit rester rapide |
 | Textures | Images générées avec Higgsfield, relief et rugosité déduits de la clarté | Accord de Thomas ; aucune image reprise d'ailleurs |
 | Montagnes | Loi d'incision des rivières, deux passes (19 m puis 9 m) | Les crêtes et les ravins sortent de l'érosion, pas d'un bruit |
+
+## Feuilles, herbe, brume et reflets de l'eau — 2026-12-25
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Feuille mince | La face éclairée renvoie la couleur, l'autre laisse ressortir presque autant, plus jaune | Une vraie feuille renvoie et laisse passer des parts voisines de lumière verte ; sans cela un arbre à contre-jour est noir |
+| Quelles matières | `se_leaf` dans les `extras`, sinon nom de plante + image découpée + deux faces | Un grillage est aussi une image découpée à deux faces : le nom évite de le rendre translucide |
+| Normale d'une feuille | Rabattue vers l'œil, jamais retournée | Les plantes portent souvent la normale de leur couronne : la retourner éclairait une feuille sur deux à l'envers |
+| Lampes et feuilles | Seule la face éclairée répond aux lampes | Leur lumière qui traverse ne se voit guère ; à revoir si une scène le montre |
+| Brins d'herbe | Trois par place de la grille, 8 à 14 mm, jamais sous un pixel | Avant, un brin faisait 7 à 11 cm de large. L'éclairage est calculé aux sommets |
+| Brume de temps clair | Rayleigh et poussières sur la vraie longueur d'air, 40 km de visibilité | L'ancienne brume, d'une seule couleur, cachait la roche à 2 km |
+| Reflet hors de l'image | Sonde de réflexion, dont l'alpha dit s'il y a un objet ; ailleurs le vrai ciel | Redessiner la scène à l'envers doublerait le coût d'une image |
+| Sonde au-dessus d'un lac | Au milieu de l'eau, 2 m plus haut, si aucune n'est posée | Le point d'office tombait sous l'eau |
+| Rayon caché derrière un objet | Prend la couleur de cet objet | Il prenait celle du ciel : points blancs dans les arbres reflétés |
+| Champ d'un grand modèle | Voxels de 50 cm au mieux, un million au plus (4 Mo), au lieu de 32 par côté | Un terrain de 512 m avait des voxels de 16 m : fleurs et murs se croyaient dans le sol, sans lumière du ciel |
+| Hauteur d'un terrain dans ce champ | Distance signée là où la surface est presque plane, coque épaisse ailleurs | Exact pour un sol ; un mur mince plus petit qu'un voxel ne disparaît pas |
+| Rive vue par la sonde du lac | Direction corrigée par la boîte de l'étendue d'eau | Vus du milieu, les arbres d'une rive proche étaient trop bas : bande de ciel pâle au bord de l'image |
+| Soleil caché | Le scintillement de l'eau s'éteint si la sonde voit un objet devant le soleil ; au-delà des cartes d'ombre, une face dos au soleil reste sombre | Une colonne blanche brillait sur le lac alors que le soleil était derrière la montagne |

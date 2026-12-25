@@ -12,6 +12,7 @@ use crate::GpuContext;
 use crate::three::clouds::living_source;
 use crate::three::cull::{Frustum, Side};
 use crate::three::heat_glow;
+use crate::three::lights_gpu::EnvCube;
 use crate::three::pipelines::{Job, Later};
 use crate::three::post::{
     HDR_FORMAT, INDIRECT_FORMAT, NORMAL_FORMAT, SPECULAR_FORMAT, SceneWrite, scene_targets,
@@ -286,6 +287,8 @@ pub(crate) struct LiquidRenderer {
     tables: Option<wgpu::TextureView>,
     /// Table des sillages, vide tant qu'aucun bateau n'avance.
     wakes: wgpu::TextureView,
+    /// Lue quand la sonde de réflexion n'a encore rien vu : aucun objet, tout est ciel.
+    nothing_around: wgpu::TextureView,
     wake_table: Option<WakeTable>,
     items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
     /// Ce qu'il faut dessiner pour chaque étendue.
@@ -395,6 +398,14 @@ impl LiquidRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     ..texture_entry(9, true)
                 },
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::Cube,
+                        multisampled: false,
+                    },
+                    ..texture_entry(10, true)
+                },
             ],
         );
         let copy_layout = group_layout(
@@ -449,6 +460,7 @@ impl LiquidRenderer {
             looks: Vec::new(),
             tables: None,
             wakes: wake_texture(gpu, [1; 3], &[[0; 4]]),
+            nothing_around: EnvCube::new(device, 1).cube_view,
             wake_table: None,
             items: Vec::new(),
             waters: Vec::new(),
@@ -947,7 +959,12 @@ impl LiquidRenderer {
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
-        (shared, clouds, sky): (&wgpu::BindGroup, &wgpu::BindGroup, &SkyMirror<'_>),
+        (shared, clouds, sky, around): (
+            &wgpu::BindGroup,
+            &wgpu::BindGroup,
+            &SkyMirror<'_>,
+            Option<&wgpu::TextureView>,
+        ),
         item: Item,
         targets: &LiquidTargets<'_>,
     ) {
@@ -990,6 +1007,7 @@ impl LiquidRenderer {
                     binding: 9,
                     resource: wgpu::BindingResource::Sampler(sky.sampler),
                 },
+                texture(10, around.unwrap_or(&self.nothing_around)),
             ],
         });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
