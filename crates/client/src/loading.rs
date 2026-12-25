@@ -114,9 +114,9 @@ pub(crate) struct LoadingScreen {
     /// Dernier passage, et dernière image dessinée.
     last: Instant,
     drawn: Option<Instant>,
-    /// Dernière image réellement montrée, et plus long temps entre deux, avec son moment (s).
+    /// Dernière image réellement montrée, et plus long temps entre deux.
     painted: Option<Instant>,
-    longest: (Duration, f64),
+    longest: Longest,
     /// `SE_LOADING_HIDDEN=1` : même travail sans l'écran, pour mesurer ce qu'il coûte.
     hidden: bool,
     /// Secondes réelles depuis le début de ce chargement.
@@ -895,15 +895,20 @@ impl LoadingScreen {
         renderer.sprites_mut().color_matrix =
             crate::accessibility::color_matrix(&stage.engine.world);
         self.warmup.draw_between(|| {
+            let start = Instant::now();
             let sprites = view.sprites(renderer, &camera, size)?;
             renderer
                 .render(&camera, &sprites)
                 .context("écran de chargement")?;
             let now = Instant::now();
             if let Some(before) = self.painted.replace(now)
-                && now - before > self.longest.0
+                && now - before > self.longest.whole
             {
-                self.longest = (now - before, self.since_begin);
+                self.longest = Longest {
+                    whole: now - before,
+                    drawing: now - start,
+                    at: self.since_begin,
+                };
             }
             Ok(())
         })?;
@@ -1115,7 +1120,17 @@ fn program_stamp() -> String {
     )
 }
 
-fn report(loading: &Loading, (longest, at): (Duration, f64)) -> String {
+/// Plus long temps entre deux images de l'écran.
+#[derive(Debug, Clone, Copy, Default)]
+struct Longest {
+    whole: Duration,
+    /// Dont le dessin de l'écran : le reste est du travail du jeu sur le fil de la fenêtre.
+    drawing: Duration,
+    /// Secondes depuis le début du chargement.
+    at: f64,
+}
+
+fn report(loading: &Loading, longest: Longest) -> String {
     let steps: Vec<String> = loading
         .steps()
         .iter()
@@ -1132,12 +1147,14 @@ fn report(loading: &Loading, (longest, at): (Duration, f64)) -> String {
         "chargement « {} » : {:.2} s{steps}{}",
         loading.key(),
         loading.elapsed(),
-        if longest.is_zero() {
+        if longest.whole.is_zero() {
             String::new()
         } else {
             format!(
-                ", image la plus longue {} ms, à {at:.1} s",
-                longest.as_millis()
+                ", image la plus longue {} ms (dessin {} ms), à {:.1} s",
+                longest.whole.as_millis(),
+                longest.drawing.as_millis(),
+                longest.at
             )
         }
     )

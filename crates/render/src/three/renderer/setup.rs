@@ -630,6 +630,7 @@ impl Renderer3d {
             drawn_source: None,
             loading_frame: true,
             warming: false,
+            warm_parts: Vec::new(),
             pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
@@ -873,11 +874,16 @@ impl Renderer3d {
         self.warming = true;
         let drawn = self.draw(gpu, &mut encoder, &view, size, frame);
         self.warming = false;
+        let mut parts = std::mem::take(&mut self.warm_parts);
         drawn?;
-        self.submit(gpu, encoder);
+        parts.push(encoder.finish());
         self.start_background(false);
+        // Un morceau à la fois : l'écran de chargement passe entre deux.
+        for part in parts {
+            gpu.queue.submit([part]);
+            gpu.wait_beside_window()?;
+        }
         self.background.finish();
-        gpu.wait_idle()?;
         Ok(compiling)
     }
 

@@ -341,6 +341,8 @@ pub struct Renderer3d {
     loading_frame: bool,
     /// Image de préparation ([`Self::warm_up`]) : elle a le droit de compiler.
     warming: bool,
+    /// Morceaux finis de cette image de préparation.
+    warm_parts: Vec<wgpu::CommandBuffer>,
     /// Phase 120 : images continues figées par une création de pipeline.
     pipeline_stutters: u32,
     /// Phase 93 : images continues restantes sans occlusion (elle ne cachait presque rien).
@@ -653,6 +655,27 @@ impl Renderer3d {
             name: SUBMIT_STAGE.to_owned(),
             ms,
         });
+    }
+
+    /// Fin de la passe `label`. Une image de préparation y coupe aussi ses commandes : `wgpu` les
+    /// enregistre sous un verrou dont la fenêtre a besoin, et un pilote qui vient de compiler y
+    /// passe plus de 100 ms.
+    pub(super) fn mark_pass(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        label: &'static str,
+    ) {
+        self.timer.mark(encoder, label);
+        if self.warming {
+            let next = gpu
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("se_render.warm_up_part"),
+                });
+            self.warm_parts
+                .push(std::mem::replace(encoder, next).finish());
+        }
     }
 
     /// Profil de la dernière image : temps CPU, temps GPU par passe (deux images de

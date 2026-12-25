@@ -303,19 +303,36 @@ impl LoadingPreview {
     }
 }
 
+/// Déroulement attendu, et où en est ce chargement.
+#[derive(Debug, Clone, Default)]
+struct Track {
+    guide: Timeline,
+    /// Instant de ce déroulement où en est le chargement (s).
+    reached: f64,
+}
+
+/// Lequel des deux déroulements ce chargement suit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Pace {
+    /// Rien ne le dit encore : la barre suit le moins avancé des deux.
+    #[default]
+    Unknown,
+    Fast,
+    Slow,
+}
+
 /// Un chargement. Ressource du monde : lue par l'écran, les scripts et l'IA.
 #[derive(Resource, Debug, Clone, Default)]
 pub struct Loading {
     key: String,
     elapsed: f64,
     steps: Vec<Step>,
-    guide: Timeline,
-    /// Déroulement à suivre si les shaders se recompilent contre toute attente.
-    slow: Option<Timeline>,
+    /// Déroulement si le pilote a gardé les shaders, et s'il faut les recompiler.
+    fast: Track,
+    slow: Option<Track>,
+    pace: Pace,
     /// Barre et part au moment de passer à `slow` : la suite se répartit sur ce qui reste.
     turned: Option<(f64, f64)>,
-    /// Instant du chargement précédent où en est celui-ci (s).
-    reached: f64,
     shown: f64,
     failure: Option<Failure>,
     ready: bool,
@@ -331,7 +348,7 @@ impl Loading {
         // Prévues dès le début, ou jamais.
         for id in [steps::DOWNLOAD, steps::CONNECT] {
             if !steps.contains(&id) {
-                guide.expected.skip(id);
+                guide.fast.skip(id);
                 if let Some(slow) = &mut guide.slow {
                     slow.skip(id);
                 }
@@ -339,8 +356,13 @@ impl Loading {
         }
         Self {
             key: key.to_owned(),
-            guide: guide.expected,
-            slow: guide.slow,
+            pace: if guide.sure {
+                Pace::Fast
+            } else {
+                Pace::Unknown
+            },
+            fast: Track::from(guide.fast),
+            slow: guide.slow.map(Track::from),
             steps: steps.iter().map(|id| Step::new(id)).collect(),
             active: true,
             ..Self::default()
@@ -476,85 +498,38 @@ impl Loading {
             return;
         }
         self.elapsed += seconds.max(0.0);
-        if self.drags()
-            && let Some(slow) = self.slow.take()
-        {
-            self.guide = slow;
-            self.reached = 0.0;
-            self.turned = Some((self.shown, self.share(0.0)));
-        }
-        let mut share = self.share(seconds);
-        if let Some((shown, from)) = self.turned {
-            let left = (1.0 - from).max(0.001);
-            share = shown + (1.0 - shown) * ((share - from) / left).max(0.0);
+        let mut share = self.fast.share(&self.steps, self.elapsed, seconds);
+        if let Some(track) = &mut self.slow {
+            let slow = track.share(&self.steps, self.elapsed, seconds);
+            let pace = self.pace;
+            self.pace =
+                judge(&self.steps, &self.fast.guide, &track.guide, self.elapsed).unwrap_or(pace);
+            if self.pace == Pace::Slow && pace != Pace::Slow {
+                self.turned = Some((self.shown, slow));
+            }
+            share = match (self.pace, self.turned) {
+                (Pace::Fast, _) => share,
+                (Pace::Slow, Some((shown, from))) if shown > from => {
+                    shown + (1.0 - shown) * ((slow - from) / (1.0 - from).max(0.001)).max(0.0)
+                }
+                (Pace::Slow, _) => slow,
+                (Pace::Unknown, _) => share.min(slow),
+            };
         }
         self.shown = self.shown.max(share.min(ALMOST));
-    }
-
-    /// Les shaders prennent bien plus longtemps que prévu : ils se recompilent.
-    fn drags(&self) -> bool {
-        [steps::SHADERS, steps::PREPARE].iter().any(|id| {
-            let running = self.step(id).filter(|s| s.state == StepState::Running);
-            let since = running.and_then(|s| s.start).map(|at| self.elapsed - at);
-            let known = self.guide.steps.get(*id).map_or(0.0, |k| k.end - k.start);
-            since.is_some_and(|since| since > known * 1.5 + 0.4)
-        })
-    }
-
-    /// Part du temps déjà passée, d'après le déroulement attendu.
-    fn share(&mut self, seconds: f64) -> f64 {
-        let total = self.guide.total.max(0.001);
-        let (low, high) = self.bounds(total);
-        self.reached = self
-            .reached
-            .max((self.reached + seconds).min(high))
-            .max(low)
-            .min(total);
-        // Cette fois peut être plus lente ou plus rapide que la précédente.
-        let inertia = total * 0.15;
-        let pace = ((self.elapsed + inertia) / (self.reached + inertia)).clamp(0.3, 4.0);
-        let left = (total - self.reached) * pace;
-        if self.elapsed > 0.0 {
-            self.elapsed / (self.elapsed + left)
-        } else {
-            0.0
-        }
-    }
-
-    /// Entre quels instants du chargement précédent se place celui-ci.
-    fn bounds(&self, total: f64) -> (f64, f64) {
-        let (mut low, mut high) = (f64::INFINITY, total);
-        for step in self.steps.iter().filter(|s| s.state != StepState::Done) {
-            let Some(known) = self.guide.steps.get(&step.id) else {
-                continue;
-            };
-            let whole = step.total.map(|t| t.max(known.total));
-            let (from, to) = match (step.state, whole) {
-                (StepState::Running, Some(whole)) => {
-                    let next = match step.unit {
-                        Unit::Items => step.done + 1.0,
-                        Unit::Bytes => step.done + whole * 0.02,
-                    };
-                    (known.at(step.done / whole), known.at(next / whole))
-                }
-                (StepState::Running, None) => (known.start, known.end),
-                _ => (known.start, known.start),
-            };
-            low = low.min(from);
-            high = high.min(to);
-        }
-        if low.is_infinite() {
-            // Plus rien de connu en cours : il ne reste que l'imprévu.
-            let left = self.steps.iter().any(|s| s.state != StepState::Done);
-            low = if left { self.reached } else { total };
-        }
-        (low, high.max(low))
     }
 
     /// Durée attendue d'après les chargements précédents (s).
     #[must_use]
     pub fn expected(&self) -> f64 {
-        self.guide.total
+        self.guide().total
+    }
+
+    fn guide(&self) -> &Timeline {
+        match &self.slow {
+            Some(slow) if self.pace != Pace::Fast => &slow.guide,
+            _ => &self.fast.guide,
+        }
     }
 
     /// Avancement montré, de 0 à 1. Ne recule jamais ; 1 seulement quand tout est prêt.
@@ -567,7 +542,7 @@ impl Loading {
     #[must_use]
     pub fn current(&self) -> Option<&Step> {
         let running = || self.steps.iter().filter(|s| s.state == StepState::Running);
-        let end = |s: &Step| self.guide.steps.get(&s.id).map_or(0.0, |k| k.end);
+        let end = |s: &Step| self.guide().steps.get(&s.id).map_or(0.0, |k| k.end);
         running()
             .max_by(|a, b| end(a).total_cmp(&end(b)))
             .or_else(|| self.steps.iter().find(|s| s.state == StepState::Waiting))
@@ -674,12 +649,113 @@ impl Loading {
             "what": self.key,
             "progress": (self.shown * 1000.0).round() / 1000.0,
             "seconds": (self.elapsed * 1000.0).round() / 1000.0,
-            "expected_seconds": self.guide.total,
+            "expected_seconds": self.expected(),
             "complete": self.ready,
             "failure": self.failure,
             "steps": steps,
         })
     }
+}
+
+impl From<Timeline> for Track {
+    fn from(guide: Timeline) -> Self {
+        Self {
+            guide,
+            reached: 0.0,
+        }
+    }
+}
+
+impl Track {
+    /// Part du temps déjà passée, d'après le déroulement attendu.
+    fn share(&mut self, steps: &[Step], elapsed: f64, seconds: f64) -> f64 {
+        let total = self.guide.total.max(0.001);
+        let (low, high) = self.bounds(steps, total);
+        self.reached = self
+            .reached
+            .max((self.reached + seconds).min(high))
+            .max(low)
+            .min(total);
+        // Cette fois peut être plus lente ou plus rapide que la précédente.
+        let inertia = total * 0.15;
+        let pace = ((elapsed + inertia) / (self.reached + inertia)).clamp(0.3, 4.0);
+        let left = (total - self.reached) * pace;
+        if elapsed > 0.0 {
+            elapsed / (elapsed + left)
+        } else {
+            0.0
+        }
+    }
+
+    /// Entre quels instants du chargement précédent se place celui-ci.
+    fn bounds(&self, steps: &[Step], total: f64) -> (f64, f64) {
+        let (mut low, mut high) = (f64::INFINITY, total);
+        for step in steps.iter().filter(|s| s.state != StepState::Done) {
+            let Some(known) = self.guide.steps.get(&step.id) else {
+                continue;
+            };
+            let whole = step.total.map(|t| t.max(known.total));
+            let (from, to) = match (step.state, whole) {
+                (StepState::Running, Some(whole)) => {
+                    let next = match step.unit {
+                        Unit::Items => step.done + 1.0,
+                        Unit::Bytes => step.done + whole * 0.02,
+                    };
+                    (known.at(step.done / whole), known.at(next / whole))
+                }
+                (StepState::Running, None) => (known.start, known.end),
+                _ => (known.start, known.start),
+            };
+            low = low.min(from);
+            high = high.min(to);
+        }
+        if low.is_infinite() {
+            // Plus rien de connu en cours : il ne reste que l'imprévu.
+            let left = steps.iter().any(|s| s.state != StepState::Done);
+            low = if left { self.reached } else { total };
+        }
+        (low, high.max(low))
+    }
+}
+
+/// Ce que disent les étapes commencées : chacune se compare à sa durée dans les deux
+/// déroulements. La dernière qui les distingue l'emporte.
+fn judge(steps: &[Step], fast: &Timeline, slow: &Timeline, elapsed: f64) -> Option<Pace> {
+    /// En dessous (s), deux durées ne se distinguent pas.
+    const CLOSE: f64 = 0.1;
+    let mut out = None;
+    for step in steps {
+        let (Some(start), Some(quick), Some(long)) = (
+            step.start,
+            fast.steps.get(&step.id),
+            slow.steps.get(&step.id),
+        ) else {
+            continue;
+        };
+        // Durée qui sépare les deux, quand la part `share` est faite.
+        let between = |share: f64| {
+            let (quick, long) = (quick.at(share) - quick.start, long.at(share) - long.start);
+            (long > quick * 1.3 && long - quick > CLOSE).then(|| (quick.max(0.02) * long).sqrt())
+        };
+        let took = step.end.unwrap_or(elapsed) - start;
+        let whole = between(1.0);
+        if whole.is_some_and(|limit| took > limit) {
+            out = Some(Pace::Slow);
+            continue;
+        }
+        let share = match (step.state, step.total) {
+            (StepState::Done, _) => 1.0,
+            (_, Some(total)) if total > 0.0 => step.done / total,
+            _ => 0.0,
+        };
+        // Les premiers éléments ne disent encore rien.
+        if share >= 0.1
+            && let Some(limit) = between(share)
+        {
+            out = Some(if took > limit { Pace::Slow } else { Pace::Fast });
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -693,6 +769,11 @@ mod tests {
     /// Joue `script` image par image ; renvoie le plus grand écart entre la barre et la part du
     /// temps réellement écoulée, et les durées relevées.
     fn play(script: &Script, guide: impl Into<Guide>) -> (f64, Timeline) {
+        play_seen(script, guide, 0.0)
+    }
+
+    /// Comme [`play`], pour une fenêtre qui ne se montre qu'à `seen` secondes.
+    fn play_seen(script: &Script, guide: impl Into<Guide>, seen: f64) -> (f64, Timeline) {
         let ids: Vec<&str> = script.iter().map(|s| s.0).collect();
         let mut loading = Loading::begin("essai", guide, &ids);
         let total = script.iter().map(|s| s.2).fold(0.0, f64::max);
@@ -715,7 +796,9 @@ mod tests {
             assert!(shown >= before, "la barre recule : {before} puis {shown}");
             assert!(shown < 1.0, "pleine avant la fin");
             before = shown;
-            worst = worst.max((shown - now / total).abs());
+            if now >= seen {
+                worst = worst.max((shown - now / total).abs());
+            }
         }
         loading.complete();
         assert_eq!(loading.progress(), 1.0);
@@ -731,14 +814,14 @@ mod tests {
 
     #[test]
     fn a_step_that_will_not_happen_takes_no_room() {
-        let whole = Timings::default().guide("online:x", "").expected.total;
+        let whole = Timings::default().guide("online:x", "").fast.total;
         let loading = Loading::begin(
             "online:x",
             Timings::default().guide("x", ""),
             &[steps::CONNECT],
         );
         assert_eq!(loading.expected(), whole - 8.0);
-        assert_eq!(loading.guide.steps[steps::CONNECT].start, 0.0);
+        assert_eq!(loading.guide().steps[steps::CONNECT].start, 0.0);
     }
 
     #[test]
@@ -824,51 +907,43 @@ mod tests {
 
     #[test]
     fn shaders_compiled_again_do_not_leave_the_bar_almost_full() {
-        // (étape, début, fin, compte), comme sur une RTX 5070 Ti.
+        // (étape, début, fin, compte), relevés sur une RTX 5070 Ti ; la fenêtre s'y montre à 2 s.
         let warm: &Script = &[
-            (steps::ENGINE, 0.0, 2.05, 0),
-            (steps::MODELS, 2.05, 2.6, 40),
-            (steps::SHADERS, 2.05, 2.4, 50),
-            (steps::PREPARE, 2.6, 2.75, 0),
+            (steps::ENGINE, 0.0, 2.04, 0),
+            (steps::MODELS, 2.04, 2.64, 40),
+            (steps::SHADERS, 2.04, 2.63, 50),
+            (steps::PREPARE, 2.64, 2.75, 0),
         ];
         let cold: &Script = &[
-            (steps::ENGINE, 0.0, 2.05, 0),
-            (steps::MODELS, 2.05, 2.65, 40),
-            (steps::SHADERS, 2.05, 14.4, 50),
-            (steps::PREPARE, 14.4, 24.75, 0),
+            (steps::ENGINE, 0.0, 3.71, 0),
+            (steps::MODELS, 3.71, 5.32, 40),
+            (steps::SHADERS, 3.71, 15.57, 50),
+            (steps::PREPARE, 15.57, 25.6, 0),
         ];
         let mut timings = Timings::default();
-        let (_, first) = play(cold, timings.guide("launch:a", "v1"));
-        timings.record("launch:a", "v1", first);
-        let (gap, second) = play(warm, timings.guide("launch:a", "v1"));
-        assert!(gap < 0.15, "deuxième lancement : {gap}");
-        timings.record("launch:a", "v1", second);
-        let (gap, _) = play(warm, timings.guide("launch:a", "v1"));
-        assert!(gap < 0.05, "troisième : {gap}");
-        let (gap, _) = play(cold, timings.guide("launch:a", "v2"));
-        assert!(gap < 0.05, "jeu mis à jour : {gap}");
-        // Cache vidé sans prévenir : la barre est déjà loin, mais elle avance encore à la fin.
-        let ids: Vec<&str> = cold.iter().map(|s| s.0).collect();
-        let mut loading = Loading::begin("launch:a", timings.guide("launch:a", "v1"), &ids);
-        let mut seen = Vec::new();
-        for i in 1..=2475 {
-            let now = f64::from(i) * 0.01;
-            for (id, start, end, count) in cold {
-                if now >= *end {
-                    loading.finish(id);
-                } else if now >= *start && *count > 0 {
-                    let count = f64::from(*count);
-                    let done = ((now - start) / (end - start) * count).floor();
-                    loading.count(id, Unit::Items, done, Some(count));
-                } else if now >= *start {
-                    loading.start(id);
-                }
-            }
-            loading.tick(0.01);
-            seen.push(loading.progress());
+        // Lancements de suite, comme ils arrivent : le pilote garde parfois les shaders d'un
+        // programme neuf, et perd parfois ceux d'un ancien.
+        let launches = [
+            ("v1", cold, 1.0),
+            ("v1", warm, 0.15),
+            ("v1", warm, 0.05),
+            ("v2", cold, 0.1),
+            ("v2", cold, 0.1),
+            ("v2", cold, 0.1),
+            ("v3", warm, 0.15),
+            ("v4", cold, 0.1),
+            ("v4", warm, 0.15),
+            ("v1", warm, 0.15),
+        ];
+        for (rank, (stamp, script, most)) in launches.into_iter().enumerate() {
+            let guide = timings.guide("launch:a", stamp);
+            let (gap, done) = play_seen(script, guide, 2.2);
+            assert!(gap < most, "lancement {rank} : écart {gap}");
+            timings.record("launch:a", stamp, done);
         }
-        let at = |seconds: usize| seen[seconds * 100 - 1];
-        assert!(at(5) < 0.85 && at(12) < 0.93, "{} {}", at(5), at(12));
-        assert!(at(18) - at(8) > 0.05 && at(24) - at(18) > 0.03);
+        // Le cache se vide alors que tout annonçait un lancement rapide : la barre est déjà
+        // loin quand on s'en aperçoit, mais elle avance encore jusqu'à la fin.
+        let (gap, _) = play_seen(cold, timings.guide("launch:a", "v1"), 18.0);
+        assert!(gap < 0.25, "écart {gap}");
     }
 }

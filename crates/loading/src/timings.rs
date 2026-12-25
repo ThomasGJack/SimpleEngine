@@ -174,17 +174,21 @@ impl Timeline {
 /// Ce qu'un chargement devrait durer.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Guide {
-    /// Le plus probable.
-    pub expected: Timeline,
-    /// Si les shaders sont à recompiler alors que ce n'était pas attendu.
+    /// Shaders gardés par le pilote.
+    pub fast: Timeline,
+    /// Shaders à recompiler, si c'est bien plus long.
     pub slow: Option<Timeline>,
+    /// Le précédent lancement du même programme était rapide : celui-ci devrait l'être. Sinon,
+    /// la barre attend de voir lequel des deux déroulements suivre.
+    pub sure: bool,
 }
 
 impl From<Timeline> for Guide {
-    fn from(expected: Timeline) -> Self {
+    fn from(fast: Timeline) -> Self {
         Self {
-            expected,
+            fast,
             slow: None,
+            sure: true,
         }
     }
 }
@@ -231,7 +235,7 @@ impl Entry {
     }
 
     /// Ce chargement a-t-il compilé ses shaders ?
-    fn was_cold(&self, stamp: &str, timeline: &Timeline) -> bool {
+    fn was_cold(&self, timeline: &Timeline) -> bool {
         let heavy = timeline.kept_by_driver();
         if heavy < LIGHT {
             return false;
@@ -244,20 +248,17 @@ impl Entry {
             .warm
             .as_ref()
             .map_or(cold / 4.0, Timeline::kept_by_driver);
-        self.stamp != stamp || heavy * heavy >= cold * warm.max(0.001)
+        heavy * heavy >= cold * warm.max(0.001)
     }
 
     fn guide(&self, stamp: &str) -> Option<Guide> {
-        let cold = self.cold.clone();
-        if cold.is_some() && (self.stamp != stamp || self.colds > 1) {
-            return cold.map(Guide::from);
-        }
-        let expected = self
+        let fast = self
             .warm
             .clone()
-            .or_else(|| cold.as_ref().map(Timeline::once_kept))?;
-        let slow = cold.filter(|c| c.total > expected.total);
-        Some(Guide { expected, slow })
+            .or_else(|| self.cold.as_ref().map(Timeline::once_kept))?;
+        let slow = self.cold.clone().filter(|c| c.total > fast.total);
+        let sure = slow.is_none() || (self.stamp == stamp && self.colds == 0);
+        Some(Guide { fast, slow, sure })
     }
 }
 
@@ -316,13 +317,8 @@ impl Timings {
         }
         let saved = self.entries.values().map(|e| e.saved + 1).max();
         let entry = self.entries.entry(key.to_owned()).or_default();
-        if entry.was_cold(stamp, &timeline) {
-            let again = entry.stamp == stamp;
-            entry.colds = if again {
-                entry.colds.saturating_add(1)
-            } else {
-                1
-            };
+        if entry.was_cold(&timeline) {
+            entry.colds = entry.colds.saturating_add(1);
             entry.cold = Some(timeline);
         } else {
             entry.colds = 0;
@@ -403,10 +399,7 @@ mod tests {
         let mut timings = Timings::default();
         timings.record("launch:a", "v1", one(3.0));
         timings.save(&path).unwrap();
-        assert_eq!(
-            Timings::load(&path).guide("launch:a", "v1").expected,
-            one(3.0)
-        );
+        assert_eq!(Timings::load(&path).guide("launch:a", "v1").fast, one(3.0));
         std::fs::write(&path, "{ abîmé").unwrap();
         assert!(Timings::load(&path).last("launch:a").is_none());
         std::fs::remove_dir_all(dir).unwrap();
@@ -418,8 +411,8 @@ mod tests {
         timings.record("scene:a", "v1", one(2.0));
         timings.record("scene:b", "v1", one(4.0));
         timings.record("launch:a", "v1", one(40.0));
-        assert_eq!(timings.guide("scene:c", "v1").expected.total, 3.0);
-        assert_eq!(timings.guide("online:x", "v1").expected, Timeline::first());
+        assert_eq!(timings.guide("scene:c", "v1").fast.total, 3.0);
+        assert_eq!(timings.guide("online:x", "v1").fast, Timeline::first());
     }
 
     #[test]
@@ -456,21 +449,23 @@ mod tests {
         let mut timings = Timings::default();
         let (cold, warm) = (game(12.35, 10.35), game(0.3, 0.1));
         timings.record("launch:a", "v1", cold.clone());
-        // Le deuxième lancement retrouve ses shaders : on l'attend court, sans l'avoir vu.
+        // Le deuxième lancement peut retrouver ses shaders : sa durée se devine, sans certitude.
         let next = timings.guide("launch:a", "v1");
-        assert!((next.expected.total - warm.total).abs() < 0.5, "{next:?}");
-        assert_eq!(next.slow, Some(cold.clone()));
+        assert!((next.fast.total - warm.total).abs() < 0.5, "{next:?}");
+        assert_eq!((next.slow, next.sure), (Some(cold.clone()), false));
         timings.record("launch:a", "v1", warm.clone());
-        let usual = timings.guide("launch:a", "v1");
-        assert_eq!(
-            (usual.expected, usual.slow),
-            (warm.clone(), Some(cold.clone()))
-        );
-        // Un jeu mis à jour recompile, et une machine qui ne garde rien aussi.
-        assert_eq!(timings.guide("launch:a", "v2").expected, cold);
+        let both = |sure| Guide {
+            fast: warm.clone(),
+            slow: Some(cold.clone()),
+            sure,
+        };
+        assert_eq!(timings.guide("launch:a", "v1"), both(true));
+        // Un jeu mis à jour recompile peut-être, une machine qui vient de recompiler aussi.
+        assert_eq!(timings.guide("launch:a", "v2"), both(false));
         timings.record("launch:a", "v1", cold.clone());
-        assert_eq!(timings.guide("launch:a", "v1").expected, warm);
-        timings.record("launch:a", "v1", cold.clone());
-        assert_eq!(timings.guide("launch:a", "v1").expected, cold);
+        assert_eq!(timings.guide("launch:a", "v1"), both(false));
+        // Un autre programme qui retrouve ses shaders n'efface pas la durée d'une compilation.
+        timings.record("launch:a", "v2", warm.clone());
+        assert_eq!(timings.guide("launch:a", "v2"), both(true));
     }
 }
