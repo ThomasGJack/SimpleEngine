@@ -2776,7 +2776,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Émote de tout le corps | Le personnage est debout quand elle s'efface | Deux écrans pouvaient reprendre la marche sur un pied différent |
 | Réception d'un escalier | Moyenne des pics de la descente | La fiche donne une valeur pour l'essai entier, pas marche par marche |
 | Taille | Même nombre de Froude : vitesses en racine de la longueur de jambe | Loi connue de la marche ; aucune animation à refaire |
-| Limites d'articulation | Hanche en extension 23°, pied fléchi à 40°, tourné de 25° à 45° | Valeurs publiées, citées dans `crates/anim/src/anatomy.rs` ; les anciennes coupaient une marche normale |
+| Limites d'articulation | Hanche en extension 23° partout ; pied fléchi à 40° et tourné de 25° à 45° quand il porte le corps, 20° et sans rotation pendant une chute | Valeurs publiées, citées dans `crates/anim/src/anatomy.rs` ; les anciennes coupaient une marche normale. Le poids du corps plie la cheville deux fois plus que ses muscles : laisser 40° à un corps qui tombe envoyait ses pieds dans les marches (24 défauts sur 3 600 chutes, 13 avec 20°) |
 | Joueurs en ligne | `Stride` donné à l'arrivée, retiré si le jeu pose un `AnimGraph` ou `Allure` | Un débutant l'a sans réglage ; un jeu qui a ses propres animations les garde |
 | Recherche du sol | Rien n'est cherché sur un sol plat, au loin ou pour un personnage assis | Le coût ne dépend que des pieds qui vont se poser |
 | Mouvements captés dans le moteur | Trois cycles de la base CMU, 45 Ko, cités dans `LICENCES.txt` | Libres d'usage, y compris dans un jeu vendu ; seule la revente des données elles-mêmes est interdite |
@@ -2793,14 +2793,14 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
 | Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
 | Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
-| Départs du malaise et de la réception roulée | Refaits après la phase 190 (malaise : 0,38 m/s et un tonus de 0,05 ; saut : 1,6 m/s vers l'avant, 1,5 vers le haut) | La hanche et la cheville plient plus loin : le bassin du malaise tombait 24 % trop lentement et la réception perdait 41 % de sa force. Avec les anciennes limites, les sept chutes retrouvent leurs valeurs : la cause est là |
+| Départ de la réception roulée | 1,9 m/s vers l'avant et 1,8 vers le haut, au lieu de 2,6 et 1,0 | L'ancien départ finissait assis 3 fois sur 72, avec le bassin à +10 %. Le nouveau : 49 fois sur 72, bassin à +4 %, force à +2 % |
 | Membre couché contre une marche | Deux rayons de côté cherchent la deuxième surface quand les trois sondes voient le même sol | Le bassin couché contre la poutre ne voyait que le sol : sa peau entrait de 9 mm dans le bois, 0,5 mm maintenant |
 | Test de la chute à 100 km (proposé, remplace les bornes de la phase 113) | 40 chutes lointaines comparées à leur jumelle du centre, et à la même chute du centre dont la poussée change d'un millionième de m/s. Médianes : 0,2 mm au plus tant que les pieds appuient ; ensuite, moins de deux fois l'écart du centre | Une seule direction jugeait le hasard : après les nouvelles limites elle donnait 1,3 mm pour 1 permis au tick 15, et jusqu'à 1,4 m après deux secondes pour 0,6 permis. Mesuré : 0,04 mm au loin et au centre avant les chocs, 12,8 et 8,5 mm ensuite, 0,84 et 0,80 m à deux secondes. La distance n'ajoute presque rien aux chocs |
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
-| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Les corps qui glissaient en se relevant ont, eux, été corrigés |
+| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
-Écarts à la vidéo, avec les limites d'articulation de la phase 190 : le bassin est à 11 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo, dans environ quatre départs sur cinq ; après l'escalier, il finit allongé sur le dos.
+Écarts à la vidéo, relus avec la cheville de la phase 190 : le bassin est à 7 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo dans deux départs sur trois (49 sur 72, vitesse de départ changée de 0,14 m/s au plus), sur le dos sinon ; après l'escalier, il finit sur le dos, genoux pliés.
 
 ## Tableau de fidélité (phase 192) — 2026-12-25
 

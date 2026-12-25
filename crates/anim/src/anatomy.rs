@@ -11,8 +11,8 @@
 //!   flexion au lieu de 90°, car le bassin du squelette fait le reste à la hanche.
 //! - Amplitudes revues en phase 190, parce que l'ancienne valeur coupait la marche, la course
 //!   ou l'escalier d'une personne : relevé du pied en charge 40° (J. Calatayud et coll.,
-//!   *Int J Sports Phys Ther* 10(2), 2015 : 40,6 ± 5,2°, 26 hommes ; 20° est la valeur pied
-//!   en l'air) ; hanche en arrière 23° (S. Svenningsen et coll., *Acta Orthop Scand* 60(1),
+//!   *Int J Sports Phys Ther* 10(2), 2015 : 40,6 ± 5,2°, 26 hommes ; un corps qui tombe garde
+//!   20°, la valeur pied en l'air) ; hanche en arrière 23° (S. Svenningsen et coll., *Acta Orthop Scand* 60(1),
 //!   1989 : 23°, de 16 à 30°) ; pied tourné par rapport à la cuisse, porté ici par la
 //!   cheville car le genou est une charnière : 25° vers l'intérieur, 45° vers l'extérieur
 //!   (B. Zarins et coll., *Am J Sports Med* 11, 1983, genou plié de 30 à 90°) ; angle de
@@ -25,6 +25,9 @@
 
 /// Angle de portage du coude (degrés) : l'avant-bras s'écarte un peu de l'axe du bras.
 pub(crate) const CARRYING: f32 = 11.0;
+
+/// Pied qui porte le corps (degrés) : relevé, puis rotation vers l'intérieur et l'extérieur.
+pub(crate) const LOADED_FOOT: (f32, [f32; 2]) = (40.0, [25.0, 45.0]);
 
 /// Masse du corps de référence (kg).
 pub const BODY_MASS: f32 = 75.0;
@@ -171,7 +174,7 @@ impl BodyPart {
             Self::Thigh => r([130.0, 23.0, 40.0, 20.0, 40.0, 50.0]),
             Self::Shank => r([138.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             // Flexion = relever le pied ; écartement = éversion.
-            Self::Foot => r([40.0, 55.0, 20.0, 30.0, 25.0, 45.0]),
+            Self::Foot => r([20.0, 55.0, 20.0, 30.0, 0.0, 0.0]),
         })
     }
 
