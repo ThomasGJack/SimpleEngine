@@ -263,7 +263,7 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("vehicle", "EntityId"),
                 (
                     "settings",
-                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
+                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
                 ),
             ],
             "",
@@ -277,7 +277,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "vehicle",
             "equipment",
             &[("vehicle", "EntityId")],
-            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
+            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
             "Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlog.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, \"boutons\")",
         ),

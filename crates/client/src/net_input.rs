@@ -214,8 +214,7 @@ pub(crate) fn situation(session: &mut NetSession) -> Useful {
         let mut useful = vec![(KeyF, "Descendre")];
         if overturned {
             useful.push((KeyR, "Redresser"));
-        }
-        if realistic {
+        } else if realistic {
             useful.push((KeyG, "Aides"));
         }
         useful.extend_from_slice(match kind {
