@@ -113,7 +113,9 @@ fn a_rope_thrown_at_a_post_never_goes_through() {
                         w.step(h, std::slice::from_ref(&post), 0.0);
                     }
                     for s in w.chains[0].nodes.windows(2) {
-                        let (_, near) = post.closest_on(&post.at, s[0].at, s[1].at).unwrap();
+                        let (_, near) = post
+                            .closest_on(&post.at, (s[0].at, s[1].at), f64::MAX)
+                            .unwrap();
                         deepest = deepest.max(-near.distance);
                         for n in s {
                             nodes = nodes

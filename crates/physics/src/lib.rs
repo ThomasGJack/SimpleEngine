@@ -101,6 +101,7 @@ pub use statics::{StaticCollider3d, StaticShape3d};
 pub use touch::touch_point;
 pub use view::CollisionView;
 pub use walls::{SolidShape, WallContact};
+pub use workers::share;
 pub use world::{
     DEFAULT_GRAVITY, Physics, PhysicsConfig, add_physics_systems, install_physics, physics_step,
     register_physics_components,

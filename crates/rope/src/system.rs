@@ -719,7 +719,7 @@ fn align(
                 let strand = live.strands.len();
                 let mut new = built.strand;
                 new.entity = *entity;
-                live.strands.push(new);
+                live.strands.push(Box::new(new));
                 live.stale = true;
                 drop(live);
                 let seen = stamps(world, *entity);

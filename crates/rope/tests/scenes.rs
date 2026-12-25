@@ -55,6 +55,35 @@ fn rope(e: &mut Engine, id: u64, place: Vec3, rope: Rope) -> Entity {
         .id()
 }
 
+/// Trente caisses qui se balancent : le même résultat au bit
+/// près sur un fil et sur quatre.
+#[test]
+fn the_number_of_threads_changes_nothing() {
+    let swing = |threads: usize| {
+        se_core::set_worker_threads(threads);
+        let mut e = engine();
+        let mut loads = Vec::new();
+        for i in 0..30_u16 {
+            let (id, place) = (10 + 2 * u64::from(i), Vec3::X * 3.0 * f32::from(i));
+            let from = place + Vec3::new(0.0, 7.0, 2.5);
+            loads.push(thing(&mut e, id, from, Vec3::splat(0.2), Some(40.0)));
+            let tied = Rope {
+                kind: RopeKind::ALL[usize::from(i) % 3 + 1],
+                to: Some(EntityId(id)),
+                to_anchor: Vec3::Y * 0.2,
+                length: Some(4.0),
+                ..Rope::default()
+            };
+            rope(&mut e, id + 1, place + Vec3::Y * 10.0, tied);
+        }
+        run(&mut e, 3.0);
+        loads.iter().map(|l| at(&e, *l)).collect::<Vec<_>>()
+    };
+    let (one, four) = (swing(1), swing(4));
+    se_core::set_worker_threads(0);
+    assert_eq!(one, four);
+}
+
 /// Une caisse pendue à un câble : tension égale à son poids, puis plus aucun calcul.
 #[test]
 fn a_hanging_crate_pulls_its_weight_then_sleeps() {
