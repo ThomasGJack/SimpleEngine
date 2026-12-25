@@ -109,6 +109,8 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
 | `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
 
+Autres fichiers des assets, en TOML : `input.toml` (touches), `loading.toml` (écran de chargement : style, couleurs, logo, astuces, étapes, bouton).
+
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 
 ## 7. Ressources et mises à jour à chaud

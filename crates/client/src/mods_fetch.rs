@@ -89,7 +89,9 @@ impl ModsFetch {
     /// Lit les nouvelles ; `Some` une seule fois, quand les mods sont prêts.
     pub(crate) fn poll(&mut self) -> Option<ReadyMods> {
         let cut = matches!(self.state(), FetchState::Failed { cut: true, .. });
-        if cut && self.failed.is_some_and(|at| at.elapsed() >= PATIENCE) && self.again(true).is_err()
+        if cut
+            && self.failed.is_some_and(|at| at.elapsed() >= PATIENCE)
+            && self.again(true).is_err()
         {
             self.failed = Some(Instant::now());
         }

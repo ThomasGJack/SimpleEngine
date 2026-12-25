@@ -42,7 +42,7 @@ type Wanted = (Kind, String, PathBuf);
 /// Fichier décodé.
 pub(crate) enum Decoded {
     Image(Result<ImageData, RenderError>),
-    Sound(Option<DecodedSound>),
+    Sound(Option<Box<DecodedSound>>),
 }
 
 #[derive(Default)]
@@ -199,7 +199,8 @@ fn work(queue: &Queue, sender: &SyncSender<(Kind, String, Decoded)>) {
             Kind::Sound => Decoded::Sound(
                 std::panic::catch_unwind(|| se_audio::decode_sound(path).ok())
                     .ok()
-                    .flatten(),
+                    .flatten()
+                    .map(Box::new),
             ),
         };
         if sender.send((kind, name, decoded)).is_err() {

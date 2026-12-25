@@ -2662,3 +2662,17 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
 | Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
 | Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
+
+## Écrans de chargement (phase 180) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où vivent les réglages | Un fichier `loading.toml` dans les assets, lu par le client et par la page web ; absent, l'écran du moteur | Un débutant n'a rien à écrire, une IA modifie un seul fichier lisible |
+| Qui dessine l'écran | Un écran `.seui` fabriqué à partir des réglages ; `ui/loading.seui` le remplace s'il lit au moins une valeur `@loading` | Les mêmes outils que les autres menus. Un écran sans lien afficherait des chiffres faux : il est ignoré, avec un message |
+| Part de chaque étape | Déroulement mesuré la fois précédente pour le même chargement, sinon moyenne du même genre, sinon estimation ; gardé dans `chargement.json` du dossier du joueur | Les durées dépendent de la machine : aucune valeur fixe n'est juste partout |
+| Chargement de moins d'un quart de seconde | Pas d'écran | Il ne ferait que clignoter |
+| Jeu derrière l'écran | En pause, sauf le premier tick et les étapes annoncées par un script | Un personnage ne doit pas tomber ni être attaqué avant que le joueur voie |
+| Fichier absent | L'écran s'arrête et propose Réessayer ou Continuer ; `missing = "continue"` ou un essai borné (`--seconds`) passe outre | Le modèle rose de remplacement reste, mais le créateur le sait tout de suite |
+| Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
+| Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
+| Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |

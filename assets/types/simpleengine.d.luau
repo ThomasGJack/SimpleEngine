@@ -368,6 +368,22 @@ declare scene: {
     list: () -> {string},
 }
 
+-- Écran de chargement et étapes du jeu
+declare loading: {
+    -- Montre l'écran de chargement jusqu'à loading.hide(). Le jeu tourne derrière.
+    show: () -> (),
+    -- Avancement d'une étape du jeu : « 34 sur 52 ». Sans total, l'écran dit « en cours ». text = nom montré, ou @clé d'une traduction. L'écran attend loading.finish(id).
+    step: (id: string, done: number, total: number?, text: string?) -> (),
+    -- Termine une étape du jeu. Quand il n'en reste plus, la partie commence.
+    finish: (id: string) -> (),
+    -- Retire l'écran montré par loading.show().
+    hide: () -> (),
+    -- Vrai tant que l'écran de chargement cache le jeu.
+    active: () -> boolean,
+    -- Avancement de 0 à 1 ; 1 quand rien ne se charge.
+    progress: () -> number,
+}
+
 -- Écrans et menus du jeu
 declare ui: {
     -- Ouvre un écran .seui par-dessus les autres, ou à la place de l'écran courant. Depuis le serveur, donner le joueur : l'écran s'ouvre chez lui, et net.on("ui.action", …) dit quels boutons il presse.

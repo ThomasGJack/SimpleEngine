@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Un écran de chargement dans chaque jeu, avec une barre vraie.** Il compte ce qui est fait et ce qui reste : téléchargement, modèles, images, sons, shaders, scène, connexion au serveur. La barre se règle sur les durées de la fois précédente, ne recule jamais et n'est pleine que quand le jeu est prêt. Rien à ajouter : il se montre au lancement, au changement de scène et à l'entrée sur un serveur.
+- **Un écran de chargement à ton goût, d'une phrase ou d'un clic.** Demande à ton IA « mon logo, une barre orange et des astuces », ou ouvre le panneau **Chargement** de l'éditeur : barre, anneau, étapes cochées ou image plein écran, couleurs, musique, fondu. L'aperçu joue aussi une attente lente, un fichier absent, un serveur muet ou une coupure.
+- **Tes propres étapes de chargement** depuis un script : `loading.step`, `loading.finish`, `loading.show` et `loading.hide`.
+- **Un chargement qui échoue le dit.** Fichier absent, serveur injoignable, téléchargement coupé, étape bloquée : l'écran nomme la cause et propose « Réessayer ». Un téléchargement coupé reprend où il en était.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
@@ -15,6 +19,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 
 ### Corrigé
+- **Rejoindre un serveur qui a des mods n'attend plus devant rien.** Les mods se téléchargeaient avant l'ouverture de la fenêtre ; ils arrivent maintenant derrière l'écran de chargement, qui compte leurs mégaoctets.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.

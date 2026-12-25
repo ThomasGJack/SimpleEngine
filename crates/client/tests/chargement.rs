@@ -118,7 +118,7 @@ fn bar(image: &ImageData, [r, g, b]: [u8; 3]) -> usize {
     image
         .rgba()
         .chunks_exact(image.width() as usize * 4)
-        .map(|row| row.chunks_exact(4).filter(|p| near(p)).count())
+        .map(|row| row.as_chunks::<4>().0.iter().filter(|p| near(*p)).count())
         .max()
         .unwrap()
 }

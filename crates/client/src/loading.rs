@@ -650,7 +650,7 @@ impl LoadingScreen {
             let sounds = &mut self.sounds;
             preload.receive(SLICE, |kind, name, decoded| match decoded {
                 Decoded::Sound(sound) => {
-                    sounds.extend(sound);
+                    sounds.extend(sound.map(|s| *s));
                     Ok(())
                 }
                 Decoded::Image(image) => keep_image(stage, kind, name, image),
