@@ -407,8 +407,9 @@ pub fn vehicle_step_system(world: &mut World) {
     }
     // Un véhicule ne lit que le décor fixe et le vent, jamais ses voisins : l'ordre et le
     // nombre de fils ne changent rien au résultat.
+    // Un par un : les plus proches, les plus chers, se suivent souvent et tiendraient sur un fil.
     let shared = &*world;
-    se_core::par_for_each_mut(&mut jobs, 4, |_, job| job.run(shared));
+    se_core::par_for_each_mut(&mut jobs, 1, |_, job| job.run(shared));
     for job in jobs.drain(..) {
         settle(world, job.entity, job.state);
         press_buttons(world, &job);
