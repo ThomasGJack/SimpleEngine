@@ -27,6 +27,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
 
 ### Modifié
+- **L'ECS du moteur est désormais notre propre copie améliorée.** Lancer beaucoup de petits systèmes sur plusieurs cœurs ne coûte presque plus rien, et supprimer un très grand nombre d'objets va plus vite. Rien ne change dans les jeux, les scripts ni les sauvegardes.
 - **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
 
 ### Interne

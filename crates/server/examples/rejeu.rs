@@ -15,8 +15,12 @@
 //!
 //! La première commande se lance avant le changement, la seconde après. Sortie non nulle au
 //! premier écart, avec le tick et les composants qui diffèrent.
+//!
+//! `vitesse CONFIG TICKS FILS` compare la durée du tick quand les systèmes tournent l'un après
+//! l'autre, en parallèle, et avec le réglage automatique.
 
 use std::path::Path;
+use std::time::Instant;
 
 use anyhow::{Context, bail};
 use se_core::{ParallelSystems, ReplayOptions, Session, set_worker_threads};
@@ -60,6 +64,16 @@ fn record(dir: &Path, ticks: usize, scenes: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Dès deux fils, les systèmes tournent en parallèle à coup sûr : le réglage automatique pourrait
+/// y renoncer, et la preuve ne prouverait rien.
+fn systems_on(threads: usize) -> ParallelSystems {
+    if threads == 1 {
+        ParallelSystems::Never
+    } else {
+        ParallelSystems::Always
+    }
+}
+
 fn replay(dir: &Path, threads: &[usize]) -> anyhow::Result<()> {
     let mut files: Vec<_> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -75,11 +89,7 @@ fn replay(dir: &Path, threads: &[usize]) -> anyhow::Result<()> {
         for &n in threads {
             set_worker_threads(n);
             let mut game = server()?;
-            game.engine.set_parallel_systems(if n == 1 {
-                ParallelSystems::Never
-            } else {
-                ParallelSystems::Always
-            });
+            game.engine.set_parallel_systems(systems_on(n));
             let report = game
                 .engine
                 .replay_session(&session, ReplayOptions::default())?;
@@ -92,13 +102,57 @@ fn replay(dir: &Path, threads: &[usize]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Empreinte de l'état à chaque tick d'un serveur complet, sans joueur.
-fn fingerprints(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
-    set_worker_threads(threads);
+fn full_server(config: &str) -> anyhow::Result<GameServer> {
     let mut config = ServerConfig::load(config)?;
     config.bind = [127, 0, 0, 1].into();
     config.port = 0;
-    let mut game = GameServer::new(&config)?;
+    GameServer::new(&config)
+}
+
+/// Durée d'un tick d'un serveur complet, sans joueur, selon la façon de lancer les systèmes. Les
+/// trois serveurs avancent à tour de rôle, pour subir les mêmes aléas de la machine.
+fn speed(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
+    set_worker_threads(threads);
+    let modes = [
+        ParallelSystems::Never,
+        ParallelSystems::Always,
+        ParallelSystems::Auto,
+    ];
+    let mut games = Vec::new();
+    for mode in modes {
+        let mut game = full_server(config)?;
+        game.engine.set_parallel_systems(mode);
+        games.push((mode, game, Vec::with_capacity(ticks)));
+    }
+    // Les premiers ticks installent la partie, et le réglage automatique ne choisit qu'ensuite.
+    const WARMUP: usize = 120;
+    for tick in 0..WARMUP + ticks {
+        for (_, game, times) in &mut games {
+            let start = Instant::now();
+            game.tick();
+            if tick >= WARMUP {
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
+    }
+    for (mode, _, times) in &mut games {
+        times.sort_by(f64::total_cmp);
+        let at = |share: f64| times[((times.len() - 1) as f64 * share) as usize];
+        println!(
+            "{:<7} médiane {:.3} ms, 95 % sous {:.3} ms",
+            format!("{mode:?}"),
+            at(0.5),
+            at(0.95)
+        );
+    }
+    Ok(())
+}
+
+/// Empreinte de l'état à chaque tick d'un serveur complet, sans joueur.
+fn fingerprints(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
+    set_worker_threads(threads);
+    let mut game = full_server(config)?;
+    game.engine.set_parallel_systems(systems_on(threads));
     for tick in 0..ticks {
         game.tick();
         let hash = se_core::world_fingerprint(&mut game.engine.world, &game.engine.registry)?;
@@ -123,9 +177,12 @@ fn main() -> anyhow::Result<()> {
         [mode, config, ticks, threads] if mode == "empreintes" => {
             fingerprints(config, ticks.parse()?, threads.parse()?)
         }
+        [mode, config, ticks, threads] if mode == "vitesse" => {
+            speed(config, ticks.parse::<usize>()?.max(1), threads.parse()?)
+        }
         _ => bail!(
             "usage : rejeu enregistrer DOSSIER TICKS SCÈNE… | rejeu rejouer DOSSIER 1,4,16 | \
-             rejeu empreintes CONFIG TICKS FILS"
+             rejeu empreintes CONFIG TICKS FILS | rejeu vitesse CONFIG TICKS FILS"
         ),
     }
 }
