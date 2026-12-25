@@ -794,7 +794,14 @@ impl LiquidRenderer {
 
     /// Ajoute à `jobs` les pipelines pas encore créés.
     pub(crate) fn plan(&self, jobs: &mut Vec<Job>) {
-        for (_, p) in &self.pipelines {
+        for (samples, _) in &self.pipelines {
+            self.plan_samples(*samples, jobs);
+        }
+    }
+
+    /// Pipelines de toutes les sortes de liquides, pour un seul MSAA.
+    pub(crate) fn plan_samples(&self, samples: u32, jobs: &mut Vec<Job>) {
+        for (_, p) in self.pipelines.iter().filter(|(n, _)| *n == samples) {
             p.water.plan(jobs);
             p.flow.plan(jobs);
             p.tank.plan(jobs);

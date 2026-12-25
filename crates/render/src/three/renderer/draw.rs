@@ -81,7 +81,7 @@ impl Renderer3d {
         };
         apply_level(&mut settings, budget_level);
         self.loading_frame = self.prepared_msaa.is_none() || self.warming || !frame.continuous;
-        self.keep_ready_source(frame, &mut settings);
+        self.keep_ready_source(gpu, frame, &mut settings);
         // Phase 97 : lot de commandes à part pour Lueur (et la TLAS), soumis dès qu'il est
         // prêt, avant le tri des vues. Seulement en images continues (une capture isolée
         // reste un seul lot, déterministe).
@@ -112,7 +112,8 @@ impl Renderer3d {
             && settings.ray_tracing.path_skip_covered
             && frame.continuous
             && self.path_covers
-            && self.only_known_surfaces(frame);
+            && self.only_known_surfaces(frame)
+            && self.ready_without_rays(gpu, frame);
         if covered {
             settings.lueur.enabled = false;
             settings.gi.enabled = false;
@@ -160,7 +161,9 @@ impl Renderer3d {
         if frame.continuous {
             // La première image d'abord ; les pipelines qu'elle n'a pas demandés ensuite.
             self.start_background(false);
-            if !self.warming {
+            // Hors écran, une image attend ce qui lui manque : autant tout préparer. En jeu, la
+            // suite ne prépare que ce que les réglages utilisent (`shown_now`).
+            if !self.warming && self.patient {
                 self.start_spare();
             }
             self.plan_pipelines(gpu, &settings);
@@ -210,7 +213,7 @@ impl Renderer3d {
             }),
             None => par_map(frame.instances.len(), |k| &frame.instances[k]),
         };
-        let shown = self.shown_now(frame, &settings, &all);
+        let shown = self.shown_now(gpu, frame, &settings, &all);
         let (all, without_layers) = match shown {
             Some(shown) => (shown.instances, shown.without_layers),
             None => (all, Vec::new()),
@@ -367,6 +370,7 @@ impl Renderer3d {
         let rts = settings.ray_tracing;
         let rt_shadows = ((frame.ray_traced_shadows && !covered) || rts.wants_shadows())
             && (sun_shadows || !plan.point_passes.is_empty());
+        let rt_shadows = self.ready_rays(gpu, frame, &settings, rt_shadows);
         let rt_path = rts.wants_path_tracing() && !empty && self.rt.is_some();
         let rt_light = rt_light && !empty;
         let rt_hybrid = rts.wants_hybrid() && !empty && self.rt.is_some();
@@ -755,6 +759,9 @@ impl Renderer3d {
             None
         };
         self.rt_used = rt_group.is_some();
+        if !empty {
+            self.drawn_rays = self.rt_used;
+        }
         self.massive.prepare(
             gpu,
             encoder,
