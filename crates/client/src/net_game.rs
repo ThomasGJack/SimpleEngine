@@ -899,6 +899,7 @@ impl NetSession {
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
         se_destruction::register_destruction_components(&mut engine.registry)?;
+        se_detail::install_detail(&mut engine);
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world
@@ -1371,6 +1372,7 @@ impl NetSession {
             KeyCode::KeyC if self.vehicles.vehicle().is_none() => self.view.next_view(),
             KeyCode::KeyH => self.city.toggle_help(),
             KeyCode::F9 => se_physics::CollisionView::toggle(&mut self.engine.world),
+            KeyCode::F4 => se_vehicle::WheelView::toggle(&mut self.engine.world),
             KeyCode::KeyM => crate::city_view::toggle_map(&mut self.engine.world),
             KeyCode::Digit1 => self.city.buy(&mut self.net, 0),
             KeyCode::Digit2 => self.city.buy(&mut self.net, 1),
@@ -2237,6 +2239,7 @@ impl NetApp {
             .map_or(self.refresh, |hz| {
                 Duration::from_secs_f64(1000.0 / f64::from(hz))
             });
+        crate::detail_budget::set_screen(&mut self.session.engine.world, self.refresh);
         if let Some(link) = self
             .session
             .engine

@@ -17,15 +17,16 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (21)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
-- [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
+- [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -1437,7 +1438,7 @@ end
 
 ### vehicle.equip
 
-`vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
+`vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
 
 Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
 
@@ -1449,13 +1450,41 @@ vehicle.equip(auto, { gearbox = "manual", gear = 1 })
 
 ### vehicle.equipment
 
-`vehicle.equipment(vehicle: EntityId): {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}`
+`vehicle.equipment(vehicle: EntityId): {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}`
 
 Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "boutons")
+```
+
+### vehicle.wheels
+
+`vehicle.wheels(vehicle: EntityId): {{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}}`
+
+Ce que fait chaque roue d'une voiture réaliste, dans l'ordre avant gauche, avant droite, arrière gauche, arrière droite : charge sur le sol (N, et au repos), débattement (mm), dérive et braquage (degrés), glissement (%, -100 quand elle bloque), vitesse et part de l'adhérence utilisée.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+for _, roue in vehicle.wheels(auto) do
+    log.info(roue.wheel, roue.load_n, "N")
+end
+```
+
+### vehicle.compare
+
+`vehicle.compare(vehicle: EntityId): {ok: boolean, lines: {{trial: string, what: string, unit: string, measured: number, expected: number, low: number, high: number?, ok: boolean}}}`
+
+Refait les essais de la vidéo de référence avec cette voiture, sans toucher à la scène, et rend le tableau : accélération, passages de rapport, freinage, braquage, virage et dos-d'âne. Quelques millisecondes : à appeler une fois, pas à chaque tick.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+for _, ligne in vehicle.compare(auto).lines do
+    if not ligne.ok then
+        log.info(ligne.what, ligne.measured, "au lieu de", ligne.expected, ligne.unit)
+    end
+end
 ```
 
 ### vehicle.control_at
@@ -1534,6 +1563,33 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## detail
+
+Budget de temps : limiter une simulation, voir ce qui est allégé.
+
+### detail.settings
+
+`detail.settings(args: {frame_ms: number?, game_ms: number?, system: string?, ms: number?, everything: boolean?}): {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}}`
+
+Limite le temps d'une image (frame_ms), des règles du jeu (game_ms) ou d'une famille de simulations (system et ms) ; 0 retire la limite. eased dit ce qui est allégé et l'erreur que cela coûte.
+
+```lua
+local etat = detail.settings({ system = "physics", ms = 3 })
+log.info("allégé :", etat.eased)
+```
+
+### detail.state
+
+`detail.state(args: {}): {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}}`
+
+Coût, niveau et erreur de chaque simulation à détail variable, et ce qui est allégé faute de temps.
+
+```lua
+for _, systeme in detail.state({}).systems do
+    log.info(systeme.label, systeme.planned_ms, "ms")
+end
 ```
 
 ## space
@@ -1910,6 +1966,17 @@ Recommence la scène en cours depuis le début, au tick suivant.
 
 ```lua
 if scene.current() then scene.restart() end
+```
+
+### scene.speed
+
+`scene.speed(speed: number)`
+
+Vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois (de 0.01 à 4). Tout ralentit ensemble, physique comprise, et le résultat reste le même. Sans effet en ligne.
+
+```lua
+scene.speed(0.5)
+scene.speed(1)
 ```
 
 ### scene.current

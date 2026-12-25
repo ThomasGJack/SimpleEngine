@@ -263,7 +263,7 @@ pub(crate) const FUNCTIONS: Functions = &[
                 ("vehicle", "EntityId"),
                 (
                     "settings",
-                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
+                    "{doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}",
                 ),
             ],
             "",
@@ -277,11 +277,33 @@ pub(crate) const FUNCTIONS: Functions = &[
             "vehicle",
             "equipment",
             &[("vehicle", "EntityId")],
-            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
+            "{doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}",
             "Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlog.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, \"boutons\")",
         ),
         equipment,
+    ),
+    (
+        api(
+            "vehicle",
+            "wheels",
+            &[("vehicle", "EntityId")],
+            "{{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}}",
+            "Ce que fait chaque roue d'une voiture réaliste, dans l'ordre avant gauche, avant droite, arrière gauche, arrière droite : charge sur le sol (N, et au repos), débattement (mm), dérive et braquage (degrés), glissement (%, -100 quand elle bloque), vitesse et part de l'adhérence utilisée.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nfor _, roue in vehicle.wheels(auto) do\n    log.info(roue.wheel, roue.load_n, \"N\")\nend",
+        ),
+        wheels,
+    ),
+    (
+        api(
+            "vehicle",
+            "compare",
+            &[("vehicle", "EntityId")],
+            "{ok: boolean, lines: {{trial: string, what: string, unit: string, measured: number, expected: number, low: number, high: number?, ok: boolean}}}",
+            "Refait les essais de la vidéo de référence avec cette voiture, sans toucher à la scène, et rend le tableau : accélération, passages de rapport, freinage, braquage, virage et dos-d'âne. Quelques millisecondes : à appeler une fois, pas à chaque tick.",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nfor _, ligne in vehicle.compare(auto).lines do\n    if not ligne.ok then\n        log.info(ligne.what, ligne.measured, \"au lieu de\", ligne.expected, ligne.unit)\n    end\nend",
+        ),
+        compare,
     ),
     (
         api(
@@ -308,6 +330,23 @@ fn equip(world: &mut World, registry: &ComponentRegistry, a: &Args<'_>) -> Resul
 
 fn equipment(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
     tools::report(world, a.id("vehicle")?)
+}
+
+fn wheels(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.id("vehicle")?;
+    let (entity, vehicle, ..) = vehicle_of(world, id).map_err(|e| e.to_string())?;
+    let read = se_vehicle::Wheels::read(world, entity).ok_or_else(|| {
+        format!(
+            "le véhicule {id} est de la sorte « {} » : seule une voiture réaliste, ou en pièces, mesure ses roues",
+            vehicle.kind().name()
+        )
+    })?;
+    json(se_vehicle::WheelReport::all(&read.params, &read.wheels))
+}
+
+fn compare(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let (_, vehicle, ..) = vehicle_of(world, a.id("vehicle")?).map_err(|e| e.to_string())?;
+    json(se_vehicle::compare_to_reference(&vehicle.params)?)
 }
 
 fn control_at(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {

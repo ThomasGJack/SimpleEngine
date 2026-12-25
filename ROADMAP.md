@@ -245,7 +245,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
-- **État (2026-12-24) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Restent le grain visible d'une boule chromée dans une pièce de jour, quelques points clairs au bord de l'écran quand la caméra bouge et l'écart en mouvement (0,073 dans la rue mouillée). Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-25) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Les traînées derrière les objets vus dans un miroir ou à travers une vitre et les vitres mouchetées sont corrigées (mesure sur le PC fixe à faire). Restent un peu de grain sur une boule chromée en mouvement et l'écart en mouvement (0,071 dans la rue mouillée avant ces corrections). Chiffres dans `docs/lumiere.md`.
 
 ### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -282,7 +282,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-24) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent l'écart à la référence, que les techniques augmentent encore un peu (0,005 au plus à l'arrêt, 0,007 en mouvement dans la rue), et le grain d'une boule chromée. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-25) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent à prouver que l'écart à la référence n'a augmenté sur aucune scène depuis la fin de la phase 121, avec les mêmes images de référence (les techniques seules en ajoutent 0,005 au plus à l'arrêt), et le grain d'une boule chromée en mouvement. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
@@ -588,7 +588,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AP — Physique vérifiée
 
-### [ ] Phase 179 — Dix essais de physique de référence
+### [x] Phase 179 — Dix essais de physique de référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** le banc de la phase 150 compare le moteur à des formules, surtout à l'arrivée. Le mainteneur a fourni dix essais complets, avec l'état de chaque objet à chaque image et une vidéo pour l'œil. Ils couvrent aussi ce que ce banc ne teste pas : l'air, l'eau, le roulement, les autres gravités et l'aile.
 - **Référence :** [`docs/reference-physique/`](docs/reference-physique/README.md). Les CSV font foi ; les vidéos servent au contrôle visuel. Le README donne les paramètres, les tolérances et les limites.
@@ -619,6 +619,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** les lois ajoutées ou corrigées pour passer les dix essais allongent de moins de 2 % le calcul de la physique du banc de la phase 117 ; hors essai, les mesures ne coûtent rien ;
   - **débutant :** une balle, une caisse ou un avion posé avec ses réglages de départ se comporte comme dans les essais, sans choisir ni masse volumique, ni frottement, ni sous-pas ;
   - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
+- **État (2026-12-25) :** fait. Les dix essais passent à 60 et à 20 ticks par seconde (`se_trials`, outil MCP `physics_trials`) ; leurs scènes sont dans `demos/essais-physique`, cadrées comme les vidéos. Le vol d'un corps libre est maintenant exact, et le banc de la phase 117 ne ralentit pas (19,5 ms avant, 18,8 ms après). La feuille A4 dans l'air reste indicative. Choix et écarts : `docs/decisions.md`.
 
 ## Bloc AQ — Habiller son jeu
 
@@ -1725,6 +1726,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
+- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Restent le suivi du banc dans le tableau de fidélité (phase 192) et les étapes 3 à 5.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;

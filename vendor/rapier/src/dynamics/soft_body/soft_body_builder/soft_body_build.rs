@@ -246,6 +246,7 @@ impl SoftBodyBuilder {
             contact_approach_step_open: false,
             contact_load: 0.0,
             load_extra_substeps: 0,
+            elastic_slack: 0.0,
             origin: None,
             pieces: Vec::new(),
             user_data: self.user_data,

@@ -1080,6 +1080,7 @@ dependencies = [
  "se_creator",
  "se_debug",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
  "se_fidelity",
@@ -1832,6 +1833,7 @@ dependencies = [
  "se_debug",
  "se_deploy",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
  "se_fidelity",
@@ -5989,6 +5991,7 @@ dependencies = [
  "se_audio",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_liquid",
  "se_matter",
@@ -6000,11 +6003,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_detail"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_ecs"
 version = "0.2.2"
 dependencies = [
  "bevy_ecs",
  "bevy_platform",
+ "bevy_tasks",
  "glam 0.34.3",
  "se_compat",
  "se_ecs_derive",
@@ -6287,6 +6303,7 @@ dependencies = [
  "se_debug",
  "se_deploy",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
  "se_fidelity",
@@ -6635,6 +6652,7 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
  "se_gas",
@@ -6872,6 +6890,7 @@ dependencies = [
  "se_audio",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_gas",
  "se_liquid",

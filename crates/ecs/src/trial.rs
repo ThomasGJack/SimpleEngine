@@ -1,6 +1,6 @@
 //! Phase 179 : objets menés par un essai de physique de référence.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Objet, ou caméra, d'un essai de physique de référence (`se_trials`).

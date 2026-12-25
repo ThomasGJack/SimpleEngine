@@ -113,6 +113,10 @@ pub enum PaletteAction {
     Settings,
     /// Formes de collision par-dessus les modèles.
     Collisions,
+    /// Zones de la simulation à détail variable dans la vue.
+    DetailZones,
+    /// Charge portée par chaque roue des voitures.
+    WheelLoads,
     /// Panneau « Apprendre ».
     Learn,
     /// Article d'aide.
@@ -175,6 +179,7 @@ pub const SHORTCUTS: &[(&str, &str, &str)] = &[
     ),
     ("Q (AZERTY : A)", "Outil Sélection", "Scène"),
     ("F9", "Montrer les collisions", "Scène"),
+    ("F4", "Montrer la charge des roues", "Scène"),
     ("W (AZERTY : Z)", "Outil Déplacer", "Scène"),
     ("E", "Outil Tourner", "Scène"),
     ("R", "Outil Échelle", "Scène"),
@@ -278,6 +283,8 @@ pub fn base_entries() -> Vec<PaletteEntry> {
         entry("Cadrer la scène", "Scène", A::Frame),
         entry("Cadrer la sélection", "Scène", A::FrameSelection),
         entry("Montrer les collisions", "Scène", A::Collisions),
+        entry("Montrer le détail des simulations", "Scène", A::DetailZones),
+        entry("Montrer la charge des roues", "Scène", A::WheelLoads),
         entry("Jouer", "Lecture", A::Play),
         entry("Pause", "Lecture", A::Pause),
         entry("Avancer d'un pas", "Lecture", A::Step),

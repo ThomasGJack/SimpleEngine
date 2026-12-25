@@ -1003,11 +1003,48 @@ pub struct CrowdBody {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct CrowdBodies(pub Vec<CrowdBody>);
 
-/// Grille de hachage spatial triée (déterministe) pour la séparation.
+/// Ce qu'un agent regarde chez ses voisins, recopié dans l'ordre des cases : un tour des
+/// alentours lit la mémoire à la suite au lieu de sauter d'un agent à l'autre.
+#[derive(Clone, Copy)]
+struct Near {
+    id: u64,
+    pos: Vec2,
+    velocity: Vec2,
+    y: f32,
+    radius: f32,
+    ticks: u32,
+    crossing: bool,
+}
+
+impl Near {
+    fn new(snap: &Snap) -> Self {
+        Self {
+            id: snap.id,
+            pos: snap.pos,
+            velocity: snap.velocity,
+            y: snap.y,
+            radius: snap.radius,
+            ticks: snap.ticks,
+            crossing: snap.crossing,
+        }
+    }
+}
+
+/// Foule rangée par cases (déterministe), pour trouver les voisins de chacun.
 #[derive(Default)]
 struct Neighbors {
     cell: f32,
-    keys: Vec<(u64, usize)>,
+    /// Case et rang de chacun, triés.
+    keys: Vec<(u64, u32)>,
+    /// Tampon du tri.
+    spare: Vec<(u64, u32)>,
+    /// Même ordre que `keys`. Vide quand peu d'agents bougent ce tick : recopier toute la foule
+    /// coûterait plus que de lire quelques voisins un par un.
+    near: Vec<Near>,
+    /// Première colonne occupée, et début de chaque colonne dans `keys` (vide quand la foule
+    /// est trop étalée).
+    first_column: u32,
+    columns: Vec<u32>,
 }
 
 impl Neighbors {
@@ -1021,7 +1058,7 @@ impl Neighbors {
         (up(x) << 32) | up(z)
     }
 
-    /// Reconstruit la grille dans le même tampon (aucune allocation une fois chaud).
+    /// Reconstruit la grille dans les mêmes tampons (aucune allocation une fois chaud).
     fn rebuild(&mut self, cell: f32, snaps: &[Snap]) {
         self.cell = cell;
         self.keys.clear();
@@ -1029,25 +1066,127 @@ impl Neighbors {
             snaps
                 .iter()
                 .enumerate()
-                .map(|(i, s)| (Self::pack(Self::key(cell, s.pos)), i)),
+                .map(|(i, s)| (Self::pack(Self::key(cell, s.pos)), i as u32)),
         );
-        self.keys.sort_unstable();
+        sort_by_cell(&mut self.keys, &mut self.spare);
+        self.near.clear();
+        let looking = snaps.iter().filter(|s| s.ticks == 1).count();
+        if looking * 3 >= snaps.len() {
+            let sorted = self.keys.iter();
+            self.near
+                .extend(sorted.map(|&(_, i)| Near::new(&snaps[i as usize])));
+        }
+        self.index_columns();
     }
 
-    fn for_each(&self, p: Vec2, mut f: impl FnMut(usize)) {
-        let (cx, cz) = Self::key(self.cell, p);
+    fn index_columns(&mut self) {
+        self.columns.clear();
+        let column = |key: u64| (key >> 32) as u32;
+        let (Some(first), Some(last)) = (self.keys.first(), self.keys.last()) else {
+            return;
+        };
+        self.first_column = column(first.0);
+        let wide = (column(last.0) - self.first_column) as usize + 1;
+        if wide > self.keys.len() * 2 + 1024 {
+            return;
+        }
+        // `columns[c]..columns[c + 1]` : la colonne `c`.
+        for (at, &(key, _)) in self.keys.iter().enumerate() {
+            let c = (column(key) - self.first_column) as usize;
+            while self.columns.len() <= c {
+                self.columns.push(at as u32);
+            }
+        }
+        self.columns.push(self.keys.len() as u32);
+    }
+
+    /// Où chercher la colonne qui contient la case `key`.
+    fn column(&self, key: u64) -> std::ops::Range<usize> {
+        if self.columns.is_empty() {
+            return 0..self.keys.len();
+        }
+        let c = ((key >> 32) as u32)
+            .checked_sub(self.first_column)
+            .map(|c| c as usize)
+            .filter(|c| c + 1 < self.columns.len());
+        c.map_or(0..0, |c| {
+            self.columns[c] as usize..self.columns[c + 1] as usize
+        })
+    }
+
+    /// Voisins de `snaps[index]`, lui compris, dans l'ordre des cases.
+    fn for_each(&self, snaps: &[Snap], index: usize, mut f: impl FnMut(usize, &Near)) {
+        let (cx, cz) = Self::key(self.cell, snaps[index].pos);
         // Trois colonnes de trois cases voisines dans la liste triée.
         for x in cx.saturating_sub(1)..=cx.saturating_add(1) {
             let first = Self::pack((x, cz.saturating_sub(1)));
             let last = Self::pack((x, cz.saturating_add(1)));
-            let start = self.keys.partition_point(|(key, _)| *key < first);
-            for &(key, i) in &self.keys[start..] {
-                if key > last {
-                    break;
+            let column = self.column(first);
+            let start =
+                column.start + self.keys[column.clone()].partition_point(|(key, _)| *key < first);
+            let there = self.keys[start..column.end]
+                .iter()
+                .take_while(|(key, _)| *key <= last);
+            if self.near.is_empty() {
+                for &(_, i) in there {
+                    f(i as usize, &Near::new(&snaps[i as usize]));
                 }
-                f(i);
+            } else {
+                for ((_, i), near) in there.zip(&self.near[start..]) {
+                    f(*i as usize, near);
+                }
             }
         }
+    }
+}
+
+/// Nombre de bits triés à la fois.
+const DIGIT: u32 = 11;
+
+/// Range par case puis par rang, comme `sort_unstable`. Une foule tient dans un rectangle de
+/// cases : deux ou trois passes de comptage suffisent, sans comparaison.
+fn sort_by_cell(keys: &mut Vec<(u64, u32)>, spare: &mut Vec<(u64, u32)>) {
+    let (mut low, mut high) = ([u32::MAX; 2], [0u32; 2]);
+    for &(key, _) in keys.iter() {
+        for (axis, v) in [(key >> 32) as u32, key as u32].into_iter().enumerate() {
+            low[axis] = low[axis].min(v);
+            high[axis] = high[axis].max(v);
+        }
+    }
+    let size = |axis: usize| u64::from(high[axis].saturating_sub(low[axis])) + 1;
+    let (wide, deep) = (size(0), size(1));
+    let bits = match wide.checked_mul(deep) {
+        Some(cells) if keys.len() > 256 => u64::BITS - (cells - 1).leading_zeros(),
+        _ => u64::BITS,
+    };
+    if bits > DIGIT * 3 {
+        keys.sort_unstable();
+        return;
+    }
+    // Rang de la case dans le rectangle : même ordre que les clés.
+    let rank = |key: u64| {
+        ((key >> 32) - u64::from(low[0])) * deep + (key & 0xFFFF_FFFF) - u64::from(low[1])
+    };
+    let mut shift = 0;
+    while shift < bits {
+        let digit = |key: u64| (rank(key) >> shift) as usize & ((1 << DIGIT) - 1);
+        let mut starts = [0u32; 1 << DIGIT];
+        for &(key, _) in keys.iter() {
+            starts[digit(key)] += 1;
+        }
+        let mut sum = 0;
+        for start in &mut starts {
+            sum += std::mem::replace(start, sum);
+        }
+        spare.clear();
+        spare.resize(keys.len(), (0, 0));
+        for &item in keys.iter() {
+            let start = &mut starts[digit(item.0)];
+            spare[*start as usize] = item;
+            *start += 1;
+        }
+        std::mem::swap(keys, spare);
+        shift += DIGIT;
     }
 }
 
@@ -1280,7 +1419,7 @@ const INSIST_TICKS: u32 = 60;
 fn step_aside(grid: &Neighbors, snaps: &[Snap], i: usize) -> Option<Vec2> {
     let me = &snaps[i];
     let mut found: Option<(f32, u64, Vec2)> = None;
-    grid.for_each(me.pos, |j| {
+    grid.for_each(snaps, i, |j, _| {
         let other = &snaps[j];
         let Some(way) = other.blocked.filter(|_| j != i) else {
             return;
@@ -1324,8 +1463,7 @@ fn foresee(
     let mut near = Nearest::default();
     let mut against = 0;
     let mut allies = 0;
-    view.for_each(me.pos, |j| {
-        let other = &snaps[j];
+    view.for_each(snaps, index, |j, other| {
         if j == index || other.crossing || (levels && (other.y - me.y).abs() > 1.5) {
             return;
         }
@@ -1459,8 +1597,7 @@ fn push_apart(
     let me = &snaps[index];
     let mut push = Vec2::ZERO;
     let mut alone = true;
-    grid.for_each(me.pos, |j| {
-        let other = &snaps[j];
+    grid.for_each(snaps, index, |j, other| {
         if j == index || other.crossing || (levels && (other.y - me.y).abs() > 1.5) {
             return;
         }
@@ -1523,23 +1660,23 @@ fn step_agent(
     let pos = snap.pos;
     let levels = mesh.has_levels();
     let mut push = Vec2::ZERO;
-    grid.for_each(pos, |j| {
-        if j == i || snaps[j].crossing || (levels && (snaps[j].y - snap.y).abs() > 1.5) {
+    grid.for_each(snaps, i, |j, other| {
+        if j == i || other.crossing || (levels && (other.y - snap.y).abs() > 1.5) {
             return;
         }
-        let d = pos - snaps[j].pos;
+        let d = pos - other.pos;
         let dist = d.length();
         if dist < contact {
             let away = if dist > 1e-4 {
                 d / dist
-            } else if snap.id < snaps[j].id {
+            } else if snap.id < other.id {
                 Vec2::X
             } else {
                 -Vec2::X
             };
             // À l'intérieur, l'un des deux passe d'abord : face à face devant une porte étroite,
             // une poussée symétrique les bloquerait.
-            let yields = if levels && snap.id < snaps[j].id {
+            let yields = if levels && snap.id < other.id {
                 0.25
             } else {
                 1.0

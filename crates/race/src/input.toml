@@ -10,6 +10,7 @@ race_handbrake = ["Key:Space", "Pad:East"]
 race_respawn = ["Key:KeyR", "Pad:North"]
 race_camera = ["Key:KeyC", "Pad:RightTrigger"]
 race_lights = ["Key:KeyL", "Pad:DPadUp"]
+race_aids = ["Key:KeyG", "Pad:DPadDown"]
 race_indicator_left = ["Key:KeyQ", "Pad:LeftThumb"]
 race_indicator_right = ["Key:KeyE", "Pad:RightThumb"]
 # Regarder autour de la voiture ; relâché, le regard revient vers la route.

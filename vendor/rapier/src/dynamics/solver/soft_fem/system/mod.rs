@@ -3,6 +3,7 @@
 
 mod soft_fem_system_assemble;
 mod soft_fem_system_elements;
+mod soft_fem_system_lines;
 mod soft_fem_system_prepare;
 mod soft_fem_system_response;
 #[cfg(test)]

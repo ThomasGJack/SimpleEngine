@@ -1222,6 +1222,13 @@ impl ToolContext<'_> {
             "undo" => self.undo_redo(client, false),
             "redo" => self.undo_redo(client, true),
             "run" => {
+                if let Some(v) = args.get("speed").filter(|v| !v.is_null()) {
+                    let speed = v
+                        .as_f64()
+                        .ok_or_else(|| format!("« speed » : nombre attendu, reçu {v}"))?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    se_core::GameSpeed::set(&mut self.engine.world, speed as f32)?;
+                }
                 self.run.paused = false;
                 Ok((
                     vec![ToolContent::Text("simulation lancée".into())],
@@ -1333,6 +1340,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
+            other if let Some(out) = self.call_detail(client, other, args) => out,
             other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_space(client, other, args) => out,

@@ -39,6 +39,7 @@ mod debug;
 mod debugger;
 mod deploy;
 mod destruction;
+mod detail;
 mod dispatch;
 mod editing;
 mod electric;

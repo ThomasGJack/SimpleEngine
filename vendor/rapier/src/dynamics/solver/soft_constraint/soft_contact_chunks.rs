@@ -7,9 +7,9 @@ use parry::utils::hashmap::HashMap;
 
 use super::soft_constraints_set::SoftConstraintsSet;
 use super::soft_contact::SoftContact;
+use super::narrow::{Narrow, widen};
 use crate::dynamics::IntegrationParameters;
 use crate::dynamics::solver::solver_body::SolverBodies;
-use crate::math::Vector;
 
 /// Colors tried before a chunk goes to the serial tail.
 const MAX_CONTACT_COLORS: usize = 16;
@@ -78,19 +78,23 @@ impl ColorSlots {
 /// body, or a particle of another soft body) or element anchors, and every particle of a FEM
 /// side's body (the response spans the body).
 fn written_slots(c: &SoftContact) -> impl Iterator<Item = u32> + '_ {
-    let anchors = c
-        .particles
+    anchor_slots(c).chain(fem_slots(c))
+}
+
+/// The slots a constraint acts at.
+fn anchor_slots(c: &SoftContact) -> impl Iterator<Item = u32> + '_ {
+    c.particles
         .iter()
         .chain(core::iter::once(&c.body))
         .chain(c.element.iter().flat_map(|e| e.particles.iter()))
         .copied()
-        .filter(|&slot| slot != u32::MAX);
-    let fem = c
-        .fem
-        .iter()
-        .flatten()
-        .flat_map(|side| side.first_slot..side.first_slot + side.num_particles);
-    anchors.chain(fem)
+        .filter(|&slot| slot != u32::MAX)
+}
+
+/// The slots of the FEM bodies a constraint moves as a whole.
+fn fem_slots(c: &SoftContact) -> impl Iterator<Item = u32> + '_ {
+    let sides = c.fem.iter().flatten();
+    sides.flat_map(|side| side.first_slot..side.first_slot + side.num_particles)
 }
 
 /// Workspace of the contact chunking kept across steps.
@@ -119,7 +123,7 @@ impl SoftConstraintsSet {
     /// Builds the chunk layout of every group's contact constraints (see the module doc): the chunks of
     /// the parallel colors first, in color order, then the serial tail. Colors with a single
     /// chunk go to the tail as well (a stage of one chunk is as serial, without the barrier).
-    pub(super) fn chunk_contacts(&mut self) {
+    pub(in crate::dynamics::solver) fn chunk_contacts(&mut self) {
         self.contact_chunk_constraints.clear();
         self.contact_chunks.clear();
         self.contact_colors.clear();
@@ -164,8 +168,10 @@ impl SoftConstraintsSet {
             // FEM side or beyond the colors stays in the original chunk. Pieces are chunks too.
             let mut num_slots = 0usize;
             for c in &self.contacts[constraints.clone()] {
-                for slot in written_slots(c) {
-                    num_slots = num_slots.max(slot as usize + 1);
+                let fem = c.fem.iter().flatten();
+                let ends = fem.map(|side| side.first_slot + side.num_particles);
+                for end in anchor_slots(c).map(|slot| slot + 1).chain(ends) {
+                    num_slots = num_slots.max(end as usize);
                 }
             }
             let plain_chunks = workspace.keys.len();
@@ -255,8 +261,13 @@ impl SoftConstraintsSet {
                     ..workspace.chunk_row_offsets[chunk + 1] as usize];
                 let contacts = &self.contacts[constraints.clone()];
                 let slots = || {
-                    rows.iter()
-                        .flat_map(|&i| written_slots(&contacts[i as usize]))
+                    // The contacts of a chunk share their FEM bodies: listed again only when they change.
+                    rows.iter().enumerate().flat_map(|(k, &i)| {
+                        let c = &contacts[i as usize];
+                        let sides = |c: &SoftContact| c.fem.map(|s| s.map(|s| s.first_slot));
+                        let known = k > 0 && sides(&contacts[rows[k - 1] as usize]) == sides(c);
+                        anchor_slots(c).chain((!known).then(|| fem_slots(c)).into_iter().flatten())
+                    })
                 };
                 let color = workspace
                     .color_slots
@@ -367,22 +378,39 @@ impl SoftConstraintsSet {
             contacts,
             contact_chunk_constraints,
             contact_chunks,
-            fem_responses,
+            contact_responses,
+            contact_changes,
             ..
         } = self;
-        let pool: &[Vector] = fem_responses;
+        let pool: &[Narrow] = contact_responses;
+        let changes: &mut [Narrow] = contact_changes;
+        // SimpleEngine: the FEM bodies of the chunk (all its contacts are between the same two).
+        let mut touched: [Option<(u32, u32)>; 2] = [None; 2];
         for &constraint in &contact_chunk_constraints[contact_chunks[chunk].clone()] {
             let c = &mut contacts[constraint as usize];
             if wo_bias && c.soft_other && c.dist0 > 0.0 {
                 continue;
             }
+            for side in c.fem.iter().flatten() {
+                let body = Some((side.first_slot, side.num_particles));
+                if !touched.contains(&body) {
+                    let free = if touched[0].is_none() { 0 } else { 1 };
+                    debug_assert!(touched[free].is_none());
+                    touched[free] = body;
+                }
+            }
             if update {
                 c.update(bodies, params, wo_bias);
             }
             if warmstart {
-                c.warmstart(bodies, pool);
+                c.warmstart(bodies, pool, changes);
             }
-            c.solve(bodies, pool);
+            c.solve(bodies, pool, changes);
+        }
+        for (first, count) in touched.into_iter().flatten() {
+            for slot in first as usize..(first + count) as usize {
+                bodies.vels[slot].linear += widen(core::mem::take(&mut changes[slot]));
+            }
         }
     }
 }
