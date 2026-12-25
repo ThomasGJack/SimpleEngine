@@ -111,6 +111,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Lumière ultra : des ombres plus nettes et plus sombres**, au soleil comme derrière une vitre ou dans un miroir. Le soleil débordait un peu à l'intérieur.
 - **Lumière ultra : dans une boule de verre, un objet ne paraît plus coupé en marches** quand la caméra bouge.
 - **Lumière ultra plus rapide en mouvement** : une zone calme n'est plus recalculée qu'une image sur huit. Sur une RTX 5070 Ti en 1080p, la lumière prend 2,9 ms dehors (3,6 avant) et 7,6 ms dans une scène de verre (8,5 avant).
+- **Lumière ultra : le bord des objets vus dans un miroir ou une boule de verre est lisse** quand la caméra bouge, au lieu d'être en marches d'escalier.
 - **Lumière ultra : à l'arrêt, des contours plus fins et des ombres de contact plus justes** (sous un toit, au pied d'un mur), et moins de taches pâles dans une pièce sombre.
 - **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
 - **Plus de petits triangles gris sur une vitre au soleil.** Penchée par rapport au soleil, elle se faisait de l'ombre à elle-même par endroits.
