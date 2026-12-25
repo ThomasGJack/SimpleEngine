@@ -835,7 +835,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** une pièce neuve avec une fenêtre et une lampe du catalogue, choisie en watts ou en lumens, est bien exposée de jour comme de nuit, sans toucher à l'exposition ni aux rebonds ;
   - par MCP, « éclaire cette pièce comme en plein jour et donne-moi les lux sur la table » rend la valeur et une capture.
 
-### [ ] Phase 187 — Choc de voiture comparé à de vrais essais
+### [x] Phase 187 — Choc de voiture comparé à de vrais essais
 - **Vague :** feuille de route 3 (après les phases 182 et 184)
 - **Pourquoi :** les voitures se plient déjà, mais rien ne dit si elles freinent, rebondissent et s'écrasent comme de vraies voitures.
 - **Référence :** fiche [`12_choc.md`](docs/references-calculees/docs/12_choc.md). Seule la partie « Mesuré sur de vraies voitures » est une cible.
