@@ -4,18 +4,18 @@ import math
 
 import numpy as np
 from carrosserie import MIROIR, OUVERTURES, Tole
-from forme import T_BUMPER, T_DOOR, T_GLASS, T_HOOD, T_SILL
-from forme_break import ARETES, NOM, PLI_CAPOT, T_HAYON, U_HAYON, Y_TOIT
+from forme import T_DOOR, T_GLASS, T_HOOD, T_SILL
+from forme_break import GOUTTE, LEVRE, NOM, PLI, PLI_BAS, PLI_CAPOT, T_BOUCLIER, T_HAYON, U_HAYON, Y_TOIT, pli_joue
 from maille import Nappe, arrondir, dedans, dilater, morceau, repere
 from mathutils import Vector
 
 OUVERTURES[NOM] = {
-    "phare": ([(.585, 4.28), (.80, 4.18), (1.092, 4.72), (1.112, 5.10), (.60, 4.98)], [.012, .05, .012, .030, .030]),
-    "feu": ([(1.926, 4.38), (2.222, 4.22), (2.222, 5.02), (1.940, 4.98)], [.02, .012, .012, .03]),
-    "feu_hayon": ([(2.250, 4.24), (2.475, 4.34), (2.462, 4.94), (2.250, 5.02)], [.010, .03, .03, .010]),
-    "calandre": ([(0, 3.22), (.37, 3.22), (.535, 3.72), (.50, 4.42), (0, 4.62)], [0, .05, .05, .045, 0]),
-    "bouche": ([(0, 1.44), (.60, 1.44), (.66, 2.42), (0, 2.42)], [0, .03, .03, 0]),
-    "prise": ([(.735, 1.62), (.945, 1.78), (.955, 3.10), (.835, 3.02)], [.02, .02, .025, .02]),
+    "phare": ([(.612, 4.22), (.86, 4.20), (1.070, 4.60), (1.098, 4.90), (.600, 4.84)], [.010, .06, .010, .012, .010]),
+    "calandre": ([(0, 4.18), (.592, 4.22), (.580, 4.84), (0, 4.80)], [0, .008, .008, 0]),
+    "bouche": ([(0, 1.72), (.610, 1.72), (.655, 2.10), (.505, 3.42), (0, 3.42)], [0, .03, .03, .035, 0]),
+    "prise": ([(.765, 1.74), (.955, 1.88), (.945, 3.62), (.875, 3.55)], [.02, .02, .015, .015]),
+    "feu": ([(1.940, 4.46), (2.222, 4.34), (2.222, 4.80), (1.952, 4.92)], [.012, .008, .008, .03]),
+    "feu_hayon": ([(2.250, 4.34), (3, 4.42), (3, 4.72), (2.250, 4.80)], [.008, 0, 0, .008]),
 }
 
 
@@ -35,8 +35,8 @@ class ToleBreak(Tole):
             f = u1 - 1
             y = car.y_de(f) + (.045 if k == 0 else .105)
             u, v = car.along(y), car.along(y + .185)
-            self.trous[f"poignee_{k}"] = self.contour([(v, 4.60), (u, 4.60), (u, 4.86), (v, 4.86)], .018)
-        low, high = self.sy(3.86), self.sy(4.62)
+            self.trous[f"poignee_{k}"] = self.contour([(v, 4.60), (u, 4.60), (u, 4.82), (v, 4.82)], .018)
+        low, high = self.sy(3.74), self.sy(4.24)
         half = .285
         self.trous["niche"] = arrondir([(self.axe, low), (self.axe - half, low), (self.axe - half, high), (self.axe, high)], [0, .02, .02, 0])
         for key in [k for k in self.trous if k.startswith("tube_")]:
@@ -56,16 +56,18 @@ class ToleBreak(Tole):
         base = s["wheelbase"] / 2
         porte = car.ligne_porte()
         first = porte[0][0]
+        bas = [(b1, 1.42), (2.30, 1.42), (2.47, 2.55), (3, 2.55)]  # le noir du bas ne monte qu'au milieu : le diffuseur
         lines = [[(0, 1), (3, 1)], [(h0, T_HOOD), (h0, 8)], [(h1, T_HOOD), (h1, 8)], [(h0, T_HOOD), (h1, T_HOOD)], [(h1, T_GLASS), (car.deck_edge, T_GLASS), (3, T_GLASS)],
-                 [(h0, T_HOOD), (h0, T_BUMPER)], [(h0, T_BUMPER), (b0, T_BUMPER)], [(b0, T_BUMPER), (b0, 1)], [(2.0, T_HAYON), (3, T_HAYON)],
-                 [(2.0, T_HAYON), (2.0, T_BUMPER)], [(2.0, T_BUMPER), (b1, T_BUMPER)], [(b1, T_BUMPER), (b1, 1)], [(U_HAYON, T_HAYON), (U_HAYON, 8)],
+                 [(h0, T_HOOD), (h0, T_BOUCLIER)], [(h0, T_BOUCLIER), (b0, T_BOUCLIER)], [(b0, T_BOUCLIER), (b0, 1)], [(b1, T_HAYON), (3, T_HAYON)],
+                 [(b1, T_HAYON), (b1, 1)], [(U_HAYON, T_HAYON), (U_HAYON, 8)],
                  [(d0, 1), (d0, T_GLASS)], [(dm, T_SILL), (dm, T_GLASS)], porte, [(car.along(base), T_SILL), (first, T_SILL)],
-                 [(d0, T_DOOR), (car.along(-1.105), T_DOOR)], [(0, 1.42), (b0, 1.42)], [(b1, 2.72), (3, 2.72)]]
-        for t0, _, _, w0, w1, f0, f1 in ARETES:
-            for dt in (-.10, 0, .09):
-                lines.append([(1 + f0, t0 + dt), (1 + f1, t0 + dt)])
-        for dt in (-.12, 0, .16):
-            lines.append([(h0, PLI_CAPOT + dt), (h1, PLI_CAPOT + dt)])
+                 [(d0, T_DOOR), (car.along(-1.105), T_DOOR)], [(0, 1.42), (b0, 1.42)], bas]
+        lines += [[(pli_joue(t) + du, t) for t in np.linspace(1.2, 4.1, 16)] for du in (0, .015, .030)]
+        # La maille suit chaque arête de tôle, avec une rangée de part et d'autre de son arrondi.
+        for t0, wide, u0, u1 in ((PLI, .085, 0, 3), (PLI_BAS, .11, 0, 3), (GOUTTE, .18, h0, h1), (PLI_CAPOT, .13, h0, h1)):
+            lines += [[(u0, t0 + dt), (u1, t0 + dt)] for dt in (-wide, -wide / 2, 0, wide / 2, wide)]
+        for axle in car.axles:
+            lines += [car.arche(axle, 48, big)[2:-2] for big in (LEVRE - .003, LEVRE + .003, LEVRE + .018, LEVRE + .045)]
 
         def cle(u, t, x, y):
             if any(dedans(c, x, y) for c in holes):
@@ -74,18 +76,18 @@ class ToleBreak(Tole):
             if part is None or t < 1:  # dessous ouvert : le plancher et la mécanique s'y logent
                 return None
             if part.startswith("door") and t > T_DOOR or part == "trunk" and t > T_GLASS:
-                return part, "joint"
-            if part == "bumper_rear" and t < 2.72 or part == "bumper_front" and t < 1.42 or (part == "body" and t > 1):
+                return part, "laque"
+            if part == "bumper_rear" and t < np.interp(u, [q[0] for q in bas], [q[1] for q in bas]) or part == "bumper_front" and t < 1.42 or (part == "body" and t > 1):
                 return part, "trim"
             return part, "paint"
 
         us = []
         for k in range(3):
             m0, m1 = self.sx(k), self.sx(k + 1)
-            n = math.ceil((m1 - m0) / .046)
+            n = math.ceil((m1 - m0) / .034)
             us += [self.sx.inv(m0 + (m1 - m0) * i / n) for i in range(n)]
         us.append(3.0)
-        n = 34
+        n = 46
         ts = [0, .5] + [self.sy.inv(.6 + 1.55 * i / n) for i in range(n + 1)]
         self.nappe = Nappe(car.surface, car.normal, us, ts, self.sx, self.sy, holes, lines, cle)
 
@@ -127,8 +129,8 @@ class ToleBreak(Tole):
         (h0, h1), (b0, b1) = car.hood, car.bumpers
         d0, dm = car.doors[0][0], car.doors[0][1]
         porte = car.ligne_porte(12)
-        paths = [[(h0, 8), (h0, T_HOOD), (h1, T_HOOD)], [(h0, T_HOOD), (h0, T_BUMPER), (b0, T_BUMPER), (b0, 1.0)],
-                 [(U_HAYON, T_GLASS), (U_HAYON, T_HAYON), (3, T_HAYON)], [(U_HAYON, T_HAYON), (2.0, T_HAYON), (2.0, T_BUMPER), (b1, T_BUMPER), (b1, 1.0)],
+        paths = [[(h0, 8), (h0, T_HOOD), (h1, T_HOOD)], [(h0, T_HOOD), (h0, T_BOUCLIER), (b0, T_BOUCLIER)],
+                 [(U_HAYON, T_GLASS), (U_HAYON, T_HAYON), (3, T_HAYON)], [(U_HAYON, T_HAYON), (b1, T_HAYON)],
                  [(d0, T_GLASS), (d0, T_SILL), (porte[0][0], T_SILL)], [(dm, T_SILL), (dm, T_GLASS)], porte]
         for path in paths:
             mesh = car.groove(path)

@@ -26,46 +26,61 @@ class Dehors(Exterieur):
         return Vector(t.car.above(t.sx.inv(x), t.sy.inv(y), -depth)), (n + Vector((0, avant if n.y > 0 else -avant, 0))).normalized()
 
     # --- Avant ---
+    def _cretes(self, part, c, pas, haut, rang, lift, mat, wide=.0050, deep=.012, moitie=True):
+        """Le motif de la marque : des rangs de crêtes, en zigzag, coupés par l'ouverture."""
+        x1 = max(p[0] for p in c)
+        y0, y1 = min(p[1] for p in c), max(p[1] for p in c)
+        bars, x0 = [], 0 if moitie else min(p[0] for p in c) - pas
+        for r in range(math.ceil((y1 - y0 + haut) / rang) + 1):
+            y = y0 - haut + r * rang
+            for k in range(math.ceil((x1 - x0) / pas) + 1):
+                x = x0 + k * pas
+                bars += [((x - 1e-4 * (k == 0), y + haut), (x + pas / 2, y)), ((x + pas / 2, y), (x + pas, y + haut))]
+        self.barres(part, c, bars, wide, deep, lift, mat)
+
+    def _barreau(self, run, a, b, wide, deep, lift):
+        return super()._barreau([run[0], run[-1]] if math.dist(run[0], run[-1]) < .06 else run, a, b, wide, deep, lift)
+
     def calandre(self):
         t, a, part = self.t, self.a, "bumper_front"
+        # Bandeau : un trait noir laqué d'un phare à l'autre, semé de crêtes satinées.
         c = t.trous["calandre"]
-        t.puits(part, c, .075, "well", serre=.006, axe=True)
-        self._losanges(part, c, .044, -.018, "laque")
-        self._losanges(part, c, .044, -.034, "well")
-        # Cadre large, noir laqué, souligné d'un jonc clair par-dessous.
-        self.jonc(part, c, .0085, -.001, "laque", 10)
-        low = [p for p in dilater(c, .011) if p[1] < min(q[1] for q in c) + .11 and p[0] > 1e-3]
-        low = sorted(low, key=lambda p: p[0])
-        a.ajouter(part, tube(self.fil([(0, low[0][1]), *low], .001), .0030, 8), "satin", miroir=True)
+        t.puits(part, c, .040, "laque", serre=.004, axe=True)
+        self._cretes(part, c, .034, .012, .0215, -.014, "sombre", .0042, .010)
+        self.jonc(part, c, .0036, -.0015, "laque", 10)
+        low = sorted((p for p in dilater(c, -.004) if p[1] < min(q[1] for q in c) + .012 and p[0] > 1e-3), key=lambda p: p[0])
+        a.ajouter(part, tube(self.fil([(0, low[0][1]), *low], -.003), .0022, 8), "satin", miroir=True)
+        # Grande prise d'air : deux nappes de crêtes, l'une derrière l'autre.
         b = t.trous["bouche"]
-        t.puits(part, b, .085, "well", serre=.006, axe=True)
-        y0, y1 = min(p[1] for p in b), max(p[1] for p in b)
-        x1 = max(p[0] for p in b)
-        for k in range(4):
-            y = y0 + (y1 - y0) * (k + .6) / 4.2
-            self._lame(part, [(j * (x1 + .01) / 13, y) for j in range(14)], b, .008, .030, -.016, "laque")
-        self.jonc(part, b, .0040, -.001, "laque")
-        # Rideaux d'air verticaux.
+        t.puits(part, b, .095, "well", serre=.006, axe=True)
+        self._cretes(part, b, .062, .020, .029, -.020, "laque", .0075, .016)
+        self._cretes(part, b, .062, .020, .029, -.052, "sombre", .0060, .010)
+        self.jonc(part, b, .0062, -.001, "laque", 10)
+        low = [p for p in dilater(b, .0085) if p[1] < min(q[1] for q in b) + .055 and p[0] > 1e-3]
+        low = sorted(low, key=lambda p: p[0])
+        a.ajouter(part, tube(self.fil([(0, low[0][1]), *low], .0035), .0030, 8), "satin", miroir=True)
+        # Rideaux d'air verticaux : une lame de lumière sur leur bord intérieur, trois ailettes au fond.
         c = t.trous["prise"]
-        t.puits(part, c, .075, "well", serre=.008)
-        self.jonc(part, c, .0045, .000, "laque", 8)
+        t.puits(part, c, .085, "well", serre=.010)
+        self.jonc(part, c, .0050, .000, "laque", 10)
         x0, x1 = min(p[0] for p in c), max(p[0] for p in c)
         y0, y1 = min(p[1] for p in c), max(p[1] for p in c)
-        for k in range(3):
-            y = y0 + (y1 - y0) * (k + .7) / 3.6
-            run = [(x, y) for x in np.linspace(x0, x1, 9) if self._dans(dilater(c, .004), x, y)]
-            if len(run) > 2:
-                self._lame(part, run, c, .006, .028, -.014, "laque")
-        # Lame de bouclier.
-        path = [Vector(self.car.surface(u, 1.02)) + Vector((0, -.004, -.004)) for u in np.linspace(0, .995, 17)]
-        section = [(.055, 0), (-.022, -.001), (-.027, -.007), (-.020, -.013), (.055, -.012)]
+        for k in range(4):
+            y = y0 + (y1 - y0) * (k + .7) / 4.4
+            run = [(x, y + .10 * (x - x0)) for x in np.linspace(x0, x1, 25) if self._dans(dilater(c, .004), x, y + .10 * (x - x0))]
+            if len(run) > 3:
+                self._lame(part, [run[0], run[len(run) // 2], run[-1]], c, .006, .034, -.022, "laque")
+        # Lame de bouclier, relevée en bout.
+        path = [Vector(self.car.surface(u, 1.02)) + Vector((0, 0, -.004 + .010 * max(u - .80, 0) / .2)) for u in np.linspace(0, .998, 25)]
+        section = [(.055, 0), (-.022, -.001), (-.030, -.006), (-.030, -.010), (-.022, -.015), (.055, -.013)]
         a.ajouter(part, balayer(path, section), "laque", miroir=True)
         # Capteurs de stationnement.
-        for u, v in ((.42, 2.80), (.70, 2.70)):
+        for u, v in ((.585, 3.72), (.700, 2.55)):
             self._pastille(part, u, v)
-        self.embleme(LOGO, repere(self.car.above(0, 4.20, -.004), (0, 1, .06), FACE), .050)
-        p, n = Vector(self.car.surface(0, 2.86)), Vector(self.car.normal(0, 2.86))
-        self.plaque("bumper_front.plate", p + n * .010, n, FACE)
+        n = Vector(self.car.normal(0, 4.49))
+        self.embleme(LOGO, repere(Vector(self.car.surface(0, 4.49)) + n * .002, n, FACE), .049)
+        p, n = Vector(self.car.surface(0, 2.72)), Vector(self.car.normal(0, 2.72))
+        self.plaque("bumper_front.plate", p + n * .008, n, FACE)
 
     @staticmethod
     def _dans(c, x, y):
@@ -89,44 +104,85 @@ class Dehors(Exterieur):
             for quad in (left, right):
                 a.ajouter(part, deplacer(plaque(quad, .0030, chamfer=.0008), m @ Matrix.Translation((0, 0, z))), "chrome")
 
+    def _boitier(self, block, c, depth, verre, fond="optique", axe=False):
+        """Bloc optique : creux profond, liseré noir sous la glace, glace affleurante et bombée."""
+        t = self.t
+        sur = (lambda d: t.sur_axe(c, dilater(c, d))) if axe else (lambda d: dilater(c, d))
+        t.puits(block, c, depth, fond, serre=.012, axe=axe)
+        t.pose(block, sur(-.0022), verre, -.0010, .035)
+        rings = [[t.car.above(t.sx.inv(x), t.sy.inv(y), d) for x, y in ring] for ring, d in ((sur(-.0022), -.0026), (sur(-.0075), -.0026), (sur(-.0085), -.014))]
+        n = len(rings[0])
+        faces = [(r * n + k, r * n + (k + 1) % n, (r + 1) * n + (k + 1) % n, (r + 1) * n + k) for r in range(2) for k in range(n)
+                 if not (axe and t._axial(c[k][0]) and t._axial(c[(k + 1) % n][0]))]
+        x, y = np.mean(c, 0)
+        self.a.ajouter(block, ([p for r in rings for p in r], faces), "laque", orient=("vers", t.car.normal(t.sx.inv(x), t.sy.inv(y))), miroir=axe)
+
     def phares(self):
         t, a, block = self.t, self.a, "headlight_*"
         c = t.trous["phare"]
-        boitier(t, block, c, .085, "verre")
-        # Signature : une lame de lumière en équerre, clignotant au bord extérieur.
-        path = [*ligne(c, .05, .965, .90, .86, 18)]
-        a.ajouter(block + ".drl", tube(suivre(t, path, .013, 1), .0052, 10), "lamp")
-        path = [point(c, .05 + .07 * k / 6, .90 - .66 * k / 6) for k in range(7)]
-        a.ajouter(block + ".drl", tube(suivre(t, path, .014, 1), .0052, 10), "lamp")
-        a.ajouter(block + ".indicator", tube(suivre(t, ligne(c, .56, .94, .70, .74, 12), .014, 1), .0040, 8), "ambre")
-        for u, v, light, r in ((.205, .47, "low", .031), (.395, .47, "high", .029)):
-            p, d = self._spot(c, u, v, .040)
-            module(t, block, f"{block}.{light}", p, d, r, r, sides=30)
-            m = repere(p, d, (-1, 0, 0))
-            a.ajouter(block, deplacer(tour([(r * 1.20, -.010), (r * 1.24, .006), (r * 1.30, .007), (r * 1.34, -.012)], 36), m), "laque", orient="auto")
-        for k in range(6):
-            bande(t, block, c, .545 + .058 * k, .585 + .058 * k, .22, .60 + .01 * k, .038 - .002 * k, "reflecteur", .012, 2)
-        bande(t, block, c, .10, .90, .05, .12, .030, "laque", .02, 14)
+        self._boitier(block, c, .105, "verre")
+        # Signature : un trait de lumière au fil du bord haut, qui tombe en griffe vers la calandre.
+        haut = [*ligne(c, .030, .955, .885, .80, 22)]
+        a.ajouter(block + ".drl", tube(suivre(t, haut, .015, 1), .0050, 12), "lamp")
+        griffe = [point(c, .030 + .045 * k / 8, .885 - .75 * k / 8) for k in range(9)]
+        a.ajouter(block + ".drl", tube(suivre(t, griffe, .015, 1), .0050, 12), "lamp")
+        a.ajouter(block, tube(suivre(t, [(x, y - .0085) for x, y in haut], .019, 1), .0022, 8), "reflecteur")
+        a.ajouter(block + ".indicator", tube(suivre(t, ligne(c, .60, .93, .62, .60, 12), .017, 1), .0034, 10), "ambre")
+        # Trois modules carrés aux coins ronds, chacun dans sa bague ; deux croisements, un route.
+        for k, (u, light) in enumerate(((.180, "low"), (.335, "low"), (.490, "high"))):
+            p, d = self._spot(c, u, .44 + .012 * k, .046)
+            self._module(block, f"{block}.{light}", p, d, .0225 - .0010 * k)
+        # Ailettes de refroidissement, au fond du bloc, de plus en plus courtes.
+        for k in range(9):
+            u = .600 + .036 * k
+            bande(t, block, c, u, u + .010, .16, .52 - .012 * k, .030 + .002 * k, "satin" if k % 3 == 0 else "sombre", .030, 1)
+        bande(t, block, c, .09, .92, .055, .10, .022, "sombre", .030, 16)
+        # Griffe de lumière dans la prise d'air, allumée avec les feux de jour.
+        c = t.trous["prise"]
+        bord = [q for q in dilater(c, -.009)]
+        x_bas = [(min(p[0] for p in bord if abs(p[1] - y) < .035), y) for y in np.linspace(min(p[1] for p in c) + .045, max(p[1] for p in c) - .030, 12)]
+        a.ajouter(block + ".drl", tube(suivre(t, x_bas, .010, 1), .0046, 10), "lamp")
+
+    def _module(self, block, light, p, d, r):
+        """Projecteur : bague noire, filet chromé, fût strié et lentille épaisse."""
+        a, m = self.a, repere(p, d, (-1, 0, 0))
+
+        def anneau(k, z, power=4.2):
+            return [m @ Vector((x, y, z)) for x, y in rond(r * k, r * k, 36, power)]
+
+        vers = ("vers", d)
+        a.ajouter(block, loft([anneau(1.10, -.004), anneau(1.14, .004), anneau(1.30, .006), anneau(1.38, .000), anneau(1.40, -.030)], False), "laque", orient=vers)
+        a.ajouter(block, loft([anneau(1.02, -.0035), anneau(1.05, .0005), anneau(1.10, .0005), anneau(1.12, -.0035)], False), "chrome", orient=vers)
+        a.ajouter(block, loft([anneau(1.04, -.002), anneau(1.00, -.045)], False), "optique", orient=("dedans", tuple(m @ Vector((0, 0, .02)))))
+        dome = [anneau(k, z, 4.2 - 2 * (1 - k)) for k, z in ((1.02, -.012), (.99, -.007), (.90, -.0025), (.74, .0010), (.50, .0034), (.22, .0044))]
+        a.ajouter(light, loft(dome, True), "lentille", orient=vers)
 
     def feux(self):
         t, a = self.t, self.a
         for block, light, key in (("taillight_*", "taillight_*", "feu"), ("trunk", "trunk", "feu_hayon")):
-            c = t.trous[key]
-            boitier(t, block, c, .055, "verre_rouge")
-            outer = key == "feu"
+            c, outer = t.trous[key], key == "feu"
             whole = not outer
-            lo, hi = (.06, .985) if outer else (.015, .93)
-            # Contour lumineux, continu d'un bloc à l'autre.
-            for v in (.86, .14):
-                a.ajouter(light + ".tail", tube(suivre(t, ligne(c, lo, hi, v, n=12), .012, 1), .0052, 8), "tail", miroir=whole)
-            side = lo if outer else hi
-            path = [point(c, side + (.004 if outer else -.004), .14 + .72 * k / 8) for k in range(9)]
-            a.ajouter(light + ".tail", tube(suivre(t, path, .012, 1), .0052, 8), "tail", miroir=whole)
-            self._bande(whole, light + ".brake", c, lo + .06, hi - .05, .56, .73, "tail")
+            self._boitier(block, c, .055, "verre_rouge", "optique", axe=whole)
+            lo, hi = (.05, .985) if outer else (.012, 1)
+            # Un seul trait de lumière traverse l'arrière ; aux ailes, il se referme en griffe.
+            a.ajouter(light + ".tail", tube(suivre(t, ligne(c, lo, hi, .80, n=22), .012, 1), .0048, 10), "tail", miroir=whole)
             if outer:
-                self._bande(whole, light + ".indicator", c, lo + .06, hi - .05, .29, .44, "ambre")
+                path = [point(c, lo + .10 * k / 8, .80 - .62 * k / 8) for k in range(9)]
+                a.ajouter(light + ".tail", tube(suivre(t, [*path, *ligne(c, lo + .10, hi, .18, n=14)], .012, 1), .0048, 10), "tail")
+            # Crêtes en relief derrière la glace, éclairées par le trait.
+            crete = lambda u, v: Vector(t.car.above(*(lambda q: (t.sx.inv(q[0]), t.sy.inv(q[1])))(point(c, u, v)), -.022))  # noqa: E731
+            n = 7 if outer else 16
+            u0, u1 = (.20, .97) if outer else (.02, .99)
+            for k in range(n):
+                w = (u1 - u0) / n
+                u = u0 + w * k
+                path = [crete(u + w * q, v) for q, v in ((.10, .30), (.50, .64), (.90, .30))]
+                a.ajouter(light + ".tail", tube(path, .0021, 6), "tail", miroir=whole)
+            self._bande(whole, light + ".brake", c, .20 if outer else .02, .97 if outer else .62, .36, .60, "tail")
+            if outer:
+                self._bande(False, light + ".indicator", c, .24, .97, .24, .31, "ambre")
             else:
-                self._bande(whole, light + ".reverse", c, lo + .06, hi - .05, .29, .44, "recul")
+                self._bande(True, light + ".reverse", c, .02, .30, .20, .30, "recul")
 
     def _bande(self, whole, part, c, u0, u1, v0, v1, mat):
         t = self.t
@@ -260,20 +316,17 @@ class Dehors(Exterieur):
 
     def toit(self):
         car, a = self.car, self.a
-        # Barres de toit posées sur trois pieds.
+        # Barres de toit satinées, au ras du pavillon sur leur semelle noire.
         path, feet = [], []
         for k in range(23):
             y = .12 - 1.93 * k / 22
             f = car.f_de(y)
             p, n = Vector(car.cabin(f, 2.62)), Vector(car.cabin_normal(f, 2.62))
             end = min(k, 22 - k) / 2.2
-            path.append(p + n * (.030 * min(1, end) ** .6 - .003))
-            if k in (4, 11, 18):
-                feet.append((p, n))
+            path.append(p + n * (.022 * min(1, end) ** .6 - .003))
+            feet.append(p + n * (.010 * min(1, end) ** .6 - .004))
         a.ajouter("body", balayer(path, rond(.0125, .0085, 12, 3), up=(0, 0, 1)), "satin", miroir=True)
-        for p, n in feet:
-            sections = [[p + n * h + Vector((dx, dy * w, 0)) for dx, dy in rond(.010, .045, 14, 3)] for h, w in ((-.004, 1.25), (.010, 1), (.026, .9))]
-            a.ajouter("body", loft(sections), "laque", miroir=True)
+        a.ajouter("body", balayer(feet, rond(.0085, .0125, 10, 4), up=(0, 0, 1)), "laque", miroir=True)
         # Antenne en aileron.
         y0 = -1.72
         z0 = car.cabin(car.f_de(y0), 5)[2]
@@ -311,26 +364,22 @@ class Dehors(Exterieur):
             p = Vector(sections[j][3]).lerp(Vector(sections[min(j + 1, 28)][3]), i - j)
             lamp.append([(x, p.y + dy, p.z + dz) for dy, dz in ((.004, .003), (-.0025, .0025), (-.0025, -.0055), (.004, -.006))])
         a.ajouter("trunk.brake", loft(lamp), "tail")
-        # Plaque dans sa niche, bandeau et poignée d'ouverture au-dessus.
+        # Plaque dans sa niche ; la poignée d'ouverture est cachée sous le trait de lumière.
         c = t.trous["niche"]
         t.puits("trunk", c, .030, "laque", serre=.004, axe=True)
-        n = Vector(car.normal(3, 4.12))
-        self.plaque("trunk.plate", Vector(car.surface(3, 4.12)) - n * .018, n, DOS)
-        y = t.sy(4.70)
-        run = [(t.axe - .330 * (1 - k / 12), y) for k in range(13)]
-        sections = [[t.car.above(t.sx.inv(px), t.sy.inv(py + dy), d) for dy, d in ((-.012, -.004), (-.010, .008), (.004, .011), (.012, .005), (.013, -.004))] for px, py in run]
-        a.ajouter("trunk", loft(sections), "chrome", miroir=True)
+        n = Vector(car.normal(3, 3.99))
+        self.plaque("trunk.plate", Vector(car.surface(3, 3.99)) - n * .016, n, DOS)
         # Nom à gauche, motorisation à droite.
         for word, x0, size in (("CÉVENNE", .52, .036), ("2.0 D", -.60, .030)):
             verts, faces = texte(word, size, .0035, None, 1.35, 4)
             out = []
             for x, yy, z in verts:
                 at = -(x0 - math.copysign(.085, x0)) + x if x0 > 0 else -x0 - .04 + x
-                xx, h = t.de_x(abs(at), 3.80)
+                xx, h = t.de_x(abs(at), 3.90)
                 q = Vector(car.above(t.sx.inv(xx), t.sy.inv(h + yy), z))
                 out.append((math.copysign(q.x, at), q.y, q.z))
             a.ajouter("trunk.badge", (out, faces), "chrome", angle=math.radians(30))
-        self.embleme("trunk.badge", repere(car.above(3, 5.06, .001), car.normal(3, 5.06), DOS), .040)
+        self.embleme("trunk.badge", repere(car.above(3, 5.08, .001), car.normal(3, 5.08), DOS), .040)
 
     def bouclier(self):
         """Bas de pare-chocs arrière : diffuseur, sortie d'échappement double, catadioptres, capteurs."""
