@@ -1827,7 +1827,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let open = open_sky(in.world_pos, n);
     let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic, open);
     let roughness = soaked.roughness;
-    n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), soaked.puddle));
+    n = normalize(mix(n, vec3<f32>(-soaked.slope.x, 1.0, -soaked.slope.y), soaked.puddle));
     base = vec4<f32>(soaked.base, s.base_color.a);
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).

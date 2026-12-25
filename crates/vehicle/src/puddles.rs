@@ -17,7 +17,9 @@ use se_physics::Physics3d;
 use se_sky::{Basins, FILM, Ground as WetGround, GroundKind, Puddle, SkyNow, evaporation, spells};
 
 use crate::components::Vehicle;
+use crate::machine::{Core, Element};
 use crate::params::VehicleParams;
+use crate::real::RealCarParams;
 use crate::solid::{WorldGround, only};
 use crate::state::{FLAG_GROUNDED, VehicleState};
 use crate::surface::Surface;
@@ -77,8 +79,10 @@ pub struct Puddles {
     revision: u64,
     counter: u64,
     tick: u64,
+    /// Il pleut, ou il a plu il y a peu.
+    wet: bool,
     /// Place des roues au dernier passage.
-    wheels: HashMap<Entity, [DVec2; 4]>,
+    wheels: HashMap<Entity, Vec<DVec2>>,
 }
 
 fn key_of(at: DVec2) -> Key {
@@ -201,35 +205,56 @@ impl Puddles {
         Some(water)
     }
 
-    /// Carrés connus dans `reach` mètres, avec leur coin et le numéro de leur dernier changement.
-    pub fn near(&self, eye: DVec2, reach: f64) -> impl Iterator<Item = (DVec2, u64)> {
-        (self.tiles.iter()).filter_map(move |(key, tile)| {
-            let corner = corner_of(*key);
-            let off = (eye - corner - 0.5 * TILE).abs();
-            (off.max_element() < reach + 0.5 * TILE).then_some((corner, tile.revision))
-        })
+    /// Carrés connus parmi celui de `eye` et ses huit voisins, avec leur coin et le numéro de leur
+    /// dernier changement.
+    pub fn near(&self, eye: DVec2) -> impl Iterator<Item = (DVec2, u64)> {
+        around(key_of(eye)).filter_map(|key| Some((corner_of(key), self.tiles.get(&key)?.revision)))
     }
 
-    /// Niveau de l'eau (mm) au-dessus du sol moyen, défauts du sol (mm) et film (0 à 1) à la case
-    /// (`x`, `z`) de 50 cm du carré de coin `corner`.
+    /// Cases de 50 cm du carré de coin `corner`, par Z puis X : niveau de l'eau (mm) au-dessus du
+    /// sol moyen, défauts du sol (mm), film (0 à 1) et hauteur du sol (m).
     #[must_use]
-    pub fn texel(&self, corner: DVec2, x: usize, z: usize) -> Option<[f32; 3]> {
-        let tile = self.tiles.get(&key_of(corner + 1.0))?;
+    pub fn texels(&self, corner: DVec2) -> Option<Vec<[f32; 4]>> {
+        let key = key_of(corner + 1.0);
+        let tile = self.tiles.get(&key)?;
+        let (shape, _) = self.shapes.get(&key)?;
+        let mut out = Vec::with_capacity(TRACKS * TRACKS);
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
         // Entre les centres des quatre cases voisines du relief.
         let q = |v: usize| (v as f32 + 0.5) * 0.5 - 0.5 + HALO as f32;
-        let (u, v) = (q(x), q(z));
-        let (i, j) = (u as usize, v as usize);
-        let level = |di, dj| tile.ground.level(i + di, j + dj).0;
-        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-        let near = mix(level(0, 0), level(1, 0), u.fract());
-        let far = mix(level(0, 1), level(1, 1), u.fract());
-        let kind = tile.ground.level(u.round() as usize, v.round() as usize).1;
-        let track = tile.tracks.get(z * TRACKS + x).copied().unwrap_or(1.0);
-        Some([
-            mix(near, far, v.fract()),
-            kind.roughness(),
-            tile.ground.film(kind) / FILM * track,
-        ])
+        for z in 0..TRACKS {
+            for x in 0..TRACKS {
+                let (u, v) = (q(x), q(z));
+                let (i, j) = (u as usize, v as usize);
+                let level = |di, dj| tile.ground.level(i + di, j + dj).0;
+                let near = mix(level(0, 0), level(1, 0), u.fract());
+                let far = mix(level(0, 1), level(1, 1), u.fract());
+                let kind = (tile.ground)
+                    .level(u.round() as usize, v.round() as usize)
+                    .1;
+                let track = tile.tracks.get(z * TRACKS + x).copied().unwrap_or(1.0);
+                let height = shape.heights.get(z / 2 * CELLS + x / 2).copied();
+                out.push([
+                    mix(near, far, v.fract()),
+                    kind.roughness(),
+                    tile.ground.film(kind) / FILM * track,
+                    height.unwrap_or_default(),
+                ]);
+            }
+        }
+        Some(out)
+    }
+
+    /// Il n'a pas plu : rien à calculer.
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        !self.wet
+    }
+
+    /// Nombre de passages de [`puddle_system`] : dit à l'affichage si le jeu avance.
+    #[must_use]
+    pub fn turns(&self) -> u64 {
+        self.tick
     }
 
     /// Où est passée l'eau (L) du carré qui contient `at`, et ce qu'il en reste.
@@ -327,12 +352,16 @@ impl Puddles {
         true
     }
 
-    /// Une roue est passée de `from` à `to` : elle chasse le film.
-    fn roll(&mut self, from: DVec2, to: DVec2) {
+    /// Une roue est passée de `from` à `to` : elle chasse le film. `false` : trop peu bougé pour
+    /// compter, `from` reste le départ.
+    fn roll(&mut self, from: DVec2, to: DVec2) -> bool {
         let length = from.distance(to);
+        if length < 0.05 {
+            return false;
+        }
         // Une voiture déplacée d'un coup n'a pas roulé.
-        if !(0.05..8.0).contains(&length) {
-            return;
+        if length > 8.0 {
+            return true;
         }
         let steps = (length / 0.25).ceil() as usize;
         let mut last = None;
@@ -364,21 +393,35 @@ impl Puddles {
                 tile.revision = self.counter;
             }
         }
+        true
     }
 }
 
-/// Places (repère du véhicule) où ses roues touchent le sol.
+/// Où les roues d'un véhicule touchent le sol (dans son repère), et leur rayon (m).
 #[must_use]
-pub fn wheel_places(params: &VehicleParams) -> Option<[Vec3; 4]> {
-    let (track, base, ride) = match params {
-        VehicleParams::RealCar(p) => (p.track, p.wheelbase, p.ride_height),
-        _ => return None,
+pub fn wheel_places(params: &VehicleParams) -> Vec<(Vec3, f32)> {
+    let car = |p: &RealCarParams| {
+        let corner = |i: usize| {
+            let side = if i.is_multiple_of(2) { -0.5 } else { 0.5 };
+            let end = if i < 2 { -0.5 } else { 0.5 };
+            let at = Vec3::new(side * p.track, -p.ride_height, end * p.wheelbase);
+            (at, p.wheel_radius)
+        };
+        (0..4).map(corner).collect()
     };
-    Some(std::array::from_fn(|i| {
-        let side = if i.is_multiple_of(2) { -0.5 } else { 0.5 };
-        let end = if i < 2 { -0.5 } else { 0.5 };
-        Vec3::new(side * track, -ride, end * base)
-    }))
+    match params {
+        VehicleParams::RealCar(p) => car(p),
+        VehicleParams::Built(b) => match &b.core {
+            Core::Car(p) => car(p),
+            Core::Machine(m) => (m.elements.iter())
+                .filter_map(|(at, _, e)| match e {
+                    Element::Wheel(w) => Some((*at - Vec3::Y * w.radius, w.radius)),
+                    _ => None,
+                })
+                .collect(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 /// Système : tient à jour l'eau au sol autour des voitures et de la caméra.
@@ -400,17 +443,24 @@ pub fn puddle_system(world: &mut World) {
         Option<&VehicleState>,
         Option<&se_ecs::EntityId>,
     )>();
-    let mut wheels: Vec<(u64, Entity, [DVec2; 4], bool)> = cars
+    let mut wheels: Vec<(u64, Entity, Vec<DVec2>, bool)> = cars
         .iter(world)
         .filter_map(|(e, vehicle, t, state, id)| {
-            let places = wheel_places(&vehicle.params)?;
+            let places = wheel_places(&vehicle.params);
             let (at, turn) = (t.position(), t.quat());
             let on = state.is_none_or(|s| s.has(FLAG_GROUNDED));
-            let spots = places.map(|p| {
-                let p = at + (turn * p).as_dvec3();
-                DVec2::new(p.x, p.z)
-            });
-            (at.is_finite()).then_some((id.map_or(u64::MAX, |i| i.0), e, spots, on))
+            let spots: Vec<DVec2> = (places.iter())
+                .map(|(p, _)| {
+                    let p = at + (turn * *p).as_dvec3();
+                    DVec2::new(p.x, p.z)
+                })
+                .collect();
+            (at.is_finite() && !spots.is_empty()).then_some((
+                id.map_or(u64::MAX, |i| i.0),
+                e,
+                spots,
+                on,
+            ))
         })
         .collect();
     wheels.sort_unstable_by_key(|w| (w.0, w.1));
@@ -424,6 +474,7 @@ pub fn puddle_system(world: &mut World) {
     let wet = sky.falls.iter().any(|f| f.rain > 0.0)
         || now.layer_rain() > 0.0
         || sky.systems.iter().any(|s| s.rain > 0.0);
+    puddles.wet = wet;
     if wet {
         wanted.extend(keys.filter(|k| seen.insert(*k)));
     }
@@ -449,10 +500,12 @@ pub fn puddle_system(world: &mut World) {
     }
     let before = std::mem::take(&mut puddles.wheels);
     if !puddles.tiles.is_empty() {
-        for (_, entity, spots, on) in &wheels {
+        for (_, entity, spots, on) in &mut wheels {
             if let Some(old) = before.get(entity).filter(|_| *on) {
                 for (from, to) in old.iter().zip(spots) {
-                    puddles.roll(*from, *to);
+                    if !puddles.roll(*from, *to) {
+                        *to = *from;
+                    }
                 }
             }
         }

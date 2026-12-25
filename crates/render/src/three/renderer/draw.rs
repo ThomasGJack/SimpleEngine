@@ -681,12 +681,26 @@ impl Renderer3d {
                     gpu,
                     encoder,
                     self.nature.shared().1,
-                    (sky, clouds),
+                    (sky, clouds, frame.camera.position),
                     (steps, frame.continuous),
                 );
             }
             _ => self.clouds.rest(gpu),
         }
+        let rain = frame.sky.as_ref().map(|sky| RainInput {
+            sky,
+            wheels: frame.clouds.map_or(&[], |c| c.water.wheels.as_slice()),
+            lamps: frame.point_lights,
+            eye: frame.camera.position,
+            size,
+            dt: if frame.continuous { frame.dt } else { 0.0 },
+            detail: match settings.quality {
+                Quality::Low => 0.3,
+                Quality::Medium => 0.6,
+                Quality::High | Quality::Ultra => 1.0,
+            },
+        });
+        self.rain.prepare(gpu, self.nature.over_layouts(), rain);
         self.timer.mark(encoder, "ombre des nuages");
         match &frame.sky {
             Some(sky) if vault => {
@@ -1010,8 +1024,13 @@ impl Renderer3d {
                     self.clouds
                         .draw_over(gpu, encoder, self.nature.shared().1, (targets, depth));
                 }
-                self.nature
-                    .draw_post(gpu, encoder, (targets, depth), self.cover.bindings());
+                self.nature.draw_post(
+                    gpu,
+                    encoder,
+                    (targets, depth),
+                    self.cover.bindings(),
+                    &self.rain,
+                );
             }
             self.timer.mark(encoder, "brouillard et pluie");
         }

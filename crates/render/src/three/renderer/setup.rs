@@ -539,6 +539,7 @@ impl Renderer3d {
             sun_cascades: 1,
             point_shadows,
             cover,
+            rain: RainRenderer::default(),
             sh_view,
             _sh_texture: sh_texture,
             env: None,

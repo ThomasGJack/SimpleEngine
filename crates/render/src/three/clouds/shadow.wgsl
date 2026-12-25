@@ -7,7 +7,8 @@
 fn cs_shadow(@builtin(global_invocation_id) call: vec3<u32>) {
     // Une bande de la carte par image (phase 106).
     let id = call.xy + vec2<u32>(0u, u32(cloud_data.wet_map.w));
-    let side = vec2<f32>(textureDimensions(shadow_out));
+    // L'eau au sol occupe le bas de la texture.
+    let side = vec2<f32>(SHADOW_CELLS);
     let at = cloud_data.near_map.xy + ((vec2<f32>(id) + 0.5) / side - 0.5) * 2.0 * cloud_data.near_map.z;
     let sun = cloud_data.toward.xyz;
     let low = select(cloud_data.near_map.w, min(cloud_data.near_map.w, cloud_data.stratus.y), cloud_data.stratus.x > 0.003);

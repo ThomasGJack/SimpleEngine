@@ -81,6 +81,7 @@ use crate::three::post::{
 use crate::three::profile::{
     CpuTimer, EARLY_SUBMIT_STAGE, GpuTimer, PassTime, RenderProfile, SUBMIT_STAGE,
 };
+use crate::three::rain::{RainInput, RainRenderer};
 use crate::three::raytrace::{
     HybridOutput, HybridRequest, HybridTracer, NO_SOURCE, PathRequest, RayScene, RayTracer,
     RayTracingStats, RtFrame, TraceInstance,
@@ -212,6 +213,8 @@ pub struct Renderer3d {
     point_shadows: DepthArray,
     /// Ce qui abrite de la pluie et de la neige.
     cover: CoverMap,
+    /// Phase 194 : pluie et gerbes.
+    rain: RainRenderer,
     sh_view: wgpu::TextureView,
     _sh_texture: wgpu::Texture,
     env: Option<EnvCube>,

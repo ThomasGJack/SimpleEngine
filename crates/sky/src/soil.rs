@@ -76,7 +76,7 @@ impl GroundKind {
     }
 }
 
-/// Hauteur d'un défaut du sol en (`x`, `z`), en écarts types : la même formule que `relief` de
+/// Hauteur d'un défaut du sol en (`x`, `z`), en écarts types : la même formule que `ground_relief` de
 /// `clouds/data.wgsl`.
 #[must_use]
 pub fn relief(x: f64, z: f64) -> f32 {

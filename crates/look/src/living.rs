@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use glam::{DVec2, DVec3, Vec2, Vec3};
 use se_ecs::{Environment, LivingSky};
-use se_render::{CloudFlash, CloudMap, CloudScene, Sky, StratusLayer};
-use se_sky::SkyNow;
+use se_render::{CloudFlash, CloudMap, CloudScene, GroundWater, Sky, StratusLayer};
+use se_sky::{Budget, SkyNow, Soil};
 
 /// Demi-côtés des cartes de nuages (m), proche et lointaine.
 const HALVES: [f64; 2] = [10_000.0, 40_000.0];
@@ -25,6 +25,9 @@ const WET_SIDE: usize = 64;
 const WET_REFRESH: f64 = 2.0;
 /// Période commune à tous les bruits des nuages (m), voir `clouds/living.wgsl`.
 const DRIFT_PERIOD: f64 = 40_960.0;
+
+/// Côté (m) après lequel les défauts du sol se répètent, voir `se_sky::relief`.
+const WATER_PERIOD: f64 = 4096.0;
 
 /// Numéro de la prochaine carte, unique dans tout le programme : le GPU s'y fie.
 static REVISION: AtomicU64 = AtomicU64::new(1);
@@ -152,12 +155,15 @@ struct WetGround {
     recipe: u64,
     map: CloudMap,
     history: Aside<Soaked>,
+    /// Route plate autour de la caméra : ses flaques valent pour celles que personne ne calcule.
+    road: Soil,
 }
 
 /// Sol retrouvé en rejouant les dernières pluies.
 #[derive(Debug)]
 struct Soaked {
     films: Vec<f32>,
+    road: Soil,
     center: DVec2,
     clock: f64,
     recipe: u64,
@@ -167,7 +173,13 @@ impl Soaked {
     fn new(sky: &LivingSky, env: &Environment, around: DVec2, recipe: u64) -> Self {
         let step = 2.0 * WET_HALF / WET_SIDE as f64;
         let center = (around / step).round() * step;
+        let mut road = Soil::default();
+        for spell in se_sky::spells(sky, env, &[around], (around, 100.0), f64::NEG_INFINITY) {
+            let rain = spell.rain.first().copied().unwrap_or_default();
+            road.step(rain, spell.drying, spell.seconds, &mut Budget::default());
+        }
         Self {
+            road,
             films: se_sky::films(
                 sky,
                 env,
@@ -194,6 +206,7 @@ impl WetGround {
 
     fn adopt(&mut self, soaked: Soaked) {
         self.films = soaked.films;
+        self.road = soaked.road;
         self.center = soaked.center;
         self.clock = soaked.clock;
         self.recipe = soaked.recipe;
@@ -213,6 +226,36 @@ impl WetGround {
             ),
             revision: REVISION.fetch_add(1, Ordering::Relaxed),
         };
+    }
+
+    /// Ce que la pluie fait au sol et aux murs en `eye`, vu depuis `origin` ; les flaques calculées
+    /// et les roues s'y ajoutent.
+    fn water(
+        &self,
+        now: &SkyNow<'_>,
+        env: &Environment,
+        (eye, origin): (DVec3, DVec3),
+    ) -> GroundWater {
+        let here = now.sample(eye.x, eye.z);
+        let rain = if here.snowing { 0.0 } else { here.rain };
+        let place = |v: f64| v.rem_euclid(WATER_PERIOD) as f32;
+        let wind = Vec2::from(env.wind) + here.gust;
+        GroundWater {
+            origin: Vec3::new(place(origin.x), origin.y as f32, place(origin.z)),
+            pond: if self.road.pond > 0.0 {
+                self.road.level() as f32
+            } else {
+                -100.0
+            },
+            walls: wind * se_sky::wall_rain(rain.max(1.0), 1.0) / rain.max(1.0),
+            // Sous un millimètre et demi, le rond ne se voit pas.
+            rings: if rain > 0.05 {
+                se_sky::DropField::new(rain).count(1.5, 6.0) * se_sky::fall_speed(2.0)
+            } else {
+                0.0
+            },
+            ..GroundWater::default()
+        }
     }
 
     /// Met le sol à l'heure du ciel : un pas de plus, ou toute l'histoire si on ne la connaît
@@ -237,11 +280,17 @@ impl WetGround {
             let cells = now.cells(self.center, WET_HALF * std::f64::consts::SQRT_2);
             let raining: Vec<_> = cells.into_iter().filter(|c| c.rain > 0.0).collect();
             let everywhere = now.layer_rain();
-            if raining.is_empty() && everywhere <= 0.0 && self.films.iter().all(|f| *f <= 0.0) {
+            if raining.is_empty()
+                && everywhere <= 0.0
+                && self.films.iter().all(|f| *f <= 0.0)
+                && self.road.pond <= 0.0
+            {
                 self.clock = sky.clock;
                 return;
             }
             let dry = se_sky::evaporation(sky, env, now.cover.stratus);
+            let here = everywhere + raining.iter().map(|c| c.rain_at(around)).sum::<f32>();
+            (self.road).step(here, dry, dt as f32, &mut Budget::default());
             for (film, at) in self.films.iter_mut().zip(Self::places(self.center)) {
                 let rain = everywhere + raining.iter().map(|c| c.rain_at(at)).sum::<f32>();
                 let drying = if rain > 0.1 { 0.0 } else { dry };
@@ -288,6 +337,7 @@ impl LivingView {
         let now = SkyNow::new(sky, env);
         let drift = DVec2::from(sky.drift[0]);
         let around = DVec2::new(eye.x, eye.z);
+        let start = origin;
         let origin = DVec2::new(origin.x, origin.z);
         let last = self.made_of.as_ref();
         if !last.is_some_and(|(s, e)| same_recipe(s, sky) && e.weather == env.weather) {
@@ -376,6 +426,7 @@ impl LivingView {
                 ..self.ground.map.clone()
             },
             flashes: flashes(&now, origin),
+            water: self.ground.water(&now, env, (eye, start)),
         }
     }
 }
@@ -383,7 +434,7 @@ impl LivingView {
 /// Éclairs encore visibles, mesurés depuis `origin`.
 fn flashes(now: &SkyNow<'_>, origin: DVec2) -> Vec<CloudFlash> {
     let clock = now.sky.clock;
-    now.strikes(clock - 0.7, clock + 1e-6)
+    now.strikes(clock - f64::from(se_sky::LONGEST_FLASH), clock + 1e-6)
         .iter()
         .map(|s| {
             let at = (s.position - origin).as_vec2();
@@ -425,6 +476,11 @@ pub fn weather_at(
         0.0
     } else {
         1.0 - (-here.rain / 12.0).exp()
+    };
+    sky.rain_rate = if here.snowing || here.rain < 0.05 {
+        0.0
+    } else {
+        here.rain
     };
     sky.snowing = here.snowing;
     sky.wind += here.gust;
