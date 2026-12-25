@@ -315,6 +315,13 @@ fn sparks_bounce_as_high_as_the_law_says() {
 
 #[test]
 fn smoke_glass_and_particles_are_drawn_in_depth_order() {
+    // Bouffées versées une par une dans Vitrail, puis réunies en voile.
+    for veil in [false, true] {
+        glass_and_puffs(veil);
+    }
+}
+
+fn glass_and_puffs(veil: bool) {
     let mut r = OffscreenRenderer::new(W, H).unwrap();
     let ground = floor(&mut r);
     let pane = |z: f32| {
@@ -339,6 +346,7 @@ fn smoke_glass_and_particles_are_drawn_in_depth_order() {
             color_start: [1.0, 0.0, 0.0, 0.9],
             color_end: [1.0, 0.0, 0.0, 0.9],
             additive: false,
+            veil,
             ..ParticleParams::default()
         },
     };
@@ -403,4 +411,63 @@ fn both_ways_of_drawing_a_volume_agree() {
     save("volume_trie", &sorted);
     let gap = difference(&direct, &sorted);
     assert!(gap < 1.0, "{gap} niveaux");
+}
+
+/// Un nuage de six cents bouffées : la couche des voiles ressemble au dessin bouffée par bouffée,
+/// et une vitre dans l'image n'y laisse aucune cassure.
+#[test]
+fn a_thick_veil_looks_like_its_puffs() {
+    let mut r = OffscreenRenderer::new(W, H).unwrap();
+    let ground = floor(&mut r);
+    let mut pane = ground;
+    pane.transform = Mat4::from_translation(Vec3::new(0.0, 1.5, -2.5))
+        * Mat4::from_scale(Vec3::new(6.0, 3.0, 0.02));
+    pane.material = Some(MaterialOverride {
+        shading: ShadingModel::Unlit,
+        base_color: [0.0, 0.0, 0.0, 0.02],
+        ..MaterialOverride::default()
+    });
+    let mut shot = |veil: bool, glass: bool| {
+        let particles = [ParticleSystem {
+            key: 9,
+            transform: Mat4::from_translation(Vec3::new(0.0, 0.6, 0.0)),
+            params: ParticleParams {
+                max_particles: 600,
+                rate: 300.0,
+                lifetime: [1.8, 2.0],
+                speed: [0.1, 0.6],
+                spread: 180.0,
+                size: [0.6, 1.4],
+                color_start: [0.5, 0.5, 0.5, 0.12],
+                color_end: [0.5, 0.5, 0.5, 0.0],
+                additive: false,
+                soft: 0.3,
+                veil,
+                ..ParticleParams::default()
+            },
+        }];
+        let both = [ground, pane];
+        let image = r
+            .render_3d(&Frame3d {
+                particles: &particles,
+                time: 1.0,
+                post: PostSettings {
+                    transparency: PostSettings::preset(Quality::High).transparency,
+                    ..PostSettings::off()
+                },
+                ..Frame3d::new(camera(), if glass { &both } else { &both[..1] })
+            })
+            .unwrap();
+        save(&format!("voile_{veil}_{glass}"), &image);
+        image
+    };
+    let truth = shot(false, false);
+    let (veil, behind_glass) = (shot(true, false), shot(true, true));
+    let empty = difference(&truth, &shot(true, false));
+    println!(
+        "voile contre bouffées {empty}, avec vitre {}",
+        difference(&veil, &behind_glass)
+    );
+    assert!(empty < 2.0, "{empty}");
+    assert!(difference(&veil, &behind_glass) < 2.0);
 }
