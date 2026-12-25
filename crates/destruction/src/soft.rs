@@ -48,12 +48,13 @@ const ABYSS: f32 = -2000.0;
 /// Nom du système dans le socle du détail variable.
 pub const DETAIL_NAME: &str = "soft_bodies";
 /// Déformation (ou rotation, en radians) qu'une cellule peut prendre avant d'être recalculée, du
-/// niveau le plus grossier au calcul complet. En dessous, sa force suit sa tangente.
-const SLACK: [f32; 6] = [0.25, 0.12, 0.06, 0.03, 0.015, 0.0];
+/// niveau le plus grossier au calcul complet. En dessous, sa force suit sa tangente. L'avant-dernier
+/// est celui d'office : au double, un bloc posé sur un autre finit en moyenne 10 mm trop loin.
+const SLACK: [f32; 6] = [0.25, 0.12, 0.06, 0.03, 0.0075, 0.0];
 /// Sous-pas ajoutés au plus pendant un choc, à chaque niveau : le rebond y perd en exactitude.
 const IMPACT: [u8; 6] = [0, 1, 2, 4, 4, 4];
 /// Travail de chaque niveau pendant un choc, relevé par `banc_corps_mous --double`.
-const WORK: [f32; 6] = [1.0, 1.12, 1.2, 1.32, 1.44, 2.4];
+const WORK: [f32; 6] = [1.0, 1.12, 1.2, 1.32, 1.6, 2.4];
 /// Ce que coûte un corps qui touche quelque chose, en multiple du même corps en vol : posé ou qui
 /// roule doucement, puis en plein choc.
 const TOUCHING: [f32; 2] = [2.5, 4.3];
