@@ -2651,6 +2651,29 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Part de l'ECS dans le tick | Relevée au profileur, en temps de calcul de tous les fils, pas en durée du tick | Le code de l'ECS est fondu dans les systèmes par le compilateur : un chronomètre par étape ne le voit pas |
 | Ordre des améliorations de l'étape 3 | D'abord le lancement des systèmes en parallèle, puis la suppression et l'ajout ou le retrait de composants à un million d'objets | Ce que le premier relevé désigne ; à confirmer sur le PC fixe |
 
+Choix de l'étape 3 (copie dans `vendor/bevy_ecs`), le 25 décembre 2026 :
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Branchement | Dépendance par chemin dans `crates/ecs`, sans `[patch.crates-io]` | Seul `se_ecs` en dépend ; le `Cargo.toml` principal ne cite pas Bevy |
+| Ce qui est copié | `bevy_ecs` seul ; `bevy_ptr`, `bevy_utils`, `bevy_platform`, `bevy_tasks` et `bevy_ecs_macros` restent ceux de crates.io | Rien à y améliorer pour l'instant, donc rien à maintenir |
+| Réduction | Réflexion et dépendances inutiles retirées ; le code désactivé reste en place | La comparaison avec une nouvelle version de l'original reste simple |
+| Répartiteur | Le fil appelant travaille lui-même et n'appelle de l'aide que pour des systèmes longs (30 µs) ou beaucoup de petits (150 µs) | Réveiller un fil coûte cent fois plus qu'un petit système |
+| Systèmes qui s'attendent entre eux | Non garantis, écrit dans le `LISEZ-MOI.md` | Aucun système du moteur ne le fait, et c'est ce qui permet de ne pas réveiller de fil pour rien |
+| Part de l'ECS rendue par MCP | Temps passé autour des systèmes (lancement, conditions, commandes), mesuré un tick sur dix. Le parcours des objets reste compté dans les étapes | Le compilateur fond ce parcours dans chaque système : seul un profileur le sépare |
+| Suppression en masse | Lectures demandées d'avance au-delà de 16 384 objets de même composition | En dessous, tout tient dans le cache |
+
+Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y changeait rien), corrigé le même jour sans changer un bit de l'état du monde :
+
+| Endroit | Choix |
+|---|---|
+| Piétons près des voitures | Seules les cases où une voiture peut toucher le piéton sont lues, une à quatre au lieu de neuf |
+| Grilles de la ville et de la circulation | `CellMap` (`se_core`) au lieu du hachage par défaut de Rust, qui protège contre des clés venues d'un attaquant : ici elles viennent des positions |
+| Portée des objets qui bougent (`update_reach`) | Remesurée seulement si l'échelle change, et une fois toutes les 100 ticks pour suivre un modèle refait pendant la partie |
+| Envoi aux joueurs | Seul le composant écrit est comparé au dernier envoi. L'avance d'une animation, écrite à chaque tick mais jamais envoyée, faisait remettre tout l'objet en JSON |
+
+Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 piétons et 400 voitures, sans joueur : tick médian de 8,0 à 6,1 ms. À confirmer sur le PC fixe. Ce qui reste se répartit entre la navigation (1,9 ms), les véhicules, la circulation et la ville (environ 0,5 ms chacun) et l'envoi aux joueurs.
+
 Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
 
 | Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |
@@ -2798,6 +2821,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Test de la chute à 100 km (proposé, remplace les bornes de la phase 113) | 40 chutes lointaines comparées à leur jumelle du centre, et à la même chute du centre dont la poussée change d'un millionième de m/s. Médianes : 0,2 mm au plus tant que les pieds appuient ; ensuite, moins de deux fois l'écart du centre | Une seule direction jugeait le hasard : après les nouvelles limites elle donnait 1,3 mm pour 1 permis au tick 15, et jusqu'à 1,4 m après deux secondes pour 0,6 permis. Mesuré : 0,04 mm au loin et au centre avant les chocs, 12,8 et 8,5 mm ensuite, 0,84 et 0,80 m à deux secondes. La distance n'ajoute presque rien aux chocs |
 | Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
 | Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
+| Peau calculée une fois | Un calcul GPU range la peau finie de chaque corps à la suite des os ; ombres, image et vitesse la relisent | Chaque passe refaisait le calcul pour chaque sommet : 10 ms pour cent corps sur RTX 5070 Ti, pour 4 permises. Même image, sauf quelques bords d'un pixel (0,03 %) : la peau est rangée sur 16 octets par sommet. Sans shader de calcul, ou au-delà de 128 Mo de peaux, l'ancien chemin reste |
+| Corps immobile | Ni sa chair, ni ses muscles, ni sa peau, ni son ombre ne sont refaits ; décor, muscles et finesse sont revérifiés toutes les 120 images, ou dès que sa pose change | Un objet qui touche un corps le fait bouger, ce qui le réveille aussitôt. Un décor qui s'approche sans le toucher peut attendre deux secondes |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
 Écarts à la vidéo, relus avec la cheville de la phase 190 : le bassin est à 7 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo dans deux départs sur trois (49 sur 72, vitesse de départ changée de 0,14 m/s au plus), sur le dos sinon ; après l'escalier, il finit sur le dos ou assis, genoux pliés, selon le départ.
@@ -2856,6 +2881,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Volant moteur | Réglage `flywheel` : 1 pour cette berline, 0 ailleurs | L'inertie du moteur compte quand l'embrayage est fermé ; les autres voitures gardent leur comportement |
 | Obstacles | Bosse de 80 cm sur 11 cm, passée à 14,5 km/h | La vidéo ne le dit pas : cherché une fois pour que les roues arrière décollent et que l'avant dépasse deux fois sa charge |
 | Finesse du calcul | Choisie roue par roue avec `se_detail`, comparée au calcul le plus fin | Moins de 0,4 % d'écart sur chaque ligne, trois fois moins d'instructions |
+| Coût mesuré sur le PC fixe | Cent voitures, tous les cœurs, avant et après dans la même séance : sol plat 0,408 à 0,116 ms par tick (3,5 fois plus rapide), collines 0,438 à 0,135 (3,2 fois), garées 0,312 à 0,013 | Même empreinte de 1 à 16 fils ; au plus 0,38 % d'écart avec le calcul le plus fin |
 | Voiture garée | Endormie jusqu'à ce qu'on la conduise, la heurte ou change son sol | Un parking ne doit rien coûter |
 | Relecture d'une voiture garée | Un pas entier toutes les deux secondes, au lieu d'une demi-seconde tant que le décor n'a pas changé | Vent, pluie et crue changent lentement ; un pont qui disparaît la réveille toujours dans la demi-seconde |
 | Corps cinématiques seuls éveillés | Posés à leur place sans vrai pas de Rapier, s'ils n'approchent de rien qu'ils pourraient toucher et si rien d'autre ne bouge | Le vrai pas de cent voitures ne se partageait pas entre les cœurs. Mêmes places et mêmes signaux au bit près, vérifiés contre de vrais pas (`crates/physics/tests/glissade.rs`). Quand rien ne bouge, l'arbre des objets est entretenu comme par un vrai pas : sa forme décide de l'ordre des contacts, donc de la chute d'une pile |
@@ -2906,6 +2932,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Gravats qui glissent encore | Comparés à part des morceaux posés dans le test en ligne (30 cm contre 5 cm) | Déjà vrai dans le lot 23 seul : quelques morceaux coincés bougent encore après 40 s, six fois sur huit |
 | Voisins touchés par un effondrement | Les tests admettent jusqu'à trois chaînages ou dalles de la file B, heurtés par les gravats | Sur 140 départs, un voisin est touché 48 fois avant l'allégement de la casse et 34 fois après : c'est le hasard des gravats, pas une erreur nouvelle |
 | Coût d'une casse | Formes d'un morceau tirées des faces de sa découpe au lieu d'une enveloppe recherchée, coupes sans effet non recalculées, plus de travail par cœur, un seul matériau pour tous les morceaux à l'image | Même solide (masse et centre comparés sur 6 400 morceaux, 8 refermés par l'ancienne méthode) ; sur le PC fixe, 2,24 ms au tick de la casse contre 2,62 (2,02 à 2,59 sur six passages) et 0,03 ms au repos contre 0,09. L'objectif de 2 ms n'est pas encore tenu, ni sur la première image (environ 2 ms de plus). L'essentiel restant est le premier pas de physique des morceaux qui se touchent |
+| Boîte et masse d'un morceau | Gardées par le collisionneur au lieu d'être refaites pour chaque voisin et chaque sous-pas ; masse calculée avec la forme, sur plusieurs cœurs ; découpe sans demande de mémoire par face | Mêmes positions et vitesses au bit près pendant 500 ticks. Sur la machine d'essai : 7 % de moins au tick de la casse, 11 % de moins pendant la chute. À mesurer sur le PC fixe |
 | Gravats posés | Un corps rendu fixe quitte la liste des corps éveillés de Rapier | Il y restait pour toujours : le coût au repos passe de 0,15 à 0,07 ms, contre 0,05 avant la casse |
 | Détail variable (phase 184) | Aucun lien pour l'instant | Un objet fissuré est un seul solide et un trait : il n'y a pas de détail à réduire |
 | Mur frappé très fort | L'énergie qui traverse un mur de béton, de pierre ou de brique l'écrase : loi CEA-EDF (Berriaud, 1978). 1 % de cette énergie ouvre des fissures | Une demi-tonne à 90 km/h ne laissait que 12 pans de 1 m² ; elle en fait maintenant 203. La loi est mesurée sur du béton armé, de 20 à 200 m/s : la brique, la pierre et les chocs plus lents la prolongent. Le 1 % est une valeur choisie. Rien ne change pour le verre et le bois, ni pour la vitesse gardée par ce qui frappe |
@@ -2983,6 +3010,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Coût de l'écran | Mesuré avec et sans dans la même séance : `SE_LOADING_HIDDEN=1` fait le même travail sans rien dessiner ; la console donne l'image la plus longue de chaque attente | Un écran ne doit pas retarder le jeu qu'il fait attendre |
 | Chargement de moins d'un quart de seconde | Pas d'écran | Il ne ferait que clignoter |
 | Jeu derrière l'écran | En pause, sauf le premier tick et les étapes annoncées par un script | Un personnage ne doit pas tomber ni être attaqué avant que le joueur voie |
+| Jeu lancé ou scène ouverte en pause | L'écran n'attend que ses propres étapes, pas celles des scripts ; les durées de ce chargement ne sont pas gardées | Le premier tick ne vient jamais tant que l'IA n'avance pas le jeu, et ses demandes attendent la fin de l'écran : tout restait bloqué |
 | Fichier absent | L'écran s'arrête et propose Réessayer ou Continuer ; `missing = "continue"` ou un essai borné (`--seconds`) passe outre | Le modèle rose de remplacement reste, mais le créateur le sait tout de suite |
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
@@ -3004,3 +3032,25 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Poteau de côté | Poussée en travers, vitesse mesurée selon la trajectoire à 75° | C'est ainsi que l'essai FMVSS 214 est donné |
 | Poteau de face | Aucune borne chiffrée | Aucun essai publié dans la fiche : jugé à l'œil |
 | Vitres de côté après un choc de face | Restent en place | Elles tiennent dans les vrais essais, pas dans la vidéo |
+
+## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où sont les flaques | Dans les creux du décor, lus sur 1 m, et dans les défauts de quelques millimètres propres à chaque sorte de sol | Une flaque suit le terrain du créateur, sans motif posé d'avance |
+| Partage en ligne | Rien n'est envoyé de plus que le ciel : chaque machine calcule les mêmes flaques depuis la pluie et le séchage des six dernières heures (`LivingSky.falls`) | Un joueur arrivé après l'averse voit le même sol mouillé. Protocole 28 (27 : phase 204) |
+| Eau suivie | Carrés de 64 m autour des voitures et de la caméra, un pas toutes les deux secondes ; rien du tout quand il ne pleut pas et que tout est sec | L'eau change lentement ; un grand monde ne coûte pas plus |
+| Gouttes à l'écran | Trois boîtes autour de la caméra, chacune avec les plus grosses gouttes de la loi de Marshall et Palmer ; au-delà de 24 m, le voile de pluie d'avant | Une goutte lointaine est plus fine qu'un pixel. Le nombre dessiné ne dépend pas de la violence de la pluie |
+| Couleur mouillée | Une seule formule, d'après Twomey, Bohren et Mergenthaler, réglée sur les albédos d'Ångström | Tient pour le sable et le terreau, sans réglage par matière |
+| Aquaplanage | Relation de Horne au-dessus des sculptures ; en dessous, exposants de Huebner et de Gallaway | Horne ne parle que d'une route inondée |
+| Eau sur les vitres | Dessinée dans la matière `glass` : gouttes, coulures, buée ; les balais effacent ce qu'ils viennent de passer | Aucune image en plus, donc rien pour une scène sèche. Le dessin est le nôtre |
+| Buée | Pièce à 21 °C, humide quand il pleut ; elle vient quand la vitre passe sous le point de rosée | Un choix : aucune mesure de l'habitacle n'existe dans le jeu |
+| Essuie-glaces | `auto` par défaut | Un débutant n'a pas à savoir qu'il faut les allumer ; les autres réglages restent |
+| « Fais pleuvoir » | Un vrai phénomène du ciel vient de l'ouest ; sa taille, sa force et son départ sont corrigés d'après la prévision pour tenir la pluie demandée | Tout le reste (éclairs, vent, son, flaques) en découle, sans scène écrite d'avance |
+| Séchage | Temps réel, environ une heure pour une route au soleil ; `speed` de `set_sky` l'accélère | Le raccourcir en cachette fausserait la mesure |
+| Façades mouillées dans les vitres | Le reflet relit la couleur de l'image jusqu'à une brillance de 0,3, puis passe peu à peu au calcul jusqu'à 0,8 (0,15 d'un coup auparavant) | Chaque coulure d'un mur changeait de méthode : la vitrine montrait une mosaïque claire et sombre. Le reflet garde un peu de la brillance vue depuis la caméra |
+| Deux sources d'eau derrière une roue | La gerbe des dérapages laisse la place à celle de la pluie dès que l'eau au sol est connue ; elle reste pour une rivière, ou un temps réglé sans ciel vivant | Les deux se superposaient. Le réglage `dust` de `TyreEffects` agit sur les deux |
+
+**Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
+
+**Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.

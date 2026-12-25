@@ -2446,6 +2446,7 @@ impl NetApp {
             lit2d: &mut self.lit2d,
             streamer: None,
             reader: self.reader.as_mut().zip(self.window.as_deref()),
+            paused: false,
         });
         let turn = match turn {
             Err(_) if GpuRecovery::explains_failure(self.renderer.as_ref()) => return Ok(true),

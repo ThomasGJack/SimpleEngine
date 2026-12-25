@@ -200,7 +200,7 @@ pub struct Speed {
 }
 
 /// Mesure gardée de cette machine. Un moteur compilé sans optimisation a la sienne.
-fn baseline_file(folder: &Path) -> PathBuf {
+fn baseline_file(folder: &Path, name: &str) -> PathBuf {
     let arch = if cfg!(windows) {
         std::env::var("PROCESSOR_ARCHITECTURE").unwrap_or_else(|_| "AMD64".to_owned())
     } else {
@@ -212,7 +212,7 @@ fn baseline_file(folder: &Path) -> PathBuf {
         other => other,
     };
     let build = if cfg!(debug_assertions) { "-debug" } else { "" };
-    folder.join(format!("baseline-{os}-{arch}{build}.seperf"))
+    folder.join(format!("{name}-{os}-{arch}{build}.seperf"))
 }
 
 impl Probe for Speed {
@@ -227,32 +227,79 @@ impl Probe for Speed {
     fn measure(&mut self, _: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
         // Comme `scripts/perf-check` : même scène, même nombre de ticks, même seuil.
         let (now, _) = speed::bench(&self.scene, 400).map_err(failed)?;
-        let file = baseline_file(&self.folder);
-        let before = if file.is_file() {
-            PerfBaseline::load(&file).map_err(failed)?
-        } else {
-            now.save(&file).map_err(failed)?;
-            now.clone()
-        };
-        let report = PerfReport::compare(&before, &now, SLOWER);
-        Ok(report
-            .comparisons
+        slowdowns(&baseline_file(&self.folder, "baseline"), &now, |metric| {
+            if metric == "tick" { "tick" } else { "image" }
+        })
+    }
+}
+
+/// Ralentissement de chaque métrique depuis la mesure gardée dans `file`, créée au premier
+/// passage. `per` : à quoi se rapporte la durée d'une métrique.
+fn slowdowns(
+    file: &Path,
+    now: &PerfBaseline,
+    per: fn(&str) -> &'static str,
+) -> Result<Vec<Reading>, ProbeError> {
+    let before = if file.is_file() {
+        PerfBaseline::load(file).map_err(failed)?
+    } else {
+        now.save(file).map_err(failed)?;
+        now.clone()
+    };
+    let report = PerfReport::compare(&before, now, SLOWER);
+    Ok(report
+        .comparisons
+        .iter()
+        .map(|c| {
+            // Le seuil de `perf_check` ignore aussi les écarts de quelques microsecondes.
+            let slower = if c.status == "régression" {
+                c.change_pct
+            } else {
+                c.change_pct.clamp(0.0, SLOWER)
+            };
+            Reading::new(c.metric.clone(), slower)
+                .within(Tolerance::Absolute(SLOWER))
+                .costing(c.current_ms, per(&c.metric))
+        })
+        .collect())
+}
+
+/// Vitesse de l'ECS seul, face à la mesure gardée sur cette machine (phase 218). Mesures :
+/// « creer », « supprimer », « acces » et « lancer » (%).
+struct EcsSpeed {
+    folder: PathBuf,
+    objects: usize,
+}
+
+/// Lignes du banc suivies par le tableau, et leur nom de mesure.
+const ECS_LINES: [(&str, &str); 4] = [
+    ("créer un par un", "creer"),
+    ("supprimer", "supprimer"),
+    ("lire un objet par son entité", "acces"),
+    ("lancer 100 systèmes vides", "lancer"),
+];
+
+impl Probe for EcsSpeed {
+    fn name(&self) -> &'static str {
+        "ecs"
+    }
+
+    fn sources(&self) -> &'static [&'static str] {
+        &["crates/ecs", "crates/core", "vendor"]
+    }
+
+    fn measure(&mut self, _: &Ask<'_>) -> Result<Vec<Reading>, ProbeError> {
+        let lines = se_core::ecs_bench_here(self.objects, 9).map_err(failed)?;
+        let samples = ECS_LINES
             .iter()
-            .map(|c| {
-                // Le seuil de `perf_check` ignore aussi les écarts de quelques microsecondes.
-                let slower = if c.status == "régression" {
-                    c.change_pct
-                } else {
-                    c.change_pct.clamp(0.0, SLOWER)
-                };
-                Reading::new(c.metric.clone(), slower)
-                    .within(Tolerance::Absolute(SLOWER))
-                    .costing(
-                        c.current_ms,
-                        if c.metric == "tick" { "tick" } else { "image" },
-                    )
+            .filter_map(|(line, metric)| {
+                let line = lines.iter().find(|l| l.name == *line)?;
+                // Le passage le plus rapide : c'est lui qui varie le moins.
+                Some(((*metric).to_owned(), vec![line.best_ms]))
             })
-            .collect())
+            .collect();
+        let now = PerfBaseline::from_samples("ecs", &samples);
+        slowdowns(&baseline_file(&self.folder, "ecs"), &now, |_| "passage")
     }
 }
 
@@ -314,6 +361,10 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
         scene: assets.join("scenes/sprites_1000.sescene"),
         folder: project.join(PERF_FOLDER),
     }));
+    board.add_probe(Box::new(EcsSpeed {
+        folder: project.join(PERF_FOLDER),
+        objects: 100_000,
+    }));
     board.add_probe(Box::new(Pour));
     board.add_folder(&project.join("fidelity"))?;
     keys::add(&mut board, project)?;
@@ -339,5 +390,55 @@ pub fn machine() -> String {
     match OffscreenRenderer::new(16, 16) {
         Ok(r) => format!("{}, {}", se_fidelity::system(), r.gpu().adapter_summary()),
         Err(_) => format!("{}, sans carte graphique", se_fidelity::system()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn ecs_speed_is_compared_with_the_first_run() {
+        let folder = std::env::temp_dir().join(format!("se_ecs_speed_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut probe = EcsSpeed {
+            folder: folder.clone(),
+            objects: 500,
+        };
+        let ask = Ask {
+            lines: &[],
+            quality: "high",
+            defect: None,
+            fresh: false,
+            assets: None,
+        };
+        let first = probe.measure(&ask).unwrap();
+        assert_eq!(first.len(), ECS_LINES.len());
+        // La première mesure est la référence : aucun écart.
+        assert!(first.iter().all(|r| r.value == 0.0));
+
+        // Référence dix fois plus rapide : chaque ligne assez longue est signalée.
+        let file = baseline_file(&folder, "ecs");
+        let slow = PerfBaseline::from_samples(
+            "ecs",
+            &ECS_LINES
+                .iter()
+                .map(|(_, m)| ((*m).to_owned(), vec![10.0]))
+                .collect(),
+        );
+        PerfBaseline::from_samples(
+            "ecs",
+            &ECS_LINES
+                .iter()
+                .map(|(_, m)| ((*m).to_owned(), vec![1.0]))
+                .collect(),
+        )
+        .save(&file)
+        .unwrap();
+        let after = slowdowns(&file, &slow, |_| "passage").unwrap();
+        assert!(after.iter().all(|r| r.value > SLOWER));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

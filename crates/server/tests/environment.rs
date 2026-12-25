@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::Ai;
+use glam::DVec2;
 use se_command::CommandHistory;
 use se_ecs::{
     Environment, IceCover, LivingSky, PlantView, Planting, Season, Transform3d, Water, Weather,
@@ -18,7 +19,7 @@ use se_ecs::{
 };
 use se_mcp::{McpConfig, McpLog, McpServer, RunState};
 use se_net::{ClientOptions, ClientState, MoveInput, NetClient, ServerConfig};
-use se_sky::SkyNow;
+use se_sky::{Basins, Ground, GroundKind, SkyNow, spells};
 use serde_json::{Value, json};
 use server::{GameServer, ServerMcp, server_tool_defs};
 
@@ -223,6 +224,24 @@ fn a_storm_is_the_same_for_everyone_even_latecomers() {
     let strikes =
         |sky: &LivingSky, env: &Environment| SkyNow::new(sky, env).strikes(0.0, truth.clock - 60.0);
     let rain = |sky: &LivingSky, env: &Environment| SkyNow::new(sky, env).sample(-3000.0, 0.0).rain;
+    // Flaque d'une cuvette de 4 cm sous l'orage, rejouée depuis le ciel de chacun (phase 194).
+    let corner = DVec2::new(-3016.0, -16.0);
+    let puddle = |sky: &LivingSky, env: &Environment| {
+        let heights = (0..32 * 32).map(|i| {
+            let (x, z) = ((i % 32) as f32 - 15.5, (i / 32) as f32 - 15.5);
+            0.04 * (x.hypot(z) / 5.0).min(1.0)
+        });
+        let basins = Basins::new(32, 1.0, heights.collect(), vec![GroundKind::Hard; 32 * 32]);
+        let mut ground = Ground::new(corner, basins);
+        let middle = corner + 16.0;
+        for spell in spells(sky, env, &[middle], (middle, 100.0), 0.0) {
+            let rain = spell.rain.first().copied().unwrap_or_default();
+            ground.step(rain, spell.drying, spell.seconds);
+        }
+        [middle, middle + 3.0, middle + 9.0].map(|at| ground.at(at))
+    };
+    let wet = puddle(&truth, &env);
+    assert!(wet[0].depth > 1.0, "{wet:?}");
     let told = strikes(&truth, &env);
     assert!(!told.is_empty());
     for (_, engine) in &mut players {
@@ -246,6 +265,10 @@ fn a_storm_is_the_same_for_everyone_even_latecomers() {
             ..sky
         };
         assert!((rain(&sky, &env) - rain(&truth, &env)).abs() < 0.1);
+        for (a, b) in puddle(&sky, &env).iter().zip(&wet) {
+            let gap = (a.depth - b.depth).abs().max((a.film - b.film).abs());
+            assert!(gap < 0.2, "{a:?} au lieu de {b:?} (mm)");
+        }
     }
 }
 

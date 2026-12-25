@@ -90,6 +90,8 @@ pub struct SceneModels {
     pub(crate) far: Option<f32>,
     /// Phase 159 : cartes de nuages gardées d'une image à l'autre.
     living: se_look::LivingView,
+    /// Phase 194 : eau au sol montrée.
+    rain: crate::rain_view::RainView,
     /// Phase 162 : plantations affichées.
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
@@ -624,6 +626,7 @@ impl SceneModels {
             origin: DVec3::ZERO,
             moved_before: MovingSet::default(),
             living: se_look::LivingView::default(),
+            rain: crate::rain_view::RainView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
         }
@@ -1160,6 +1163,10 @@ pub struct Scene3d {
     pub sky: Option<Sky>,
     /// Ciel vivant (phase 159) de la même entité, et l'environnement où il évolue.
     pub(crate) living: Option<(se_ecs::LivingSky, se_ecs::Environment)>,
+    /// Phase 194 : essuie-glaces en mouvement près de la caméra.
+    pub wipers: Vec<se_render::WiperArm>,
+    /// Phase 194 : du monde vers la boîte (−1 à 1) de la voiture où est la caméra.
+    pub cabin: Option<glam::Mat4>,
     /// Nuages vus par la caméra, tirés de `living` (voir [`Self::look_up`]).
     pub clouds: Option<se_render::CloudScene>,
     /// Étendues d'eau.
@@ -1650,9 +1657,9 @@ impl Scene3d {
     /// le tick (s) ; `continuous` : l'image suit la précédente.
     pub(crate) fn look_up(
         &mut self,
-        models: &mut SceneModels,
+        (world, models): (&mut World, &mut SceneModels),
         camera: &Camera3d,
-        (ahead, continuous): (f32, bool),
+        (alpha, ahead, continuous): (f32, f32, bool),
     ) {
         let (Some((living, env)), Some(sky)) = (&mut self.living, &mut self.sky) else {
             return;
@@ -1667,7 +1674,10 @@ impl Scene3d {
         let eye = camera.position;
         let origin = self.origin;
         let seen_from = (origin + eye.as_dvec3(), origin);
-        let clouds = models.living.scene(living, env, seen_from, continuous);
+        let mut clouds = models.living.scene(living, env, seen_from, continuous);
+        (models.rain).pour(world, &mut clouds.water, seen_from, (alpha, continuous));
+        clouds.water.wipers.clone_from(&self.wipers);
+        clouds.water.cabin = self.cabin;
         se_look::weather_at(sky, (living, env), &clouds, (eye, origin));
         self.light = sky.light();
         self.clouds = Some(clouds);
@@ -1722,7 +1732,7 @@ impl Scene3d {
                     dt: settings.dt,
                     continuous: settings.continuous,
                     joint_palette: &self.joint_palette,
-                    flesh: &self.flesh.cells,
+                    flesh: self.flesh.cells(),
                     morph_weights: &self.morph_weights,
                     sky: self.sky,
                     clouds: self.clouds.as_ref(),
@@ -1876,6 +1886,8 @@ where
         flesh: crate::flesh_view::FleshFrame::default(),
         sky: None,
         living: None,
+        wipers: Vec::new(),
+        cabin: None,
         clouds: None,
         water: Vec::new(),
         tanks: Vec::new(),
@@ -3123,7 +3135,7 @@ pub fn extract_window(
         upscaling: models.upscaling_for(scene.quality.as_ref()),
     };
     scene.gather_solids(world, renderer.renderer_3d()?);
-    scene.look_up(models, &camera, (settings.ahead, true));
+    scene.look_up((world, models), &camera, (alpha, settings.ahead, true));
     let views = scene.view_list(camera);
     renderer.sprites_mut().color_matrix = crate::accessibility::color_matrix(world);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
@@ -3557,7 +3569,11 @@ fn offscreen_frame<T>(
     };
     scene.gather_solids(&mut engine.world, renderer.renderer_3d()?);
     // Une suite d'images garde ses cartes de nuages ; une capture isolée les recalcule.
-    scene.look_up(models, &camera, (0.0, continuous));
+    scene.look_up(
+        (&mut engine.world, models),
+        &camera,
+        (alpha, 0.0, continuous),
+    );
     let views = scene.view_list(camera);
     let cameras: Vec<Camera3d> = views.iter().map(|(_, c)| *c).collect();
     models.flesh.read(

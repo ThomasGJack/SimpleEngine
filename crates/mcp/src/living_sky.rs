@@ -189,7 +189,7 @@ struct Place {
 
 impl ToolContext<'_> {
     /// Environnement et ciel vivant de la scène, s'il y en a.
-    fn sky(&mut self) -> Option<(EntityId, Environment, Option<LivingSky>)> {
+    pub(crate) fn sky(&mut self) -> Option<(EntityId, Environment, Option<LivingSky>)> {
         let (id, env) = self.environment()?;
         let entity = se_command::entity_by_id(&mut self.engine.world, id).ok()?;
         let sky = self.engine.world.get::<LivingSky>(entity).cloned();
@@ -197,7 +197,12 @@ impl ToolContext<'_> {
     }
 
     /// Remplace le ciel vivant par une commande annulable ; crée l'entité au besoin.
-    fn write_sky(&mut self, client: &str, tool: &str, sky: &LivingSky) -> Result<Value, String> {
+    pub(crate) fn write_sky(
+        &mut self,
+        client: &str,
+        tool: &str,
+        sky: &LivingSky,
+    ) -> Result<Value, String> {
         sky.validate()?;
         let value = serde_json::to_value(sky).map_err(|e| e.to_string())?;
         let command = match self.environment() {

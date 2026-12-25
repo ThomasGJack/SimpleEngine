@@ -309,6 +309,14 @@ impl GpuModel {
         self.live || self.skeleton.is_some()
     }
 
+    /// Sommets portés par des os.
+    pub(super) fn skinned_vertices(&self) -> usize {
+        let skins = self.meshes.iter().filter_map(|m| m.skin.as_ref());
+        skins
+            .map(|s| s.size() as usize / std::mem::size_of::<SkinVertex>())
+            .sum()
+    }
+
     /// Maillages du niveau `lod` (0 = modèle complet).
     pub(super) fn level(&self, lod: u8) -> &[GpuMesh] {
         match lod.checked_sub(1) {
@@ -618,7 +626,9 @@ pub(super) fn joint_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buff
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("se_render.joints"),
         size: (capacity.max(1) * std::mem::size_of::<Mat4>()) as wgpu::BufferAddress,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::STORAGE
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }
@@ -903,6 +913,7 @@ impl Renderer3d {
         let device = &gpu.device;
         let mut ready = ready.into_iter();
         let surfaces = RaySurfaces::new(model);
+        let mut skinned = 0;
         let mut meshes = Vec::with_capacity(model.meshes.len());
         for mesh in &model.meshes {
             if mesh.indices.is_empty() {
@@ -971,12 +982,14 @@ impl Renderer3d {
                 Some(buffers) => buffers,
                 None => mesh_buffers(device, mesh, self.rt.is_some()),
             };
+            let first = skinned;
+            skinned += mesh.skin.len() as u32;
             meshes.push(GpuMesh {
                 skin: (!mesh.skin.is_empty()).then(|| {
                     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("se_render.mesh_skin"),
-                        contents: bytemuck::cast_slice(&mesh.skin),
-                        usage: wgpu::BufferUsages::VERTEX,
+                        contents: bytemuck::cast_slice(&flesh_cache::numbered(&mesh.skin, first)),
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
                     })
                 }),
                 morph,
@@ -1221,6 +1234,9 @@ impl Renderer3d {
             .models
             .get(id.0 as usize)
             .map_or(0, |old| old.revision.wrapping_add(1));
+        if model.skeleton.body.is_some() {
+            self.flesh.prepare(gpu);
+        }
         let every = meshes.iter().chain(lods.iter().flat_map(|l| &l.meshes));
         let gpu_model = GpuModel {
             kinds: readiness::mesh_kinds(every),

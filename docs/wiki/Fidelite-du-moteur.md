@@ -69,4 +69,6 @@ Depuis les sources du moteur :
 
 Sous Windows : `.\scripts\fidelite.ps1`, avec les mêmes options. Le programme finit en erreur si une ligne est rouge. Les mesures de ta machine sont dans `perf/`, hors du dépôt : un temps de calcul ne se compare que sur la même machine.
 
+Sur une RTX 5070 Ti, le mode court dure 85 secondes et le mode complet 19 minutes. Le tout premier lancement est plus long (15 minutes) : il calcule les images de référence de la lumière, gardées ensuite. Les derniers résultats sont dans [docs/fidelite.md](https://github.com/ThomasGJack/SimpleEngine/blob/main/docs/fidelite.md).
+
 **Suite :** [Performances](Performances) · [Physique et matières](Physique-et-matieres) · [Lumière](Lumiere)

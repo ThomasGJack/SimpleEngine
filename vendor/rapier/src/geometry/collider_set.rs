@@ -236,7 +236,7 @@ impl ColliderSet {
             coll.parent.as_mut().unwrap(),
             &mut coll.pos,
             &coll.shape,
-            &coll.mprops,
+            || coll.known.mass(&coll.mprops, &*coll.shape),
         );
         handle
     }
@@ -372,7 +372,7 @@ impl ColliderSet {
                             collider.parent.as_ref().unwrap(),
                             &mut collider.pos,
                             &collider.shape,
-                            &collider.mprops,
+                            || collider.known.mass(&collider.mprops, &*collider.shape),
                         );
                     }
                 }

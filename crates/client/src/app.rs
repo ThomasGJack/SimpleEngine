@@ -2479,6 +2479,7 @@ impl App {
             lit2d: &mut self.lit2d,
             streamer: self.streamer.as_ref(),
             reader: self.reader.as_mut().zip(self.window.as_deref()),
+            paused: self.paused,
         });
         let turn = match turn {
             Err(_) if GpuRecovery::explains_failure(self.renderer.as_ref()) => return Ok(true),

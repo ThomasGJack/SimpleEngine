@@ -35,7 +35,7 @@ use crate::physics::{rest, step_hull};
 use crate::righting;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
-use crate::solid::{Recoil, WorldGround, any, ensure_vehicle_bodies, hull_of, recoil};
+use crate::solid::{Recoil, WorldGround, any, ensure_vehicle_bodies, hull_of, kept, recoil};
 use crate::state::{FLAG_AIDS_OFF, VehicleState};
 
 /// Sous-pas maximal (en ticks) d'un véhicule lointain qui rattrape son retard.
@@ -335,12 +335,12 @@ pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     refresh_rails(world);
     ensure_vehicle_bodies(world);
+    crate::puddles::puddle_system(world);
     let seated = seated_now(world);
-    let found: Vec<(Option<EntityId>, Entity)> = world
-        .query_filtered::<(Entity, Option<&EntityId>), With<Vehicle>>()
-        .iter(world)
-        .map(|(e, id)| (id.copied(), e))
-        .collect();
+    let found: Vec<(Option<EntityId>, Entity)> =
+        kept::<(Entity, Option<&EntityId>), With<Vehicle>, _>(world, |query, world| {
+            query.iter(world).map(|(e, id)| (id.copied(), e)).collect()
+        });
     // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
     let mut vehicles: Vec<(EntityId, Entity)> = found
         .into_iter()

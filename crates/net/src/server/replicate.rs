@@ -271,12 +271,13 @@ impl Replicator<'_> {
             detail.patch_saved_bytes += change.saved as u32;
             // Phase 100 : une entité ni proche ni visible attend un peu pour que ses mises à
             // jour partent avec d'autres (un lot zstd au lieu de plusieurs petits messages).
-            let urgent = self.tracked.get(net_id).is_none_or(|t| {
-                matches!(
-                    view.classify(t.position, t.audible),
-                    InterestLayer::Near | InterestLayer::Visible
-                )
-            });
+            let urgent = change.prompt
+                || self.tracked.get(net_id).is_none_or(|t| {
+                    matches!(
+                        view.classify(t.position, t.audible),
+                        InterestLayer::Near | InterestLayer::Visible
+                    )
+                });
             let held = viewer.held.entry(*net_id).or_insert_with(|| HeldUpdate {
                 since: tick,
                 ..HeldUpdate::default()

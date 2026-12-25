@@ -102,6 +102,19 @@ impl Strike {
                 }
             }
         }
+        // Les décharges suivantes reprennent le même canal : le même son, plus faible, plus tard.
+        let strokes = self.strokes();
+        let first = strokes.first().map_or(1.0, |s| s.kiloamps.max(1e-3));
+        let last = strokes.last().map_or(0.0, |s| s.after);
+        let one = samples.clone();
+        samples.resize(one.len() + (last * rate) as usize, 0.0);
+        for stroke in strokes.iter().skip(1) {
+            let force = (stroke.kiloamps / first).min(1.5).sqrt();
+            let from = (stroke.after * rate) as usize;
+            for (s, o) in samples.iter_mut().skip(from).zip(&one) {
+                *s += force * o;
+            }
+        }
         // Une oreille, comme un haut-parleur, sature en douceur.
         for s in &mut samples {
             *s = s.tanh();

@@ -1320,9 +1320,13 @@ fn survey(
             height,
             climb: (ground.height(b.x, b.z) - height) / dt,
             grip: rubber.map_or(0.0, |w| {
+                let under = Vec3::new(a.x, height, a.z);
+                let wet = (ground.puddle(under)).map_or(s.car.wet, |p| {
+                    ((p.film + p.depth) / se_sky::FILM).clamp(0.0, 1.0)
+                });
                 ground
                     .surface(a.x, a.z)
-                    .grip(s.car.wet, s.car.snow, w.winter)
+                    .grip(wet, s.car.snow, w.winter)
                     .grip
             }),
         }
