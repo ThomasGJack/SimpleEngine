@@ -17,7 +17,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (18)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (21)
 - [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
@@ -1432,6 +1432,46 @@ function on_tick(self: EntityId, dt: number)
             log.info(echo.name, "à", echo.range_m, "m")
         end
     end
+end
+```
+
+### vehicle.equip
+
+`vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
+
+Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+vehicle.equip(auto, { windows = { fl = 1 }, trunk = 1 })
+vehicle.equip(auto, { gearbox = "manual", gear = 1 })
+```
+
+### vehicle.equipment
+
+`vehicle.equipment(vehicle: EntityId): {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}`
+
+Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "boutons")
+```
+
+### vehicle.control_at
+
+`vehicle.control_at(vehicle: EntityId, eye: {number}, direction: {number}): string?`
+
+Bouton du modèle que l'on regarde, ou portière dont on regarde la poignée, à portée de main ; nil sinon. À donner ensuite à vehicle.equip par press.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+-- Un modèle dont les boutons s'appellent button_… (démo « Piste d'essai »).
+entity.set(auto, "Model3d", { model = "models/voitures/cevenne.glb" })
+local p = entity.get(auto, "Transform3d").translation
+local bouton = vehicle.control_at(auto, { p[1], p[2] + 0.6, p[3] + 0.1 }, { 0, -0.39, -0.56 })
+if bouton then
+    vehicle.equip(auto, { press = bouton })
 end
 ```
 

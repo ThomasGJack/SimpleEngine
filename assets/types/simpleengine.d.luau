@@ -256,6 +256,12 @@ declare vehicle: {
     leak: (vehicle: EntityId, args: {compartment: number?, hole_cm2: number?, water_percent: number?}) -> (),
     -- Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
     sonar: (vehicle: EntityId, mode: string?) -> {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}},
+    -- Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
+    equip: (vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}) -> (),
+    -- Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
+    equipment: (vehicle: EntityId) -> {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?},
+    -- Bouton du modèle que l'on regarde, ou portière dont on regarde la poignée, à portée de main ; nil sinon. À donner ensuite à vehicle.equip par press.
+    control_at: (vehicle: EntityId, eye: {number}, direction: {number}) -> string?,
 }
 
 -- Casse et corps mous : murs, vitres, caisses, objets déformables

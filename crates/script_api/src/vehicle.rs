@@ -294,7 +294,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             ],
             "string?",
             "Bouton du modèle que l'on regarde, ou portière dont on regarde la poignée, à portée de main ; nil sinon. À donner ensuite à vehicle.equip par press.",
-            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nlog.info(vehicle.control_at(auto, { 19.6, 1.2, 0 }, { 0, -0.4, -1 }) or \"rien\")",
+            "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\n-- Un modèle dont les boutons s'appellent button_… (démo « Piste d'essai »).\nentity.set(auto, \"Model3d\", { model = \"models/voitures/cevenne.glb\" })\nlocal p = entity.get(auto, \"Transform3d\").translation\nlocal bouton = vehicle.control_at(auto, { p[1], p[2] + 0.6, p[3] + 0.1 }, { 0, -0.39, -0.56 })\nif bouton then\n    vehicle.equip(auto, { press = bouton })\nend",
         ),
         control_at,
     ),
