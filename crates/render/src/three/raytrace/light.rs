@@ -450,11 +450,8 @@ impl PathLight {
                     .to_array(),
                 sun_light: f.sun_color.extend(0.0).to_array(),
             };
-            gpu.queue.write_buffer(
-                &self.params,
-                pass * SLOT,
-                bytemuck::bytes_of(&params),
-            );
+            gpu.queue
+                .write_buffer(&self.params, pass * SLOT, bytemuck::bytes_of(&params));
         }
     }
 
