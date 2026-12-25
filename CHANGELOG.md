@@ -38,6 +38,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
 - **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
+- **Une ville se fige bien moins longtemps à l'ouverture.** La carte du vent se calcule sur tous les cœurs, quatre fois plus vite sur quatre cœurs, avec exactement le même vent.
+- **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.

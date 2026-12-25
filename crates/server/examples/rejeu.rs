@@ -6,6 +6,13 @@
 //! cargo run --release -p server --example rejeu -- rejouer DOSSIER 1,2,4,8,16
 //! ```
 //!
+//! Une ville se peuple au démarrage du serveur, pas depuis une scène enregistrée. Pour elle, on
+//! écrit l'empreinte de chaque tick avant, puis après, et on compare les deux textes :
+//!
+//! ```text
+//! cargo run --release -p server --example rejeu -- empreintes assets/ville_rp.seserver 400 4
+//! ```
+//!
 //! La première commande se lance avant le changement, la seconde après. Sortie non nulle au
 //! premier écart, avec le tick et les composants qui diffèrent.
 
@@ -85,6 +92,21 @@ fn replay(dir: &Path, threads: &[usize]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Empreinte de l'état à chaque tick d'un serveur complet, sans joueur.
+fn fingerprints(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()> {
+    set_worker_threads(threads);
+    let mut config = ServerConfig::load(config)?;
+    config.bind = [127, 0, 0, 1].into();
+    config.port = 0;
+    let mut game = GameServer::new(&config)?;
+    for tick in 0..ticks {
+        game.tick();
+        let hash = se_core::world_fingerprint(&mut game.engine.world, &game.engine.registry)?;
+        println!("{tick} {:016x}", hash.total);
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
@@ -98,6 +120,12 @@ fn main() -> anyhow::Result<()> {
                 .collect::<Result<Vec<usize>, _>>()?;
             replay(Path::new(dir), &threads)
         }
-        _ => bail!("usage : rejeu enregistrer DOSSIER TICKS SCÈNE… | rejeu rejouer DOSSIER 1,4,16"),
+        [mode, config, ticks, threads] if mode == "empreintes" => {
+            fingerprints(config, ticks.parse()?, threads.parse()?)
+        }
+        _ => bail!(
+            "usage : rejeu enregistrer DOSSIER TICKS SCÈNE… | rejeu rejouer DOSSIER 1,4,16 | \
+             rejeu empreintes CONFIG TICKS FILS"
+        ),
     }
 }
