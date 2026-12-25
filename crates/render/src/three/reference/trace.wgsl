@@ -55,7 +55,7 @@ struct Instance {
     params: vec4<f32>,
     // Premier mot des sommets, premier mot des indices, triangles, drapeaux
     // (1 transparent, 2 matériau d'instance, 4 matériau rendu avec le modèle standard, 8 lampe : ne
-    // brille que du côté de ses normales).
+    // brille que du côté de ses normales, 64 feuille sans épaisseur).
     mesh: vec4<u32>,
     // Premier texel, largeur, hauteur (0 = sans texture).
     texture: vec4<u32>,
@@ -327,6 +327,8 @@ struct Point {
     area: f32,
     // Faux si le rayon arrive par l'arrière du triangle.
     front: bool,
+    // Vitre sans épaisseur : la lumière la traverse sans être déviée.
+    thin: bool,
     base: vec3<f32>,
     alpha: f32,
     emission: vec3<f32>,
@@ -494,6 +496,13 @@ fn surface_point(index: u32, triangle: u32, bary: vec2<f32>, dir: vec3<f32>) -> 
         p.ior = max(o.params.w, 1.0001);
         p.shading = u32(o.emissive.w + 0.5);
         apply_pattern(&s, o, local);
+    }
+    // Une vitre faite d'une simple feuille n'a ni dedans ni dehors : vue de derrière comme de devant,
+    // le rayon y entre depuis l'air. Prise pour la sortie d'un bloc de verre, elle réfléchissait tout
+    // au-delà de 41° : un pare-brise vu du volant montrait l'habitacle.
+    if p.shading == 4u && (mesh.w & 64u) != 0u {
+        p.thin = true;
+        p.front = true;
     }
     p.base = clamp(s.base_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     p.alpha = select(1.0, clamp(s.base_color.a, 0.0, 1.0), (mesh.w & 1u) != 0u && p.shading != 4u);
@@ -1276,7 +1285,11 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 continue;
             }
             if rand() >= s.opacity {
-                let refracted = refract(dir, h, 1.0 / eta);
+                var refracted = refract(dir, h, 1.0 / eta);
+                if s.thin {
+                    // La seconde face, parallèle, rend au rayon sa direction.
+                    refracted = refract(refracted, s.normal, eta);
+                }
                 if dot(refracted, s.geometric) >= 0.0 {
                     break;
                 }

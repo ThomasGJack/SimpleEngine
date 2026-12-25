@@ -54,6 +54,7 @@ impl Renderer3d {
                     transparent: false,
                     approximate: true,
                     lamp: false,
+                    open: false,
                     cut: false,
                     coated: false,
                     radius: 0.0,
@@ -112,6 +113,7 @@ impl Renderer3d {
                     .map(OverrideGpu::from),
                 transparent: placed.through,
                 lamp: placed.lamp,
+                open: mesh.open,
                 cut: mesh.cut
                     && instance
                         .material
