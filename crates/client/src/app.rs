@@ -806,6 +806,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_resource(se_liquid::LiquidDetail::default());
     se_gas::install_gas(&mut engine);
+    // Phase 179 : scènes des essais de référence.
+    se_trials::install(&mut engine);
     se_wind::install_wind(&mut engine);
     se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);

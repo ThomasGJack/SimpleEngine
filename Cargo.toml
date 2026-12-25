@@ -77,6 +77,7 @@ members = [
     "crates/community",
     "crates/launcher",
     "crates/trail",
+    "crates/trials",
     "crates/web",
     "crates/demos",
     "crates/native_mods",
@@ -180,6 +181,7 @@ se_destruction = { path = "crates/destruction" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
+se_trials = { path = "crates/trials" }
 se_look = { path = "crates/look" }
 se_gas = { path = "crates/gas" }
 
@@ -420,6 +422,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_heat]
+opt-level = 2
+
+[profile.dev.package.se_trials]
 opt-level = 2
 
 [profile.dev.package.se_wind]

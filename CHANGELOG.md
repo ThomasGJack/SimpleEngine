@@ -7,6 +7,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
+- **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.
+- **Objets creux** : `hollow` d'un `Collider3d`, de 0 (plein) à 1 (ballon, tuyau). Le poids ne change pas, l'objet est plus dur à faire tourner.
+- **Traînée mesurée** : le composant `ImposedDrag` donne à un objet son vrai coefficient de traînée, dans l'air et dans l'eau.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
@@ -15,6 +19,9 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Les pneus sentent chaque pavé.** Le sol est lu finement sous chaque roue d'une voiture réaliste ; un creux plus étroit que le pneu ne l'avale plus.
 
 ### Corrigé
+- **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près.
+- **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
+- **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.
