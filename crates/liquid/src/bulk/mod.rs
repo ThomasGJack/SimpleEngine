@@ -26,8 +26,10 @@ const PER_CELL: f32 = 8.0;
 const HEAVY: f32 = 8.0;
 /// Cellules parcourues au plus en un pas.
 const CFL: f32 = 6.0;
-/// Plus long pas de calcul (s).
+/// Plus long pas de calcul (s) : une eau vive y perdrait de l'élan, un liquide où la viscosité
+/// l'emporte n'en a pas à perdre.
 const LONGEST: f32 = 1.0 / 120.0;
+const LONGEST_THICK: f32 = 1.0 / 60.0;
 /// Température de l'air (K).
 const ROOM: f32 = 293.15;
 
@@ -393,11 +395,18 @@ impl Bulk {
         // La courbure est lissée sur trois cellules : la plus courte ride en compte six, et bat
         // d'autant moins vite.
         let capillary =
-            (0.6 * self.liquid.density * self.cell.powi(3) / self.liquid.tension.max(1e-6)).sqrt();
+            (1.8 * self.liquid.density * self.cell.powi(3) / self.liquid.tension.max(1e-6)).sqrt();
         // Une ride amortie par la viscosité ne limite plus le pas.
         let damped = self.liquid.thickness.at(self.liquid.kelvin) * self.cell
             / self.liquid.tension.max(1e-6);
-        LONGEST
+        let spread = self.liquid.thickness.at(self.liquid.kelvin) * LONGEST
+            / (self.liquid.density * self.cell * self.cell);
+        let longest = if spread > THICK {
+            LONGEST_THICK
+        } else {
+            LONGEST
+        };
+        longest
             .min(CFL * self.cell / pace.max(1e-6))
             .min(capillary.max(damped))
     }
