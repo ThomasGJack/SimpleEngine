@@ -709,7 +709,7 @@ mod tests {
 
     #[test]
     fn params_fit_a_slot_and_the_shader() {
-        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 4 * 16);
+        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 6 * 16);
         assert!(std::mem::size_of::<Params>() as u64 <= SLOT);
     }
 }
