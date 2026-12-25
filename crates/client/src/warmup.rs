@@ -4,25 +4,24 @@
 //! ferme un jeu qui ne lit pas ses événements pendant 5 secondes, et Windows annonce qu'il ne
 //! répond pas. Le moteur 3D est donc créé,
 //! puis dessine une première image hors écran, sur un autre fil ; pendant ce temps la fenêtre
-//! montre une barre d'attente et répond. L'attente dure aussi le temps de lire les modèles déjà
+//! montre l'écran de chargement ([`crate::loading`]) et répond. L'attente dure aussi le temps de lire les modèles déjà
 //! demandés par la scène ([`PATIENCE`] au plus) : ils n'arrivent pas en pleine partie.
 //!
 //! La barre et l'image hors écran passent dans la même file du GPU. Sur un téléphone lent, cette
 //! image dure plusieurs secondes : la barre s'arrête alors ([`GpuTaken`]), et la fenêtre répond.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
-use glam::Vec2;
 use se_ecs::ComponentRegistry;
 use se_ecs::world::World;
-use se_render::{
-    Camera2d, FrameStatus, GpuContext, ImageData, Renderer3d, Sprite, TextureId, WindowRenderer,
-};
+use se_loading::{Loading, Unit, Wait, steps};
+use se_render::{GpuContext, Renderer3d, ShaderCount, WindowRenderer};
 
-use crate::view3d::{self, SceneModels, WindowFrame};
+use crate::view3d::{self, SceneModels, Sent, WindowFrame};
 
 /// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
 /// monde qui ne cesse d'arriver se joue quand même.
@@ -40,6 +39,9 @@ pub fn like_a_phone() -> bool {
 
 /// Moteur 3D prêt, et temps passé à compiler ses shaders avant de dessiner.
 type Job = JoinHandle<Result<(Renderer3d, Duration)>>;
+
+/// Moteur 3D rendu avec les modèles qu'il vient de recevoir.
+type Sending = JoinHandle<Result<(Renderer3d, Vec<Sent>)>>;
 
 /// `true` tant que l'image hors écran occupe le GPU. Le verrou est tenu le temps de dessiner la
 /// barre : aucune ne part juste après cette image, pour attendre derrière elle.
@@ -76,6 +78,8 @@ enum Step {
     Opening(Job, Instant),
     /// Le moteur est là : il faut une image de la scène à dessiner hors écran.
     NeedsFrame(Instant),
+    /// Shaders et modèles en route vers le GPU.
+    Sending(Sending, Instant),
     /// Image de préparation, hors écran.
     Drawing(Job, Instant),
     Ready,
@@ -88,8 +92,11 @@ pub struct Warmup {
     /// Images de préparation dessinées, et ce que la scène contenait à la dernière.
     rounds: u32,
     drawn: (u32, usize),
-    white: Option<TextureId>,
-    turns: f32,
+    /// Compte des shaders du moteur 3D, et ce qu'il valait au début de ce chargement.
+    shaders: Option<ShaderCount>,
+    before: (u32, u32),
+    /// L'image de préparation a ses shaders : elle se dessine.
+    compiled: Arc<AtomicBool>,
     /// La compilation des shaders est lancée.
     compiling: bool,
     gpu_taken: GpuTaken,
@@ -97,8 +104,9 @@ pub struct Warmup {
 }
 
 impl Warmup {
-    /// Avance la préparation, sans attendre un autre fil, et montre l'attente. `false` quand la
-    /// scène de `world` peut être dessinée ; `dt` : durée de l'image précédente.
+    /// Avance la préparation, sans attendre un autre fil, et la compte dans `loading`. `false`
+    /// quand la scène de `world` peut être dessinée. `wait` : ce que l'écran attend ; `hold` : la
+    /// scène n'est pas finie (le jeu la construit encore).
     ///
     /// # Errors
     /// Moteur 3D impossible à créer, ou première image impossible à dessiner.
@@ -107,7 +115,8 @@ impl Warmup {
         renderer: &mut WindowRenderer,
         (world, registry): (&mut World, &ComponentRegistry),
         models: &mut SceneModels,
-        dt: Duration,
+        loading: &mut Loading,
+        (wait, hold): (Wait, bool),
     ) -> Result<bool> {
         if matches!(self.step, Step::Ready) || !view3d::has_3d(world) {
             return Ok(false);
@@ -116,6 +125,7 @@ impl Warmup {
             Step::Waiting => {
                 let (gpu, format) = (renderer.gpu().clone(), renderer.format());
                 let open = move || Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO));
+                loading.start(steps::ENGINE);
                 Step::Opening(spawn(open)?, Instant::now())
             }
             Step::Opening(job, since) if job.is_finished() => {
@@ -124,28 +134,67 @@ impl Warmup {
                 Step::NeedsFrame(Instant::now())
             }
             Step::NeedsFrame(since) => {
+                loading.finish(steps::ENGINE);
+                loading.start(steps::MODELS);
+                loading.start(steps::SHADERS);
+                let mut plan = None;
                 if !self.compiling {
                     let anyway = since.elapsed() >= SETTINGS_PATIENCE;
-                    self.compiling = models.begin_shaders(world, renderer, anyway)?;
+                    let shaders = renderer.gpu_and_renderer_3d()?.1.shader_count();
+                    self.before = shaders.read();
+                    self.shaders = Some(shaders);
+                    plan = models.plan_shaders(world, renderer, anyway)?;
+                    self.compiling = plan.is_some();
                 }
-                if !models.settle(world, renderer)? && since.elapsed() <= PATIENCE {
+                let patience = match wait {
+                    Wait::All => PATIENCE,
+                    Wait::Essential => Duration::ZERO,
+                };
+                let patient = since.elapsed() <= patience;
+                if (patient || hold || plan.is_some())
+                    && let Some(delivery) = models.delivery(plan)
+                {
+                    models.look_ahead(world, true);
+                    let gpu = renderer.gpu().clone();
+                    let mut three = taken_3d(renderer)?;
+                    let send = move || {
+                        let sent = delivery.send(&gpu, &mut three);
+                        Ok((three, sent))
+                    };
+                    self.step = Step::Sending(spawn(send)?, since);
+                    return Ok(true);
+                }
+                let settled = models.settle(world, renderer)?;
+                self.count(models, loading);
+                if hold || (!settled && patient) {
                     Step::NeedsFrame(since)
                 } else {
+                    loading.finish(steps::MODELS);
                     self.spent.models += since.elapsed();
                     // Ce qui est arrivé pendant l'image précédente se prépare aussi ici.
                     let content = (world.entities().count_spawned(), models.len());
                     if self.rounds == ROUNDS || (self.rounds > 0 && content == self.drawn) {
                         let backend = format!("{:?}", renderer.gpu().adapter.get_info().backend);
                         println!("{}", self.spent.report(self.rounds, &backend));
+                        loading.finish(steps::PREPARE);
                         Step::Ready
                     } else {
                         self.rounds += 1;
                         self.drawn = content;
                         let frame =
                             view3d::extract_window(renderer, world, registry, 1.0, models, 0.0)?;
-                        hidden_frame(renderer, frame, &self.gpu_taken)?
+                        self.compiled.store(false, Ordering::Release);
+                        let signs = (&self.gpu_taken, &self.compiled);
+                        hidden_frame(renderer, frame, signs)?
                     }
                 }
+            }
+            Step::Sending(job, since) if job.is_finished() => {
+                let (three, sent) = finish(job)?;
+                renderer.set_3d(three);
+                models.delivered(sent);
+                self.count(models, loading);
+                Step::NeedsFrame(since)
             }
             Step::Drawing(job, since) if job.is_finished() => {
                 let (three, compiling) = finish(job)?;
@@ -153,46 +202,70 @@ impl Warmup {
                 renderer.set_3d(three);
                 self.spent.shaders += compiling;
                 self.spent.drawing += since.elapsed().saturating_sub(compiling);
+                loading.finish(steps::SHADERS);
+                loading.start(steps::PREPARE);
                 Step::NeedsFrame(Instant::now())
             }
             // Le moteur 3D est sur un autre fil : les modèles se lisent pendant ce temps.
             step => {
                 models.look_ahead(world, true);
+                self.count(models, loading);
+                if matches!(step, Step::Drawing(..)) && self.compiled.load(Ordering::Acquire) {
+                    loading.finish(steps::SHADERS);
+                    loading.start(steps::PREPARE);
+                }
                 step
             }
         };
-        if matches!(self.step, Step::Ready) {
-            return Ok(false);
+        Ok(!matches!(self.step, Step::Ready))
+    }
+
+    /// Modèles lus et shaders prêts.
+    fn count(&self, models: &SceneModels, loading: &mut Loading) {
+        let (done, asked) = models.models_count();
+        if asked > 0 {
+            let total = Some(asked as f64);
+            loading.count(steps::MODELS, Unit::Items, done as f64, total);
         }
-        self.draw_waiting(renderer, dt.as_secs_f32())?;
-        std::thread::sleep(Duration::from_millis(15));
-        Ok(true)
+        let Some(shaders) = &self.shaders else {
+            return;
+        };
+        let (done, asked) = shaders.read();
+        let (done, asked) = (done - self.before.0, asked - self.before.1);
+        if asked > 0 {
+            let (done, total) = (f64::from(done), Some(f64::from(asked)));
+            loading.count(steps::SHADERS, Unit::Items, done, total);
+        }
+    }
+
+    /// La fenêtre passe à une autre scène : ses modèles et ses shaders se préparent à leur tour,
+    /// avec le moteur 3D déjà ouvert.
+    pub fn next_scene(&mut self) {
+        if matches!(self.step, Step::Ready | Step::NeedsFrame(_)) {
+            self.step = Step::NeedsFrame(Instant::now());
+        }
+        self.rounds = 0;
+        self.drawn = (0, 0);
+        self.compiling = false;
+        self.spent = Spent::default();
+    }
+
+    /// Dessine l'écran d'attente avec `draw`, sauf si une image de préparation occupe tout le
+    /// GPU d'un téléphone : la fenêtre se figerait derrière elle.
+    ///
+    /// # Errors
+    /// Celle de `draw`.
+    pub fn draw_between(&self, draw: impl FnOnce() -> Result<()>) -> Result<()> {
+        let taken = self
+            .gpu_taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *taken { Ok(()) } else { draw() }
     }
 
     /// Le GPU a été perdu : tout est à refaire.
     pub fn gpu_lost(&mut self) {
         *self = Self::default();
-    }
-
-    /// Barre d'attente ; `dt` : secondes depuis l'image précédente.
-    ///
-    /// # Errors
-    /// Erreur GPU.
-    fn draw_waiting(&mut self, renderer: &mut WindowRenderer, dt: f32) -> Result<FrameStatus> {
-        let gpu_taken = Arc::clone(&self.gpu_taken);
-        let taken = gpu_taken.lock().unwrap_or_else(PoisonError::into_inner);
-        if *taken {
-            return Ok(FrameStatus::Skipped);
-        }
-        let white = match self.white {
-            Some(id) => id,
-            None => {
-                let image = ImageData::from_rgba(1, 1, vec![255; 4])?;
-                *self.white.insert(renderer.load_texture(&image)?)
-            }
-        };
-        self.turns = (self.turns + dt.min(0.1) * 0.6).fract();
-        Ok(renderer.render(&Camera2d::default(), &waiting_bar(white, self.turns))?)
     }
 }
 
@@ -201,57 +274,41 @@ impl Warmup {
 fn hidden_frame(
     renderer: &mut WindowRenderer,
     frame: WindowFrame,
-    gpu_taken: &GpuTaken,
+    (gpu_taken, compiled): (&GpuTaken, &Arc<AtomicBool>),
 ) -> Result<Step> {
-    let mut three = renderer
-        .take_3d()
-        .context("moteur 3D absent pendant sa préparation")?;
+    let mut three = taken_3d(renderer)?;
     let gpu: GpuContext = renderer.gpu().clone();
     let size = renderer.size();
-    let gpu_taken = Arc::clone(gpu_taken);
+    let (gpu_taken, compiled) = (Arc::clone(gpu_taken), Arc::clone(compiled));
     let draw = move || {
         // Un téléphone a trop peu de cœurs pour compiler le reste pendant le jeu.
         let phone = like_a_phone();
-        let ready = || *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
+        let ready = || {
+            compiled.store(true, Ordering::Release);
+            *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
+        };
         let compiling = frame.warm_up(&gpu, &mut three, size, phone, ready)?;
         Ok((three, compiling))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
 }
 
-/// Barre où un trait va et vient ; `turns` de 0 à 1 pour un aller-retour.
-fn waiting_bar(white: TextureId, turns: f32) -> [Sprite; 2] {
-    const BAR: Vec2 = Vec2::new(3.0, 0.08);
-    const MARK: Vec2 = Vec2::new(0.6, 0.08);
-    let side = 1.0 - 4.0 * (turns - 0.5).abs();
-    let x = side * (BAR.x - MARK.x) / 2.0;
-    let mut back = Sprite::new(white, Vec2::ZERO, BAR);
-    back.color = [1.0, 1.0, 1.0, 0.15];
-    [back, Sprite::new(white, Vec2::new(x, 0.0), MARK)]
+fn taken_3d(renderer: &mut WindowRenderer) -> Result<Renderer3d> {
+    renderer
+        .take_3d()
+        .context("moteur 3D absent pendant sa préparation")
 }
 
-fn spawn(job: impl FnOnce() -> Result<(Renderer3d, Duration)> + Send + 'static) -> Result<Job> {
+fn spawn<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<JoinHandle<Result<T>>> {
     std::thread::Builder::new()
         .name("préparation 3D".to_owned())
         .spawn(job)
         .context("fil de préparation du moteur 3D impossible à créer")
 }
 
-fn finish(job: Job) -> Result<(Renderer3d, Duration)> {
+fn finish<T>(job: JoinHandle<Result<T>>) -> Result<T> {
     job.join()
         .map_err(|_| anyhow!("la préparation du moteur 3D s'est arrêtée"))?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_mark_stays_inside_the_bar() {
-        for step in 0..=20 {
-            let [back, mark] = waiting_bar(TextureId(0), step as f32 / 20.0);
-            let reach = mark.position.x.abs() + mark.size.x / 2.0;
-            assert!(reach <= back.size.x / 2.0 + 1e-5, "étape {step} : {reach}");
-        }
-    }
 }

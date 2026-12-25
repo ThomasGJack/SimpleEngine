@@ -1291,6 +1291,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
     ("cine", "Cinématiques : objets, caméra et événements"),
     ("trail", "Trajets à suivre (Sillage)"),
     ("scene", "Niveau suivant, recommencer, retour au menu"),
+    ("loading", "Écran de chargement et étapes du jeu"),
     ("ui", "Écrans et menus du jeu"),
     ("nav", "Déplacement des personnages"),
     ("senses", "Vue, ouïe et mémoire des PNJ"),

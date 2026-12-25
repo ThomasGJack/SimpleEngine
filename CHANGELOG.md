@@ -33,6 +33,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **L'eau qui tombe d'un bord devient une vraie chute.** Une nappe qui passe une marche tombe en volume, éclabousse, puis redevient une nappe, sans perdre d'eau. L'eau d'un seau posé dans une flaque reste dans le seau.
 - **Verser un liquide sans rien régler.** « Verse du miel ici » : l'endroit et le nom suffisent, pour un filet comme pour un pot renversé. Un second liquide peut être versé à côté du premier.
 - **Le coût des liquides se lit par MCP** : `cost` dans `liquid_state`, par tick et par image.
+- **Un écran de chargement dans chaque jeu, avec une barre vraie.** Il compte ce qui est fait et ce qui reste : téléchargement, modèles, images, sons, shaders, scène, connexion au serveur. La barre se règle sur les durées de la fois précédente, ne recule jamais et n'est pleine que quand le jeu est prêt. Rien à ajouter : il se montre au lancement, au changement de scène et à l'entrée sur un serveur.
+- **Un écran de chargement à ton goût, d'une phrase ou d'un clic.** Demande à ton IA « mon logo, une barre orange et des astuces », ou ouvre le panneau **Chargement** de l'éditeur : barre, anneau, étapes cochées ou image plein écran, couleurs, musique, fondu. L'aperçu joue aussi une attente lente, un fichier absent, un serveur muet ou une coupure.
+- **Tes propres étapes de chargement** depuis un script : `loading.step`, `loading.finish`, `loading.show` et `loading.hide`.
+- **Un chargement qui échoue le dit.** Fichier absent, serveur injoignable, téléchargement coupé, étape bloquée : l'écran nomme la cause et propose « Réessayer ». Un téléchargement coupé reprend où il en était.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Une voiture comparée à une référence, roue par roue.** La nouvelle berline `propulsion` du catalogue refait les cinq essais d'une vidéo de référence : accélération, freinage, braquage, virages et dos-d'âne. « Compare cette voiture à la référence » rend le tableau des 46 mesures, par l'IA, en Luau ou dans l'atelier de l'éditeur, avec la courbe de chaque roue.
 - **La charge de chaque roue à l'écran** (touche F4) : une flèche par roue, et les axes de braquage qui se croisent au centre du virage. `vehicle_status` et `vehicle.wheels` donnent les mêmes mesures.
@@ -62,7 +66,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, avec le même résultat au bit près. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent environ dix fois moins qu'avant ce changement.
 
 ### Interne
-- **Protocole réseau 27** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil.
+- **Protocole réseau 29** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil ; cordes et ponts suspendus.
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
@@ -80,6 +84,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
 - **Une ville se fige bien moins longtemps à l'ouverture.** La carte du vent se calcule sur tous les cœurs, quatre fois plus vite sur quatre cœurs, avec exactement le même vent.
 - **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.
+- **Rejoindre un serveur qui a des mods n'attend plus devant rien.** Les mods se téléchargeaient avant l'ouverture de la fenêtre ; ils arrivent maintenant derrière l'écran de chargement, qui compte leurs mégaoctets.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.

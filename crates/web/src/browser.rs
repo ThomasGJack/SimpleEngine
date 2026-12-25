@@ -30,6 +30,7 @@ use wasm_bindgen::prelude::*;
 use crate::SessionState;
 use crate::bench::Bench;
 use crate::canvas::Renderer;
+use crate::loading::{LoadingPage, Now};
 use crate::log;
 use crate::retry::Retry;
 use crate::screens::Screens;
@@ -122,7 +123,7 @@ fn storage() -> Option<web_sys::Storage> {
 }
 
 /// Mémoire du navigateur pour ce site : réglages du joueur, gardés d'une partie à l'autre.
-fn settings() -> Option<web_sys::Storage> {
+pub(crate) fn settings() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
@@ -332,6 +333,7 @@ struct App {
     touch: Touch,
     gestures: Rc<RefCell<Gestures>>,
     screens: Screens,
+    loading: Option<LoadingPage>,
     /// Le joueur a choisi « Quitter ».
     quit: bool,
     sounds: Rc<RefCell<Sounds>>,
@@ -490,8 +492,9 @@ impl App {
         }
         let scene = self.session.scene();
         self.play_screens(dt.as_secs_f32());
-        self.renderer
-            .draw(&scene, dt.as_secs_f32(), self.screens.flow());
+        self.play_loading(&scene, dt.as_secs_f64());
+        let screens = self.screens.flow().filter(|_| !self.covered());
+        self.renderer.draw(&scene, dt.as_secs_f32(), screens);
         self.frames += 1;
         self.sounds.borrow_mut().update(&scene.sounds());
         if self.frames % 10 == 1 {
@@ -510,13 +513,52 @@ impl App {
                 .into();
             json["sounds"] = self.sounds.borrow().playing().into();
             json["notes"] = self.session.notes().map(|n| n.text.clone()).collect();
+            if let Some(loading) = &self.loading {
+                json["loading"] = loading.snapshot();
+            }
             publish(&json.to_string());
             if let (Some(token), Some(storage)) = (self.session.token(), storage()) {
                 let _ = storage.set_item(&self.token_key, token);
             }
         }
         self.show_text(scene.entities.len(), dt.as_secs_f32());
-        self.measure(time, scene.own().is_some());
+        self.measure(time, scene.own().is_some() && !self.covered());
+    }
+
+    /// Le jeu est caché par son écran de chargement.
+    fn covered(&self) -> bool {
+        self.loading.as_ref().is_some_and(LoadingPage::covers)
+    }
+
+    /// Écran de chargement : avancement, échecs et réponses du joueur.
+    fn play_loading(&mut self, scene: &crate::session::WebScene, seconds: f64) {
+        let Some(loading) = &mut self.loading else {
+            return;
+        };
+        let now = Now {
+            state: self.session.state(),
+            world: (scene.own().is_some(), !scene.entities.is_empty()),
+            files: self.renderer.files(),
+            size: self.renderer.size(),
+        };
+        let answer = loading.frame(&mut self.renderer.cover, &now, seconds);
+        for message in loading.messages.drain(..) {
+            log(&format!("Toile : {message}"));
+        }
+        if answer == Some(se_loading::Answer::Retry) {
+            // Fichiers absents redemandés ; serveur muet : nouvel essai tout de suite.
+            self.renderer.retry_failed();
+            if !matches!(self.session.state(), SessionState::Connected) {
+                self.attempt = None;
+                self.retry.done();
+                if let SessionState::Rejected(_) = self.session.state() {
+                    self.session.lost("nouvel essai".to_owned());
+                }
+            }
+        }
+        if !loading.covers() && self.renderer.cover.is_none() {
+            self.loading = None;
+        }
     }
 
     /// Touches et gestes depuis la dernière image : d'abord pour les écrans, sinon pour le jeu.
@@ -535,6 +577,15 @@ impl App {
         }
         for line in chat {
             self.session.send_chat(&line);
+        }
+        if let Some(loading) = self.loading.as_mut().filter(|l| l.covers()) {
+            pressed.iter().for_each(|(code, _)| loading.key(code));
+            let (page, size) = (self.renderer.page_size(), self.renderer.size());
+            for p in pointers {
+                loading.pointer(p.at / page, p.kind == "pointerdown", size);
+            }
+            self.keys.borrow_mut().clear();
+            return;
         }
         for (code, key) in pressed {
             if self.screens.key(&code, &key) {
@@ -625,7 +676,7 @@ impl App {
     /// Bandeau du bas (état de la partie, touches au début) et messages du serveur.
     fn show_text(&mut self, entities: usize, dt: f32) {
         let playing = self.session.state() == &SessionState::Connected;
-        if playing {
+        if playing && !self.covered() {
             self.played += dt;
         }
         let mut text = match self.session.state() {
@@ -663,6 +714,10 @@ impl App {
                 "{} · {} · {entities} entité(s) · {text}",
                 self.via, self.renderer.backend
             );
+        }
+        if self.covered() && self.renderer.cover.is_some() && !self.debug {
+            // L'écran de chargement le dit déjà.
+            text.clear();
         }
         if text != self.shown_text {
             set_hud(&text);
@@ -776,7 +831,14 @@ async fn run() -> Result<(), JsValue> {
         session.resume(token);
     }
 
+    let title = document.title();
+    let address = server_addr.to_string();
+    let automatic = param(&params, "bench").is_some();
+    let loading = LoadingPage::new(renderer.assets_base(), title, address, automatic)
+        .map_err(|e| log(&format!("Toile : écran de chargement : {e}")))
+        .ok();
     let app = Rc::new(RefCell::new(App {
+        loading,
         session,
         transport,
         bench: param(&params, "bench")

@@ -2959,3 +2959,22 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Luau | Composants `Rope`, `Pulley`, `SuspensionBridge`, `RopeLine` lus et réglés par `entity.get` et `entity.set` | Pas de module à apprendre |
 
 **Limites.** Un cordon de 6 mm tiré par de violentes secousses peut traverser son propre nœud. Un nœud qui se serre coûte cher tant qu'il glisse. La rupture du tablier en flexion et le poids d'un essieu sur une seule planche ne sont pas calculés.
+
+## Écrans de chargement (phase 180) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où vivent les réglages | Un fichier `loading.toml` dans les assets, lu par le client et par la page web ; absent, l'écran du moteur | Un débutant n'a rien à écrire, une IA modifie un seul fichier lisible |
+| Qui dessine l'écran | Un écran `.seui` fabriqué à partir des réglages ; `ui/loading.seui` le remplace s'il lit au moins une valeur `@loading` | Les mêmes outils que les autres menus. Un écran sans lien afficherait des chiffres faux : il est ignoré, avec un message |
+| Part de chaque étape | Déroulement mesuré la fois précédente pour le même chargement, sinon moyenne du même genre, sinon estimation ; gardé dans `chargement.json` du dossier du joueur | Les durées dépendent de la machine : aucune valeur fixe n'est juste partout |
+| Shaders gardés ou à recompiler | Deux déroulements gardés par chargement, l'un avec les shaders déjà compilés par le pilote, l'autre sans. Si le lancement précédent du même programme n'était pas rapide, la barre suit le moins avancé des deux tant que les étapes n'ont pas dit lequel est le bon | Au PC de mesure, la même course s'ouvre en 3 s ou en 25 s selon ce cache. Avec une moyenne, la barre était presque pleine au cinquième de l'attente |
+| Lancement rapide après un lancement lent | Le déroulement rapide se devine à partir du lent. Seules les étapes que le pilote ralentit (moteur, modèles, shaders, préparation) disent lequel suivre, et la barre se place sans glisser pendant 0,3 s après l'ouverture de l'écran | Les sons durent autant dans les deux cas : ils faisaient passer un lancement de 2,8 s pour un lancement de 25 s, et la barre restait à 10 % |
+| Première image du jeu, derrière l'écran | Enregistrée et envoyée au GPU par morceaux, un à la fois, sans l'attente de `wgpu` (`GpuContext::wait_beside_window`) | `wgpu` tient un verrou pendant qu'il enregistre ou attend, et la fenêtre en a besoin pour se montrer : 100 à 180 ms d'arrêt au PC de mesure |
+| Envoi des modèles et préparation des shaders au GPU | Sur un autre fil derrière l'écran, par paquets de 100 ms environ | Un grand modèle ou la préparation des shaders prennent de 50 à 300 ms : l'écran s'arrêtait pendant ce temps |
+| Coût de l'écran | Mesuré avec et sans dans la même séance : `SE_LOADING_HIDDEN=1` fait le même travail sans rien dessiner ; la console donne l'image la plus longue de chaque attente | Un écran ne doit pas retarder le jeu qu'il fait attendre |
+| Chargement de moins d'un quart de seconde | Pas d'écran | Il ne ferait que clignoter |
+| Jeu derrière l'écran | En pause, sauf le premier tick et les étapes annoncées par un script | Un personnage ne doit pas tomber ni être attaqué avant que le joueur voie |
+| Fichier absent | L'écran s'arrête et propose Réessayer ou Continuer ; `missing = "continue"` ou un essai borné (`--seconds`) passe outre | Le modèle rose de remplacement reste, mais le créateur le sait tout de suite |
+| Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
+| Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
+| Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |

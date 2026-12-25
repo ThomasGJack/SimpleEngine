@@ -29,6 +29,8 @@
     {"wait": 2},
     {"click": "Mods"},
     {"wait": 2},
+    {"click": "Chargement"},
+    {"wait": 2},
     {"click": "Scène"},
     {"wait": 2},
     {"click": "Journal IA"},

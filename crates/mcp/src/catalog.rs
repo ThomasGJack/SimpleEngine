@@ -412,6 +412,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("qualité du rendu", crate::quality::TOOLS),
     ("créateur et parties", crate::creator::TOOLS),
     ("mobile", crate::mobile::TOOLS),
+    ("écran de chargement", crate::loading::TOOLS),
     ("Greffe (mods)", crate::mods::TOOLS),
     ("Greffe : création de mods", crate::mod_tools::TOOLS),
 ];

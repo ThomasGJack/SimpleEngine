@@ -48,6 +48,17 @@ pub fn menu_bindings() -> Vec<se_input::Binding> {
         .unwrap_or_default()
 }
 
+/// Clavier et manette pour parcourir un écran.
+pub(crate) fn menu_input(messages: &mut Vec<String>) -> InputState {
+    match InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)")) {
+        Ok(map) => InputState::new(map),
+        Err(e) => {
+            messages.push(e.to_string());
+            InputState::new(InputMap::new())
+        }
+    }
+}
+
 /// Taille virtuelle de l'UI pour un écran (hauteur 720, largeur selon le format).
 #[must_use]
 pub fn ui_size(screen: (u32, u32)) -> Vec2 {
@@ -341,13 +352,7 @@ impl GameUi {
 
     pub(crate) fn new(assets: &Path) -> (Self, Vec<String>) {
         let mut messages = Vec::new();
-        let input = match InputMap::from_toml_str(UI_INPUT, Path::new("ui (défaut)")) {
-            Ok(map) => InputState::new(map),
-            Err(e) => {
-                messages.push(e.to_string());
-                InputState::new(InputMap::new())
-            }
-        };
+        let input = menu_input(&mut messages);
         let ui = Self {
             assets: assets.to_path_buf(),
             renderer: UiRenderer::new(assets),

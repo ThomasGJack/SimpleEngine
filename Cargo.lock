@@ -1092,6 +1092,7 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_living_city",
+ "se_loading",
  "se_look",
  "se_matter",
  "se_mcp",
@@ -1847,6 +1848,7 @@ dependencies = [
  "se_input",
  "se_liquid",
  "se_living_city",
+ "se_loading",
  "se_matter",
  "se_mcp",
  "se_mods",
@@ -6261,6 +6263,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_loading"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "se_ecs",
+ "se_i18n",
+ "se_render",
+ "se_ui",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
 name = "se_lobby"
 version = "0.2.2"
 dependencies = [
@@ -6343,6 +6360,7 @@ dependencies = [
  "se_i18n",
  "se_input",
  "se_liquid",
+ "se_loading",
  "se_matter",
  "se_mods",
  "se_nav",
@@ -6730,6 +6748,7 @@ dependencies = [
  "se_core",
  "se_creator",
  "se_ecs",
+ "se_loading",
  "se_nav",
  "se_net",
  "se_physics",
@@ -6997,7 +7016,9 @@ dependencies = [
  "renet2_netcode",
  "se_core",
  "se_ecs",
+ "se_i18n",
  "se_living_city",
+ "se_loading",
  "se_look",
  "se_net",
  "se_render",

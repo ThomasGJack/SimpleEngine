@@ -126,8 +126,8 @@ pub use three::{
 pub use three::{
     CLUSTER_TRIANGLES, Cadence, CullGrid, Culling, Frustum, MAX_LEVELS, MailleCluster,
     MailleInstance, MailleLevel, MailleMesh, MailleModelId, MailleNode, MailleRenderer,
-    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, Side, SizeTest, Sphere,
-    TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
+    MailleSettings, MailleStats, MailleView, PassTime, RenderProfile, ShaderCount, Side, SizeTest,
+    Sphere, TreeSettings, ViewCounts, projected_error, rock_mesh, tree_mesh,
 };
 pub use three::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, SkyRender, StratusLayer};
 pub use three::{
