@@ -338,6 +338,7 @@ pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     refresh_rails(world);
     ensure_vehicle_bodies(world);
+    crate::puddles::puddle_system(world);
     let seated = seated_now(world);
     let found: Vec<(Option<EntityId>, Entity)> =
         kept::<(Entity, Option<&EntityId>), With<Vehicle>, _>(world, |query, world| {

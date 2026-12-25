@@ -70,6 +70,8 @@ pub struct Drive {
     pub dead: f32,
     /// Inertie du moteur (kg·m²) : débrayé, ses à-coups le font basculer sur ses supports.
     pub inertia: f32,
+    /// Pluie sur le pare-brise (mm/h).
+    pub rain: f32,
 }
 
 /// Aspect d'une pièce selon sa vitesse à l'image.
@@ -94,6 +96,23 @@ struct Step {
     wheel: f64,
     fan: f64,
     turbo: f64,
+}
+
+/// Un bras d'essuie-glace qui balaie.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sweep {
+    /// Pied du bras.
+    pub pivot: Vec3,
+    /// Axe autour duquel il monte.
+    pub axis: Vec3,
+    /// Du pied au bout, au repos.
+    pub arm: Vec3,
+    /// Angle le plus grand (rad).
+    pub most: f32,
+    /// Où il en est de son aller-retour (0 à 1).
+    pub turn: f32,
+    /// Allers-retours par seconde.
+    pub speed: f32,
 }
 
 /// Ce qui entoure la mécanique, dans le repère du modèle : où un point au repos se trouve
@@ -164,6 +183,8 @@ pub struct Mechanism {
     handbrake: f32,
     stalks: [f32; 2],
     wiper: (f64, f32),
+    /// Passages demandés à l'essuie-glace avant, par seconde.
+    wiper_speed: f32,
     rear_wiper: (f64, f32),
     /// Ouvertures demandées par le jeu, animées : portières.
     pub doors: [f32; 4],
@@ -277,6 +298,23 @@ fn wiper(clock: &mut (f64, f32), speed: f64, wait: f32, dt: f32) {
 }
 
 impl Mechanism {
+    /// Bras d'essuie-glace du pare-brise en mouvement, dans le repère du modèle.
+    pub fn sweeps<'a>(&'a self, rig: &'a Rig) -> impl Iterator<Item = Sweep> + 'a {
+        let arms = rig.items.iter().filter(|i| i.part == Part::Wiper);
+        arms.filter(|_| self.wiper_speed > 0.0).map(|item| {
+            let arm = item.center - item.pivot;
+            let up = item.axis.cross(arm).y;
+            Sweep {
+                pivot: item.pivot,
+                axis: item.axis * if up < 0.0 { -1.0 } else { 1.0 },
+                arm: arm.normalize_or_zero() * item.span,
+                most: SWEEP.0,
+                turn: self.wiper.0 as f32,
+                speed: self.wiper_speed,
+            }
+        })
+    }
+
     /// Angle (rad) de la portière `door` sur sa charnière.
     #[must_use]
     pub fn door_angle(&self, door: usize) -> f32 {
@@ -343,14 +381,15 @@ impl Mechanism {
         if self.faults != drive.faults {
             self.faults = drive.faults.clone();
         }
-        let (speed, wait) = match gear.wipers {
-            Wipers::Off => (0.0, 0.0),
+        let (speed, wait) = match gear.wipers.under(drive.rain) {
+            Wipers::Off | Wipers::Auto => (0.0, 0.0),
             Wipers::Pause => (0.75, 3.0),
             Wipers::Slow => (0.75, 0.0),
             Wipers::Fast => (1.15, 0.0),
         };
+        self.wiper_speed = speed as f32;
         wiper(&mut self.wiper, speed, wait, still);
-        let speed = if gear.rear_wiper { 0.6 } else { 0.0 };
+        let speed: f64 = if gear.rear_wiper { 0.6 } else { 0.0 };
         wiper(&mut self.rear_wiper, speed, 2.0, still);
         self.engine(works, gear, params, drive, still);
     }
@@ -645,7 +684,7 @@ impl Mechanism {
             Turn::None | Turn::Hazard => 0.0,
         };
         let right = match gear.wipers {
-            Wipers::Off => 0.0,
+            Wipers::Off | Wipers::Auto => 0.0,
             Wipers::Pause => 0.34,
             Wipers::Slow => 0.67,
             Wipers::Fast => 1.0,
@@ -1056,6 +1095,7 @@ mod tests {
             reach,
             radius: 0.05,
             center: pivot + axis * (reach.0 + reach.1) * 0.5,
+            span: reach.1.abs(),
         }
     }
 

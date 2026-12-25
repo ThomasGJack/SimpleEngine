@@ -13,7 +13,7 @@ use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_render::{DecalInstance, DecalKind, EmitterKind, ParticleParams, ParticleSystem};
-use se_vehicle::{Surface, TyreContact, TyreEffects, Tyres};
+use se_vehicle::{Puddles, Surface, TyreContact, TyreEffects, Tyres};
 
 use crate::view3d::Scene3d;
 
@@ -161,7 +161,11 @@ impl TyreView {
                 state.heat += (wanted - state.heat) * (1.0 - (-dt / pace).exp());
                 let heat = state.heat;
                 if contact.touches {
+                    let rained = lifts_rain(world, &contact);
                     for kind in KINDS {
+                        if kind == Kind::Spray && rained {
+                            continue;
+                        }
                         if let Some(params) = thrown(kind, &contact, heat, tyres, &effects) {
                             self.emit((*entity, i, kind), &contact, params, tyres.radius);
                         }
@@ -332,6 +336,16 @@ impl TyreView {
             });
         }
     }
+}
+
+/// L'eau de pluie sous cette roue est connue : `rain_view` en dessine déjà la gerbe et la brume,
+/// d'après l'eau vraiment déplacée. Une rivière ou un temps sans ciel vivant restent à nous.
+fn lifts_rain(world: &World, c: &TyreContact) -> bool {
+    c.depth <= 0.004
+        && world
+            .get_resource::<Puddles>()
+            .and_then(|p| p.at(c.at + DVec3::Y * 0.2))
+            .is_some_and(|under| under.film > 0.0 || under.depth > 0.0)
 }
 
 /// Couleur (linéaire) et opacité de la trace que laisse un pneu.

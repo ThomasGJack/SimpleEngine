@@ -1539,7 +1539,7 @@ impl NetServer {
                     (far, *net_id, *fast, *tilt)
                 })
                 // Pas tout près : un tick sur deux, le client dessine le tour entre les deux.
-                .filter(|(far, _, fast, _)| *fast || tick % 2 == 0 || *far < NEAR * NEAR)
+                .filter(|(far, _, fast, _)| *fast || tick.is_multiple_of(2) || *far < NEAR * NEAR)
                 .map(|(far, net_id, _, tilt)| (far, net_id, tilt))
                 .collect();
             seen.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));

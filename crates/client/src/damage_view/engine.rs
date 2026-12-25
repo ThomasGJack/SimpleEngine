@@ -19,6 +19,16 @@ use super::wheels::Motion;
 /// Vitesse (m/s) sous laquelle le conducteur débraye pour ne pas caler.
 const CREEP: f32 = 1.8;
 
+/// Pluie (mm/h) qui tombe sur `car`.
+fn rain_on(world: &World, car: Entity) -> f32 {
+    let Some(at) = world.get::<se_ecs::Transform3d>(car).map(|t| t.position()) else {
+        return 0.0;
+    };
+    world
+        .get_resource::<se_vehicle::Puddles>()
+        .map_or(0.0, |p| p.rain_at(at))
+}
+
 /// Conduite montrée par la mécanique de `car`.
 pub(super) fn drive(
     world: &World,
@@ -84,5 +94,6 @@ pub(super) fn drive(
         faults: own_mechanics.map(|m| m.faults.clone()).unwrap_or_default(),
         dead: 1.0 - health.power(),
         inertia: real.map_or(0.15, |p| p.engine_inertia),
+        rain: rain_on(world, car),
     }
 }

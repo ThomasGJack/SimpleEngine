@@ -2823,6 +2823,7 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
 | Peau calculée une fois | Un calcul GPU range la peau finie de chaque corps à la suite des os ; ombres, image et vitesse la relisent | Chaque passe refaisait le calcul pour chaque sommet : 10 ms pour cent corps sur RTX 5070 Ti, pour 4 permises. Même image, sauf quelques bords d'un pixel (0,03 %) : la peau est rangée sur 16 octets par sommet. Sans shader de calcul, ou au-delà de 128 Mo de peaux, l'ancien chemin reste |
 | Corps immobile | Ni sa chair, ni ses muscles, ni sa peau, ni son ombre ne sont refaits ; décor, muscles et finesse sont revérifiés toutes les 120 images, ou dès que sa pose change | Un objet qui touche un corps le fait bouger, ce qui le réveille aussitôt. Un décor qui s'approche sans le toucher peut attendre deux secondes |
+| Membre enfoncé dans un petit meuble qui bouge | Le corps et le meuble s'écartent, chacun selon son poids | Le bras devait plier le coude à l'envers pour en sortir : la butée l'y ramenait, et le poignet restait 2 cm dans un tabouret pendant trois ticks. Balayages de 1 200 chutes : 3 et 1 défauts au lieu de 5 et 4 |
 | Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
 
 Écarts à la vidéo, relus avec la cheville de la phase 190 : le bassin est à 7 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo dans deux départs sur trois (49 sur 72, vitesse de départ changée de 0,14 m/s au plus), sur le dos sinon ; après l'escalier, il finit sur le dos ou assis, genoux pliés, selon le départ.
@@ -3032,3 +3033,25 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Débit d'un choc | Le capot et les roues du modèle simple sont devenus des pièces qui s'arrachent : sept voitures qui cassent tout passaient de 18,9 à 21 Ko/s. Une liste d'objets n'envoie plus que ses éléments changés, la forme d'une pièce que personne ne touche reste au serveur, et l'orientation d'un objet à plus de 20 m part un tick sur deux, sauf s'il tourne vite. Au pire 19,6 Ko/s sur sept départs | La limite est de 20 Ko/s par joueur ; la relever aurait caché le problème |
 | Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
+
+## Pluie, orages et surfaces mouillées (phase 194) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où sont les flaques | Dans les creux du décor, lus sur 1 m, et dans les défauts de quelques millimètres propres à chaque sorte de sol | Une flaque suit le terrain du créateur, sans motif posé d'avance |
+| Partage en ligne | Rien n'est envoyé de plus que le ciel : chaque machine calcule les mêmes flaques depuis la pluie et le séchage des six dernières heures (`LivingSky.falls`) | Un joueur arrivé après l'averse voit le même sol mouillé. Protocole 28 (27 : phase 204) |
+| Eau suivie | Carrés de 64 m autour des voitures et de la caméra, un pas toutes les deux secondes ; rien du tout quand il ne pleut pas et que tout est sec | L'eau change lentement ; un grand monde ne coûte pas plus |
+| Gouttes à l'écran | Trois boîtes autour de la caméra, chacune avec les plus grosses gouttes de la loi de Marshall et Palmer ; au-delà de 24 m, le voile de pluie d'avant | Une goutte lointaine est plus fine qu'un pixel. Le nombre dessiné ne dépend pas de la violence de la pluie |
+| Couleur mouillée | Une seule formule, d'après Twomey, Bohren et Mergenthaler, réglée sur les albédos d'Ångström | Tient pour le sable et le terreau, sans réglage par matière |
+| Aquaplanage | Relation de Horne au-dessus des sculptures ; en dessous, exposants de Huebner et de Gallaway | Horne ne parle que d'une route inondée |
+| Eau sur les vitres | Dessinée dans la matière `glass` : gouttes, coulures, buée ; les balais effacent ce qu'ils viennent de passer | Aucune image en plus, donc rien pour une scène sèche. Le dessin est le nôtre |
+| Buée | Pièce à 21 °C, humide quand il pleut ; elle vient quand la vitre passe sous le point de rosée | Un choix : aucune mesure de l'habitacle n'existe dans le jeu |
+| Essuie-glaces | `auto` par défaut | Un débutant n'a pas à savoir qu'il faut les allumer ; les autres réglages restent |
+| « Fais pleuvoir » | Un vrai phénomène du ciel vient de l'ouest ; sa taille, sa force et son départ sont corrigés d'après la prévision pour tenir la pluie demandée | Tout le reste (éclairs, vent, son, flaques) en découle, sans scène écrite d'avance |
+| Séchage | Temps réel, environ une heure pour une route au soleil ; `speed` de `set_sky` l'accélère | Le raccourcir en cachette fausserait la mesure |
+| Façades mouillées dans les vitres | Le reflet relit la couleur de l'image jusqu'à une brillance de 0,3, puis passe peu à peu au calcul jusqu'à 0,8 (0,15 d'un coup auparavant) | Chaque coulure d'un mur changeait de méthode : la vitrine montrait une mosaïque claire et sombre. Le reflet garde un peu de la brillance vue depuis la caméra |
+| Deux sources d'eau derrière une roue | La gerbe des dérapages laisse la place à celle de la pluie dès que l'eau au sol est connue ; elle reste pour une rivière, ou un temps réglé sans ciel vivant | Les deux se superposaient. Le réglage `dust` de `TyreEffects` agit sur les deux |
+
+**Mesuré.** Toutes les lignes du sujet « Pluie, orages et sols mouillés » du tableau de fidélité (`92_pluie.seref`) sont tenues : gouttes, chute, albédos, aquaplanage, éclairs, tonnerre, bilan de l'eau, séchage. Les albédos et le séchage sont calculés avec les fonctions du moteur, pas relevés sur une image. Aucune vidéo de route qui sèche n'a encore servi de contrôle.
+
+**Limites.** Il pleut des gouttes sur une vitre vue des deux côtés, même quand un seul est dehors. Les vitres posées presque à plat n'en reçoivent pas. Une voiture simple (`arcade` ancienne) n'a ni gerbe par roue mesurée ni flottement.

@@ -13,6 +13,11 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Une carrosserie transparente plus légère** : même image, sans calculer les ombres et les lampes à chaque couche de tôle.
 - **Un carambolage plus léger en ligne** : seuls les enfoncements qui changent sont envoyés, pas toute la tôle à chaque fois.
 - **Le moteur au point mort suit la pédale** : démarreur, ralenti et coups de gaz sont comparés à un calcul de référence, dans le tableau de fidélité.
+- **Une pluie comme dehors.** Les gouttes ont la taille et la vitesse mesurées pour leur intensité, et le vent les penche. Le sol s'assombrit selon sa matière, l'eau rejoint les creux du décor, des ronds s'y forment, puis la route sèche par les bords et sous le passage des roues. L'eau coule sur les murs et perle sur les vitres, qui s'embuent par temps froid.
+- **« Fais pleuvoir ».** L'outil `make_it_rain`, ou les boutons **Faire pleuvoir** et **Faire venir un orage** de l'inspecteur, jouent toute la scène : tonnerre au loin, vent qui se lève, pluie, éclaircie, route qui sèche. Rien à régler.
+- **Des voitures sur l'eau.** Hauteur d'eau, sculptures et pression décident ensemble de l'adhérence de chaque roue. Les roues lèvent des gerbes et de la brume, et les essuie-glaces, automatiques par défaut, nettoient vraiment le pare-brise.
+- **Des éclairs en plusieurs décharges**, dont la lumière tremble, et **le bruit de la pluie** : gouttes, averse, tambour sur un toit ou dans l'habitacle.
+- **Essai de pluie mesuré** : `rain_trial` donne minute par minute l'eau au sol, l'adhérence, la distance d'arrêt et le temps de séchage.
 - **Des dérapages qui suivent le sol.** Chaque roue a son bruit : la gomme crisse sur le goudron et le béton, saute de pavé en pavé, fait claquer les cailloux, frotte sourdement sur l'herbe et chuinte sur une route mouillée. Le crissement est calculé (la gomme colle, se tend, lâche) et réglé contre de vrais dérapages enregistrés.
 - **Fumée, poussière et traces de pneus.** Fumée de gomme et traces noires sur sol dur, poussière et cailloux sur le gravier, mottes et brins d'herbe sur la pelouse, gerbes d'eau sous la pluie. Toutes les voitures et les motos en profitent sans réglage, en solo comme en ligne. « Mets plus de fumée à cette voiture » : outil MCP `vehicle_tyres`, composant `TyreEffects`.
 - **De vraies cordes.** Ficelle, corde, câble d'acier, chaîne, élastique et tuyau pendent, s'enroulent, frottent, s'usent et cassent à leur vraie charge ; poulies et treuils démultiplient l'effort. « Attache la caisse à la grue avec un câble » suffit (`rope_create`, `rope_set`, `rope_state`).
@@ -84,6 +89,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
 - **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
 - **Un sol en terre (`earth`) comptait comme du goudron** : la voiture y adhérait et y crissait comme sur la route. Il glisse maintenant comme de la terre. La pelouse de la piste d'essais est devenue de la vraie herbe.

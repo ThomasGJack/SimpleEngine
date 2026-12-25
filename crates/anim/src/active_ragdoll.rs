@@ -48,7 +48,7 @@ use se_ecs::resource::Resource;
 use se_physics::convert::{exact, from_exact, pose_at};
 use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, Physics3d, PhysicsDriver, QueryFilter3d,
-    RayQuery3d, StaticCollider3d, StaticShape3d, nearest_in, ray_in, with_flesh,
+    RayQuery3d, StaticCollider3d, StaticShape3d, nearest_in, ray_in, sunk_in, with_flesh,
 };
 use serde::{Deserialize, Serialize};
 
@@ -1302,7 +1302,44 @@ impl Rig {
         let bent = self.clear_scenery(world, true);
         let held = self.hold_limits(world);
         let shifted = self.clear_scenery(world, false);
-        bent || held || shifted
+        let parted = self.part_from_objects(world);
+        bent || held || shifted || parted
+    }
+
+    /// Un membre peut rester enfoncé dans un objet qui bouge : pour en sortir, il devrait plier
+    /// au-delà de sa butée. Le corps et l'objet s'écartent alors, chacun selon son poids : leur
+    /// centre de gravité commun ne bouge pas.
+    fn part_from_objects(&self, world: &mut rp::PhysicsWorld) -> bool {
+        let filter = solid(self.entity, self.origin);
+        let mut changed = false;
+        for (k, part) in self.parts.iter().enumerate() {
+            for along in [0.0, 0.5, 1.0] {
+                let (joint, turn) = self.part_pose(world, k);
+                let at = joint + turn * part.tip * along;
+                let Some((object, out)) = sunk_in(world, at, &filter) else {
+                    continue;
+                };
+                let out = out + out.normalize_or_zero() * (SKIN * 0.5);
+                let Some(body) = world.bodies.get_mut(object) else {
+                    continue;
+                };
+                let share = body.mass() as f32 / (body.mass() as f32 + self.total_mass);
+                let place = from_exact(body.translation()) - (out * (1.0 - share)).as_dvec3();
+                body.set_translation(exact(place), true);
+                // Les recherches suivantes du même pas doivent voir l'objet à sa nouvelle place.
+                let (pose, colliders) = (*body.position(), body.colliders().to_vec());
+                for handle in colliders {
+                    if let Some(c) = world.colliders.get_mut(handle)
+                        && let Some(local) = c.position_wrt_parent().copied()
+                    {
+                        c.set_position(pose * local);
+                    }
+                }
+                self.shift(world, out * share);
+                changed = true;
+            }
+        }
+        changed
     }
 
     /// Un membre léger coincé sous tout le poids du corps finit par être enfoncé dans une marche :

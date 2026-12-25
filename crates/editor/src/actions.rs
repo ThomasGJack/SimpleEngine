@@ -740,6 +740,16 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["liquid_gate"]),
     },
     EditorAction {
+        label: "Faire pleuvoir",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["make_it_rain"]),
+    },
+    EditorAction {
+        label: "Faire venir un orage",
+        place: "Inspecteur (Ciel et météo)",
+        mcp: tools(&["make_it_rain"]),
+    },
+    EditorAction {
         label: "Passer au ciel vivant",
         place: "Inspecteur (Ciel et météo)",
         mcp: tools(&["set_sky"]),

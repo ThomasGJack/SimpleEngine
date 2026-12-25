@@ -125,6 +125,7 @@ impl Maker {
             radius: m.radius,
             center: pivot,
             rocks: m.name.starts_with("engine."),
+            span: 0.0,
         };
         self.works.pieces.push(Piece {
             shape,

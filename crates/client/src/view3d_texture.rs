@@ -255,7 +255,7 @@ pub fn render_texture(
         * world
             .get_resource::<se_core::FixedStep>()
             .map_or(0.0, |s| s.0);
-    scene.look_up(models, &camera, (ahead, true));
+    scene.look_up((world, models), &camera, (alpha, ahead, true));
     view3d::watch_liquids(world, &[camera], origin, size);
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
