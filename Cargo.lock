@@ -6639,6 +6639,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_rope"
+version = "0.2.2"
+dependencies = [
+ "base64 0.22.1",
+ "glam 0.34.3",
+ "rapier3d-f64",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "se_script"
 version = "0.2.2"
 dependencies = [

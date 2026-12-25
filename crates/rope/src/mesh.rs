@@ -1,0 +1,516 @@
+//! Finesse des cordes : peu de points quand la corde est droite, beaucoup là où elle tourne ou
+//! touche. Ajouter ou retirer un point ne change ni la longueur, ni la masse, ni la tension.
+
+use glam::DVec3;
+
+use crate::solid::{Near, Solid};
+use crate::web::{Body, Chain, Node, Segment, TOUCHES, Touch};
+
+/// Angle (rad) dont la corde peut tourner entre deux points posés sur une surface.
+const TURN: f64 = 0.5;
+/// En dessous, un point posé entre deux autres ne sert plus.
+const FLAT: f64 = 0.3;
+/// Raccourcissement admis (part de la longueur) quand un point est retiré d'une corde lâche.
+const SHORTER: f64 = 1e-4;
+/// Même chose pour une corde tendue, en part de son allongement.
+const LOOSER: f64 = 0.02;
+/// Écart au trait (en rayons) en dessous duquel un point ne sert plus.
+const STRAIGHT: f64 = 0.2;
+/// Points d'une corde au plus.
+pub const MOST_NODES: usize = 1200;
+
+/// Finesse demandée.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grain {
+    /// Plus long brin (m).
+    pub longest: f64,
+}
+
+fn pose_now(solid: &Solid, bodies: &[Body], now: f64) -> se_physics::rapier3d::prelude::Pose {
+    match solid.body {
+        Some(b) => {
+            let b = &bodies[b as usize];
+            solid.carried(b.at, b.turn)
+        }
+        None => solid.pose(now),
+    }
+}
+
+fn speed_of(solid: &Solid, bodies: &[Body], p: DVec3, now: f64) -> DVec3 {
+    match solid.body {
+        Some(b) => {
+            let b = &bodies[b as usize];
+            b.velocity + b.spin.cross(p - b.at)
+        }
+        None => solid.velocity_at(p, now),
+    }
+}
+
+/// Écart parcouru au plus vers un solide pendant un pas, plus une marge.
+fn reach(radius: f64, speed: f64, h: f64) -> f64 {
+    radius * 1.5 + 0.002 + speed * h * 1.5
+}
+
+impl Chain {
+    /// Relève ce que chaque point peut toucher pendant le prochain pas de `h` secondes et ajoute
+    /// un point là où un brin va rencontrer un solide. `skip` : solides ignorés près de chaque
+    /// bout (celui où la corde est attachée).
+    pub fn watch(
+        &mut self,
+        solids: &[Solid],
+        bodies: &[Body],
+        (h, now): (f64, f64),
+        skip: [Option<u64>; 2],
+    ) {
+        if solids.is_empty() {
+            for n in &mut self.nodes {
+                n.touch = [None; TOUCHES];
+            }
+            return;
+        }
+        let poses: Vec<_> = solids.iter().map(|s| pose_now(s, bodies, now)).collect();
+        let hidden = self.hidden(solids, &poses, skip);
+        let mut added = false;
+        for round in 0..3 {
+            self.look(solids, bodies, &poses, (h, now), &hidden);
+            if round == 2 || !self.line || !self.meet(solids, bodies, &poses, (h, now), &hidden) {
+                break;
+            }
+            added = true;
+        }
+        if added {
+            self.renew();
+        }
+        for s in &mut self.segments {
+            s.arc = 1.0;
+            let [a, b] = s.ends.map(|e| self.nodes[e as usize].touch);
+            let [p, q] = s.ends.map(|e| self.nodes[e as usize].at);
+            // Tout près de la surface suffit : un contact qui tremble ne change pas la longueur.
+            let near = 1.3 * self.laws[usize::from(s.law)].radius;
+            let on = |t: &Touch, p: DVec3| t.normal.dot(p - t.point()) < near;
+            for t in a.iter().flatten().filter(|t| on(t, p)) {
+                if let Some(u) = b.iter().flatten().find(|u| u.key == t.key && on(u, q)) {
+                    let half = 0.5 * t.normal.angle_between(u.normal);
+                    if (1e-3..0.6).contains(&half) {
+                        s.arc = half / half.sin();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Chemin (m) parcouru au plus en `h` secondes par un point près d'un solide, par rapport à lui.
+    /// Au-delà de quelques centimètres, le pas doit être coupé pour bien contourner les arêtes.
+    #[must_use]
+    pub fn haste(&self, solids: &[Solid], bodies: &[Body], (h, now): (f64, f64)) -> f64 {
+        let mut most = 0.0_f64;
+        for s in &self.segments {
+            let [a, b] = s.ends.map(|e| &self.nodes[e as usize]);
+            let (low, high) = (a.at.min(b.at), a.at.max(b.at));
+            for solid in solids {
+                let speed = speed_of(solid, bodies, a.at.midpoint(b.at), now);
+                let [p, q] = [a, b].map(|n| (n.velocity - speed) * h);
+                let far = p.length().max(q.length());
+                if far <= most {
+                    continue;
+                }
+                let low = low.min(low + p.min(q)) - 0.05 - speed.length() * now;
+                let high = high.max(high + p.max(q)) + 0.05 + speed.length() * now;
+                if solid.low.cmple(high).all() && solid.high.cmpge(low).all() {
+                    most = far;
+                }
+            }
+        }
+        most
+    }
+
+    /// Points de chaque bout cachés dans l'objet où la corde est attachée : (solide, premier point
+    /// visible, dernier point visible).
+    fn hidden(
+        &self,
+        solids: &[Solid],
+        poses: &[se_physics::rapier3d::prelude::Pose],
+        skip: [Option<u64>; 2],
+    ) -> Vec<(usize, usize, usize)> {
+        let last = self.nodes.len() - 1;
+        let mut out = Vec::new();
+        for (k, solid) in solids.iter().enumerate() {
+            if !skip.contains(&Some(solid.owner)) {
+                continue;
+            }
+            let radius = self.laws[0].radius;
+            let inside = |n: &Node| {
+                solid
+                    .nearest(&poses[k], n.at, DVec3::ZERO)
+                    .is_none_or(|p| p.distance < radius)
+            };
+            let first = if skip[0] == Some(solid.owner) {
+                1 + self.nodes[1..].iter().take_while(|n| inside(n)).count()
+            } else {
+                0
+            };
+            let end = if skip[1] == Some(solid.owner) && first < last {
+                let back = self.nodes[first..last].iter().rev();
+                last - 1 - back.take_while(|n| inside(n)).count()
+            } else {
+                last
+            };
+            out.push((k, first, end));
+        }
+        out
+    }
+
+    fn look(
+        &mut self,
+        solids: &[Solid],
+        bodies: &[Body],
+        poses: &[se_physics::rapier3d::prelude::Pose],
+        (h, now): (f64, f64),
+        hidden: &[(usize, usize, usize)],
+    ) {
+        for (i, node) in self.nodes.iter_mut().enumerate() {
+            let radius = self.laws[0].radius;
+            let old = std::mem::replace(&mut node.touch, [None; TOUCHES]);
+            let mut found: [Option<(f64, Touch)>; TOUCHES] = [None; TOUCHES];
+            for (k, solid) in solids.iter().enumerate() {
+                let speed = speed_of(solid, bodies, node.at, now);
+                let far = reach(radius, (node.velocity - speed).length(), h);
+                if !solid.within(node.at, far + speed.length() * (now + h)) {
+                    continue;
+                }
+                if hidden.iter().any(|x| x.0 == k && !(x.1..=x.2).contains(&i)) {
+                    continue;
+                }
+                let before = old.iter().flatten().find(|t| t.key == solid.key);
+                let side = before.map_or(DVec3::ZERO, |t| t.normal);
+                let Some(mut near) = solid.nearest(&poses[k], node.at, side) else {
+                    continue;
+                };
+                if let Some(t) = before.filter(|t| t.push > 0.0 && near.distance < 0.0)
+                    && near.normal.dot(t.normal) < 0.0
+                {
+                    // Trop enfoncé : la surface la plus proche serait celle d'en face.
+                    let point = t.point() + speed * h;
+                    let distance = t.normal.dot(node.at - point);
+                    near = Near {
+                        point,
+                        normal: t.normal,
+                        distance,
+                    };
+                }
+                if near.distance > far {
+                    continue;
+                }
+                let mut touch = Touch::new(solid.key, k as u32, near.point, near.normal);
+                if let Some(b) = before {
+                    touch.follow(b);
+                }
+                // Les plus proches d'abord.
+                let mut entry = Some((near.distance, touch));
+                for slot in &mut found {
+                    let closer = match (&entry, &slot) {
+                        (Some(e), Some(s)) => e.0 < s.0,
+                        (Some(_), None) => true,
+                        _ => false,
+                    };
+                    if closer {
+                        std::mem::swap(&mut entry, slot);
+                    }
+                }
+            }
+            node.touch = found.map(|f| f.map(|(_, t)| t));
+        }
+    }
+
+    /// Ajoute les points où un brin rencontre un solide, et ceux qui manquent sur une surface
+    /// ronde. Rend `true` s'il y en a.
+    fn meet(
+        &mut self,
+        solids: &[Solid],
+        bodies: &[Body],
+        poses: &[se_physics::rapier3d::prelude::Pose],
+        (h, now): (f64, f64),
+        hidden: &[(usize, usize, usize)],
+    ) -> bool {
+        let radius = self.laws[0].radius;
+        let least = 1.2 * radius;
+        let mut cuts: Vec<(usize, f64, Option<DVec3>)> = Vec::new();
+        for (i, s) in self.segments.iter().enumerate() {
+            if s.cut() || self.nodes.len() + cuts.len() >= MOST_NODES {
+                continue;
+            }
+            let (a, b) = (&self.nodes[i], &self.nodes[i + 1]);
+            let length = a.at.distance(b.at);
+            if length < 2.0 * least {
+                continue;
+            }
+            let (low, high) = (a.at.min(b.at), a.at.max(b.at));
+            let mut best: Option<(f64, f64, Near)> = None;
+            for (k, solid) in solids.iter().enumerate() {
+                let middle = a.at.midpoint(b.at);
+                let speed = speed_of(solid, bodies, middle, now);
+                let quick = (a.velocity - speed)
+                    .length()
+                    .max((b.velocity - speed).length());
+                let far = reach(radius, quick, h);
+                let wide = far + speed.length() * (now + h);
+                if solid.low.cmpgt(high + wide).any() || solid.high.cmplt(low - wide).any() {
+                    continue;
+                }
+                if hidden.iter().any(|x| x.0 == k && !(x.1..x.2).contains(&i)) {
+                    continue;
+                }
+                let on = |n: &Node| {
+                    n.touch
+                        .iter()
+                        .flatten()
+                        .find(|t| t.key == solid.key)
+                        .copied()
+                };
+                let (ta, tb) = (on(a), on(b));
+                if let (Some(ta), Some(tb)) = (ta, tb) {
+                    // Les deux bouts sont posés : un point de plus seulement si la corde tourne.
+                    let pressed = ta.push > 0.0 && tb.push > 0.0;
+                    let turn = ta.normal.angle_between(tb.normal);
+                    if pressed && turn > 0.02 {
+                        let out = (ta.normal + tb.normal).normalize_or(ta.normal);
+                        // Relevé du dehors : au coin d'une caisse, c'est l'arête qui répond.
+                        let near = solid.nearest(&poses[k], middle + out * length, out);
+                        if turn > TURN
+                            && let Some(near) = near
+                        {
+                            let gap = near.normal.dot(middle - near.point);
+                            best = Some((0.5, gap, near));
+                        }
+                        continue;
+                    }
+                }
+                let edge = 2.0 * least / length;
+                let mut consider = |t: f64, near: Near, limit: f64| {
+                    if near.distance < limit
+                        && (edge..1.0 - edge).contains(&t)
+                        && best.is_none_or(|b| near.distance < b.1)
+                    {
+                        best = Some((t, near.distance, near));
+                    }
+                };
+                let Some((t, near)) = solid.closest_on(&poses[k], a.at, b.at) else {
+                    continue;
+                };
+                let pressed = [ta, tb].iter().flatten().any(|t| t.push > 0.0);
+                let nearing = (speed - a.velocity.lerp(b.velocity, t)).dot(near.normal);
+                let limit = if pressed { 0.8 } else { 1.2 } * radius;
+                consider(t, near, limit + nearing.max(0.0) * h * 1.5);
+                // Là où le brin sera à la fin du pas : un coup de fouet traverserait entre deux.
+                if quick * h > radius {
+                    let [p, q] = [a, b].map(|n| n.at + (n.velocity - speed) * h);
+                    if let Some((t, there)) = solid.closest_on(&poses[k], p, q)
+                        && there.distance < limit
+                        && let Some(near) =
+                            solid.nearest(&poses[k], a.at.lerp(b.at, t), DVec3::ZERO)
+                    {
+                        consider(t, near, f64::MAX);
+                    }
+                }
+            }
+            if let Some((t, distance, near)) = best {
+                // Déjà enfoncé de peu : le point naît sur la surface.
+                let at = a.at.lerp(b.at, t);
+                let lift = (distance < radius && radius - distance < 0.2 * length)
+                    .then(|| at + near.normal * (radius - distance));
+                cuts.push((i, t, lift));
+            }
+        }
+        for (i, t, at) in cuts.iter().rev() {
+            self.split(*i, *t, *at);
+        }
+        !cuts.is_empty()
+    }
+
+    /// Ajoute un point au milieu du brin `i`, à la part `t`. `at` : sa place, sur le trait sinon.
+    /// Appeler [`Chain::renew`] ensuite.
+    pub fn split(&mut self, i: usize, t: f64, at: Option<DVec3>) {
+        let mut node = Node::between(&self.nodes[i], &self.nodes[i + 1], t);
+        // Il reçoit la même force normale que ses voisins, pour ne pas lâcher d'un coup.
+        for touch in self.nodes[i].touch.iter().flatten() {
+            let other = self.nodes[i + 1].touch.iter().flatten();
+            if let Some(o) = other.filter(|o| o.key == touch.key).next_back() {
+                let mut mean = *touch;
+                mean.push = 0.5 * (touch.push + o.push);
+                mean.rub = 0.5 * (touch.rub + o.rub);
+                if let Some(slot) = node.touch.iter_mut().find(|s| s.is_none()) {
+                    *slot = Some(mean);
+                }
+            }
+        }
+        if let Some(at) = at {
+            node.at = at;
+        }
+        self.nodes.insert(i + 1, node);
+        let old = self.segments[i];
+        self.segments[i].rest = old.rest * t;
+        self.segments.insert(
+            i + 1,
+            Segment {
+                rest: old.rest * (1.0 - t),
+                ..old
+            },
+        );
+    }
+
+    /// Retire le point `i` (ni le premier, ni le dernier). Appeler [`Chain::renew`] ensuite.
+    pub fn merge(&mut self, i: usize) {
+        self.nodes.remove(i);
+        let gone = self.segments.remove(i);
+        let kept = &mut self.segments[i - 1];
+        kept.whole = kept.whole.min(gone.whole);
+        kept.rest += gone.rest;
+        kept.tension = 0.5 * (kept.tension + gone.tension);
+    }
+
+    /// Ajuste le nombre de points à la finesse `grain`. Rend `true` si quelque chose a changé.
+    pub fn refine(&mut self, grain: Grain) -> bool {
+        if !self.line {
+            return false;
+        }
+        let mut changed = false;
+        let mut i = 0;
+        while i < self.segments.len() {
+            let s = &self.segments[i];
+            if s.rest > 1.5 * grain.longest && !s.cut() && self.nodes.len() < MOST_NODES {
+                self.split(i, 0.5, None);
+                changed = true;
+                continue;
+            }
+            i += 1;
+        }
+        let mut i = 1;
+        while i + 1 < self.nodes.len() {
+            if self.useless(i, grain) {
+                self.merge(i);
+                changed = true;
+                // Pas deux voisins du même coup.
+            }
+            i += 1;
+        }
+        if changed {
+            self.renew();
+        }
+        changed
+    }
+
+    fn useless(&self, i: usize, grain: Grain) -> bool {
+        let node = &self.nodes[i];
+        let (before, after) = (&self.segments[i - 1], &self.segments[i]);
+        let together = before.rest + after.rest;
+        if node.held
+            || before.cut()
+            || after.cut()
+            || before.whole != after.whole
+            || together > grain.longest
+        {
+            return false;
+        }
+        let (a, b) = (&self.nodes[i - 1], &self.nodes[i + 1]);
+        if node.touches() {
+            // Sur une surface : ses deux voisins y sont aussi, presque du même côté.
+            return node
+                .touch
+                .iter()
+                .flatten()
+                .filter(|t| t.push > 0.0)
+                .all(|t| {
+                    let on = |n: &Node| {
+                        n.touch
+                            .iter()
+                            .flatten()
+                            .find(|u| u.key == t.key && u.push > 0.0)
+                            .map(|u| u.normal)
+                    };
+                    matches!((on(a), on(b)), (Some(p), Some(q)) if p.angle_between(q) < FLAT)
+                });
+        }
+        if node.touch.iter().any(Option::is_some) {
+            return false;
+        }
+        let (p, q) = (a.at.distance(node.at), node.at.distance(b.at));
+        let shorter = (p + q - a.at.distance(b.at)) / together;
+        let law = &self.laws[usize::from(before.law)];
+        let strain = 0.5 * (before.tension + after.tension) / law.stretch;
+        // Écart au trait qui joint ses voisins : invisible, il ne vaut pas un point de plus.
+        let line = b.at - a.at;
+        let off = (node.at - a.at).cross(line).length() / line.length().max(1e-9);
+        if off < STRAIGHT * law.radius
+            && line.dot(node.at - a.at) > 0.0
+            && line.dot(b.at - node.at) > 0.0
+        {
+            return true;
+        }
+        shorter < SHORTER.min(LOOSER * strain).max(1e-9) || (strain == 0.0 && shorter < SHORTER)
+    }
+
+    /// Déroule (`metres` > 0) ou enroule la corde par son premier bout.
+    pub fn feed(&mut self, metres: f64, grain: Grain) {
+        if !self.line || self.segments.is_empty() {
+            return;
+        }
+        let least = (0.2 * grain.longest).max(4.0 * self.laws[0].radius);
+        let first = &mut self.segments[0];
+        first.rest = (first.rest + metres).max(1e-4);
+        let clear = |n: &Node| !n.held && n.touch.iter().all(Option::is_none);
+        if metres < 0.0
+            && self.segments[0].rest < least
+            && self.nodes.len() > 3
+            && clear(&self.nodes[1])
+        {
+            self.merge(1);
+        }
+        self.renew();
+    }
+
+    /// Fait lâcher les brins trop tendus, un à un, et use ceux qui frottent. Rend la place (rang
+    /// de brin) d'une coupure faite pendant ce pas.
+    pub fn wear(&mut self) -> Option<usize> {
+        let mut cut = None;
+        let mut weaker = false;
+        for i in 0..self.nodes.len() {
+            let node = &self.nodes[i];
+            let mut work = 0.0;
+            for t in node.touch.iter().flatten().filter(|t| t.slips) {
+                work += t.rub.length() * t.slide();
+            }
+            if work <= 0.0 || !self.line {
+                continue;
+            }
+            let near = [i.checked_sub(1), (i < self.segments.len()).then_some(i)];
+            for k in near.into_iter().flatten() {
+                let s = &mut self.segments[k];
+                let law = &self.laws[usize::from(s.law)];
+                let length = s.rest.min(8.0 * law.radius);
+                let lost = 0.5 * law.wear * work / (law.section * length);
+                if lost > 0.0 && !s.cut() {
+                    s.whole = (s.whole - lost).max(0.0);
+                    weaker |= s.cut();
+                    cut = cut.or(s.cut().then_some(k));
+                }
+            }
+        }
+        for (i, s) in self.segments.iter_mut().enumerate() {
+            let law = &self.laws[usize::from(s.law)];
+            if s.cut() || law.rigid || s.tension <= law.strength * s.whole * 0.99 {
+                continue;
+            }
+            // Un brin lâche : les autres portent davantage, et suivent.
+            s.whole -= 1.0 / law.strands;
+            weaker = true;
+            if s.whole < 0.5 / law.strands {
+                s.whole = 0.0;
+                cut = Some(i);
+            }
+        }
+        if weaker {
+            self.renew();
+        }
+        cut
+    }
+}

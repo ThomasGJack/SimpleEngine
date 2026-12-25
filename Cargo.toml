@@ -62,6 +62,7 @@ members = [
     "crates/character",
     "crates/cloth",
     "crates/shader",
+    "crates/rope",
     "crates/seasons",
     "crates/sky",
     "crates/brain",
@@ -166,6 +167,7 @@ se_race = { path = "crates/race" }
 se_xr = { path = "crates/xr" }
 se_openxr = { path = "crates/openxr" }
 se_shader = { path = "crates/shader" }
+se_rope = { path = "crates/rope" }
 se_seasons = { path = "crates/seasons" }
 se_sky = { path = "crates/sky" }
 se_vcs = { path = "crates/vcs" }
