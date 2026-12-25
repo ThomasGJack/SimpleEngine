@@ -68,7 +68,7 @@ struct Lights {
 
 struct Material {
     base_color: vec4<f32>,
-    // rgb : émission, w : creux du relief, en part du côté de l'image (`relief.wgsl`).
+    // rgb : émission, w : creux du relief, en part du côté de l'image (`hollow.wgsl`).
     emissive: vec4<f32>,
     // x : metallic, y : roughness, z : 1 si texture de couleur. Avec des cartes, moyennes de
     // la matière (captures de sondes). w : grain du sol vu de près (`ground.wgsl`).
