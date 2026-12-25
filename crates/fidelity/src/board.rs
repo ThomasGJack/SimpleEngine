@@ -342,6 +342,7 @@ impl Board {
                         lines: &lines,
                         quality,
                         defect: options.defect,
+                        fresh: options.mode == Mode::Full,
                         assets: options.assets.as_deref(),
                     });
                     found.insert(((*quality).to_owned(), probe.name()), outcome);
