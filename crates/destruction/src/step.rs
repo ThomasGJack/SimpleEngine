@@ -2075,6 +2075,20 @@ fn around(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<(rp::ColliderHand
     found
 }
 
+/// Part de sa vitesse que `striker` donne à un morceau de masse `mass` (kg) en l'emportant avec
+/// lui : 1 pour ce que rien n'arrête (véhicule mû par le jeu), presque 0 pour un éclat contre une
+/// dalle.
+fn weight_against(physics: &Physics3d, striker: rp::ColliderHandle, mass: f64) -> f32 {
+    let world = physics.rapier();
+    let body = world
+        .colliders
+        .get(striker)
+        .and_then(rp::Collider::parent)
+        .and_then(|b| world.bodies.get(b))
+        .filter(|b| b.is_dynamic());
+    body.map_or(1.0, |b| single(b.mass() / (b.mass() + mass).max(1e-9)))
+}
+
 /// Solides qui portent ou calent un morceau : ceux qui le touchent, sans ce qui repose sur lui.
 fn holding(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<rp::ColliderHandle> {
     physics
@@ -2178,7 +2192,11 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
                                     || !still_under(physics, own, solid))
                         })
                     });
-                if lost || touching().any(|c| speed_of(physics, c) > TOUCH) {
+                let struck = |c| {
+                    let speed = speed_of(physics, c);
+                    speed > TOUCH && speed * weight_against(physics, c, body.mass()) > 0.5 * TOUCH
+                };
+                if lost || touching().any(struck) {
                     rest.supports = None;
                     rest.ticks = 0;
                     rest.around.2 = 0;
@@ -2230,11 +2248,16 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             }
             let sunk = |c: rp::ColliderHandle| {
                 let solid = physics.rapier().colliders.get(c);
+                let mobile = |s: &&rp::Collider| {
+                    let body = s.parent().and_then(|b| physics.rapier().bodies.get(b));
+                    body.is_some_and(rp::RigidBody::is_dynamic)
+                };
                 solid
+                    .filter(mobile)
                     .and_then(|s| gap(physics, own, s))
                     .is_some_and(|d| d < -SUNK)
             };
-            if rest.ticks < needed && touching().any(sunk) {
+            if rest.ticks < needed && rest.around.2 < 2 * WEDGED && touching().any(sunk) {
                 continue;
             }
             rest.supports = Some(
