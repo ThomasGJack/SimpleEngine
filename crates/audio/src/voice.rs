@@ -240,6 +240,8 @@ pub(crate) struct VoiceBuilder {
     pub stage: Arc<Stage>,
     /// Plus long retard à prévoir (s).
     pub max_delay: f32,
+    /// Sans les filtres des oreilles, même au casque.
+    pub simple: bool,
 }
 
 impl EffectBuilder for VoiceBuilder {
@@ -251,6 +253,7 @@ impl EffectBuilder for VoiceBuilder {
                 shared: self.shared,
                 stage: self.stage,
                 max_delay: self.max_delay.clamp(0.0, 3.0),
+                simple: self.simple,
                 seen: 0,
                 jump: 0,
                 started: false,
@@ -275,6 +278,7 @@ struct VoiceEffect {
     shared: Arc<VoiceShared>,
     stage: Arc<Stage>,
     max_delay: f32,
+    simple: bool,
     seen: u32,
     jump: u32,
     started: bool,
@@ -400,7 +404,11 @@ impl VoiceEffect {
         self.started = true;
     }
 
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
     fn block(&mut self, out: &mut [Frame], wet: &mut [f32]) {
         let n = out.len();
         let secs = n as f32 / self.rate;
@@ -443,14 +451,25 @@ impl VoiceEffect {
             }
 
             let mono = &mut self.mono[..n];
-            // Le plus vieil échantillon du bloc est à n − 1 du dernier écrit.
-            for (i, m) in mono.iter_mut().enumerate() {
-                let t = (i + 1) as f32 / n as f32;
-                let delay = (from + (path.delay - from) * t) * self.rate;
-                let back = delay + (n - 1 - i) as f32;
-                let gain = (level_from + (path.level - level_from) * t)
-                    * (fade_from + (self.fade - fade_from) * t);
-                *m = read_line(&self.line, self.write, back) * gain;
+            let steady = from == path.delay && level_from == path.level && fade_from == self.fade;
+            let back = from * self.rate;
+            if steady && self.simple {
+                // Rien ne bouge : l'échantillon le plus proche, sans calcul entre deux.
+                let start = self.write.wrapping_sub(n - 1 + back.round() as usize);
+                let gain = path.level * self.fade;
+                for (i, m) in mono.iter_mut().enumerate() {
+                    *m = self.line[start.wrapping_add(i) & mask] * gain;
+                }
+            } else {
+                // Le plus vieil échantillon du bloc est à n − 1 du dernier écrit.
+                for (i, m) in mono.iter_mut().enumerate() {
+                    let t = (i + 1) as f32 / n as f32;
+                    let delay = (from + (path.delay - from) * t) * self.rate;
+                    let back = delay + (n - 1 - i) as f32;
+                    let gain = (level_from + (path.level - level_from) * t)
+                        * (fade_from + (self.fade - fade_from) * t);
+                    *m = read_line(&self.line, self.write, back) * gain;
+                }
             }
             path.bank
                 .process(mono, &path.target.gains, slide, self.rate);
@@ -474,7 +493,7 @@ impl VoiceEffect {
             let filters = self
                 .filters
                 .as_ref()
-                .filter(|_| mode == Mode::Binaural)
+                .filter(|_| mode == Mode::Binaural && !self.simple)
                 .cloned();
             let Some(filters) = filters else {
                 let to = pan(path.direction);

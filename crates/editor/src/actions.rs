@@ -1048,6 +1048,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Fidélité",
         mcp: tools(&["fidelity_check"]),
     },
+    EditorAction {
+        label: "Commencer l'essai",
+        place: "Fidélité",
+        mcp: tools(&["sound_blind_test", "sound_reference"]),
+    },
     // Cinématique (phase 59)
     EditorAction {
         label: "Nouvelle (30 s)",

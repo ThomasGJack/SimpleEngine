@@ -96,6 +96,7 @@ mod replaced;
 mod script_events;
 mod senses;
 mod server;
+mod sound_reference;
 mod space;
 mod structure;
 mod talk;

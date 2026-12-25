@@ -1,0 +1,16 @@
+# Mesurez et pesez votre objet, puis corrigez les nombres (mètres et kilogrammes).
+name = "Verre de cuisine"
+sound = "verre.wav"
+source = "Enregistré par le mainteneur pour SimpleEngine, CC0"
+distance = 1.0
+keep = 0.25   # secondes gardées après le choc : arrêtez juste avant le premier rebond
+kind = "impact"
+floor = "ceramic_tile"
+drop = 0.5
+
+[object]
+material = "glass"
+radius = 0.035
+height = 0.10
+wall = 0.002
+mass = 0.20

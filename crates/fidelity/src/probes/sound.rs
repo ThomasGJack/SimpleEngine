@@ -1,10 +1,13 @@
 //! Sons mesurés sans les écouter : sons du monde (`world_sound_check`), son en relief
 //! (`audio_space_check`) et bruit du moteur (`vehicle_sound`).
 //!
-//! Mesures : « world/nom de la mesure », « relief/… » et « engine/régime ».
+//! Mesures : « world/nom de la mesure », « relief/… », « engine/régime » et, pour les objets
+//! réels frappés en laboratoire (`sound_reference`), « object/identifiant/pitch » ou
+//! « …/duration » : l'écart moyen, en pour cent.
 
 use glam::Vec3;
 use se_audio::contact::check_world_sounds;
+use se_audio::real::{check_object, measured_objects};
 use se_audio::{EngineSound, check_engine_sound, check_relief};
 
 use super::timed;
@@ -33,6 +36,9 @@ impl Probe for Sounds {
         if ask.wants("world/") {
             world(&mut out)?;
         }
+        if ask.wants("object/") {
+            objects(&mut out)?;
+        }
         if ask.wants("relief/") {
             relief(&mut out)?;
         }
@@ -54,6 +60,37 @@ fn world(out: &mut Vec<Reading>) -> Result<(), ProbeError> {
                 .within(Tolerance::Percent(f64::from(m.tolerance) * 100.0))
                 .costing(ms, "essai"),
         );
+    }
+    Ok(())
+}
+
+/// Écart moyen du calcul aux notes publiées de chaque objet.
+fn objects(out: &mut Vec<Reading>) -> Result<(), ProbeError> {
+    for object in measured_objects().map_err(failed)? {
+        let (check, ms) = timed(|| check_object(object));
+        let check = check.map_err(failed)?;
+        let id = &object.id;
+        let notes = |f: fn(&se_audio::real::NoteCheck) -> f32| -> Vec<[f64; 2]> {
+            (1_u32..)
+                .zip(&check.notes)
+                .map(|(i, n)| [f64::from(i), f64::from(f(n))])
+                .collect()
+        };
+        out.push(
+            Reading::new(format!("object/{id}/pitch"), f64::from(check.pitch_percent))
+                .drawn(Curve {
+                    x: "note".to_owned(),
+                    y: "hauteur (Hz)".to_owned(),
+                    measured: notes(|n| n.computed_hz),
+                    expected: notes(|n| n.measured_hz),
+                })
+                .costing(ms, "essai"),
+        );
+        if let Some(gap) = check.duration_percent {
+            out.push(
+                Reading::new(format!("object/{id}/duration"), f64::from(gap)).costing(ms, "essai"),
+            );
+        }
     }
     Ok(())
 }

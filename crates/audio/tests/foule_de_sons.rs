@@ -6,8 +6,8 @@ use std::path::Path;
 
 use glam::Vec3;
 use se_audio::contact::{
-    BodySpec, Burst, Explosion, Outline, WorldRub, WorldSound, WorldSoundKind, WorldSounds,
-    hear_knock,
+    BodySpec, Burst, Explosion, Outline, Support, WorldRub, WorldSound, WorldSoundKind,
+    WorldSounds, hear_knock,
 };
 use se_audio::{AudioEmitter, AudioEngine, Bus, Listener, SpatialAudio};
 use se_ecs::Transform3d;
@@ -50,6 +50,8 @@ impl Room {
             outline: Outline::Box(Vec3::splat(side)),
             mass,
             wall: None,
+            support: Support::Free,
+            fill: 0.0,
         };
         let sound = hear_knock(
             Library::builtin().unwrap(),
@@ -100,6 +102,8 @@ fn a_loud_crash_is_heard_over_a_rain_of_small_knocks() {
         outline: Outline::Box(Vec3::new(1.0, 2.0, 0.006)),
         mass: Some(30.0),
         wall: None,
+        support: Support::Free,
+        fill: 0.0,
     };
     let shard = BodySpec {
         outline: Outline::Box(Vec3::new(0.1, 0.1, 0.006)),
@@ -109,6 +113,7 @@ fn a_loud_crash_is_heard_over_a_rain_of_small_knocks() {
     room.world.resource_mut::<WorldSounds>().push(WorldSound {
         kind: WorldSoundKind::Break,
         position: Vec3::X * 2.0,
+        facing: None,
         bodies: [shard, whole],
         speed: 0.0,
         volume: 1.0,

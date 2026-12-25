@@ -81,7 +81,7 @@ pub use join::{JointEdit, add_joint, change_joint, joint_states, remove_joint};
 pub use joints::{
     Joint2d, Joint3d, JointKind, JointLine, JointMotor, JointState, Joints2d, Joints3d,
 };
-pub use knocks::{ContactKnocks, Knock, Rub};
+pub use knocks::{ContactKnocks, Knock, Rub, Stance};
 pub use layers::{CollisionLayer, CollisionMask};
 pub use momentum::{CharacterMotion, turn_toward};
 pub use near::{NearPoint, NearSolid};
