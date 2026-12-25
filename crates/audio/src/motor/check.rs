@@ -8,6 +8,7 @@ use serde::Serialize;
 use super::design::EngineSound;
 use super::drive::EarGearbox;
 use super::synth::{MotorState, Synth};
+use crate::spectrum::power;
 
 const RATE: u32 = 48_000;
 /// Points du spectre : 0,7 Hz près.
@@ -46,39 +47,14 @@ pub struct EngineSoundCheck {
 /// Puissance de chaque fréquence (fenêtre de Hann).
 fn spectrum(samples: &[f32]) -> Vec<f32> {
     let n = samples.len().min(POINTS).next_power_of_two();
-    let mut re: Vec<f32> = (0..n)
-        .map(|i| {
-            let w = 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos();
-            samples.get(i).copied().unwrap_or(0.0) * w * 4.0 / n as f32
-        })
-        .collect();
-    let mut im = vec![0.0_f32; n];
-    let bits = n.trailing_zeros();
-    for i in 0..n {
-        let j = i.reverse_bits() >> (usize::BITS - bits);
-        if i < j {
-            re.swap(i, j);
-        }
-    }
-    let mut size = 2;
-    while size <= n {
-        let half = size / 2;
-        for k in 0..half {
-            let (s, c) = (-TAU * k as f32 / size as f32).sin_cos();
-            for a in (k..n).step_by(size) {
-                let b = a + half;
-                let (x, y) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
-                (re[b], im[b]) = (re[a] - x, im[a] - y);
-                (re[a], im[a]) = (re[a] + x, im[a] + y);
-            }
-        }
-        size *= 2;
-    }
-    re[..n / 2]
-        .iter()
-        .zip(&im[..n / 2])
-        .map(|(a, b)| a * a + b * b)
-        .collect()
+    power(
+        (0..n)
+            .map(|i| {
+                let w = 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos();
+                samples.get(i).copied().unwrap_or(0.0) * w * 4.0 / n as f32
+            })
+            .collect(),
+    )
 }
 
 fn db(power: f32) -> f32 {
@@ -216,6 +192,33 @@ pub fn demo_drive(design: &EngineSound, top_speed: f32, inside: bool) -> Vec<f32
         t += dt;
     }
     out
+}
+
+/// Niveau de chaque ordre du moteur, tenu à `rpm` : multiples du demi-tour, jusqu'à trois fois
+/// l'ordre des explosions. dB sous le plus fort ; une mesure sans rapport avec la distance.
+#[must_use]
+pub fn engine_orders(samples: &[f32], rate: u32, rpm: f32, cylinders: u32) -> Vec<[f32; 2]> {
+    let power = spectrum(samples);
+    let hz = rate as f32 / (2 * power.len()) as f32;
+    let cycle = rpm.max(1.0) / 120.0;
+    let mut orders: Vec<[f32; 2]> = (1..=cylinders.clamp(1, 24) * 3)
+        .map(|k| {
+            // Le régime d'un vrai moteur tremble : on ramasse l'énergie autour de la raie.
+            let at = cycle * k as f32;
+            let low = ((at - 0.3 * cycle) / hz).max(1.0) as usize;
+            let high = (((at + 0.3 * cycle) / hz) as usize).min(power.len() - 1);
+            let sum = power.get(low..=high).map_or(0.0, |p| p.iter().sum());
+            [k as f32 / 2.0, db(sum)]
+        })
+        .collect();
+    let top = orders
+        .iter()
+        .map(|o| o[1])
+        .fold(f32::NEG_INFINITY, f32::max);
+    for o in &mut orders {
+        o[1] -= top;
+    }
+    orders
 }
 
 #[cfg(test)]

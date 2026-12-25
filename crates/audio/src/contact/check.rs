@@ -199,26 +199,16 @@ fn peak_near(sound: &Rendered, hz: f32) -> f32 {
         .unwrap_or(hz)
 }
 
-/// Facteur de perte d'une vibration de `hz` seule, mesuré à la vitesse où l'énergie qui reste
-/// baisse (intégration inverse de Schroeder, de −5 à −25 dB).
+/// Facteur de perte d'une vibration de `hz` seule : ce que perd son énergie entre la première
+/// et la seconde moitié du son, attaque et fondu de fin retirés.
 fn measured_loss(sound: &Rendered, hz: f32) -> f32 {
-    let mut left = 0.0_f64;
-    let mut energy: Vec<f64> = sound
-        .samples
-        .iter()
-        .rev()
-        .map(|s| {
-            left += f64::from(*s).powi(2);
-            left
-        })
-        .collect();
-    energy.reverse();
-    let when = |db: f64| {
-        let level = left * 10.0_f64.powf(-db / 10.0);
-        energy.partition_point(|e| *e > level) as f32 / RATE as f32
-    };
-    let t60 = 3.0 * (when(25.0) - when(5.0));
-    2.2 / (hz * t60.max(1e-6))
+    let end = sound.samples.len();
+    let steady = &sound.samples[(end / 20).min(480)..end - (end / 4).min(480)];
+    let half = steady.len() / 2;
+    let energy = |part: &[f32]| part.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
+    let fall = (energy(&steady[..half]) / energy(&steady[half..]).max(1e-30)).ln();
+    let decay = fall * f64::from(RATE) / (2.0 * half as f64);
+    decay as f32 / (PI * hz)
 }
 
 /// Barre suspendue de 40 cm : l'essai classique pour entendre une matière.
@@ -237,6 +227,7 @@ fn tap(bar: &SoundBody, hammer: &SoundBody) -> Strike {
     // Le petit marteau sonne bien plus haut que la barre : on n'écoute qu'elle.
     let bars = bar.modes().len();
     s.partials.truncate(bars);
+    s.thuds = [None; 2];
     s
 }
 

@@ -170,6 +170,18 @@ declare liquid: {
     at: (position: {number}) -> {position: {number}, wet: boolean, surface: number?, depth: number?, velocity: {number}?},
 }
 
+-- Corps humain : chair, muscles, chutes de référence
+declare body: {
+    -- Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
+    fall: (id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?) -> (),
+    -- Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
+    set: (id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?}) -> (),
+    -- Montre la peau, les muscles, le squelette, la déformation de la chair ou l'intérieur du corps, et active body.measure.
+    study: (id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside") -> (),
+    -- Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.
+    measure: (id: EntityId) -> {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?,
+}
+
 -- Gaz réels : pression, fuites, vérins, explosions
 declare gas: {
     -- Crée ou règle un volume de gaz réel : kind = "room", "tank", "balloon" ou "cabin" ; pression en bars au-dessus de l'air, température en °C.
@@ -257,9 +269,13 @@ declare vehicle: {
     -- Sonar du véhicule : "active" (par défaut) émet et mesure la distance, mais se fait entendre ; "passive" n'écoute que les bruits et ne donne qu'une direction.
     sonar: (vehicle: EntityId, mode: string?) -> {mode: string, under_water: boolean, sound_speed_ms: number, below_m: number, reach_m: number, contacts: {{id: EntityId, name: string?, bearing_deg: number, margin_db: number, range_m: number?, depth_m: number?, echo_s: number?, closing_ms: number?}}, heard_by: {EntityId}},
     -- Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
-    equip: (vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}) -> (),
+    equip: (vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?}) -> (),
     -- Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
-    equipment: (vehicle: EntityId) -> {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?},
+    equipment: (vehicle: EntityId) -> {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?},
+    -- Ce que fait chaque roue d'une voiture réaliste, dans l'ordre avant gauche, avant droite, arrière gauche, arrière droite : charge sur le sol (N, et au repos), débattement (mm), dérive et braquage (degrés), glissement (%, -100 quand elle bloque), vitesse et part de l'adhérence utilisée.
+    wheels: (vehicle: EntityId) -> {{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}},
+    -- Refait les essais de la vidéo de référence avec cette voiture, sans toucher à la scène, et rend le tableau : accélération, passages de rapport, freinage, braquage, virage et dos-d'âne. Quelques millisecondes : à appeler une fois, pas à chaque tick.
+    compare: (vehicle: EntityId) -> {ok: boolean, lines: {{trial: string, what: string, unit: string, measured: number, expected: number, low: number, high: number?, ok: boolean}}},
     -- Bouton du modèle que l'on regarde, ou portière dont on regarde la poignée, à portée de main ; nil sinon. À donner ensuite à vehicle.equip par press.
     control_at: (vehicle: EntityId, eye: {number}, direction: {number}) -> string?,
 }
@@ -267,15 +283,27 @@ declare vehicle: {
 -- Casse et corps mous : murs, vitres, caisses, objets déformables
 declare destruction: {
     -- Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
-    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
+    object: (args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, grain: string?, seed: number?, movable: boolean?, repair: boolean?}) -> EntityId,
     -- Frappe un objet cassable au prochain tick ; renvoie vrai s'il va céder.
     hit: (args: {id: EntityId, point: {number}?, direction: {number}?, speed: number?, mass: number?, radius: number?, material: string?, by: EntityId?}) -> boolean,
     -- Crée un objet mou (box, ball, capsule, cylinder) ou rend mou un objet existant. Il se déforme selon la rigidité réelle de sa matière, ou young (MPa).
     soft: (args: {id: EntityId?, name: string?, shape: string?, size: {number}?, position: {number}?, material: string?, young: number?, poisson: number?, density: number?, friction: number?, damping: number?, strength: number?, cells: number?, pinned: boolean?}) -> EntityId,
+    -- Pose une machine d'essai qui casse une matière, courbe en direct (trial : tension, compression, bending, impact), ou relance celle de id.
+    bench: (args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, duration: number?, run: boolean?, progress: number?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}) -> EntityId,
+    -- Essaie une matière par le calcul seul : courbe, force, contrainte et écart avec la valeur mesurée (expected).
+    test: (args: {of: EntityId?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}) -> any,
     -- Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
-    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any},
+    state: (args: {id: EntityId?}) -> {breakable: {any}, broken: {any}, soft: {any}, benches: {any}, breaks: {any}, problems: {any}, totals: any},
     -- Limite les débris gardés, les morceaux par objet et le débit par joueur.
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
+}
+
+-- Budget de temps : limiter une simulation, voir ce qui est allégé
+declare detail: {
+    -- Limite le temps d'une image (frame_ms), des règles du jeu (game_ms) ou d'une famille de simulations (system et ms) ; 0 retire la limite. eased dit ce qui est allégé et l'erreur que cela coûte.
+    settings: (args: {frame_ms: number?, game_ms: number?, system: string?, ms: number?, everything: boolean?}) -> {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}},
+    -- Coût, niveau et erreur de chaque simulation à détail variable, et ce qui est allégé faute de temps.
+    state: (args: {}) -> {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}},
 }
 
 -- Vaisseaux spatiaux : orbites, amarrage, passagers
@@ -362,6 +390,8 @@ declare scene: {
     load: (path: string, keep: {EntityId}?) -> (),
     -- Recommence la scène en cours depuis le début, au tick suivant.
     restart: () -> (),
+    -- Vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois (de 0.01 à 4). Tout ralentit ensemble, physique comprise, et le résultat reste le même. Sans effet en ligne.
+    speed: (speed: number) -> (),
     -- Scène en cours (« scenes/niveau1.sescene »), ou nil si elle n'est pas enregistrée.
     current: () -> string?,
     -- Scènes du jeu, triées par nom.
@@ -594,6 +624,10 @@ declare anim: {
     hold: (id: EntityId, item: EntityId, bone: string?) -> (),
     -- Retire les mains posées, le regard ou les objets tenus ; tout si what est absent.
     release: (id: EntityId, what: ("hands" | "gaze" | "items")?) -> (),
+    -- Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.
+    stride: (id: EntityId, on: boolean?) -> (),
+    -- Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.
+    gait: (id: EntityId, on: boolean?) -> {kind: "standing" | "walking" | "running", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?,
 }
 
 -- Console

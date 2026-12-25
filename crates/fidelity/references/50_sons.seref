@@ -1,0 +1,192 @@
+version = 1
+id = "sons"
+title = "Sons du monde et relief"
+order = 50
+
+[[line]]
+id = "choc-caisse"
+title = "Caisse tombée à plat : vitesse du choc"
+unit = "m/s"
+probe = "sound"
+measure = "world/vitesse du choc d'une caisse à plat"
+source = "√(2 g h)"
+
+[[line]]
+id = "barre-note"
+title = "Barre d'acier de 40 cm : note"
+unit = "Hz"
+probe = "sound"
+measure = "world/note d'une barre d'acier de 40 cm"
+source = "Euler-Bernoulli, barre libre"
+
+[[line]]
+id = "barre-note-2"
+title = "Barre d'acier de 40 cm : deuxième vibration"
+unit = "Hz"
+probe = "sound"
+measure = "world/deuxième vibration de la barre"
+source = "Euler-Bernoulli, barre libre"
+
+[[line]]
+id = "bille-contact"
+title = "Bille d'acier : durée du contact"
+unit = "µs"
+probe = "sound"
+measure = "world/durée du contact d'une bille d'acier"
+source = "Hertz"
+
+[[line]]
+id = "perte-acier"
+title = "Amortissement de l'acier"
+unit = ""
+probe = "sound"
+measure = "world/amortissement de « steel »"
+source = "facteur de perte du matériau (bibliothèque des matières réelles)"
+
+[[line]]
+id = "perte-verre"
+title = "Amortissement du verre"
+unit = ""
+probe = "sound"
+measure = "world/amortissement de « glass »"
+source = "facteur de perte du matériau (bibliothèque des matières réelles)"
+
+[[line]]
+id = "perte-chene"
+title = "Amortissement du chêne"
+unit = ""
+probe = "sound"
+measure = "world/amortissement de « wood_oak_white_white »"
+source = "facteur de perte du matériau (bibliothèque des matières réelles)"
+
+[[line]]
+id = "perte-plexiglas"
+title = "Amortissement du plexiglas"
+unit = ""
+probe = "sound"
+measure = "world/amortissement de « pmma »"
+source = "facteur de perte du matériau (bibliothèque des matières réelles)"
+
+[[line]]
+id = "perte-caoutchouc"
+title = "Amortissement du caoutchouc"
+unit = ""
+probe = "sound"
+measure = "world/amortissement de « rubber »"
+source = "facteur de perte du matériau (bibliothèque des matières réelles)"
+
+[[line]]
+id = "relief-retard"
+title = "Retard d'une oreille à l'autre, pire direction"
+unit = "µs"
+tolerance = "60 µs"
+probe = "sound"
+measure = "relief/time"
+source = "Woodworth, tête sphérique"
+
+[[line]]
+id = "relief-500"
+title = "Écart de niveau entre les oreilles à 500 Hz, pire direction"
+unit = "dB"
+tolerance = "4 dB"
+probe = "sound"
+measure = "relief/level_500"
+source = "sphère de Duda et Martens"
+
+[[line]]
+id = "relief-1000"
+title = "Écart de niveau entre les oreilles à 1 000 Hz, pire direction"
+unit = "dB"
+tolerance = "4 dB"
+probe = "sound"
+measure = "relief/level_1000"
+source = "sphère de Duda et Martens"
+
+[[line]]
+id = "relief-direction"
+title = "Direction reconnue en tournant la tête"
+accept = [80.0, 100.0]
+unit = "%"
+probe = "sound"
+measure = "relief/recognized"
+source = "critère de la phase 129 : 80 % au moins"
+
+[[line]]
+id = "piece"
+title = "Pièce de brique : réverbération, pire bande"
+unit = "s"
+tolerance = "10 %"
+probe = "sound"
+measure = "relief/room"
+source = "Sabine"
+
+[[line]]
+id = "porte"
+title = "Porte de bois fermée : aigus perdus en plus des graves"
+accept = [6.0, 30.0]
+unit = "dB"
+probe = "sound"
+measure = "relief/door"
+source = "loi de masse ; critère de la phase 129 : 6 dB au moins"
+
+[[line]]
+id = "distance-retard"
+title = "Bruit lointain : retard"
+unit = "s"
+tolerance = "0.001 s"
+probe = "sound"
+measure = "relief/delay"
+source = "distance / vitesse du son"
+
+[[line]]
+id = "doppler"
+title = "Source qui passe : fréquence entendue"
+unit = "Hz"
+tolerance = "0.2 %"
+probe = "sound"
+measure = "relief/doppler"
+source = "Doppler"
+
+[[line]]
+id = "plaque-dural"
+title = "Plaque de duralumin frappée : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/plaque_dural_1_9mm/pitch"
+source = "Ege, Boutillon et David (2009), arXiv:0909.0885, tableau 2 ; critère de la phase 195"
+
+[[line]]
+id = "plaque-acier"
+title = "Plaque d'acier frappée : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/plaque_acier_5mm/pitch"
+source = "Free Vibration of Steel Plate Under Free-Free Condition ; critère de la phase 195"
+
+[[line]]
+id = "plaque-alu"
+title = "Plaque d'aluminium pendue et frappée : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/plaque_alu_1_5mm/pitch"
+source = "Castro, Zenodo, doi:10.5281/zenodo.7758683, CC BY 4.0 ; critère de la phase 195"
+
+[[line]]
+id = "verre-a-pied"
+title = "Verre à pied frappé : écart moyen des notes"
+accept = [0.0, 5.0]
+unit = "%"
+probe = "sound"
+measure = "object/verre_a_pied/pitch"
+source = "Acta Acustica 10 (2026), aacus250111, tableau 1 ; critère de la phase 195"
+
+[[line]]
+id = "verre-a-pied-duree"
+title = "Verre à pied frappé : écart moyen des durées"
+accept = [0.0, 25.0]
+unit = "%"
+source = "Acta Acustica 10 (2026), aacus250111, tableau 1 ; critère de la phase 195"
+phase = 195

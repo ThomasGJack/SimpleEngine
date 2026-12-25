@@ -967,6 +967,24 @@ Limites connues, à reprendre par la phase indiquée : destruction et corps mous
 | Limites de l'écoulement complet | Un film plus mince qu'une cellule n'est pas suivi ; la croûte de lave est étalée sur une cellule ; deux versements s'ignorent ; un corps mobile écarte le liquide mais n'en reçoit pas encore la poussée ; angle de contact unique (46°) faute de mesures par matière ; absent du navigateur | À reprendre |
 | Limites connues | Une seule hauteur d'eau par case (pas deux étages) ; un seul liquide par étendue ; la lave ne refroidit pas et ne blesse pas les personnages ; les gouttes sont placées au millimètre jusqu'à 10 km du centre du monde, à 8 mm près à 100 km (les étendues, elles, coulent pareil partout) | À reprendre si un jeu en a besoin |
 
+## Liquides à détail variable (phase 185) — 2026-12-25
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| « 3 ms par image » | Lu comme le temps que les liquides **ajoutent** à l'image du banc. L'image entière et ce que coûte le décor seul sont toujours donnés à côté | Le décor du banc prend à lui seul 5 à 6,7 ms sur le PC fixe : l'image entière ne peut pas passer sous 3 ms, même sans liquide |
+| Gros au cœur | Les particules du cœur fusionnent par huit, là où le remplissage est régulier, et se divisent dès qu'elles approchent de la surface, d'un objet ou d'un écoulement brusque ; masse et élan exacts. La grille garde une seule taille de cellule | Aux budgets du jeu (16 000 cellules au plus en haute), le vrai cœur est petit : une grille plus grosse au milieu ferait gagner moins de 20 % et ajouterait des raccords. Partout ailleurs, la fusion rendait les éclaboussures 8 à 10 % trop basses |
+| Pression | Gradient conjugué préconditionné par niveaux (McAdams et al., 2010), à partir de 1 000 cellules | 94 tours ramenés à 5 dans une cuve de 36 000 cellules, pour le même résultat |
+| Pas de temps | 1/120 s au plus ; 1/60 s pour les liquides épais seulement | À 1/60 s, l'eau perdait de l'énergie et manquait deux lois |
+| Finesse | Choisie d'après la taille à l'écran, par crans d'un tiers d'octave ; quand le budget manque, ce qui se voit le moins grossit d'abord | Avant, tout devenait deux fois plus gros d'un coup |
+| Nappe, chute, nappe | Au bord d'une marche de plus de 12 cm, près d'un œil, l'eau de la nappe passe par un bec en fente, tombe en volume complet, puis revient à la nappe. En solo, l'eau est vraiment retirée puis rendue ; en ligne, le serveur garde tout dans la nappe et chaque client n'ajoute que l'image de la chute | Une seule quantité d'eau, comptée une fois. Les niveaux en ligne ne dépendent pas du détail affiché |
+| Grandes chutes | Une chute dont les cellules seraient plus grosses que les deux tiers de l'épaisseur de la lame reste une nappe | Trop grossière, elle serait plus laide que la nappe ; les grandes rivières sont à la phase 197 |
+| Couture entre nappe et chute | La nappe est coupée au bord d'une chute ouverte ; le sol vu sous l'eau s'assombrit par la même loi partout (Lekner et Dorf, 1988), une seule fois quand deux eaux se recouvrent ; un film se voit dès 0,5 mm au lieu de 2 | Un rideau doublait la chute, et le sol changeait de teinte d'un calcul à l'autre |
+| Bord d'une chute | Épaisseur de 0,715 fois la hauteur critique (Rouse, 1936) quand l'eau arrive calme | La dernière case de la nappe donnait une lame trop mince, et la chute ne s'ouvrait pas |
+| Verser sans réglage | Un liquide nommé, sans jet, tombe en filet droit dont le débit suit la grosseur. Sur un sol sec, un verre ou un liquide épais garde le calcul complet au lieu d'une nappe de cases de 10 cm. Un autre liquide versé là où l'étendue est sèche a sa propre étendue | « Verse du miel sur la table puis inonde la rue » : avant, le miel devenait une nappe grossière et l'eau était refusée |
+| Masse sur une heure | Essai à part (`an_hour_of_falls_that_open_and_close_loses_nothing`, un quart d'heure de calcul) : 180 passages entre nappe et chute, 0,0007 % d'écart au pire | Trop long pour la suite habituelle ; à relancer quand `drops/falls.rs` ou `drops/full.rs` change |
+| Seau posé dans une flaque | Une goutte ne rejoint la nappe que si aucun objet mobile ne la sépare du sol de cette nappe | L'eau d'un seau, plus basse que la flaque autour, passait dans la flaque à travers le fond : le seau se vidait tout seul |
+| Vidéo de référence | Pas encore reçue : les lois publiées servent de juge. Elle permettra de régler le grain de la surface, la mousse, la teinte et la vitesse des filets | Les lois donnent le mouvement, pas le goût de l'image |
+
 ## Gaz, pression et pneumatique (phase 156) — 2026-12-22
 
 | Sujet | Décision | Raison |
@@ -2536,6 +2554,17 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Rapport avec la phase 99 | Elle reste : fréquence par objet entier. La 184 agit à l'intérieur d'un objet | Les deux gains s'ajoutent |
 | Budgets chiffrés | Objectifs, pas mesures ; les coûts actuels des liquides viennent du PC fixe, le 2026-12-23 | À confirmer au début de chaque phase, dans la même séance que la mesure de départ |
 | Origine des techniques | Les nôtres ou des articles cités, aucun code repris | Règle du mainteneur |
+| Premier système branché | Les objets mous de la phase 119, dans la part « jeu » : le budget compte un coût de référence, pas le temps mesuré | Le serveur doit donner le même résultat sur toutes les machines |
+| Marge des objets mous | 0,06, 0,03, 0,0075 ou 0 (calcul complet) ; 0,0075 d'office pour un objet de 60 cm, 0,03 pour un objet de 30 cm | À 0,015, sur 96 chutes d'un bloc de 60 cm sur un autre, celui du haut finissait en moyenne 10 mm plus loin qu'au calcul complet, contre 4 mm à 0,0075, dans le bruit de la mesure. Cela coûte 14 % de plus sur un bloc et 25 % sur un tas. Pour deux blocs de 30 cm, l'écart moyen est de 5 mm en haut et de 1 mm en bas |
+| Juger un tas | Écart comparé à celui du calcul complet lâché 0,1 mm plus haut | Un tas est chaotique : le calcul complet lui-même ne retrouve pas sa place |
+| Juger un bloc posé sur un autre | Moyenne de 24 chutes décalées de quelques millionièmes de mètre, comparée à celle du calcul complet : 6 mm pour le bloc du bas, la moitié de l'écart du calcul complet avec lui-même pour celui du haut | Un bloc tombé à plat ne penche d'aucun côté et l'arrondi décide : le calcul complet seul finit à 12 ou à 20 mm selon ce décalage, ou selon le système. Une seule chute passait sous Linux et échouait sous Windows |
+| Cadence des objets mous calmes | Inchangée : quatre calculs par sous-pas, même au repos | À trois ou à deux, une balle finissait 20 à 90 cm plus loin, pour un gain d'un quart au plus |
+| Partage entre les fils | Un objet mou isolé est résolu en entier par un seul fil | À quatre fils, près de la moitié du temps se perdait à s'attendre entre deux étapes |
+| Temps d'une image | Un seul réglage pour le rendu et les simulations ; tiré de l'écran d'office, et un tick entier y est compté | Deux budgets séparés se disputeraient la même image |
+| Limite impossible | Appliquée au mieux, et la réponse dit ce que coûte le calcul le plus grossier | La refuser laisserait sans limite ; la promettre serait faux |
+| Vue des zones | Une boîte par zone, du bleu (grossier) au vert (au plus fin) ; rouge quand la limite fait dépasser l'erreur permise | Se lit sans légende, et le rouge ne sert qu'aux vrais défauts |
+| Objets mous sous un budget trop court (phase 184) | Deux niveaux de secours de plus : moins de sous-pas pendant un choc, forces plus approchées. Le coût prévu compte 2,5 fois un vol pour un objet posé, 4,3 fois pour un choc | Un choc coûte cinq fois un vol et le budget l'ignorait. Mesuré : pires pointes divisées par 2,6 ; ces niveaux ne servent que si une limite l'exige |
+| Limite impossible à tenir | La tolérance s'arrête là où plus rien ne s'allège, et la limite manquée est annoncée | Tolérer davantage ne ferait rien gagner et retarderait le retour au détail normal |
 
 ## Scripts en ligne — 2026-12-23
 
@@ -2618,6 +2647,65 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Portée des dérivations | Seulement ce que le moteur utilise ; les autres (`Bundle`, `SystemParam`, `QueryData`…) refusent avec un message qui dit quoi écrire | Moins de code à maintenir, et jamais d'erreur sur un crate introuvable |
 | Nom d'erreur | `se_ecs::error::SystemError` au lieu de `BevyError` | Le nom d'origine ne sort pas de `se_ecs` |
 | Dépendances de `se_ecs_derive` | `syn`, `quote`, `proc-macro2` | Outils habituels des dérivations, déjà compilés par `serde` ; rien n'entre dans les programmes livrés |
+| Banc de l'ECS (étape 2) | `banc_ecs`, à part de `banc_cpu` ; un processus par nombre de fils | `banc_cpu` mesure des règles du jeu ; le nombre de fils ne se choisit qu'une fois par processus |
+| Part de l'ECS dans le tick | Relevée au profileur, en temps de calcul de tous les fils, pas en durée du tick | Le code de l'ECS est fondu dans les systèmes par le compilateur : un chronomètre par étape ne le voit pas |
+| Ordre des améliorations de l'étape 3 | D'abord le lancement des systèmes en parallèle, puis la suppression et l'ajout ou le retrait de composants à un million d'objets | Ce que le premier relevé désigne ; à confirmer sur le PC fixe |
+
+Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
+
+| Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 78 ns | 86 ns |
+| Créer par lot | 44 ns | 46 ns |
+| Supprimer dans le désordre | 171 ns | 409 ns |
+| Parcourir en lecture | 1,4 ns | 3,5 ns |
+| Accès au hasard | 13 ns | 53 ns |
+| Ajouter puis retirer un composant | 209 ns | 577 ns |
+| Trouver ce qui a changé | 0,5 ns | 0,5 ns |
+
+Lancer un système vide coûte environ 50 ns sur un fil, et 5 à 6 µs avec l'exécuteur parallèle : 100 systèmes prennent alors 0,6 ms par tick.
+
+| Partie mesurée | Part de l'ECS | Le reste |
+|---|---|---|
+| `banc_cpu`, ville de 1,06 million d'objets, 1 fil | 3,4 % | Navigation 93 % |
+| `banc_cpu`, foule de 20 000 marcheurs, 1 fil | 4,0 % | Navigation 87 % |
+| Ville RP sans joueur, partie lancée | 26 % | Ville vivante 22 %, circulation 16 % |
+
+Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign_ids` interroge à chaque tick tous les composants connus pour chaque objet sans identifiant, dont les ressources. La première carte du vent, calculée d'un bloc au deuxième tick, bloquait la partie environ deux secondes ; elle est exclue de ce relevé.
+
+Corrigé le même jour, sans changer un seul bit de l'état du monde (Ville RP, Dernier Virage et neuf parties enregistrées avant) :
+
+| Endroit | Choix | Effet sur la machine de 4 cœurs |
+|---|---|---|
+| Carte du vent | Cases rangées en damier : une couleur ne dépend que de l'autre, donc plusieurs fils et calcul par paquets sans changer l'ordre des additions. Tous les cœurs seulement quand la partie attend la carte | 2,35 s à 0,53 s ; 0,81 s sur un seul fil. Ouverture de Ville RP : 2,7 s à 1,1 s |
+| Mémoire de travail du vent | Environ dix nombres par case au lieu de sept pendant le calcul, toujours en un seul bloc rendu à la fin | Le prix du damier : environ 20 Mo de plus pendant le calcul de la plus grande carte |
+| Voisins dans une foule | Recopiés case par case, tri par comptage, table de hachage pour les files | 4 à 14 % de la navigation selon la scène et la séance |
+| Numérotation des objets | On part des composants de l'objet, une poignée, et non des centaines que connaît le registre | Dans le bruit de mesure sur le tick de Ville RP |
+| Essai non gardé | Parcourir les agents case par case au lieu de l'ordre des identifiants | Aucun gain mesurable |
+
+Mesures sur le PC fixe (Ryzen 7 9800X3D, Windows 11), le même jour, entre le moteur d'avant la phase (096850ef) et celui-ci (302f6b60). Médiane de cinq passages alternés pour `banc_cpu`, de trois pour Ville RP :
+
+| Mesure | Avant | Après | Écart |
+|---|---|---|---|
+| `banc_cpu`, ville, 1 fil | 1,97 ms | 1,68 ms | -15 % |
+| `banc_cpu`, ville, 16 fils | 0,79 ms | 0,69 ms | -13 % |
+| `banc_cpu`, 20 000 piétons, 1 fil | 3,84 ms | 3,08 ms | -20 % |
+| `banc_cpu`, 20 000 piétons, 16 fils | 2,35 ms | 1,88 ms | -20 % |
+| Ville RP sans joueur, tick 600 | 3,35 ms | 3,19 ms | -5 % |
+| Ouverture de Ville RP et quatre ticks | 1,61 s | 0,77 s | deux fois moins |
+| Compilation du serveur, une seule mesure | 316 s | 320 s | +1,5 % |
+
+Rejeu sous Windows : neuf parties enregistrées avec le moteur d'avant, identiques sur 200 ticks à 1, 4 et 16 fils ; Ville RP identique sur 400 ticks.
+
+| ECS seul, PC fixe | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 54 ns | 46 ns |
+| Supprimer dans le désordre | 69 ns | 139 ns |
+| Parcourir en lecture | 0,4 ns | 0,4 ns |
+| Lire un objet par son entité | 5,9 ns | 8,4 ns |
+| Ajouter puis retirer un composant | 10,5 ns | 11 ns |
+
+Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils ou plus, soit 29 fois plus. C'est la première chose à améliorer dans l'étape 3. L'ajout et le retrait de composants, lents sur la machine du nuage, ne le sont pas ici : ils passent après la suppression.
 
 ## Licences des briques embarquées — 2026-12-24
 
@@ -2655,6 +2743,10 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Pixels par exécution dans la liste | Deux, comme sans liste | Avec un seul, une vue où 90 % des pixels sont à éclairer coûtait un tiers de rayons en plus. Mesuré sur RTX 5070 Ti : 8,2 → 7,1 ms de lumière en moyenne, image identique |
 | Bord où le rayon et la scène tramée ne voient pas le même objet | Le rayon l'emporte si les deux objets sont connus des deux côtés dans les pixels voisins (`shared_edge`) | La scène tramée y restait et laissait des points clairs. Un objet absent des rayons (personnage, herbe) la garde |
 | Reflet net sur une petite surface courbe | Deuxième mémoire de lumière, à cases huit puis trente-deux fois plus larges, sans l'éclairage direct (`CACHE_WIDE`, `CACHE_WIDER`) ; les autres cases ne sont lues qu'après 256 tirages ; toutes sont lues avec un décalage au hasard, la plus large au point même quand la lecture décalée tombe à côté de l'objet (sans décalage, ses cases se voyaient en carrés près de l'angle des murs) | Une boule de chrome montre des murs que rien d'autre ne visite : leurs cases fines ne se remplissaient jamais |
+| Reflet net en mouvement | Sous une rugosité de 0,06, l'image d'avant est cherchée à la distance médiane que les pixels voisins trouvent dans cette image, et oubliée si elle montrait un objet à une autre distance ; le pixel est alors calculé à chaque image | La distance moyenne hésitait entre l'objet et le fond : traînée derrière chaque objet reflété. De 0,06 à 0,15 (sol mouillé), quatre tirages du passé restent, sinon le sol est granuleux. Écarté : la distance du seul pixel (un rayon isolé effaçait un bon passé) |
+| Vitre vue par la caméra | Le reflet et la vue au travers sont suivis tous les deux ; la part opaque du verre reçoit le soleil à chaque tirage | Tirés au hasard, les rares reflets clairs mouchetaient la vitre |
+| Points isolés dans les reflets par rayons (haut) | Ce qu'un pixel a de plus que ses voisins est partagé entre les neuf pixels autour de lui | Coupés, ils assombrissaient les longs reflets : écart 16,5 au lieu de 14,4 (sur 255) dans la rue mouillée ; partagés, 14,3 |
+| Capture avec anticrénelage temporel | 16 images de la scène figée (`CAPTURE_FRAMES`) | Une image isolée n'a qu'un échantillon par pixel : lignes fines et nuages en pointillés, que le jeu ne montre pas |
 | Moyenne d'un reflet net | Chaque nouveau tirage compte double (`SHARP_GROWTH`) | Les tirages des premières images, faits avant que la mémoire de lumière soit remplie, restaient en points clairs à l'arrêt |
 | Départ des essais du banc | `--start game` commence comme un jeu | L'image isolée du départ (64 tirages sans mémoire de lumière) pesait dans la moyenne et cachait l'effet de ces réglages |
 
@@ -2666,3 +2758,170 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
 | Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
 | Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
+
+## Marcher et courir comme une personne (phase 190) — 25 décembre 2026
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Un nouveau composant, `Stride` | La foulée se calcule d'après le déplacement de l'entité ; les cycles d'une personne captée donnent le style | Un clip joué plus ou moins vite glisse dès que la vitesse, la taille ou la direction change |
+| Départ du réglage `motion` | `nervous` | Les jeux existants ne changent pas, et une touche doit d'abord répondre |
+| Élan du mode réaliste | 4,5 m/s², à ajuster | La fiche ne donne que l'arrêt (1,25 s, 1,60 m) ; ce choix atteint l'allure de marche en un quart de seconde |
+| Virage | Le corps tourne à 150°/s au plus et ralentit à 0,55 m/s au-delà de 45° ; la hanche y ajoute 40 à 70°/s | Fiche `15_marche.md`, virage de 91° : 200°/s au plus au bassin |
+| Essais de la marche | Arrêt, virage et escalier joués à douze moments du pas, sur cinq personnages | Un essai unique passait par chance : trois arrêts sur quatre glissaient de 1 à 3 cm |
+| Dépassement d'une articulation | Signalé au-delà de 5° pendant un dixième de seconde, ou de 30° à tout instant | Un demi-tour en pleine foulée dépasse un instant la moyenne publiée, sans que l'œil le voie |
+| Tirs sur un personnage à `Stride` | Tête, torse et bras jugés sur l'animation commune ; jambes jugées sur quatre moments du pas | Les pas naissent du chemin vu par chaque machine : serveur et tireur n'ont pas les mêmes au même instant. Tout le monde doit juger pareil |
+| Demi-tour instantané du mode nerveux | Au-delà de 460°/s, le corps tourne d'un bloc, pieds compris ; ses appuis se lèvent de 3,5 cm pendant 0,12 s pour le suivre | Personne ne tourne aussi vite sur ses appuis : garder les pieds au sol croisait les jambes pendant une demi-seconde, et les faire pivoter au ras du sol traînait la semelle de 20 cm au départ de la course. Il reste en moyenne moins d'un vingtième de seconde, surtout en pleine course |
+| Modèle qui regarde vers +Z (Mixamo) | Retourné par `Stride`, sauf assis ; rien ne change sans `Stride` | Le contrôleur, les PNJ et le réseau dirigent tous l'avant −Z : un personnage importé avançait à reculons. Limite : son geste pour se relever d'une chute physique n'est pas encore retourné |
+| Course nerveuse à 6 m/s, changement de touche | Le glissement n'est pas jugé pendant l'instant où la vitesse saute (0,15 s) ; ailleurs, 2,5 cm au plus à 6 m/s, 1 cm à la marche | Passer de 6 m/s à zéro ou tourner de 90° en un pas de temps n'est faisable par aucune jambe. Un escalier pris à cette allure n'a pas de mesure humaine : la pointe d'un pied en l'air peut y traverser une marche un instant |
+| Émote de tout le corps | Le personnage est debout quand elle s'efface | Deux écrans pouvaient reprendre la marche sur un pied différent |
+| Réception d'un escalier | Moyenne des pics de la descente | La fiche donne une valeur pour l'essai entier, pas marche par marche |
+| Taille | Même nombre de Froude : vitesses en racine de la longueur de jambe | Loi connue de la marche ; aucune animation à refaire |
+| Limites d'articulation | Hanche en extension 23° partout ; pied fléchi à 40° et tourné de 25° à 45° quand il porte le corps, 20° et sans rotation pendant une chute | Valeurs publiées, citées dans `crates/anim/src/anatomy.rs` ; les anciennes coupaient une marche normale. Le poids du corps plie la cheville deux fois plus que ses muscles : laisser 40° à un corps qui tombe envoyait ses pieds dans les marches (24 défauts sur 3 600 chutes, 13 avec 20°) |
+| Joueurs en ligne | `Stride` donné à l'arrivée, retiré si le jeu pose un `AnimGraph` ou `Allure` | Un débutant l'a sans réglage ; un jeu qui a ses propres animations les garde |
+| Recherche du sol | Rien n'est cherché sur un sol plat, au loin ou pour un personnage assis | Le coût ne dépend que des pieds qui vont se poser |
+| Mouvements captés dans le moteur | Trois cycles de la base CMU, 45 Ko, cités dans `LICENCES.txt` | Libres d'usage, y compris dans un jeu vendu ; seule la revente des données elles-mêmes est interdite |
+
+## Chair, muscles et chutes de référence (phase 181) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où la chair agit | Deux fois : des coussins amortis sur les os du ragdoll (serveur), et une nappe de cellules par membre pour l'image (client) | Le choc doit être juste pour tout le monde ; la forme de la peau n'est que de l'image et ne coûte rien au réseau |
+| Calcul de la forme | Une grille par membre (8 × 6 à 24 × 16 cellules), volume rendu autour des appuis, et non les corps mous de `se_destruction` | Cent corps doivent tenir en quelques millisecondes ; le volume est gardé à 0,03 % près sur les sept chutes |
+| Peau et décor | Le décor arrête aussi la peau au moment du dessin | Une cellule est trop large pour suivre une arête de marche. Au plus 0,5 mm dans le décor, contre 5 permis |
+| Gonflement des muscles | Fait à l'envoi de la chair au GPU, d'après la tension | Aucun calcul de plus dans la nappe |
+| Muscles sans ragdoll | Tension qu'il faut pour tenir la pose animée et suivre son mouvement | Un personnage qui marche n'a pas de couples physiques |
+| Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
+| Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
+| Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
+| Départ de la réception roulée | 1,9 m/s vers l'avant et 1,8 vers le haut, au lieu de 2,6 et 1,0 | L'ancien départ finissait assis 3 fois sur 72, avec le bassin à +10 %. Le nouveau : 49 fois sur 72, bassin à +4 %, force à +2 % |
+| Membre couché contre une marche | Deux rayons de côté cherchent la deuxième surface quand les trois sondes voient le même sol | Le bassin couché contre la poutre ne voyait que le sol : sa peau entrait de 9 mm dans le bois, 0,5 mm maintenant |
+| Test de la chute à 100 km (proposé, remplace les bornes de la phase 113) | 40 chutes lointaines comparées à leur jumelle du centre, et à la même chute du centre dont la poussée change d'un millionième de m/s. Médianes : 0,2 mm au plus tant que les pieds appuient ; ensuite, moins de deux fois l'écart du centre | Une seule direction jugeait le hasard : après les nouvelles limites elle donnait 1,3 mm pour 1 permis au tick 15, et jusqu'à 1,4 m après deux secondes pour 0,6 permis. Mesuré : 0,04 mm au loin et au centre avant les chocs, 12,8 et 8,5 mm ensuite, 0,84 et 0,80 m à deux secondes. La distance n'ajoute presque rien aux chocs |
+| Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
+| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Avec la hanche de la phase 190 : 13. Les corps qui glissaient en se relevant ont, eux, été corrigés |
+| Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
+
+Écarts à la vidéo, relus avec la cheville de la phase 190 : le bassin est à 7 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit assis comme sur la vidéo dans deux départs sur trois (49 sur 72, vitesse de départ changée de 0,14 m/s au plus), sur le dos sinon ; après l'escalier, il finit sur le dos ou assis, genoux pliés, selon le départ.
+
+## Tableau de fidélité (phase 192) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place | Crate `se_fidelity`, sans carte graphique ; le client y ajoute les sondes de lumière | Les bancs de calcul tournent partout, et un jeu ne charge rien de tout cela |
+| Tolérances | Celles des essais qui existaient déjà ; les fiches de référence pour les autres | Le tableau mesure, il ne règle rien |
+| Ligne rouge | Hors tolérance, ou écart qui grandit de plus d'un quart de la tolérance face à la version la plus juste gardée | Comparer à la dernière version laisserait passer une dérive lente |
+| Historique | Un fichier par machine, hors du dépôt ; une ligne rouge n'y entre pas | L'alerte reste jusqu'à la correction, ou jusqu'à ce que l'écart soit accepté exprès |
+| « Proche » | Aucun écart au-delà de deux fois sa tolérance | Au-delà, c'est « à revoir » |
+| Voiture, virage à la limite | 10 % autour de l'équilibre de Coulomb, 5 % pour le freinage | Aucun essai ne portait de seuil. Mesuré : 7 % et 2 % ; la loi ignore le roulis et la dérive des pneus |
+| Courbe mesurée | La ligne porte le point le plus loin de sa loi | Une moyenne cacherait un instant faux |
+| Bancs de lumière, d'images et de vitesse | Leur calcul passe dans `client::fidelity` ; les exemples et le test l'appellent | Une seule mesure : le tableau ne peut pas dire autre chose que le banc |
+| Lumière en qualité basse, moyenne et haute | Suivie, sans tolérance promise : seule une hausse alerte | L'écart de 0,05 est l'objectif des phases 121 et 151, écrit pour l'ultra. La haute échange de la justesse contre de la vitesse : 0,05 à 0,16 mesuré sur RTX 5070 Ti le 25 décembre 2026 |
+| Lumière mesurée comme en jeu | 1080p, joueur là depuis 60 images ; référence de 4 096 tirages en ultra, 512 ailleurs | Une image isolée ne montre pas ce qu'un joueur voit. À 2 048 tirages, le grain de la référence compte encore pour 0,028 face à une de 8 192 (relevé sur RTX 5070 Ti), plus de la moitié de l'écart permis |
+| Images de référence de la lumière | Gardées dans `perf/references` ; refaites en mode complet, ou si la scène, le préréglage ou le path tracer change | Le tout premier mode court les dessine et dure plus longtemps ; les suivants ne mesurent que le moteur |
+| Images clés | `golden_capture` garde aussi la scène ; le tableau redessine cette copie | Un changement de niveau n'est pas une perte de fidélité ; sans la scène, l'image ne se rejoue pas |
+| Miel et eau versés ensemble | 16,7 ms par image et 1 % d'images en retard au plus, sur une vraie carte graphique seulement | C'est l'objectif de 60 images par seconde de `banc_ecoulement` |
+| Défaut « lampe » | Lampes doublées dans la salle aux lampes seulement | Le défaut volontaire doit rougir ses lignes et aucune autre |
+| Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
+| Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |
+| Jeux distribués | Le tableau n'y est pas compilé | Il ne sert qu'à créer |
+
+## Dix essais de physique de référence (phase 179) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du banc | Crate `se_trials`, au-dessus de la physique, du vent, des liquides et des véhicules | Les essais ont besoin des quatre ; `se_physics` ne peut dépendre d'aucun des trois autres |
+| Vol d'un objet libre | Rapier modifié : quand ni contact ni articulation n'a changé la vitesse d'un corps pendant un sous-pas, sa position avance à la vitesse moyenne et non à la dernière | L'ancien calcul retardait le vol d'un demi-sous-pas interne : saut de Jupiter 3,4 % trop bas, pour 2 % permis. La parabole est exacte, et la correction de rebond de la phase 150 n'a plus à compenser ce retard. Les corps mous gardent leur calcul, et la 2D aussi |
+| Frottement de départ et de glissement | `sliding_friction`, facultatif, sur `Collider3d` ; deux vrais matériaux gardent celui de leur couple | L'essai donne 0,4 puis 0,3 sans matière. Sans ce champ, un créateur devait trouver deux matériaux qui conviennent |
+| Glissement compté comme de l'adhérence | Jusqu'à 1 cm/s | Le solveur laisse ce peu de jeu à un objet poussé d'un coup ; il lui faisait perdre son frottement de départ dès 92 % de la force |
+| Objets creux | `hollow` ne change que l'inertie | Le poids reste celui de `density` : passer un objet de plein à creux ne change qu'une chose à la fois |
+| Traînée, eau et aile des essais | Portées par les objets de l'essai (`ImposedDrag`, `PhysicsTrial`), eau à 1000 kg/m³ dans le projet | Le jeu garde ses lois : air à 1,204 kg/m³, traînée selon la forme et la vitesse, eau à 998,2 kg/m³ |
+| Scène sans `Environment` | Toujours pas d'air, sauf si un objet porte `ImposedDrag` : l'air y est alors calme | Donner un coefficient de traînée et ne voir aucun effet serait un piège. Les dix scènes n'ont pas d'`Environment` : ni vent, ni brume, ni soleil de midi devant une caméra à 80 m |
+| Poids d'un objet posé sans réglage | 100 kg/m³ dans l'éditeur et par MCP, ou la matière réelle de l'objet ; un fichier ou un script qui n'en dit rien garde 1 | Caisses et ballons des essais font 40 à 85 kg/m³. Changer la valeur des fichiers aurait alourdi cent fois les objets des jeux existants |
+| Test d'effondrement d'un immeuble (phase 160) | Le chaînage voisin de la partie qui tombe peut casser ou non | Des gravats le frôlent : selon le tick de départ, il cassait déjà deux fois sur huit avant le changement du vol, trois fois sur huit après |
+| Repos des gravats | Un morceau posé supporte qu'un appui rampe de 5 cm sous lui tant qu'il le touche sans s'y enfoncer de plus de 1 cm ; un morceau calé qui reste 3 s dans 5 cm et 10° est posé, même s'il tremble ; ce qui repose sur lui n'est pas un appui | Sur 32 effondrements (endroit et tick différents), des morceaux bougeaient encore à 40 s dans 20 tas (15 avant la phase 179), aucun désormais. Un plateau mû par le jeu libère toujours ce qu'il porte au bout de 1 cm |
+| Choc qui réveille un gravat posé | Jugé à la vitesse qu'il lui donnerait en l'emportant (0,25 m/s), donc selon les deux masses, et non à la seule vitesse de ce qui le touche | Un éclat de 200 kg qui tremblait réveillait une dalle de plusieurs tonnes toutes les secondes, et le tas avec elle |
+| Gravat enfoncé dans un voisin | Pas figé tant que ce voisin est mobile, 6 s au plus ; figé sans attendre si le voisin est déjà posé | Le calcul ne sait pas toujours les séparer : il tremblait sans fin contre un morceau qui ne bougerait plus |
+| Poussée d'un gravat posé | Comptée au plus 1,5 fois son poids quand on juge si un élément tombé casse | Figé de travers dans un tas, il presse comme un coin : 25 kN pour 6 kN de poids. Une ruine cassait ainsi une poutre juste après un redémarrage |
+
+**Coût.** Banc de la phase 117 (4000 corps, dont 1000 brassés, un seul fil), 14 mesures de chaque version en alternance : 19,5 ms par tick avant, 18,8 ms après, à 0,3 ms près. Pas de surcoût mesurable.
+
+**Avion posé sans réglage.** Il quitte la piste à 28,3 m/s, et celui de l'atelier à 35,4 m/s ; l'essai 09 attend 30.
+
+**Écarts expliqués.** La feuille A4 de l'essai 01 met 5,9 s dans l'air au lieu de 5,1 : la référence lui impose un balancement et une dérive ; à plat, avec la même traînée, la formule donne 5,9 s. Dans l'essai 06, les boules roulent après l'impact, alors que la référence les fige. Dans l'essai 07, le solveur de la référence est en 2D : seul le nombre de caisses emportées se compare.
+
+## Voiture comparée à une référence (phase 182) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Berline de la vidéo | Nouveau modèle `propulsion` ; `berline` (traction) ne change pas | Les jeux existants gardent leur voiture |
+| Volant moteur | Réglage `flywheel` : 1 pour cette berline, 0 ailleurs | L'inertie du moteur compte quand l'embrayage est fermé ; les autres voitures gardent leur comportement |
+| Obstacles | Bosse de 80 cm sur 11 cm, passée à 14,5 km/h | La vidéo ne le dit pas : cherché une fois pour que les roues arrière décollent et que l'avant dépasse deux fois sa charge |
+| Finesse du calcul | Choisie roue par roue avec `se_detail`, comparée au calcul le plus fin | Moins de 0,4 % d'écart sur chaque ligne, trois fois moins d'instructions |
+| Voiture garée | Endormie jusqu'à ce qu'on la conduise, la heurte ou change son sol | Un parking ne doit rien coûter |
+| Couper les aides | Touche G en course ; coupe aussi le volant qui contre-braque tout seul | Sans cela, la voiture se rattrapait encore à la place du conducteur |
+| Flèches de charge | Touche F4 | F9 montre déjà les collisions |
+| Ralenti | Le jeu entier, en solo seulement ; les ticks restent identiques | En ligne, le serveur décide du temps |
+| Mesures par roue | Relues dans l'état de la voiture quand on les demande | Rien de plus sur le réseau ni en mémoire |
+| Sol de la démo | Quadrillage dessiné par un shader, fondu dans l'horizon selon l'inclinaison du regard | Une texture scintillait au loin |
+
+## Soleil, lune et étoiles exacts (phase 211) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place des astres | Séries et tables maison (`tools/ciel/ephemerides.py`), ajustées sur l'éphéméride DE423 du JPL | Aucune dépendance de plus. Écart au pire, sur cent lieux et dates de 1950 à 2100 : soleil 0,004°, lune 0,008°, planètes 0,046° ; levers et couchers à 4 s |
+| Référence des essais | DE423 lue par Skyfield, et non le site Horizons | Horizons calcule avec la même famille d'éphémérides du JPL ; le site n'était pas joignable. La différence attendue est bien plus petite que la tolérance |
+| Catalogue d'étoiles | Coordonnées, éclats et couleurs de Wikidata, en CC0 (`tools/ciel/etoiles.py`) | Un jeu fait avec SE doit pouvoir être vendu. Le Bright Star Catalogue interdit de redistribuer une version modifiée, Hipparcos et Gaia interdisent l'usage commercial, HYG impose sa licence |
+| Tri du catalogue | 8 784 étoiles jusqu'à la magnitude 6,5 ; éclat déduit de Gaia ou de l'infrarouge s'il manque en visible, couleur déduite du type spectral ; amas et novas écartés ; une étoile double devient un seul point | Comparé à HYG sans rien en reprendre : 2 % des étoiles manquent, presque toutes plus faibles que 4,5, et 1,5 % ont plus de 0,3 magnitude d'écart |
+| Calcul à chaque image | Oui, sans mémoire d'une seconde | Il prend une dizaine de microsecondes, et une capture ne dépend pas de l'image d'avant |
+| Dessin des étoiles | Rangées dans les cases d'un cube et lues par le shader du ciel | Aucun appel de dessin de plus, rien le jour ; elles passent derrière les nuages et dans les reflets de l'eau |
+| Image de référence `rue_nuit` | Refaite | Seul le ciel change : de vraies étoiles, plus fines, remplacent les points tirés au hasard |
+| Voie lactée | Rangée sur le même cube que les étoiles, lue en une prise lissée ; en plein jour, le shader ne regarde que le disque du soleil | Sur la Radeon 780M, quatre lectures et la trigonométrie coûtaient 1 ms par image la nuit |
+| Coût mesuré | RTX 5070 Ti, 1920×1080, médianes de six passes : nuit étoilée 0,36 → 0,39 ms, clair de lune et nuages 1,15 → 1,18 ms, ciels de jour +0,01 ms au plus | Limite de la phase : 0,1 ms. Le lac agité (3,13 → 3,28 ms) reste incertain : les passes des deux versions se chevauchent |
+| Éclat à l'écran | Points et voie lactée renforcés, œil qui s'ouvre dans le noir | Un écran n'a ni le noir ni la finesse de l'œil : sans cela, Orion ne se reconnaît pas. Les rapports d'éclat entre étoiles restent les vrais |
+| Bleu du crépuscule | Ajouté à la lumière de l'air quand un vrai ciel est choisi | Le calcul de l'air ne suit la lumière que sur un rebond : le ciel devenait brun dès le coucher |
+| Éclipse totale | Le soleil garde 0,6 % de sa force, et la couronne apparaît | L'horizon reste clair autour de l'ombre, et l'œil s'habitue vite |
+| Sans ville choisie | Les étoiles d'une nuit de juillet à 46° nord ; la lumière de nuit ne change pas | Les scènes existantes gardent leur image |
+| Calendrier | Vrai calendrier avec un lieu réel, années de 365 jours sinon ; l'heure mène la date | Les saisons déjà en place ne bougent pas, et la lune ne saute pas à minuit |
+| Heure d'été | Règles d'aujourd'hui, appliquées depuis 1980, pour les villes connues | Les règles anciennes changeaient presque chaque année ; `utc_offset` permet de les donner |
+| Lunes inventées | Elles suivent le chemin du soleil, en retard selon leur âge | Une lune pleine se lève au coucher du soleil, comme la nôtre, sans réglage |
+
+## Casser comme en laboratoire (phase 204) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Calcul de l'essai | Fissure cohésive dans une poutre à charnière fissurée ; courbe de Yun et Gardner et striction pour les métaux ; fibres empilées pour le bois | La courbe entière se calcule assez vite pour être refaite par chaque joueur, et retrouve quinze poutres publiées à 15 % près |
+| Machine dans la scène | Un composant `TestBench` : l'essai demandé et son avancement. Serveur et clients refont la même courbe | Rien d'autre à envoyer ni à enregistrer |
+| Chute brusque de la force | La machine n'avance que dans un sens : la force tombe sans course | C'est ce qu'enregistre une vraie machine quand le verre ou le bois rend son énergie |
+| Verre trempé en jeu | Au plus `max_pieces` paquets dans la physique ; les dés sont dessinés dessus, puis en tas | Une vitre de 1 m² fait plus de 30 000 morceaux : le nombre compté est juste, sans autant de corps |
+| Verre feuilleté | L'objet reste entier, avec sa fissure, tant que le film n'est pas percé (énergie d'un verre P2A, EN 356) | Le film tient les éclats : les simuler ne changerait rien à l'écran |
+| Largeur d'une fissure | Dessinée environ dix fois plus large qu'une fissure naissante | Elle doit prévenir le joueur avant la rupture |
+| Bois et verre sous charge lente | Pas de fissure visible avant de céder | La courbe calculée n'en montre pas ; l'usure par des coups répétés, elle, se voit |
+| Usure | Règle de Miner, coup par coup | Assez pour « il finit par casser », sans suivre chaque cycle |
+| Essais ConcreteTBF | Pas encore comparés | Site de données bloqué au moment du travail ; les poutres de Hoover et Bažant et de García-Álvarez servent de référence |
+| Morceau poussé puis reposé | Sa place est renvoyée si elle a changé de plus de 2 cm | Reposé avant l'envoi suivant, il restait 11 cm trop loin chez les joueurs |
+| Fissures d'un bâtiment | Envoyées par huitièmes de profondeur | Un effondrement dépassait 20 Ko/s par joueur |
+| Poteau de béton heurté par une voiture | Elle garde au moins 0,7 de sa vitesse (0,8 avant) | Le test passait parce que la limite de 800 débris effaçait le poteau avant le contact ; il pèse 780 kg |
+| Gravats qui glissent encore | Comparés à part des morceaux posés dans le test en ligne (30 cm contre 5 cm) | Déjà vrai dans le lot 23 seul : quelques morceaux coincés bougent encore après 40 s, six fois sur huit |
+| Détail variable (phase 184) | Aucun lien pour l'instant | Un objet fissuré est un seul solide et un trait : il n'y a pas de détail à réduire |
+| Mur frappé très fort | L'énergie qui traverse un mur de béton, de pierre ou de brique l'écrase : loi CEA-EDF (Berriaud, 1978). 1 % de cette énergie ouvre des fissures | Une demi-tonne à 90 km/h ne laissait que 12 pans de 1 m² ; elle en fait maintenant 203. La loi est mesurée sur du béton armé, de 20 à 200 m/s : la brique, la pierre et les chocs plus lents la prolongent. Le 1 % est une valeur choisie. Rien ne change pour le verre et le bois, ni pour la vitesse gardée par ce qui frappe |
+| Débit des morceaux | Ils laissent d'avance aux objets de quoi prendre moitié plus | Les morceaux partaient en rafale, puis les objets qui cassent prenaient encore 3 Ko/s dans la même seconde : 20,3 Ko/s pour sept voitures dans sept obstacles, 19,0 après |
+
+## Sons de référence (phase 195) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| RealImpact | Rien n'en est repris, ni dans le dépôt ni pour régler | Son code est sous licence MIT, mais aucune licence n'est donnée pour ses données ; la question posée aux auteurs est sans réponse |
+| Références à la place | Notes et amortissements publiés dans des articles : plaques d'aluminium, de MDF, de duralumin et d'acier, verre à pied | Des nombres cités avec leur source, aucun enregistrement |
+| Enregistrements libres de Zenodo | Une plaque d'aluminium frappée en 25 points (doi:10.5281/zenodo.7758683, CC BY 4.0) : ses notes sont relevées, les fichiers ne sont pas dans le dépôt | Dimensions, matière et montage connus. Écartés : bouteille, seau et boîte (2563718), sans dimensions et coupés à 56 ms ; moteurs (18777405), sans régime ni distance |
+| Ce qui a réglé le calcul | Aluminium de 2 mm et MDF (amortissement, contact de l'air). Pour le verre, l'épaisseur et la hauteur, non publiées, sont retrouvées par ses quatre premières notes | Les autres valeurs servent de preuve. `tuned` et `fitted` le disent dans `objets_mesures.toml` |
+| Plaque d'aluminium | Dimensions de l'article gardées, pas sa masse (190,5 g) | Avec ces dimensions elle pèserait 756 g : les deux ne vont pas ensemble |
+| Son « mesuré » d'un de ces objets | Refait à partir des nombres, et annoncé comme tel | Ce n'est pas un enregistrement : il n'entre pas dans l'essai à l'aveugle |
+| Appui | Quatre cas : en vol, lâché, posé, tenu | Les pertes ajoutées par un appui et par une main sont des valeurs choisies, pas mesurées |
+| Pas | Poids posé en 30 ms, plancher quatre fois plus lourd que ses planches ; 75 kg et semelle de caoutchouc par défaut | *Acta Acustica* 2021, plancher de bois. Sur une dalle, 110 kg ne sonnent pas plus fort que 50 : le choc dure plus longtemps |
+| Cent chocs à la fois | Les 16 plus forts passent par les filtres d'oreille ; les autres gardent volume, distance, air et côté | Sous 16 sons plus forts, le relief fin ne se distingue pas ; c'est un choix, pas une mesure d'écoute |
+| Enregistrements d'un projet | Fiche obligatoire avec la source et sa licence ; niveau comparé seulement si le micro est étalonné | Un son sans origine ne doit pas entrer dans un jeu ; un niveau de téléphone ne veut rien dire |
+
+**Écarts mesurés.** Hauteur des notes, en moyenne, avec l'ancien calcul entre parenthèses : aluminium 2,0 % (91), MDF 2,7 % (96), duralumin 0,9 % (45), acier 2,6 % (92), verre 2,9 %, aluminium de Zenodo 3,1 % (89), relevé après la fin du réglage. Durée : aluminium 13 %, MDF 10 %, verre 50 %, aluminium de Zenodo 132 %, duralumin 356 %.
+
+**Écarts expliqués.** Les notes graves du verre durent 8 à 66 % de trop, les plus aiguës plus du double. La plaque de duralumin était tenue par des élastiques, qui l'amortissent ; le calcul la laisse libre. Celle de Zenodo porte un capteur, son câble et du ruban adhésif, qui expliquent sans doute une partie de l'écart : ce n'est pas vérifié. La ligne « durées » du verre reste en attente dans le tableau de fidélité.
+
+**Coût.** Cent chocs sur un seul cœur, par bloc de 10 ms : 3,8 à 5,6 ms avant, environ 2 ms après, sur la machine d'essai partagée (Xeon à 2,1 GHz). Sur le PC fixe (Ryzen 7 9800X3D, 345f74eb) : 0,93 à 0,95 ms en cinq mesures, pour 1 ms permise ; la marge est mince. Refaire la mesure : `cargo test --release -p se_audio --test cent_contacts -- --nocapture`.

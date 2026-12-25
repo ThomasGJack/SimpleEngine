@@ -32,11 +32,16 @@ pub mod creator;
 pub mod crowd_view;
 pub mod damage_view;
 pub mod demo;
+mod detail_budget;
 mod drops_view;
 pub mod effects3d;
 mod electric_view;
 pub mod flag_view;
+pub mod flesh_view;
 mod flow_view;
+// Le tableau de fidélité (phase 192) reste hors des jeux distribués.
+#[cfg(feature = "mcp")]
+pub mod fidelity;
 pub mod frame_blend;
 mod frame_gap;
 pub mod game;
@@ -52,6 +57,7 @@ mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;
+mod study_view;
 // Build de distribution (sans MCP) : même interface, mais le type ne peut pas être construit.
 #[cfg(not(feature = "mcp"))]
 #[path = "mcp_runtime_off.rs"]
@@ -94,6 +100,7 @@ pub mod view3d_texture;
 pub mod voice_talk;
 pub mod vr;
 mod warmup;
+mod wheel_view;
 pub mod wind_sound;
 pub mod world_map;
 pub mod world_panels;

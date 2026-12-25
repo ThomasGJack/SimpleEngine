@@ -194,6 +194,7 @@ impl Fixture {
             &mut engine,
             &json!({
                 "Name": "Héros", "Transform3d": { "translation": [0, 0.4, 0] },
+                "Model3d": { "model": "models/personnage.glb" },
                 "RigidBody3d": {}, "Collider3d": { "shape": { "capsule": { "radius": 0.4, "half_height": 0.5 } } },
                 "Zone": { "radius": 3.0 }, "Data": { "vie": 100 },
                 "Senses": {},

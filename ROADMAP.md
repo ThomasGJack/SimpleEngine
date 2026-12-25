@@ -245,7 +245,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
-- **État (2026-12-24) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Restent le grain visible d'une boule chromée dans une pièce de jour, quelques points clairs au bord de l'écran quand la caméra bouge et l'écart en mouvement (0,073 dans la rue mouillée). Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-25) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Les traînées derrière les objets vus dans un miroir ou à travers une vitre et les vitres mouchetées sont corrigées (mesure sur le PC fixe à faire). Restent un peu de grain sur une boule chromée en mouvement et l'écart en mouvement (0,071 dans la rue mouillée avant ces corrections). Chiffres dans `docs/lumiere.md`.
 
 ### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -282,7 +282,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-24) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent l'écart à la référence, que les techniques augmentent encore un peu (0,005 au plus à l'arrêt, 0,007 en mouvement dans la rue), et le grain d'une boule chromée. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-25) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent à prouver que l'écart à la référence n'a augmenté sur aucune scène depuis la fin de la phase 121, avec les mêmes images de référence (les techniques seules en ajoutent 0,005 au plus à l'arrêt), et le grain d'une boule chromée en mouvement. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
@@ -423,7 +423,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** test de 24 h, coupures provoquées de la base, du serveur et du réseau, rapport automatique.
 - **Validé si :** 1000 bots pendant 24 h : mémoire stable, aucune perte d'inventaire, tick sous 50 ms.
-- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. L'essai de 24 h, commencé le même jour sur le serveur OVH, dira si cette montée s'arrête ; son résultat sera ajouté ici.
+- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. **Essai de 24 h** (main `e567e756`, serveur OVH, 24 au 25 décembre 2026, mêmes réglages) : réussi sur les quatre critères. Mémoire : 97 Mo au départ, 185 Mo après 1 h, 189 Mo après 4 h, 193 Mo après 9 h, 198 Mo après 16 h, 201 Mo après 24 h (maximum 201 Mo) : la montée ralentit, d'environ 0,6 Mo par heure après la mise en route à 0,3 Mo par heure sur les 8 dernières heures. 4 310 650 objets suivis, aucun perdu ; 1 727 735 ticks, aucun en retard, 6,3 ms en moyenne, 26 ms au pire ; 95 coupures provoquées, toutes rattrapées en 1,4 s au plus ; aucune erreur dans le journal.
 
 ## Bloc AK — Interface en jeu
 
@@ -588,7 +588,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AP — Physique vérifiée
 
-### [ ] Phase 179 — Dix essais de physique de référence
+### [x] Phase 179 — Dix essais de physique de référence
 - **Vague :** feuille de route 3
 - **Pourquoi :** le banc de la phase 150 compare le moteur à des formules, surtout à l'arrivée. Le mainteneur a fourni dix essais complets, avec l'état de chaque objet à chaque image et une vidéo pour l'œil. Ils couvrent aussi ce que ce banc ne teste pas : l'air, l'eau, le roulement, les autres gravités et l'aile.
 - **Référence :** [`docs/reference-physique/`](docs/reference-physique/README.md). Les CSV font foi ; les vidéos servent au contrôle visuel. Le README donne les paramètres, les tolérances et les limites.
@@ -619,6 +619,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** les lois ajoutées ou corrigées pour passer les dix essais allongent de moins de 2 % le calcul de la physique du banc de la phase 117 ; hors essai, les mesures ne coûtent rien ;
   - **débutant :** une balle, une caisse ou un avion posé avec ses réglages de départ se comporte comme dans les essais, sans choisir ni masse volumique, ni frottement, ni sous-pas ;
   - par MCP, « vérifie la physique du moteur » lance les dix essais et rend un tableau lisible ; une capture de chaque scène est comparée à la vidéo au même instant.
+- **État (2026-12-25) :** fait. Les dix essais passent à 60 et à 20 ticks par seconde (`se_trials`, outil MCP `physics_trials`) ; leurs scènes sont dans `demos/essais-physique`, cadrées comme les vidéos. Le vol d'un corps libre est maintenant exact, et le banc de la phase 117 ne ralentit pas (19,5 ms avant, 18,8 ms après). La feuille A4 dans l'air reste indicative. Choix et écarts : `docs/decisions.md`.
 
 ## Bloc AQ — Habiller son jeu
 
@@ -773,6 +774,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
+- **État (25 décembre 2026) :** codée, reste à mesurer sur le PC fixe. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Reste : coût de miel et eau, de cinq liquides et de la cascade en 1080p sur le PC fixe ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
 - **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
@@ -929,7 +931,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
 
-### [ ] Phase 190 — Marcher et courir comme une personne
+### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)
 - **Pourquoi :** les personnages marchent, tournent et montent des marches, mais rien ne compare leur vitesse, leurs appuis et leur poids au sol à ceux d'une vraie personne.
 - **Référence :** fiche [`15_marche.md`](docs/references-calculees/docs/15_marche.md), mouvements captés d'une personne de 1,755 m et 80 kg.
@@ -964,6 +966,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** l'analyse fermée ne coûte rien ; la pose des pieds de cent personnages proches prend moins de 0,5 ms par image sur le PC fixe ;
   - **débutant :** un personnage neuf ou importé, de 1,20 à 2,10 m, marche, court, tourne et monte un escalier sans glisser, avec les seules touches du modèle de jeu ;
   - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
+- **État (2026-12-25) :** fait. Le composant `Stride` marche, court, tourne, s'arrête et prend les escaliers dans les tolérances du tableau, à douze moments du pas et de 1,20 à 2,10 m ; `gait_check` (MCP) rend le tableau, ce qui cloche et l'image. Sur le PC fixe (Ryzen 7 9800X3D), les pieds de cent personnages proches prennent 0,06 ms par image. Limites : à 6 m/s, un pied peut glisser de 2,5 cm, et de plus à l'instant où un jeu nerveux change de direction d'un coup ; un modèle Mixamo qui se relève d'une chute physique n'est pas encore retourné.
 
 ### [ ] Phase 191 — Feu comparé aux lois publiées
 - **Vague :** feuille de route 3 (après la phase 184)
@@ -1022,6 +1025,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le mode court dure moins de 3 minutes sur le PC fixe ; le tableau n'ajoute rien au temps d'image d'un jeu ;
   - **débutant :** le panneau dit en une phrase par sujet « fidèle », « proche » ou « à revoir », avec une image ou une courbe ; aucun réglage n'est demandé ;
   - par MCP, « est-ce que mon moteur est toujours fidèle ? » rend le tableau, les lignes rouges et leur cause probable.
+- **État :** en cours. Le tableau répond par commande, par MCP et dans l'éditeur ; les bancs cités et les dix essais de la phase 179 y sont, et les trois défauts volontaires rougissent leurs lignes. Sur le PC fixe (RTX 5070 Ti, 2026-12-25), deux lancements de suite donnent les mêmes verdicts. Il reste à confirmer que le mode court tient sous 3 minutes depuis que la lumière est mesurée en 1080p (4 min 9 s avant allègement), et à publier la page de résultats.
 
 ### [ ] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
@@ -1116,6 +1120,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent sons de contact en même temps prennent moins de 1 ms d'un cœur par bloc de 10 ms de son, sur le PC fixe ;
   - **débutant :** un objet posé dans la scène avec sa matière a le bon son sans fichier audio à chercher ;
   - par MCP, « compare le bruit de ce verre à la référence » rend l'écart, les deux spectres et les deux sons.
+- **État (25 décembre 2026) :** tout est codé, sauf la preuve par de vrais enregistrements. RealImpact ne porte pas de licence sur ses données : rien n'en a été repris. Le calcul est jugé contre six objets mesurés en laboratoire, dont quatre n'ont pas réglé le calcul (`docs/decisions.md`). Reste à faire : dix objets enregistrés, un moteur à régime connu, l'essai à l'aveugle, et la durée des notes, encore trop longue pour un verre à pied et une plaque pendue. Coût tenu sur le PC fixe : 0,95 ms au pire.
 
 ## Bloc AW — Nature vérifiée
 
@@ -1724,6 +1729,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
+- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Restent le suivi du banc dans le tableau de fidélité (phase 192) et les étapes 3 à 5.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;

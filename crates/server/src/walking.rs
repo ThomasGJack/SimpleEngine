@@ -1,16 +1,17 @@
 //! Marche et course des joueurs réglées en cours de partie : outil MCP `walk_settings`, et allure des joueurs
-//! donnée à leur graphe d'animation ([`GraphFeed`]).
+//! donnée à leur graphe d'animation ([`GraphFeed`]) ou à leur foulée ([`give_stride`]).
 
 use glam::DVec3;
-use se_anim::{AnimAssets, AnimGraph};
+use se_anim::{Allure, AnimAssets, AnimGraph};
 use se_command::EntityId;
-use se_ecs::Transform3d;
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
-use se_ecs::query::QueryState;
+use se_ecs::query::{Added, Or, QueryState, With, Without};
+use se_ecs::system::{Commands, Query};
 use se_ecs::world::World;
+use se_ecs::{Model3d, Transform3d};
 use se_mcp::{Permission, ToolContent, ToolDef, ToolHints};
-use se_net::WalkState;
+use se_net::{Player, WalkState};
 use se_vehicle::{Seated, VehicleState};
 use se_walk::{ServerCharacters, WalkConfig};
 use serde_json::{Map, Value, json};
@@ -20,7 +21,8 @@ use crate::GameServer;
 type Out = Result<(Vec<ToolContent>, String), String>;
 
 /// Réglages de l'allure ; la taille du corps, elle, se règle avant de lancer le serveur.
-const FIELDS: [&str; 7] = [
+const FIELDS: [&str; 8] = [
+    "motion",
     "sprint_speed",
     "acceleration",
     "braking",
@@ -36,8 +38,9 @@ pub fn tool_defs() -> Vec<ToolDef> {
     let positive = json!({ "type": "number", "minimum": 0 });
     vec![ToolDef {
         name: "walk_settings",
-        description: "Lit ou règle la marche et la course des joueurs. Sans argument : réglages en vigueur. `sprint_speed` : vitesse en tenant Maj, en multiple de la marche (défaut 1 = on ne court pas ; 2 à 3 pour une course réaliste) ; `acceleration` et `braking` : élan et freinage en m/s² (défaut 0 = immédiat ; 8 et 12 pour un corps qui a du poids) ; `stamina` : secondes de course avant l'essoufflement (défaut 0 = sans limite) ; `stamina_recovery` : secondes pour récupérer ; `crouch_speed` : part de la vitesse gardée accroupi ; `jump_height` en mètres. Appliqué tout de suite à tous les joueurs ; `previous` donne les valeurs d'avant, à renvoyer pour annuler. Pour garder un réglage après un redémarrage : section [character] du .seserver.",
+        description: "Lit ou règle la marche et la course des joueurs. Sans argument : réglages en vigueur. `motion` : `nervous` (défaut, obéit tout de suite) ou `realistic` (élan, arrêt en plusieurs pas, ralentit avant de tourner et dans un escalier ; `acceleration` et `braking` ne servent alors pas) ; `sprint_speed` : vitesse en tenant Maj, en multiple de la marche (défaut 1 = on ne court pas ; 2 à 3 pour une course réaliste) ; `acceleration` et `braking` : élan et freinage en m/s² (défaut 0 = immédiat ; 8 et 12 pour un corps qui a du poids) ; `stamina` : secondes de course avant l'essoufflement (défaut 0 = sans limite) ; `stamina_recovery` : secondes pour récupérer ; `crouch_speed` : part de la vitesse gardée accroupi ; `jump_height` en mètres. Appliqué tout de suite à tous les joueurs ; `previous` donne les valeurs d'avant, à renvoyer pour annuler. Pour garder un réglage après un redémarrage : section [character] du .seserver.",
         schema: json!({ "type": "object", "properties": {
+            "motion": { "type": "string", "enum": ["nervous", "realistic"] },
             "sprint_speed": { "type": "number", "minimum": 1, "maximum": 10 },
             "acceleration": positive, "braking": positive,
             "stamina": positive, "stamina_recovery": positive,
@@ -137,6 +140,34 @@ const FULL_STEER: f32 = 0.6;
 struct Stride {
     last: DVec3,
     speed: f32,
+}
+
+type Newcomer = (
+    Added<Player>,
+    With<Model3d>,
+    Without<se_anim::Stride>,
+    Without<AnimGraph>,
+    Without<Allure>,
+);
+type Animated = (
+    With<Player>,
+    With<se_anim::Stride>,
+    Or<(Added<AnimGraph>, Added<Allure>)>,
+);
+
+/// Un joueur marche comme une personne dès qu'il arrive : ses pieds ne glissent chez personne.
+/// Le jeu qui lui donne son propre graphe d'animation, ou Allure, garde la main.
+pub fn give_stride(
+    mut commands: Commands,
+    new: Query<Entity, Newcomer>,
+    animated: Query<Entity, Animated>,
+) {
+    for player in &new {
+        commands.entity(player).insert(se_anim::Stride::default());
+    }
+    for player in &animated {
+        commands.entity(player).remove::<se_anim::Stride>();
+    }
 }
 
 type Players = QueryState<(

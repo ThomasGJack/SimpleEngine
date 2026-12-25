@@ -1,6 +1,6 @@
 # Corps et voiture de référence
 
-Valeurs lues sur les vidéos fournies par le mainteneur le 23 décembre 2026, pour les phases 181, 182 et 183 de la [feuille de route](../../ROADMAP.md). Rien n'est encore codé.
+Valeurs lues sur les vidéos fournies par le mainteneur le 23 décembre 2026, pour les phases 181, 182 et 183 de la [feuille de route](../../ROADMAP.md). Les sept chutes sont dans le moteur (phase 181, `se_anim::falls`) ; la voiture reste à faire.
 
 | Fichier | Contenu |
 |---|---|
@@ -30,6 +30,8 @@ Trois vues à vitesse réelle : peau et chair, muscles (relâché à tendu), os 
 | Saut et réception roulée | plie les jambes, roule vers l'avant, finit assis | 4,8 m/s | 8,6 kN |
 | Roulade sur pente | roule sur le côté, s'arrête vers 3,7 s | 2,9 m/s | 2,7 kN |
 
+Le panneau « Force au sol » affiche une moyenne sur une image de la vidéo (1/30 s), et non la pointe de l'instant : le moteur mesure la même chose. Au ralenti, la chute à plat monte à 12,9 kN ; c'est cette valeur, relevée sur des images plus rapprochées, que les essais reprennent.
+
 La chair s'écrase surtout aux cuisses, aux fesses, au ventre et au dos, là où le corps touche, puis reprend sa forme. Le personnage ne se relève dans aucune scène.
 
 ## Voiture
@@ -56,7 +58,7 @@ Berline à propulsion, moteur avant 4 cylindres 2,0 L à double arbre à cames, 
 | | débattement avant ; arrière | −31 à +12 mm ; −24 à +36 mm |
 | Obstacle sous la roue droite | roue avant droite ; charge | +66 mm ; 5 650 N |
 
-La vitesse de passage des obstacles n'est pas affichée.
+La vitesse de passage des obstacles n'est pas affichée. Cherchée une fois en phase 182 : **14,5 km/h** sur une bosse de 80 cm de long et 11 cm de haut (`BUMP` et `BUMP_KMH` dans `crates/vehicle/src/real/reference.rs`).
 
 ### Mécanique
 

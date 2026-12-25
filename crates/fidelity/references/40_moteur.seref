@@ -1,0 +1,124 @@
+version = 1
+id = "moteur"
+title = "Moteur de voiture"
+order = 40
+sheet = "docs/references-calculees/docs/17_moteur.md"
+
+[[line]]
+id = "explosions-850"
+title = "Explosions entendues à 850 tr/min"
+expected = 28.333
+unit = "Hz"
+tolerance = "0.4 Hz"
+probe = "sound"
+measure = "engine/850"
+source = "régime / 30, quatre cylindres à quatre temps ; pas de mesure du banc : 0,73 Hz"
+
+[[line]]
+id = "explosions-3000"
+title = "Explosions entendues à 3 000 tr/min"
+expected = 100.0
+unit = "Hz"
+tolerance = "0.4 Hz"
+probe = "sound"
+measure = "engine/3000"
+source = "régime / 30, quatre cylindres à quatre temps ; pas de mesure du banc : 0,73 Hz"
+
+[[line]]
+id = "explosions-6000"
+title = "Explosions entendues à 6 000 tr/min"
+expected = 200.0
+unit = "Hz"
+tolerance = "0.4 Hz"
+probe = "sound"
+measure = "engine/6000"
+source = "régime / 30, quatre cylindres à quatre temps ; pas de mesure du banc : 0,73 Hz"
+
+[[line]]
+id = "ralenti"
+title = "Régime de ralenti"
+expected = 861
+unit = "tr/min"
+tolerance = "20 tr/min"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 183
+
+[[line]]
+id = "demarreur"
+title = "Régime au démarreur"
+accept = [150.0, 250.0]
+unit = "tr/min"
+source = "vidéo du mainteneur"
+phase = 183
+
+[[line]]
+id = "coup-de-gaz-1"
+title = "Premier coup de gaz : pic"
+expected = 3540
+unit = "tr/min"
+tolerance = "5 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 183
+
+[[line]]
+id = "coup-de-gaz-2"
+title = "Deuxième coup de gaz : pic"
+expected = 4215
+unit = "tr/min"
+tolerance = "5 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 183
+
+[[line]]
+id = "coup-de-gaz-3"
+title = "Troisième coup de gaz : pic"
+expected = 5890
+unit = "tr/min"
+tolerance = "5 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 183
+
+[[line]]
+id = "acceleration-1"
+title = "Plus forte accélération en 1re"
+expected = 0.526
+unit = "g"
+tolerance = "5 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 182
+
+[[line]]
+id = "acceleration-2"
+title = "Plus forte accélération en 2e"
+expected = 0.318
+unit = "g"
+tolerance = "5 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 182
+
+[[line]]
+id = "acceleration-3"
+title = "Plus forte accélération en 3e"
+expected = 0.204
+unit = "g"
+tolerance = "5 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 182
+
+[[line]]
+id = "regime-32"
+title = "Régime en 1re à 32 km/h"
+expected = 3572
+unit = "tr/min"
+tolerance = "2 %"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 182
+
+[[line]]
+id = "cent"
+title = "De 0 à 100 km/h"
+expected = 8.0
+unit = "s"
+tolerance = "0.3 s"
+source = "calcul de référence 17, docs/references-calculees/docs/17_moteur.md"
+phase = 182

@@ -10,6 +10,9 @@ const PIECES: usize = 16;
 const PIECE: f32 = 0.08;
 /// Écart à la ligne droite (m) à partir duquel la route est relue finement.
 const SMOOTH: f32 = 0.002;
+/// Saut de vitesse verticale (m/s) à partir duquel une bosse se calcule finement : l'amortisseur
+/// y répond par une force de l'ordre du dixième du poids.
+const JOLT: f32 = 0.15;
 /// Avance (m) en dessous de laquelle le début et la fin suffisent.
 const SHORT: f32 = 0.05;
 /// Marche (part du rayon de la roue) à partir de laquelle ce n'est plus de la route.
@@ -23,6 +26,8 @@ pub(super) struct Road {
     heights: [f32; PIECES + 1],
     pieces: usize,
     dt: f32,
+    /// Plus grand saut de vitesse verticale (m/s) d'un morceau au suivant.
+    jolt: f32,
 }
 
 impl Road {
@@ -31,11 +36,18 @@ impl Road {
         heights: [0.0; PIECES + 1],
         pieces: 1,
         dt: 1.0,
+        jolt: 0.0,
     };
 
     /// Lit la route d'une roue de rayon `radius` qui avance de `length` mètres pendant `dt`.
-    /// `height` : hauteur du sol à une part du trajet, de 0 (début) à 1 (fin).
-    pub(super) fn read(length: f32, radius: f32, dt: f32, height: impl Fn(f32) -> f32) -> Self {
+    /// `height` : hauteur du sol à une part du trajet, de 0 (début) à 1 (fin). `coarse` : 1 de
+    /// près, plus pour une voiture lointaine, qui ne relit finement que les vraies bosses.
+    pub(super) fn read(
+        length: f32,
+        radius: f32,
+        (dt, coarse): (f32, f32),
+        height: impl Fn(f32) -> f32,
+    ) -> Self {
         let mut road = Self::FLAT;
         road.dt = dt;
         let (start, end) = (height(0.0), height(1.0));
@@ -46,7 +58,7 @@ impl Road {
         }
         let bumpy = |part: f32| {
             let line = start + (end - start) * part;
-            (height(part) - line).abs() > SMOOTH
+            (height(part) - line).abs() > SMOOTH * coarse * coarse
         };
         // Deux sondes à des parts sans rapport simple : une tôle ondulée ne passe pas entre.
         if !bumpy(0.37) && !bumpy(0.71) {
@@ -78,7 +90,17 @@ impl Road {
             road.heights[i] = top;
         }
         road.pieces = pieces;
+        let pace = pieces as f32 / dt;
+        road.jolt = road.heights[..=pieces]
+            .windows(3)
+            .map(|h| (h[2] - 2.0 * h[1] + h[0]).abs() * pace)
+            .fold(0.0, f32::max);
         road
+    }
+
+    /// `true` si la roue suit ce sol sans secousse : une route plate, ou une colline.
+    pub(super) fn is_smooth(&self) -> bool {
+        self.jolt < JOLT
     }
 
     /// Hauteur du sol au début du pas.
@@ -103,7 +125,7 @@ mod tests {
     #[test]
     fn a_plain_slope_is_read_four_times() {
         let reads = std::cell::Cell::new(0);
-        let road = Road::read(0.8, 0.33, 0.05, |part| {
+        let road = Road::read(0.8, 0.33, (0.05, 1.0), |part| {
             reads.set(reads.get() + 1);
             part * 0.1
         });
@@ -122,7 +144,7 @@ mod tests {
                 0.0
             }
         };
-        let road = Road::read(0.8, 0.33, 0.05, bump);
+        let road = Road::read(0.8, 0.33, (0.05, 1.0), bump);
         let most = (0..=50)
             .map(|i| road.at(0.001 * i as f32).0)
             .fold(0.0, f32::max);
@@ -141,7 +163,7 @@ mod tests {
                 0.0
             }
         };
-        let road = Road::read(0.8, 0.33, 0.05, gap);
+        let road = Road::read(0.8, 0.33, (0.05, 1.0), gap);
         let low = (0..=50)
             .map(|i| road.at(0.001 * i as f32).0)
             .fold(0.0, f32::min);

@@ -502,6 +502,9 @@ pub const API_EVENTS: &[ApiEvent] = &[
 ];
 
 const ID: (&str, &str) = ("id", "EntityId");
+
+/// Ce que rend `anim.gait`.
+const GAIT: &str = "{kind: \"standing\" | \"walking\" | \"running\", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?";
 const COMPONENT: (&str, &str) = ("component", "string");
 
 /// API du moteur exposée par `se_script`.
@@ -1210,6 +1213,22 @@ pub const ENGINE_API: &[ApiSpec] = &[
         "anim.release(self, \"hands\")",
     ),
     api(
+        "anim",
+        "stride",
+        &[ID, ("on", "boolean?")],
+        "",
+        "Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.",
+        "anim.stride(self)",
+    ),
+    api(
+        "anim",
+        "gait",
+        &[ID, ("on", "boolean?")],
+        GAIT,
+        "Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.",
+        "function on_tick(self: EntityId)\n    local marche = anim.gait(self)\n    if marche and not marche.good then\n        log.warn(marche.problems[1])\n    end\nend",
+    ),
+    api(
         "net",
         "on",
         &[("name", "string"), ("callback", "string")],
@@ -1243,6 +1262,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    ("body", "Corps humain : chair, muscles, chutes de référence"),
     ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (
@@ -1256,6 +1276,10 @@ pub const API_MODULES: &[(&str, &str)] = &[
     (
         "destruction",
         "Casse et corps mous : murs, vitres, caisses, objets déformables",
+    ),
+    (
+        "detail",
+        "Budget de temps : limiter une simulation, voir ce qui est allégé",
     ),
     ("space", "Vaisseaux spatiaux : orbites, amarrage, passagers"),
     (

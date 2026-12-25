@@ -201,6 +201,5 @@ impl SoftConstraintsSet {
             }
         }
         self.edge_workspace.per_body = per_body;
-        self.chunk_contacts();
     }
 }

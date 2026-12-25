@@ -17,7 +17,7 @@ use se_render::{
 
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
-    FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
+    self, FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
     publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
@@ -209,6 +209,9 @@ pub fn render_texture(
     models
         .collisions
         .extract(&mut scene, world, (gpu, &mut *three), (near, alpha))?;
+    models
+        .wheels
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");
@@ -219,13 +222,14 @@ pub fn render_texture(
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
     scene.map_wind(world, camera.position);
-    let post = prepare_post(
+    let mut post = prepare_post(
         world,
         gpu,
         three,
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    crate::detail_budget::follow(world, &mut post, three.profile());
     sprites.color_matrix = crate::accessibility::color_matrix(world);
     crate::world_panels::sync(world, registry, &models.asset_root);
     let mut target = crate::world_panels::TexturePanels {
@@ -245,9 +249,15 @@ pub fn render_texture(
             .get_resource::<se_core::FixedStep>()
             .map_or(0.0, |s| s.0);
     scene.look_up(models, &camera, (ahead, true));
+    view3d::watch_liquids(world, &[camera], origin, size);
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
+    models
+        .flesh
+        .read(&mut scene, world, (gpu, &mut *three), (&[camera], size, dt))?;
+    scene.advance_flesh(dt, false);
+    scene.flesh.upload(gpu, three)?;
     let instances = scene.view_instances(&views);
     let settings = FrameSettings {
         post,

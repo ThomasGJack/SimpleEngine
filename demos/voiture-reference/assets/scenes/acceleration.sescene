@@ -1,0 +1,257 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": 1,
+   "components": {
+    "Name": "Ciel",
+    "Environment": {
+     "time_of_day": 10.5,
+     "day_length": 0,
+     "weather": "clear",
+     "season": "summer",
+     "wind": [
+      0,
+      0
+     ],
+     "gusts": 0
+    }
+   }
+  },
+  {
+   "id": 2,
+   "components": {
+    "Name": "Sol",
+    "Transform3d": {
+     "translation": [
+      0,
+      0,
+      0
+     ]
+    },
+    "Model3d": {
+     "model": "models/sol.glb"
+    },
+    "Material3d": {
+     "roughness": 0.85,
+     "shader": "shaders/sol.wgsl"
+    }
+   }
+  },
+  {
+   "id": 3,
+   "components": {
+    "Name": "Horizon",
+    "Transform3d": {
+     "translation": [
+      0,
+      0,
+      0
+     ]
+    },
+    "Model3d": {
+     "model": "models/horizon.glb"
+    },
+    "Material3d": {
+     "shading": "unlit",
+     "base_color": [
+      0.345,
+      0.385,
+      0.385,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": 4,
+   "components": {
+    "Name": "Sol dur",
+    "Transform3d": {
+     "translation": [
+      0,
+      -1,
+      0
+     ]
+    },
+    "RigidBody3d": {
+     "kind": "fixed"
+    },
+    "Collider3d": {
+     "layer": "terrain",
+     "shape": {
+      "box": {
+       "half_extents": [
+        1200,
+        1,
+        1200
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": 5,
+   "components": {
+    "Name": "Berline",
+    "Transform3d": {
+     "translation": [
+      0,
+      0.5,
+      0
+     ]
+    },
+    "Model3d": {
+     "model": "models/berline.glb"
+    },
+    "Vehicle": {
+     "type_name": "berline",
+     "seats": 5,
+     "params": {
+      "real_car": {
+       "mass": 1212.75,
+       "fuel_capacity": 50.0,
+       "fuel_consumption": 270.0,
+       "length": 4.35,
+       "width": 1.76,
+       "height": 1.36,
+       "wheelbase": 2.58,
+       "track": 1.475,
+       "ride_height": 0.5,
+       "cg_height": 0.4,
+       "front_weight": 0.537,
+       "wheel_radius": 0.32,
+       "wheel_inertia": 0.95,
+       "inertia_pitch": 0.0,
+       "inertia_yaw": 0.0,
+       "inertia_roll": 0.0,
+       "max_steer": 0.52,
+       "steer_rate": 1.6,
+       "ackermann": 1.0,
+       "steer_help": 1.0,
+       "steer_reach": 0.6,
+       "spring_front": 1.1,
+       "spring_rear": 1.18,
+       "damper_bump": 0.4,
+       "damper_rebound": 0.4,
+       "antiroll_front": 6000.0,
+       "antiroll_rear": 4000.0,
+       "suspension_travel": 0.09,
+       "camber_front": 0.8,
+       "camber_rear": 1.2,
+       "camber_gain": 0.35,
+       "toe_front": 0.05,
+       "toe_rear": 0.1,
+       "tyre_grip": 1.05,
+       "tyre_softness": 0.4,
+       "tyre_winter": 0.0,
+       "tyre_pressure": 2.4,
+       "tyre_best_pressure": 2.4,
+       "tyre_best_temp": 65.0,
+       "tyre_temp_range": 50.0,
+       "tyre_peak_angle": 0.156,
+       "tyre_peak_ratio": 0.07,
+       "tyre_wear_rate": 1.0,
+       "rolling_resistance": 0.012,
+       "brake_force": 1.06,
+       "brake_bias": 0.7,
+       "disc_front": 6.5,
+       "disc_rear": 4.0,
+       "brake_fade_temp": 280.0,
+       "drum_rear": 0.0,
+       "abs": 1.0,
+       "traction_control": 1.0,
+       "stability_control": 1.0,
+       "electric": 0.0,
+       "power_kw": 118.4,
+       "power_rpm": 6000.0,
+       "torque_nm": 204.0,
+       "torque_rpm": 4500.0,
+       "torque_idle": 0.8,
+       "launch_rpm": 2750.0,
+       "idle_rpm": 850.0,
+       "redline_rpm": 6500.0,
+       "engine_inertia": 0.144,
+       "engine_brake": 74.0,
+       "clutch_torque": 300.0,
+       "flywheel": 1.0,
+       "shift_time": 0.47,
+       "gear_1": 3.5,
+       "gear_2": 2.0,
+       "gear_3": 1.37,
+       "gear_4": 1.0,
+       "gear_5": 0.82,
+       "gear_6": 0.0,
+       "gear_7": 0.0,
+       "gear_8": 0.0,
+       "reverse_gear": 3.4,
+       "final_drive": 3.846,
+       "driveline_efficiency": 0.931,
+       "front_drive": 0.0,
+       "diff_lock": 0.0,
+       "drag_area": 0.61,
+       "downforce_front": 0.0,
+       "downforce_rear": 0.0,
+       "max_wade_depth": 0.5,
+       "damage_rate": 1.0,
+       "arcade": 0.0
+      }
+     }
+    },
+    "VehicleState": {
+     "position": [
+      0,
+      0.5,
+      0
+     ],
+     "velocity": [
+      0,
+      0,
+      0
+     ]
+    },
+    "Seats": {
+     "occupants": [
+      null,
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    "VehicleEquipment": {}
+   }
+  },
+  {
+   "id": 6,
+   "components": {
+    "Name": "Caméra",
+    "Transform3d": {
+     "translation": [
+      6,
+      1,
+      0
+     ]
+    },
+    "Camera3d": {
+     "fov": 35,
+     "near": 0.05,
+     "far": 1500
+    }
+   }
+  },
+  {
+   "id": 7,
+   "components": {
+    "Name": "Jeu",
+    "Data": {
+     "essai": "acceleration"
+    },
+    "Script": {
+     "path": "scripts/essai.luau"
+    }
+   }
+  }
+ ]
+}

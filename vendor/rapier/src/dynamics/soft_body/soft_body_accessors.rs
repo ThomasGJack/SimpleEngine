@@ -200,6 +200,36 @@ impl SoftBody {
         self.modified = true;
     }
 
+    /// SimpleEngine: change of a cell, in strain or in radians, up to which the FEM solver follows
+    /// the tangent of its force instead of computing it again; the force of the cell is then off
+    /// by the square of it, times its stiffness. `0`, the default: always computed.
+    pub fn set_elastic_slack(&mut self, slack: Real) {
+        self.elastic_slack = slack.max(0.0);
+    }
+
+    /// SimpleEngine: at most this many of the extra substeps that
+    /// [`SoftBodiesSettings::max_extra_substeps`](crate::dynamics::SoftBodiesSettings) allows while
+    /// the body is hit. Fewer make a hard landing cheaper and its bounce less exact.
+    pub fn set_impact_substeps(&mut self, most: u8) {
+        self.impact_substeps = most;
+    }
+
+    /// SimpleEngine: extra substeps the last step's shock asked for, before
+    /// [`Self::set_impact_substeps`] limits them.
+    pub fn extra_substeps(&self) -> u8 {
+        self.extra_substeps
+    }
+
+    /// SimpleEngine: `true` if the surface touched something during the last two steps.
+    pub fn is_touching(&self) -> bool {
+        self.contact_approach_speeds.iter().any(Option::is_some)
+    }
+
+    /// SimpleEngine: see [`Self::set_elastic_slack`].
+    pub fn elastic_slack(&self) -> Real {
+        self.elastic_slack
+    }
+
     /// SimpleEngine: the total normal impulse the contacts gave to the surface over the last step,
     /// for the laws that depend on the load carried (rolling resistance).
     pub fn contact_load(&self) -> Real {

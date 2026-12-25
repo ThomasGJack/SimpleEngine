@@ -6,6 +6,7 @@
 //! - `physics_world` : ce que contient le monde physique, et ce qui y manque.
 //! - `physics_reference` (phase 150) : le moteur comparé aux formules, avec les vraies
 //!   matières de la bibliothèque.
+//! - `physics_trials` (phase 179) : dix essais comparés image par image à leur référence.
 //! - `physics_load` (phase 117) : combien de corps cette machine peut simuler.
 
 use glam::{Quat, Vec3};
@@ -20,6 +21,7 @@ use se_physics::{
     ColliderShape3d, CollisionLayer, CollisionMask, CollisionView, Physics3d, Physics3dConfig,
     QueryFilter3d, RayQuery3d,
 };
+use se_trials::{GAME_RATE, REFERENCE_RATE, TRIALS};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, json_text};
@@ -96,6 +98,22 @@ pub(crate) fn defs() -> Vec<ToolDef> {
                     "object": { "type": "string", "description": "Matériau de l'objet : « chêne », « acier », id…" },
                     "support": { "type": "string", "description": "Matériau du sol ou de la pente ; celui de l'objet par défaut" },
                     "surface": { "type": "string", "enum": ["dry", "wet", "lubricated"] }
+                }),
+                &[],
+            ),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "physics_trials",
+            description: "Vérifie la physique du moteur : rejoue dix essais de référence (chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente et inertie, tir freiné par l'air, choc contre un mur de caisses, flottaison, décollage, décrochage) et les compare image par image. Renvoie un tableau lisible, et pour chaque objet la valeur mesurée, la valeur attendue, l'écart, la tolérance et l'instant du plus grand écart. Les mêmes scènes s'ouvrent dans l'éditeur : projet `demos/essais-physique`. Dure une seconde environ et ne touche pas à la scène.",
+            schema: object(
+                json!({
+                    "trial": { "type": "string",
+                        "enum": std::iter::once("all").chain(TRIALS.iter().map(|t| t.id)).collect::<Vec<_>>(),
+                        "description": "Un essai, ou `all` (par défaut)" },
+                    "rate": { "type": "integer", "enum": [REFERENCE_RATE, GAME_RATE],
+                        "description": "Ticks par seconde : 60, comme la référence (par défaut), ou 20, comme un jeu" }
                 }),
                 &[],
             ),
@@ -337,6 +355,30 @@ impl ToolContext<'_> {
         Ok((vec![json_text(&value)], summary))
     }
 
+    fn physics_trials(&mut self, args: &Map<String, Value>) -> Out {
+        let rate = match args.get("rate") {
+            None => REFERENCE_RATE,
+            Some(v) => v
+                .as_u64()
+                .and_then(|r| u32::try_from(r).ok())
+                .ok_or_else(|| {
+                    format!("« rate » : {v} refusé ; possibles : {REFERENCE_RATE}, {GAME_RATE}")
+                })?,
+        };
+        let trial = args.get("trial").and_then(Value::as_str).unwrap_or("all");
+        let config = self.engine.world.get_resource::<Physics3dConfig>();
+        let config = config.copied().unwrap_or_default();
+        let reports = se_trials::run(trial, rate, &config)?;
+        let good = reports.iter().filter(|r| r.ok).count();
+        let summary = format!("{good} essais justes sur {}", reports.len());
+        let value = json!({
+            "ok": good == reports.len(),
+            "table": se_trials::table(&reports),
+            "trials": reports,
+        });
+        Ok((vec![json_text(&value)], summary))
+    }
+
     fn physics_load(&mut self, args: &Map<String, Value>) -> Out {
         let count = |key: &str, default: usize, range: std::ops::RangeInclusive<usize>| match args
             .get(key)
@@ -421,6 +463,7 @@ impl ToolContext<'_> {
             "physics_sweep" => self.physics_sweep(args),
             "physics_world" => self.physics_world(),
             "physics_reference" => self.physics_reference(args),
+            "physics_trials" => self.physics_trials(args),
             "physics_load" => self.physics_load(args),
             "physics_show" => self.physics_show(args),
             _ => return None,

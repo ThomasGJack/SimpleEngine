@@ -114,11 +114,27 @@ Mettre un serveur en ligne avec Docker prend 13 s quand l'image est déjà const
 | Ce qui prend du temps dans un tick | `get_tick_profile` |
 | Ce qui prend du temps dans une image | `get_render_profile`, `gpu_timings` |
 | Quel script est lent | `script_budget` |
+| Quelle simulation coûte cher, et ce qui est allégé | `detail_state` |
 | La mémoire utilisée | `get_memory_report` |
 | Si le serveur tient avec du monde | `spawn_bots`, `server_metrics`, `bandwidth_report` |
 | Si une modification a ralenti le jeu | `perf_baseline` avant, `perf_check` après |
 
 **Dans une fenêtre de jeu,** la variable d'environnement `SE_FPS_OVERLAY=1` affiche les images par seconde.
+
+## Donner un temps aux simulations
+
+Le moteur vise la cadence de ton écran et choisit seul la finesse de chaque simulation. Aujourd'hui, les [objets mous](Physique-et-matieres#objets-mous) s'en servent ; la chair, les liquides, les tissus et le feu suivront.
+
+Pour fixer une limite, dis à l'IA « garde la physique sous 3 ms ». Elle appelle `detail_settings` et te répond ce qui est allégé et l'erreur que cela coûte. Si la limite est impossible à tenir, elle te le dit. En script :
+
+```lua
+local etat = detail.settings({ system = "physics", ms = 3 })
+log.info("allégé :", etat.eased)
+```
+
+Dans l'éditeur, les mêmes réglages sont en haut du panneau **Profileur** : une limite pour l'image, une pour les règles du jeu, une par simulation. **Tout calculer** retire toute économie, pour comparer. **Montrer les zones dans la vue** colore chaque objet : bleu, calcul grossier ; vert, calcul le plus fin ; rouge, allégé faute de temps.
+
+La limite des règles du jeu est comptée sur une machine de référence. Un PC lent et un PC rapide donnent donc toujours le même résultat.
 
 ## Refaire les mesures de cette page
 

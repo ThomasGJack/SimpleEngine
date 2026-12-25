@@ -1,0 +1,68 @@
+version = 1
+id = "grains"
+title = "Sable, neige et boue"
+order = 75
+sheet = "docs/references-calculees/docs/13_sable_neige_boue.md"
+
+[[line]]
+id = "tas"
+title = "Tas de sable : angle au repos"
+expected = 34.0
+unit = "°"
+tolerance = "2 °"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188
+
+[[line]]
+id = "sable-rayon"
+title = "Colonne de sable effondrée : rayon"
+expected = 29.3
+unit = "cm"
+tolerance = "15 %"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188
+
+[[line]]
+id = "sable-hauteur"
+title = "Colonne de sable effondrée : hauteur"
+expected = 8.5
+unit = "cm"
+tolerance = "25 %"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188
+
+[[line]]
+id = "pas-sable"
+title = "Pas dans le sable : force, premier appui"
+expected = 819.0
+unit = "N"
+tolerance = "15 %"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188
+
+[[line]]
+id = "pas-neige"
+title = "Pas dans la neige : force, premier appui"
+expected = 770.0
+unit = "N"
+tolerance = "15 %"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188
+
+[[line]]
+id = "boue"
+title = "Boue de 38 Pa sur 10° : vitesse"
+expected = 0.845
+unit = "m/s"
+tolerance = "5 %"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188
+
+[[line]]
+id = "boue-epaisse"
+title = "Boue de 200 Pa sur 15° : vitesse"
+expected = 0.754
+unit = "m/s"
+tolerance = "10 %"
+source = "fiche 13, mesures publiées et calcul"
+phase = 188

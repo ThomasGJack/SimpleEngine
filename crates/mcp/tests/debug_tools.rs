@@ -148,6 +148,10 @@ fn ai_drives_debug_tools_through_mcp() {
         .unwrap();
     assert_eq!(pngs, 1);
     assert!(base.join("golden/scene.png").is_file());
+    let shots = se_mcp::golden_shots(&base).unwrap();
+    assert_eq!(shots.len(), 1);
+    assert_eq!((shots[0].request.width, shots[0].request.height), (64, 48));
+    assert!(shots[0].scene.is_file());
     let again = rig
         .call("golden_capture", json!({"name": "scene"}))
         .unwrap_err();

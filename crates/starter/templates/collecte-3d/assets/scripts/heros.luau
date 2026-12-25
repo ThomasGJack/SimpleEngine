@@ -1,74 +1,32 @@
 --!strict
 -- Le héros en 3D : il marche, il saute, et la caméra le suit.
 --
--- Ses réglages sont dans son composant « Data » (panneau Inspecteur) :
---   speed : vitesse de marche, en mètres par seconde
---   jump  : force du saut
---   start : point de départ [x, y, z]
+-- Ses réglages sont dans deux composants (panneau Inspecteur) :
+--   « Data »                    speed : vitesse, en mètres par seconde
+--                               start : point de départ [x, y, z]
+--   « Déplacement du personnage » (CharacterController) : taille, saut, pente, et façon de
+--                               bouger. motion = "nervous" obéit tout de suite aux touches ;
+--                               motion = "realistic" prend de l'élan et ralentit avant de tourner.
 --
--- Le personnage visible est piloté par un corps physique invisible, une capsule créée au
--- lancement : c'est elle qui se cogne aux caisses et tombe des plateformes.
+-- Le moteur s'occupe du reste : murs, caisses poussées, escaliers, saut et chute. Le composant
+-- « Marche réaliste » (Stride) pose les pieds au sol et choisit entre la marche et la course.
 
-local HALF_HEIGHT: number = 0.9 -- du centre de la capsule aux pieds
 local CAMERA_OFFSET: { number } = { 0, 6, 10 } -- place de la caméra par rapport au héros
-
-local function create_body(position: { number }): number
-    return entity.create({
-        Name = "corps du heros",
-        Transform3d = { translation = { position[1], position[2] + HALF_HEIGHT, position[3] } },
-        RigidBody3d = { kind = "dynamic", lock_rotation = true, gravity_scale = 2 },
-        Collider3d = {
-            shape = { capsule = { half_height = 0.6, radius = 0.3 } },
-            friction = 0,
-        },
-    })
-end
-
--- Hauteur du sol, d'une plateforme ou d'une caisse sous les pieds : vrai s'ils la touchent.
-local function on_ground(body: number, p: { number }): boolean
-    local feet = p[2] - HALF_HEIGHT
-    for _, id in world.query("Collider3d", "Transform3d") do
-        local box = entity.get(id, "Collider3d").shape.box
-        if id ~= body and box ~= nil then
-            local t = entity.get(id, "Transform3d")
-            local size = box.half_extents
-            local top = t.translation[2] + size[2] * t.scale[2]
-            if
-                math.abs(p[1] - t.translation[1]) < size[1] * t.scale[1] + 0.25
-                and math.abs(p[3] - t.translation[3]) < size[3] * t.scale[3] + 0.25
-                and math.abs(feet - top) < 0.15
-            then
-                return true
-            end
-        end
-    end
-    return false
-end
 
 function on_tick(self: number, dt: number)
     local settings = entity.get(self, "Data")
     local transform = entity.get(self, "Transform3d")
-    local body = world.find("corps du heros")
-    if body == nil then
-        create_body(transform.translation)
-        return
-    end
-
-    local physics = entity.get(body, "RigidBody3d")
-    local capsule = entity.get(body, "Transform3d")
-    local p = capsule.translation
+    local controller = entity.get(self, "CharacterController")
+    local p = transform.translation
 
     -- Tombé de l'île, ou partie relancée : retour au départ.
     if p[2] < -8 or settings.respawn then
-        local start = settings.start
-        capsule.translation = { start[1], start[2] + HALF_HEIGHT, start[3] }
-        transform.translation = start
-        physics.velocity = { 0, 0, 0 }
+        transform.translation = settings.start
+        controller.input.wish = { 0, 0, 0 }
         settings.respawn = false
         entity.set(self, "Data", settings)
         entity.set(self, "Transform3d", transform)
-        entity.set(body, "Transform3d", capsule)
-        entity.set(body, "RigidBody3d", physics)
+        entity.set(self, "CharacterController", controller)
         return
     end
 
@@ -81,28 +39,12 @@ function on_tick(self: number, dt: number)
         z /= length
     end
 
-    local vertical = physics.velocity[2]
-    if input.just_pressed("jump") and on_ground(body, p) then
-        vertical = settings.jump
+    controller.input.wish = { x * settings.speed, 0, z * settings.speed }
+    controller.input.jump = input.just_pressed("jump")
+    if controller.input.jump and controller.state.grounded then
         audio.play("effects", "audio/saut.ogg")
     end
-    physics.velocity = { x * settings.speed, vertical, z * settings.speed }
-    entity.set(body, "RigidBody3d", physics)
-
-    -- Le personnage visible suit la capsule et se tourne vers sa direction.
-    transform.translation = { p[1], p[2] - HALF_HEIGHT, p[3] }
-    if length > 0.1 then
-        transform.rotation = { 0, math.deg(math.atan2(-x, -z)), 0 }
-    end
-    entity.set(self, "Transform3d", transform)
-
-    -- Animation : « marche » en mouvement, « repos » à l'arrêt.
-    local animator = entity.get(self, "Animator")
-    local clip = if length > 0.1 then "marche" else "repos"
-    if animator.clip ~= clip then
-        animator.clip = clip
-        entity.set(self, "Animator", animator)
-    end
+    entity.set(self, "CharacterController", controller)
 
     -- La caméra reste derrière le héros et le regarde.
     local camera = world.find("camera")
@@ -110,12 +52,12 @@ function on_tick(self: number, dt: number)
         local view = entity.get(camera, "Transform3d")
         view.translation = {
             p[1] + CAMERA_OFFSET[1],
-            p[2] + CAMERA_OFFSET[2],
+            p[2] + 0.9 + CAMERA_OFFSET[2],
             p[3] + CAMERA_OFFSET[3],
         }
         entity.set(camera, "Transform3d", view)
         local lens = entity.get(camera, "Camera3d")
-        lens.target = { p[1], p[2], p[3] }
+        lens.target = { p[1], p[2] + 0.9, p[3] }
         entity.set(camera, "Camera3d", lens)
     end
 end

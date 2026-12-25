@@ -117,7 +117,7 @@ impl QueryFilter3d {
         self
     }
 
-    fn accepts(&self, collider: &rp::Collider) -> bool {
+    pub(crate) fn accepts(&self, collider: &rp::Collider) -> bool {
         self.layers.contains(layer_of(collider))
             && self.exclude.is_none_or(|e| e != owner(collider))
     }
@@ -178,6 +178,26 @@ pub fn ray_in(
     filter: &QueryFilter3d,
 ) -> Option<RayHit3d> {
     ray_where(world, query, filter, &|_| true)
+}
+
+/// Surface la plus proche de `at`, à moins de `reach` mètres : point, et `true` si `at` est
+/// dans le solide.
+#[must_use]
+pub fn surface_in(
+    world: &rp::PhysicsWorld,
+    at: Vec3,
+    reach: f32,
+    filter: &QueryFilter3d,
+) -> Option<(Vec3, bool)> {
+    let (_, near) = filter.with(&|_| true, |f| {
+        world.query_pipeline_with_filter(f).project_point(
+            exact(filter.place(at)),
+            reach.into(),
+            false,
+        )
+    })?;
+    let point = (from_exact(near.point) - filter.origin).as_vec3();
+    Some((point, near.is_inside))
 }
 
 /// Point de surface le plus proche de `at`, à moins de `reach` mètres. `None` si rien n'est à

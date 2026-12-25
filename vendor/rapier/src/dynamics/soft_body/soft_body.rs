@@ -139,6 +139,15 @@ pub struct SoftBody {
     pub(crate) contact_load: Real,
     #[cfg_attr(feature = "serde-serialize", serde(default))]
     pub(crate) load_extra_substeps: u8,
+    /// SimpleEngine: see [`Self::set_elastic_slack`].
+    #[cfg_attr(feature = "serde-serialize", serde(default))]
+    pub(crate) elastic_slack: Real,
+    /// SimpleEngine: see [`Self::set_impact_substeps`].
+    #[cfg_attr(feature = "serde-serialize", serde(default = "all_impact_substeps"))]
+    pub(crate) impact_substeps: u8,
+    /// SimpleEngine: see [`Self::extra_substeps`].
+    #[cfg_attr(feature = "serde-serialize", serde(default))]
+    pub(crate) extra_substeps: u8,
     /// The soft body this one was split off from by a tear or a cut (see
     /// [`Self::origin`]).
     #[cfg_attr(feature = "serde-serialize", serde(default))]
@@ -148,4 +157,10 @@ pub struct SoftBody {
     pub(crate) pieces: Vec<crate::dynamics::SoftBodyHandle>,
     /// User-defined data associated to this soft body.
     pub user_data: u128,
+}
+
+/// SimpleEngine: no limit of the body's own, for the snapshots written before it existed.
+#[cfg(feature = "serde-serialize")]
+fn all_impact_substeps() -> u8 {
+    u8::MAX
 }

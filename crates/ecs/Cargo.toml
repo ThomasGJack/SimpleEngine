@@ -8,9 +8,10 @@ publish.workspace = true
 
 [features]
 # Systèmes en parallèle (phase 112) : demandé par `se_core`, sauf dans le navigateur.
-multi_threaded = ["bevy_ecs/multi_threaded"]
+multi_threaded = ["bevy_ecs/multi_threaded", "dep:bevy_tasks"]
 
 [dependencies]
+se_astro.workspace = true
 se_compat.workspace = true
 se_ecs_derive.workspace = true
 # Phase 218 : la seule mention de l'ECS d'origine dans le moteur (voir `src/door.rs`).
@@ -20,6 +21,8 @@ se_ecs_derive.workspace = true
 bevy_ecs = { version = "0.20", default-features = false, features = ["std", "debug", "bevy_debug_stepping"] }
 # Type cité par l'interface des passes d'ordonnancement (phase 112) ; déjà apporté par `bevy_ecs`.
 bevy_platform = { version = "0.20", default-features = false }
+# Réserve de fils des systèmes, déjà apportée par `bevy_ecs` : le banc de l'ECS en choisit la taille.
+bevy_tasks = { version = "0.20", default-features = false, optional = true }
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -35,6 +35,7 @@ mod component;
 mod convert;
 mod debug;
 mod destruction;
+mod detail;
 mod electric;
 mod error;
 mod events_api;

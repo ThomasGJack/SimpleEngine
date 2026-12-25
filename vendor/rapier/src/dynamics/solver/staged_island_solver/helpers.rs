@@ -88,6 +88,9 @@ impl VelocitySolver {
             self.solver_gyro.truncate(keep);
             self.solver_gyro
                 .resize(aligned_solver_bodies_len, GyroParams::default());
+            // SimpleEngine: written by every substep before it is read.
+            self.free_linvels
+                .resize(aligned_solver_bodies_len, Default::default());
         }
 
         // Assign solver ids to multibodies, and collect the relevant roots.

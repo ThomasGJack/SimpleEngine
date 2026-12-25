@@ -2,9 +2,12 @@
 exclude = ["vendor"]
 resolver = "3"
 members = [
+    "crates/astro",
     "crates/matter",
+    "crates/fidelity",
     "crates/access",
     "crates/destruction",
+    "crates/detail",
     "crates/liquid",
     "crates/space",
     "crates/wind",
@@ -78,6 +81,7 @@ members = [
     "crates/community",
     "crates/launcher",
     "crates/trail",
+    "crates/trials",
     "crates/web",
     "crates/demos",
     "crates/native_mods",
@@ -109,6 +113,7 @@ se_camera = { path = "crates/camera" }
 se_render = { path = "crates/render" }
 se_color = { path = "crates/color" }
 se_access = { path = "crates/access" }
+se_astro = { path = "crates/astro" }
 se_ecs = { path = "crates/ecs" }
 se_command = { path = "crates/command" }
 se_script = { path = "crates/script" }
@@ -117,6 +122,7 @@ se_mcp = { path = "crates/mcp" }
 se_persist = { path = "crates/persist" }
 se_admin = { path = "crates/admin" }
 se_physics = { path = "crates/physics" }
+se_fidelity = { path = "crates/fidelity" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }
@@ -178,9 +184,11 @@ se_matter = { path = "crates/matter" }
 se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
+se_detail = { path = "crates/detail" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
+se_trials = { path = "crates/trials" }
 se_look = { path = "crates/look" }
 se_gas = { path = "crates/gas" }
 
@@ -423,6 +431,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_heat]
+opt-level = 2
+
+[profile.dev.package.se_trials]
 opt-level = 2
 
 [profile.dev.package.se_wind]

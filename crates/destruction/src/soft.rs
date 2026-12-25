@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use glam::{DVec3, Vec3};
 use se_command::{EntityId, MatterLibrary};
 use se_core::{Engine, FixedStep};
+use se_detail::{Detail, Law, Need, Pool, Spec, SystemId, ZoneId, touch_error, with_detail};
 use se_ecs::change_detection::Tick;
 use se_ecs::entity::Entity;
 use se_ecs::query::{QueryState, With};
@@ -43,6 +44,28 @@ const ADDED_MASS: f32 = 0.5;
 /// Sous cette vitesse (m/s), un corps mou dans l'eau peut s'endormir.
 const STILL: f32 = 0.01;
 const ABYSS: f32 = -2000.0;
+
+/// Nom du système dans le socle du détail variable.
+pub const DETAIL_NAME: &str = "soft_bodies";
+/// Déformation (ou rotation, en radians) qu'une cellule peut prendre avant d'être recalculée, du
+/// niveau le plus grossier au calcul complet. En dessous, sa force suit sa tangente. L'avant-dernier
+/// est celui d'office : au double, un bloc posé sur un autre finit en moyenne 10 mm trop loin.
+const SLACK: [f32; 6] = [0.25, 0.12, 0.06, 0.03, 0.0075, 0.0];
+/// Sous-pas ajoutés au plus pendant un choc, à chaque niveau : le rebond y perd en exactitude.
+const IMPACT: [u8; 6] = [0, 1, 2, 4, 4, 4];
+/// Travail de chaque niveau pendant un choc, relevé par `banc_corps_mous --double`.
+const WORK: [f32; 6] = [1.0, 1.12, 1.2, 1.32, 1.6, 2.4];
+/// Ce que coûte un corps qui touche quelque chose, en multiple du même corps en vol : posé ou qui
+/// roule doucement, puis en plein choc.
+const TOUCHING: [f32; 2] = [2.5, 4.3];
+/// Part gardée d'un tick à l'autre : un corps qui rebondit ne rend pas son temps à chaque envol.
+const CALMING: f32 = 0.85;
+/// Écart de forme admis (m) : un cinquième de millimètre, qui laisse la place finale d'une balle dans
+/// ce que vaut le calcul complet lui-même.
+const TOUCH: f32 = 0.0002;
+/// Temps d'une cellule éveillée par tick au niveau le plus grossier, sur la machine de référence
+/// (ms).
+const CELL_MS: f32 = 0.0008;
 
 /// Grandeurs physiques d'un corps mou.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -143,6 +166,12 @@ struct Live {
     /// Ce qui freine un corps rond ; `None` pour une boîte, qui glisse ou bascule.
     rolling: Option<Rolling>,
     seen: [Tick; 4],
+    /// Place dans le socle du détail variable.
+    zone: Option<ZoneId>,
+    /// Écart de forme (m) au niveau le plus grossier.
+    gap: f32,
+    /// Travail d'une cellule au dernier tick, un vol valant 1.
+    effort: f32,
 }
 
 /// Cache des corps mous (ressource). Tout se reconstruit à partir de l'ECS.
@@ -150,6 +179,8 @@ struct Live {
 pub struct Softs {
     live: BTreeMap<Entity, Live>,
     problems: BTreeMap<Entity, (Option<EntityId>, String)>,
+    /// Zones du socle à rendre.
+    left: Vec<ZoneId>,
 }
 
 impl Softs {
@@ -185,12 +216,20 @@ impl Softs {
 
 /// Installe les deux systèmes, autour de la physique.
 pub(crate) fn install(engine: &mut Engine) {
+    se_detail::install_detail(engine);
+    // Dès maintenant : une limite se pose avant le premier objet mou.
+    with_detail(&mut engine.world, |_, detail| joined(detail));
     engine.world.insert_resource(Softs::default());
     engine
         .world
         .get_resource_or_insert_with(se_core::SessionHooks::default)
         .reset("soft_bodies", |world, _| {
             world.insert_resource(Softs::default());
+            with_detail(world, |_, detail| {
+                if let Some(system) = detail.find(DETAIL_NAME) {
+                    detail.zones_mut(system).clear();
+                }
+            });
         });
     engine.add_fixed_systems(
         before_physics
@@ -234,6 +273,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<Entity, With<SoftB
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
     with_softs(world, |world, physics, softs| {
         sync(world, physics, softs, entities);
+        share(world, physics, softs, dt);
         soak(world, physics, softs, dt, gravity);
         roll(physics, softs, dt, gravity);
     });
@@ -243,9 +283,11 @@ fn sync(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, mut entit
     entities.sort_unstable();
     let kept = |e: &Entity| entities.binary_search(e).is_ok();
     softs.problems.retain(|e, _| kept(e));
+    let left = &mut softs.left;
     softs.live.retain(|e, live| {
         let keep = kept(e);
         if !keep {
+            left.extend(live.zone);
             physics.remove_soft(live.handle);
         }
         keep
@@ -259,6 +301,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, mut entit
         // Déplacé à la main sans toucher aux points : il repart au repos à sa nouvelle place.
         let fresh = old.is_some_and(|o| o[2] == now[2] && o != now);
         if let Some(live) = softs.live.remove(&entity) {
+            softs.left.extend(live.zone);
             physics.remove_soft(live.handle);
         }
         softs.problems.remove(&entity);
@@ -272,6 +315,80 @@ fn sync(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, mut entit
             }
         }
     }
+}
+
+/// Plus grand côté d'un nuage de points.
+fn extent(points: &[Vec3]) -> f32 {
+    let (low, high) = points.iter().fold(
+        (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)),
+        |(low, high), p| (low.min(*p), high.max(*p)),
+    );
+    (high - low).max_element().max(0.0)
+}
+
+/// Fait entrer les corps mous dans le socle du détail variable.
+fn joined(detail: &mut Detail) -> SystemId {
+    detail.find(DETAIL_NAME).unwrap_or_else(|| {
+        let coarse = SLACK[0] * SLACK[0];
+        let law = Law::table(SLACK.iter().zip(WORK).map(|(s, w)| (s * s / coarse, w)));
+        detail.join(
+            Spec::new(DETAIL_NAME, "objets mous", Pool::Game, law)
+                .group("physics")
+                .eases("précision des forces")
+                .reference(CELL_MS),
+        )
+    })
+}
+
+/// Donne à chaque corps mou le niveau que le partage lui accorde. Les besoins sont physiques :
+/// l'écart de forme en mètres, le nombre de cellules éveillées.
+fn share(world: &mut World, physics: &mut Physics3d, softs: &mut Softs, dt: f32) {
+    with_detail(world, |_, detail| {
+        let system = joined(detail);
+        let zones = detail.zones_mut(system);
+        for zone in softs.left.drain(..) {
+            zones.remove(zone);
+        }
+        for live in softs.live.values_mut() {
+            let zone = *live.zone.get_or_insert_with(|| zones.add());
+            let body = physics.rapier_mut().soft_bodies.get(live.handle);
+            let awake = body.is_some_and(|b| !b.is_sleeping());
+            let effort = match body.filter(|_| awake) {
+                None => 0.0,
+                Some(b) if !b.is_touching() => 1.0,
+                Some(b) => TOUCHING[usize::from(b.extra_substeps() > 0)],
+            };
+            live.effort = if awake {
+                effort.max(live.effort * CALMING)
+            } else {
+                0.0
+            };
+            let need = Need {
+                error: touch_error(live.gap, TOUCH),
+                work: live.effort * live.mesh.cells.len() as f32,
+            };
+            zones.set(zone, need);
+            if let Some(body) = body.filter(|_| awake || zones.placed(zone).is_none()) {
+                let (mut low, mut high) = (DVec3::MAX, DVec3::MIN);
+                for p in body.particle_positions() {
+                    (low, high) = (low.min(from_exact(p)), high.max(from_exact(p)));
+                }
+                zones.place(zone, (low + high) * 0.5, ((high - low) * 0.5).as_vec3());
+            }
+        }
+        detail.plan_system(system, dt);
+        let zones = detail.zones(system);
+        for live in softs.live.values() {
+            let level = live
+                .zone
+                .map_or(SLACK.len() - 1, |z| usize::from(zones.level(z)));
+            if let Some(body) = physics.rapier_mut().soft_bodies.get_mut(live.handle) {
+                let level = level.min(SLACK.len() - 1);
+                body.set_elastic_slack(SLACK[level].into());
+                body.set_impact_substeps(IMPACT[level]);
+            }
+        }
+    });
 }
 
 fn build(
@@ -297,6 +414,7 @@ fn build(
     let mesh = SoftMesh::new(&body, at.scale);
     let origin = local_origin(at.position());
     let place = at.seen_from(origin).translation;
+    let size = extent(&mesh.points);
     let turn = at.quat();
     let rest: Vec<Vec3> = mesh.points.iter().map(|p| place + turn * *p).collect();
     let loss = body.damping.clamp(0.0, 0.99);
@@ -351,6 +469,9 @@ fn build(
         mass,
         rolling: Rolling::of(&body, &matter, at.scale),
         seen: stamps(world, entity),
+        zone: None,
+        gap: 0.5 * SLACK[0] * SLACK[0] * size,
+        effort: 0.0,
     })
 }
 

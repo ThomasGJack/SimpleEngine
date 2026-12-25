@@ -2,7 +2,7 @@
 //! script, un PNJ ou le MCP. Les joueurs d'un serveur passent par les mêmes fonctions, mais
 //! leurs entrées viennent du réseau (crate `se_walk`).
 
-use glam::DVec3;
+use glam::{DVec3, Quat, Vec3};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
@@ -10,6 +10,7 @@ use se_ecs::{Transform, Transform3d};
 use serde::{Deserialize, Serialize};
 
 use crate::character::{CharacterConfig, CharacterInput, CharacterState, CharacterStep};
+use crate::momentum::{CharacterMotion, turn_toward};
 use crate::{Physics, Physics3d, PhysicsError};
 
 /// Personnage qui marche, saute et s'accroupit sans traverser le décor.
@@ -51,7 +52,16 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
     let mut query = world.query::<(Entity, &Transform3d, &CharacterController)>();
     let walkers: Vec<(Entity, DVec3, CharacterController)> = query
         .iter(world)
-        .map(|(e, t, c)| (e, t.position(), *c))
+        .map(|(e, t, c)| {
+            let mut c = *c;
+            if c.config.motion == CharacterMotion::Realistic && c.input.wish != Vec3::ZERO {
+                // Il avance dans la direction de son corps, qui tourne à la vitesse d'une personne.
+                let body = Quat::from_rotation_y(t.rotation.y.to_radians()) * Vec3::NEG_Z;
+                let speed = c.state.moving.length();
+                c.input.facing = Some(turn_toward(body, c.input.wish, Vec3::Y, speed, dt));
+            }
+            (e, t.position(), c)
+        })
         .collect();
     if walkers.is_empty() {
         return;
@@ -76,7 +86,7 @@ pub(crate) fn step_3d(world: &mut World, dt: f32) {
     for ((entity, feet, controller), step) in walkers.into_iter().zip(steps) {
         match step {
             Ok((step, place)) => {
-                let wish = controller.input.wish;
+                let wish = controller.input.facing.unwrap_or(controller.input.wish);
                 let turns = wish.x != 0.0 || wish.z != 0.0;
                 if (place != feet || turns)
                     && let Some(mut t) = world.get_mut::<Transform3d>(entity)

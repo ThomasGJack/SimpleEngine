@@ -228,6 +228,8 @@ impl GameServer {
         se_liquid::install_liquids(&mut engine);
         // Gaz, pression et vérins (phase 156).
         se_gas::install_gas(&mut engine);
+        // Phase 179 : scènes des essais de référence.
+        se_trials::install(&mut engine);
         // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
         engine.world.insert_resource(se_wind::WindConfig {
             mark_scenery: true,
@@ -344,6 +346,8 @@ impl GameServer {
             "Interaction",
             "Ragdoll",
             "ActiveRagdoll",
+            "Flesh",
+            "BodyStudy",
             "Allure",
         ] {
             replication.add(name, &engine.registry)?;
@@ -392,6 +396,7 @@ impl GameServer {
             .world
             .insert_resource(model_size::ModelSizes::new(asset_root_of(config)));
         engine.add_fixed_systems(shown::update_reach);
+        engine.add_fixed_systems(walking::give_stride);
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
         let city = se_living_city::populate_from_scene(&mut engine)?;
         let mut config = config.clone();

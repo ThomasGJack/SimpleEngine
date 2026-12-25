@@ -39,3 +39,16 @@ fn a_slow_creature_moves_a_hundred_kilometres_away() {
     );
     assert_eq!(engine.world.get::<BrainMotor>(creature).unwrap().blocked, 0);
 }
+
+#[test]
+fn brains_tell_the_common_budget_what_they_cost() {
+    let mut engine = Engine::new(20.0).unwrap();
+    se_detail::install_detail(&mut engine);
+    install_brains(&mut engine, std::env::temp_dir()).unwrap();
+    engine.tick();
+    let detail = engine.world.resource::<se_detail::Detail>();
+    let told = detail.others().iter().find(|o| o.name == "brains").unwrap();
+    assert_eq!(told.label, "mini IA");
+    assert!(told.ms > 0.0);
+    assert_eq!(told.eased, None);
+}

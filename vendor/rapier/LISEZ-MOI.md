@@ -6,8 +6,8 @@ Copie de [Rapier](https://github.com/dimforge/rapier) 0.36.1 (Dimforge, licence 
 `[patch.crates-io]` du `Cargo.toml` principal les substitue à ceux de crates.io.
 
 Règle : le résultat de la simulation reste identique, au bit près, à celui de Rapier 0.36.1. Seul
-le temps de calcul change. Deux exceptions, voulues et mesurées : la résolution des contacts en 3D et
-les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
+le temps de calcul change. Trois exceptions, voulues et mesurées : la résolution des contacts en 3D, les
+corps mous et le vol des corps libres en 3D, décrites plus bas. Chaque endroit modifié porte un commentaire « SimpleEngine ».
 
 ## Ce qui change
 
@@ -23,6 +23,7 @@ les corps mous, décrites plus bas. Chaque endroit modifié porte un commentaire
 | `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
 | `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
 | `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
+| `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` | Le frottement total d'un appui n'était rendu nulle part : la force au sol ne pouvait pas se mesurer | Il est écrit dans `tangent_impulse`, resté inutilisé avec ce frottement (le résultat des chocs ne change pas) |
 
 ## Contacts 3D : positions en 64 bits, efforts en 32 bits
 
@@ -43,20 +44,66 @@ surcoût passe de 39 % à environ 19 %.
 
 Le résultat ne dépend toujours pas du nombre de fils. Il diffère de l'original par les arrondis.
 
-## Corps mous : matrice gardée d'un pas à l'autre
+## Corps mous : ne recalculer que ce qui a changé
 
 Un corps mou recalculait à chaque sous-pas sa matrice de rigidité et sa factorisation, même
-immobile. Elles sont maintenant gardées tant qu'aucune cellule n'a tourné ou changé de forme de plus
-de 0,005 (radian ou déformation relative). Les forces, elles, restent exactes à chaque sous-pas :
-la forme d'équilibre est la même, seule la façon de s'en approcher change un peu. Une balle de 125
-points posée passe de 8,6 à environ 3 ms par tick.
+immobile. Le calcul suit maintenant une **marge** choisie par corps (`SoftBody::set_elastic_slack`,
+en radian ou en déformation relative) :
 
-- `src/dynamics/solver/soft_fem/system/` : matrice, factorisation et réponses gardées, et résolution
-  directe quand la factorisation est celle de la matrice du sous-pas.
-- `src/dynamics/solver/soft_fem/soft_fem_skyline.rs` : produits scalaires huit termes à la fois.
+- **la matrice est gardée dans le repère du corps qui tourne** : une balle qui roule sans se
+  déformer garde la sienne ;
+- **chaque cellule garde sa droite** (`f = l − K d`) : elle n'est recalculée exactement que quand
+  elle a changé de plus que la marge depuis son dernier calcul exact. L'erreur est du second ordre ;
+- **la matrice et sa factorisation** servent tant qu'aucune cellule n'a changé de plus de
+  `max(0,005, marge × 10/3)`.
+
+Plusieurs corps se répartissent mieux entre les fils :
+
+- **un corps mou qui ne touche rien de mobile est résolu en entier par un seul fil**
+  (`SolveGroup::solo`) : les autres n'attendent plus à chaque étape de chaque sous-pas ;
+- la préparation des systèmes et la mise à jour des formes de contact se font corps par corps, côte à
+  côte.
+
+Un choc demande jusqu'à quatre sous-pas de plus : `SoftBody::set_impact_substeps` en borne le nombre
+par corps, pour les niveaux de détail les plus grossiers. `extra_substeps` et `is_touching` disent ce
+que le dernier pas a réclamé, et donc ce que le corps coûte.
+
+Avec une marge nulle (la valeur par défaut), les forces restent exactes à chaque sous-pas. La marge
+est choisie par le détail variable (`crates/destruction/src/soft.rs`). L'idée de ne pas recalculer ce
+qui bouge comme un solide est aussi celle de « Adaptive Rigidification of Elastic Solids »
+(Mercier-Aubin et al., 2022) ; la matière est celle de « Stable Neo-Hookean Flesh Simulation »
+(Smith et al., 2018).
+
+- `src/dynamics/solver/soft_fem/system/` : matrice, droites (`soft_fem_system_lines.rs`),
+  factorisation et réponses gardées.
+- `src/dynamics/solver/soft_fem/soft_fem_skyline.rs` : factorisation et résolutions en simple
+  précision quand les pivots le permettent (rapport au carré sous 1e5), huit points à la fois. AVX2
+  sert s'il existe, avec les mêmes opérations dans le même ordre : le résultat est le même sans lui.
+- `src/dynamics/solver/soft_constraint/narrow.rs` et `soft_contact.rs` : réponses des contacts en
+  simple précision, additionnées une seule fois par paquet de contacts.
 - `src/dynamics/soft_body/soft_body_shape_matching.rs` : rotation d'une cellule par la méthode de
   Newton, deux ou trois passages au lieu de huit.
-- `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts.
+- `src/dynamics/soft_body/soft_body_accessors.rs` : lecture de la charge des contacts, marge.
+
+## Corps mous : même résultat avec plusieurs fils
+
+Défaut de la version d'origine : les paquets de contacts étaient répartis entre les fils avant de
+savoir qu'une poussée sur un corps mou bouge tous ses points. Deux paquets qui poussaient le même
+corps étaient donc résolus en même temps, et un tas de corps mous donnait un résultat différent à
+chaque lancement. `chunk_contacts` est maintenant appelé après `plan_responses`
+(`src/dynamics/solver/staged_island_solver/init.rs`). Le test `detail` de `se_destruction` compare
+1, 2, 5 et 16 fils bit pour bit.
+
+## Vol exact d'un corps libre (3D)
+
+Le solveur avance la vitesse, puis la position avec cette nouvelle vitesse : un corps en vol prenait
+un retard d'un demi-sous-pas interne. Quand ni contact ni articulation n'a changé sa vitesse (à 1 %
+près de l'effet de la gravité), sa position avance maintenant à la vitesse moyenne du sous-pas. Sous
+une force constante, la parabole est exacte. Les particules des corps mous ne sont pas concernées.
+
+- `src/dynamics/solver/velocity_solver.rs`, `staged_island_solver/helpers.rs` : vitesse qu'aurait
+  chaque corps sans contact (`free_linvels`).
+- `src/dynamics/solver/staged_island_solver/worker.rs` : comparaison et avance de la position.
 
 ## Changer de version
 

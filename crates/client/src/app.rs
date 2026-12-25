@@ -677,6 +677,16 @@ fn save_player_settings(
     }
 }
 
+/// Moteur complet d'une partie, scène `scene` chargée, sans fenêtre : pour en dessiner une image.
+#[cfg(feature = "mcp")]
+pub(crate) fn engine_of_scene(scene: PathBuf, assets: PathBuf) -> Result<Engine> {
+    build_engine(&Options {
+        scene,
+        assets: Some(assets),
+        ..Options::default()
+    })
+}
+
 fn build_engine(options: &Options) -> Result<Engine> {
     let mut engine = Engine::new(options.tick_rate)?;
     if options.tick_cost > 0.0 {
@@ -806,6 +816,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_resource(se_liquid::LiquidDetail::default());
     se_gas::install_gas(&mut engine);
+    // Phase 179 : scènes des essais de référence.
+    se_trials::install(&mut engine);
     se_wind::install_wind(&mut engine);
     se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);
@@ -1565,6 +1577,7 @@ impl App {
             .map_or(DEFAULT_REFRESH, |hz| {
                 Duration::from_secs_f64(1000.0 / f64::from(hz))
             });
+        crate::detail_budget::set_screen(&mut self.engine.world, self.refresh);
     }
 
     fn update_title(&self) {
@@ -2534,11 +2547,16 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
-                if event.logical_key == Key::Named(NamedKey::F9)
-                    && event.state == ElementState::Pressed
-                    && !event.repeat
-                {
-                    se_physics::CollisionView::toggle(&mut self.engine.world);
+                if event.state == ElementState::Pressed && !event.repeat {
+                    match event.logical_key {
+                        Key::Named(NamedKey::F9) => {
+                            se_physics::CollisionView::toggle(&mut self.engine.world);
+                        }
+                        Key::Named(NamedKey::F4) => {
+                            se_vehicle::WheelView::toggle(&mut self.engine.world);
+                        }
+                        _ => {}
+                    }
                 }
                 self.game_io.handle_key_event(&event);
                 crate::key_labels::learn(&mut self.engine.world, &event);

@@ -35,7 +35,7 @@ use crate::state::{
 };
 
 /// Actions d'`input.toml` lues par les jeux de voiture.
-pub const ACTIONS: [&str; 14] = [
+pub const ACTIONS: [&str; 15] = [
     "race_left",
     "race_right",
     "race_throttle",
@@ -44,6 +44,7 @@ pub const ACTIONS: [&str; 14] = [
     "race_respawn",
     "race_camera",
     "race_lights",
+    "race_aids",
     "race_indicator_left",
     "race_indicator_right",
     "camera_look_left",
@@ -61,6 +62,7 @@ pub fn buttons(held: impl Fn(&str) -> bool) -> u8 {
         // Hors course aussi, la touche tenue remet la voiture sur ses roues.
         ("race_respawn", c::BUTTON_RIGHTING),
         ("race_lights", c::BUTTON_LIGHTS),
+        ("race_aids", c::BUTTON_AIDS),
         ("race_indicator_left", c::BUTTON_INDICATOR_LEFT),
         ("race_indicator_right", c::BUTTON_INDICATOR_RIGHT),
     ]

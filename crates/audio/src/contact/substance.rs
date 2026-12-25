@@ -1,5 +1,7 @@
 //! Ce qu'il faut savoir d'une matière pour calculer le son d'un objet.
 
+use std::f32::consts::PI;
+
 use se_matter::{Library, Material, Property};
 
 /// Matière vue par le son.
@@ -24,14 +26,20 @@ pub struct Substance {
     pub roughness: f32,
     /// Assemblage de planches : les joints freinent la vibration.
     pub jointed: bool,
+    /// Raideur le long des fibres sur raideur en travers ; 1 sans fibres.
+    pub fibres: f32,
+    /// Chaleur que déplace la flexion : force de l'effet (sans unité) et diffusion (m²/s).
+    /// Nulle quand la bibliothèque n'a pas les grandeurs de la matière.
+    pub thermal: [f32; 2],
 }
 
 /// Une ligne par famille, de la plus précise à la plus large : étiquette, module d'Young pris
 /// quand la bibliothèque n'en a pas (GPa), facteur de perte, paroi (m), aspérités (m).
 ///
-/// Facteurs de perte des métaux : Cremer et Heckl, *Structure-Borne Sound*. Brique, béton
-/// cellulaire et panneaux de particules (0,01 à 0,0125) : Hopkins, *Sound Insulation*. Les
-/// autres sont des ordres de grandeur, l'écart d'un échantillon à l'autre atteignant un
+/// Facteurs de perte des métaux : Cremer et Heckl, *Structure-Borne Sound*, moins ce que
+/// [`Substance::thermal`] calcule. Brique et béton cellulaire : Hopkins, *Sound Insulation*.
+/// Bois : planche d'épicéa de Chaigne et Lambourg (2001), Q ≈ 80. Panneaux : plaque de MDF
+/// mesurée dans *Acta Acustica* (2026), amortissement réduit de 1,03 %. Les autres sont des ordres de grandeur, l'écart d'un échantillon à l'autre atteignant un
 /// facteur 3.
 const FAMILIES: [(&str, f32, f32, f32, f32); 31] = [
     ("aluminium", 70.0, 1e-4, 0.003, 2e-6),
@@ -51,8 +59,8 @@ const FAMILIES: [(&str, f32, f32, f32, f32); 31] = [
     ("stone", 45.0, 4e-3, 0.08, 3e-5),
     ("asphalt", 5.0, 5e-2, 0.10, 2e-4),
     ("mineral", 5.0, 8e-3, 0.0125, 1e-5),
-    ("wood_panel", 5.0, 1.2e-2, 0.015, 1e-5),
-    ("wood", 10.0, 1e-2, 0.018, 3e-5),
+    ("wood_panel", 5.0, 2.06e-2, 0.015, 1e-5),
+    ("wood", 10.0, 1.25e-2, 0.018, 3e-5),
     ("bone", 16.0, 2e-2, 0.004, 1e-5),
     ("plastic", 2.5, 3e-2, 0.003, 2e-6),
     ("ice", 9.0, 1e-2, 0.05, 1e-6),
@@ -70,6 +78,12 @@ const FAMILIES: [(&str, f32, f32, f32, f32); 31] = [
 /// Rapport des modules d'Young du bois le long et en travers des fibres (*Wood Handbook*,
 /// chapitre 5 : 12 à 20 selon l'essence).
 const WOOD_GRAIN: f32 = 15.0;
+
+/// Perte d'un verre à boire : Q de 1 800 à 4 200 sur six verres (Skeldon et coll., 1998), au
+/// lieu de 1 000 pour une vitre.
+pub(crate) const TABLEWARE_LOSS: f32 = 3.6e-4;
+/// Température d'une pièce (K).
+const ROOM: f32 = 293.0;
 
 /// Taille des grains d'un sol meuble (m).
 fn grain(material: &Material) -> f32 {
@@ -104,8 +118,25 @@ impl Substance {
         } else {
             (along, along)
         };
+        let density = value(Property::Density).unwrap_or(1000.0);
+        // Zener : la face comprimée chauffe, l'autre refroidit, et la chaleur qui passe de
+        // l'une à l'autre est perdue pour la vibration.
+        let thermal = match (
+            value(Property::ThermalExpansion),
+            value(Property::ThermalConductivity),
+            value(Property::SpecificHeat),
+        ) {
+            (Some(expansion), Some(conductivity), Some(heat)) if material.is("metal") => {
+                let stored = density * heat;
+                [
+                    along * (expansion * 1e-6).powi(2) * ROOM / stored,
+                    conductivity / stored,
+                ]
+            }
+            _ => [0.0; 2],
+        };
         Some(Self {
-            density: value(Property::Density).unwrap_or(1000.0),
+            density,
             young,
             contact_young,
             poisson: value(Property::PoissonRatio)
@@ -116,6 +147,8 @@ impl Substance {
             wall,
             roughness,
             jointed: material.is("wood"),
+            fibres: if plank { WOOD_GRAIN } else { 1.0 },
+            thermal,
         })
     }
 
@@ -130,6 +163,16 @@ impl Substance {
     /// Module d'Young de contact, une fois bloquée la contraction latérale (Pa).
     pub(crate) fn contact_modulus(&self) -> f32 {
         self.contact_young / (1.0 - self.poisson * self.poisson)
+    }
+
+    /// Facteur de perte par la chaleur d'une plaque de `t` mètres qui fléchit à `hz`.
+    pub(crate) fn heating(&self, t: f32, hz: f32) -> f32 {
+        let [strength, diffusion] = self.thermal;
+        if strength <= 0.0 || diffusion <= 0.0 {
+            return 0.0;
+        }
+        let x = 2.0 * PI * hz * t * t / (PI * PI * diffusion);
+        strength * (1.0 + self.poisson) / (1.0 - self.poisson) * x / (1.0 + x * x)
     }
 
     /// Rigidité en flexion d'une plaque d'épaisseur `t` (N·m).

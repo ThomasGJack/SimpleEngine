@@ -7,7 +7,7 @@ use se_ecs::{EntityId, RealMaterial, WetFilm};
 use se_matter::{Library, Property};
 use serde_json::Value;
 
-use crate::Cache;
+use crate::{Cache, Touched};
 
 /// Séchage à l'air calme d'un film d'eau de 50 µm (environ 0,05 g par m² et par seconde).
 const DRYING: f32 = 1000.0;
@@ -33,11 +33,16 @@ fn film(library: &Library, liquid: &str) -> Option<Option<f32>> {
 }
 
 /// Mouille les objets au contact d'un liquide.
-pub(crate) fn soak(world: &mut World, cache: &Cache, touched: &[(Entity, String)]) {
+pub(crate) fn soak(world: &mut World, cache: &Cache, touched: &[Touched]) {
     let Some(library) = &cache.library else {
         return;
     };
-    for (entity, liquid) in touched {
+    for Touched {
+        entity,
+        liquid,
+        whole,
+    } in touched
+    {
         if world.get::<RealMaterial>(*entity).is_none() {
             continue;
         }
@@ -51,7 +56,9 @@ pub(crate) fn soak(world: &mut World, cache: &Cache, touched: &[(Entity, String)
         if world.get::<WetFilm>(*entity) == Some(&fresh) {
             continue;
         }
-        set_wet(world, cache, library, *entity, true);
+        if *whole {
+            set_wet(world, cache, library, *entity, true);
+        }
         if let Ok(mut e) = world.get_entity_mut(*entity) {
             e.insert(fresh);
         }

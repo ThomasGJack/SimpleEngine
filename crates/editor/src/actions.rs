@@ -387,6 +387,21 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: Mcp::UiOnly("disposition : montre ou cache les formes de collision dans la vue"),
     },
     EditorAction {
+        label: "Montrer le détail des simulations",
+        place: "Affichage",
+        mcp: tools(&["detail_show"]),
+    },
+    EditorAction {
+        label: "Tout calculer",
+        place: "Profileur",
+        mcp: tools(&["detail_settings", "detail_state"]),
+    },
+    EditorAction {
+        label: "Montrer la charge des roues",
+        place: "Affichage",
+        mcp: tools(&["vehicle_show"]),
+    },
+    EditorAction {
         label: "Cadrer la scène",
         place: "Affichage",
         mcp: tools(&["focus_view", "screenshot"]),
@@ -670,6 +685,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
+        label: "Relancer l'essai",
+        place: "Inspecteur (Machine d'essai)",
+        mcp: tools(&["test_bench"]),
+    },
+    EditorAction {
         label: "Rendre porteur",
         place: "Inspecteur (Structure porteuse)",
         mcp: tools(&["structure_object", "structure_state"]),
@@ -733,6 +753,26 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Ciel simple",
         place: "Inspecteur (Ciel et météo)",
         mcp: tools(&["set_sky"]),
+    },
+    EditorAction {
+        label: "Astres visibles",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["visible_sky"]),
+    },
+    EditorAction {
+        label: "Deux lunes",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["set_heavens"]),
+    },
+    EditorAction {
+        label: "Ciel de la Terre",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["set_heavens"]),
+    },
+    EditorAction {
+        label: "(réglages) ville, date, heure, lumière des villes",
+        place: "Inspecteur (Ciel réel)",
+        mcp: tools(&["place_sky"]),
     },
     EditorAction {
         label: "Averse, Orage et Front orageux",
@@ -996,6 +1036,22 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "Exporter la trace",
         place: "Profileur",
         mcp: tools(&["export_profile"]),
+    },
+    // Panneau Fidélité (phase 192)
+    EditorAction {
+        label: "Vérifier le moteur",
+        place: "Fidélité",
+        mcp: tools(&["fidelity_check", "fidelity_board"]),
+    },
+    EditorAction {
+        label: "Tout vérifier",
+        place: "Fidélité",
+        mcp: tools(&["fidelity_check"]),
+    },
+    EditorAction {
+        label: "Commencer l'essai",
+        place: "Fidélité",
+        mcp: tools(&["sound_blind_test", "sound_reference"]),
     },
     // Cinématique (phase 59)
     EditorAction {
@@ -1327,6 +1383,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Essayer au banc",
+        place: "Atelier",
+        mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Comparer à la référence",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),
     },

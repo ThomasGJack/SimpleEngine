@@ -835,6 +835,7 @@ mod tests {
                 .into(),
                 ..AnimationClip::default()
             }],
+            body: None,
         }
     }
 

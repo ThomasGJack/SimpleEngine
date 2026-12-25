@@ -59,6 +59,7 @@ fn date_departs(last: Option<YearClock>, now: Option<YearClock>, elapsed: f32) -
             };
             last.seconds_per_day != now.seconds_per_day
                 || last.latitude != now.latitude
+                || last.place != now.place
                 || (now.day - last.day - passed).abs() > 0.5
         }
         _ => true,
@@ -109,6 +110,7 @@ impl EnvironmentWatch {
             || last.gusts != env.gusts
             || last.roughness != env.roughness
             || last.day_length != env.day_length
+            || last.heavens != env.heavens
             || date_departs(last.year, env.year, elapsed)
             || (last.snow - env.snow).abs() > snow_step;
         // Le ciel que chacun a dû calculer depuis le dernier envoi.
