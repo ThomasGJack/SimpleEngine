@@ -5,10 +5,10 @@
 //! Lecture seule. Les résultats reflètent la fin du dernier pas ; après avoir posé ou retiré
 //! des colliders entre deux pas, appeler [`Physics3d::refresh_queries`].
 
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Quat, Vec3};
 use rapier3d::parry::query::{ShapeCastOptions, contact};
 use rapier3d::prelude as rp;
+use se_ecs::entity::Entity;
 
 use crate::convert::{exact, from_exact, from_v, pose_at, pose_of, single, v};
 use crate::layers::{CollisionLayer, CollisionMask, layer_of};

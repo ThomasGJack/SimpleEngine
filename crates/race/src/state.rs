@@ -1,6 +1,6 @@
 //! Composants vivants d'une partie : phase, progression de chaque voiture, affichage, caméra.
 
-use bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use se_ecs::{ComponentRegistry, DriveView, EcsError};
 use serde::{Deserialize, Serialize};
 

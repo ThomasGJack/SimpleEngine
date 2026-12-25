@@ -1,6 +1,6 @@
 //! `se_ecs` — composants de base de SimpleEngine et leur sérialisation.
 //!
-//! Phase 2 : `bevy_ecs` (seul, sans Bevy complet), composants [`Transform`], [`Sprite`],
+//! Phase 2 : composants [`Transform`], [`Sprite`],
 //! [`Name`] et [`ComponentRegistry`], qui fait le lien entre un nom de composant
 //! (celui écrit dans les fichiers `.sescene`) et son type Rust.
 //!
@@ -28,7 +28,14 @@
 //!
 //! Phase 144 : interface reliée au monde ([`MapMarker`], [`WorldPanel`]).
 //!
+//! Phase 218 : la porte unique vers l'ECS. Les modules [`component`], [`entity`], [`query`],
+//! [`resource`], [`schedule`], [`system`], [`world`]… et les dérivations (`Component`,
+//! `Resource`…) viennent d'ici, jamais du crate d'origine (`src/door.rs`).
+//!
 //! Ce crate ne dépend d'aucune brique graphique : le serveur headless l'utilise tel quel.
+
+// Les dérivations écrivent `::se_ecs::…`, y compris dans ce crate.
+extern crate self as se_ecs;
 
 mod aim_target;
 mod body;
@@ -38,9 +45,10 @@ mod components;
 mod components2d;
 mod components3d;
 mod crowd;
+mod door;
+mod ecs_error;
 mod electric;
 mod environment;
-mod error;
 mod gas;
 mod heat;
 mod heavens;
@@ -72,7 +80,6 @@ mod unknown;
 mod wind;
 
 pub use aim_target::AimTarget;
-pub use bevy_ecs;
 pub use body::{
     BoneSocket, HandTarget, HandWheel, LOOK_AT, LookAt, REACH, Reach, SeatSpace, SeatStyle,
     Sitting, Thrown, map_body_targets,
@@ -92,13 +99,17 @@ pub use crowd::{
     CROWD_SETTINGS_FILE, CROWD_SETTINGS_VERSION, CrowdLook, CrowdOutfit, CrowdPriority,
     CrowdPriorityLevel, CrowdSettings, CrowdStats, LOOK_SLOTS,
 };
+pub use door::{
+    bundle, change_detection, component, entity, error, event, lifecycle, message, observer,
+    prelude, query, relationship, resource, schedule, storage, system, world,
+};
+pub use ecs_error::EcsError;
 pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
 pub use environment::{
     Environment, GrassField, RealPlace, Season, Wake, Water, WaterKind, Weather, YearClock,
 };
-pub use error::EcsError;
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
 };

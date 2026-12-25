@@ -96,7 +96,7 @@ impl Scene {
         self.0.run_ticks((s * 20.0).round() as u64);
     }
 
-    fn get<T: bevy_ecs::component::Component + Clone>(&mut self, id: u64) -> Option<T> {
+    fn get<T: se_ecs::component::Component + Clone>(&mut self, id: u64) -> Option<T> {
         let e = find_entity(&mut self.0.world, EntityId(id))?;
         self.0.world.get::<T>(e).cloned()
     }

@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use bevy_ecs::world::World;
 use client::game_ui::GameUi;
 use glam::Vec2;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name};
 use se_render::{Camera2d, FrameStatus, OffscreenRenderer, Sprite, TextureId, WindowRenderer};
 use se_ui::{FlowEvent, TextureLoader, UiFlow, hex};

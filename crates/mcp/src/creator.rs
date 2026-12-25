@@ -6,12 +6,12 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use se_build::ProjectFile;
 use se_core::SceneFile;
 use se_creator::studio::{LOCAL_PORT, Studio};
 use se_creator::{CreatorApi, CreatorConfig};
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_script_api::creator::{PlayerData, resume, write_save};
 use serde_json::{Map, Value, json};
 
@@ -163,7 +163,7 @@ fn project_of(assets: &Path, args: &Map<String, Value>) -> Result<(PathBuf, Proj
     Ok((path, project))
 }
 
-fn studio(world: &mut World) -> bevy_ecs::world::Mut<'_, CreatorStudio> {
+fn studio(world: &mut World) -> se_ecs::world::Mut<'_, CreatorStudio> {
     world.get_resource_or_insert_with(|| {
         CreatorStudio(Studio::new(&se_platform::paths::user_data_dir("createur")))
     })

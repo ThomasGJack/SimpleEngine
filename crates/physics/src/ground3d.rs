@@ -8,9 +8,9 @@
 //! Les personnages, leurs membres et les capteurs sont ignorés : un pied ne se pose pas sur
 //! le corps de son propre personnage.
 
-use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_ecs::Transform3d;
+use se_ecs::world::World;
 
 use crate::physics3d::{Collider3d, ColliderShape3d, Physics3d};
 use crate::query3d::QueryFilter3d;

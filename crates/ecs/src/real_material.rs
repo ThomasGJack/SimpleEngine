@@ -1,4 +1,4 @@
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Matière réelle d'une entité (phase 152) : nom dans la bibliothèque `se_matter`.

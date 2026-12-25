@@ -5,8 +5,8 @@
 //! Déclenché par le composant [`Ragdoll`] (`active: true`, éventuellement une impulsion) ;
 //! la pose part de la pose animée du moment.
 
-use bevy_ecs::component::Component;
 use glam::{DVec3, Mat3, Mat4, Quat, Vec3};
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::foot_ik::GroundQuery;

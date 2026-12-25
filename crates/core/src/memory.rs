@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 use serde::Serialize;
 
 /// Compteurs cumulés d'un allocateur (depuis le lancement du programme).
@@ -137,7 +137,7 @@ pub fn memory_report(world: &World) -> MemoryReport {
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::component::Component;
+    use se_ecs::component::Component;
 
     use super::*;
 
@@ -169,7 +169,7 @@ mod tests {
             .find(|c| c.name == "Small")
             .unwrap();
         assert_eq!((small.entities, small.bytes), (15, 30));
-        // Le monde porte aussi quelques composants internes de bevy_ecs.
+        // Le monde porte aussi quelques composants internes de l'ECS.
         assert_eq!(
             report.component_bytes,
             report.components.iter().map(|c| c.bytes).sum::<u64>()

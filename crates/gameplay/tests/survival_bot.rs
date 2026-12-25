@@ -8,9 +8,9 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_core::Engine;
+use se_ecs::world::World;
 use se_gameplay::{
     Crop, GameplayConfig, GameplayRegistry, Inventory, Vitals, call_direct, find_entity, install,
 };
@@ -50,7 +50,7 @@ struct Stats {
     min_health: f32,
 }
 
-#[derive(bevy_ecs::resource::Resource)]
+#[derive(se_ecs::resource::Resource)]
 struct Bot {
     id: EntityId,
     nodes: Vec<(String, EntityId)>,

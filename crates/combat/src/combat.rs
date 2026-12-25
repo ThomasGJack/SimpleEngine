@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{With, Without};
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
+use se_ecs::entity::Entity;
+use se_ecs::query::{With, Without};
+use se_ecs::world::World;
 use se_ecs::{Animator, Transform, Transform3d};
 use se_net::{BodyPart, CombatEvent, FireRequest, NetId};
 use se_physics::{
@@ -250,8 +250,8 @@ impl Combat {
             return 0;
         };
         let mut query = world.query_filtered::<Entity, (
-            bevy_ecs::query::With<se_net::Player>,
-            bevy_ecs::query::Without<Health>,
+            se_ecs::query::With<se_net::Player>,
+            se_ecs::query::Without<Health>,
         )>();
         let new: Vec<Entity> = query.iter(world).collect();
         for entity in &new {

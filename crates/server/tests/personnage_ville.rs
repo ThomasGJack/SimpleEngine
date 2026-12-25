@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::query::{Has, Without};
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::query::{Has, Without};
+use se_ecs::world::World;
 use se_ecs::{Environment, Transform3d, WindBlocker};
 use se_living_city::LivingCity;
 use se_living_city::decor::Decor;

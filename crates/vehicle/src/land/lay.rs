@@ -1,8 +1,8 @@
 //! Poser une voie ferrée : hauteurs prises sur le terrain, ovale de départ pour un train
 //! sans voie.
 
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
+use se_ecs::world::World;
 
 use super::rail::{MAX_RAIL_POINTS, Rail, RailTrack, Rails};
 use super::train::Train;

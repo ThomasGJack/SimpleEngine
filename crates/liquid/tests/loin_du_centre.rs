@@ -1,9 +1,9 @@
 //! Phases 113 et 161 : l'eau se comporte loin du centre du monde comme au centre.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::{DVec3, Vec3};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{FlowEdge, FlowPool, LiquidFlow, Transform3d};
 use se_liquid::{FlowField, LiquidDrops, install_liquids};
 use se_physics::{

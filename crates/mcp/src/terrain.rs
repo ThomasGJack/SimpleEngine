@@ -11,10 +11,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::prelude::Resource;
-use bevy_ecs::world::World;
 use glam::Vec2;
 use se_command::{Command, id_of};
+use se_ecs::prelude::Resource;
+use se_ecs::world::World;
 use se_ecs::{Name, SerializedComponents};
 use se_terrain::{
     BakeOptions, Brush, BrushKind, Cave, Falloff, SplineKind, TERRAIN_COMPONENT, Terrain,

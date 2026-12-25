@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use bevy_ecs::entity::Entity;
 use glam::{Vec2, Vec3};
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{FlowEdge, FlowPool, LiquidFlow, LiquidSource, Transform3d};
 use se_liquid::{FlowField, Flowing, SOILS, Soil, carrying, install_liquids};
 use se_physics::Physics3dConfig;

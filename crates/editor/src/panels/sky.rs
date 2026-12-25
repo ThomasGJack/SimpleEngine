@@ -3,9 +3,9 @@
 //! mêmes commandes annulables. « Saisons » (phase 162) règle la date, le climat et la vitesse de
 //! l'année par les outils `season_*`. « Ciel réel » (phase 211) est dans `heavens`.
 
-use bevy_ecs::entity::Entity;
 use egui::{RichText, Ui};
 use se_command::EntityId;
+use se_ecs::entity::Entity;
 use se_ecs::{CloudCover, Environment, LivingSky, Season, WeatherSystemKind, YearClock};
 use serde_json::{Value, json};
 

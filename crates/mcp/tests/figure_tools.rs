@@ -66,7 +66,7 @@ impl Harness {
         (v, out)
     }
 
-    fn get<T: bevy_ecs::component::Component + Clone>(&mut self, id: u64) -> T {
+    fn get<T: se_ecs::component::Component + Clone>(&mut self, id: u64) -> T {
         let e = entity_by_id(&mut self.engine.world, EntityId(id)).unwrap();
         self.engine.world.get::<T>(e).cloned().unwrap()
     }

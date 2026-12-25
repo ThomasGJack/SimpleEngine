@@ -4,8 +4,8 @@
 
 use std::time::Instant;
 
-use bevy_ecs::prelude::{Entity, World};
 use glam::Vec3;
+use se_ecs::prelude::{Entity, World};
 use se_ecs::{
     Climate, Environment, Herd, IceCover, PlantLife, PlantView, Planting, Sown, Transform3d, Water,
     YearClock,

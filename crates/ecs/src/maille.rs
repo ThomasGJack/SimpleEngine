@@ -2,7 +2,7 @@
 //! automatiquement en clusters au chargement ; toutes les entités qui partagent le même modèle
 //! et les mêmes réglages forment un seul lot GPU (une occurrence par `Transform3d`).
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Modèle à géométrie virtualisée : LOD continu sans saut, culling GPU par cluster,

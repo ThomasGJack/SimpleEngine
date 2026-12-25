@@ -161,7 +161,7 @@ impl ToolContext<'_> {
     fn render_quality(&mut self) -> Option<(EntityId, AdvancedRendering)> {
         assign_ids(&mut self.engine.world, &self.engine.registry);
         let world = &mut self.engine.world;
-        let mut query = world.query::<(bevy_ecs::entity::Entity, &AdvancedRendering)>();
+        let mut query = world.query::<(se_ecs::entity::Entity, &AdvancedRendering)>();
         let (entity, q) = query.iter(world).next().map(|(e, q)| (e, *q))?;
         id_of(world, entity).map(|id| (id, q))
     }

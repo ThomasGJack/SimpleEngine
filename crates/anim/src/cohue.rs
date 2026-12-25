@@ -19,13 +19,13 @@
 
 use std::collections::HashMap;
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_command::EntityId;
 use se_core::FixedStep;
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{Animator, Model3d, Transform3d};
 use serde::{Deserialize, Serialize};
 
@@ -256,7 +256,7 @@ pub fn cohue_step(world: &mut World) {
         .map(|(e, id, _)| (id.map_or(u64::MAX, |i| i.0), e))
         .collect();
     entities.sort();
-    world.resource_scope(|world, mut speeds: bevy_ecs::world::Mut<GaitSpeeds>| {
+    world.resource_scope(|world, mut speeds: se_ecs::world::Mut<GaitSpeeds>| {
         let Some(assets) = world.get_resource::<AnimAssets>() else {
             return;
         };

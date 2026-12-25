@@ -5,10 +5,10 @@
 //! annulable (`undo`) et journalisé. `as` (facultatif) agit au nom d'un joueur pour tester
 //! ses droits ; sans `as`, l'IA agit comme le serveur (tous les droits).
 
-use bevy_ecs::world::World;
 use se_building::{Actor, BuildRequest, ObjectKind, WorldObjects};
 use se_command::Command;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, confirmed, json_text};

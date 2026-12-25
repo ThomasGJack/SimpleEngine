@@ -1,11 +1,11 @@
 //! Créer, piloter et mesurer : les mêmes demandes servent au MCP, à Luau et à l'éditeur, et
 //! chacune donne une seule commande annulable.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DQuat, DVec3, Vec3};
 use se_command::{Command, EntityId, IdAllocator, entity_by_id};
 use se_core::Tick;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{LocalTransform, Name, Parent, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d};
 use serde::Deserialize;
@@ -1029,7 +1029,7 @@ pub fn describe(world: &mut World, id: Option<EntityId>) -> Result<Value, String
         ship_entity(world, id)?;
     }
     let mut rows: Vec<(EntityId, Entity)> = world
-        .query_filtered::<(&EntityId, Entity), bevy_ecs::query::With<Spaceship>>()
+        .query_filtered::<(&EntityId, Entity), se_ecs::query::With<Spaceship>>()
         .iter(world)
         .map(|(i, e)| (*i, e))
         .filter(|(i, _)| id.is_none_or(|id| id == *i))
@@ -1101,7 +1101,7 @@ fn describe_ship(
     if let (Some(gravity), Some(number)) = (gravity_on_board(&ship, Some(&flight)), flight.bay) {
         let center = crate::cabin::bay(number);
         let mut aboard: Vec<Value> = world
-            .query_filtered::<(&EntityId, &Transform3d), bevy_ecs::query::Without<crate::components::CabinSolid>>()
+            .query_filtered::<(&EntityId, &Transform3d), se_ecs::query::Without<crate::components::CabinSolid>>()
             .iter(world)
             .filter(|(_, t)| t.translation.y < 0.0 && bay_around(t.position()) == Some(center))
             .map(|(id, t)| {

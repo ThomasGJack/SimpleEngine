@@ -7,12 +7,12 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::{FixedStep, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{
     BurningCell, Climate, Environment, LivingSky, PlantLife, PlantView, Planting, Spray,
     Transform3d, VegetationFire, Wildfire, WildfireView,

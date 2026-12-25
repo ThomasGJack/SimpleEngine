@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::world::World;
 use se_command::EntityId;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_electric::{
     Plan, cable_command, describe_circuit, device_command, magnet_command, strike_command,
 };

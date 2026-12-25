@@ -4,10 +4,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::component::Component;
-use bevy_ecs::world::World;
 use se_command::{Command, EntityId};
 use se_core::Engine;
+use se_ecs::component::Component;
+use se_ecs::world::World;
 use se_gameplay::{
     AuctionHouse, Combatant, Crafting, DataFile, DungeonInstance, GameData, GameEvents,
     GameplayConfig, GameplayError, GameplayRegistry, Inventory, ItemStack, Job, MAX_COINS, Party,

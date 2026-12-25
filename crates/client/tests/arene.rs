@@ -94,8 +94,8 @@ fn engine(scripts: &Path) -> Engine {
     engine
 }
 
-fn find(engine: &mut Engine, name: &str) -> bevy_ecs::entity::Entity {
-    let mut query = engine.world.query::<(bevy_ecs::entity::Entity, &Name)>();
+fn find(engine: &mut Engine, name: &str) -> se_ecs::entity::Entity {
+    let mut query = engine.world.query::<(se_ecs::entity::Entity, &Name)>();
     query
         .iter(&engine.world)
         .find(|(_, n)| n.0 == name)

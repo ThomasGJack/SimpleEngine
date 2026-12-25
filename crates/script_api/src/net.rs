@@ -6,10 +6,10 @@
 //! un message interne du serveur. En solo, serveur et joueur sont le même monde : les messages
 //! reviennent aux scripts locaux.
 
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use se_command::{EntityId, Signal, Signals};
 use se_ecs::ComponentRegistry;
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_net::{MAX_EXTENSION_BYTES, NetId};
 use se_script::{NET_MESSAGE_PREFIX, Player, api};
 use serde_json::{Value, json};

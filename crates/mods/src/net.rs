@@ -528,7 +528,7 @@ pub fn download_mods(
 /// Phase 88 : données des mods dans l'ECS (`Data`, clés `<id>:Nom`) et donc dans les
 /// sauvegardes PostgreSQL. Retirer un mod propose ce nettoyage : renvoie le nombre de clés
 /// effacées.
-pub fn cleanup_mod_data(world: &mut bevy_ecs::world::World, id: &str) -> usize {
+pub fn cleanup_mod_data(world: &mut se_ecs::world::World, id: &str) -> usize {
     let prefix = format!("{id}:");
     let mut removed = 0;
     let mut q = world.query::<&mut se_script::Data>();
@@ -545,7 +545,7 @@ pub fn cleanup_mod_data(world: &mut bevy_ecs::world::World, id: &str) -> usize {
 /// réécrit chaque valeur du mod écrite par une version antérieure à `to`. Renvoie le nombre
 /// d'entités migrées.
 pub fn migrate_mod_data(
-    world: &mut bevy_ecs::world::World,
+    world: &mut se_ecs::world::World,
     id: &str,
     to: &str,
     mut migrate: impl FnMut(&str, &mut serde_json::Value),

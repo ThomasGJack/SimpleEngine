@@ -1,9 +1,9 @@
 //! `senses.*` : ce que les PNJ voient, entendent et retiennent (`se_senses`).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{EntityId, Noise, Noises, SOUND_DB};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Transform, Transform3d};
 use se_script::api;
 use se_senses::{Body, PerceivedBy, Percept, Perception, Senses, look, place_names};

@@ -20,9 +20,9 @@
 
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::world::World;
 use mlua::{Function, Lua, LuaOptions, StdLib, Table};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::api::{ApiContext, with_api};

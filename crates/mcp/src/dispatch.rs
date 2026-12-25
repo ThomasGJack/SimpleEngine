@@ -8,8 +8,8 @@ use se_command::{
     existing_ids,
 };
 use se_core::{Engine, SceneFile};
-use se_ecs::bevy_ecs::{entity::Entity, world::World};
 use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
+use se_ecs::{entity::Entity, world::World};
 use se_resources::{ResourceManager, ResourceManifest, Side};
 use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
@@ -192,7 +192,7 @@ fn missing_in_scene(world: &mut World) -> String {
     let mut out = String::new();
     let mut query = world.query::<(
         Option<&se_ecs::Name>,
-        se_ecs::bevy_ecs::query::AnyOf<(&se_ecs::Sprite, &se_ecs::Model3d)>,
+        se_ecs::query::AnyOf<(&se_ecs::Sprite, &se_ecs::Model3d)>,
     )>();
     let mut users: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (name, (sprite, model)) in query.iter(world) {
@@ -226,7 +226,7 @@ fn missing_in_scene(world: &mut World) -> String {
 
 /// Scène 2D sans caméra.
 fn no_camera_2d(world: &mut World) -> bool {
-    use se_ecs::bevy_ecs::prelude::With;
+    use se_ecs::prelude::With;
     let mut sprites = world.query_filtered::<(), With<se_ecs::Sprite>>();
     let mut models = world.query_filtered::<(), With<se_ecs::Model3d>>();
     sprites.iter(world).next().is_some()

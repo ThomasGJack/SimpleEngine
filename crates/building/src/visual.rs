@@ -3,10 +3,10 @@
 //! à partir de ses composants. Le rendu 3D, la réplication et la capture MCP les voient
 //! comme n'importe quelle entité 3D ; ils ne sont pas persistés (dérivés des données).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_destruction::StructurePart;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Model3d, Transform3d};
 use se_nav::{NavObstacle, ObstacleShape};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};

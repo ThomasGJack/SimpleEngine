@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 
 #[derive(Default)]
 struct Notes {

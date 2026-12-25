@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{
     Climate, Environment, Heat, PlantLife, Planting, Sown, Transform3d, Weather, Wildfire,
     WildfireView, YearClock, find_entity,

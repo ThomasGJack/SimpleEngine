@@ -1,9 +1,9 @@
 //! Lave et métal fondu qui s'étendent dans la scène (phase 161) : ce qui trempe dedans chauffe
 //! au contact, ce qui est à côté reçoit leur rayonnement.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_liquid::Basins;
 use se_matter::STEFAN_BOLTZMANN;
 

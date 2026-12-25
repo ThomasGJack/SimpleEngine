@@ -22,9 +22,9 @@ pub mod tools;
 
 use std::sync::Mutex;
 
-use bevy_ecs::component::Component;
 use glam::Vec3;
 use se_command::EntityId;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 pub use details::{Axle, Detail, Gauge, Lamp, Side};

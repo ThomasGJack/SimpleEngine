@@ -6,13 +6,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::contact::{BodySpec, Outline, WorldSoundKind, WorldSounds, hear_knock};
 use se_audio::{
     AudioEmitter, AudioEngine, AudioListener, AudioOccluder, Bus, Listening, ReverbZone,
     SpatialAudio,
 };
+use se_ecs::world::World;
 use se_ecs::{Transform3d, Water};
 use se_matter::Library;
 

@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_combat::Health;
 use se_command::{EntityId, Signal, Signals};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Cable, Device, Heat, HeatSource, Magnet, MoveLock, RealMaterial, Shock, Transform3d, WetFilm,
 };

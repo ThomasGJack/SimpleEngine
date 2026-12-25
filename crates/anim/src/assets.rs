@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 
 use crate::AnimError;
 use crate::clip_store;
