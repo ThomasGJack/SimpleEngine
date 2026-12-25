@@ -2,14 +2,17 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use se_core::Engine;
 use se_ecs::entity::Entity;
-use se_ecs::{EntityId, Pulley, Rope, RopeKind, RopeLine, RopeState, Transform3d};
+use se_ecs::{
+    EntityId, Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge, Transform3d,
+};
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, KinematicMass, Physics3dConfig, RigidBody3d,
 };
-use se_rope::{Ropes, install_ropes};
+use se_rope::bridge::plan;
+use se_rope::{Bridges, Ropes, install_ropes};
 
 fn engine() -> Engine {
     let mut e = Engine::new(20.0).unwrap();
@@ -368,5 +371,88 @@ fn round_turns_hold_a_crate_by_friction_alone() {
         run(&mut e, 3.0);
         let y = at(&e, load).y;
         assert_eq!(y > 2.7, holds, "{turns} tours : {y}");
+    }
+}
+
+/// Pont avec ses panneaux, à dix mètres du sol.
+fn bridge(e: &mut Engine, mut b: SuspensionBridge) -> (Entity, Vec<Entity>) {
+    let p = plan(&b).unwrap();
+    let mut panels = Vec::new();
+    for i in 0..p.bays {
+        let x = (i as f64 + 0.5) * p.bay - 0.5 * p.span;
+        let half = Vec3::new(p.bay as f32, p.thickness as f32, p.width as f32) * 0.5;
+        let id = EntityId(100 + i as u64);
+        let mut collider = Collider3d::new(ColliderShape3d::Box { half_extents: half });
+        collider.density = (p.deck_mass * p.bay) as f32 / (8.0 * half.x * half.y * half.z);
+        panels.push(
+            e.world
+                .spawn((
+                    id,
+                    Transform3d::at(DVec3::new(x, 10.0, 0.0)),
+                    collider,
+                    RigidBody3d::new(BodyKind::Kinematic),
+                ))
+                .id(),
+        );
+        b.panels.push(id);
+    }
+    let at = Transform3d::from_xyz(0.0, 10.0, 0.0);
+    (e.world.spawn((EntityId(99), at, b)).id(), panels)
+}
+
+/// Une charge posée descend avec le tablier, puis tout s'endort ; une charge trop lourde casse les
+/// câbles et le tablier tombe au sol.
+#[test]
+fn a_bridge_sags_under_a_load_then_falls_under_a_heavier_one() {
+    let mut e = engine();
+    thing(
+        &mut e,
+        1,
+        Vec3::NEG_Y * 0.5,
+        Vec3::new(80.0, 0.5, 20.0),
+        None,
+    );
+    let b = SuspensionBridge {
+        span: 40.0,
+        width: 4.0,
+        ..SuspensionBridge::default()
+    };
+    let (id, panels) = bridge(&mut e, b);
+    run(&mut e, 2.0);
+    let report = |e: &Engine| e.world.resource::<Bridges>().report(id).unwrap();
+    assert!(
+        report(&e).asleep && report(&e).dip < 0.002,
+        "{:?}",
+        report(&e)
+    );
+    let top = 10.0 + 0.5 * report(&e).plan.thickness as f32;
+    let crate_at = Vec3::new(3.0, top + 0.55, 0.8);
+    let load = thing(&mut e, 2, crate_at, Vec3::splat(0.5), Some(10_000.0));
+    run(&mut e, 60.0);
+    let r = report(&e);
+    println!("{r:?} {}", at(&e, load));
+    assert!((r.carried_kg - 10_000.0).abs() < 200.0);
+    assert!(r.dip > 0.02 && r.broken == 0 && r.asleep);
+    assert!((at(&e, load).y - (top + 0.5 - r.dip as f32)).abs() < 0.03);
+    // Reprise d'une partie : le même pont, dans le même état.
+    let before = e.world.get::<RopeState>(id).unwrap().clone();
+    e.world.insert_resource(Bridges::default());
+    run(&mut e, 0.5);
+    let after = e.world.get::<RopeState>(id).unwrap();
+    let apart = (before.points.iter().zip(&after.points)).map(|(a, b)| a.distance(*b));
+    assert!(apart.fold(0.0, f32::max) < 0.005);
+    // Bien plus que ce qu'il porte.
+    let heavy = Vec3::new(-3.0, top + 1.0, -0.5);
+    thing(&mut e, 3, heavy, Vec3::splat(0.9), Some(200_000.0));
+    run(&mut e, 8.0);
+    let r = report(&e);
+    println!("{r:?}");
+    assert!(r.fallen && r.broken > 0);
+    for p in &panels {
+        assert!(at(&e, *p).y < 4.0, "{}", at(&e, *p));
+    }
+    let line = e.world.get::<RopeLine>(id).unwrap();
+    for p in line.points().iter().flatten() {
+        assert!(p.is_finite() && p.y > -10.5, "{p}");
     }
 }

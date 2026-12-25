@@ -177,6 +177,7 @@ pub fn install_ropes(engine: &mut Engine) {
         });
     engine.add_fixed_systems(ropes_before_physics.before(se_physics::physics3d_step));
     engine.add_fixed_systems(ropes_after_physics.after(se_physics::physics3d_step));
+    crate::spans::install(engine);
 }
 
 fn with_ropes(world: &mut World, run: impl FnOnce(&mut World, &mut Physics3d, &mut Ropes)) {
@@ -974,6 +975,7 @@ fn show(world: &mut World, entity: Entity, known: &mut Known, s: &Strand, base: 
         shape: RopeLine::pack(&pieces, base),
         kind: known.rope.kind,
         diameter: known.rope.diameter.unwrap_or(known.rope.kind.usual()),
+        widths: Vec::new(),
         strain: coarse((s.tension() / s.law.strength).min(1.0)),
         whole: coarse(whole),
     };

@@ -324,6 +324,14 @@ impl ComponentRegistry {
         let _ = registry.register::<crate::RopeLine>("RopeLine");
         let _ = registry.register::<crate::Pulley>("Pulley");
         let _ = registry.register::<crate::SuspensionBridge>("SuspensionBridge");
+        registry.link_entities("SuspensionBridge", |v, map| {
+            // Un panneau perdu garde sa place : les autres ne se décalent pas.
+            for id in (v.get_mut("panels").and_then(Value::as_array_mut)).into_iter().flatten() {
+                if let Some(old) = id.as_u64() {
+                    *id = Value::from(map(old).unwrap_or(0));
+                }
+            }
+        });
         let _ = registry.register::<crate::GrassField>("GrassField");
         let _ = registry.register::<crate::Material3d>("Material3d");
         let _ = registry.register::<crate::RealMaterial>("RealMaterial");

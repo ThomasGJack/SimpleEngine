@@ -188,6 +188,9 @@ pub struct RopeLine {
     pub kind: RopeKind,
     /// Diamètre (m).
     pub diameter: f32,
+    /// Diamètre (m) de chaque morceau, quand ils diffèrent (câbles et suspentes d'un pont).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub widths: Vec<f32>,
     /// Part de la tension de rupture (0 à 1), par pas d'un vingtième.
     pub strain: f32,
     /// Part de la section encore entière au point le plus usé, par pas d'un vingtième.
@@ -278,6 +281,9 @@ impl RopeLine {
 
 /// Pont suspendu : deux câbles porteurs sur deux pylônes, des suspentes et un tablier. Sa place est
 /// le milieu du tablier au repos ; il va le long de son axe X.
+///
+/// Seule la portée est obligatoire : les câbles, les suspentes et le tablier se calculent pour la
+/// charge prévue. `bridge_create` (MCP) pose aussi les pylônes et les panneaux du tablier.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SuspensionBridge {
@@ -294,13 +300,20 @@ pub struct SuspensionBridge {
     /// Écart entre deux suspentes (m) ; absent : calculé.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f32>,
-    /// Masse du tablier (kg/m) ; absente : celle de son genre.
+    /// Masse du tablier (kg par mètre de pont) ; absente : celle de son genre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deck_mass: Option<f32>,
-    /// Charge prévue (kg/m), pour laquelle il est calculé.
-    pub load: f32,
-    /// Passerelle de planches et de cordes, au lieu d'un tablier d'acier.
+    /// Charge prévue (kg par mètre de pont), en plus de son poids ; absente : celle de son genre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub load: Option<f32>,
+    /// Passerelle de planches pour piétons, au lieu d'un tablier d'acier pour voitures.
     pub planks: bool,
+    /// Ne casse jamais.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unbreakable: bool,
+    /// Panneaux du tablier, d'un pylône à l'autre : objets cinématiques menés par le pont.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub panels: Vec<EntityId>,
 }
 
 impl Default for SuspensionBridge {
@@ -312,8 +325,10 @@ impl Default for SuspensionBridge {
             cable: None,
             spacing: None,
             deck_mass: None,
-            load: 500.0,
+            load: None,
             planks: false,
+            unbreakable: false,
+            panels: Vec::new(),
         }
     }
 }

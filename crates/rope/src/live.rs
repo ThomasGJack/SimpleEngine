@@ -375,7 +375,12 @@ fn driven(body: &rp::RigidBody, h: f64) -> [DVec3; 2] {
     [go + spin.cross(arm), spin]
 }
 
-fn solids_of(world: &rp::PhysicsWorld, handle: rp::ColliderHandle, h: f64, out: &mut Vec<Solid>) {
+pub(crate) fn solids_of(
+    world: &rp::PhysicsWorld,
+    handle: rp::ColliderHandle,
+    h: f64,
+    out: &mut Vec<Solid>,
+) {
     let Some(collider) = world.colliders.get(handle).filter(|c| !c.is_sensor()) else {
         return;
     };
@@ -1145,6 +1150,8 @@ impl Isle {
             }
             let effort = web.step(step, &self.solids, passed);
             self.work += u64::from(effort.work);
+            // Un pas resté loin de l'équilibre ne dit pas la vraie tension : il ne casse rien.
+            let sure = effort.rough == 0;
             for (b, body) in self.bodies.iter_mut().zip(&web.bodies) {
                 b.given[0] += body.felt[0] * step;
                 b.given[1] += body.felt[1] * step;
@@ -1170,7 +1177,7 @@ impl Isle {
                                 None => 0.0,
                             };
                         }
-                        if !s.unbreakable {
+                        if sure && !s.unbreakable {
                             s.peak = s.peak.max(kept.tension());
                             broke = kept.wear().is_some();
                         }
@@ -1183,7 +1190,7 @@ impl Isle {
                             kept.tension.first().copied().unwrap_or(0.0),
                             kept.tension.last().copied().unwrap_or(0.0),
                         ];
-                        if !s.unbreakable {
+                        if sure && !s.unbreakable {
                             broke = kept.wear();
                         }
                         if broke {
