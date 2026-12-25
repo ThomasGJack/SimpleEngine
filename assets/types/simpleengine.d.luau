@@ -134,6 +134,18 @@ declare physics: {
     set_gravity: (gravity: Vec2 | Vec3) -> (),
 }
 
+-- Vêtements taillés sur un personnage
+declare clothes: {
+    -- Met des vêtements simulés : un nom suffit (short, pantalon, jupe, tshirt, chemise, robe, pull, veste, blouson, cape) ; ease va de 0 (près du corps) à 2 (très ample).
+    wear: (args: {id: EntityId, pieces: {string | {garment: string, fabric: string?, color: {number}?, ease: number?, length: number?, density: number?, stretch: number?, bend: number?}}, replace: boolean?}) -> string,
+    -- Ôte des vêtements simulés, ou tous si garments est absent.
+    remove: (args: {id: EntityId, garments: {string}?}) -> string,
+    -- Vêtements simulés que porte un personnage, de la peau vers l'extérieur.
+    worn: (id: EntityId) -> {{garment: string, layer: number, fabric: string, color: {number}, ease: number, length: number, density_kg_m2: number, stretch_n_m: {number}, bend_n_m: number}},
+    -- Vêtements que l'on sait tailler et étoffes, avec leurs grandeurs réelles.
+    catalog: () -> {garments: {{garment: string, label: string, covers: string, layer: number, fabric: string}}, fabrics: {{fabric: string, label: string, usage: string, density_kg_m2: number, stretch_n_m: {number}, shear_n_m: number, bend_n_m: number, thickness_mm: number, friction: number}}},
+}
+
 -- Matériaux réels : poids, frottement, son, aspect
 declare material: {
     -- Donne une matière réelle à une entité : poids, frottement, rebond, son et aspect.
@@ -342,8 +354,8 @@ declare wind: {
     set: (args: {beaufort: number?, from: string?, speed: number?, x: number?, z: number?, gusts: number?, ground: string?}) -> EntityId,
     -- Crée ou modifie un vent local : "fan" (ventilateur), "rotor" (hélicoptère) ou "tornado".
     source: (args: {id: EntityId?, name: string?, kind: string?, position: {number}?, direction: {number}?, radius: number?, speed: number?, height: number?, on: boolean?}) -> EntityId,
-    -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile).
-    cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, density: number?, colors: {{number}}?}) -> EntityId,
+    -- Crée ou modifie un tissu dans le vent : "side" (drapeau), "top" (rideau) ou "corners" (voile) ; fabric : jersey, toile, polyester, laine, cuir ou soie.
+    cloth: (args: {id: EntityId?, name: string?, position: {number}?, yaw: number?, size: {number}?, pins: string?, fabric: string?, density: number?, stretch: number?, bend: number?, colors: {{number}}?}) -> EntityId,
     -- Vent en un point (m/s) ; exposure vaut 1 à découvert et 0 à l'abri, sound donne la force du souffle, du sifflement et du feuillage (0 à 1).
     at: (position: {number}) -> {speed: number, wind: {number}, mean_speed: number, mean_wind: {number}, beaufort: number, exposure: number, storm_outflow: number, height: number, position: {number}, sound: {roar: number, whistle: number, whistle_hz: number, leaves: number}},
     -- Poussée du vent sur un objet, en newtons, avec son poids pour comparer.
