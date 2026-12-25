@@ -108,11 +108,12 @@ impl Watched<'_> {
     }
 
     /// `true` si relire les composants de `entity` redonnerait `sent` : les mêmes composants,
-    /// aucun écrit depuis `since`, aucun qui cite une autre entité. Les poses sont à part
+    /// aucun de changé depuis `since`, aucun qui cite une autre entité. Les poses sont à part
     /// ([`Self::pose_untouched`]).
     pub(crate) fn untouched(
         &self,
         world: &World,
+        registry: &ComponentRegistry,
         entity: Entity,
         sent: &SerializedComponents,
         since: Tick,
@@ -130,12 +131,22 @@ impl Watched<'_> {
             if is_snapshot_component(name) || (player && name == "Collider3d") {
                 continue;
             }
-            if name == PARENT
-                || LINKED.contains(&name.as_str())
-                || watch.changed(&found, since, self.now)
-                || !sent.contains_key(name)
-            {
+            if name == PARENT || LINKED.contains(&name.as_str()) {
                 return false;
+            }
+            let Some(old) = sent.get(name) else {
+                return false;
+            };
+            // Écrit ne veut pas dire différent : l'avance d'une animation change à chaque tick
+            // et ne voyage pas. Relire ce seul composant évite de remettre tout l'objet en JSON.
+            if watch.changed(&found, since, self.now) {
+                let Ok(Some(mut value)) = registry.get(world, entity, name) else {
+                    return false;
+                };
+                ReplicationRegistry::strip_local(name, &mut value);
+                if value != *old {
+                    return false;
+                }
             }
             same += 1;
         }
@@ -412,7 +423,7 @@ mod tests {
         let still = |world: &World, entity, sent: &SerializedComponents, since| {
             replication
                 .watch(&registry, world)
-                .untouched(world, entity, sent, since)
+                .untouched(world, &registry, entity, sent, since)
         };
         for entity in list {
             let sent = read(&world, entity);
@@ -433,6 +444,16 @@ mod tests {
             assert!(!still(&world, entity, &sent, since), "ajout");
             read(&world, entity);
         }
+
+        // Une animation qui avance est écrite à chaque tick, mais son temps ne voyage pas : rien
+        // à relire. Un autre clip, si.
+        let walker = list[1];
+        let sent = read(&world, walker);
+        let since = world.increment_change_tick();
+        world.get_mut::<Animator>(walker).unwrap().time += 0.05;
+        assert!(still(&world, walker, &sent, since), "temps local");
+        "course".clone_into(&mut world.get_mut::<Animator>(walker).unwrap().clip);
+        assert!(!still(&world, walker, &sent, since), "autre clip");
     }
 
     #[test]

@@ -2603,6 +2603,87 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Portée des dérivations | Seulement ce que le moteur utilise ; les autres (`Bundle`, `SystemParam`, `QueryData`…) refusent avec un message qui dit quoi écrire | Moins de code à maintenir, et jamais d'erreur sur un crate introuvable |
 | Nom d'erreur | `se_ecs::error::SystemError` au lieu de `BevyError` | Le nom d'origine ne sort pas de `se_ecs` |
 | Dépendances de `se_ecs_derive` | `syn`, `quote`, `proc-macro2` | Outils habituels des dérivations, déjà compilés par `serde` ; rien n'entre dans les programmes livrés |
+| Banc de l'ECS (étape 2) | `banc_ecs`, à part de `banc_cpu` ; un processus par nombre de fils | `banc_cpu` mesure des règles du jeu ; le nombre de fils ne se choisit qu'une fois par processus |
+| Part de l'ECS dans le tick | Relevée au profileur, en temps de calcul de tous les fils, pas en durée du tick | Le code de l'ECS est fondu dans les systèmes par le compilateur : un chronomètre par étape ne le voit pas |
+| Ordre des améliorations de l'étape 3 | D'abord le lancement des systèmes en parallèle, puis la suppression et l'ajout ou le retrait de composants à un million d'objets | Ce que le premier relevé désigne ; à confirmer sur le PC fixe |
+
+Choix de l'étape 3 (copie dans `vendor/bevy_ecs`), le 25 décembre 2026 :
+
+| Sujet | Choix | Raison |
+|---|---|---|
+| Branchement | Dépendance par chemin dans `crates/ecs`, sans `[patch.crates-io]` | Seul `se_ecs` en dépend ; le `Cargo.toml` principal ne cite pas Bevy |
+| Ce qui est copié | `bevy_ecs` seul ; `bevy_ptr`, `bevy_utils`, `bevy_platform`, `bevy_tasks` et `bevy_ecs_macros` restent ceux de crates.io | Rien à y améliorer pour l'instant, donc rien à maintenir |
+| Réduction | Réflexion et dépendances inutiles retirées ; le code désactivé reste en place | La comparaison avec une nouvelle version de l'original reste simple |
+| Répartiteur | Le fil appelant travaille lui-même et n'appelle de l'aide que pour des systèmes longs (30 µs) ou beaucoup de petits (150 µs) | Réveiller un fil coûte cent fois plus qu'un petit système |
+| Systèmes qui s'attendent entre eux | Non garantis, écrit dans le `LISEZ-MOI.md` | Aucun système du moteur ne le fait, et c'est ce qui permet de ne pas réveiller de fil pour rien |
+| Suppression en masse | Lectures demandées d'avance au-delà de 16 384 objets de même composition | En dessous, tout tient dans le cache |
+
+Ce qui prenait du temps dans un tick de Ville RP (le lancement des systèmes n'y changeait rien), corrigé le même jour sans changer un bit de l'état du monde :
+
+| Endroit | Choix |
+|---|---|
+| Piétons près des voitures | Seules les cases où une voiture peut toucher le piéton sont lues, une à quatre au lieu de neuf |
+| Grilles de la ville et de la circulation | `CellMap` (`se_core`) au lieu du hachage par défaut de Rust, qui protège contre des clés venues d'un attaquant : ici elles viennent des positions |
+| Portée des objets qui bougent (`update_reach`) | Remesurée seulement si l'échelle change, et une fois toutes les 100 ticks pour suivre un modèle refait pendant la partie |
+| Envoi aux joueurs | Seul le composant écrit est comparé au dernier envoi. L'avance d'une animation, écrite à chaque tick mais jamais envoyée, faisait remettre tout l'objet en JSON |
+
+Mesure sur la machine de 4 cœurs, trois passages alternés de 250 ticks, 1 500 piétons et 400 voitures, sans joueur : tick médian de 8,0 à 6,1 ms. À confirmer sur le PC fixe. Ce qui reste se répartit entre la navigation (1,9 ms), les véhicules, la circulation et la ville (environ 0,5 ms chacun) et l'envoi aux joueurs.
+
+Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
+
+| Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 78 ns | 86 ns |
+| Créer par lot | 44 ns | 46 ns |
+| Supprimer dans le désordre | 171 ns | 409 ns |
+| Parcourir en lecture | 1,4 ns | 3,5 ns |
+| Accès au hasard | 13 ns | 53 ns |
+| Ajouter puis retirer un composant | 209 ns | 577 ns |
+| Trouver ce qui a changé | 0,5 ns | 0,5 ns |
+
+Lancer un système vide coûte environ 50 ns sur un fil, et 5 à 6 µs avec l'exécuteur parallèle : 100 systèmes prennent alors 0,6 ms par tick.
+
+| Partie mesurée | Part de l'ECS | Le reste |
+|---|---|---|
+| `banc_cpu`, ville de 1,06 million d'objets, 1 fil | 3,4 % | Navigation 93 % |
+| `banc_cpu`, foule de 20 000 marcheurs, 1 fil | 4,0 % | Navigation 87 % |
+| Ville RP sans joueur, partie lancée | 26 % | Ville vivante 22 %, circulation 16 % |
+
+Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign_ids` interroge à chaque tick tous les composants connus pour chaque objet sans identifiant, dont les ressources. La première carte du vent, calculée d'un bloc au deuxième tick, bloquait la partie environ deux secondes ; elle est exclue de ce relevé.
+
+Corrigé le même jour, sans changer un seul bit de l'état du monde (Ville RP, Dernier Virage et neuf parties enregistrées avant) :
+
+| Endroit | Choix | Effet sur la machine de 4 cœurs |
+|---|---|---|
+| Carte du vent | Cases rangées en damier : une couleur ne dépend que de l'autre, donc plusieurs fils et calcul par paquets sans changer l'ordre des additions. Tous les cœurs seulement quand la partie attend la carte | 2,35 s à 0,53 s ; 0,81 s sur un seul fil. Ouverture de Ville RP : 2,7 s à 1,1 s |
+| Mémoire de travail du vent | Environ dix nombres par case au lieu de sept pendant le calcul, toujours en un seul bloc rendu à la fin | Le prix du damier : environ 20 Mo de plus pendant le calcul de la plus grande carte |
+| Voisins dans une foule | Recopiés case par case, tri par comptage, table de hachage pour les files | 4 à 14 % de la navigation selon la scène et la séance |
+| Numérotation des objets | On part des composants de l'objet, une poignée, et non des centaines que connaît le registre | Dans le bruit de mesure sur le tick de Ville RP |
+| Essai non gardé | Parcourir les agents case par case au lieu de l'ordre des identifiants | Aucun gain mesurable |
+
+Mesures sur le PC fixe (Ryzen 7 9800X3D, Windows 11), le même jour, entre le moteur d'avant la phase (096850ef) et celui-ci (302f6b60). Médiane de cinq passages alternés pour `banc_cpu`, de trois pour Ville RP :
+
+| Mesure | Avant | Après | Écart |
+|---|---|---|---|
+| `banc_cpu`, ville, 1 fil | 1,97 ms | 1,68 ms | -15 % |
+| `banc_cpu`, ville, 16 fils | 0,79 ms | 0,69 ms | -13 % |
+| `banc_cpu`, 20 000 piétons, 1 fil | 3,84 ms | 3,08 ms | -20 % |
+| `banc_cpu`, 20 000 piétons, 16 fils | 2,35 ms | 1,88 ms | -20 % |
+| Ville RP sans joueur, tick 600 | 3,35 ms | 3,19 ms | -5 % |
+| Ouverture de Ville RP et quatre ticks | 1,61 s | 0,77 s | deux fois moins |
+| Compilation du serveur, une seule mesure | 316 s | 320 s | +1,5 % |
+
+Rejeu sous Windows : neuf parties enregistrées avec le moteur d'avant, identiques sur 200 ticks à 1, 4 et 16 fils ; Ville RP identique sur 400 ticks.
+
+| ECS seul, PC fixe | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 54 ns | 46 ns |
+| Supprimer dans le désordre | 69 ns | 139 ns |
+| Parcourir en lecture | 0,4 ns | 0,4 ns |
+| Lire un objet par son entité | 5,9 ns | 8,4 ns |
+| Ajouter puis retirer un composant | 10,5 ns | 11 ns |
+
+Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils ou plus, soit 29 fois plus. C'est la première chose à améliorer dans l'étape 3. L'ajout et le retrait de composants, lents sur la machine du nuage, ne le sont pas ici : ils passent après la suppression.
 
 ## Licences des briques embarquées — 2026-12-24
 
