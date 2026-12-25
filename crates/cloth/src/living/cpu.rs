@@ -120,7 +120,7 @@ pub struct Piece {
     /// Triangles suivis : peau, autre membre, couche voisine, soi-même (signe dans le bit fort).
     skin: Vec<u32>,
     limb: Vec<u32>,
-    layer: Vec<[u32; 2]>,
+    layer: Vec<[u32; 4]>,
     own: Vec<u32>,
     /// Normale de la peau la plus proche, et distance.
     facing: Vec<(Vec3, f32)>,
@@ -166,7 +166,7 @@ impl Piece {
             weight,
             skin: vec![NONE; n],
             limb: vec![NONE; n],
-            layer: vec![[NONE; 2]; n],
+            layer: vec![[NONE; 4]; n],
             own: vec![NONE; n],
             facing: vec![(Vec3::Y, f32::MAX); n],
             lifts: vec![Vec3::ZERO; n],
@@ -819,8 +819,8 @@ impl Loom {
         }
         // Couche voisine la plus proche.
         for k in 0..self.pieces.len() {
-            let over = self.pieces.iter().position(|p| p.under == Some(k));
-            for (slot, other) in [(0, self.pieces[k].under), (1, over)] {
+            let all = neighbours(k, |i| self.pieces.get(i).map(|p| p.under));
+            for (slot, other) in all.into_iter().enumerate() {
                 let Some(other) = other else { continue };
                 let mut layer = std::mem::take(&mut self.pieces[k].layer);
                 let (piece, other) = (&self.pieces[k], &self.pieces[other]);
@@ -892,8 +892,8 @@ impl Loom {
         let shape = &*piece.shape;
         let mesh = piece.mesh();
         let fabric = &shape.fabric;
-        let under = piece.under.map(|u| &self.pieces[u]);
-        let over = self.pieces.iter().find(|p| p.under == Some(k));
+        let near = neighbours(k, |i| self.pieces.get(i).map(|p| p.under))
+            .map(|other| other.map(|i| &self.pieces[i]));
         for i in 0..mesh.count {
             let mut p = piece.x[i];
             if piece.weight[i] == 0.0 {
@@ -919,8 +919,9 @@ impl Loom {
                     None => {}
                 }
             }
-            for (slot, other, side) in [(0, under, 1.0), (1, over, -1.0)] {
+            for (slot, other) in near.into_iter().enumerate() {
                 let Some(other) = other else { continue };
+                let side = if slot % 2 == 0 { 1.0 } else { -1.0 };
                 if layer[i][slot] == NONE {
                     continue;
                 }
@@ -1042,6 +1043,27 @@ impl Neighbour {
 
 /// Profondeur (m) au-delà de laquelle deux couches emmêlées ne sont plus séparées.
 pub(super) const DEEPEST: f32 = 0.015;
+
+/// Couches voisines de la pièce `k` : dessous, dessus, puis un rang plus loin. Une veste plus
+/// longue que son t-shirt touche le pantalon. `under` rend la pièce portée sous une autre.
+pub(super) fn neighbours(
+    k: usize,
+    under: impl Fn(usize) -> Option<Option<usize>>,
+) -> [Option<usize>; 4] {
+    let below = |k: usize| {
+        under(k)
+            .flatten()
+            .filter(|u| *u != k && under(*u).is_some())
+    };
+    let above = |k: usize| {
+        (0..)
+            .map_while(|i| under(i).map(|u| (i, u)))
+            .find(|(i, u)| *i != k && *u == Some(k))
+            .map(|(i, _)| i)
+    };
+    let (down, up) = (below(k), above(k));
+    [down, up, down.and_then(below), up.and_then(above)]
+}
 
 /// Triangle de `other` le plus proche en partant de `face`, et ce qu'il y a là. Rien au-delà du
 /// bord du tissu, ni sur un triangle que `skip` écarte.

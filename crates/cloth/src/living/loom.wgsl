@@ -61,6 +61,10 @@ const R_SWAY: u32 = 67u;
 const R_SHIFT: u32 = 68u;
 const R_TURN: u32 = 71u; // avance du battement par pas
 const R_FLIP: u32 = 72u; // région des positions au début de l'image
+const R_NEXT: u32 = 73u; // couches d'après : deux rangs dessous, deux rangs dessus
+
+/// Couches voisines suivies : dessous, dessus, puis un rang plus loin.
+const LAYERS: u32 = 4u;
 
 // Fiche d'un porteur.
 const B_STATE: u32 = 0u;
@@ -107,10 +111,14 @@ const SKIN_NORMAL: u32 = 2u;
 const T_SKIN: u32 = 0u;
 const T_LIMB: u32 = 1u;
 const T_LAYER: u32 = 2u;
-const T_OWN: u32 = 4u;
+const T_OWN: u32 = 6u;
 
 fn num(at: u32) -> f32 { return bitcast<f32>(data[at]); }
 fn vec(at: u32) -> vec3<f32> { return vec3(num(at), num(at + 1u), num(at + 2u)); }
+/// Fiche de la couche voisine `k` ; les rangs impairs sont dessus.
+fn layer_of(rec: u32, k: u32) -> u32 {
+    return recs[rec + select(R_NEXT + k - 2u, R_UNDER + k, k < 2u)];
+}
 fn rec_num(at: u32) -> f32 { return bitcast<f32>(recs[at]); }
 fn rec_vec(at: u32) -> vec3<f32> {
     return vec3(rec_num(at), rec_num(at + 1u), rec_num(at + 2u));
@@ -228,8 +236,7 @@ fn pose_piece(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
         state[at_x(u.rec, u.i)] += shift;
     }
     if reset != 0u {
-        tracks[track(u.rec, T_LAYER, u.i)] = NONE;
-        tracks[track(u.rec, T_LAYER + 1u, u.i)] = NONE;
+        for (var k = 0u; k < LAYERS; k++) { tracks[track(u.rec, T_LAYER + k, u.i)] = NONE; }
         tracks[track(u.rec, T_OWN, u.i)] = NONE;
     }
     state[last] = vec4(now, 0.0);
@@ -721,13 +728,13 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
         }
         tracks[own_at] = known;
     }
-    for (var k = 0u; k < 2u; k++) {
-        let other = recs[rec + R_UNDER + k];
+    for (var k = 0u; k < LAYERS; k++) {
+        let other = layer_of(rec, k);
         if other == NONE { continue; }
         let at = track(rec, T_LAYER + k, u.i);
         let known = tracks[at];
         if known == NONE { continue; }
-        let side = select(1.0, -1.0, k == 1u);
+        let side = select(1.0, -1.0, (k & 1u) == 1u);
         let near = against(p, known, other, NONE);
         tracks[at] = near.face;
         if near.on && near.height * side > -DEEPEST {
@@ -910,8 +917,8 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
         let here = vec(recs[body + B_REST] + data[faces + face * 3u] * 6u);
         tracks[track(rec, T_LIMB, u.i)] = seek_skin(p, body, true, here).face;
     }
-    for (var k = 0u; k < 2u; k++) {
-        let other = recs[rec + R_UNDER + k];
+    for (var k = 0u; k < LAYERS; k++) {
+        let other = layer_of(rec, k);
         if other == NONE { continue; }
         let found = seek_cloth(p, other, NONE, CELL, 0.0);
         if found == NONE { continue; }
@@ -952,8 +959,8 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
 
 // ---------------------------------------------------------------- sortie
 
-/// Écart montré entre deux couches (m).
-const SHOWN_APART: f32 = 0.006;
+/// Écart montré avec la peau, et moitié de celui entre deux couches (m).
+const SHOWN_APART: f32 = 0.003;
 
 /// Écrit positions et normales dans le tampon de sommets de la pièce (32 octets par sommet).
 @compute @workgroup_size(64)
@@ -975,15 +982,19 @@ fn show(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l:
     // Entre deux sommets, une couche peut percer l'autre d'un ou deux millimètres : à l'image
     // seulement, chacune s'écarte un peu plus.
     if i < data[mesh_now(u.rec) + M_COUNT] {
-        for (var k = 0u; k < 2u; k++) {
-            let other = recs[u.rec + R_UNDER + k];
+        if recs[u.rec + R_BODY] != NONE {
+            let skin = state[slot(u.rec, S_FACING, i)];
+            if skin.w > -DEEPEST { p += skin.xyz * max(SHOWN_APART - skin.w, 0.0); }
+        }
+        for (var k = 0u; k < LAYERS; k++) {
+            let other = layer_of(u.rec, k);
             if other == NONE { continue; }
             let known = tracks[track(u.rec, T_LAYER + k, i)];
             if known == NONE { continue; }
-            let side = select(1.0, -1.0, k == 1u);
+            let side = select(1.0, -1.0, (k & 1u) == 1u);
             let near = against(p, known, other, NONE);
             let height = near.height * side;
-            if near.on && height > -DEEPEST { p += near.normal * side * max(SHOWN_APART - height, 0.0); }
+            if near.on && height > -DEEPEST { p += near.normal * side * max(2.0 * SHOWN_APART - height, 0.0); }
         }
     }
     let at = u.i * 8u;

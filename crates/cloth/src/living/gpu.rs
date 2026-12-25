@@ -10,7 +10,7 @@ use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
     APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD, WAKE,
-    WAKE_REACH, bend_limit,
+    WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -18,7 +18,7 @@ use crate::ClothError;
 /// Groupes de calcul sur une ligne de la grille.
 const GROUPS_WIDE: u32 = 1024;
 /// Mots d'une fiche.
-const RECORD: usize = 73;
+const RECORD: usize = 75;
 /// Mots de la description d'un niveau.
 const MESH: usize = 14;
 /// Finesses décrites dans une fiche.
@@ -26,7 +26,7 @@ const LEVELS: usize = 4;
 /// Régions de l'état d'une pièce, d'un corps, et de ses triangles suivis.
 const PIECE_REGIONS: u32 = 8;
 const BODY_REGIONS: u32 = 4;
-const TRACKS: u32 = 5;
+const TRACKS: u32 = 7;
 const SHADER: &str = include_str!("loom.wgsl");
 /// Taille d'un réglage de passe (alignement des décalages dynamiques).
 const SLOT: usize = 256;
@@ -831,14 +831,9 @@ impl GpuLoom {
             for (k, piece) in outfit.pieces.iter().enumerate() {
                 let shape = &piece.wear.shape;
                 let at = self.fixed.shape(shape);
-                let over = (outfit.pieces.iter()).position(|p| p.wear.under == Some(k));
-                let neighbours = [piece.wear.under, over];
-                let forget = changed(k)
-                    || (neighbours.iter().flatten()).any(|o| *o < levels.len() && changed(*o));
-                let neighbours = neighbours.map(|o| {
-                    o.filter(|o| *o < levels.len() && *o != k)
-                        .map_or(NONE, place)
-                });
+                let neighbours = neighbours(k, |i| outfit.pieces.get(i).map(|p| p.wear.under));
+                let forget = changed(k) || neighbours.iter().flatten().any(|o| changed(*o));
+                let neighbours = neighbours.map(|o| o.map_or(NONE, place));
                 let air = drive.pieces.get(k).and_then(|d| d.1);
                 let breeze = air.unwrap_or_else(|| Breeze::even(Vec3::ZERO));
                 let f = &shape.fabric;
@@ -893,6 +888,7 @@ impl GpuLoom {
                 floats.push(breeze.turning() * STEP);
                 r.extend(floats.iter().map(|v| v.to_bits()));
                 r.push(outfit.flip);
+                r.extend(&neighbours[2..]);
                 debug_assert_eq!(r.len(), RECORD);
                 records.extend(r);
                 let last = shape.levels.len().min(LEVELS) - 1;

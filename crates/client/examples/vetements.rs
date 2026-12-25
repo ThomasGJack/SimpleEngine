@@ -1,7 +1,7 @@
 //! Vêtements vivants (phase 189) à l'écran, sans fenêtre : images pour l'œil ou coût.
 //!
 //! ```text
-//! cargo run --release -p client --example vetements -- film dossier [--people 0,1,2,3] [--seconds 4] [--size 1280x720]
+//! cargo run --release -p client --example vetements -- film dossier [--people 0,1,2,3] [--away 4] [--eye 1.5] [--seconds 4] [--size 1280x720]
 //! cargo run --release -p client --example vetements -- cost [--bodies 10,100] [--size 1920x1080]
 //! ```
 //!
@@ -32,6 +32,10 @@ struct Options {
     bodies: Vec<u32>,
     /// Personnages du film, par rang.
     people: Vec<usize>,
+    /// Distance (m) de la caméra du film.
+    away: Option<f64>,
+    /// Sa hauteur (m).
+    eye: f64,
     size: (u32, u32),
     seconds: f32,
     quality: Quality,
@@ -44,6 +48,8 @@ fn parse() -> Result<Options> {
         folder: None,
         bodies: vec![10, 100],
         people: vec![0, 1, 2, 3],
+        away: None,
+        eye: 1.5,
         size: (1280, 720),
         seconds: 4.0,
         quality: Quality::High,
@@ -72,6 +78,8 @@ fn parse() -> Result<Options> {
                     })
                     .collect::<Result<_>>()?;
             }
+            "--eye" => o.eye = value.parse()?,
+            "--away" => o.away = Some(value.parse()?),
             "--size" => {
                 let (w, h) = value
                     .split_once('x')
@@ -84,7 +92,7 @@ fn parse() -> Result<Options> {
                     .with_context(|| format!("qualité « {value} » inconnue"))?;
             }
             other => bail!(
-                "option « {other} » inconnue ; options : --bodies, --people, --size, --seconds, --quality"
+                "option « {other} » inconnue ; options : --bodies, --people, --away, --eye, --size, --seconds, --quality"
             ),
         }
     }
@@ -140,7 +148,7 @@ fn person(
 }
 
 /// La petite scène du film, dans une brise.
-fn stage(people: &[usize], assets: &Path) -> Result<Engine> {
+fn stage(people: &[usize], (away, eye): (Option<f64>, f64), assets: &Path) -> Result<Engine> {
     let mut engine = engine(assets)?;
     engine.world.spawn(Environment {
         wind: [5.0, 0.0],
@@ -181,14 +189,14 @@ fn stage(people: &[usize], assets: &Path) -> Result<Engine> {
             ..WindCloth::default()
         },
     ));
-    let away = if people.len() > 2 { 4.0 } else { 3.1 };
-    camera(&mut engine, [0.0, 1.5, away], -8.0);
+    let away = away.unwrap_or(if people.len() > 2 { 4.0 } else { 3.1 });
+    camera(&mut engine, [0.0, eye, away], -8.0);
     Ok(engine)
 }
 
 fn film(renderer: &mut OffscreenRenderer, o: &Options, folder: &Path, assets: &Path) -> Result<()> {
     std::fs::create_dir_all(folder)?;
-    let mut engine = stage(&o.people, assets)?;
+    let mut engine = stage(&o.people, (o.away, o.eye), assets)?;
     let mut models = SceneModels::new(assets.to_path_buf());
     let post = PostSettings::preset(o.quality);
     let mut kept = 0;

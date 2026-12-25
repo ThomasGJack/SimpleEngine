@@ -522,8 +522,13 @@ impl LivingClothes {
                     self.last_error = Some(format!("vêtements : {e:#}"));
                 }
             }
-            room.dress(gpu, renderer, &wearers, scene.origin, moment);
-            room.play(gpu, renderer, &wearers, scene.origin, moment, steps);
+            let fresh = room.dress(gpu, renderer, &wearers, scene.origin, moment);
+            // Une tenue enfilée pour une capture rejoue l'instant d'avant ; les autres continuent.
+            let (new, old): (Vec<&Wearer>, Vec<&Wearer>) =
+                (wearers.iter()).partition(|w| moment.capture && fresh.contains(&w.entity));
+            let replay = (REPLAY / f64::from(STEP)) as u32;
+            room.play(gpu, renderer, &new, scene.origin, moment, replay);
+            room.play(gpu, renderer, &old, scene.origin, moment, steps);
             for wearer in &wearers {
                 room.show(gpu, renderer, wearer, scene, &mut report);
             }
@@ -714,6 +719,7 @@ impl Room {
     }
 
     /// Enfile les tenues neuves : les bras descendent de la pose du tailleur à celle du corps.
+    /// Rend les corps qui viennent de finir.
     fn dress(
         &mut self,
         gpu: &GpuContext,
@@ -721,7 +727,8 @@ impl Room {
         wearers: &[&Wearer],
         origin: DVec3,
         moment: &Moment,
-    ) {
+    ) -> HashSet<Entity> {
+        let mut dressed = HashSet::new();
         let rounds = if moment.capture {
             DRESSING + 1
         } else {
@@ -752,6 +759,7 @@ impl Room {
                 worn.stage = if n >= DRESSING {
                     worn.at = at;
                     worn.bones.clone_from(&body);
+                    dressed.insert(wearer.entity);
                     Stage::Free
                 } else {
                     Stage::Dressing(n + 1)
@@ -771,6 +779,7 @@ impl Room {
             }
             self.advance(gpu, moves, IMAGE);
         }
+        dressed
     }
 
     /// Avance les tenues portées de `steps` pas, sauf celles qui dorment.
@@ -783,13 +792,7 @@ impl Room {
         moment: &Moment,
         steps: u32,
     ) {
-        // Une tenue qui vient d'être enfilée pour une capture rejoue aussi l'instant d'avant.
-        let steps = if moment.capture {
-            steps.max((REPLAY / f64::from(STEP)) as u32)
-        } else {
-            steps
-        };
-        if steps == 0 {
+        if steps == 0 || wearers.is_empty() {
             return;
         }
         let images = if moment.capture {
@@ -797,7 +800,6 @@ impl Room {
         } else {
             1
         };
-        let each = if moment.capture { IMAGE } else { steps };
         let dt = steps as f32 * STEP;
         // Vitesse du corps, avant que son ancienne position ne soit perdue.
         let mut places = HashMap::new();
@@ -829,7 +831,9 @@ impl Room {
             places.insert(wearer.entity, (at, shift, jumped));
         }
         for n in 1..=images {
-            let back = (images - n) as f32 * IMAGE as f32 * STEP;
+            let left = steps * (images - n) / images;
+            let each = steps * (images - n + 1) / images - left;
+            let back = left as f32 * STEP;
             let mut moves = Vec::new();
             for wearer in wearers {
                 let Some((at, shift, jumped)) = places.get(&wearer.entity).copied() else {
