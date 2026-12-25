@@ -48,8 +48,8 @@ struct Sample {
     root: Vec3,
     /// Talon, avant et bout de chaque pied (gauche, droite).
     sole: [[Vec3; 3]; 2],
-    /// Hauteur du sol sous chaque pied.
-    ground: [f32; 2],
+    /// Hauteur du sol sous chacun de ces points.
+    ground: [[f32; 3]; 2],
     knee: [f32; 2],
     hip: [f32; 2],
     yaw: f32,
@@ -141,6 +141,8 @@ pub struct GaitReport {
 pub struct GaitRecorder {
     skeleton: Arc<Skeleton>,
     walker: Walker,
+    /// Échelle de l'entité.
+    scale: f32,
     masses: MassModel,
     dt: f32,
     origin: Option<DVec3>,
@@ -159,6 +161,7 @@ impl GaitRecorder {
         Some(Self {
             skeleton,
             walker,
+            scale: 1.0,
             masses,
             dt: dt.max(1e-4),
             origin: None,
@@ -193,6 +196,7 @@ impl GaitRecorder {
         if globals.len() != self.skeleton.nodes.len() {
             return;
         }
+        self.scale = root.to_scale_rotation_translation().0.y;
         let start = *self.origin.get_or_insert(origin);
         let shift = (origin - start).as_vec3();
         let w = &self.walker;
@@ -202,7 +206,7 @@ impl GaitRecorder {
             center: self.masses.center(globals) + shift,
             root: position(&root) + shift,
             sole: [[Vec3::ZERO; 3]; 2],
-            ground: [0.0; 2],
+            ground: [[0.0; 3]; 2],
             knee: [0.0; 2],
             hip: [0.0; 2],
             yaw: ahead.x.atan2(ahead.z).to_degrees(),
@@ -215,9 +219,8 @@ impl GaitRecorder {
             sample.knee[side] = thigh.angle_between(shank).to_degrees();
             let local = up * thigh;
             sample.hip[side] = local.dot(w.forward).atan2(-local.y).to_degrees();
-            let sole = w.sole_points(side, globals);
-            let low = sole.into_iter().fold(sole[0], |a, b| if b.y < a.y { b } else { a });
-            sample.ground[side] = ground(low) + shift.y;
+            let sole = w.sole_points(side, globals, self.scale);
+            sample.ground[side] = sole.map(|p| ground(p) + shift.y);
             sample.sole[side] = sole.map(|p| p + shift);
         }
         if let Some(torso) = w.torso {
@@ -239,9 +242,14 @@ impl GaitRecorder {
         self.samples.push(sample);
     }
 
+    /// Rapport à la personne de référence, échelle de l'entité comprise.
+    fn size(&self) -> f32 {
+        self.walker.size() * self.scale
+    }
+
     /// Pieds en appui à chaque instant.
     fn contacts(&self) -> [Vec<bool>; 2] {
-        let touch = TOUCH * self.walker.size();
+        let touch = TOUCH * self.size();
         let n = self.samples.len();
         let speed = self.mean_speed();
         let limit = (speed * 0.3).max(0.2);
@@ -253,7 +261,7 @@ impl GaitRecorder {
                         let d = (self.samples[j].sole[side][p] - s.sole[side][p]).with_y(0.0);
                         d.length() / (self.dt * j.abs_diff(i).max(1) as f32) < limit
                     };
-                    s.sole[side][p].y - s.ground[side] < touch
+                    s.sole[side][p].y - s.ground[side][p] < touch
                         && ((i > 0 && still(i - 1)) || (i + 1 < n && still(i + 1)))
                 })
             };
@@ -316,13 +324,13 @@ impl GaitRecorder {
     /// Déplacement au sol de la partie de la semelle qui porte, pendant un appui. Talon et avant
     /// sont suivis chacun tant qu'il touche : un pied qui roule ne glisse pas.
     fn slip(&self, side: usize, from: usize, to: usize) -> f32 {
-        let touch = TOUCH * self.walker.size() * 0.4;
+        let touch = TOUCH * self.size() * 0.4;
         let mut worst = 0.0f32;
         for p in 0..3 {
             let mut start: Option<Vec3> = None;
             for s in &self.samples[from..to] {
                 let at = s.sole[side][p];
-                if at.y - s.ground[side] < touch {
+                if at.y - s.ground[side][p] < touch {
                     let first = *start.get_or_insert(at);
                     worst = worst.max((at - first).with_y(0.0).length());
                 } else {
@@ -385,7 +393,7 @@ impl GaitRecorder {
         let footfalls = self.footfalls(&contacts);
         let speed = self.mean_speed();
         let flights: Vec<f32> = runs_of(&contacts, false, self.dt);
-        let runs = flights.len() >= 2 || (flights.len() == 1 && speed > 1.5 * self.walker.size());
+        let runs = flights.len() >= 2 || (flights.len() == 1 && speed > 1.5 * self.size());
         let kind = if runs {
             GaitKind::Running
         } else if speed < 0.1 && footfalls.iter().filter(|f| f.whole).count() < 3 {
@@ -439,7 +447,7 @@ impl GaitRecorder {
         let sunk = self
             .samples
             .iter()
-            .flat_map(|s| (0..2).flat_map(move |k| s.sole[k].map(|p| s.ground[k] - p.y)))
+            .flat_map(|s| (0..6).map(|i| s.ground[i / 3][i % 3] - s.sole[i / 3][i % 3].y))
             .fold(0.0, f32::max);
         let edge = ((0.15 / self.dt) as usize).min(n / 4);
         let peak = force[edge..n - edge].iter().copied().fold(0.0, f32::max);
@@ -469,11 +477,11 @@ impl GaitRecorder {
             sunk_cm: sunk * 100.0,
             climb_m: self.samples[n - 1].center.y - self.samples[0].center.y,
             worst_joint: self.worst.clone().filter(|(_, over)| *over > 1.0),
-            leg_m: self.walker.leg,
+            leg_m: self.walker.leg * self.scale,
             footfalls,
             problems: Vec::new(),
         };
-        report.problems = report.judge(self.walker.size());
+        report.problems = report.judge(self.size());
         Some(report)
     }
 

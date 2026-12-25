@@ -109,15 +109,11 @@ impl Walker {
                 n.parent == Some(ankle) && normalize_bone_name(&n.name).ends_with("ToeBase")
             })
         };
-        // L'avant : vers les orteils ; sans eux, celui des modèles du moteur (−Z).
-        let forward = [a, b]
-            .iter()
-            .filter_map(|l| {
-                let t = toe(l.chain[2])?;
-                Some(position(&rest[t]) - position(&rest[l.chain[2]]))
-            })
-            .sum::<Vec3>();
-        let forward = if forward.z > 0.05 { Vec3::Z } else { Vec3::NEG_Z };
+        let forward = if crate::joints::faces_back(skeleton, &rest) {
+            Vec3::Z
+        } else {
+            Vec3::NEG_Z
+        };
         let left = Vec3::Y.cross(forward);
         let make = |l: &crate::foot_ik::Leg| {
             let [hip, knee, ankle] = l.chain.map(|i| position(&rest[i]));
@@ -178,23 +174,24 @@ impl Walker {
         self.leg / REFERENCE_LEG
     }
 
-    /// Talon, avant et bout du pied `side` (0 gauche, 1 droite) dans la pose `globals`.
+    /// Talon, avant et bout du pied `side` (0 gauche, 1 droite) dans la pose `globals` d'une
+    /// entité à l'échelle `scale`.
     #[must_use]
-    pub fn sole_points(&self, side: usize, globals: &[Mat4]) -> [Vec3; 3] {
+    pub fn sole_points(&self, side: usize, globals: &[Mat4], scale: f32) -> [Vec3; 3] {
         let leg = &self.legs[side];
         let Some(foot) = globals.get(leg.chain[2]) else {
             return [Vec3::ZERO; 3];
         };
         let turn = rotation(foot) * leg.foot_rest.inverse();
         let at = position(foot);
-        let ball = at + turn * leg.ball;
+        let ball = at + turn * leg.ball * scale;
         let toes = leg.toe.and_then(|t| globals.get(t)).map_or(turn, |t| {
             rotation(t) * leg.toe_rest.inverse()
         });
         [
-            at + turn * leg.heel,
+            at + turn * leg.heel * scale,
             ball,
-            ball + toes * (leg.tip - leg.ball),
+            ball + toes * (leg.tip - leg.ball) * scale,
         ]
     }
 }

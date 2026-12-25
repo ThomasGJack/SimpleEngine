@@ -2,10 +2,11 @@
 //! 120 Hz), mesuré par l'analyse de la marche et comparé au tableau de la phase.
 #![allow(clippy::unwrap_used)]
 
+use std::f32::consts::PI;
 use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Quat, Vec3};
-use se_anim::gait::{GaitKind, GaitRecorder, GaitReport, sole_of_glb};
+use se_anim::gait::{GaitKind, GaitRecorder, GaitReport, Sole, sole_of_glb};
 use se_anim::stride::{ModelGait, Stride, StrideState, stride_pose};
 use se_anim::{Skeleton, skeleton_from_glb_bytes};
 
@@ -15,6 +16,7 @@ const FRAMES: usize = 6;
 struct Person {
     skeleton: Arc<Skeleton>,
     gait: Arc<ModelGait>,
+    sole: Option<Sole>,
 }
 
 fn person(path: &str) -> Person {
@@ -22,7 +24,7 @@ fn person(path: &str) -> Person {
     let skeleton = Arc::new(skeleton_from_glb_bytes(&bytes).unwrap());
     let sole = sole_of_glb(&bytes, &skeleton).ok().flatten();
     let gait = Arc::new(ModelGait::build(path, &skeleton, sole).unwrap());
-    Person { skeleton, gait }
+    Person { skeleton, gait, sole }
 }
 
 fn reference() -> Person {
@@ -41,10 +43,16 @@ fn drive(
     (from, to): (f32, f32),
 ) -> GaitRecorder {
     let stride = Stride::default();
+    // Un modèle Mixamo regarde vers +Z : l'entité fait demi-tour.
+    let back = if who.gait.walker.forward.z > 0.0 { PI } else { 0.0 };
+    let drive = |t: f32| {
+        let (at, yaw) = drive(t);
+        (at, yaw + back)
+    };
     let (at, yaw) = drive(0.0);
     let mut state = StrideState::standing(who.gait.clone(), at, yaw, scale);
     let step = TICK / FRAMES as f32;
-    let mut recorder = GaitRecorder::new(who.skeleton.clone(), None, step).unwrap();
+    let mut recorder = GaitRecorder::new(who.skeleton.clone(), who.sole, step).unwrap();
     let query = |p: DVec3| {
         let y = ground(p.x, p.z);
         (y <= p.y).then_some(y)
@@ -145,5 +153,110 @@ fn compare() {
                 line(&format!("{:.2}", s.phase().0), &pose.globals(&p.skeleton, root), at(t).as_vec3());
             }
         }
+    }
+}
+
+/// Marches de la fiche 15 : trois montées, un palier, puis trois descentes.
+const STEPS: [(f64, f64); 3] = [(0.276, 0.204), (0.518, 0.395), (0.76, 0.618)];
+
+fn stairs(count: i32) -> impl Fn(f64, f64) -> f64 {
+    // Marches de 20 cm, giron de 28 cm, à partir de z = -2 ; palier de 3 m, puis descente.
+    move |_, z| {
+        let d = -z - 2.0;
+        let long = f64::from(count) * 0.28;
+        let up = ((d / 0.28).floor() + 1.0).clamp(0.0, f64::from(count));
+        let down = (((d - long - 3.0) / 0.28).floor() + 1.0).clamp(0.0, f64::from(count));
+        (up - down) * 0.2
+    }
+}
+
+#[test]
+fn scenes() {
+    let _ = STEPS;
+    let p = reference();
+    // Arrêt.
+    let stop = |t: f32| {
+        let (mut v, mut d, mut x) = (2.64f32, 0.0f32, 0.0f32);
+        let start = 3.0;
+        if t < start { return (DVec3::Z * f64::from(-v * t), 0.0); }
+        while x < t - start && v > 0.0 { v = (v - (1.247 + 0.55 * v) * 0.001).max(0.0); d += v * 0.001; x += 0.001; }
+        (DVec3::Z * f64::from(-2.64 * start - d), 0.0)
+    };
+    show("arrêt", &drive(&p, 1.0, &stop, &flat, (2.0, 6.0)).report().unwrap());
+    // Virage de 91° à 200°/s, ralenti à 0,55 m/s.
+    let turn = |t: f32| {
+        let (mut yaw, mut at, mut v, mut x) = (0.0f32, DVec3::ZERO, 1.0f32, 0.0f32);
+        while x < t {
+            let on = x > 3.0;
+            let left = if on { 91f32.to_radians() - yaw } else { 0.0 };
+            let rate = (left * 6.0).min(200f32.to_radians());
+            yaw += rate * 0.002;
+            let want = if left > 0.5 { 0.55 } else { 1.0 };
+            v += (want - v).clamp(-2.0 * 0.002, 2.0 * 0.002);
+            at += (Quat::from_rotation_y(yaw) * Vec3::NEG_Z * v * 0.002).as_dvec3();
+            x += 0.002;
+        }
+        (at, yaw)
+    };
+    show("virage", &drive(&p, 1.0, &turn, &flat, (2.0, 6.0)).report().unwrap());
+    // Demi-tour sur place.
+    let spin = |t: f32| (DVec3::ZERO, ((t - 1.0).max(0.0) * 2.0).min(3.1));
+    show("demi-tour sur place", &drive(&p, 1.0, &spin, &flat, (0.0, 4.0)).report().unwrap());
+    // Escalier.
+    let g = stairs(8);
+    let climb = |t: f32| {
+        let (mut z, mut x) = (0.0f64, 0.0);
+        while x < t {
+            let here = g(0.0, z);
+            let slope = (g(0.0, z - 0.3) - here).abs().max((g(0.0, z + 0.1) - here).abs());
+            z -= if slope > 0.05 { 0.40 } else { 0.9 } * 0.01;
+            x += 0.01;
+        }
+        (DVec3::new(0.0, g(0.0, z), z), 0.0)
+    };
+    show("montée", &drive(&p, 1.0, &climb, &g, (2.5, 7.0)).report().unwrap());
+    show("escalier", &drive(&p, 1.0, &climb, &g, (2.5, 17.0)).report().unwrap());
+    let r = drive(&p, 1.0, &climb, &g, (2.0, 17.0)).report().unwrap();
+    for f in &r.footfalls {
+        println!("   {} {:.2}-{:.2?} z={:.2} y={:.2} gliss={:.2}", f.foot, f.start_s, f.end_s, f.at[2], f.at[1], f.slip_cm);
+    }
+    // Pentes.
+    for deg in [15.0f64, -15.0, 25.0] {
+        let k = deg.to_radians().tan();
+        let g = move |_: f64, z: f64| -z * k;
+        let up = move |t: f32| (DVec3::new(0.0, f64::from(t) * k, f64::from(-t)), 0.0);
+        show(&format!("pente {deg}"), &drive(&p, 1.0, &up, &g, (3.0, 8.0)).report().unwrap());
+    }
+    // Reculer, de côté, en diagonale.
+    for (n, d) in [("recul", Vec3::Z), ("côté", Vec3::X), ("diagonale", Vec3::new(0.7, 0.0, -0.7))] {
+        let f = move |t: f32| ((d * t).as_dvec3(), 0.0);
+        show(n, &drive(&p, 1.0, &f, &flat, (3.0, 8.0)).report().unwrap());
+    }
+}
+
+#[test]
+fn others() {
+    for (n, path, scale) in [
+        ("moteur", "../../assets/models/personnage.glb", 1.0),
+        ("mixamo", "../../assets/models/mixamo_demo.glb", 1.0),
+        ("enfant 1,20", "tests/data/15_mouvements.glb", 0.684),
+        ("grand 2,10", "tests/data/15_mouvements.glb", 1.197),
+    ] {
+        let p = person(path);
+        for v in [1.11, 2.75, 5.0] {
+            show(&format!("{n} {v}"), &drive(&p, scale, &straight(v), &flat, (3.0, 8.0)).report().unwrap());
+        }
+    }
+}
+
+#[test]
+fn zoom() {
+    let p = reference();
+    let what = std::env::var("ZOOM").unwrap_or_default();
+    let d = match what.as_str() { "recul" => Vec3::Z, "vite" => Vec3::NEG_Z * 4.0, "marche" => Vec3::NEG_Z * 1.6, _ => Vec3::X };
+    let f = move |t: f32| ((d * t).as_dvec3(), 0.0);
+    let r = drive(&p, 1.0, &f, &flat, (3.0, 4.6));
+    for ((i, (f, c)), h) in r.forces().iter().enumerate().zip(r.heights()) {
+        println!("{:.3} {f:.2} {c:?} {h:.3}", 3.0 + i as f32 / 120.0);
     }
 }

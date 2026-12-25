@@ -127,6 +127,74 @@ impl JointReading {
     }
 }
 
+/// Passage du repos d'un modèle à la station debout du moteur.
+struct Upright {
+    /// Demi-tour d'un modèle qui regarde vers +Z.
+    facing: Quat,
+}
+
+/// Le modèle regarde vers +Z au repos, comme ceux de Mixamo : ses orteils le disent ; sans
+/// orteils, les noms de ses os. Les modèles du moteur regardent vers −Z.
+pub(crate) fn faces_back(skeleton: &Skeleton, rest: &[Mat4]) -> bool {
+    let ahead: f32 = skeleton
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| part_of(&n.name) == Some(BodyPart::Foot))
+        .filter_map(|(i, _)| {
+            let toe = skeleton.nodes.iter().position(|n| {
+                n.parent == Some(i) && n.name.to_ascii_lowercase().contains("toe")
+            })?;
+            Some(position(&rest[toe]).z - position(&rest[i]).z)
+        })
+        .sum();
+    if ahead.abs() > 1e-3 {
+        ahead > 0.0
+    } else {
+        skeleton
+            .nodes
+            .iter()
+            .any(|n| standard_name(&n.name) == Some("bassin"))
+    }
+}
+
+fn upright(skeleton: &Skeleton, rest: &[Mat4]) -> Upright {
+    Upright {
+        facing: if faces_back(skeleton, rest) {
+            Quat::from_rotation_y(std::f32::consts::PI)
+        } else {
+            Quat::IDENTITY
+        },
+    }
+}
+
+impl Upright {
+    /// Un modèle au repos bras écartés (pose en T) : rotation des bras pendants à ce repos.
+    fn standing(&self, skeleton: &Skeleton, rest: &[Mat4], node: usize) -> Quat {
+        let part = part_of(&skeleton.nodes[node].name);
+        if !matches!(
+            part,
+            Some(BodyPart::UpperArm | BodyPart::Forearm | BodyPart::Hand)
+        ) {
+            return Quat::IDENTITY;
+        }
+        let along = match part {
+            Some(BodyPart::Hand) => skeleton.nodes[node]
+                .parent
+                .map(|p| position(&rest[node]) - position(&rest[p])),
+            _ => skeleton
+                .nodes
+                .iter()
+                .position(|n| n.parent == Some(node) && part_of(&n.name).is_some())
+                .map(|c| position(&rest[c]) - position(&rest[node])),
+        };
+        match along.and_then(Vec3::try_normalize) {
+            Some(d) if d.y > -0.8 => Quat::from_rotation_arc(Vec3::NEG_Y, d),
+            _ => Quat::IDENTITY,
+        }
+    }
+}
+
 /// Articulations de la pose `globals` (matrices monde par nœud).
 #[must_use]
 pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
@@ -134,7 +202,12 @@ pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
     if globals.len() != rest.len() {
         return Vec::new();
     }
-    let turned = |i: usize| rotation(&globals[i]) * rotation(&rest[i]).inverse();
+    let about = upright(skeleton, &rest);
+    // Rotation depuis la station debout, dans un repère où le personnage regarde vers −Z.
+    let turned = |i: usize| {
+        let q = rotation(&globals[i]) * rotation(&rest[i]).inverse();
+        about.facing.inverse() * q * about.standing(skeleton, &rest, i) * about.facing
+    };
     let mut out = Vec::new();
     for (i, node) in skeleton.nodes.iter().enumerate() {
         let Some(part) = part_of(&node.name) else {
@@ -144,7 +217,7 @@ pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
         while let Some(p) = above.filter(|&p| part_of(&skeleton.nodes[p].name).is_none()) {
             above = skeleton.nodes[p].parent;
         }
-        let side = position(&rest[i]).x.signum();
+        let side = (about.facing.inverse() * position(&rest[i])).x.signum();
         let (Some(p), Some(limits)) = (above, joint_limits(part, side)) else {
             continue;
         };

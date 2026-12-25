@@ -33,9 +33,7 @@ pub fn stride_pose(
     let size = body.size();
     let step = 60.0 / m.cadence.max(1.0) / scale.max(1e-3).sqrt();
     let pace = m.velocity.with_y(0.0).length() / size.sqrt();
-    let back = m.ahead < 0.0;
-    let phase = if back { m.duty - m.phase } else { m.phase };
-    let strength = m.gait * m.ahead.abs();
+    let (phase, strength) = m.captured();
     let (mut pose, mut pelvis) = gait.body(phase, strength, m.run, pace, (step, m.duty));
     if m.air {
         // Les bras s'ouvrent un peu, les jambes se posent plus bas.
@@ -45,7 +43,7 @@ pub fn stride_pose(
     let near = |p: DVec3| up.transform_point3((p - origin).as_vec3());
     // Hauteur du corps : celle de ses appuis plutôt que celle de l'entité, qui saute de marche
     // en marche.
-    let lift = (m.base - m.place.y) as f32 + m.squash.max(-0.35 * size);
+    let lift = (m.base - m.place.y) as f32 + m.squash.max(-0.35 * size) - m.low;
     pelvis.y += lift / scale.max(1e-6);
     // Équilibre : la force du sol passe par le centre de masse.
     let turn = rotation(&root).inverse();
@@ -106,8 +104,7 @@ fn stand_on(
         };
         let short = |f: &(Vec3, Quat, f32)| (at[side] - f.0).length() > long[side];
         let mut now = foot(0.0);
-        // Pied vertical, se lever encore ne rapproche plus la cheville.
-        let room = m.heel_room(side).min(1.35 + now.2);
+        let room = m.heel_room(body, side);
         if room > 0.0 && short(&now) {
             let (mut low, mut high) = (0.0, room);
             for _ in 0..8 {
@@ -127,6 +124,8 @@ fn stand_on(
         let height = (long[side].powi(2) - to.with_y(0.0).length_squared()).max(0.0).sqrt();
         drop = drop.max((to.y - height) * m.holds(side));
     }
+    #[allow(clippy::print_stdout)]
+    if drop > 0.002 && std::env::var("DBG").is_ok() { println!("   reste {:.3} bas {:.3} besoin {:.3} phase {:.2} {:?} {:?}", drop, m.low, m.need, m.phase, [m.feet[0].planted, m.feet[1].planted], [m.holds(0), m.holds(1)]); }
     if drop > 0.0 {
         let local = rotation(&above).inverse() * (Vec3::NEG_Y * drop.min(0.35 * walker.leg))
             / above.to_scale_rotation_translation().0;
@@ -144,7 +143,7 @@ fn stand_on(
         let (ankle, turn, pitch) = feet[side];
         let toes = turn * walker.forward;
         // Le genou plie entre la direction du bassin et celle du pied.
-        let bend = (ahead.with_y(0.0).normalize_or_zero()
+        let bend = (ahead.with_y(0.0).normalize_or_zero() * 0.35
             + toes.with_y(0.0).normalize_or_zero())
         .normalize_or(walker.forward);
         let leg = &walker.legs[side];
@@ -163,7 +162,7 @@ fn stand_on(
             let hold = if m.feet[side].planted {
                 1.0
             } else {
-                (1.0 - m.swing(side) * 3.0).max(0.0)
+                (1.0 - m.swing(side) * 3.0).max(m.swing(side) * 3.0 - 2.0).max(0.0)
             };
             let flex = (-pitch).clamp(0.0, 1.1) * hold;
             let across = walker.forward.cross(Vec3::Y);

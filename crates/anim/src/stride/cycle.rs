@@ -208,6 +208,8 @@ struct Frame {
     pelvis: Vec3,
     /// Hauteur du centre de masse au-dessus du bassin.
     center: f32,
+    /// Hanches gauche et droite depuis le bassin.
+    hips: [Vec3; 2],
 }
 
 /// Cycles posés sur le squelette d'un modèle.
@@ -222,6 +224,9 @@ pub struct ModelGait {
     stand: Frame,
     /// Hauteur moyenne du bassin en marche et en course.
     heights: [f32; 2],
+    /// Hauteur moyenne du bassin de la marche captée, et du centre de masse au-dessus du bassin
+    /// de la course captée.
+    means: [f32; 2],
     /// Ce que le bassin descend quand la foulée s'allonge, en marche et en course, de 0 à 10 m/s
     /// (taille de référence).
     lower: [[f32; SPEEDS + 1]; 2],
@@ -283,6 +288,7 @@ impl ModelGait {
                 pose,
                 pelvis,
                 center: masses.center(&globals).y - pelvis.y,
+                hips: [0, 1].map(|s| position(&globals[walker.legs[s].chain[0]]) - pelvis),
             }
         };
         let on_model = |name: &str| {
@@ -311,6 +317,7 @@ impl ModelGait {
             walk: human.walk.clone(),
             run: human.run.clone(),
             heights: [0.0; 2],
+            means: [0.0; 2],
             lower: [[0.0; SPEEDS + 1]; 2],
             pelvis_parent: parent
                 .and_then(|p| rest.get(p))
@@ -318,6 +325,10 @@ impl ModelGait {
             walker,
         };
         let mean = |f: &[Frame]| f.iter().map(|f| f.pelvis.y).sum::<f32>() / f.len() as f32;
+        gait.means = [
+            mean(&gait.walk_frames),
+            gait.run_frames.iter().map(|f| f.center).sum::<f32>() / POSES as f32,
+        ];
         gait.heights = [mean(&gait.walk_frames), mean(&gait.run_frames)];
         // Le squelette de la capture garde les genoux trop pliés en appui (fiche 15,
         // « Limites ») : le bassin est remonté jusqu'à ce que la jambe d'appui soit presque
@@ -350,15 +361,7 @@ impl ModelGait {
     }
 
     fn hip(&self, frame: &Frame, side: usize) -> Vec3 {
-        let turn = self.model_rotation(frame.pose.nodes[self.walker.pelvis].rotation);
-        let local = frame.pose.nodes[self.walker.legs[side].chain[0]].translation;
-        let scale = self.pelvis_parent.inverse().to_scale_rotation_translation().0
-            * frame.pose.nodes[self.walker.pelvis].scale;
-        frame.pelvis + turn * (local * scale)
-    }
-
-    fn model_rotation(&self, local: Quat) -> Quat {
-        rotation(&self.pelvis_parent).inverse() * local
+        frame.pelvis + frame.hips[side]
     }
 
     /// Ce que le bassin peut monter, au moment le plus contraint d'un cycle à `speed` m/s
@@ -377,7 +380,7 @@ impl ModelGait {
         let time = w.size().sqrt();
         let bounce = walk_bounce(speed * step);
         let mean = frames.iter().map(|f| f.pelvis.y).sum::<f32>() / POSES as f32;
-        let center = frames.iter().map(|f| f.center).sum::<f32>() / POSES as f32;
+        let center = self.means[1];
         // Une foulée plus longue se finit talon plus haut.
         let push = 0.6 * (speed / natural - 1.0).clamp(0.0, 1.0);
         let mut free = f32::INFINITY;
@@ -415,6 +418,39 @@ impl ModelGait {
         self.heights[k] + read(&self.lower[k], speed / (SPEEDS as f32 * 0.5))
     }
 
+    /// Hanches gauche et droite à une phase du cycle (repère du modèle, sol à 0), avec les
+    /// réglages de [`Self::body`].
+    pub(super) fn hips(
+        &self,
+        phase: f32,
+        (gait, run): (f32, f32),
+        speed: f32,
+        (step, duty): (f32, f32),
+    ) -> [Vec3; 2] {
+        let i = (phase.rem_euclid(1.0) * POSES as f32) as usize % POSES;
+        let (walk, fast, stand) = (&self.walk_frames[i], &self.run_frames[i], &self.stand);
+        let mut pelvis = walk.pelvis.lerp(fast.pelvis, run);
+        let low = self.walk_height(walk.pelvis.y, speed, step);
+        pelvis.y = low;
+        if run > 0.0 {
+            pelvis.y += (self.run_height(phase, fast.center, speed, (step, duty)) - low) * run;
+        }
+        let pelvis = stand.pelvis.lerp(pelvis, gait);
+        [0, 1].map(|s| pelvis + stand.hips[s].lerp(walk.hips[s].lerp(fast.hips[s], run), gait))
+    }
+
+    fn walk_height(&self, captured: f32, speed: f32, step: f32) -> f32 {
+        let bounce = walk_bounce(speed * step / self.walker.size().sqrt());
+        self.height(false, speed) + (captured - self.means[0]) * bounce
+    }
+
+    /// Le centre de masse d'un coureur suit la pesanteur : chute libre en vol, appui en
+    /// demi-sinus.
+    fn run_height(&self, phase: f32, center: f32, speed: f32, (step, duty): (f32, f32)) -> f32 {
+        self.height(true, speed) + ballistic(phase * 2.0, step, duty * 2.0)
+            - (center - self.means[1])
+    }
+
     /// Pose du corps (jambes comprises, avant de les poser) et bassin, dans le repère du modèle.
     /// `phase` : 0 à la pose du pied gauche ; `gait` : 0 debout à 1 en marche ou en course ;
     /// `run` : 0 marche, 1 course ; `speed` : vitesse (m/s, taille de référence) ; `step` : durée
@@ -445,17 +481,12 @@ impl ModelGait {
         };
         let walking = || {
             let (pose, mut pelvis, _) = sample(&self.walk_frames);
-            let mean = self.walk_frames.iter().map(|f| f.pelvis.y).sum::<f32>() / POSES as f32;
-            let bounce = walk_bounce(speed * step / self.walker.size().sqrt());
-            pelvis.y = self.height(false, speed) + (pelvis.y - mean) * bounce;
+            pelvis.y = self.walk_height(pelvis.y, speed, step);
             (pose, pelvis)
         };
         let running = || {
             let (pose, mut pelvis, center) = sample(&self.run_frames);
-            let mean = self.run_frames.iter().map(|f| f.center).sum::<f32>() / POSES as f32;
-            // Le centre de masse suit la pesanteur : chute libre en vol, appui en demi-sinus.
-            pelvis.y =
-                self.height(true, speed) + ballistic(phase * 2.0, step, duty * 2.0) - (center - mean);
+            pelvis.y = self.run_height(phase, center, speed, (step, duty));
             (pose, pelvis)
         };
         let (mut pose, mut pelvis) = if run <= 0.0 {
