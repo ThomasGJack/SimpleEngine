@@ -2,7 +2,7 @@
 
 Toute voiture a un vrai moteur sous son capot : le vilebrequin entraîne les bielles et les pistons, les soupapes s'ouvrent au bon moment, les pignons ont le bon nombre de dents. Rien à assembler : ouvre le capot. Capot fermé, la mécanique ne coûte rien.
 
-![Moteur en coupe, avec le nom de ses pièces](images/mecanique-coupe.jpg)
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/mecanique-coupe.jpg" alt="Moteur en coupe, avec le nom de ses pièces" width="760"></p>
 
 ## Demander une vue
 
