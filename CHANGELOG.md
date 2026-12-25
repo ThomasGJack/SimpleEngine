@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.

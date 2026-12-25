@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, ToolContext, arg_str, confirmed, json_text, screenshot_request};
 use crate::tools::{ToolDef, object};
-use crate::{Permission, ToolContent, ToolHints};
+use crate::{Permission, ScreenshotRequest, ToolContent, ToolHints};
 
 fn name_prop(what: &str) -> Value {
     json!({ "type": "string", "description": format!("Nom {what} (lettres, chiffres, « - », « _ »)") })
@@ -102,7 +102,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "golden_capture",
-            description: "Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture). Mêmes options que screenshot. `confirm: true` pour remplacer une référence. Annulable.",
+            description: "Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture et une copie de la scène, que `fidelity_check` redessine). Mêmes options que screenshot. `confirm: true` pour remplacer une référence. Annulable.",
             schema: object(capture_props, &["name"]),
             permission: Run,
             hints: ToolHints::OVERWRITE,
@@ -154,6 +154,54 @@ pub(crate) fn defs() -> Vec<ToolDef> {
 
 fn project_root(assets_root: &Path) -> PathBuf {
     assets_root.parent().unwrap_or(Path::new(".")).to_path_buf()
+}
+
+/// Image clé gardée par `golden_capture`, avec de quoi la redessiner.
+#[derive(Debug, Clone)]
+pub struct GoldenShot {
+    /// Nom de la référence.
+    pub name: String,
+    /// Image gardée.
+    pub png: PathBuf,
+    /// Copie de la scène au moment de la capture ; absente des images d'avant la phase 192.
+    pub scene: PathBuf,
+    /// Cadrage de la capture.
+    pub request: ScreenshotRequest,
+}
+
+/// Images clés du projet `project`, par nom.
+///
+/// # Errors
+/// Réglages d'une image illisibles.
+pub fn golden_shots(project: &Path) -> Result<Vec<GoldenShot>, String> {
+    let dir = project.join("golden");
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let png = entry.path();
+        let Some(name) = png
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".png"))
+            .filter(|n| !n.ends_with(".diff"))
+        else {
+            continue;
+        };
+        let file = dir.join(format!("{name}.json"));
+        let params: Map<String, Value> = match std::fs::read_to_string(&file) {
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| format!("{} : {e}", file.display()))?
+            }
+            Err(_) => Map::new(),
+        };
+        out.push(GoldenShot {
+            name: name.to_owned(),
+            scene: dir.join(format!("{name}.sescene")),
+            request: screenshot_request(&params)?,
+            png,
+        });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
 }
 
 fn checked_name(args: &Map<String, Value>) -> Result<&str, String> {
@@ -394,6 +442,9 @@ impl ToolContext<'_> {
             .collect();
         params.insert("version".into(), json!(1));
         let params_text = serde_json::to_string_pretty(&params).map_err(|e| e.to_string())?;
+        // La scène gardée avec l'image : le tableau de fidélité la redessine telle quelle.
+        let scene = se_core::scene_to_string(&mut self.engine.world, &self.engine.registry)
+            .map_err(|e| e.to_string())?;
         let bytes = png.len();
         self.execute(
             client,
@@ -408,6 +459,10 @@ impl ToolContext<'_> {
                     Command::WriteFile {
                         path: dir.join(format!("{name}.json")).display().to_string(),
                         contents: Some(params_text.into_bytes()),
+                    },
+                    Command::WriteFile {
+                        path: dir.join(format!("{name}.sescene")).display().to_string(),
+                        contents: Some(scene.into_bytes()),
                     },
                 ],
             },

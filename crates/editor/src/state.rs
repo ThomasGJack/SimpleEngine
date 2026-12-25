@@ -347,6 +347,10 @@ impl EditorState {
             .parent()
             .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
+        // Phase 192 : tableau de fidélité, avec les scènes et le rendu du moteur.
+        engine
+            .world
+            .insert_resource(client::fidelity::desk(se_starter::engine_assets()));
         // Phase 42 : les outils de l'éditeur sont visibles par `find_tools`.
         engine
             .world

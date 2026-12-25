@@ -1,0 +1,164 @@
+version = 1
+id = "images"
+title = "Images gardées"
+order = 95
+
+[[line]]
+id = "sprites-2d-ecart"
+title = "Sprites 2D : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/sprites_2d.png"
+probe = "images"
+measure = "sprites_2d/mean"
+
+[[line]]
+id = "sprites-2d-visible"
+title = "Sprites 2D : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/sprites_2d.png"
+probe = "images"
+measure = "sprites_2d/visible"
+
+[[line]]
+id = "donjon-2d-ecart"
+title = "Donjon 2D : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/donjon_2d.png"
+probe = "images"
+measure = "donjon_2d/mean"
+
+[[line]]
+id = "donjon-2d-visible"
+title = "Donjon 2D : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/donjon_2d.png"
+probe = "images"
+measure = "donjon_2d/visible"
+
+[[line]]
+id = "village-ecart"
+title = "Village : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/village.png"
+probe = "images"
+measure = "village/mean"
+
+[[line]]
+id = "village-visible"
+title = "Village : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/village.png"
+probe = "images"
+measure = "village/visible"
+
+[[line]]
+id = "foret-ecart"
+title = "Forêt : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/foret.png"
+probe = "images"
+measure = "foret/mean"
+
+[[line]]
+id = "foret-visible"
+title = "Forêt : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/foret.png"
+probe = "images"
+measure = "foret/visible"
+
+[[line]]
+id = "rue-nuit-ecart"
+title = "Rue la nuit : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/rue_nuit.png"
+probe = "images"
+measure = "rue_nuit/mean"
+
+[[line]]
+id = "rue-nuit-visible"
+title = "Rue la nuit : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/rue_nuit.png"
+probe = "images"
+measure = "rue_nuit/visible"
+
+[[line]]
+id = "soleil-ecart"
+title = "Dehors au soleil : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/soleil.png"
+probe = "images"
+measure = "soleil/mean"
+
+[[line]]
+id = "soleil-visible"
+title = "Dehors au soleil : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/soleil.png"
+probe = "images"
+measure = "soleil/visible"
+
+[[line]]
+id = "metal-ecart"
+title = "Métaux : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/metal.png"
+probe = "images"
+measure = "metal/mean"
+
+[[line]]
+id = "metal-visible"
+title = "Métaux : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/metal.png"
+probe = "images"
+measure = "metal/visible"
+
+[[line]]
+id = "verre-ecart"
+title = "Verre : écart moyen"
+expected = 0.0
+unit = ""
+tolerance = "0.02"
+source = "image validée, crates/client/tests/images/verre.png"
+probe = "images"
+measure = "verre/mean"
+
+[[line]]
+id = "verre-visible"
+title = "Verre : pixels visiblement différents"
+expected = 0.0
+unit = "%"
+tolerance = "2 %"
+source = "image validée, crates/client/tests/images/verre.png"
+probe = "images"
+measure = "verre/visible"

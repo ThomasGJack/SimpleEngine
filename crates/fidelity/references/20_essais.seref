@@ -1,0 +1,203 @@
+version = 1
+id = "essais"
+title = "Dix essais de physique"
+order = 20
+sheet = "docs/reference-physique/README.md"
+
+[[line]]
+id = "chute-vide"
+title = "Chute de 6 m dans le vide"
+expected = 1.106
+unit = "s"
+tolerance = "0.0167 s"
+source = "√(2 h / g), à une image près"
+phase = 179
+
+[[line]]
+id = "chute-bowling"
+title = "Chute de 6 m dans l'air : boule de bowling"
+expected = 1.11
+unit = "s"
+tolerance = "0.0333 s"
+source = "traînée quadratique, à deux images près"
+phase = 179
+
+[[line]]
+id = "chute-ballon"
+title = "Chute de 6 m dans l'air : ballon de plage"
+expected = 1.52
+unit = "s"
+tolerance = "0.0333 s"
+source = "traînée quadratique, à deux images près"
+phase = 179
+
+[[line]]
+id = "rebond-088"
+title = "Rebond depuis 2,5 m, restitution 0,88"
+expected = 1.94
+unit = "m"
+tolerance = "2 %"
+source = "e² h"
+phase = 179
+
+[[line]]
+id = "rebond-078"
+title = "Rebond depuis 2,5 m, restitution 0,78"
+expected = 1.52
+unit = "m"
+tolerance = "2 %"
+source = "e² h"
+phase = 179
+
+[[line]]
+id = "rebond-035"
+title = "Rebond depuis 2,5 m, restitution 0,35"
+expected = 0.31
+unit = "m"
+tolerance = "2 %"
+source = "e² h"
+phase = 179
+
+[[line]]
+id = "rebond-015"
+title = "Rebond depuis 2,5 m, restitution 0,15"
+expected = 0.06
+unit = "m"
+tolerance = "2 %"
+source = "e² h"
+phase = 179
+
+[[line]]
+id = "saut-lune"
+title = "Saut à 3 m/s sur la Lune"
+expected = 2.78
+unit = "m"
+tolerance = "2 %"
+source = "v² / 2 g"
+phase = 179
+
+[[line]]
+id = "saut-mars"
+title = "Saut à 3 m/s sur Mars"
+expected = 1.21
+unit = "m"
+tolerance = "2 %"
+source = "v² / 2 g"
+phase = 179
+
+[[line]]
+id = "saut-terre"
+title = "Saut à 3 m/s sur Terre"
+expected = 0.46
+unit = "m"
+tolerance = "2 %"
+source = "v² / 2 g"
+phase = 179
+
+[[line]]
+id = "saut-jupiter"
+title = "Saut à 3 m/s sur Jupiter"
+expected = 0.18
+unit = "m"
+tolerance = "2 %"
+source = "v² / 2 g"
+phase = 179
+
+[[line]]
+id = "poussee-20"
+title = "Caisse de 20 kg poussée à 250 N pendant 0,6 s"
+expected = 7.31
+unit = "m"
+tolerance = "3 %"
+source = "Newton et Coulomb"
+phase = 179
+
+[[line]]
+id = "poussee-40"
+title = "Caisse de 40 kg poussée à 250 N pendant 0,6 s"
+expected = 1.26
+unit = "m"
+tolerance = "3 %"
+source = "Newton et Coulomb"
+phase = 179
+
+[[line]]
+id = "pente-cube"
+title = "Pente de 10° : cube"
+expected = 2.65
+unit = "s"
+tolerance = "0.0333 s"
+source = "glissade, à deux images près"
+phase = 179
+
+[[line]]
+id = "pente-boule"
+title = "Pente de 10° : boule"
+expected = 3.14
+unit = "s"
+tolerance = "0.0333 s"
+source = "roulement sans glisser, à deux images près"
+phase = 179
+
+[[line]]
+id = "pente-cylindre"
+title = "Pente de 10° : cylindre"
+expected = 3.25
+unit = "s"
+tolerance = "0.0333 s"
+source = "roulement sans glisser, à deux images près"
+phase = 179
+
+[[line]]
+id = "pente-anneau"
+title = "Pente de 10° : anneau"
+expected = 3.75
+unit = "s"
+tolerance = "0.0333 s"
+source = "roulement sans glisser, à deux images près"
+phase = 179
+
+[[line]]
+id = "tir-vide"
+title = "Tir à 45°, 20 m/s, dans le vide"
+expected = 40.8
+unit = "m"
+tolerance = "2 %"
+source = "v² / g"
+phase = 179
+
+[[line]]
+id = "tir-acier"
+title = "Tir à 45°, 20 m/s : boule d'acier"
+expected = 40.1
+unit = "m"
+tolerance = "2 %"
+source = "traînée quadratique"
+phase = 179
+
+[[line]]
+id = "tir-foot"
+title = "Tir à 45°, 20 m/s : ballon de football"
+expected = 29.1
+unit = "m"
+tolerance = "2 %"
+source = "traînée quadratique"
+phase = 179
+
+[[line]]
+id = "tir-plage"
+title = "Tir à 45°, 20 m/s : ballon de plage"
+expected = 4.9
+unit = "m"
+tolerance = "2 %"
+source = "traînée quadratique"
+phase = 179
+
+[[line]]
+id = "decollage"
+title = "Avion : vitesse de décollage"
+expected = 30.0
+unit = "m/s"
+tolerance = "1 m/s"
+source = "portance égale au poids"
+phase = 179

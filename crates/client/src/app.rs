@@ -677,6 +677,16 @@ fn save_player_settings(
     }
 }
 
+/// Moteur complet d'une partie, scène `scene` chargée, sans fenêtre : pour en dessiner une image.
+#[cfg(feature = "mcp")]
+pub(crate) fn engine_of_scene(scene: PathBuf, assets: PathBuf) -> Result<Engine> {
+    build_engine(&Options {
+        scene,
+        assets: Some(assets),
+        ..Options::default()
+    })
+}
+
 fn build_engine(options: &Options) -> Result<Engine> {
     let mut engine = Engine::new(options.tick_rate)?;
     if options.tick_cost > 0.0 {

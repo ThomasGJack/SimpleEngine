@@ -2666,3 +2666,24 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | `demos/` plutôt que `examples/` | L'installeur, l'image du serveur, les projets témoins et la liste des exemples de l'éditeur prennent tout `examples/` | Un débutant ne télécharge pas des centaines de mégaoctets pour rien |
 | Images des modèles | Recompressées sans perte (`oxipng`), pixels vérifiés un à un | Dépôt plus léger, image identique |
 | Modèles de voiture sans roues, et roues seules | Hors du dépôt | `blender/voitures.py` les refait ; aucune scène ne s'en sert |
+
+## Tableau de fidélité (phase 192) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place | Crate `se_fidelity`, sans carte graphique ; le client y ajoute les sondes de lumière | Les bancs de calcul tournent partout, et un jeu ne charge rien de tout cela |
+| Tolérances | Celles des essais qui existaient déjà ; les fiches de référence pour les autres | Le tableau mesure, il ne règle rien |
+| Ligne rouge | Hors tolérance, ou écart qui grandit de plus d'un quart de la tolérance face à la version la plus juste gardée | Comparer à la dernière version laisserait passer une dérive lente |
+| Historique | Un fichier par machine, hors du dépôt ; une ligne rouge n'y entre pas | L'alerte reste jusqu'à la correction, ou jusqu'à ce que l'écart soit accepté exprès |
+| « Proche » | Aucun écart au-delà de deux fois sa tolérance | Au-delà, c'est « à revoir » |
+| Voiture, virage à la limite | 10 % autour de l'équilibre de Coulomb, 5 % pour le freinage | Aucun essai ne portait de seuil. Mesuré : 7 % et 2 % ; la loi ignore le roulis et la dérive des pneus |
+| Courbe mesurée | La ligne porte le point le plus loin de sa loi | Une moyenne cacherait un instant faux |
+| Bancs de lumière, d'images et de vitesse | Leur calcul passe dans `client::fidelity` ; les exemples et le test l'appellent | Une seule mesure : le tableau ne peut pas dire autre chose que le banc |
+| Lumière en qualité basse, moyenne et haute | Suivie, sans tolérance promise : seule une hausse alerte | L'écart de 0,05 est l'objectif des phases 121 et 151, écrit pour l'ultra. La haute échange de la justesse contre de la vitesse : 0,05 à 0,16 mesuré sur RTX 5070 Ti le 25 décembre 2026 |
+| Lumière mesurée comme en jeu | 1080p, joueur là depuis 60 images, référence de 1 024 tirages | Une image isolée ne montre pas ce qu'un joueur voit |
+| Images clés | `golden_capture` garde aussi la scène ; le tableau redessine cette copie | Un changement de niveau n'est pas une perte de fidélité ; sans la scène, l'image ne se rejoue pas |
+| Miel et eau versés ensemble | 16,7 ms par image et 1 % d'images en retard au plus, sur une vraie carte graphique seulement | C'est l'objectif de 60 images par seconde de `banc_ecoulement` |
+| Défaut « lampe » | Lampes doublées dans la salle aux lampes seulement | Le défaut volontaire doit rougir ses lignes et aucune autre |
+| Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
+| Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |
+| Jeux distribués | Le tableau n'y est pas compilé | Il ne sert qu'à créer |

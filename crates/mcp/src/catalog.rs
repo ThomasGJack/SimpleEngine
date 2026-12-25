@@ -316,6 +316,9 @@ const GROUPS: &[(&str, &[&str])] = &[
             "golden_check",
             "perf_baseline",
             "perf_check",
+            "fidelity_check",
+            "fidelity_board",
+            "fidelity_accept",
         ],
     ),
     (

@@ -27,6 +27,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `seasons` (paquet `se_seasons`) | Saisons et cycle de vie : climat, plantes, animaux, neige et glace, calculés par jours et par zones, avec rattrapage au retour d'un joueur | 162 | Phase 162 |
+| `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 en cours |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
@@ -247,6 +248,19 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `render_settings` | `crates/ecs/src/render_settings.rs` | `RenderSettings` (`quality` + surcharges optionnelles : `render_scale`, `anti_aliasing`, `msaa`, `sharpen`, `tonemap`, `exposure`, `bloom`, `color_grading`, `vignette`, `grain`, `chromatic_aberration`, `depth_of_field`, `motion_blur`, `ssao`, `ssr` ; phase 20 : `shadows`, `contact_shadows`, `gi`, `reflections` ; phase 70 : `lueur` = `LueurOverride`, `LueurModeOption` ; phase 75 : `transparency` = `TransparencyOverride`, `TransparencyModeOption` ; phase 71 : `myriade` = `MyriadeOverride` ; phase 91 : `culling` = `CullingOverride` ; phase 94 : `streaming` = `StreamingOverride`, `budget` = `FrameBudgetOverride` ; phase 97 : `cadence` = `CadenceOverride` ; phase 104 : `ray_tracing` = `RayTracingOverride`), `RenderQuality` (`parse`, `NAMES`), `AntiAliasingMode`, `TonemapMode`, `ShadowFilterMode`, `*Override`, ressource `RenderInfo` (`gpu`, `detected_quality`, `effective`, `error`, phase 70 : `lueur` = état JSON de Lueur ; phase 71 : `myriade` = état JSON de Myriade ; phase 91 : `profile` = profil JSON de la dernière image ; phase 97 : `cadence` = rythme des images à l'écran ; phase 104 : `ray_tracing` = état JSON du ray tracing) | Phase 19 : réglages de rendu de la scène (préréglage + surcharges champ par champ), enregistré dans le registre de base |
 | `lights` | `crates/ecs/src/lights.rs` | `PointLight` (`kind`, `color`, `intensity` ou `lumens`, `range`, `shadows`, `angle`, `blend`, `size`, `ies`, `visible`, `size_or_default`), `LampKind` (`Point`, `Spot`, `Panel`, `Tube`), `ReflectionProbe` ; `DirectionalLight::lux` | Phases 20 et 121 : lampes et sonde de réflexion (position = `Transform3d`), enregistrés dans le registre de base ; l'heure du cycle jour / nuit est celle d'`Environment` (phase 22) |
 
+### fidelity (`se_fidelity`) — tableau de fidélité, phase 192
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
+| `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
+| `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Vehicles`, `Liquids`, `Sounds`, `Scenes` | Bancs sans carte graphique, et scènes jouées sans code |
+| `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
+| `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
+| `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
+| `page` | `crates/fidelity/src/page.rs` | `page` | Le tableau en Markdown |
+
 ### liquid (`se_liquid`)
 
 | Module | Fichier | Éléments publics | Rôle |
@@ -271,6 +285,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `authoring` | `crates/liquid/src/authoring.rs` | `TankRequest`, `SurfaceRequest`, `Pour`, `OutletRequest`, `Plan`, `tank_command`, `surface_command`, `describe_state`, `describe_optics` | Commandes annulables communes au MCP, à Luau et à l'éditeur |
 
 Tests : `crates/liquid/tests/bulk_laws.rs` (écoulement complet comparé à des lois et mesures connues), banc et vidéo `crates/client/examples/banc_ecoulement.rs` ; `crates/liquid/tests/criterion.rs` (lois et critère), `crates/client/tests/liquid153.rs` (critère rejoué par MCP, avec captures). Phase 161 : `crates/liquid/tests/flow_laws.rs` (lois), `flow_world.rs`, `drops.rs`, `pouring.rs` (filets, miel, boue, cuves), `erosion.rs`, `crates/client/tests/fluides161.rs` (captures par MCP), `crates/server/tests/ville_inondee.rs` (ville de 1 km, 6 clients), `gouttes_partagees.rs`.
+| `bulk::laws` | `crates/liquid/src/bulk/laws.rs` | `run`, `LAWS`, `LawRun`, `LawPoint` | Écoulement complet face aux lois publiées (barrage, nappe, flaque, goutte), pour les essais et le tableau de fidélité |
 
 ### sky (`se_sky`)
 
@@ -953,6 +968,8 @@ Tests, outils et données :
 | `assets/scenes/donjon_2d.sescene`, `exterieur_2d.sescene`, `tuiles_iso_hex.sescene`, `village_25d.sescene` | Démos phase 25 (lumières + ombres + normal maps + auto-tiling ; parallax + pluie + options pixel art ; iso + hex ; 2.5D). Régénérées par `python3 tools/assets2d/gen.py` (assets `assets/2d/`) |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
 | `crates/client/tests/golden_render.rs` | Validation phase 63 : deux rendus GPU identiques sont conformes, une entité déplacée est détectée avec l'image de diff ; `SE_GOLDEN_OUT=d` écrit référence, rendu et diff |
+| `crates/client/src/fidelity/` | `board`, `desk`, `light_trial`, `machine`, `Light`, `Images`, `Speed` ; `light::measure_scene`, `images::{draw, compare}`, `speed::bench`, `pour::run`, `keys::add` (images clés du projet) | Phase 192 : sondes du tableau de fidélité qui dessinent ; mêmes calculs que `banc_ecart_lumiere`, `images_reference` et `perf_bench` (feature `mcp`, absent des jeux distribués) |
+| `crates/client/examples/fidelite.rs` | `scripts/fidelite.sh` / `.ps1` : `--full`, `--subject`, `--quality`, `--defect`, `--page`, `--json`, `--accept` | Phase 192 : le tableau en une commande, en erreur si une ligne est rouge ; test `crates/client/tests/fidelite.rs` |
 | `crates/client/examples/perf_bench.rs` | Phase 63 : `cargo run --release -p client --example perf_bench -- [--scene S] [--ticks N] [--out R.seperf] [--check R.seperf] [--threshold P]` (métriques `tick`, `rendu`, `gpu`) |
 | `crates/server/tests/tactile_en_ligne.rs` | Partie en ligne jouée au doigt avec un vrai serveur : marcher, ramasser |
 | `crates/client/examples/banc_jeu.rs` | Temps de chaque passe sur la scène d'un vrai jeu, caméra et voitures en mouvement : `cargo run --release -p client --example banc_jeu -- --project dossier [--scene S] [--quality low,high] [--size 1600x900] [--frames 120] [--set '{json}'] [--png dossier] [--at x,z]` ; `--at` : caméra immobile, pour voir si la mémoire vidéo tient la scène |
@@ -1531,6 +1548,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `world_partition`, `world_open_map`, `world_status` (aperçu PNG), `world_set_source`, `world_add_interior`, `world_create_instance`, `world_list_maps` | `crates/mcp/src/world.rs` | 27 |
 | `sprite_add_layer`, `sprite_set_layer`, `sprite_remove_layer`, `anim_remove_frame` | `crates/mcp/src/pixel.rs` | 42 |
 | `view_from`, `record_video`, `read_ui`, `observe`, `press_action`, `playtest_report` | `crates/mcp/src/play.rs` | 43 |
+| `fidelity_check`, `fidelity_board`, `fidelity_accept` (groupe « debug et performance » ; aussi panneau « Fidélité » de l'éditeur) | `crates/mcp/src/fidelity.rs` ; test `crates/mcp/tests/fidelity_tools.rs` | 192 |
 | `touch_play` (doigts et gyroscope simulés) | `crates/mcp/src/fingers.rs` ; test `crates/mcp/tests/touch_play.rs` | 132 |
 | `list_input_actions`, `set_input_action`, `apply_input_preset`, `set_input_context`, `set_input_settings`, `setup_local_players` | `crates/mcp/src/inputs.rs` | 7 ; 131 |
 | `get_mobile_settings`, `set_mobile_settings`, `set_touch_controls` (groupe « mobile ») ; `build_game` avec `platform: "android"` | `crates/mcp/src/mobile.rs`, `build.rs` | 147 |
@@ -1597,6 +1615,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `.sescene` | `se_core::load_scene` | `se_core::save_scene` | `crates/core/src/scene.rs` |
 | `.semeta` | `se_core::AssetMeta::from_toml` | `AssetMeta::to_toml` (écrite par `se_assetpipe::ids`) | `crates/core/src/asset_ids.rs` |
 | `.seprefab` | `se_core::load_prefab` / `resolve_prefab_file` | `PrefabFile::to_json` (outils MCP `prefab_create`, `prefab_variant`) | `crates/core/src/prefab.rs` |
+| `.seref` | `se_fidelity::Subject::parse`, `Board::add_folder` | à la main | `crates/fidelity/src/file.rs` |
 | `.semat` | `se_matter::Library::for_assets` | `se_matter::CustomMaterial::to_semat` (outil MCP `matter_define`) | `crates/matter/src/parse.rs` |
 | `.ktx2` (BC7, BC5, BC6H, ASTC, ETC2, EAC, RGB9E5 + zstd) | `se_render::ImageData::from_file` / `ktx2::read_ktx2` | `se_render::ktx2::write_ktx2` | `crates/render/src/ktx2.rs` |
 | `upgrade` | `crates/build/src/upgrade.rs` | `plan`, `plan_with`, `UpgradePlan` (`ops`, `summary`), `FileChange`, `ManualChange`, `apply`, `rollback`, `backups`, `Backup`, `stamp`, `set_engine`, `find_project`, `BACKUP_DIR` | Phase 157 : mise à jour d'un projet avec aperçu, sauvegarde et retour arrière |

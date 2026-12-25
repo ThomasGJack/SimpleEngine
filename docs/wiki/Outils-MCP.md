@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 748 outils, en 66 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 751 outils, en 66 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -236,9 +236,12 @@ Elle est produite à partir du moteur : 748 outils, en 66 groupes. La colonne «
 | Outil | Permission | Rôle |
 |---|---|---|
 | `export_profile` | run | Écrit l'enregistrement du profileur en trace Chrome JSON dans `profiles/<name>.json` (ouvrable dans https://ui.perfetto.dev ou chrome://tracing) |
+| `fidelity_accept` | run | Accepte exprès l'écart d'aujourd'hui de la ligne `line` (identifiant donné par fidelity_board) : ses mesures passées sont oubliées, et une ligne rouge parce que son écart avait grandi redevient juste |
+| `fidelity_board` | read | Dernier tableau de fidélité : un verdict par sujet (fidèle, proche, à revoir) en une phrase, puis chaque ligne rouge avec sa valeur attendue, sa source, sa mesure, son écart, son coût et les commits qui l'ont probablement causée |
+| `fidelity_check` | run | Le moteur est-il toujours fidèle à la réalité ? |
 | `get_gpu_recovery` | read | Reprises du rendu après une perte du GPU : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente |
 | `get_profile` | read | Statistiques du profileur (en cours ou dernier enregistrement) |
-| `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture) |
+| `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture et une copie de la scène, que `fidelity_check` redessine) |
 | `golden_check` | read | Recapture la scène avec les paramètres de la référence `golden/<name>.png` et compare pixel à pixel |
 | `gpu_timings` | read | Temps GPU des dernières images (horodatages wgpu) : dernier, moyenne, max, et si l'adaptateur les gère |
 | `list_crashes` | read | Liste les rapports de crash .secrash (application, date, message, emplacement), du plus récent au plus ancien |

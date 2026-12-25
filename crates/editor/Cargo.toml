@@ -32,6 +32,7 @@ se_matter.workspace = true
 se_script.workspace = true
 se_script_api.workspace = true
 se_vcs.workspace = true
+se_fidelity.workspace = true
 se_collab.workspace = true
 se_mcp.workspace = true
 se_build.workspace = true

@@ -24,6 +24,7 @@ const SKIPPED: &[&str] = &[
     "collab_host",
     "collab_join",
     "deploy_server",
+    "fidelity_check",
     "list_backups",
     "run_blender_script",
 ];
