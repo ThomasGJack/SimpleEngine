@@ -586,6 +586,13 @@ fn light_up(world: &mut World) -> usize {
             },
         ));
     }
+    let off = std::env::var("SANS_OMBRE").unwrap_or_default();
+    let mut lamps = world.query::<(&Name, &mut PointLight)>();
+    for (name, mut lamp) in lamps.iter_mut(world) {
+        if !off.is_empty() && name.0.contains(&off) {
+            lamp.shadows = false;
+        }
+    }
     println!("lampadaires allumés : {}", posts.len());
     cars.len() * 2 + signs.len() + posts.len() + 1
 }
@@ -684,9 +691,28 @@ fn camera_for(engine: &Engine, view: View, t: f32, city: f32) -> (Vec3, Vec3) {
     }
 }
 
+thread_local! {
+    static VUE: std::cell::Cell<Option<(Vec3, Vec3)>> = const { std::cell::Cell::new(None) };
+}
+
 /// Place la caméra de la démo selon la vue et le temps.
 fn place_camera(engine: &mut Engine, cam: se_ecs::entity::Entity, view: View, t: f32, city: f32) {
     let (eye, target) = camera_for(engine, view, t, city);
+    let (eye, target) = match std::env::var("ENSEIGNE").ok().and_then(|v| v.parse::<usize>().ok()) {
+        Some(k) => {
+            let mut signs: Vec<Transform3d> = engine.world.query_filtered::<&Transform3d, With<Shop>>().iter(&engine.world).copied().collect();
+            signs.sort_by(|a, b| a.translation.length().total_cmp(&b.translation.length()));
+            let s = signs[k % signs.len()];
+            let yaw = s.rotation.y.to_radians();
+            let front = Vec3::new(yaw.sin(), 0.0, yaw.cos()) * std::env::var("SENS").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0f32);
+            let side = front.cross(Vec3::Y);
+            (s.translation + front * 7.0 + side * 3.0 + Vec3::Y * 0.2, s.translation - Vec3::Y * 0.8)
+        }
+        None => (eye, target),
+    };
+    if std::env::var_os("ENSEIGNE").is_some() {
+        VUE.with(|v| v.set(Some((eye, target))));
+    }
     if let Ok(mut e) = engine.world.get_entity_mut(cam) {
         if let Some(mut tr) = e.get_mut::<Transform3d>() {
             tr.translation = eye;
@@ -702,7 +728,7 @@ fn place_camera(engine: &mut Engine, cam: se_ecs::entity::Entity, view: View, t:
         .world
         .query_filtered::<&mut Transform3d, With<Torch>>();
     for mut torch in torches.iter_mut(&mut engine.world) {
-        torch.translation = eye + forward * 0.4 + right * 0.3 - Vec3::Y * 0.35;
+        torch.translation = eye + forward * 0.4 + right * std::env::var("ECART").ok().and_then(|v| v.parse().ok()).unwrap_or(0.3f32) - Vec3::Y * 0.35;
         torch.rotation = Vec3::new(
             forward.y.clamp(-1.0, 1.0).asin().to_degrees() - 4.0,
             (-forward.x).atan2(-forward.z).to_degrees(),
@@ -860,6 +886,7 @@ fn run_offscreen(
         for view in View::ALL {
             place_camera(&mut engine, cam, view, 4.0, o.city);
             let (eye, target) = camera_for(&engine, view, 4.0, o.city);
+            let (eye, target) = VUE.with(|v| v.get()).unwrap_or((eye, target));
             let image = view3d::render_offscreen(
                 &mut renderer,
                 o.size,
