@@ -10,7 +10,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 
-use crate::anatomy::{BodyPart, CARRYING, JointRange};
+use crate::anatomy::{BodyPart, CARRYING, JointRange, LOADED_FOOT};
 use crate::body::{position, rotation};
 use crate::pose::LocalPose;
 use crate::retarget::standard_name;
@@ -63,12 +63,22 @@ pub fn joint_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
 
 /// Butées d'une pose à juger. Le squelette d'un clip peut mettre la torsion de l'avant-bras
 /// dans le coude plutôt que dans le poignet, et le coude a son angle de portage : la
-/// simulation, elle, garde une charnière.
+/// simulation, elle, garde une charnière. Le poids du corps plie la cheville deux fois plus que
+/// les muscles du pied en l'air, seuls à l'œuvre pendant une chute.
 fn reading_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
     let mut limits = joint_limits(part, side)?;
     if part == BodyPart::Forearm {
         limits[1] = joint_limits(BodyPart::Hand, side)?[1];
         limits[2] = [-CARRYING, CARRYING];
+    }
+    if part == BodyPart::Foot {
+        let (flexion, [inward, outward]) = LOADED_FOOT;
+        limits[0][1] = flexion;
+        limits[1] = if side >= 0.0 {
+            [-outward, inward]
+        } else {
+            [-inward, outward]
+        };
     }
     Some(limits)
 }
