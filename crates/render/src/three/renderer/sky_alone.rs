@@ -28,8 +28,7 @@ impl Renderer3d {
         let (Some(sky), Some(clouds)) = (frame.sky.filter(|s| s.living), frame.clouds) else {
             return false;
         };
-        let aspect = size.0 as f32 / size.1.max(1) as f32;
-        self.nature.prepare(gpu, &sky, &frame.camera, aspect, &[]);
+        self.nature.prepare(gpu, &sky, &frame.camera, size, &[]);
         if self.clouds.wake(gpu, self.nature.shared().0, None) {
             self.rebuild_groups(&gpu.device);
         }

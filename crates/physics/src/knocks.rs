@@ -18,8 +18,23 @@ use crate::physics3d::{from_v, single};
 const MIN_KNOCK: f32 = 0.08;
 /// Glissement ou roulement sous lequel il n'y a pas de frottement (m/s).
 const MIN_SLIDE: f32 = 0.03;
+/// Vitesse sous laquelle un objet est immobile avant le choc (m/s).
+const STILL: f32 = 0.05;
 /// Chocs gardés au plus tant que personne ne les lit.
 const MAX_KNOCKS: usize = 512;
+
+/// Ce que faisait un objet juste avant un choc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Stance {
+    /// Il bougeait sans rien toucher.
+    #[default]
+    Flying,
+    /// Immobile sans rien toucher : suspendu.
+    Hanging,
+    /// Il touchait déjà autre chose.
+    Touching,
+}
 
 /// Un choc entre deux objets.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -38,6 +53,8 @@ pub struct Knock {
     pub impulse: f32,
     /// Masse en jeu (kg).
     pub mass: f32,
+    /// Ce que faisait chacun juste avant.
+    pub before: [Stance; 2],
 }
 
 /// Deux objets qui frottent ou roulent l'un sur l'autre.
@@ -161,6 +178,13 @@ impl KnockRecorder {
         (knocks.into_values().collect(), rubs)
     }
 
+    /// Tick où rien ne pousse rien : aucun appui à comparer au prochain choc.
+    pub(crate) fn quiet(&mut self) {
+        self.knocks.clear();
+        self.rubs.clear();
+        self.rest.clear();
+    }
+
     /// Retient les vitesses avant un sous-pas : un choc est ce qu'il en reste en moins.
     pub(crate) fn watch(&mut self, world: &rp::PhysicsWorld) {
         self.stamp = self.stamp.wrapping_add(1);
@@ -281,11 +305,40 @@ impl KnockRecorder {
         let push = (impulse - before * 1.2) * inverse;
         let gravity = single(world.gravity.length());
         let speed = closing.min(push) - 1.5 * gravity * h;
+        let swapped = touching[0] > touching[1];
         touching.sort_unstable();
         let between = touching.map(|(entity, _)| entity);
         let parts = touching.map(|(_, part)| part);
         let position = from_v(place);
         if speed > MIN_KNOCK {
+            let mut stances = [one, two].map(|c| {
+                let speed = c
+                    .parent()
+                    .and_then(|p| self.before.get(p.into_raw_parts().0 as usize))
+                    .filter(|(stamp, ..)| *stamp == self.stamp)
+                    .map_or(0.0, |(_, linear, _)| linear.length());
+                let touches = || {
+                    let handle = if std::ptr::eq(c, one) {
+                        pair.collider1
+                    } else {
+                        pair.collider2
+                    };
+                    world.narrow_phase.contact_pairs_with(handle).any(|p| {
+                        (p.collider1, p.collider2) != (pair.collider1, pair.collider2)
+                            && p.has_any_active_contact()
+                    })
+                };
+                if speed >= STILL {
+                    Stance::Flying
+                } else if touches() {
+                    Stance::Touching
+                } else {
+                    Stance::Hanging
+                }
+            });
+            if swapped {
+                stances.swap(0, 1);
+            }
             return Some(Heard::Knock(Knock {
                 between,
                 parts,
@@ -293,6 +346,7 @@ impl KnockRecorder {
                 speed,
                 impulse: speed / inverse,
                 mass: 1.0 / inverse,
+                before: stances,
             }));
         }
         if !last {

@@ -248,8 +248,16 @@ pub(crate) fn separate(p: Vec2, other: Vec2, radius: f32, share: f32, first: boo
 /// choisir sa file de loin, comme un piéton qui se range derrière ceux qui vont dans son sens.
 #[derive(Debug, Default)]
 pub(crate) struct Currents {
-    /// Triées par case : nombre de corps, somme des vitesses.
+    /// Cases occupées : clé, nombre de corps, somme des vitesses.
     cells: Vec<(u64, f32, Vec2)>,
+    /// Table de hachage des cases : rang dans `cells` plus un, zéro si libre.
+    slots: Vec<u32>,
+    /// Case et vitesse de chacun, puis rang de sa case.
+    bodies: Vec<(u64, Vec2)>,
+    homes: Vec<u32>,
+    /// Fin de chaque case dans `speeds`, où les vitesses se suivent case par case.
+    ends: Vec<u32>,
+    speeds: Vec<Vec2>,
 }
 
 /// Côté d'une case (m).
@@ -269,32 +277,84 @@ impl Currents {
 
     /// Relit la foule : position, hauteur et vitesse de chacun.
     pub(crate) fn rebuild(&mut self, bodies: impl Iterator<Item = (Vec2, f32, Vec2)>) {
-        self.cells.clear();
-        self.cells
-            .extend(bodies.map(|(p, y, v)| (Self::key(p, y), 1.0, v)));
-        // Clé puis vitesse : la somme ne dépend pas de l'ordre d'arrivée.
-        self.cells.sort_unstable_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then(a.2.x.total_cmp(&b.2.x))
-                .then(a.2.y.total_cmp(&b.2.y))
-        });
-        self.cells.dedup_by(|b, a| {
-            let same = a.0 == b.0;
-            if same {
-                a.1 += b.1;
-                a.2 += b.2;
+        let Self {
+            cells,
+            slots,
+            bodies: found,
+            homes,
+            ends,
+            speeds,
+        } = self;
+        found.clear();
+        found.extend(bodies.map(|(p, y, v)| (Self::key(p, y), v)));
+        slots.clear();
+        slots.resize((found.len() * 2).next_power_of_two(), 0);
+        cells.clear();
+        homes.clear();
+        for &(key, _) in found.iter() {
+            let mut slot = Self::slot(key, slots.len());
+            let home = loop {
+                match slots[slot] {
+                    0 => {
+                        cells.push((key, 0.0, Vec2::ZERO));
+                        slots[slot] = cells.len() as u32;
+                        break cells.len() - 1;
+                    }
+                    rank if cells[rank as usize - 1].0 == key => break rank as usize - 1,
+                    _ => slot = (slot + 1) & (slots.len() - 1),
+                }
+            };
+            cells[home].1 += 1.0;
+            homes.push(home as u32);
+        }
+        // Vitesses rangées case par case, puis par valeur : la somme ne dépend pas de l'ordre
+        // d'arrivée.
+        ends.clear();
+        let mut end = 0;
+        for cell in cells.iter() {
+            ends.push(end);
+            end += cell.1 as u32;
+        }
+        speeds.clear();
+        speeds.resize(found.len(), Vec2::ZERO);
+        for (&home, &(_, v)) in homes.iter().zip(found.iter()) {
+            let at = &mut ends[home as usize];
+            speeds[*at as usize] = v;
+            *at += 1;
+        }
+        let mut start = 0;
+        for (cell, &end) in cells.iter_mut().zip(ends.iter()) {
+            let group = &mut speeds[start..end as usize];
+            group.sort_unstable_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+            let mut sum = group[0];
+            for v in &group[1..] {
+                sum += *v;
             }
-            same
-        });
+            cell.2 = sum;
+            start = end as usize;
+        }
+    }
+
+    /// Première place à regarder pour une case, dans une table de `len` places (puissance de 2).
+    fn slot(key: u64, len: usize) -> usize {
+        let mixed = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (mixed >> 32) as usize & (len - 1)
     }
 
     fn at(&self, p: Vec2, y: f32) -> Option<(f32, Vec2)> {
+        if self.cells.is_empty() {
+            return None;
+        }
         let key = Self::key(p, y);
-        let i = self.cells.partition_point(|c| c.0 < key);
-        self.cells
-            .get(i)
-            .filter(|c| c.0 == key)
-            .map(|c| (c.1, c.2 / c.1))
+        let mut slot = Self::slot(key, self.slots.len());
+        loop {
+            let rank = self.slots[slot] as usize;
+            let cell = self.cells.get(rank.checked_sub(1)?)?;
+            if cell.0 == key {
+                return Some((cell.1, cell.2 / cell.1));
+            }
+            slot = (slot + 1) & (self.slots.len() - 1);
+        }
     }
 
     /// Décalage (m, positif à droite) de la file la moins gênée pour aller vers `dir`. `side` :

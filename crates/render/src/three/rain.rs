@@ -319,6 +319,7 @@ pub(crate) fn source() -> String {
     let own = include_str!("rain.wgsl").replace("PARTICLES_PER_WHEEL", &PER_WHEEL.to_string());
     [
         include_str!("nature/common.wgsl"),
+        &crate::three::nature::heavens_source(),
         &own,
         &cover::source(2, [0, 1]),
     ]
@@ -339,6 +340,21 @@ mod tests {
         }
         assert_eq!(std::mem::size_of::<RainUniform>() % 16, 0);
         assert!(source().contains("PER_WHEEL: u32 = 160u"));
+    }
+
+    /// Le shader est assemblé avec ceux du ciel et de l'abri : un des trois qui change ne doit pas
+    /// le casser. Sans carte graphique.
+    #[test]
+    fn the_whole_shader_is_valid() {
+        let source = source();
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{e:?}"));
     }
 
     /// Le nombre de gouttes dessinées ne suit pas l'intensité.

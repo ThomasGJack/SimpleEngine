@@ -35,6 +35,22 @@ impl Eye {
         }
     }
 
+    /// Où est la caméra.
+    #[must_use]
+    pub fn place(&self) -> DVec3 {
+        self.at
+    }
+
+    /// `true` si cet œil voit à peu près comme `other` : à moins de `reach` mètres, tourné de
+    /// moins de deux degrés, même image. Les erreurs déjà mesurées peuvent resservir.
+    #[must_use]
+    pub fn alike(&self, other: &Self, reach: f64) -> bool {
+        self.at.distance_squared(other.at) <= reach * reach
+            && self.ahead.dot(other.ahead) > 0.9994
+            && self.scale == other.scale
+            && self.cone == other.cone
+    }
+
     /// Taille à l'écran (pixels) d'un écart de `metres` dans une boule de rayon `radius` placée en
     /// `at` : c'est l'erreur à donner à une zone. Prise au point le plus proche de la zone.
     #[must_use]

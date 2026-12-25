@@ -423,7 +423,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4
 - **Livrables :** test de 24 h, coupures provoquées de la base, du serveur et du réseau, rapport automatique.
 - **Validé si :** 1000 bots pendant 24 h : mémoire stable, aucune perte d'inventaire, tick sous 50 ms.
-- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. L'essai de 24 h, commencé le même jour sur le serveur OVH, dira si cette montée s'arrête ; son résultat sera ajouté ici.
+- **Fait :** cochée par décision du mainteneur le 24 décembre 2026, avant la fin de l'essai de 24 h, sur un essai de 9 h (main `96e0e4a1`, 1 000 bots et 50 joueurs simulés, 35 coupures provoquées). Aucun objet perdu. Mémoire : 96 Mo au départ, 185 Mo après 1 h, 194 Mo après 9 h (369 Mo avec la 0.2.0), soit encore environ 1 Mo par heure. **Essai de 24 h** (main `e567e756`, serveur OVH, 24 au 25 décembre 2026, mêmes réglages) : réussi sur les quatre critères. Mémoire : 97 Mo au départ, 185 Mo après 1 h, 189 Mo après 4 h, 193 Mo après 9 h, 198 Mo après 16 h, 201 Mo après 24 h (maximum 201 Mo) : la montée ralentit, d'environ 0,6 Mo par heure après la mise en route à 0,3 Mo par heure sur les 8 dernières heures. 4 310 650 objets suivis, aucun perdu ; 1 727 735 ticks, aucun en retard, 6,3 ms en moyenne, 26 ms au pire ; 95 coupures provoquées, toutes rattrapées en 1,4 s au plus ; aucune erreur dans le journal.
 
 ## Bloc AK — Interface en jeu
 
@@ -560,7 +560,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
 
-**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). Rien de tout cela n'est encore livré.
+**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). La phase 180 est faite ; le reste n'est pas encore livré.
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 
@@ -623,7 +623,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 
 ## Bloc AQ — Habiller son jeu
 
-### [ ] Phase 180 — Écrans de chargement
+### [x] Phase 180 — Écrans de chargement
 - **Vague :** feuille de route 3
 - **Pourquoi :** un créateur ne peut pas choisir ce que son joueur voit pendant une attente, et le joueur ne sait pas où elle en est.
 - **Déjà là, à réutiliser :** au démarrage d'un jeu 3D, `Warmup` (`crates/client/src/warmup.rs`) crée le moteur, lit les modèles et compile les shaders de la scène sur d'autres fils, et mesure la durée de chaque étape ; les écrans `.seui` ont déjà un nœud `bar`, des thèmes et des transitions ; `assets/ui/loading.seui` donne une maquette ; `scene.load` change de scène.
@@ -642,6 +642,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - pendant l'attente, l'écran reste animé, sans image de plus de 100 ms sur le PC fixe, et la fenêtre répond ;
   - **coût :** l'écran n'allonge pas le chargement de plus de 2 %, mesuré avec et sans lui dans la même séance ;
   - un modèle absent, un serveur injoignable et une coupure pendant le téléchargement affichent chacun leur message, et « Réessayer » repart sans relancer le jeu.
+- **État (2026-12-25) :** fait. Mesuré sur le PC fixe (RTX 5070 Ti, Dernier Virage, 1600 x 900, qualité haute) : l'écran allonge l'attente de 0,7 % au plus ; pire image 98 ms quand tous les shaders se recompilent, 25 ms quand le pilote les a gardés ; barre à 9 points près au plus sur cinq lancements de suite, lents (25,7 s) et rapides (2,8 s) mêlés, sans jamais reculer. Jeu en ligne qui télécharge ses assets : 4,4 points près, mesuré en conteneur, comme les trois échecs et « Réessayer ». Sur le PC fixe, un petit jeu 2D (Pong) est prêt 50 ms après l'ouverture de sa fenêtre : la barre n'a pas le temps de s'y lire. Pas essayé : un téléphone, et la 3D WebGPU dans un navigateur (seule la vue simplifiée l'a été).
 
 ## Bloc AR — Corps en chair et en muscles
 
@@ -718,7 +719,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Pourquoi :** le moteur calcule le régime, le rapport, le son de chaque cylindre et la charge des roues, mais sous le capot il n'y a rien à voir. Un créateur ne peut pas faire un jeu de garage, une vue en transparence ou une panne que le joueur trouve de ses yeux.
 - **Référence :** [`docs/reference-corps-voiture/`](docs/reference-corps-voiture/README.md), séquences 01 et 06 à 12 ; fiche [`17_moteur.md`](docs/references-calculees/docs/17_moteur.md), cycle complet d'un 4 cylindres de 2,0 L. Le niveau et le timbre de ses sons ne sont pas des cibles.
 - **Déjà là, à réutiliser :** l'atelier de véhicules et ses pièces (phase 166) ; le son moteur calculé cylindre par cylindre (`crates/audio/src/motor/`) ; la boîte, l'embrayage et le différentiel de `crates/vehicle/src/real/` ; `se_heat` et `se_gas` pour l'échappement ; les capots et portes qui s'ouvrent et les dégâts (phase 118 et voitures déformables).
-- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni vue transparente, ni coupe, ni vue éclatée.
+- **Ce qui manque :** pistons, bielles, vilebrequin, soupapes, cames, pignons, fourchettes, satellites, roulements et ligne d'échappement n'existent pas comme pièces ; le bloc ne bouge pas sur ses supports ; ni coupe, ni vue éclatée. La vue transparente existe (`vehicle_equip`, `cutaway`), mais coûte 8,5 ms par image sur la RTX 5070 Ti au dos-d'âne, contre 0,26 ms opaque : chaque couche de tôle est éclairée en entier.
 - **Livrables :** une voiture dont on ouvre le capot, qu'on voit en transparence ou en pièces détachées, et dont chaque pièce bouge selon le vrai calcul du véhicule.
   - **moteur :** de 1 à 12 cylindres, en ligne, en V ou à plat. Pistons, bielles, vilebrequin, soupapes, cames, distribution et accessoires se construisent d'après l'alésage, la course et l'ordre d'allumage ; les cames tournent à demi-vitesse et chaque cylindre montre son temps ;
   - **boîte :** arbres, pignons au bon nombre de dents, crabots, fourchettes et levier. Débrayer, passer le point mort et enclencher se voient, marche arrière comprise, et le chemin du couple s'éclaire ;
@@ -774,6 +775,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - par MCP, « garde la physique sous 3 ms » règle le budget, et la réponse dit ce qui a été allégé et l'erreur que cela coûte.
 
 ### [ ] Phase 185 — Liquides à détail variable
+- **État (25 décembre 2026) :** codée, reste à mesurer sur le PC fixe. Fait et testé : grosses particules au cœur, pression par niveaux, finesse selon l'écran, sommeil, nappe qui tombe en volume puis redevient nappe sans couture, liquides versés par MCP sans réglage avec leur coût, eau suivie du barrage à la chute, au seau puis au verre (masse et niveaux), masse conservée à 0,0007 % près sur une heure et 180 passages. Reste : coût de miel et eau, de cinq liquides et de la cascade en 1080p sur le PC fixe ; côte à côte avec le calcul complet en vidéo ; la même scène vue à l'écran jusqu'au verre ; grandes chutes (phase 197) ; valeurs de la vidéo de référence. La peau se construit tout autour du liquide, pas seulement face à la caméra, et le calcul reste sur le processeur, dans ses propres fils.
 - **Vague :** feuille de route 3 (après la phase 184)
 - **Pourquoi :** l'écoulement réel est juste, mais cher : du miel et de l'eau versés ensemble prennent 8,4 à 9,1 ms par image en qualité haute sur le PC fixe (1280 × 720), et cinq liquides 11,6 à 13,4 ms. Il ne sert qu'aux petits volumes. Une rivière, un robinet et une cuve sont trois calculs séparés.
 - **Référence :** le calcul complet actuel (`banc_ecoulement`) et ses lois vérifiées ; articles sur la [grille à octree avec surface adaptative](https://cs.uwaterloo.ca/~c2batty/papers/Ando2020/Ando2020.pdf) (Ando et Batty, 2020) et sur les [particules qui se divisent et fusionnent](https://history.siggraph.org/?p=102416) (Winchenbach et al., 2017). Une vidéo de référence du mainteneur est attendue : ses valeurs compléteront les critères de cette phase.
@@ -930,7 +932,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** un vêtement ou un drapeau du catalogue tombe, flotte et suit le corps correctement dès qu'il est posé, sans choisir ni raideur ni maille ;
   - par MCP, « mets-lui un t-shirt ample et une veste, et fais-le courir » donne la scène, vérifiée par captures.
 
-### [ ] Phase 190 — Marcher et courir comme une personne
+### [x] Phase 190 — Marcher et courir comme une personne
 - **Vague :** feuille de route 3 (après la phase 181)
 - **Pourquoi :** les personnages marchent, tournent et montent des marches, mais rien ne compare leur vitesse, leurs appuis et leur poids au sol à ceux d'une vraie personne.
 - **Référence :** fiche [`15_marche.md`](docs/references-calculees/docs/15_marche.md), mouvements captés d'une personne de 1,755 m et 80 kg.
@@ -965,6 +967,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** l'analyse fermée ne coûte rien ; la pose des pieds de cent personnages proches prend moins de 0,5 ms par image sur le PC fixe ;
   - **débutant :** un personnage neuf ou importé, de 1,20 à 2,10 m, marche, court, tourne et monte un escalier sans glisser, avec les seules touches du modèle de jeu ;
   - par MCP, « ce personnage marche-t-il bien ? » rend le tableau, ce qui cloche et une capture ; en ligne, les pieds des autres joueurs ne glissent pas non plus.
+- **État (2026-12-25) :** fait. Le composant `Stride` marche, court, tourne, s'arrête et prend les escaliers dans les tolérances du tableau, à douze moments du pas et de 1,20 à 2,10 m ; `gait_check` (MCP) rend le tableau, ce qui cloche et l'image. Sur le PC fixe (Ryzen 7 9800X3D), les pieds de cent personnages proches prennent 0,06 ms par image. Limites : à 6 m/s, un pied peut glisser de 2,5 cm, et de plus à l'instant où un jeu nerveux change de direction d'un coup ; un modèle Mixamo qui se relève d'une chute physique n'est pas encore retourné.
 
 ### [ ] Phase 191 — Feu comparé aux lois publiées
 - **Vague :** feuille de route 3 (après la phase 184)
@@ -1118,6 +1121,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** cent sons de contact en même temps prennent moins de 1 ms d'un cœur par bloc de 10 ms de son, sur le PC fixe ;
   - **débutant :** un objet posé dans la scène avec sa matière a le bon son sans fichier audio à chercher ;
   - par MCP, « compare le bruit de ce verre à la référence » rend l'écart, les deux spectres et les deux sons.
+- **État (25 décembre 2026) :** tout est codé, sauf la preuve par de vrais enregistrements. RealImpact ne porte pas de licence sur ses données : rien n'en a été repris. Le calcul est jugé contre six objets mesurés en laboratoire, dont quatre n'ont pas réglé le calcul (`docs/decisions.md`). Reste à faire : dix objets enregistrés, un moteur à régime connu, l'essai à l'aveugle, et la durée des notes, encore trop longue pour un verre à pied et une plaque pendue. Coût tenu sur le PC fixe : 0,95 ms au pire.
 
 ## Bloc AW — Nature vérifiée
 
@@ -1726,7 +1730,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
-- **État au 25 décembre 2026 :** étape 1 faite (porte unique, nos dérivations, parties d'avant rejouées à l'identique sous Linux) ; étape 2 : banc `banc_ecs` écrit et premier relevé dans `docs/decisions.md`. Restent les mesures sur le PC fixe, le rejeu sous Windows et le suivi dans le tableau de fidélité.
+- **État au 25 décembre 2026 :** étapes 1 et 2 faites : porte unique, nos dérivations, banc `banc_ecs`, mesures sur le PC fixe dans `docs/decisions.md`. Les parties d'avant se rejouent à l'identique sous Windows et sous Linux, et le tick de `banc_cpu` est plus court de 13 à 20 %. Restent le suivi du banc dans le tableau de fidélité (phase 192) et les étapes 3 à 5.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;

@@ -23,6 +23,8 @@ use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
+mod blind;
+mod body;
 mod brain;
 mod cine;
 mod code;
@@ -34,6 +36,7 @@ mod electric;
 mod fidelity;
 mod gas;
 mod heat;
+mod heavens;
 mod layers;
 mod liquid;
 mod lives;
@@ -47,6 +50,7 @@ mod smoke_fire;
 mod structure;
 mod talk;
 mod wind;
+pub use blind::BlindPanel;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -72,6 +76,8 @@ pub use patine::PatinePanel;
 pub use semis::SemisPanel;
 pub use workshop::WorkshopPanel;
 mod learn;
+mod loading;
+pub use loading::LoadingPanel;
 mod mods;
 pub use mods::ModsPanel;
 mod ai_link;
@@ -136,11 +142,13 @@ pub enum Tab {
     Mods,
     /// Phase 166 : créer un véhicule pièce par pièce.
     Workshop,
+    /// Phase 180 : écran de chargement du jeu.
+    Loading,
 }
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -159,6 +167,7 @@ impl Tab {
         Self::Patine,
         Self::Workshop,
         Self::Fidelity,
+        Self::Loading,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -201,6 +210,7 @@ impl Tab {
             Self::Pantin => "Pantin",
             Self::Mods => "Mods",
             Self::Workshop => "Atelier",
+            Self::Loading => "Chargement",
         }
     }
 }
@@ -233,6 +243,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Git,
             Tab::Profiler,
             Tab::Fidelity,
+            Tab::Loading,
         ],
     )
 }
@@ -385,6 +396,7 @@ pub struct EditorUi {
     liquid: liquid::LiquidPicker,
     /// Section « Ciel et météo ».
     sky: sky::SkySection,
+    heavens: heavens::HeavensSection,
     /// Puissance choisie dans la section « Chaleur et feu » (W).
     heat_watts: f32,
     /// Appareil d'où part le câble en cours de pose.
@@ -437,6 +449,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Essai « lequel est le vrai ? » (phase 195).
+    pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
     /// Panneau cinématique.
@@ -447,6 +461,7 @@ pub struct EditorUi {
     pub particles: ParticlesPanel,
     pub layers: LayersPanel,
     /// Panneau « Instinct » (mini IA) (phase 67).
+    pub body: body::BodySection,
     pub brain: BrainPanel,
     /// Panneau Code (Luau).
     pub code: CodePanel,
@@ -474,6 +489,8 @@ pub struct EditorUi {
     pub pantin: PantinPanel,
     /// Panneau « Mods » (phase 86).
     pub mods: ModsPanel,
+    /// Panneau « Chargement » (phase 180).
+    pub loading: LoadingPanel,
     /// Palette de commandes (Ctrl+K).
     pub palette: CommandPalette,
     /// Outil de transformation du viewport (Q / W / E / R).
@@ -555,6 +572,7 @@ impl Default for EditorUi {
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
+            heavens: heavens::HeavensSection::default(),
             heat_watts: 1000.0,
             cable_from: None,
             json_buffers: std::collections::HashMap::new(),
@@ -587,11 +605,13 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
             particles: ParticlesPanel::default(),
             layers: LayersPanel::default(),
+            body: body::BodySection::default(),
             brain: BrainPanel::default(),
             code: CodePanel::default(),
             git: GitPanel::default(),
@@ -606,6 +626,7 @@ impl Default for EditorUi {
             workshop: WorkshopPanel::default(),
             pantin: PantinPanel::default(),
             mods: ModsPanel::default(),
+            loading: LoadingPanel::default(),
             palette: CommandPalette::default(),
             tool: GizmoTool::default(),
             show_shortcuts: false,
@@ -990,7 +1011,15 @@ impl EditorUi {
             Some(path) => {
                 let _ = self.dock.set_active_tab(path);
             }
-            None => self.dock.push_to_first_leaf(tab),
+            // Au centre, comme dans la disposition complète : la première feuille est la colonne
+            // étroite des objets.
+            None => match self.dock.find_tab(&Tab::Viewport) {
+                Some(path) if tab != Tab::Workshop => {
+                    self.dock.set_focused_node_and_surface(path.node_path());
+                    self.dock.push_to_focused_leaf(tab);
+                }
+                _ => self.dock.push_to_first_leaf(tab),
+            },
         }
     }
 
@@ -1436,6 +1465,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Pantin => self.pantin_ui(ui),
             Tab::Mods => self.mods_ui(ui),
             Tab::Workshop => self.workshop_ui(ui),
+            Tab::Loading => self.loading_ui(ui),
             Tab::Brains => {
                 ui.horizontal(|ui| {
                     let u = &mut self.ui_state;
@@ -1967,6 +1997,7 @@ impl Viewer<'_> {
             .serialize_entity(&self.state.engine.world, entity)
             .unwrap_or_default();
         self.inspector_header(ui, id, entity, &components);
+        self.bench_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {
@@ -2002,6 +2033,7 @@ impl Viewer<'_> {
         }
 
         ui.add_space(6.0);
+        self.body_ui(ui, id, entity);
         self.matter_ui(ui, id, entity);
         self.liquid_ui(ui, id, entity);
         self.sky_ui(ui, id, entity);

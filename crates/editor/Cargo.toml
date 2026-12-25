@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+se_astro.workspace = true
 se_destruction.workspace = true
 se_detail.workspace = true
 se_gameplay.workspace = true
@@ -14,6 +15,7 @@ se_core.workspace = true
 se_camera.workspace = true
 se_assetpipe.workspace = true
 se_anim.workspace = true
+se_building.workspace = true
 se_render.workspace = true
 se_ecs.workspace = true
 se_access.workspace = true
@@ -24,6 +26,7 @@ se_proc.workspace = true
 se_command.workspace = true
 se_heat.workspace = true
 se_electric.workspace = true
+se_rope.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true
@@ -51,6 +54,7 @@ se_xr.workspace = true
 se_action.workspace = true
 se_debug.workspace = true
 se_ui.workspace = true
+se_loading.workspace = true
 se_render2d.workspace = true
 se_cine.workspace = true
 client = { path = "../client" }

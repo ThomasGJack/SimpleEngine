@@ -21,8 +21,12 @@ corps mous et le vol des corps libres en 3D, décrites plus bas. Chaque endroit 
 | `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_pipeline/solve.rs` | Les paires qui apparaissent ou disparaissent étaient notées deux fois à la suite, par la recherche des voisins puis par celle des contacts | Les deux carnets se remplissent en même temps |
 | `src/pipeline/physics_pipeline/mod.rs`, `solve.rs` | Un pas attendait que la remise en ordre de son arbre passe sur un autre fil : plusieurs mondes sur la même réserve de fils s'attendaient pour toujours | Si aucun fil ne l'a commencée, le pas la fait lui-même |
 | `src/geometry/narrow_phase/pair_management.rs`, `src/geometry/interaction_graph.rs` | Chaque paire ajoutée ou retirée était cherchée sur un seul fil | Tous les fils les cherchent d'avance ; une place qui a bougé depuis est revérifiée |
+| `src/dynamics/island_manager/manager.rs` | Un corps rendu fixe restait dans la liste des corps éveillés, donc parcouru à chaque pas pour toujours | Il en sort aussitôt : un tas de gravats posé ne coûte plus rien |
+| `src/geometry/collider.rs`, `src/dynamics/ccd/sweeps.rs` | La boîte d'un polyèdre était refaite pour chacun de ses voisins, et sa masse à chaque passe de collision continue | Le collisionneur garde les deux tant que sa forme et sa pose ne changent pas ; `ColliderBuilder::unit_mass` les reçoit déjà calculées |
 | `src/dynamics/solver/staged_island_solver/` | Les couleurs de peu de contacts se résolvaient sur un seul fil, à chaque passe | Elles se partagent à partir de 8 paquets, dans le même ordre |
 | `src/dynamics/solver/staged_island_solver/`, `src/dynamics/solver/solver_body.rs` | À chaque pas, un seul fil relisait tous les contacts pour les compter et remettait à zéro des tampons aussitôt réécrits | Les fils comptent les contacts en les préparant, et les tampons réécrits ne sont plus effacés |
+| `src/dynamics/solver/contact_constraint/contact_with_twist_friction.rs` | Le frottement total d'un appui n'était rendu nulle part : la force au sol ne pouvait pas se mesurer | Il est écrit dans `tangent_impulse`, resté inutilisé avec ce frottement (le résultat des chocs ne change pas) |
+| `src/pipeline/physics_pipeline/glide.rs`, `src/geometry/broad_phase_bvh/`, `src/pipeline/physics_world.rs` | Des corps cinématiques seuls éveillés coûtaient un pas entier : solveur, arbres, îlots | `PhysicsWorld::glide` les pose à leur place s'ils n'approchent de rien qu'ils pourraient toucher ; sinon il ne change rien et demande un vrai pas |
 
 ## Contacts 3D : positions en 64 bits, efforts en 32 bits
 
@@ -55,6 +59,17 @@ en radian ou en déformation relative) :
   elle a changé de plus que la marge depuis son dernier calcul exact. L'erreur est du second ordre ;
 - **la matrice et sa factorisation** servent tant qu'aucune cellule n'a changé de plus de
   `max(0,005, marge × 10/3)`.
+
+Plusieurs corps se répartissent mieux entre les fils :
+
+- **un corps mou qui ne touche rien de mobile est résolu en entier par un seul fil**
+  (`SolveGroup::solo`) : les autres n'attendent plus à chaque étape de chaque sous-pas ;
+- la préparation des systèmes et la mise à jour des formes de contact se font corps par corps, côte à
+  côte.
+
+Un choc demande jusqu'à quatre sous-pas de plus : `SoftBody::set_impact_substeps` en borne le nombre
+par corps, pour les niveaux de détail les plus grossiers. `extra_substeps` et `is_touching` disent ce
+que le dernier pas a réclamé, et donc ce que le corps coûte.
 
 Avec une marge nulle (la valeur par défaut), les forces restent exactes à chaque sous-pas. La marge
 est choisie par le détail variable (`crates/destruction/src/soft.rs`). L'idée de ne pas recalculer ce

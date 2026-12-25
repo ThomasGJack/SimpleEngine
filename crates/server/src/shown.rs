@@ -32,14 +32,17 @@ pub const SHOWN: &[&str] = &[
     "ReflectionProbe",
     "RenderSettings",
     "RenderStyle",
+    "RopeLine",
     "ScatterField",
     "SmokeFire",
+    "TyreEffects",
     "Water",
     "WetFilm",
     // Personnages.
     "Character",
     "Cloth",
     "FootIk",
+    "Stride",
     "Figure",
     // Rendu 2D.
     "Light2d",
@@ -115,6 +118,7 @@ type Resized = (
             Changed<se_ecs::WorldPanel>,
             Changed<se_ecs::Bolt>,
             Changed<se_ecs::Cable>,
+            Changed<se_ecs::RopeLine>,
         )>,
     )>,
 );
@@ -222,6 +226,11 @@ fn reach_of(entity: &EntityRef, models: &mut ModelSizes) -> f32 {
             add(from.distance(glam::Vec3::from_array(*point)));
         }
         add(c.length.unwrap_or(0.0));
+    }
+    // Une corde ou un pont se voit d'aussi loin que son point le plus éloigné.
+    if let Some(line) = entity.get::<se_ecs::RopeLine>() {
+        let far = |m: f32, p: &glam::Vec3| m.max(p.length());
+        add(line.points().iter().flatten().fold(0.0, far));
     }
     if let Some(w) = entity.get::<se_ecs::WindSource>() {
         add(w.radius.max(w.height));

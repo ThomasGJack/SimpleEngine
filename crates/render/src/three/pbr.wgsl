@@ -340,7 +340,8 @@ struct VertexIn {
     @location(8) normal_1: vec4<f32>,
     @location(9) normal_2: vec4<f32>,
     @location(10) tint: vec4<f32>,
-    // x : premier os de l'instance dans `joints` ; y : matériau d'instance (0 = aucun).
+    // x : premier os de l'instance dans `joints` ; y : premier poids de blend shape ;
+    // z : matériau d'instance (0 = aucun) ; w : chair dans `joints` (0 = aucune).
     @location(11) joint_info: vec4<u32>,
 };
 
@@ -378,12 +379,36 @@ fn transform_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>, outlin
     return out;
 }
 
+//#flesh
+
 fn skin_matrix(in: VertexIn, skin: SkinIn) -> mat4x4<f32> {
     let base = in.joint_info.x;
-    return joints[base + skin.joint_ids.x] * skin.weights.x
-        + joints[base + skin.joint_ids.y] * skin.weights.y
-        + joints[base + skin.joint_ids.z] * skin.weights.z
-        + joints[base + skin.joint_ids.w] * skin.weights.w;
+    let ids = flesh_bones(skin.joint_ids);
+    return joints[base + ids.x] * skin.weights.x
+        + joints[base + ids.y] * skin.weights.y
+        + joints[base + ids.z] * skin.weights.z
+        + joints[base + ids.w] * skin.weights.w;
+}
+
+// Os d'un sommet, inutiles si sa peau est déjà calculée.
+fn posing_matrix(in: VertexIn, skin: SkinIn) -> mat4x4<f32> {
+    if (in.joint_info.w & FLESH_READY) != 0u {
+        return mat4x4<f32>();
+    }
+    return skin_matrix(in, skin);
+}
+
+// Peau placée par les os `m`, puis par la chair.
+fn flesh_over(in: VertexIn, skin: SkinIn, m: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>) -> Fleshed {
+    return flesh(
+        in.joint_info.w, in.joint_info.x, position, normal, skin.joint_ids, skin.weights,
+        (m * vec4<f32>(position, 1.0)).xyz, (m * vec4<f32>(normal, 0.0)).xyz,
+    );
+}
+
+// Teinte d'un sommet, celle de la carte de déformation si elle est demandée.
+fn flesh_tint(f: Fleshed, tint: vec4<f32>) -> vec4<f32> {
+    return select(tint, vec4<f32>(strain_color(f.strain), 1.0), f.strain >= 0.0);
 }
 
 @vertex
@@ -394,10 +419,11 @@ fn vs_main(in: VertexIn) -> VertexOut {
 // Sommet déformé par jusqu'à 4 os (skinning linéaire).
 @vertex
 fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
-    let m = skin_matrix(in, skin);
-    let position = (m * vec4<f32>(in.position, 1.0)).xyz;
-    let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, 0.0);
+    let m = posing_matrix(in, skin);
+    let f = flesh_over(in, skin, m, in.position, in.normal);
+    var out = transform_vertex(in, f.position, f.normal, 0.0);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 // Maillage dont la matière a des cartes ou des couleurs de sommets.
@@ -451,7 +477,10 @@ fn vs_detail(in: VertexIn, @location(14) detail: vec4<u32>) -> DetailOut {
 fn vs_detail_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec4<u32>) -> DetailOut {
     let m = skin_matrix(in, skin);
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
-    return detail_vertex(in, (m * vec4<f32>(in.position, 1.0)).xyz, turn * in.normal, turn, detail);
+    let f = flesh_over(in, skin, m, in.position, in.normal);
+    var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 @vertex
@@ -465,7 +494,10 @@ fn vs_detail_morph_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec
     let morphed = apply_morphs(in, vertex);
     let m = skin_matrix(in, skin);
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
-    return detail_vertex(in, (m * vec4<f32>(morphed.position, 1.0)).xyz, turn * morphed.normal, turn, detail);
+    let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
+    var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 // Coque de contour (matériaux avec `outline`).
@@ -476,10 +508,9 @@ fn vs_outline(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_outline_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
-    let m = skin_matrix(in, skin);
-    let position = (m * vec4<f32>(in.position, 1.0)).xyz;
-    let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, overrides[7u * in.joint_info.z + 5u].w);
+    let m = posing_matrix(in, skin);
+    let f = flesh_over(in, skin, m, in.position, in.normal);
+    return transform_vertex(in, f.position, f.normal, overrides[7u * in.joint_info.z + 5u].w);
 }
 
 // Surface sans occlusion ni reflet ajoutés après coup : les cibles 2 et 3 restent à 0.
@@ -530,14 +561,11 @@ fn vs_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
 @vertex
 fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
     let morphed = apply_morphs(in, vertex);
-    let base = in.joint_info.x;
-    let m = joints[base + skin.joint_ids.x] * skin.weights.x
-        + joints[base + skin.joint_ids.y] * skin.weights.y
-        + joints[base + skin.joint_ids.z] * skin.weights.z
-        + joints[base + skin.joint_ids.w] * skin.weights.w;
-    let position = (m * vec4<f32>(morphed.position, 1.0)).xyz;
-    let normal = (m * vec4<f32>(morphed.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, 0.0);
+    let m = posing_matrix(in, skin);
+    let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
+    var out = transform_vertex(in, f.position, f.normal, 0.0);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 const PI: f32 = 3.14159265;

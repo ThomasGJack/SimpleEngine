@@ -114,7 +114,8 @@ impl SoftFemSystem {
         self.matrix_version += 1;
         self.matrix.clear_values();
         self.stiffness.clear();
-        self.stiffness.resize(self.matrix.blocks.len(), Matrix::ZERO);
+        self.stiffness
+            .resize(self.matrix.blocks.len(), Matrix::ZERO);
         for (k, m) in self.mass.iter().enumerate() {
             let idx = self.matrix.diagonal_index(k as u32) as usize;
             self.matrix.blocks[idx] = Matrix::IDENTITY * *m;
@@ -193,7 +194,12 @@ impl SoftFemSystem {
     fn follow_body(&mut self) {
         let centre = self.centre();
         let mut sum = Matrix::ZERO;
-        for ((x, y), m) in self.position.iter().zip(&self.kept_position).zip(&self.mass) {
+        for ((x, y), m) in self
+            .position
+            .iter()
+            .zip(&self.kept_position)
+            .zip(&self.mass)
+        {
             sum += outer_product((*x - centre) * *m, *y);
         }
         self.body = extract_rotation(sum, self.turn_of_matrix()) * self.kept_body;
@@ -449,6 +455,10 @@ impl SoftFemSystem {
         for ((cell, out), ci) in self.cells.iter().zip(sb.cells.iter_mut()).zip(0..) {
             out.rotation = cell.rotation;
             if cell.mu <= 0.0 {
+                continue;
+            }
+            // SimpleEngine: a cell that neither flows nor tears needs no strain.
+            if !plastic && material.tear_strain.is_none() {
                 continue;
             }
             // The tear strain counts the plastic stretch, as it stood before this step's flow.

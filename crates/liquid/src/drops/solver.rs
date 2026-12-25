@@ -67,6 +67,8 @@ pub(super) struct Spout {
     pub at: Vec3,
     pub velocity: Vec3,
     pub radius: f32,
+    /// Une fente : du milieu à un bout (m). Zéro : un tube.
+    pub half: Vec3,
     /// Débit (m³/s).
     pub rate: f32,
     /// `true` si le filet y tient encore.

@@ -91,6 +91,7 @@ impl StagedIslandSolver {
                     num_substeps,
                     num_pgs_iterations,
                     dt: base_params.dt / num_substeps as Real,
+                    solo: group.solo,
                 });
             }
         } else {
@@ -109,6 +110,7 @@ impl StagedIslandSolver {
                 num_substeps,
                 num_pgs_iterations,
                 dt: base_params.dt / num_substeps as Real,
+                solo: false,
             });
         }
         let num_solver_iterations = base_params.num_solver_iterations + max_extra;

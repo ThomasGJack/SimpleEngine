@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::RichText;
+use crate::{Fit, RichText};
 
 /// Couleur RGBA linéaire (0 à 1).
 pub type Color = [f32; 4];
@@ -227,6 +227,8 @@ pub enum DrawCmd {
         path: String,
         /// Teinte.
         tint: Color,
+        /// Place dans la zone.
+        fit: Fit,
     },
 }
 

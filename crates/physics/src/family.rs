@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use se_ecs::Attachments;
-use se_ecs::entity::Entity;
+use se_ecs::entity::{Entity, EntityHash};
 use se_ecs::relationship::RelationshipTarget;
 use se_ecs::root_of;
 use se_ecs::world::World;
@@ -13,7 +13,7 @@ use se_ecs::world::World;
 /// Plus haut ancêtre de chaque entité attachée. Copie gratuite (partagée avec les règles de
 /// contact du pas en cours).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Families(Arc<HashMap<Entity, Entity>>);
+pub(crate) struct Families(Arc<HashMap<Entity, Entity, EntityHash>>);
 
 impl Families {
     /// Relit la famille de `entity` et de ses descendants ; `changed` reçoit ceux qui

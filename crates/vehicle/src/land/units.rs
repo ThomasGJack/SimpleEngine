@@ -18,6 +18,7 @@ use super::{arm, trailer};
 use crate::components::Vehicle;
 use crate::machine::Built;
 use crate::params::VehicleParams;
+use crate::solid::any;
 use crate::state::VehicleState;
 
 /// Modèle du tas de terre porté par un godet.
@@ -165,6 +166,9 @@ pub(super) fn sync_units(world: &mut World, shown: &HashMap<Entity, LandState>) 
             Some((e, b.clone(), places))
         })
         .collect();
+    if wanted.is_empty() && !any::<VehicleUnit>(world) {
+        return;
+    }
     let mut have: HashMap<(Entity, usize), Entity> = world
         .query::<(Entity, &VehicleUnit)>()
         .iter(world)

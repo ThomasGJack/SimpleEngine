@@ -6,7 +6,7 @@ use crate::control::PdErrors;
 use crate::control::PidController;
 use crate::dynamics::MassProperties;
 use crate::geometry::{
-    ColliderChanges, ColliderHandle, ColliderMassProps, ColliderParent, ColliderPosition,
+    ColliderChanges, ColliderHandle, ColliderParent, ColliderPosition,
     ColliderSet, ColliderShape, ModifiedColliders,
 };
 use crate::math::{AngVector, AngularInertia, Pose, Real, Rotation, Vector};
@@ -457,8 +457,7 @@ impl RigidBodyMassProps {
                 if co.is_enabled() {
                     if let Some(co_parent) = co.parent {
                         let to_add = co
-                            .mprops
-                            .mass_properties(&*co.shape)
+                            .mass_properties()
                             .transform_by(&co_parent.pos_wrt_parent);
                         self.local_mprops += to_add;
                     }
@@ -1235,7 +1234,8 @@ impl RigidBodyColliders {
         co_pos: &mut ColliderPosition,
         co_parent: &ColliderParent,
         co_shape: &ColliderShape,
-        co_mprops: &ColliderMassProps,
+        // SimpleEngine : la masse peut être déjà connue du collisionneur.
+        co_mass: impl FnOnce() -> MassProperties,
     ) {
         rb_changes.set(RigidBodyChanges::COLLIDERS, true);
 
@@ -1251,9 +1251,7 @@ impl RigidBodyColliders {
         // A soft-frame proxy's mass is derived from its cluster's particles: its colliders
         // contribute none.
         if !rb_type.is_soft_frame() {
-            let mass_properties = co_mprops
-                .mass_properties(&**co_shape)
-                .transform_by(&co_parent.pos_wrt_parent);
+            let mass_properties = co_mass().transform_by(&co_parent.pos_wrt_parent);
             rb_mprops.local_mprops += mass_properties;
             rb_mprops.update_world_mass_properties(rb_type, &rb_pos.position);
         }

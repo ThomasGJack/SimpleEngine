@@ -57,7 +57,10 @@ pub use authoring::{
     surface_command, tank_command,
 };
 pub use body::{Immersion, LiquidSlice, apply_liquid};
-pub use drops::{Droplet, LiquidDetail, LiquidDrops, MAX_DROPS, ThreadPoint};
+pub use drops::{
+    Dressed, Droplet, LiquidDetail, LiquidDrops, LiquidEye, MAX_DROPS, OpenLip, Shown, SkinDresser,
+    ThreadPoint, open_lips,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use flow::stream;
 pub use flow::{
@@ -65,7 +68,7 @@ pub use flow::{
     MAX_SIDE, PATCH_SIDE, Patch, PatchKey, SOILS, SiltVolumes, Soil, Swell, Wet, carrying,
 };
 pub use flow_authoring::{
-    EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest,
+    EdgesRequest, FlowGround, FlowRequest, GateRequest, SourceRequest, SpillRequest, describe_cost,
     describe_drops, describe_flows, flow_command, gate_command, source_command, spill_command,
 };
 pub use geometry::{Cut, Solid};
@@ -616,6 +619,7 @@ pub fn install_liquids(engine: &mut Engine) {
     });
     engine.world.insert_resource(LiquidReport::default());
     engine.world.insert_resource(Basins::default());
+    se_detail::install_detail(engine);
     engine.add_fixed_systems(liquid_step.before(se_physics::physics3d_step));
 }
 
@@ -912,6 +916,14 @@ fn buoyancy(slices: &[LiquidSlice<'_>], gravity: Vec3) -> f32 {
         .sum()
 }
 
+/// Objet au contact d'un liquide.
+struct Touched {
+    entity: Entity,
+    liquid: String,
+    /// Tout l'objet prend l'aspect mouillé.
+    whole: bool,
+}
+
 fn push_bodies(
     world: &mut World,
     bodies: &[Candidate],
@@ -919,7 +931,7 @@ fn push_bodies(
     dt: f32,
     gravity: Vec3,
     report: &mut LiquidReport,
-) -> Vec<(Entity, String)> {
+) -> Vec<Touched> {
     let mut touched = Vec::new();
     let mut pushed = Vec::new();
     for body in bodies {
@@ -930,8 +942,13 @@ fn push_bodies(
         let Some(outer) = slices.last() else {
             continue;
         };
-        touched.push((body.entity, outer.fluid.id.clone()));
         let submerged: f32 = slices.iter().map(|s| s.cut.volume).sum();
+        touched.push(Touched {
+            entity: body.entity,
+            liquid: outer.fluid.id.clone(),
+            // Un mur dont l'eau lèche le pied ne change pas d'aspect d'un bloc.
+            whole: body.dynamic || submerged >= 0.5 * body.solid.volume,
+        });
         let Some(rigid) = world.get::<RigidBody3d>(body.entity).copied() else {
             continue;
         };

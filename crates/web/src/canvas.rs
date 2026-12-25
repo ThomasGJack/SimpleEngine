@@ -276,6 +276,8 @@ pub struct Renderer {
     ui: UiRenderer,
     /// Images des écrans qui se téléchargent.
     ui_images: Vec<String>,
+    /// Images de l'écran de chargement qui se téléchargent.
+    cover_images: Vec<String>,
     /// Créé au premier monde 3D ; `Err` si le GPU ne le permet pas (WebGL2).
     three: Option<Result<Renderer3d, String>>,
     assets: Assets,
@@ -303,6 +305,19 @@ pub struct Renderer {
     pub view_2d: Vec2,
     /// Pixels dessinés par pixel affiché, au plus (un téléphone en a trois).
     pub max_density: f64,
+    /// Écran de chargement, par-dessus la partie et ses écrans.
+    pub cover: Option<se_loading::LoadingView>,
+}
+
+/// Images et modèles demandés par la partie.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    /// Demandés, prêts ou absents compris.
+    pub total: usize,
+    /// Prêts ou absents.
+    pub done: usize,
+    /// Absents ou illisibles.
+    pub failed: Vec<String>,
 }
 
 /// Image copiée du GPU, en attente de lecture.
@@ -479,6 +494,7 @@ impl Renderer {
             sprites,
             ui: UiRenderer::remote(),
             ui_images: Vec::new(),
+            cover_images: Vec::new(),
             adapter: adapter_name,
             three: None,
             assets: Assets::new(assets),
@@ -495,6 +511,7 @@ impl Renderer {
             post: PostSettings::preset(Quality::Low),
             view_2d: Vec2::new(0.0, VIEW_HEIGHT),
             max_density: f64::INFINITY,
+            cover: None,
         })
     }
 
@@ -588,6 +605,33 @@ impl Renderer {
                 }
             }
         }
+    }
+
+    /// Où en sont les fichiers de la partie.
+    #[must_use]
+    pub fn files(&self) -> Files {
+        fn add<T>(files: &mut Files, slots: &HashMap<String, Slot<T>>) {
+            for (path, slot) in slots {
+                files.total += 1;
+                files.done += usize::from(!matches!(slot, Slot::Loading));
+                if matches!(slot, Slot::Failed) {
+                    files.failed.push(path.clone());
+                }
+            }
+        }
+        let mut files = Files::default();
+        add(&mut files, &self.assets.images);
+        add(&mut files, &self.assets.models);
+        files.failed.sort_unstable();
+        files
+    }
+
+    /// Redemande les fichiers absents.
+    pub fn retry_failed(&mut self) {
+        let images = &mut self.assets.images;
+        images.retain(|_, slot| !matches!(slot, Slot::Failed));
+        let models = &mut self.assets.models;
+        models.retain(|_, slot| !matches!(slot, Slot::Failed));
     }
 
     /// Dossier des assets, terminé par `/`.
@@ -707,6 +751,40 @@ impl Renderer {
         }
     }
 
+    /// Écrans du jeu, puis celui du chargement.
+    fn overlay(&mut self, screens: Option<&UiFlow>, camera: &Camera2d) -> Vec<Sprite> {
+        let mut sprites = screens
+            .map(|flow| self.ui_sprites(flow, camera))
+            .unwrap_or_default();
+        let Some(mut cover) = self.cover.take() else {
+            return sprites;
+        };
+        for path in cover.renderer().wanted_images() {
+            if !self.cover_images.contains(&path) {
+                self.cover_images.push(path);
+            }
+        }
+        let assets = &mut self.assets;
+        self.cover_images.retain(|path| match assets.image(path) {
+            Some((texture, size)) => {
+                cover.renderer().give_image(path, texture, size);
+                false
+            }
+            None => !matches!(assets.images.get(path), Some(Slot::Failed)),
+        });
+        let size = (self.config.width, self.config.height);
+        let mut textures = UiTextures {
+            gpu: &self.gpu,
+            sprites: &mut self.sprites,
+        };
+        match cover.sprites(&mut textures, camera, size) {
+            Ok(more) => sprites.extend(more),
+            Err(e) => self.error(format!("écran de chargement : {e}")),
+        }
+        self.cover = Some(cover);
+        sprites
+    }
+
     /// Dessine une image. `dt` : secondes depuis la précédente ; `screens` : écrans du jeu,
     /// par-dessus la partie.
     pub fn draw(&mut self, scene: &WebScene, dt: f32, screens: Option<&UiFlow>) {
@@ -763,9 +841,7 @@ impl Renderer {
             self.draw_3d((scene, dt), extra, &mut encoder, &target, size)
                 .and_then(|()| {
                     let camera = Camera2d::new(Vec2::ZERO, VIEW_HEIGHT);
-                    let sprites = screens
-                        .map(|flow| self.ui_sprites(flow, &camera))
-                        .unwrap_or_default();
+                    let sprites = self.overlay(screens, &camera);
                     if sprites.is_empty() {
                         return Ok(());
                     }
@@ -922,9 +998,7 @@ impl Renderer {
             }
         }
         self.report = report;
-        if let Some(flow) = screens {
-            sprites.extend(self.ui_sprites(flow, &camera));
-        }
+        sprites.extend(self.overlay(screens, &camera));
         self.sprites
             .draw(&self.gpu, encoder, target, size, &camera, &sprites)
             .map_err(|e| e.to_string())

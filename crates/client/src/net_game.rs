@@ -72,6 +72,7 @@ use glam::{DVec3, Vec2, Vec3};
 use se_core::{ENGINE_NAME, Engine};
 use se_ecs::Animator;
 use se_ecs::entity::Entity;
+use se_loading::{Failure, FailureKind, steps};
 use se_net::{ClientOptions, ClientState, LagSettings, MoveInput, NetClient, PROTOCOL_VERSION};
 use se_render::ScreenshotRequest;
 use se_render::{Camera2d, FrameStatus, Sprite, TextureFilter, WindowRenderer};
@@ -99,6 +100,8 @@ use crate::game_io::{GameIo, USER_TOUCH_FILE};
 use crate::game_ui::GameUi;
 use crate::gpu_recovery::{GpuRecovery, GpuState};
 use crate::hud::Hud;
+use crate::loading::{LoadingScreen, Online, Stage, Turn};
+use crate::mods_fetch::{FetchState, ModsFetch};
 use crate::name_tags::NameTags;
 use crate::net_camera::{self, NetCamera};
 use crate::net_graph::NetGraph;
@@ -116,7 +119,6 @@ use crate::view3d::{self, SceneModels};
 use crate::voice_talk::{RADIO_KEY, TALK_KEY, TalkInput, TalkMode, VOICE_MODE_SETTING, VoiceTalk};
 use crate::vr::VrDisplay;
 use crate::vr::net::NetVr;
-use crate::warmup::Warmup;
 
 const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-ms, --loss, --interp-ms, --net-graph, \
                            --bot, --protocol-version, --token, --password, --connect-token, --seconds, \
@@ -125,6 +127,9 @@ const NET_OPTIONS: &str = "--connect, --name, --project, --latency-ms, --jitter-
                            --view-height, --admin-token, --mods-url, --quality, --size, \
                            --position, --title, --fullscreen, --logic-cost, --vr, --vr-simulated, --no-vr, --vr-no-mirror, \
                            --vr-screenshot, --car, --color, --hosted";
+
+/// Mods des serveurs, gardés d'une partie à l'autre.
+const MODS_CACHE: &str = ".simpleengine/mods_cache";
 
 /// Phase 164 : dans le chat, rouvre l'écran de l'accord ; jamais envoyé au serveur.
 const PRIVACY_COMMAND: &str = "/vieprivee";
@@ -660,29 +665,9 @@ impl NetOptions {
             return Ok(Vec::new());
         };
         let url = &public_mods_url(url, self.server);
-        let list = se_mods::fetch_mod_list(url).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let summary = list.join_summary(&|m| se_mods::cached_archive(cache, m).is_file());
-        let got =
-            se_mods::download_mods(url, &list, cache, true).map_err(|e| anyhow::anyhow!("{e}"))?;
-        self.mods = got
-            .hello_mods()
-            .into_iter()
-            .map(|(id, version, hash)| se_net::HelloMod {
-                id,
-                version,
-                hash,
-                native: false,
-            })
-            .collect();
-        Ok(vec![
-            format!("serveur {summary}"),
-            format!(
-                "mods prêts : {} téléchargé(s) ({} Ko), {} déjà en cache",
-                list.mods.len() - got.reused,
-                got.downloaded_bytes / 1024,
-                got.reused
-            ),
-        ])
+        let (mods, lines) = crate::mods_fetch::fetch(url, cache, &mut |_, _| ())?;
+        self.mods = mods;
+        Ok(lines)
     }
 }
 
@@ -850,6 +835,8 @@ pub struct NetSession {
     pub player: Option<PlayerScreens>,
     /// Joueurs de la partie, même loin.
     pub roster: se_net::roster::Roster,
+    /// Mods du serveur encore attendus : la connexion ne part qu'après.
+    fetching: Option<ModsFetch>,
 }
 
 /// Position de la caméra 3D par rapport au joueur (m) : derrière (+Z) et au-dessus.
@@ -863,11 +850,51 @@ impl NetSession {
     /// # Errors
     /// Socket impossible à ouvrir.
     pub fn new(mut options: NetOptions) -> Result<Self> {
-        for line in
-            options.download_server_mods(std::path::Path::new(".simpleengine/mods_cache"))?
-        {
+        for line in options.download_server_mods(Path::new(MODS_CACHE))? {
             println!("{line}");
         }
+        Self::connect(options)
+    }
+
+    /// Pour une fenêtre : les mods du serveur se téléchargent derrière l'écran de chargement, et
+    /// la connexion part quand ils sont là.
+    ///
+    /// # Errors
+    /// Comme [`Self::new`].
+    pub fn behind_screen(options: NetOptions) -> Result<Self> {
+        let mut session = Self::connect(options)?;
+        session.fetch_mods()?;
+        Ok(session)
+    }
+
+    fn fetch_mods(&mut self) -> Result<()> {
+        if let Some(url) = &self.options.mods_url {
+            let url = public_mods_url(url, self.options.server);
+            self.fetching = Some(ModsFetch::start(url, Path::new(MODS_CACHE))?);
+        }
+        Ok(())
+    }
+
+    /// Les mods du serveur sont encore attendus. Quand ils arrivent, la connexion part.
+    fn waits_for_mods(&mut self) -> bool {
+        let Some(fetch) = &mut self.fetching else {
+            return false;
+        };
+        let Some((mods, lines)) = fetch.poll() else {
+            return true;
+        };
+        for line in lines {
+            println!("{line}");
+        }
+        self.fetching = None;
+        self.options.mods = mods;
+        if let Err(e) = self.reconnect() {
+            eprintln!("connexion au serveur : {e:#}");
+        }
+        false
+    }
+
+    fn connect(options: NetOptions) -> Result<Self> {
         let mut net = NetClient::connect(options.client_options())?;
         let walk = se_walk::ClientCharacters::new();
         net.set_walker(walk.walker());
@@ -973,6 +1000,7 @@ impl NetSession {
             audio_warnings: std::collections::BTreeSet::new(),
             player: None,
             roster: se_net::roster::Roster::default(),
+            fetching: None,
             net,
             engine,
             scripts,
@@ -1021,6 +1049,69 @@ impl NetSession {
         if self.options.hosted {
             crate::online_menu::show_lan(world, self.options.server.port());
         }
+    }
+
+    /// Où en est l'entrée sur le serveur, pour l'écran de chargement.
+    pub(crate) fn arrival(&self) -> Online {
+        let address = self.options.server.to_string();
+        match self.fetching.as_ref().map(ModsFetch::state) {
+            Some(FetchState::Running(bytes)) => return Online::Downloading(*bytes),
+            Some(FetchState::Failed { cut, detail }) => {
+                return Online::Failed(Failure {
+                    step: steps::DOWNLOAD.to_owned(),
+                    kind: if *cut {
+                        FailureKind::Cut
+                    } else {
+                        FailureKind::Unreachable { address }
+                    },
+                    detail: detail.clone(),
+                    can_continue: false,
+                    can_menu: self.has_menu(),
+                });
+            }
+            None => {}
+        }
+        let failed = |kind, detail: &str| {
+            Online::Failed(Failure {
+                step: steps::CONNECT.to_owned(),
+                kind,
+                detail: detail.to_owned(),
+                can_continue: false,
+                can_menu: self.has_menu(),
+            })
+        };
+        match self.net.state() {
+            // Une réponse tardive reste acceptée : la connexion continue derrière le message.
+            ClientState::Connecting if self.net.connect_attempts() < SILENT_ATTEMPTS => {
+                Online::Connecting
+            }
+            ClientState::Connecting => failed(
+                FailureKind::Unreachable { address },
+                &format!("{} tentatives sans réponse", self.net.connect_attempts()),
+            ),
+            ClientState::Rejected(message) => failed(FailureKind::Other, message),
+            ClientState::Reconnecting(reason) => failed(FailureKind::Cut, reason),
+            ClientState::Disconnected(reason) if self.net.player().is_none() => {
+                failed(FailureKind::Unreachable { address }, reason)
+            }
+            ClientState::Disconnected(reason) => failed(FailureKind::Cut, reason),
+            ClientState::Connected if self.net.display_tick().is_none() || self.race.building() => {
+                Online::Receiving
+            }
+            ClientState::Connected => Online::Here,
+        }
+    }
+
+    /// Nouvelle connexion au même serveur : le joueur a demandé « Réessayer ».
+    fn reconnect(&mut self) -> Result<()> {
+        if let Some(fetch) = &mut self.fetching {
+            return fetch.again(false);
+        }
+        self.net.disconnect();
+        self.net = NetClient::connect(self.options.client_options())?;
+        self.net.set_walker(self.walk.walker());
+        self.last_state = ClientState::Connecting;
+        Ok(())
     }
 
     /// Le jeu a un menu en solo où revenir.
@@ -1079,6 +1170,9 @@ impl NetSession {
     /// Une image avec une entrée déjà dans les axes du monde (casque VR : la direction vient
     /// du regard, pas de la caméra de rue).
     pub fn advance(&mut self, dt: Duration, input: MoveInput) {
+        if self.waits_for_mods() {
+            return;
+        }
         // Phase 115 : la prédiction du joueur se heurte aux obstacles du monde miroir.
         self.walk
             .lend(&mut self.engine.world, self.net.mirror_entities());
@@ -1691,6 +1785,9 @@ fn run_headless(options: NetOptions) -> Result<()> {
     session.exit_status()
 }
 
+/// Tentatives sans réponse après lesquelles le serveur est dit injoignable.
+const SILENT_ATTEMPTS: u32 = 3;
+
 struct NetApp {
     session: NetSession,
     window: Option<Arc<Window>>,
@@ -1766,7 +1863,7 @@ struct NetApp {
     error: Option<anyhow::Error>,
     /// Phase 147 : première image 3D préparée sans bloquer la fenêtre, jeu caché par une autre
     /// application, et application détruite par le système.
-    warmup: Warmup,
+    loading: LoadingScreen,
     background: bool,
     frame_gap: FrameGap,
     closed: Option<Rc<dyn Fn() -> bool>>,
@@ -1774,6 +1871,8 @@ struct NetApp {
     fps: (Instant, u32),
     /// La partie suit le jeu en solo, dans la même fenêtre.
     follows_solo: bool,
+    /// Le joueur revient au menu depuis l'écran de chargement.
+    quit: bool,
 }
 
 /// Bilan de fluidité d'une partie `--seconds N` : moyenne et 1 % d'images les plus lentes,
@@ -2277,7 +2376,7 @@ impl NetApp {
                 self.models.gpu_lost();
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                self.warmup.gpu_lost();
+                self.loading.gpu_lost();
                 self.admin_panel.gpu_lost();
                 self.net_graph.gpu_lost();
                 self.names.gpu_lost();
@@ -2296,8 +2395,11 @@ impl NetApp {
                 return Ok(());
             }
         }
-        if self.warming_up(dt)? {
-            if self.session.finished() {
+        if !self.loading.covering() {
+            self.loading.watch(&mut self.session.engine);
+        }
+        if self.loading.covering() && self.load()? {
+            if self.session.finished() || self.quit {
                 event_loop.exit();
             }
             return Ok(());
@@ -2309,17 +2411,62 @@ impl NetApp {
         drawn
     }
 
-    /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant qu'elle n'est pas
-    /// prête : la fenêtre répond et la connexion vit.
-    fn warming_up(&mut self, dt: Duration) -> Result<bool> {
+    /// Écran de chargement : connexion, monde du serveur, puis la scène préparée sur d'autres
+    /// fils. `true` tant qu'il cache le jeu ; la connexion vit pendant ce temps.
+    fn load(&mut self) -> Result<bool> {
+        self.shown = None;
+        self.pressed.clear();
+        if self.loading.is_joining() {
+            let arrival = self.session.arrival();
+            self.loading.online(&mut self.session.engine.world, arrival);
+        }
         let Some(renderer) = &mut self.renderer else {
-            return Ok(false);
+            return Ok(true);
         };
-        let scene = (
-            &mut self.session.engine.world,
-            &self.session.engine.registry,
-        );
-        self.warmup.advance(renderer, scene, &mut self.models, dt)
+        let turn = self.loading.frame(Stage {
+            engine: &mut self.session.engine,
+            renderer,
+            models: &mut self.models,
+            textures: &mut self.textures,
+            lit2d: &mut self.lit2d,
+            streamer: None,
+            reader: self.reader.as_mut().zip(self.window.as_deref()),
+            paused: false,
+        });
+        let turn = match turn {
+            Err(_) if GpuRecovery::explains_failure(self.renderer.as_ref()) => return Ok(true),
+            turn => turn?,
+        };
+        if self.loading.needs_audio() || !self.loading.sounds.is_empty() {
+            if self.audio.is_none() {
+                self.audio = se_audio::AudioEngine::new_or_silent().ok();
+                self.volumes = None;
+            }
+            match &mut self.audio {
+                Some(audio) => self.loading.play_music(audio),
+                None => self.loading.sounds.clear(),
+            }
+        }
+        for message in self.loading.messages.drain(..) {
+            println!("{message}");
+        }
+        match turn {
+            Turn::Wait => return Ok(true),
+            Turn::Reconnect => {
+                self.session.reconnect()?;
+                return Ok(true);
+            }
+            Turn::Menu => {
+                self.leave(Leave::Menu);
+                self.quit = true;
+                return Ok(true);
+            }
+            Turn::Play => {}
+        }
+        self.last_frame = Instant::now();
+        self.last_drawn = self.last_frame;
+        self.click = false;
+        Ok(false)
     }
 
     /// La souris sert à regarder : ni écran, ni chat, ni carte, ni jeu de voiture.
@@ -2393,6 +2540,7 @@ impl NetApp {
         self.suspend_audio(false);
         self.last_frame = Instant::now();
         self.last_drawn = self.last_frame;
+        self.loading.come_back();
         self.clock = DisplayClock::default();
         println!("jeu de retour à l'écran");
         Ok(())
@@ -2674,6 +2822,8 @@ impl NetApp {
                 &camera,
                 size,
             )?);
+            let world = &session.engine.world;
+            sprites.extend(self.loading.sprites(world, renderer, &camera, size)?);
             // La liste de modèles de l'image d'avant resert ; en logique longue, cette image est
             // encore à l'écran et n'en prête qu'une copie.
             if self.clock.lag().is_zero() {
@@ -2744,6 +2894,8 @@ impl NetApp {
                 .chat
                 .sprites(renderer, &self.camera, size, &position_of)?,
         );
+        let world = &self.session.engine.world;
+        sprites.extend(self.loading.sprites(world, renderer, &self.camera, size)?);
         if crate::view2d::has_advanced_2d(&mut self.session.engine.world) {
             let content = self.collect_lit_2d()?;
             let picture = Picture::Lit {
@@ -2929,6 +3081,16 @@ impl ApplicationHandler for NetApp {
         };
         if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
             reader.window_event(window, &event);
+        }
+        if self.loading.covering() && self.loading.window_event(&event) {
+            if let WindowEvent::KeyboardInput { event, .. } = &event
+                && event.state == ElementState::Pressed
+                && event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
+            {
+                event_loop.exit();
+            }
+            return;
         }
         // Phase 171 : le jeu de voiture a ses propres commandes et écrans.
         if self.session.chat.typing() {
@@ -3121,7 +3283,7 @@ impl ApplicationHandler for NetApp {
 
 fn run_window(options: NetOptions) -> Result<()> {
     se_starter::check_window_libraries()?;
-    let session = NetSession::new(options)?;
+    let session = NetSession::behind_screen(options)?;
     let mut event_loop =
         EventLoop::new().context("création de la boucle d'événements impossible")?;
     run_session(session, &mut event_loop, None, false)
@@ -3134,7 +3296,7 @@ fn run_window(options: NetOptions) -> Result<()> {
 /// # Errors
 /// Fenêtre ou GPU inutilisable, serveur qui refuse le joueur.
 pub fn run_session(
-    session: NetSession,
+    mut session: NetSession,
     event_loop: &mut EventLoop<()>,
     closed: Option<Rc<dyn Fn() -> bool>>,
     follows_solo: bool,
@@ -3167,6 +3329,21 @@ pub fn run_session(
             Err(e) => println!("réglages tactiles du joueur ignorés : {e}"),
         }
     }
+    let title = session
+        .options
+        .title
+        .clone()
+        .or_else(|| session.options.project.as_ref().map(|p| p.name.clone()))
+        .unwrap_or_else(|| ENGINE_NAME.to_owned());
+    // Un robot, un essai borné ou une capture n'ont personne devant l'écran.
+    let limited = session.options.seconds.is_some() || session.options.bot != BotPattern::None;
+    let durations = user_dir
+        .clone()
+        .unwrap_or_else(|| se_platform::paths::user_data_dir("simpleengine-essai"));
+    let mut loading = LoadingScreen::new(&session.engine.world, &assets, &title, Some(&durations))?
+        .automatic(limited);
+    let address = session.options.server.to_string();
+    loading.join(&mut session.engine, &address, session.fetching.is_some());
     event_loop.set_control_flow(ControlFlow::Poll);
     let now = Instant::now();
     let mut app = NetApp {
@@ -3220,12 +3397,13 @@ pub fn run_session(
         logic_times: Vec::new(),
         last_image: None,
         error: None,
-        warmup: Warmup::default(),
+        loading,
         background: false,
         frame_gap: FrameGap::new(),
         closed,
         fps: (Instant::now(), 0),
         follows_solo,
+        quit: false,
     };
     let hosted = app.session.options.hosted;
     let user_dir = app.user_dir.clone();

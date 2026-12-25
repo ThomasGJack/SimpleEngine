@@ -168,6 +168,22 @@ impl PhysicsWorld {
         );
     }
 
+    /// SimpleEngine: moves kinematic bodies without running a step, if nothing else is awake
+    /// and they meet nothing. Returns `false`, having changed nothing, when a step is needed.
+    pub fn glide(&mut self, moves: &[crate::pipeline::KinematicGlide]) -> bool {
+        self.physics_pipeline.glide(
+            &self.integration_parameters,
+            &self.islands,
+            &mut self.broad_phase,
+            &mut self.bodies,
+            &mut self.colliders,
+            &self.impulse_joints,
+            &self.multibody_joints,
+            &self.soft_bodies,
+            moves,
+        )
+    }
+
     /// Update broad-phase and narrow-phase collision detection without advancing simulation.
     ///
     /// Uses the prediction distance from this world's integration parameters. This is useful

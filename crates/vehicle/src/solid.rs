@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use glam::{DVec3, Quat, Vec2, Vec3};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
-use se_ecs::query::{With, Without};
+use se_ecs::query::{Has, With, Without};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_ecs::{
@@ -33,6 +33,9 @@ use crate::surface::Surface;
 /// Composant porté par une seule entité (la météo) ; en cas de doute, la première. Seuls les
 /// archétypes qui l'ont sont lus.
 pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
+    if !any::<T>(world) {
+        return None;
+    }
     let id = world.component_id::<T>()?;
     world
         .archetypes()
@@ -40,6 +43,20 @@ pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
         .filter(|a| a.contains(id))
         .flat_map(|a| a.entities())
         .find_map(|e| world.get::<T>(e.id()))
+}
+
+/// Vrai si au moins une entité porte ce composant. Bien moins cher qu'une requête, pour ne rien
+/// faire quand il n'y a rien à faire.
+pub(crate) fn any<T: Component>(world: &World) -> bool {
+    let archetypes = world.archetypes();
+    let Some(id) = world.component_id::<T>() else {
+        return false;
+    };
+    archetypes.component_index().get(&id).is_some_and(|with| {
+        with.keys()
+            .filter_map(|a| archetypes.get(*a))
+            .any(|a| !a.is_empty())
+    })
 }
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
@@ -512,12 +529,9 @@ pub fn mass(kind: VehicleKind) -> f32 {
     }
 }
 
-/// Forme de collision par défaut : une boîte de la longueur et de la largeur du véhicule,
-/// dont le bas laisse passer un trottoir.
-#[must_use]
-pub fn default_collider(params: &VehicleParams) -> Collider3d {
-    // (bas, haut) de la carrosserie autour de la position du véhicule.
-    let (bottom, top) = match params {
+/// Bas et haut de la carrosserie autour de la position du véhicule (m).
+fn body_span(params: &VehicleParams) -> (f32, f32) {
+    match params {
         VehicleParams::Car(p) => (0.25 - p.ride_height, 1.5 - p.ride_height),
         VehicleParams::RealCar(p) => (0.25 - p.ride_height, p.height - p.ride_height),
         VehicleParams::Moto(p) => (0.2 - p.ride_height, 1.2 - p.ride_height),
@@ -525,7 +539,14 @@ pub fn default_collider(params: &VehicleParams) -> Collider3d {
         VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),
         VehicleParams::Horse(_) => (0.3, 1.7),
         VehicleParams::Built(b) => b.body_height(),
-    };
+    }
+}
+
+/// Forme de collision par défaut : une boîte de la longueur et de la largeur du véhicule,
+/// dont le bas laisse passer un trottoir.
+#[must_use]
+pub fn default_collider(params: &VehicleParams) -> Collider3d {
+    let (bottom, top) = body_span(params);
     // Le fuselage seul : les ailes d'un avion passent au-dessus des petits objets.
     let width = match params {
         VehicleParams::Plane(_) => 1.4,
@@ -575,14 +596,16 @@ pub fn hull_of(world: &World, entity: Entity, params: &VehicleParams) -> Vehicle
 }
 
 /// Forme de collision tirée du modèle, pour les véhicules nouveaux ou dont le modèle change.
-fn refresh_hulls(world: &mut World) {
+/// Vrai si un véhicule n'a pas encore de corps ou de forme.
+fn refresh_hulls(world: &mut World) -> bool {
     let mut clock = std::mem::take(&mut *world.get_resource_or_insert_with(HullClock::default));
     clock.ticks += 1;
     if clock.ticks >= LOOK_AGAIN {
         clock = HullClock::default();
     }
     let mut todo = Vec::new();
-    for (entity, vehicle, model, place, hull, source, state) in world
+    let mut bare = false;
+    for (entity, vehicle, model, place, hull, source, state, solid) in world
         .query::<(
             Entity,
             &Vehicle,
@@ -591,9 +614,11 @@ fn refresh_hulls(world: &mut World) {
             Option<&VehicleHull>,
             Option<&HullSource>,
             Option<&VehicleState>,
+            (Has<Collider3d>, Has<RigidBody3d>),
         )>()
         .iter(world)
     {
+        bare |= solid != (true, true);
         // Écrite à la main : on n'y touche pas.
         if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
             continue;
@@ -607,8 +632,7 @@ fn refresh_hulls(world: &mut World) {
                 .or_insert(crate::hull::model_date(path)),
         };
         let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
-        let usual = default_collider(&vehicle.params);
-        let lowest = usual.offset.y + usual.shape.bounds().0.y;
+        let lowest = body_span(&vehicle.params).0;
         let lost = state.map_or((0.0, 0.0), |s| {
             let (front, rear) = crushed(&vehicle.params, s);
             let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
@@ -660,11 +684,14 @@ fn refresh_hulls(world: &mut World) {
         }
         e.insert(source);
     }
+    bare
 }
 
 /// Donne aux véhicules un corps cinématique et une forme de collision, tirée de leur modèle.
 pub fn ensure_vehicle_bodies(world: &mut World) {
-    refresh_hulls(world);
+    if !refresh_hulls(world) {
+        return;
+    }
     let bare: Vec<(Entity, Collider3d)> = world
         .query_filtered::<(Entity, &Vehicle, Option<&VehicleHull>), Without<Collider3d>>()
         .iter(world)

@@ -65,7 +65,8 @@ fn poured(celsius: f64) -> (f32, Engine, u64) {
     run(&mut engine, 30);
     let mut drops = engine.world.query::<(&EntityId, &se_liquid::LiquidDrops)>();
     let (id, drops) = drops.iter(&engine.world).next().unwrap();
-    let (_, skin, _) = drops.flowing_skin(0.0).expect("écoulement complet");
+    let (_, shown, _) = drops.flowing_skin(0.0).expect("écoulement complet");
+    let skin = &shown.skin;
     let wide = (skin.points.iter())
         .map(|p| p.at.x.hypot(p.at.z))
         .fold(0.0, f32::max);
@@ -102,4 +103,99 @@ fn warm_honey_spreads_more_and_nothing_is_lost() {
     let (after, state) = liters(&mut engine);
     assert!(state.get("full_flow").is_none());
     assert!((after / before - 1.0).abs() < 0.02, "{before} puis {after}");
+}
+
+/// « Verse du miel sur la table puis inonde la rue » : deux appels sans réglage donnent la scène,
+/// chaque liquide garde son calcul, et le coût par image se lit.
+#[test]
+fn honey_on_the_table_then_the_street_floods() {
+    let mut engine = Engine::new(20.0).unwrap();
+    se_physics::register_physics_components(&mut engine.registry).unwrap();
+    se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+    se_liquid::install_liquids(&mut engine);
+    se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+    engine.world.insert_resource(LiquidDetail::Full {
+        cells: 6000,
+        live: false,
+    });
+    let fixed = |at: [f32; 3], half: [f32; 3]| {
+        json!({ "components": {
+            "Transform3d": { "translation": at },
+            "RigidBody3d": { "kind": "fixed" },
+            "Collider3d": { "shape": { "box": { "half_extents": half } } } } })
+    };
+    call(
+        &mut engine,
+        "create_entity",
+        fixed([0.0, -0.5, 0.0], [15.0, 0.5, 15.0]),
+    );
+    call(
+        &mut engine,
+        "create_entity",
+        fixed([0.0, 0.375, 0.0], [0.6, 0.375, 0.4]),
+    );
+    run(&mut engine, 1);
+    call(
+        &mut engine,
+        "liquid_pour",
+        json!({ "position": [0.0, 0.78, 0.0], "liters": 0.3, "liquid": "miel" }),
+    );
+    run(&mut engine, 10);
+    call(
+        &mut engine,
+        "liquid_pour",
+        json!({ "position": [4.0, 0.0, 4.0], "liters": 4000 }),
+    );
+    run(&mut engine, 10);
+    let state = call(&mut engine, "liquid_state", json!({}));
+    println!("{state}");
+    let honey = &state["drops"][0];
+    assert_eq!(honey["liquid"], "honey");
+    assert!((honey["liters"].as_f64().unwrap() / 0.3 - 1.0).abs() < 0.02);
+    let water = (state["flows"].as_array().unwrap().iter())
+        .find(|f| f["liquid"] == "water")
+        .expect("l'eau de la rue");
+    let cubic = water["cubic_meters"].as_f64().unwrap();
+    assert!((cubic / 4.0 - 1.0).abs() < 0.001, "{cubic}");
+    assert!(state["cost"]["ms_per_image_at_60_fps"].as_f64().unwrap() > 0.0);
+    assert_eq!(state["cost"]["pours"], 1);
+}
+
+/// « Verse du miel », « de l'eau », « de la lave » : l'endroit et le nom suffisent, le filet tombe
+/// et reste entier.
+#[test]
+fn a_name_and_a_place_are_enough_to_pour() {
+    for liquid in ["miel", "eau", "lave"] {
+        let mut engine = Engine::new(20.0).unwrap();
+        se_physics::register_physics_components(&mut engine.registry).unwrap();
+        se_physics::register_physics3d_components(&mut engine.registry).unwrap();
+        se_liquid::install_liquids(&mut engine);
+        se_physics::add_physics3d_systems(&mut engine, se_physics::Physics3dConfig::default());
+        engine.world.insert_resource(LiquidDetail::Full {
+            cells: 6000,
+            live: false,
+        });
+        call(
+            &mut engine,
+            "create_entity",
+            json!({ "components": {
+                "Transform3d": { "translation": [0.0, -0.5, 0.0], "scale": [4.0, 1.0, 4.0] },
+                "RigidBody3d": { "kind": "fixed" },
+                "Collider3d": { "shape": { "box": { "half_extents": [0.5, 0.5, 0.5] } } } } }),
+        );
+        call(
+            &mut engine,
+            "liquid_source",
+            json!({ "position": [0.0, 0.3, 0.0], "liquid": liquid }),
+        );
+        run(&mut engine, 30);
+        let state = call(&mut engine, "liquid_state", json!({}));
+        println!("{liquid} : {} {}", state["drops"], state["cost"]);
+        let drops = &state["drops"][0];
+        // Un trou d'un centimètre de rayon à 0,4 m/s, pendant une seconde et demie.
+        let poured = std::f64::consts::PI * 1e-4 * 0.4 * 1.5 * 1000.0;
+        let liters = drops["liters"].as_f64().unwrap();
+        assert!((liters / poured - 1.0).abs() < 0.08, "{liquid} : {liters}");
+        assert!(drops["full_flow"]["cells"].as_u64().unwrap() > 50);
+    }
 }

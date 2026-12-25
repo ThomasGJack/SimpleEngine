@@ -1,0 +1,19 @@
+# Pelouse de la piste : la terre du moteur, tenue par des racines et couverte d'herbe.
+version = 1
+
+[source.terre]
+title = "Terre du moteur (crates/matter/data/materials/soil.toml, d'après PNNL-15870)"
+url = "projet"
+licence = "celle du projet"
+
+[[material]]
+id = "grass"
+name_fr = "Pelouse"
+name_en = "Lawn"
+aliases = ["herbe", "gazon"]
+family = "soil"
+tags = ["soil"]
+finish = "raw"
+color = { value = [0.045, 0.085, 0.018], unit = "sRGB linear", source = "terre", estimated = true, note = "couleur d'affichage choisie, non mesurée" }
+density = { value = 1520.0, unit = "kg/m3", source = "terre" }
+specific_heat = { value = 800.0, unit = "J/(kg.K)", source = "terre" }

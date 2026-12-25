@@ -56,7 +56,7 @@ local CAMERA_OFFSET: { number } = { 0, 6, 10 } -- place de la caméra par rappor
 
 `{ 0, 3, 6 }` donne une vue plus proche, `{ 0, 16, 5 }` une vue de dessus. Enregistre et joue.
 
-La marche (`speed`) et le saut (`jump`) se règlent dans **Réglages du jeu** de **heros**, sans ouvrir le script.
+La vitesse (`speed`) se règle dans **Réglages du jeu** de **heros**, sans ouvrir le script. La hauteur de saut (`jump_height`) est dans **Déplacement du personnage**, avec `motion` : `nervous` obéit tout de suite aux touches, `realistic` donne au héros l'élan et le poids d'une vraie personne.
 
 ## 6. Mettre tes propres modèles
 

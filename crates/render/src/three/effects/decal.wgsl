@@ -104,6 +104,13 @@ fn shape_mask(uv: vec2<f32>, shape: u32, seed: f32) -> f32 {
             let n = noise2(uv * 6.0 + s) * 0.35;
             return (1.0 - smoothstep(0.1, 1.0, r + n)) * (0.7 + 0.3 * noise2(uv * 25.0 + s));
         }
+        case 5u: {
+            // Bords nets mais pas coupés, sillons le long de la trace, grain de la route.
+            let edge = 1.0 - smoothstep(0.40, 0.5, abs(uv.x));
+            let grooves = 0.62 + 0.38 * noise2(vec2<f32>(uv.x * 16.0, seed));
+            let grain = 0.7 + 0.3 * noise2(uv * vec2<f32>(22.0, 60.0) + s);
+            return edge * grooves * grain;
+        }
         default: { return 1.0; }
     }
 }

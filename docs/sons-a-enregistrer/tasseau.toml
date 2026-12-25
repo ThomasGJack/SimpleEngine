@@ -1,0 +1,14 @@
+# Mesurez et pesez votre objet, puis corrigez les nombres (mètres et kilogrammes).
+name = "Tasseau de pin"
+sound = "tasseau.wav"
+source = "Enregistré par le mainteneur pour SimpleEngine, CC0"
+distance = 1.0
+keep = 0.25   # secondes gardées après le choc : arrêtez juste avant le premier rebond
+kind = "impact"
+floor = "ceramic_tile"
+drop = 0.5
+
+[object]
+material = "wood_pine_eastern_white"
+size = [0.40, 0.03, 0.03]
+mass = 0.16

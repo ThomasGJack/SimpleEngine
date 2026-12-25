@@ -2,6 +2,7 @@
 //! en calcul complet et en détail variable.
 //!
 //! `cargo run --release -p se_destruction --example banc_corps_mous [-- --seconds 20 --scene tas]`
+//! `--only-variable` ne joue que le détail variable (profileur). `--double 16 --ms 3` lance 16 corps, puis 16 de plus une seconde après, sous une limite de 3 ms par tick.
 //! `FILS=1` borne la physique à un fil, `--trace` donne le coût de chaque seconde.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
@@ -184,12 +185,76 @@ fn play(name: &str, seconds: f32, everything: bool, lift: f32, trace: bool) -> R
     }
 }
 
+/// La charge double d'un coup sous une limite de temps : ce que chaque tick a vraiment coûté.
+fn double(bodies: u8, limit: f32) {
+    let mut e = engine();
+    e.world.spawn(se_detail::DetailSettings {
+        game_ms: Some(limit),
+        ..se_detail::DetailSettings::default()
+    });
+    let wave = |e: &mut Engine, first: u64| {
+        for i in 0..bodies {
+            let at = Vec3::new(
+                f32::from(i % 8) * 1.5,
+                1.5,
+                f32::from(i / 8) * 1.5 + if first == 0 { 0.0 } else { 20.0 },
+            );
+            e.world.spawn((
+                EntityId(10 + first + u64::from(i)),
+                Transform3d::from_xyz(at.x, at.y, at.z),
+                SoftBody {
+                    young: Some(0.1),
+                    density: Some(100.0),
+                    damping: 0.3,
+                    ..SoftBody::new(ball(0.3))
+                },
+            ));
+        }
+    };
+    wave(&mut e, 0);
+    let mut spent = Vec::new();
+    for tick in 0..60 {
+        if tick == 20 {
+            wave(&mut e, u64::from(bodies));
+        }
+        let start = Instant::now();
+        e.run_ticks(1);
+        spent.push(start.elapsed().as_secs_f32() * 1e3);
+        let detail = e.world.resource::<se_detail::Detail>();
+        let report = detail.report();
+        let planned: f32 = report.systems.iter().map(|s| s.planned_ms).sum();
+        let tolerance = report
+            .systems
+            .iter()
+            .map(|s| s.tolerance)
+            .fold(0.0, f32::max);
+        println!(
+            "tick {tick:2} : {:6.2} ms, prévu {planned:5.2} ms, erreur tolérée ×{tolerance:.2}",
+            spent[tick]
+        );
+    }
+    // Le tick où les corps naissent construit aussi leurs mailles : il est donné à part.
+    let after = &spent[21..];
+    let over = after.iter().filter(|ms| **ms > limit).count();
+    println!(
+        "limite {limit} ms : naissance {:.2} ms, pire tick ensuite {:.2} ms, {over} ticks au-dessus sur {}",
+        spent[20],
+        after.iter().copied().fold(0.0, f32::max),
+        after.len()
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let value = |name: &str| {
         let at = args.iter().position(|a| a == name)?;
         args.get(at + 1).cloned()
     };
+    if let Some(bodies) = value("--double") {
+        let limit = value("--ms").map_or(4.0, |s| s.parse().expect("nombre"));
+        double(bodies.parse().expect("nombre"), limit);
+        return;
+    }
     let seconds: f32 = value("--seconds").map_or(20.0, |s| s.parse().expect("nombre"));
     let trace = args.iter().any(|a| a == "--trace");
     let names = value("--scene").map_or_else(
@@ -201,6 +266,11 @@ fn main() {
         |s| vec![s],
     );
     for name in names {
+        if args.iter().any(|a| a == "--only-variable") {
+            let eased = play(&name, seconds, false, 0.0, trace);
+            println!("{name:<11} variable : {:8.1} ms en tout", eased.total);
+            continue;
+        }
         let full = play(&name, seconds, true, 0.0, trace);
         // Le même calcul lâché un dixième de millimètre plus haut : ce que vaut sa propre place finale.
         let nudged = play(&name, seconds, true, 1e-4, false);

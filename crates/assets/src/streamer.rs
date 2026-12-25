@@ -1,13 +1,18 @@
 //! Client de streaming : fil d'arrière-plan qui garde le cache à jour avec le serveur.
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{AssetCache, AssetError, AssetManifest, ZoneSet, diff};
 
 /// Taille maximale d'un asset téléchargé.
 const MAX_ASSET_BYTES: u64 = 512 * 1024 * 1024;
+/// Débit au-dessous duquel un fichier est abandonné (octets par seconde).
+const SLOWEST: u64 = 16 * 1024;
+/// Temps entre deux nouvelles de l'avancement.
+const PROGRESS_EVERY: Duration = Duration::from_millis(50);
 /// Taille maximale d'un manifeste.
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -59,9 +64,20 @@ pub struct SyncReport {
     pub cache_root: PathBuf,
 }
 
+/// Avancement d'un téléchargement.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DownloadProgress {
+    /// Octets reçus.
+    pub done: u64,
+    /// Octets à recevoir en tout.
+    pub total: u64,
+}
+
 /// Message du fil de streaming vers l'application.
 #[derive(Debug, Clone)]
 pub enum AssetEvent {
+    /// Des fichiers arrivent ; rien n'est annoncé quand le cache est déjà à jour.
+    Progress(DownloadProgress),
     /// Cache à jour avec une révision du serveur.
     Synced(SyncReport),
     /// Erreur (réseau, hash…) ; le fil réessaie après `retry_delay`.
@@ -88,6 +104,8 @@ struct Worker {
     events: Sender<AssetEvent>,
     control: Receiver<Control>,
     revision: u64,
+    /// Arrêt demandé pendant un téléchargement.
+    stopping: bool,
 }
 
 fn http_err(url: &str, e: &ureq::Error) -> AssetError {
@@ -106,6 +124,54 @@ impl Worker {
             .limit(limit)
             .read_to_vec()
             .map_err(|e| http_err(url, &e))
+    }
+
+    /// Télécharge un fichier de `size` octets ; `news` reçoit ce qui est arrivé.
+    fn get_file(
+        &mut self,
+        url: &str,
+        size: u64,
+        news: &mut dyn FnMut(u64, &Sender<AssetEvent>),
+    ) -> Result<Vec<u8>, AssetError> {
+        let broken = |message: String| AssetError::Http {
+            url: url.to_owned(),
+            message,
+        };
+        // Un gros fichier sur une petite ligne dépasse le délai des requêtes courtes.
+        let patience = Duration::from_secs(30 + size / SLOWEST);
+        let mut response = self
+            .agent
+            .get(url)
+            .config()
+            .timeout_global(Some(patience))
+            .build()
+            .call()
+            .map_err(|e| http_err(url, &e))?;
+        let mut reader = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_ASSET_BYTES)
+            .reader();
+        let mut bytes = Vec::with_capacity(size.min(MAX_ASSET_BYTES) as usize);
+        let mut chunk = vec![0; 64 * 1024];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => bytes.extend_from_slice(chunk.get(..n).unwrap_or_default()),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(broken(e.to_string())),
+            }
+            news(bytes.len() as u64, &self.events);
+            match self.control.try_recv() {
+                Ok(Control::Stop) | Err(TryRecvError::Disconnected) => {
+                    self.stopping = true;
+                    return Err(broken("téléchargement arrêté".to_owned()));
+                }
+                Ok(Control::SetZones(zones)) => self.config.zones = zones,
+                Ok(Control::SyncNow) | Err(TryRecvError::Empty) => {}
+            }
+        }
+        Ok(bytes)
     }
 
     fn fetch_manifest(&self) -> Result<AssetManifest, AssetError> {
@@ -135,18 +201,43 @@ impl Worker {
     fn sync(&mut self) -> Result<SyncReport, AssetError> {
         let remote = self.fetch_manifest()?;
         self.config.zones.check(&remote)?;
-        let plan = diff(self.cache.index(), &remote, &self.config.zones);
+        let zones = self.config.zones.clone();
+        let plan = diff(self.cache.index(), &remote, &zones);
         let mut bytes_total = 0;
+        let total = plan
+            .download
+            .iter()
+            .filter_map(|p| remote.files.get(p))
+            .map(|e| e.size)
+            .sum();
+        let mut done = 0;
+        let mut last: Option<Instant> = None;
+        let mut tell = |done: u64, events: &Sender<AssetEvent>| {
+            if last.is_none_or(|at| at.elapsed() >= PROGRESS_EVERY) || done >= total {
+                last = Some(Instant::now());
+                // Plus personne n'écoute : l'arrêt se voit à la fin.
+                let _ = events.send(AssetEvent::Progress(DownloadProgress { done, total }));
+            }
+        };
+        if !plan.download.is_empty() {
+            tell(0, &self.events);
+        }
         for path in &plan.download {
             let Some(entry) = remote.files.get(path) else {
                 continue;
             };
-            let url = format!("{}/files/{}", self.config.base_url, entry.hash);
-            let bytes = self.get_bytes(&url, MAX_ASSET_BYTES)?;
-            bytes_total += bytes.len() as u64;
-            self.cache.store(path, entry, &bytes)?;
+            if !self.cache.holds(path, entry) {
+                let url = format!("{}/files/{}", self.config.base_url, entry.hash);
+                let bytes = self.get_file(&url, entry.size, &mut |got, events| {
+                    tell(done + got.min(entry.size), events);
+                })?;
+                bytes_total += bytes.len() as u64;
+                self.cache.store(path, entry, &bytes)?;
+            }
+            done += entry.size;
+            tell(done, &self.events);
         }
-        self.cache.commit(self.config.zones.filter(&remote))?;
+        self.cache.commit(zones.filter(&remote))?;
         self.revision = remote.revision;
         let report = SyncReport {
             revision: remote.revision,
@@ -174,7 +265,8 @@ impl Worker {
                     return self.events.send(AssetEvent::Synced(report)).is_ok();
                 }
                 Err(e) => {
-                    if self.events.send(AssetEvent::Error(e.to_string())).is_err()
+                    if self.stopping
+                        || self.events.send(AssetEvent::Error(e.to_string())).is_err()
                         || !self.pause(self.config.retry_delay)
                     {
                         return false;
@@ -266,6 +358,7 @@ impl AssetStreamer {
             cache,
             events: events_tx,
             control: control_rx,
+            stopping: false,
         };
         let thread = std::thread::Builder::new()
             .name("se_assets.streamer".into())
@@ -332,10 +425,20 @@ mod tests {
     }
 
     fn synced(streamer: &AssetStreamer) -> SyncReport {
-        match streamer.next_timeout(Duration::from_secs(20)) {
-            Some(AssetEvent::Synced(r)) => r,
-            Some(AssetEvent::Error(e)) => panic!("erreur de streaming : {e}"),
-            None => panic!("aucune synchronisation en 20 s"),
+        let mut before = DownloadProgress::default();
+        loop {
+            match streamer.next_timeout(Duration::from_secs(20)) {
+                Some(AssetEvent::Synced(r)) => {
+                    assert_eq!(before.done, before.total, "tout est annoncé reçu");
+                    return r;
+                }
+                Some(AssetEvent::Progress(now)) => {
+                    assert!(now.done >= before.done && now.done <= now.total);
+                    before = now;
+                }
+                Some(AssetEvent::Error(e)) => panic!("erreur de streaming : {e}"),
+                None => panic!("aucune synchronisation en 20 s"),
+            }
         }
     }
 

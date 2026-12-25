@@ -63,6 +63,8 @@ fn file_change(
     Some(match tool {
         "set_translation" => crate::game_data::set_translation(assets, args),
         "set_translations" => crate::locale::set_translations(assets, args),
+        "loading_screen_set" => crate::loading::set(assets, args),
+        "loading_screen_export" => crate::loading::export(assets, args),
         "set_style_guide" => crate::generation::set_style_guide(assets, args),
         _ => return None,
     })
@@ -703,6 +705,15 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
+    /// Image de l'application, sans rien vérifier de la scène.
+    pub(crate) fn capture_png(&mut self, args: &Map<String, Value>) -> Result<Vec<u8>, String> {
+        let request = screenshot_request(args)?;
+        let capture = self.screenshot.as_mut().ok_or_else(|| {
+            "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned()
+        })?;
+        capture(self.engine, &request)
+    }
+
     /// Capture (aussi utilisée par `screenshot_path_traced`, phase 24).
     pub(crate) fn call_screenshot(&mut self, args: &Map<String, Value>) -> Out {
         self.screenshot(args)
@@ -1277,6 +1288,8 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_body(client, other, args) => out,
+            other if let Some(out) = self.call_gait(client, other, args) => out,
+            other if let Some(out) = self.call_flesh(client, other, args) => out,
             other if let Some(out) = self.call_twod(client, other, args) => out,
             other if let Some(out) = self.call_code(other, args) => out,
             other if let Some(out) = self.call_debugger(other, args) => out,
@@ -1286,6 +1299,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_audio(client, other, args) => out,
             other if let Some(out) = self.call_mixer(client, other, args) => out,
             other if let Some(out) = self.call_audio_space(other, args) => out,
+            other if let Some(out) = self.call_sound_reference(other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
@@ -1335,11 +1349,14 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,
             other if let Some(out) = self.call_rain(client, other, args) => out,
+            other if let Some(out) = self.call_heavens(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_gas(client, other, args) => out,
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
+            other if let Some(out) = self.call_ropes(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
+            other if let Some(out) = self.call_lab(client, other, args) => out,
             other if let Some(out) = self.call_detail(client, other, args) => out,
             other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
@@ -1351,6 +1368,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_inputs(client, other, args) => out,
             other if let Some(out) = self.call_creator(client, other, args) => out,
             other if let Some(out) = self.call_mobile(client, other, args) => out,
+            other if let Some(out) = self.call_loading(other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>

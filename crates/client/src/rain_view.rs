@@ -13,7 +13,7 @@ use se_ecs::world::World;
 use se_render::{GroundTile, GroundWater, MAX_WET_WHEELS, WetWheel};
 use se_vehicle::puddles::{TILE, puddle_system, wheel_places};
 use se_vehicle::state::FLAG_GROUNDED;
-use se_vehicle::{Puddles, Vehicle, VehicleState};
+use se_vehicle::{Puddles, TyreEffects, Vehicle, VehicleState};
 
 /// Carrés montrés autour de celui de la caméra.
 const AROUND: i32 = 1;
@@ -142,12 +142,17 @@ fn wheels(world: &mut World, (eye, origin): (DVec3, DVec3), alpha: f32) -> Vec<W
         if gap > SPRAY_REACH || speed.length() < 1.5 || !state.has(FLAG_GROUNDED) {
             continue;
         }
+        let shown = (entity.get::<TyreEffects>().copied())
+            .unwrap_or_default()
+            .safe()
+            .dust;
         for (at, radius) in wheel_places(&vehicle.params) {
             let foot = place.position() + (place.quat() * at).as_dvec3();
             let Some(under) = puddles.at(foot + DVec3::Y * 0.2) else {
                 continue;
             };
             let (mist, sheet) = WetWheel::flows(TREAD, speed.length(), under.film, under.depth);
+            let (mist, sheet) = (mist * shown, sheet * shown);
             if mist + sheet > 1e-6 {
                 out.push((
                     foot.distance(eye),

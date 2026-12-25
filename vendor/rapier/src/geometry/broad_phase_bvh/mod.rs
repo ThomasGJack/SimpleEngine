@@ -70,6 +70,9 @@ pub struct BroadPhaseBvh {
     /// `update` call (e.g. by the physics pipeline at the end of the previous step).
     /// They count as changed colliders for the next `update` call.
     pending_set_aabb: Vec<ColliderHandle>,
+    /// SimpleEngine: glides filled `pending_set_aabb`, which may hold a collider twice.
+    #[cfg_attr(feature = "serde-serialize", serde(default))]
+    glided: bool,
     /// Quality-degrading tree changes (in-place leaf updates, removals) since the last
     /// incremental optimization; re-inserted leaves don't count (SAH re-insertion is
     /// self-optimizing). Periodic optimization is skipped while small relative to tree size.
@@ -189,7 +192,7 @@ impl BroadPhaseBvh {
     /// a fixed fraction of the length unit, or, with
     /// [`Self::adaptive_change_detection_margin`], proportional to the shape's
     /// smallest extent and kept within [fixed margin, cap].
-    fn change_detection_skin(&self, params: &IntegrationParameters, aabb: &Aabb) -> Real {
+    pub(crate) fn change_detection_skin(&self, params: &IntegrationParameters, aabb: &Aabb) -> Real {
         if !Self::CHANGE_DETECTION_ENABLED {
             0.0
         } else if self.adaptive_change_detection_margin {
@@ -263,6 +266,54 @@ impl BroadPhaseBvh {
                 self.pending_set_aabb.push(handle);
             }
         }
+    }
+
+    /// SimpleEngine: colliders moved by the last step, whose pairs are not up to date. Those moved
+    /// by glides meet nothing.
+    pub(crate) fn unseen(&self) -> &[ColliderHandle] {
+        if self.glided {
+            &[]
+        } else {
+            &self.pending_set_aabb
+        }
+    }
+
+    /// SimpleEngine: does this collider form a pair with another one?
+    pub(crate) fn has_pairs(&self, handle: ColliderHandle) -> bool {
+        self.pair_adjacency
+            .get(handle.0)
+            .is_some_and(|others| !others.is_empty())
+    }
+
+    /// SimpleEngine: each collider moved by successive glides waits once, in a set order.
+    pub(crate) fn dedup_pending(&mut self) {
+        self.pending_set_aabb
+            .sort_unstable_by_key(|h| h.into_raw_parts());
+        self.pending_set_aabb.dedup();
+    }
+
+    /// SimpleEngine: the AABBs of the colliders moved by a glide. No update follows: the leaves
+    /// are always re-inserted, which keeps the tree fast to query without its optimizer.
+    pub(crate) fn glide_aabbs(
+        &mut self,
+        params: &IntegrationParameters,
+        places: &[(ColliderHandle, Aabb)],
+    ) {
+        for (handle, aabb) in places {
+            let skin = self.change_detection_skin(params, aabb);
+            let leaf_index = handle.into_raw_parts().0;
+            let status = (self.tree).reinsert_or_update_with_change_detection(
+                *aabb, leaf_index, skin,
+            );
+            if status != BvhLeafUpdateStatus::Unchanged {
+                self.pending_set_aabb.push(*handle);
+            }
+        }
+        // Glides can follow one another for hours: no more than a few entries per collider.
+        if self.pending_set_aabb.len() > 256 + 8 * places.len() {
+            self.dedup_pending();
+        }
+        self.glided = true;
     }
 }
 

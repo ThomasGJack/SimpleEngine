@@ -36,4 +36,9 @@ impl McpRuntime {
     pub fn pump(&mut self, _engine: &mut Engine) -> usize {
         match self.never {}
     }
+
+    /// Voir [`Self::pump`].
+    pub fn pump_loading(&mut self, _engine: &mut Engine, _all: bool) -> usize {
+        match self.never {}
+    }
 }

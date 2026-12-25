@@ -33,6 +33,7 @@ pub const ENGINE_FILES: &[&str] = &[
     "audio/music.toml",
     "characters/catalog.json",
     "crowd.toml",
+    "loading.toml",
     "materials/",
     "vehicles/",
     se_core::ASSET_INDEX_FILE,
