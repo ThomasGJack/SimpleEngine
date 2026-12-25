@@ -509,3 +509,49 @@ fn pushed_off_a_roof_he_just_falls() {
         "{fallen} m, attendu {expected} m"
     );
 }
+
+/// Un petit meuble que le corps bouscule entre dans un membre : si le membre ne peut pas plier pour
+/// en sortir (coude ou genou à l'envers), c'est le meuble qui s'écarte.
+#[test]
+fn a_light_object_gives_way_to_a_limb_that_cannot_bend() {
+    let half = 0.175;
+    let mut stuck = Vec::new();
+    for bone in ["main.D", "main.G", "pied.D", "pied.G"] {
+        for side in [Vec3::X, Vec3::Y, Vec3::Z]
+            .into_iter()
+            .flat_map(|a| [a, -a])
+        {
+            let mut s = Stage::new(Vec3::new(0.0, 20.0, 0.0));
+            s.step();
+            s.rag.push = [0.0, 2.0, -1.5];
+            for _ in 0..8 {
+                s.step();
+            }
+            let node = s.skeleton.nodes.iter().position(|n| n.name == bone);
+            let joint = s.bones()[node.unwrap()].w_axis.truncate();
+            let speed = Vec3::NEG_Y * 9.81 * DT * 8.0;
+            let at = joint + side * (half - 0.03);
+            s.world.spawn((
+                Transform3d::from_xyz(at.x, at.y, at.z),
+                RigidBody3d {
+                    velocity: speed - side,
+                    ..RigidBody3d::new(BodyKind::Dynamic)
+                },
+                Collider3d {
+                    density: 120.0,
+                    ..Collider3d::new(ColliderShape3d::Box {
+                        half_extents: Vec3::splat(half),
+                    })
+                },
+            ));
+            for tick in 0..3 {
+                s.step();
+                let inside = s.inside();
+                if !inside.is_empty() {
+                    stuck.push(format!("{bone} {side} tick {tick} : {inside:?}"));
+                }
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "{} : {stuck:#?}", stuck.len());
+}

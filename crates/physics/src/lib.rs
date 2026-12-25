@@ -93,7 +93,8 @@ pub use physics3d::{
 };
 pub use points::Shared;
 pub use query3d::{
-    QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape, surface_in,
+    QueryFilter3d, RayHit3d, RayQuery3d, SweepHit3d, nearest_in, ray_in, ray_shape, sunk_in,
+    surface_in,
 };
 pub use shape2d::{ColliderShape, ShapePart};
 pub use shape3d::{ColliderShape3d, Polyhedron, ShapePart3d};
