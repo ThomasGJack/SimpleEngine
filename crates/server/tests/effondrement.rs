@@ -123,6 +123,17 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
     assert!(creeping < 0.15, "{creeping} m");
     assert!(peak < LIMIT, "{peak} octets/s");
 
+    // Les derniers éclats coincés se posent à leur tour, avant l'arrêt.
+    let mut truth = truth;
+    for _ in 0..15 {
+        let moving = |s: &Seen| s.shards.loose.iter().any(|x| !x.resting);
+        if !truth.values().any(|(_, s)| moving(s)) {
+            break;
+        }
+        live(&mut table, &mut screens, 1.0);
+        truth = ruins(&mut table);
+    }
+
     // Arrêt, puis nouveau départ sur la même base.
     drop(screens);
     let written = table.game.save_world().unwrap();
