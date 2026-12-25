@@ -221,12 +221,15 @@ pub struct NavPath {
     /// Seul au milieu d'une foule qui va en sens inverse.
     pub swept: bool,
     pub stale_ticks: u32,
+    /// Ticks écoulés depuis le dernier vrai progrès, détours compris.
+    pub held_ticks: u32,
 }
 
 impl NavPath {
     /// Suit les progrès vers le but : quelqu'un qui tourne en rond devant une foule arrêtée
     /// bouge sans avancer.
     fn track(&mut self, pos: Vec2, ticks: u32) {
+        self.held_ticks = self.held_ticks.saturating_add(ticks);
         // Une mesure tous les quatre ticks suffit.
         if self.best_left > 0.0 && !self.stale_ticks.is_multiple_of(4) {
             self.stale_ticks += ticks;
@@ -238,6 +241,9 @@ impl NavPath {
         let left =
             pos.distance(ahead[0]) + ahead.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>();
         // Après un long moment, on repart de la distance actuelle (détour, porte fermée).
+        if self.best_left <= 0.0 || left < self.best_left - 0.25 {
+            self.held_ticks = 0;
+        }
         if self.best_left <= 0.0
             || left < self.best_left - 0.25
             || self.stale_ticks > INSIST_TICKS * 3
@@ -3316,6 +3322,7 @@ impl Row<'_> {
             agent.state = NavState::Arrived;
             path.best_left = 0.0;
             path.stale_ticks = 0;
+            path.held_ticks = 0;
             path.clear();
             path.goal = None;
             if let Some(w) = self.wander.as_deref_mut() {
@@ -3324,9 +3331,12 @@ impl Row<'_> {
                     agent.state = NavState::Moving;
                 }
             }
-        } else if agent.stuck_ticks >= settings.give_up_ticks && path.insists() {
+        } else if agent.stuck_ticks >= settings.give_up_ticks
+            && path.held_ticks >= settings.give_up_ticks
+        {
             self.marks.gave_up = true;
             agent.stuck_ticks = 0;
+            path.held_ticks = 0;
             path.clear();
             path.goal = None;
             if let Some(w) = self.wander.as_deref_mut() {
