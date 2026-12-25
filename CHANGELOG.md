@@ -60,13 +60,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
 
 ### Modifié
-- **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+- **Cent voitures réalistes se calculent plus de trois fois plus vite**, même avec tous les cœurs du processeur : 0,12 ms par tick au lieu de 0,41 sur un Ryzen 7 9800X3D. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne coûte presque plus rien.
 - **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
 - **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
 - **Objets mous deux à quatre fois plus rapides** (mesuré sur quatre cœurs de serveur) : chaque objet ne recalcule que ce qui a assez bougé, et les objets isolés se partagent entre les cœurs. Volume à moins de 0,04 % du calcul complet. Un bloc mou posé sur un autre finit en moyenne à environ 4 mm du calcul complet.
 - **Le bruit des chocs est plus juste.** Une plaque jetée vibre par ses bords libres : ses notes sont à 1 à 3 % près de celles mesurées, au lieu de 45 à 96 %. Un verre ou un bol sonne comme un verre. Un objet tenu, posé ou en vol s'éteint différemment, le choc lui-même s'entend, et une plaque est plus forte de face que par la tranche.
 - **Cent bruits de choc à la fois**, au lieu de 32, pour deux fois et demie moins de calculs : les 16 plus forts gardent tout leur relief au casque, les autres leur volume, leur distance et leur côté.
-- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, avec le même résultat au bit près. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent environ dix fois moins qu'avant ce changement.
+- **Des voitures seules sur la route ne font plus tourner toute la physique.** Quand rien d'autre ne bouge et qu'elles n'approchent de rien, le moteur les pose à leur place au lieu de faire un vrai pas, sans changer leur trajet. Plateformes et ascenseurs en profitent aussi. Cent voitures garées coûtent plus de vingt fois moins.
 
 ### Interne
 - **Protocole réseau 29** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil ; cordes et ponts suspendus.
