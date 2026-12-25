@@ -5,7 +5,7 @@
 //! d'un haut et sous les hanches d'une jupe, l'étoffe tombe droit au lieu de rentrer dans les
 //! creux. Le col, les manches et les ourlets sont des coupes de cette surface.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glam::{Mat4, Quat, Vec2, Vec3};
@@ -150,7 +150,7 @@ impl Mannequin {
             neck,
         };
         let groups = super::body::groups(&points, &faces);
-        let mut size: HashMap<u32, f32> = HashMap::new();
+        let mut size: BTreeMap<u32, f32> = BTreeMap::new();
         for (f, group) in faces.iter().zip(&groups) {
             let [a, b, c] = f.map(|i| points[i as usize]);
             *size.entry(*group).or_default() += (b - a).cross(c - a).length();
@@ -811,9 +811,9 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// Arêtes et leurs triangles.
-    fn sides(&self) -> HashMap<(u32, u32), Vec<usize>> {
-        let mut sides: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    /// Arêtes et leurs triangles, toujours dans le même ordre : une coupe refaite est identique.
+    fn sides(&self) -> BTreeMap<(u32, u32), Vec<usize>> {
+        let mut sides: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
         for (k, f) in self.faces.iter().enumerate() {
             for c in 0..3 {
                 let (a, b) = (f[c], f[(c + 1) % 3]);
@@ -1060,10 +1060,8 @@ impl<'a> Sheet<'a> {
 
     /// Retourne les arêtes qui donnent de meilleurs triangles.
     fn flip(&mut self) {
-        let mut sides: Vec<_> = self.sides().into_iter().collect();
-        sides.sort_unstable_by_key(|(e, _)| *e);
-        let mut known: std::collections::HashSet<(u32, u32)> =
-            sides.iter().map(|(e, _)| *e).collect();
+        let sides = self.sides();
+        let mut known: std::collections::HashSet<(u32, u32)> = sides.keys().copied().collect();
         let mut touched = vec![false; self.faces.len()];
         for ((a, b), f) in sides {
             let [f, g] = f[..] else { continue };
@@ -1146,13 +1144,13 @@ fn lend(
     sheet: (&[Vec3], &[[u32; 3]]),
     turns: usize,
 ) -> Vec<SkinVertex> {
-    let mut all: Vec<HashMap<u32, f32>> = (sheet.0.iter())
+    let mut all: Vec<BTreeMap<u32, f32>> = (sheet.0.iter())
         .map(|p| {
             let face =
                 (field.closest(body, points, *p)).unwrap_or_else(|| body.closest(points, *p));
             let ids = body.faces[face as usize].map(|i| i as usize);
             let bary = nearest(*p, ids.map(|i| points[i])).1.to_array();
-            let mut out = HashMap::new();
+            let mut out = BTreeMap::new();
             for (i, share) in ids.iter().zip(bary) {
                 let skin = &body.skin[*i];
                 for (j, w) in skin.joints.iter().zip(skin.weights) {

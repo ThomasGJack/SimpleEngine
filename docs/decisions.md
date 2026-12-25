@@ -3029,6 +3029,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 - **Mains hors contact :** un pouce accrochait l'ourlet du short. Une main peut donc traverser une cape ; le bras, lui, la pousse.
 - **Détail variable (socle 184) :** mailles de 2 cm de près, 4 cm plus loin, vêtement mené par les os au-delà, sommeil après 30 images calmes sans vent nouveau. Les drapeaux suivent la même règle.
 - **Horloge :** celle de la partie. Une capture isolée rejoue 1,2 s du clip pour montrer le tissu en mouvement, une seule fois après l'habillage : les images suivantes d'un film continuent la même course.
+- **Coupe reproductible :** le tailleur parcourt arêtes et os dans un ordre fixe. Deux machines qui habillent le même corps obtiennent le même vêtement, au bit près sur une même machine.
+- **Clips du personnage par défaut corrigés** dans les `.glb` : le bassin sautait de 3 cm à chaque boucle et tirait la veste. La première clé du bassin (et des os qui le suivent) reprend la dernière. `tools/blender/personnage.py` est corrigé aussi, sans avoir été rejoué sous Blender. La démo Dernier Virage garde sa copie d'origine.
 - **Rien sur le réseau que la tenue :** le composant `Clothes` voyage, chaque client calcule son tissu.
 - **Un personnage habillé quitte le dessin en foule**, car sa tenue suit ses os image par image.
 - **Ancien composant `Cloth` gardé** (réseau NeDO, habits souples du catalogue) pour les scènes qui l'utilisent.

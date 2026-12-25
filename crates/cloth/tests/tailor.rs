@@ -19,8 +19,8 @@ struct Dressed {
     fallen: f32,
 }
 
-/// Habille `model`, le fait marcher une seconde et rend l'état de chaque pièce.
-fn walk(model: &str, names: &[&str]) -> Vec<Dressed> {
+/// Mannequin et modèle d'un fichier des assets.
+fn mannequin(model: &str) -> (Mannequin, ModelData) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets")
         .join(model);
@@ -36,6 +36,12 @@ fn walk(model: &str, names: &[&str]) -> Vec<Dressed> {
         );
     }
     let man = Mannequin::new(&points, &faces, &skin, &model.skeleton, Vec3::ONE).unwrap();
+    (man, model)
+}
+
+/// Habille `model`, le fait marcher une seconde et rend l'état de chaque pièce.
+fn walk(model: &str, names: &[&str]) -> Vec<Dressed> {
+    let (man, model) = mannequin(model);
     let clothes = Clothes::of(names);
     let (wears, fitting) = tailor(&man, &clothes.layered(), 1).unwrap();
     let clip = model.skeleton.clip_index("marche");
@@ -124,6 +130,17 @@ fn slim_and_sturdy_bodies_are_dressed_too() {
             &[&["pantalon", "tshirt", "veste"]],
         );
     }
+}
+
+/// Deux joueurs, ou deux lancements, voient le même vêtement : la coupe ne dépend d'aucun hasard.
+#[test]
+fn the_same_body_gets_the_same_cut() {
+    let once = || {
+        let (man, _) = mannequin("models/corps_reference.glb");
+        let (wears, _) = tailor(&man, &Clothes::of(&["short", "blouson"]).layered(), 1).unwrap();
+        format!("{wears:?}")
+    };
+    assert!(once() == once(), "deux coupes du même vêtement diffèrent");
 }
 
 #[test]

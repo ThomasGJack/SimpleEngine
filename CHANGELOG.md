@@ -88,6 +88,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Le personnage par défaut ne saute plus de trois centimètres à chaque boucle** de marche ou de recul : la première image du clip gardait la hauteur du bassin du clip précédent.
 - **Plus de main dans un tabouret.** Un membre qui tombe sur un petit meuble sans pouvoir plier pour en sortir l'écarte, au lieu d'y rester enfoncé.
 - Un objet au poids absurde (des milliards de tonnes) ne fige plus la partie dix secondes à chaque choc.
 - **Un vaisseau ne saute plus au décollage en ligne.** Les joueurs le voyaient rester au sol jusqu'à un quart de seconde, puis bondir de 6 m. Sa trajectoire part maintenant dès qu'elle change : les écrans s'accordent à 13 cm près, contre 5,5 m.
