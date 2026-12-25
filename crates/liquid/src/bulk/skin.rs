@@ -215,7 +215,7 @@ impl Bulk {
         Droplet {
             at: p.at,
             velocity: p.velocity,
-            volume: self.parcel_volume(),
+            volume: self.parcel_volume() * p.weight,
             age: p.bared,
             rests: self.grid.rests(p.at),
             ..Droplet::default()

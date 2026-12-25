@@ -113,6 +113,8 @@ pub(super) struct Full {
     finest: f32,
     /// Centre et rayon du liquide au dernier calcul.
     ball: (Vec3, f32),
+    /// Volume, en particules ordinaires : une grosse en vaut plusieurs.
+    grains: f64,
     /// Temps passé avec un calcul très en avance (s).
     eased: f32,
     /// Ticks de suite où le calcul n'a pas tenu dans sa part de tick.
@@ -149,6 +151,7 @@ impl Full {
             least: 0,
             finest: cell,
             ball: (Vec3::ZERO, 0.0),
+            grains: 0.0,
             eased: 0.0,
             slow: 0,
             held: false,
@@ -169,7 +172,7 @@ impl Full {
     }
 
     pub fn volume(&self) -> f64 {
-        self.parcels.len() as f64 * f64::from(self.cell.powi(3) / 8.0)
+        self.grains * f64::from(self.cell.powi(3) / 8.0)
     }
 
     pub fn cost(&self) -> (f32, usize) {
@@ -196,9 +199,9 @@ impl Full {
             for p in self.parcels.iter() {
                 let key = (p.at / side).floor().as_ivec3().to_array();
                 let bin = bins.entry(key).or_default();
-                bin.0 += p.at;
-                bin.1 += p.velocity;
-                bin.2 += 1.0;
+                bin.0 += p.at * p.weight;
+                bin.1 += p.velocity * p.weight;
+                bin.2 += p.weight;
             }
             if bins.len() <= SAVED {
                 return bins
@@ -240,24 +243,28 @@ struct Extent {
     /// Plus grande vitesse, et moyenne quadratique (m/s).
     pace: f32,
     mean: f32,
+    /// Volume, en particules ordinaires.
+    grains: f64,
 }
 
 impl Extent {
     fn of(parcels: &[Parcel]) -> Self {
         let (mut low, mut high) = (Vec3::MAX, Vec3::MIN);
-        let (mut most, mut sum) = (0.0_f32, 0.0);
+        let (mut most, mut sum, mut grains) = (0.0_f32, 0.0, 0.0);
         for p in parcels {
             low = low.min(p.at);
             high = high.max(p.at);
             let pace = p.velocity.length_squared();
             most = most.max(pace);
-            sum += pace;
+            sum += f64::from(pace * p.weight);
+            grains += f64::from(p.weight);
         }
         Self {
             low,
             high,
             pace: most.sqrt(),
-            mean: (sum / parcels.len().max(1) as f32).sqrt(),
+            mean: (sum / grains.max(1.0)).sqrt() as f32,
+            grains,
         }
     }
 }
@@ -391,7 +398,7 @@ pub(super) fn step(
                 let drop = Droplet {
                     at: p.at,
                     velocity: p.velocity,
-                    volume: one,
+                    volume: one * p.weight,
                     ..Droplet::default()
                 };
                 Moving::new(drop, matter, n)
@@ -467,6 +474,10 @@ pub(super) fn step(
         bulk.liquid = liquid;
         let full = blob.full.get_or_insert_with(|| Full::new(bulk.cell()));
         full.cell = bulk.cell();
+        full.grains = match (&same, &extent) {
+            (Some(_), Some(e)) => e.grains,
+            _ => bulk.parcels.iter().map(|p| f64::from(p.weight)).sum(),
+        };
         full.parcels = same.unwrap_or_else(|| Arc::new(bulk.parcels.clone()));
         if budget == 0 {
             // Le réglage vient de changer : tout repasse en gouttes.
@@ -571,7 +582,7 @@ fn choose(world: &mut World, blobs: &[(Entity, LiquidDrops)], budget: usize, dt:
             let (at, radius) = f.ball;
             let blunt = BLUNT * f.finest;
             let pixels = eye.map_or(1e3, |e| e.pixels(at.as_dvec3(), radius, blunt));
-            (f.notch, f.parcels.len() as f32 / 8.0, pixels)
+            (f.notch, (f.grains / 8.0) as f32, pixels)
         });
         let asleep = blob.is_asleep();
         // Endormi, il ne coûte rien : inutile de le grossir, ou de lui compter des cellules.

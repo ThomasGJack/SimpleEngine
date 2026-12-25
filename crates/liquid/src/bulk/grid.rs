@@ -7,13 +7,13 @@ use std::collections::HashMap;
 
 use glam::{IVec3, Vec3, Vec4};
 
-use super::{Liquid, Nozzle, PER_CELL, Parcel, ROOM, Walls};
+use super::{HEAVY, Liquid, Nozzle, PER_CELL, Parcel, ROOM, Walls};
 
 /// Cellules par côté d'un bloc, et par bloc.
 const SIDE: i32 = 4;
 pub(super) const BLOCK: usize = 64;
-/// Côté du bloc avec une cellule de plus tout autour.
-const WIDE: usize = 6;
+/// Côté de ce que les particules d'un bloc touchent : une cellule avant lui, deux après.
+const WIDE: usize = 7;
 /// Le bloc est présent à moins de tant de cellules d'une particule.
 const MARGIN: i32 = 2;
 /// Blocs entre deux coins du liquide, au plus : au-delà, des gouttes se sont perdues.
@@ -26,6 +26,8 @@ pub(super) const CELLS: usize = 16_384;
 const SKIN: f32 = 0.1;
 /// Part de noyau hors des parois sous laquelle une cellule est dans la paroi.
 const LEAST_ROOM: f32 = 0.12;
+/// Poids à partir duquel une particule se dépose sur toute sa largeur.
+const BROAD: f32 = 4.0;
 /// Bloc absent.
 const VOID: u32 = 0;
 
@@ -42,6 +44,27 @@ struct WallBlock {
     far: Box<[[f32; 5]; BLOCK]>,
     /// Vitesse de la paroi, si elle bouge.
     velocity: Option<Box<[Vec3; BLOCK]>>,
+}
+
+/// Cellules d'un bloc où changer la taille des particules, un bit par cellule.
+#[derive(Debug, Clone, Copy, Default)]
+struct Ease {
+    /// Au cœur, l'air et les parois à plus de deux cellules : une grosse particule remplace les huit
+    /// d'une cellule.
+    fuse: u64,
+    /// Au bord : une grosse en refait des petites.
+    split: u64,
+}
+
+/// Les cellules de `own` dont les deux voisines sur l'axe `axis` sont aussi remplies.
+fn kept(own: u64, under: u64, over: u64, axis: usize) -> u64 {
+    const FIRST: [u64; 3] = [0x1111_1111_1111_1111, 0x000F_000F_000F_000F, 0xFFFF];
+    let step = 1 << (2 * axis);
+    let far = 3 * step;
+    let last = FIRST[axis] << far;
+    let down = (own << step) & !FIRST[axis] | (under >> far) & FIRST[axis];
+    let up = (own >> step) & !last | (over << far) & last;
+    own & down & up
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +108,10 @@ pub(super) struct Grid {
     /// Saut de pression à la surface (Pa).
     pub jump: Vec<f32>,
     pub liquid: Vec<u32>,
+    /// Où changer la taille des particules, bloc par bloc.
+    ease: Vec<Ease>,
+    /// `false` : tout au plus fin, pour comparer.
+    pub eases: bool,
     deposits: Vec<Deposit>,
     sums: Vec<[[f32; 8]; BLOCK]>,
     sorted: Vec<Parcel>,
@@ -130,6 +157,8 @@ impl Grid {
             held: Default::default(),
             jump: Vec::new(),
             liquid: Vec::new(),
+            ease: Vec::new(),
+            eases: true,
             deposits: Vec::new(),
             sums: Vec::new(),
             sorted: Vec::new(),
@@ -220,6 +249,11 @@ impl Grid {
         (self.wall.iter())
             .map(|w| if w[4] <= 0.0 { 1.0 } else { 0.0 })
             .collect()
+    }
+
+    /// Cellule du monde de la cellule `i`.
+    pub fn cell_at(&self, i: usize) -> IVec3 {
+        self.corners[i / BLOCK] + cell_of(i % BLOCK)
     }
 
     /// Coin du bloc `n`, en cellules du monde.
@@ -506,7 +540,7 @@ impl Grid {
                 let d = middle(k);
                 // Cellules communes : tout le bloc, ou la couche qui touche le voisin.
                 let span = |d: i32| match d {
-                    -1 => 0..1,
+                    -1 => 0..2,
                     0 => 0..SIDE,
                     _ => SIDE - 1..SIDE,
                 };
@@ -612,6 +646,112 @@ impl Grid {
                 .filter(|(_, (c, d))| **c > 0.0 && **d < 0.0)
                 .map(|(i, _)| i),
         );
+    }
+
+    /// Repère le cœur du liquide et ses bords.
+    fn sound(&mut self) {
+        let full: Vec<u64> = (self.depth.as_chunks::<BLOCK>().0.iter())
+            .zip(self.wall.as_chunks::<BLOCK>().0)
+            .map(|(depth, wall)| {
+                let cells = depth.iter().zip(wall).enumerate();
+                cells.fold(0, |bits, (l, (d, far))| {
+                    bits | u64::from(*d < 0.0 && far[4] >= 0.5 * self.cell) << l
+                })
+            })
+            .collect();
+        let shrink = |mut from: Vec<u64>| {
+            for a in AXES {
+                let next = (from.iter().zip(&self.near))
+                    .map(|(own, near)| {
+                        let step = 3_usize.pow(a as u32);
+                        let beside = |k: usize| from[near[k] as usize];
+                        kept(*own, beside(13 - step), beside(13 + step), a)
+                    })
+                    .collect();
+                from = next;
+            }
+            from
+        };
+        let inner = shrink(full);
+        let core = shrink(inner.clone());
+        self.ease.clear();
+        self.ease
+            .extend(core.iter().zip(&inner).map(|(core, inner)| Ease {
+                fuse: *core,
+                split: !inner,
+            }));
+    }
+
+    /// Change la taille des particules selon leur profondeur : au cœur, huit d'une même cellule n'en
+    /// font qu'une ; près du bord, une grosse en refait des petites. Les particules sont encore
+    /// rangées par bloc. Volume, élan, chaleur et centre ne changent pas.
+    pub fn ease(&mut self, parcels: &mut Vec<Parcel>) {
+        if !self.eases {
+            return;
+        }
+        self.sound();
+        let blocks: Vec<usize> = (1..self.corners.len()).collect();
+        let grid = &*self;
+        let parts: Vec<Option<Vec<Parcel>>> = se_core::par_map(&blocks, 64, |_, n| {
+            let (from, to) = grid.parcels_of(*n);
+            grid.eased(&parcels[from..to], grid.corners[*n], grid.ease[*n])
+        });
+        if parts.iter().all(Option::is_none) {
+            return;
+        }
+        let before = std::mem::replace(parcels, Vec::with_capacity(parcels.len()));
+        for (part, range) in parts.iter().zip(&mut self.ranges[1..]) {
+            let from = parcels.len() as u32;
+            match part {
+                Some(part) => parcels.extend(part),
+                None => parcels.extend(&before[range.0 as usize..range.1 as usize]),
+            }
+            *range = (from, parcels.len() as u32);
+        }
+    }
+
+    /// Les particules du bloc de coin `corner` à leur nouvelle taille, ou rien si aucune ne change.
+    fn eased(&self, own: &[Parcel], corner: IVec3, ease: Ease) -> Option<Vec<Parcel>> {
+        let home = |p: &Parcel| {
+            let c = (p.at / self.cell).floor().as_ivec3() - corner;
+            place_in(c.clamp(IVec3::ZERO, IVec3::splat(SIDE - 1)))
+        };
+        let mut small = [0_u8; BLOCK];
+        let (mut fuses, mut splits) = (false, false);
+        for p in own {
+            let l = home(p);
+            if p.weight > 1.0 {
+                splits |= ease.split >> l & 1 == 1;
+            } else if ease.fuse >> l & 1 == 1 {
+                small[l] += 1;
+                fuses |= f32::from(small[l]) >= HEAVY;
+            }
+        }
+        if !fuses && !splits {
+            return None;
+        }
+        // Un multiple de huit dans chaque cellule : les autres restent petites.
+        let mut left = small.map(|n| n / HEAVY as u8 * HEAVY as u8);
+        let mut waiting = [None::<Parcel>; BLOCK];
+        let mut out = Vec::with_capacity(own.len() + 64);
+        for (k, p) in (0_u32..).zip(own) {
+            let l = home(p);
+            if p.weight > 1.0 && ease.split >> l & 1 == 1 {
+                p.split(self.cell, k, &mut out);
+            } else if p.weight == 1.0 && left[l] > 0 {
+                left[l] -= 1;
+                let sum = waiting[l].map_or(*p, |sum| sum.joined(p));
+                waiting[l] = if sum.weight >= HEAVY {
+                    out.push(sum);
+                    None
+                } else {
+                    Some(sum)
+                };
+            } else {
+                out.push(*p);
+            }
+        }
+        Some(out)
     }
 
     /// `true` si la température n'est pas partout la même.
@@ -970,6 +1110,10 @@ fn deposit(parcels: &[Parcel], corner: IVec3, cell: f32, sums: &mut Deposit) {
     let start = (corner - 1).as_vec3();
     for p in parcels {
         let q = p.at / cell - start;
+        if p.weight >= BROAD {
+            deposit_wide(p, q, cell, sums);
+            continue;
+        }
         // Trois grilles de faces, puis celle des centres.
         for a in 0..4 {
             let mut r = q - 0.5;
@@ -987,7 +1131,7 @@ fn deposit(parcels: &[Parcel], corner: IVec3, cell: f32, sums: &mut Deposit) {
             };
             let (own, count) = if a < 3 { (a, 3 + a) } else { (7, 6) };
             for z in 0..2 {
-                let wz = if z == 1 { t.z } else { 1.0 - t.z };
+                let wz = p.weight * if z == 1 { t.z } else { 1.0 - t.z };
                 for y in 0..2 {
                     let wy = wz * if y == 1 { t.y } else { 1.0 - t.y };
                     let v = value + slope.y * y as f32 + slope.z * z as f32;
@@ -997,6 +1141,47 @@ fn deposit(parcels: &[Parcel], corner: IVec3, cell: f32, sums: &mut Deposit) {
                     sums[row][count] += w0;
                     sums[row + 1][own] += w1 * (v + slope.x);
                     sums[row + 1][count] += w1;
+                }
+            }
+        }
+    }
+}
+
+/// Une grosse particule occupe une cellule entière : elle dépose autour d'elle ce que déposeraient les
+/// petites qu'elle remplace, réparties dans ce cube.
+fn deposit_wide(p: &Parcel, q: Vec3, cell: f32, sums: &mut Deposit) {
+    for a in 0..4 {
+        let mut r = q - 0.5;
+        if a < 3 {
+            r[a] += 0.5;
+        }
+        let most = WIDE as i32 - 2;
+        let middle = [r.x, r.y, r.z].map(|x| ((x + 0.5) as i32).clamp(1, most));
+        let d = r - Vec3::from_array(middle.map(|m| m as f32));
+        let share = |d: f32| {
+            [
+                0.5 * (0.5 - d) * (0.5 - d),
+                0.75 - d * d,
+                0.5 * (0.5 + d) * (0.5 + d),
+            ]
+        };
+        let (wx, wy, wz) = (share(d.x), share(d.y), share(d.z));
+        let (value, slope) = if a < 3 {
+            (p.velocity[a], p.spin[a] * cell)
+        } else {
+            (p.kelvin, Vec3::ZERO)
+        };
+        let (own, count) = if a < 3 { (a, 3 + a) } else { (7, 6) };
+        let first = middle.map(|m| m as usize - 1);
+        for (z, wz) in wz.iter().enumerate() {
+            for (y, wy) in wy.iter().enumerate() {
+                let row = first[0] + WIDE * (first[1] + y + WIDE * (first[2] + z));
+                let v = value + slope.y * (y as f32 - 1.0 - d.y) + slope.z * (z as f32 - 1.0 - d.z);
+                for (x, wx) in wx.iter().enumerate() {
+                    let w = p.weight * wx * wy * wz;
+                    let node = &mut sums[row + x];
+                    node[own] += w * (v + slope.x * (x as f32 - 1.0 - d.x));
+                    node[count] += w;
                 }
             }
         }

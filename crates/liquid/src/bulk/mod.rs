@@ -7,6 +7,7 @@
 //! grandeurs sont celles du liquide, en unités réelles : rien n'est réglé pour l'image.
 
 mod grid;
+mod levels;
 mod matter;
 mod pressure;
 mod skin;
@@ -21,6 +22,8 @@ use grid::Grid;
 
 /// Particules par cellule.
 const PER_CELL: f32 = 8.0;
+/// Poids d'une grosse particule : une par cellule au lieu de huit.
+const HEAVY: f32 = 8.0;
 /// Cellules parcourues au plus en un pas.
 const CFL: f32 = 6.0;
 /// Plus long pas de calcul (s).
@@ -29,7 +32,7 @@ const LONGEST: f32 = 1.0 / 120.0;
 const ROOM: f32 = 293.15;
 
 /// Un point du liquide : un volume fixe, sa vitesse et son mouvement autour de lui.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Parcel {
     pub at: Vec3,
     pub velocity: Vec3,
@@ -39,11 +42,28 @@ pub struct Parcel {
     pub kelvin: f32,
     /// Temps passé à la surface (s).
     pub bared: f32,
+    /// Volume, en particules ordinaires : au cœur du liquide, une seule en vaut huit.
+    pub weight: f32,
+}
+
+impl Default for Parcel {
+    fn default() -> Self {
+        Self {
+            at: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            spin: [Vec3::ZERO; 3],
+            kelvin: 0.0,
+            bared: 0.0,
+            weight: 1.0,
+        }
+    }
 }
 
 impl Parcel {
-    /// Une seule particule pour deux ; `share` : part de la seconde.
-    fn joined(&self, other: &Self, share: f32) -> Self {
+    /// Une seule particule pour deux : même volume, même élan, même centre.
+    fn joined(&self, other: &Self) -> Self {
+        let weight = self.weight + other.weight;
+        let share = other.weight / weight;
         let mix = |a: f32, b: f32| a + (b - a) * share;
         Self {
             at: self.at.lerp(other.at, share),
@@ -51,6 +71,47 @@ impl Parcel {
             spin: std::array::from_fn(|a| self.spin[a].lerp(other.spin[a], share)),
             kelvin: mix(self.kelvin, other.kelvin),
             bared: mix(self.bared, other.bared),
+            weight,
+        }
+    }
+
+    /// Deux moitiés de part et d'autre du centre, avec le mouvement connu autour de lui. `n` choisit
+    /// la direction.
+    fn halves(&self, far: f32, n: u32) -> [Self; 2] {
+        let y = 2.0 * spread(n, 0.754_877_666) - 1.0;
+        let (sin, cos) = (spread(n, 0.569_840_29) * std::f32::consts::TAU).sin_cos();
+        let flat = (1.0 - y * y).max(0.0).sqrt();
+        let step = Vec3::new(flat * cos, y, flat * sin) * far;
+        let change = Vec3::from_array(self.spin.map(|s| s.dot(step)));
+        [-1.0, 1.0].map(|side| Self {
+            at: self.at + step * side,
+            velocity: self.velocity + change * side,
+            weight: self.weight / 2.0,
+            ..*self
+        })
+    }
+
+    /// Refait des particules ordinaires, dans le cube que celle-ci occupait.
+    fn split(&self, cell: f32, n: u32, out: &mut Vec<Self>) {
+        if self.weight == HEAVY {
+            // Deux par côté, comme un liquide neuf.
+            for k in 0..8_u32 {
+                let side = |bit: u32| if k >> bit & 1 == 1 { 0.25 } else { -0.25 };
+                let step = Vec3::new(side(0), side(1), side(2)) * cell;
+                out.push(Self {
+                    at: self.at + step,
+                    velocity: self.velocity + Vec3::from_array(self.spin.map(|s| s.dot(step))),
+                    weight: 1.0,
+                    ..*self
+                });
+            }
+        } else if self.weight > 1.0 {
+            let far = 0.25 * cell * (self.weight / 2.0).cbrt();
+            for (k, half) in (1_u32..).zip(self.halves(far, n)) {
+                half.split(cell, n.wrapping_mul(2).wrapping_add(k), out);
+            }
+        } else {
+            out.push(*self);
         }
     }
 }
@@ -146,7 +207,14 @@ impl Bulk {
     /// Volume total (m³).
     #[must_use]
     pub fn volume(&self) -> f32 {
-        (self.parcels.len() as f32 + self.rest) * self.parcel_volume()
+        let count: f64 = self.parcels.iter().map(|p| f64::from(p.weight)).sum();
+        (count + f64::from(self.rest)) as f32 * self.parcel_volume()
+    }
+
+    /// `true`, le réglage de départ : le cœur du liquide se calcule plus gros que ses bords. `false`
+    /// calcule tout au plus fin, pour comparer.
+    pub fn ease_core(&mut self, eases: bool) {
+        self.grid.eases = eases;
     }
 
     /// Le décor a changé : les parois seront relevées de nouveau.
@@ -228,19 +296,27 @@ impl Bulk {
             .map(|(_, n)| self.parcels[*n as usize])
             .peekable();
         while let Some(p) = left.next() {
-            if let Some(q) = left.next_if(|q| q.at.distance_squared(p.at) < near * near) {
-                merged.push(p.joined(&q, 0.5));
+            if p.weight > 1.0 {
+                // Une grosse garde son volume, compté dans la nouvelle unité.
+                merged.push(p);
+            } else if let Some(q) =
+                left.next_if(|q| q.weight == 1.0 && q.at.distance_squared(p.at) < near * near)
+            {
+                merged.push(p.joined(&q));
             } else if let Some(q) = alone.take() {
                 // Deux isolées : l'une prend le volume de l'autre, sans quitter sa place.
                 merged.push(Parcel {
                     at: p.at,
-                    ..p.joined(&q, 0.5)
+                    ..p.joined(&q)
                 });
             } else {
                 alone = Some(p);
             }
         }
         self.rest /= 2.0;
+        for p in &mut merged {
+            p.weight /= 2.0;
+        }
         if let Some(p) = alone {
             // La moitié qui manque à cette dernière est prise sur les prochaines gouttes.
             merged.push(p);
@@ -258,16 +334,10 @@ impl Bulk {
         for p in &self.parcels {
             self.released = self.released.wrapping_add(1);
             let n = self.released;
-            let y = 2.0 * spread(n, 0.754_877_666) - 1.0;
-            let (sin, cos) = (spread(n, 0.569_840_29) * std::f32::consts::TAU).sin_cos();
-            let flat = (1.0 - y * y).max(0.0).sqrt();
-            let step = Vec3::new(flat * cos, y, flat * sin) * far;
-            let change = Vec3::from_array(p.spin.map(|s| s.dot(step)));
-            for side in [-1.0, 1.0] {
+            for half in p.halves(far * p.weight.cbrt(), n) {
                 split.push(Parcel {
-                    at: p.at + step * side,
-                    velocity: p.velocity + change * side,
-                    ..*p
+                    weight: 2.0 * half.weight,
+                    ..half
                 });
             }
         }
@@ -278,8 +348,10 @@ impl Bulk {
 
     /// Change le volume des cellules, déjà fait pour les particules.
     fn resize(&mut self, times: f32) {
+        let eases = self.grid.eases;
         self.cell *= times.cbrt();
         self.grid = Grid::new(self.cell);
+        self.grid.eases = eases;
         for owed in &mut self.owed {
             *owed /= times;
         }
@@ -360,6 +432,7 @@ impl Bulk {
         };
         self.grid.fit(&mut self.parcels, &self.nozzles, &whole);
         self.grid.gather(&self.parcels, &self.liquid);
+        self.grid.ease(&mut self.parcels);
         self.grid.stiffen(&self.liquid);
         self.grid.push(self.gravity * dt);
         self.grid.pull_surface(&self.liquid);

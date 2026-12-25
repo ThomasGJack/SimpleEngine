@@ -6,7 +6,7 @@ use glam::Vec3;
 
 use super::Liquid;
 use super::grid::{AXES, BLOCK, CELLS, Grid};
-use super::pressure::solve;
+use super::pressure::{by_diagonal, solve};
 
 const CHUNK: usize = 8192;
 const NONE: u32 = u32::MAX;
@@ -216,7 +216,6 @@ impl Grid {
         let rounds = solve(
             &mut x,
             &goal,
-            |i| 1.0 / rows[i].diagonal,
             &mut stress,
             |stress, v| {
                 se_core::par_fill(&strains, stress, CHUNK, |_, s| {
@@ -236,6 +235,7 @@ impl Grid {
                 }
                 sum
             },
+            by_diagonal(|i| 1.0 / rows[i].diagonal),
             (ROUNDS, ERROR),
         );
         for drag in &mut self.drag {
