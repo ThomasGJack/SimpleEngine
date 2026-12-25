@@ -17,7 +17,7 @@ use crate::step::Fallen;
 
 /// Composants d'une pièce porteuse que la base de données garde en plus de la pièce : sa
 /// matière, puis ce qu'il en reste une fois brisée ou tombée.
-pub const SAVED: [&str; 13] = [
+pub const SAVED: [&str; 14] = [
     "StructurePart",
     "Breakable",
     "RealMaterial",
@@ -30,6 +30,7 @@ pub const SAVED: [&str; 13] = [
     "Rubble",
     "RubbleShards",
     "StructureWear",
+    "Fissures",
     "Fallen",
 ];
 

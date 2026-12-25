@@ -34,6 +34,62 @@ pub enum Cut {
     Splinters,
     /// Tronçons droits, le long de chaque axe : métal rompu.
     Slices([u8; 3]),
+    /// Petits dés, tant de par carré de 5 cm : verre trempé. Au-delà du nombre de morceaux
+    /// permis, un morceau est un paquet de dés encore serrés, qui s'égrène en tombant.
+    Dice(u16),
+}
+
+/// Sens des fibres d'un bois, dans le repère de l'objet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Grain {
+    /// Le long de X.
+    X,
+    /// Le long de Y.
+    Y,
+    /// Le long de Z.
+    Z,
+}
+
+/// Façon dont une fissure court.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrackKind {
+    /// Un plan qui coupe la pièce et monte depuis sa face tendue : poutre, planche, pied d'un
+    /// mur.
+    #[default]
+    Line,
+    /// Des rayons et des cercles autour du point touché : vitre, dalle.
+    Star,
+}
+
+/// Fissure visible d'un objet encore d'un seul tenant.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fissure {
+    /// Où elle est née, depuis le centre de la forme (repère de l'objet, m).
+    pub at: Vec3,
+    /// Sens de la charge qui l'a ouverte (repère de l'objet, normé) : la face tendue est de ce
+    /// côté.
+    pub push: Vec3,
+    /// Longueur (m) atteinte autour de `at`.
+    pub reach: f32,
+    /// Part de l'épaisseur déjà coupée (0 à 1).
+    pub depth: f32,
+    /// Forme.
+    #[serde(default)]
+    pub kind: CrackKind,
+}
+
+/// Fissures visibles et usure d'un objet cassable encore entier. Une fissure naît au point le
+/// plus chargé, s'allonge avec la charge et s'arrête quand la charge s'en va.
+#[derive(Component, Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Fissures {
+    /// Usure par les charges répétées (0 : neuf, 1 : rompu).
+    pub wear: f32,
+    /// Fissures, de la plus ancienne à la plus récente.
+    pub cracks: Vec<Fissure>,
 }
 
 impl Cut {
@@ -131,6 +187,9 @@ pub struct Breakable {
     /// bien avant la brique.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joint: Option<f32>,
+    /// Sens des fibres du bois ; absent : le long du plus grand côté.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grain: Option<Grain>,
     /// Graine de la découpe.
     pub seed: u32,
 }
@@ -143,6 +202,7 @@ impl Default for Breakable {
             anchors: Anchors::Bottom,
             strength: 1.0,
             joint: None,
+            grain: None,
             seed: 1,
         }
     }
@@ -193,6 +253,9 @@ pub struct Rubble {
     /// Découpe propre à la matière.
     #[serde(default, skip_serializing_if = "Cut::is_default")]
     pub cut: Cut,
+    /// Sens des fibres du bois ; absent : le long du plus grand côté.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grain: Option<Grain>,
     /// Armatures, en part de la section : elles dépassent des cassures.
     #[serde(default, skip_serializing_if = "Rubble::is_plain")]
     pub rebar: f32,
@@ -380,7 +443,7 @@ impl Default for DestructionSettings {
 }
 
 /// Noms des composants envoyés aux clients. Les poses voyagent à part (voir [`crate::stream`]).
-pub const REPLICATED: &[&str] = &["Breakable", "Rubble", "SoftBody", "Material3d"];
+pub const REPLICATED: &[&str] = &["Breakable", "Rubble", "SoftBody", "Material3d", "Fissures"];
 
 /// Enregistre les composants (sans effet s'ils le sont déjà).
 ///
@@ -393,6 +456,7 @@ pub fn register_destruction_components(registry: &mut ComponentRegistry) -> Resu
     registry.register::<Breakable>("Breakable")?;
     registry.register::<Rubble>("Rubble")?;
     registry.register::<RubbleShards>("RubbleShards")?;
+    registry.register::<Fissures>("Fissures")?;
     registry.register::<SoftBody>("SoftBody")?;
     registry.register::<SoftShape>("SoftShape")?;
     registry.register::<StructurePart>("StructurePart")?;

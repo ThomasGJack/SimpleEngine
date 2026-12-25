@@ -10,6 +10,7 @@
 pub mod authoring;
 mod burden;
 pub mod components;
+pub mod fissure;
 pub mod geometry;
 pub mod ground;
 pub mod lab;
@@ -31,9 +32,9 @@ pub use authoring::{
     describe_state, hit, object_command, settings_command, soft_command,
 };
 pub use components::{
-    Anchors, Breakable, Crack, Cut, DestructionSettings, LooseShard, REPLICATED, Rubble,
-    RubbleShards, SmoothMotion, SoftBody, SoftShape, Straight, StructurePart, StructureWear,
-    register_destruction_components,
+    Anchors, Breakable, Crack, CrackKind, Cut, DestructionSettings, Fissure, Fissures, Grain,
+    LooseShard, REPLICATED, Rubble, RubbleShards, SmoothMotion, SoftBody, SoftShape, Straight,
+    StructurePart, StructureWear, register_destruction_components,
 };
 pub use pattern::{Pattern, Shard, half_extents, thinnest};
 pub use soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};

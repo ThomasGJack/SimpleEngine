@@ -14,12 +14,14 @@ use glam::Vec3;
 use se_matter::{Library, Material, Property};
 use serde::Serialize;
 
-use crate::components::{Anchors, Breakable, Rubble};
+use crate::components::{Anchors, Breakable, Grain, Rubble};
 use crate::pattern::{half_extents, thinnest};
 
 /// Part de l'énergie d'un choc qui ouvre des fissures ; le reste part en mouvement, en son et
 /// en chaleur. Valeur estimée : elle ne règle que le nombre de morceaux.
 const CRACK_SHARE: f64 = 0.05;
+/// Gain de résistance le plus fort sous un choc : 1,5 à 2 mesuré à 100 /s.
+const DYNAMIC: f64 = 2.0;
 /// Résistance gardée par un objet déjà fissuré, morceaux encore coincés entre eux (estimée).
 pub const CRACKED: f32 = 0.3;
 /// Sous cette rigidité (Pa), une matière plie ou s'écrase au lieu de se briser.
@@ -44,6 +46,13 @@ pub struct Brittle {
     pub crack_energy: f64,
     /// Densité (kg/m³).
     pub density: f64,
+    /// Compression de surface d'un verre trempé (Pa), comprise dans `bending` ; 0 ailleurs.
+    pub temper: f64,
+    /// Verre feuilleté : ses éclats restent collés à un film.
+    pub laminated: bool,
+    /// Bois : résistance à la traction en travers des fibres (Pa).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub across: Option<f64>,
     /// Valeurs jamais mesurées pour ce matériau, avec ce qui est pris à la place.
     pub assumptions: Vec<String>,
 }
@@ -96,6 +105,15 @@ pub(crate) fn value(
 }
 
 impl Brittle {
+    /// Énergie (J/m²) d'une fissure lancée. Dans le verre, elle court à plus d'un kilomètre par
+    /// seconde et se divise dès que sa ténacité apparente atteint environ deux fois celle du
+    /// départ (Döll, 1975 : 2 à 4) : elle coûte alors quatre fois plus.
+    #[must_use]
+    pub fn running(&self) -> f64 {
+        let glassy = matches!(self.family.as_str(), "glass" | "ceramic" | "ice");
+        self.crack_energy * if glassy { 4.0 } else { 1.0 }
+    }
+
     /// Vitesse du son dans la matière (m/s).
     fn sound(&self) -> f64 {
         (self.young / self.density.max(1.0)).sqrt()
@@ -150,11 +168,29 @@ impl Brittle {
             })
             * 1e6;
         let density = library.physics(material, false).density.value;
+        // Une trempe ferme les rayures de la surface : il faut d'abord la vaincre.
+        let temper = material
+            .value(Property::SurfaceCompression)
+            .map_or(0.0, |v| v * 1e6);
+        let across = (material.family == "wood")
+            .then(|| {
+                value(
+                    library,
+                    material,
+                    Property::TensileStrengthPerpendicular,
+                    &mut notes,
+                )
+            })
+            .flatten()
+            .map(|v| v * 1e6);
         Ok(Self {
             material: material.id.clone(),
             family: material.family.clone(),
-            bending,
-            shear,
+            bending: bending + temper,
+            shear: shear + temper,
+            temper,
+            laminated: material.tags.iter().any(|t| t == "laminated_glass"),
+            across,
             young,
             poisson: material.value(Property::PoissonRatio).unwrap_or(0.25),
             crack_energy: toughness * toughness / young,
@@ -338,6 +374,7 @@ impl Resistance {
             breakable.strength,
             breakable.joint,
         )
+        .along(half, breakable.grain)
     }
 
     /// Résistance de ce qui tient encore d'un objet fissuré.
@@ -351,6 +388,20 @@ impl Resistance {
             rubble.strength * CRACKED,
             rubble.joint,
         )
+        .along(half_extents(&rubble.shape), rubble.grain)
+    }
+
+    /// Bois taillé en travers : ses fibres ne vont pas d'un appui à l'autre, et il se fend
+    /// entre elles.
+    fn along(mut self, half: Vec3, grain: Option<Grain>) -> Self {
+        if let (Some(grain), Some(across)) = (grain, self.matter.across)
+            && half[grain as usize] < 0.7 * half.max_element()
+        {
+            let share = (across / self.matter.bending).min(1.0);
+            self.limit *= share;
+            self.shear = self.shear.min(self.limit);
+        }
+        self
     }
 
     /// Matière.
@@ -419,6 +470,12 @@ impl Resistance {
     #[must_use]
     pub fn is_plate(&self) -> bool {
         matches!(self.form, Form::Plate { .. })
+    }
+
+    /// Mur debout, tenu par son seul pied.
+    #[must_use]
+    pub fn stands_on_foot(&self) -> bool {
+        self.cantilever.is_some()
     }
 
     /// Force maximale (N) d'un choc, et rayon du contact (m).
@@ -506,11 +563,45 @@ impl Resistance {
         if force < limit || force <= 0.0 {
             return None;
         }
-        let taken = absorbed(limit, stiffness).min(energy);
+        // La fissure met du temps à courir : sous un choc vif, la charge monte encore pendant ce
+        // temps, au plus au double (résistance dynamique du verre et du béton).
+        let taken = absorbed(force.min(DYNAMIC * limit), stiffness).min(energy);
         let failure = self.failure(force, r0, energy, taken);
         // Une force brève ne suffit pas : il faut aussi l'énergie d'ouvrir la première fissure
         // traversante (Griffith).
         (energy >= self.crack_energy(f64::from(failure.radius))).then_some(failure)
+    }
+
+    /// Part de la charge de rupture atteinte par un choc (1 : il casse).
+    #[must_use]
+    pub fn strain_of(&self, impact: &Impact, height: f32) -> f64 {
+        let (force, r0) = self.impact_force(impact);
+        force / self.breaking_force(r0, f64::from(height)).max(1e-9)
+    }
+
+    /// Rupture d'un objet usé par des chocs trop faibles pour le casser d'un coup.
+    #[must_use]
+    pub fn worn_out(&self, impact: &Impact) -> Failure {
+        let (force, r0) = self.impact_force(impact);
+        let energy = 0.5 * f64::from(impact.mass) * f64::from(impact.speed).powi(2);
+        self.failure(force, r0, energy, energy)
+    }
+
+    /// Énergie (J) que prend le film d'un verre feuilleté avant qu'un corps de rayon `radius`
+    /// (m) le traverse. EN 356, classe P2A (deux feuilles de 0,38 mm) : une bille de 10 cm et
+    /// 4,11 kg lâchée de 3 m, trois fois de suite, ne passe pas.
+    #[must_use]
+    pub fn film(radius: f32) -> f32 {
+        3.0 * 4.11 * 9.81 * 3.0 * radius.min(0.5) / 0.05
+    }
+
+    /// Épaisseur de la plaque ou de la paroi (m), ou profondeur du bloc.
+    #[must_use]
+    pub fn thickness(&self) -> f64 {
+        match self.form {
+            Form::Plate { thick, .. } => thick,
+            Form::Block { depth, .. } => depth,
+        }
     }
 
     /// Ce que fait une onde de choc de surpression `pressure` (Pa) et d'impulsion `impulse`
@@ -643,17 +734,43 @@ impl Resistance {
         (self.limit * self.limit / (18.0 * self.matter.young) * f64::from(volume)) as f32
     }
 
-    /// Nombre de morceaux que l'énergie peut payer.
+    /// Nombre de morceaux d'une rupture : toute l'énergie prise à ce qui frappe ouvre des
+    /// fissures. Une onde de choc ou une charge posée n'en donne qu'une part.
+    #[must_use]
+    pub fn shards(&self, failure: &Failure, max: u16) -> u16 {
+        if failure.absorbed > 0.0 {
+            self.paid(f64::from(failure.absorbed), max)
+        } else {
+            self.pieces(failure.energy, max)
+        }
+    }
+
+    /// Nombre de morceaux que l'énergie d'une onde ou d'une charge peut payer.
     #[must_use]
     pub fn pieces(&self, energy: f32, max: u16) -> u16 {
-        let area = CRACK_SHARE * f64::from(energy) / self.matter.crack_energy;
+        self.paid(CRACK_SHARE * f64::from(energy), max)
+    }
+
+    /// Morceaux dont les fissures coûtent `energy` joules.
+    fn paid(&self, energy: f64, max: u16) -> u16 {
+        let area = energy / self.matter.running();
+        let (length, least) = match self.matter.family.as_str() {
+            // En étoile, les petits éclats se serrent autour du choc.
+            "glass" => (1.3, 12),
+            // Une planche se rompt en quelques longues échardes.
+            "wood" => (3.0, 4),
+            _ => (1.45, 12),
+        };
         let count = match self.form {
-            // Longueur des fissures d'un pavage de N cellules sur une aire S : 2·√(N·S).
-            Form::Plate { short, long, thick } => (area / (2.0 * thick)).powi(2) / (short * long),
+            // Longueur des fissures de N cellules sur une aire S : `length`·√(N·S), mesurée sur
+            // nos découpes.
+            Form::Plate { short, long, thick } => {
+                (area / (length * thick)).powi(2) / (short * long)
+            }
             // Fissures entre N blocs dans un volume V : 3·N^⅓·V^⅔.
             Form::Block { .. } => (area / (3.0 * self.volume.powf(2.0 / 3.0))).powi(3),
         };
-        (count.min(1e6) as u32).clamp(12, u32::from(max.max(12))) as u16
+        (count.min(1e6) as u32).clamp(least, u32::from(max.max(12))) as u16
     }
 }
 

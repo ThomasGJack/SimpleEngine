@@ -259,6 +259,22 @@ impl Specimen {
         }
     }
 
+    /// Montée de la charge jusqu'à son maximum.
+    #[must_use]
+    pub fn rise(&self) -> Vec<Point> {
+        let mut beam = Beam::new(self.clone());
+        let step = 0.04 * beam.unit();
+        let mut points = vec![Point::default()];
+        for _ in 0..400 {
+            let p = beam.advance(step);
+            if p.force < points[points.len() - 1].force {
+                break;
+            }
+            points.push(p);
+        }
+        points
+    }
+
     /// Aire de la section (m²).
     #[must_use]
     pub fn area(&self) -> f64 {

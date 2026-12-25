@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::components::{
-    Anchors, Breakable, DestructionSettings, Rubble, RubbleShards, SoftBody, SoftShape,
+    Anchors, Breakable, DestructionSettings, Grain, Rubble, RubbleShards, SoftBody, SoftShape,
     StructurePart,
 };
 use crate::soft::{DEFAULT_SOFT_MATTER, SoftMatter, Softs};
@@ -141,6 +141,8 @@ pub struct ObjectRequest {
     pub strength: Option<f32>,
     /// Résistance des joints (MPa) ; 0 : sans joint.
     pub joint: Option<f32>,
+    /// Sens des fibres du bois.
+    pub grain: Option<Grain>,
     /// Graine de la découpe.
     pub seed: Option<u32>,
     /// Corps qui tombe et se pousse, à la création.
@@ -530,6 +532,9 @@ pub fn object_command(
         }
     }
     tune(&mut breakable, &request)?;
+    if request.repair {
+        draft.drop(&["Fissures"]);
+    }
     let material = draft
         .after
         .get("RealMaterial")
@@ -571,6 +576,7 @@ fn tune(b: &mut Breakable, request: &ObjectRequest) -> Result<(), String> {
         b.strength = within("strength", strength, 0.0, 100.0)?;
     }
     b.anchors = request.anchors.unwrap_or(b.anchors);
+    b.grain = request.grain.or(b.grain);
     b.seed = request.seed.unwrap_or(b.seed);
     Ok(())
 }
@@ -624,6 +630,7 @@ pub(crate) fn mend(draft: &mut Draft, rubble: &Rubble, scale: Vec3) -> Result<Br
         anchors: rubble.anchors,
         strength: rubble.strength.max(1.0),
         joint: rubble.joint,
+        grain: rubble.grain,
         seed: rubble.seed,
     })
 }
