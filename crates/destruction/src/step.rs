@@ -156,15 +156,14 @@ const HULLS_PER_TASK: usize = 4;
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
     se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
         let points = shard.shape.points();
-        let points: Vec<rp::Vector> = points.iter().map(|p| v(*p)).collect();
-        let held = rp::SharedShape::convex_hull(&points);
-        // La même, un peu plus petite : inutile de chercher deux fois l'enveloppe.
-        let loose = held
-            .as_ref()
-            .and_then(|h| h.as_convex_polyhedron())
-            .and_then(|h| h.clone().scaled(v(Vec3::splat(SHRINK))))
-            .map(rp::SharedShape::new);
-        Hulls { held, loose }
+        let hull = |scale: f32| {
+            let points: Vec<rp::Vector> = points.iter().map(|p| v(*p * scale)).collect();
+            rp::SharedShape::convex_hull(&points)
+        };
+        Hulls {
+            held: hull(1.0),
+            loose: hull(SHRINK),
+        }
     })
 }
 
