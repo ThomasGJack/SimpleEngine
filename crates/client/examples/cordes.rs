@@ -244,8 +244,8 @@ fn main() -> Result<()> {
                 height: 900,
                 center: None,
                 view_height: None,
-                eye: Some(eye.into()),
-                look_at: Some(look_at.into()),
+                eye: Some(eye),
+                look_at: Some(look_at),
             };
             let png = capturer
                 .capture(&mut engine, &view)
