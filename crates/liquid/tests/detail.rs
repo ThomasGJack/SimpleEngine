@@ -384,3 +384,129 @@ fn an_hour_of_falls_that_open_and_close_loses_nothing() {
     assert!(turns > (hours * 150.0) as i32, "{turns} passages");
     assert!(worst < 1e-3, "{worst}");
 }
+
+/// Boîte ouverte vers le haut : `inner` de côté et `tall` de haut, origine au fond.
+fn pail(inner: f32, tall: f32) -> Collider3d {
+    let (half, wall) = (inner / 2.0, 0.01);
+    let part = |offset: [f32; 3], half: [f32; 3]| ShapePart3d {
+        shape: ColliderShape3d::Box {
+            half_extents: Vec3::from(half),
+        },
+        offset: Vec3::from(offset),
+        rotation: Vec3::ZERO,
+    };
+    let (out, up) = (half + wall, tall / 2.0);
+    Collider3d::new(ColliderShape3d::Compound {
+        parts: vec![
+            part(
+                [0.0, -wall, 0.0],
+                [half + 2.0 * wall, wall, half + 2.0 * wall],
+            ),
+            part([out, up, 0.0], [wall, up, half + 2.0 * wall]),
+            part([-out, up, 0.0], [wall, up, half + 2.0 * wall]),
+            part([0.0, up, out], [half, up, wall]),
+            part([0.0, up, -out], [half, up, wall]),
+        ]
+        .into(),
+    })
+}
+
+/// Un barrage cède, l'eau tombe en cascade, coule au pied et remplit un seau, que l'on vide dans un
+/// verre : nappe, volume, nappe, et tout est compté.
+#[test]
+fn water_goes_from_the_dam_to_the_glass() {
+    let mut engine = engine(12_000);
+    let stones = [
+        ([0.0, -0.51, 0.0], [10.0, 0.5, 10.0]),
+        ([-0.75, 0.25, 0.0], [0.75, 0.25, 0.25]),
+        ([0.75, 0.0, 0.0], [0.75, 0.01, 0.25]),
+        ([-1.525, 0.5, 0.0], [0.025, 0.5, 0.3]),
+        ([1.525, 0.5, 0.0], [0.025, 0.5, 0.3]),
+        ([0.0, 0.5, 0.275], [1.55, 0.5, 0.025]),
+        ([0.0, 0.5, -0.275], [1.55, 0.5, 0.025]),
+    ];
+    for (place, half) in stones {
+        block(&mut engine, Vec3::from(place), Vec3::from(half));
+    }
+    let flow = LiquidFlow {
+        edges: [FlowEdge::Wall; 4],
+        pools: vec![FlowPool {
+            level: 0.56,
+            min: [-1.5, -0.25],
+            max: [-0.5, 0.25],
+        }],
+        ..LiquidFlow::new([3.0, 0.5], 0.05)
+    };
+    let water = engine.world.spawn((flow, at(Vec3::ZERO))).id();
+    let kinematic = RigidBody3d::new(BodyKind::Kinematic);
+    let bucket = engine
+        .world
+        .spawn((at(Vec3::new(0.13, 0.04, 0.0)), pail(0.16, 0.16), kinematic))
+        .id();
+    let glass = Vec3::new(0.7, 0.04, 0.0);
+    let fixed = RigidBody3d::new(BodyKind::Fixed);
+    engine.world.spawn((at(glass), pail(0.2, 0.14), fixed));
+    engine.world.insert_resource(LiquidEye(Some(Eye::new(
+        glam::DVec3::new(1.2, 1.15, -1.05),
+        Vec3::new(-1.0, -0.7, 0.8),
+        1.0,
+        1920.0,
+        1080.0,
+    ))));
+    let within = |engine: &mut Engine, place: Vec3, half: f32| {
+        let mut query = engine.world.query::<&LiquidDrops>();
+        let points = (query.iter(&engine.world))
+            .filter_map(|d| d.flowing_skin(0.0))
+            .flat_map(|(_, shown, _)| shown.skin.points.iter().map(|p| p.at - place))
+            .filter(|p| p.x.abs() < half && p.z.abs() < half)
+            .map(|p| p.y)
+            .collect::<Vec<_>>();
+        points
+            .into_iter()
+            .filter(|y| *y > 0.0 && *y < 0.3)
+            .fold(0.0, f32::max)
+    };
+    let whole = |engine: &mut Engine| {
+        let mut query = engine.world.query::<&LiquidDrops>();
+        let falling: f64 = query.iter(&engine.world).map(LiquidDrops::volume).sum();
+        let sheet = engine.world.get::<FlowField>(water).unwrap().grid();
+        (sheet.volume() + falling, falling)
+    };
+    engine.tick();
+    engine.tick();
+    let (start, _) = whole(&mut engine);
+    let mut worst = 0.0_f64;
+    let mut go = |engine: &mut Engine, ticks: u32, pose: &dyn Fn(f32) -> (Vec3, f32)| {
+        for n in 1..=ticks {
+            let (place, tilt) = pose(n as f32 / ticks as f32);
+            let mut held = engine.world.get_mut::<Transform3d>(bucket).unwrap();
+            (held.translation, held.rotation.z) = (place, tilt);
+            engine.tick();
+            worst = worst.max((whole(engine).0 / start - 1.0).abs());
+        }
+    };
+    let foot = Vec3::new(0.13, 0.04, 0.0);
+    let above = Vec3::new(0.5, 0.36, 0.0);
+    go(&mut engine, 120, &|_| (foot, 0.0));
+    let filled = within(&mut engine, foot, 0.08);
+    let (_, falling) = whole(&mut engine);
+    println!(
+        "seau : {filled:.3} m d'eau, {:.2} l en volume",
+        falling * 1e3
+    );
+    go(&mut engine, 30, &|t| (foot + (above - foot) * t, 0.0));
+    let carried = within(&mut engine, above, 0.08);
+    go(&mut engine, 40, &|t| (above, -110.0 * t));
+    go(&mut engine, 30, &|_| (above, -110.0));
+    let drunk = within(&mut engine, glass, 0.1);
+    let (_, left) = whole(&mut engine);
+    println!(
+        "porté : {carried:.3} m ; verre : {drunk:.3} m, {:.2} l en volume ; écart {:.5} %",
+        left * 1e3,
+        worst * 100.0
+    );
+    assert!(filled > 0.05, "le seau n'a que {filled} m d'eau");
+    assert!(carried > 0.05, "le seau s'est vidé en route : {carried} m");
+    assert!(drunk > 0.02, "le verre n'a que {drunk} m d'eau");
+    assert!(worst < 1e-3, "{worst}");
+}

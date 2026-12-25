@@ -493,6 +493,15 @@ enum Pool {
     },
 }
 
+/// `true` si un objet qui n'est pas du décor sépare `p` du sol `bed` : l'eau d'un seau posé dans une
+/// flaque reste dans le seau, même plus bas que la flaque.
+fn carried(p: Vec3, bed: f32, solids: &[NearSolid]) -> bool {
+    let foot = Vec3::new(p.x, bed.min(p.y - 1e-3), p.z);
+    (solids.iter())
+        .filter(|s| !s.fixed && s.meets(foot, p))
+        .any(|s| s.crossing(p, foot, 0.0).is_some())
+}
+
 impl Pool {
     /// `true` si une goutte de rayon `r` posée en `p` touche cette eau (ou le sol qui la porte).
     fn takes(&self, p: Vec3, r: f32, liquid: &str, solids: &[NearSolid]) -> bool {
@@ -506,7 +515,11 @@ impl Pool {
                 sheet.liquid == liquid
                     && inside
                     && match sheet.sample(p) {
-                        Some(s) => p.y - 1.3 * r <= s.surface && p.y + r >= s.bed - 0.1,
+                        Some(s) => {
+                            p.y - 1.3 * r <= s.surface
+                                && p.y + r >= s.bed - 0.1
+                                && !carried(p, s.bed, solids)
+                        }
                         None => solids.iter().any(|s| {
                             s.fixed
                                 && s.within(p, 1.5 * r)
@@ -522,6 +535,7 @@ impl Pool {
                         // Posée sur le sol, une goutte peut en être écartée d'un rien.
                         y - 1.3 * r <= view.grid().surface(x, z)
                             && y + r >= view.grid().bed(x, z) - 0.1
+                            && !carried(p, view.origin().y + view.grid().bed(x, z), solids)
                     })
             }
             Self::Tank {
