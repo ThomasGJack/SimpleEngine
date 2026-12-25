@@ -134,25 +134,19 @@ class Lieu:
                 xm, ym = (xa + xb) / 2, (ya + yb) / 2
                 if any(t[0] < xm < t[2] and t[1] < ym < t[3] for t in trous):
                     continue
-                ha, hb = yb, yb
                 if pignon:
                     pa, pb = pignon(xa), pignon(xb)
                     if max(pa, pb) <= ya + 1e-6:
                         continue
-                    ha, hb = min(yb, max(pa, ya)), min(yb, max(pb, ya))
-                    # La pente coupe la case : on la recoupe là où elle croise le haut ou le bas.
-                    for lim in (ya, yb):
-                        if (pa - lim) * (pb - lim) < -1e-9:
-                            xc = xa + (xb - xa) * (lim - pa) / (pb - pa)
-                            for u, w in ((xa, xc), (xc, xb)):
-                                hu, hw = np.clip(pignon(u), ya, yb), np.clip(pignon(w), ya, yb)
-                                if max(hu, hw) > ya + 1e-6:
-                                    quads.append([(u, ya, z), (w, ya, z), (w, hw, z), (u, hu, z)])
-                            break
-                    else:
-                        quads.append([(xa, ya, z), (xb, ya, z), (xb, hb, z), (xa, ha, z)])
+                    # La pente coupe la case : on la recoupe là où elle croise le bas et le haut.
+                    coupes = [xa, xb] + [xa + (xb - xa) * (lim - pa) / (pb - pa) for lim in (ya, yb) if (pa - lim) * (pb - lim) < -1e-9]
+                    coupes.sort()
+                    for u, w in zip(coupes[:-1], coupes[1:]):
+                        hu, hw = np.clip(pignon(u), ya, yb), np.clip(pignon(w), ya, yb)
+                        if max(hu, hw) > ya + 1e-6:
+                            quads.append([(u, ya, z), (w, ya, z), (w, hw, z), (u, hu, z)])
                     continue
-                quads.append([(xa, ya, z), (xb, ya, z), (xb, hb, z), (xa, ha, z)])
+                quads.append([(xa, ya, z), (xb, ya, z), (xb, yb, z), (xa, yb, z)])
         self.faces(m, quads, c)
 
     def sous(self, place, angle=0.):
