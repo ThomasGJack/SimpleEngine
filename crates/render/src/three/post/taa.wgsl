@@ -162,11 +162,15 @@ fn fs_taa(in: FsIn) -> @location(0) vec4<f32> {
     // Phase 121 : ni la vue, ni la scène ne changent, et la lumière vient des rayons. Vraie moyenne
     // des images, comme la référence : aucun historique à corriger.
     if post.exposure2.w > 0.0 {
-        // L'échantillon le plus proche seul : la gigue le promène dans tout le pixel, et leur moyenne
-        // couvre exactement ce pixel. Le noyau, plus large, faisait déborder le côté clair d'un
-        // contour sur son côté sombre. Scène rendue plus petite : il comble les trous, on le garde.
+        // Sur un contour, l'échantillon le plus proche seul : la gigue le promène dans tout le pixel,
+        // et leur moyenne couvre exactement ce pixel. Le noyau, plus large, faisait déborder le côté
+        // clair sur le côté sombre. Ailleurs, il efface du grain sans rien flouter. Scène rendue plus
+        // petite : il comble les trous, on le garde partout.
         let kept = textureSampleLevel(aux1_tex, lin_sampler, target_uv, 0.0).rgb;
-        let now = select(current, own_sample, max(out_per_in.x, out_per_in.y) < 1.01);
+        let average = m1.x / 9.0;
+        let contrast = sqrt(max(m2.x / 9.0 - average * average, 0.0)) / max(average, 1e-4);
+        let edge = smoothstep(0.05, 0.2, contrast) * f32(max(out_per_in.x, out_per_in.y) < 1.01);
+        let now = mix(current, own_sample, edge);
         return vec4<f32>(mix(kept, now, post.exposure2.w), alpha);
     }
     let mean = m1 / 9.0;
