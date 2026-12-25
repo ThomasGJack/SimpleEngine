@@ -207,10 +207,10 @@ fn swirl(p: &VolumeParams, cell: f32) -> [f32; 2] {
     let finer = (length / cell / SWIRL_FINENESS).clamp(0.5, 1.7);
     let force = FIRE_SWIRL * turbulence * (9.81 / length).sqrt() * cell;
     // Une flamme haute et étroite (torche) aspire l'air par moins de cellules qu'un large foyer.
-    let narrow = slender(p).powf(3.3).clamp(0.9, 1.3);
+    let narrow = slender(p).powf(1.6).clamp(0.9, 1.2);
     let plume = (0.5 * finer.powf(-1.2)).min(0.6 * finer);
     [
-        0.95 * force * finer.powi(4).min(2.12) * narrow,
+        0.95 * force * finer.powi(4).min(3.1) * narrow,
         force * plume,
     ]
 }

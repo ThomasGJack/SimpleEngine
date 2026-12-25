@@ -87,7 +87,7 @@ fn out_of_grid(p: vec3<f32>) -> bool {
 const FLICKER: f32 = 2.24;
 const STIR: f32 = 1.2;
 // Au-delà de cet écart avec l'air (K), le gaz est dans la flamme ou juste au-dessus.
-const FLAME_EXCESS: f32 = 250.0;
+const FLAME_EXCESS: f32 = 400.0;
 // Absorption moyenne (Planck) des gaz brûlés purs, CO₂ et H₂O (1/m).
 const GAS_ABSORPTION: f32 = 0.1;
 // Absorption moyenne de la suie par kelvin (m²/kg/K) : 1186 f T, suie à 1800 kg/m³.
