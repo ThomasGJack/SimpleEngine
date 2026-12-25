@@ -6001,6 +6001,7 @@ version = "0.2.2"
 dependencies = [
  "bevy_ecs",
  "bevy_platform",
+ "bevy_tasks",
  "glam 0.34.3",
  "se_compat",
  "se_ecs_derive",

@@ -2618,6 +2618,31 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Portée des dérivations | Seulement ce que le moteur utilise ; les autres (`Bundle`, `SystemParam`, `QueryData`…) refusent avec un message qui dit quoi écrire | Moins de code à maintenir, et jamais d'erreur sur un crate introuvable |
 | Nom d'erreur | `se_ecs::error::SystemError` au lieu de `BevyError` | Le nom d'origine ne sort pas de `se_ecs` |
 | Dépendances de `se_ecs_derive` | `syn`, `quote`, `proc-macro2` | Outils habituels des dérivations, déjà compilés par `serde` ; rien n'entre dans les programmes livrés |
+| Banc de l'ECS (étape 2) | `banc_ecs`, à part de `banc_cpu` ; un processus par nombre de fils | `banc_cpu` mesure des règles du jeu ; le nombre de fils ne se choisit qu'une fois par processus |
+| Part de l'ECS dans le tick | Relevée au profileur, en temps de calcul de tous les fils, pas en durée du tick | Le code de l'ECS est fondu dans les systèmes par le compilateur : un chronomètre par étape ne le voit pas |
+| Ordre des améliorations de l'étape 3 | D'abord le lancement des systèmes en parallèle, puis la suppression et l'ajout ou le retrait de composants à un million d'objets | Ce que le premier relevé désigne ; à confirmer sur le PC fixe |
+
+Premier relevé de l'étape 2, le 25 décembre 2026, sur une machine de 4 cœurs dans le nuage (indicatif ; les mesures qui comptent se font sur le PC fixe) :
+
+| Opération, 1 fil | 100 000 objets | 1 000 000 d'objets |
+|---|---|---|
+| Créer un par un, par objet | 78 ns | 86 ns |
+| Créer par lot | 44 ns | 46 ns |
+| Supprimer dans le désordre | 171 ns | 409 ns |
+| Parcourir en lecture | 1,4 ns | 3,5 ns |
+| Accès au hasard | 13 ns | 53 ns |
+| Ajouter puis retirer un composant | 209 ns | 577 ns |
+| Trouver ce qui a changé | 0,5 ns | 0,5 ns |
+
+Lancer un système vide coûte environ 50 ns sur un fil, et 5 à 6 µs avec l'exécuteur parallèle : 100 systèmes prennent alors 0,6 ms par tick.
+
+| Partie mesurée | Part de l'ECS | Le reste |
+|---|---|---|
+| `banc_cpu`, ville de 1,06 million d'objets, 1 fil | 3,4 % | Navigation 93 % |
+| `banc_cpu`, foule de 20 000 marcheurs, 1 fil | 4,0 % | Navigation 87 % |
+| Ville RP sans joueur, partie lancée | 26 % | Ville vivante 22 %, circulation 16 % |
+
+Dans Ville RP, le quart des 26 % vient d'un seul endroit de notre code : `assign_ids` interroge à chaque tick tous les composants connus pour chaque objet sans identifiant, dont les ressources. Les quinze premières secondes d'une partie sont occupées par la mise en place du vent, exclue de ce relevé.
 
 ## Licences des briques embarquées — 2026-12-24
 
