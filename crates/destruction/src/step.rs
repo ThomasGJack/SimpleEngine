@@ -24,6 +24,7 @@ use se_liquid::{Basins, Solid};
 use se_matter::{Library, Property};
 use se_physics::convert::{from_exact, from_q, from_v, pose_at, pose_of, single, v};
 use se_physics::rapier3d::parry::query::ShapeCastOptions;
+use se_physics::rapier3d::parry::transformation::try_convex_hull;
 use se_physics::rapier3d::prelude as rp;
 use se_physics::{
     BodyKind, BulletImpacts, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask,
@@ -160,21 +161,25 @@ struct Hulls {
 /// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
 const CUT_PER_TICK: usize = 200;
 
-/// Morceaux dont un même cœur calcule les formes d'affilée.
-const HULLS_PER_TASK: usize = 4;
+/// Morceaux dont un même cœur calcule les formes d'affilée : en dessous, réveiller un autre cœur
+/// coûte plus qu'il ne fait gagner.
+const HULLS_PER_TASK: usize = 16;
 
 /// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
     se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
-        let points = shard.shape.points();
-        let hull = |scale: f32| {
-            let points: Vec<rp::Vector> = points.iter().map(|p| v(*p * scale)).collect();
-            rp::SharedShape::convex_hull(&points)
+        let points: Vec<rp::Vector> = shard.shape.points().iter().map(|p| v(*p)).collect();
+        let Ok((points, sides)) = try_convex_hull(&points) else {
+            return Hulls {
+                held: None,
+                loose: None,
+            };
         };
-        Hulls {
-            held: hull(1.0),
-            loose: hull(SHRINK),
-        }
+        // La même forme, à peine plus petite : ses faces ne sont pas à chercher de nouveau.
+        let small = points.iter().map(|p| v(from_v(*p) * SHRINK)).collect();
+        let held = rp::SharedShape::convex_mesh(points, &sides);
+        let loose = rp::SharedShape::convex_mesh(small, &sides);
+        Hulls { held, loose }
     })
 }
 
@@ -201,6 +206,8 @@ pub(crate) struct Live {
 #[derive(Resource, Default)]
 pub struct Ruins {
     pub(crate) live: BTreeMap<Entity, Live>,
+    /// Requête des objets brisés, gardée d'un tick à l'autre.
+    broken: Option<QueryState<Entity, With<Rubble>>>,
     matter: HashMap<String, Result<Brittle, String>>,
     pub(crate) library: Option<Library>,
     overload: HashMap<Entity, u8>,
@@ -521,8 +528,11 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     }
 }
 
-pub(crate) fn settings(world: &mut World) -> DestructionSettings {
-    let mut query = world.query::<&DestructionSettings>();
+/// Réglages de la scène. `query` est gardée d'un tick à l'autre plutôt que refaite à chaque fois.
+pub(crate) fn settings(
+    world: &World,
+    query: &mut QueryState<&'static DestructionSettings>,
+) -> DestructionSettings {
     query.iter(world).next().copied().unwrap_or_default()
 }
 
@@ -572,7 +582,11 @@ fn take_bullets(world: &mut World, ruins: &mut Ruins) {
 }
 
 /// Système exclusif : chocs du tick à venir.
-pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
+pub fn before_physics(
+    world: &mut World,
+    any: &mut QueryState<(), AnyBreakable>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         // `peek` d'abord : un monde sans destruction ne doit rien écrire.
         if world.get_resource::<Ruins>().is_some_and(|r| {
@@ -605,7 +619,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     with_ruins(world, |world, physics, ruins| {
         ruins.tick += 1;
         ruins.cut = 0;
@@ -686,7 +700,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
             .get_entity(*e)
             .is_ok_and(|e| e.contains::<Rubble>() || e.contains::<Fallen>())
     });
-    let mut query = world.query_filtered::<Entity, With<Rubble>>();
+    let mut query = (ruins.broken.take()).unwrap_or_else(|| world.query_filtered());
     let mut stale: Vec<Entity> = query
         .iter(world)
         .filter(|e| {
@@ -696,6 +710,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
                 .is_none_or(|l| l.seen != stamps(world, *e))
         })
         .collect();
+    ruins.broken = Some(query);
     stale.sort_unstable();
     // Au chargement d'une ville, tous les gravats se découpent au même tick : un par cœur.
     let mut uncut: Vec<(Entity, Rubble)> = stale
@@ -2238,14 +2253,18 @@ fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, g
 }
 
 /// Système exclusif : charges posées, état des morceaux et budget.
-pub fn after_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
+pub fn after_physics(
+    world: &mut World,
+    any: &mut QueryState<(), AnyBreakable>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         return;
     }
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     with_ruins(world, |world, physics, ruins| {
         hold_back(physics, ruins);
         settle(world, physics, ruins);
@@ -2957,4 +2976,40 @@ pub fn weaken(world: &mut World, entity: Entity, strength: f32) -> bool {
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::Cut;
+
+    #[test]
+    fn a_loose_shard_has_the_hull_of_its_smaller_points() {
+        for (cut, half) in [
+            (Cut::Radial, Vec3::new(0.6, 0.7, 0.003)),
+            (Cut::Splinters, Vec3::new(0.75, 0.015, 0.1)),
+            (Cut::Blocks, Vec3::new(1.5, 1.1, 0.1)),
+        ] {
+            for seed in 0..20 {
+                let pattern = Pattern::new(&Rubble {
+                    shape: ColliderShape3d::Box { half_extents: half },
+                    seed,
+                    cut,
+                    ..crate::pattern::tests::wall(40)
+                });
+                for (hull, shard) in hulls(&pattern).iter().zip(&pattern.shards) {
+                    let points = shard.shape.points();
+                    let small: Vec<_> = points.iter().map(|p| v(*p * SHRINK)).collect();
+                    let alone = rp::SharedShape::convex_hull(&small).unwrap();
+                    let (a, b) = (
+                        hull.loose.as_ref().unwrap().as_convex_polyhedron().unwrap(),
+                        alone.as_convex_polyhedron().unwrap(),
+                    );
+                    // Le même solide au bit près ; seul le numéro de ses faces peut changer.
+                    assert_eq!(a.points(), b.points(), "{cut:?}, graine {seed}");
+                    assert_eq!(a.faces().len(), b.faces().len(), "{cut:?}, graine {seed}");
+                }
+            }
+        }
+    }
 }

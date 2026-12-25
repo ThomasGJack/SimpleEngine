@@ -311,7 +311,11 @@ pub(crate) fn install(engine: &mut Engine) {
 }
 
 /// Système exclusif : un tick des structures.
-pub fn structure_step(world: &mut World, any: &mut QueryState<(), With<StructurePart>>) {
+pub fn structure_step(
+    world: &mut World,
+    any: &mut QueryState<(), With<StructurePart>>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         if world
             .get_resource::<Structures>()
@@ -324,7 +328,7 @@ pub fn structure_step(world: &mut World, any: &mut QueryState<(), With<Structure
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     world.resource_scope(|world, mut all: se_ecs::world::Mut<Structures>| {
         with_ruins(world, |world, physics, ruins| {
             refresh(world, physics, ruins, &mut all);

@@ -178,11 +178,21 @@ impl Convex {
             .collect()
     }
 
-    /// Garde la partie où `normal · p ≤ offset`. La coupe reçoit l'étiquette `tag`.
-    pub fn clip(&mut self, normal: Vec3, offset: f32, tag: u32) {
-        let mut rim: Vec<Vec3> = Vec::new();
+    /// Garde la partie où `normal · p ≤ offset`. La coupe reçoit l'étiquette `tag`. Renvoie
+    /// `false` si le plan ne touche pas le polyèdre, laissé tel quel.
+    pub fn clip(&mut self, normal: Vec3, offset: f32, tag: u32) -> bool {
+        let inside = |f: &Face| f.points.iter().all(|p| normal.dot(*p) - offset < 0.0);
+        // Le cas le plus courant d'une découpe : rien à refaire, rien à allouer.
+        if self.faces.iter().all(inside) {
+            return false;
+        }
+        let mut rim: Vec<Vec3> = Vec::with_capacity(16);
         let mut kept = Vec::with_capacity(self.faces.len() + 1);
-        for face in &self.faces {
+        for face in self.faces.drain(..) {
+            if inside(&face) {
+                kept.push(face);
+                continue;
+            }
             let n = face.points.len();
             let mut points = Vec::with_capacity(n + 1);
             for i in 0..n {
@@ -210,6 +220,7 @@ impl Convex {
         if let Some(points) = ordered_rim(&rim, normal) {
             self.faces.push(Face { points, tag });
         }
+        true
     }
 
     /// Volume et centre de masse.

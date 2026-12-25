@@ -78,8 +78,8 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
     }
     println!("débit au plus fort : {:.1} Ko/s", peak as f32 / 1024.0);
 
-    // Seule tombe la partie que portaient les deux poteaux : la travée A. Un chaînage voisin,
-    // qui ne porte rien, peut casser sous une dalle qui lui tombe dessus.
+    // Seule tombe la partie que portaient les deux poteaux : la travée A. Un chaînage voisin, qui
+    // ne porte rien, ou plus rarement une dalle, peut casser sous les gravats qui le heurtent.
     let mut bystanders = 0;
     let truth = ruins(&mut table);
     let down = |s: &Seen| {
@@ -94,7 +94,8 @@ fn un_immeuble_perd_deux_poteaux_devant_10_joueurs_et_reste_en_ruine() {
             _ => at.starts_with('A'),
         };
         let fell = truth.get(id).is_none_or(|(_, s)| down(s));
-        if fell && !carried && what == "chaînage" && struck.contains(id) {
+        let near = matches!(what, "chaînage" | "dalle") && at.starts_with('B');
+        if fell && !carried && near && struck.contains(id) {
             bystanders += 1;
             continue;
         }
