@@ -176,7 +176,7 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
     // « Mets plus de fumée à mes pneus » : gardé après une autre retouche.
     let tyres = rig.ok(
         "vehicle_tyres",
-        json!({ "id": id, "smoke": 2.0, "preview": "captures/derapage.wav", "ground": "gravel" }),
+        json!({ "id": id, "smoke": 2.0, "preview": "captures/derapage.wav", "ground": "gravier" }),
     );
     assert_eq!(tyres["wheels"].as_array().map(Vec::len), Some(4), "{tyres}");
     assert_eq!(tyres["effects"]["smoke"], 2.0, "{tyres}");
@@ -187,14 +187,19 @@ fn a_sentence_and_five_tweaks_give_a_complete_game() {
             .as_f64()
             .unwrap()
     };
-    assert!(check("asphalt") > check("grass") + 6.0, "{tyres}");
-    rig.ok("race_cars", json!({ "car": 1, "name": "Zoé" }));
+    assert!(check("enrobe") > check("herbe") + 6.0, "{tyres}");
+    rig.ok("race_cars", json!({ "car": 1, "name": "Lou" }));
     let id = mine(&mut rig);
     let tyres = rig.ok("vehicle_tyres", json!({ "id": id }));
     assert_eq!(tyres["effects"]["smoke"], 2.0, "{tyres}");
     let wrong = rig.call("vehicle_tyres", json!({ "id": id, "smoke": 9 }));
     assert!(wrong.is_err_and(|e| e.contains("smoke")));
+    // Redemander la même chose n'est pas une erreur.
+    rig.ok("vehicle_tyres", json!({ "id": id, "smoke": 2.0 }));
     rig.ok("vehicle_tyres", json!({ "id": id, "auto": true }));
+    let id = mine(&mut rig);
+    let tyres = rig.ok("vehicle_tyres", json!({ "id": id, "auto": true }));
+    assert_eq!(tyres["effects"]["smoke"], 1.0, "{tyres}");
     // « Appelle-le Turbo Island. »
     rig.ok("race_rules", json!({ "title": "Turbo Island" }));
 

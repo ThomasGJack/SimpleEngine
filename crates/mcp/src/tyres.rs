@@ -103,6 +103,9 @@ impl ToolContext<'_> {
                     .collect()
             })
             .unwrap_or_default();
+        // Redemander ce qui est déjà réglé ne change rien, et n'est pas une erreur.
+        let change = change && own != Some(effects);
+        let auto = auto && own.is_some();
         if let Some(car) = car.filter(|c| !c.traffic && (change || auto)) {
             // La voiture d'une course est refaite d'après ses réglages : ils portent les pneus.
             let tyres = if auto {
@@ -124,7 +127,7 @@ impl ToolContext<'_> {
                     value: to_value(&effects)?,
                 },
             )?;
-        } else if auto && own.is_some() {
+        } else if auto {
             self.execute(
                 client,
                 "vehicle_tyres",
