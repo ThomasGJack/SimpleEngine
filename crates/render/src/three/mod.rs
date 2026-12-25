@@ -29,6 +29,7 @@ mod budget;
 mod builtin;
 mod camera;
 mod clouds;
+mod cordage;
 mod cover;
 mod crowd;
 mod crowd_gpu;
@@ -80,6 +81,7 @@ pub use budget::{BudgetController, BudgetStats, MAX_BUDGET_LEVEL, apply_level, f
 pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
 pub use clouds::{CloudFlash, CloudMap, CloudScene, MAX_FLASHES, StratusLayer};
+pub use cordage::{CABLE_LAY, LINK_PITCH, ROPE_LAY};
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,
     CrowdModelId, CrowdPlanner, CrowdShape, DEBUG_FRIEND_COLOR, DEBUG_LEVEL_COLORS,
@@ -128,12 +130,14 @@ pub use myriade::{
     cluster_index, depth_slice,
 };
 pub use nature::{
-    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, LiquidKinds, LiquidLook,
-    MAX_TANK_LAYERS, NatureRenderer, PlanetBelow, Sky, TankLayer, TankSurface, WakeField,
-    WakeTable, WakeTrail, WaterSurface, fold_normal, sky_radiance_cpu, sun_transmittance,
+    FlowMesh, FlowVertex, FlowingSurface, FoliageParams, GrassPatch, Heavens, LiquidKinds,
+    LiquidLook, MAX_TANK_LAYERS, Meteor, MoonLook, NatureRenderer, OLD_SUN_RADIUS, PlanetBelow,
+    PlanetPoint, Sky, TankLayer, TankSurface, WakeField, WakeTable, WakeTrail, WaterSurface,
+    fold_normal, sky_radiance_cpu, sun_transmittance,
 };
 pub(crate) use panels::PanelRenderer;
 pub use panels::{FEED_RATE, MAX_PANEL_SIZE, Panel3d, PanelFeed, PanelId};
+pub use pipelines::ShaderCount;
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
@@ -146,8 +150,9 @@ pub(crate) use reference::reference_post;
 pub use reference::{PathTraceSettings, ReferenceStats, reference_key};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
-    AnimationPose, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance, ModelPrep, Mover,
-    ORIGIN_REACH, ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, SkyRender, StereoEye, render_origin,
+    AnimationPose, FleshCells, FleshLook, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance,
+    ModelPrep, Mover, ORIGIN_REACH, ORIGIN_STEP, Renderer3d, SHADOW_MAP_SIZE, SkyRender, StereoEye,
+    render_origin,
 };
 pub use residency::{
     MIN_STREAMED_SIDE, ModelNeed, ResidencyAction, ResidencyLimits, ResidencyPlanner,

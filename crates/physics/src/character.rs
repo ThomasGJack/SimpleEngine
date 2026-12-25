@@ -15,6 +15,7 @@ use se_ecs::entity::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::WindStance;
+use crate::momentum::{self, CharacterMotion};
 
 /// Écart gardé entre la capsule et le décor (m).
 const SKIN: f32 = 0.01;
@@ -81,6 +82,9 @@ pub struct CharacterConfig {
     pub grip: f32,
     /// Surface de traînée debout (m²) ; 0 = le vent ne le pousse pas.
     pub wind_area: f32,
+    /// Nerveux (défaut) ou réaliste : élan, arrêt en plusieurs pas, virages et marches à
+    /// l'allure d'une personne ; `acceleration` et `braking` ne servent alors pas.
+    pub motion: CharacterMotion,
     /// Vue d'un jeu 2D (sans effet en 3D).
     pub view: CharacterView,
 }
@@ -105,6 +109,7 @@ impl Default for CharacterConfig {
             mass: 75.0,
             grip: 0.7,
             wind_area: 0.75,
+            motion: CharacterMotion::Nervous,
             view: CharacterView::TopDown,
         }
     }
@@ -266,8 +271,9 @@ impl CharacterConfig {
     }
 
     /// Vitesse choisie par le personnage pendant ce pas (m/s) : course, élan, essoufflement.
-    fn gait(&self, s: &mut CharacterState, input: &CharacterInput, dt: f32) -> Vec3 {
-        let mut target = input.wish;
+    /// `pace` : part de l'allure que la pente laisse.
+    fn gait(&self, s: &mut CharacterState, input: &CharacterInput, pace: f32, dt: f32) -> Vec3 {
+        let mut target = input.wish * pace;
         if s.crouched {
             target *= self.crouch_speed;
         }
@@ -289,6 +295,25 @@ impl CharacterConfig {
             }
         } else {
             (s.effort, s.winded) = (0.0, false);
+        }
+        if self.motion == CharacterMotion::Realistic {
+            let speed = s.moving.length();
+            let heading = input.facing.unwrap_or_else(|| {
+                let up = if self.view == CharacterView::TopDown
+                    && target.z == 0.0
+                    && s.moving.z == 0.0
+                {
+                    Vec3::Z
+                } else {
+                    Vec3::Y
+                };
+                // Presque arrêté, sans direction connue : il part où on lui dit.
+                let from = if speed > 0.3 { s.moving } else { target };
+                momentum::turn_toward(from, target, up, speed, dt)
+            });
+            let (now, end) = momentum::step(s.moving, target, heading, dt);
+            s.moving = end;
+            return now;
         }
         if self.acceleration <= 0.0 && self.braking <= 0.0 {
             s.moving = Vec3::ZERO;
@@ -372,6 +397,9 @@ pub struct CharacterInput {
     pub crouch: bool,
     /// Bouton de course tenu (sans effet si `sprint_speed` vaut 1).
     pub sprint: bool,
+    /// Direction du corps pendant ce pas (réaliste) ; absente, celle de sa vitesse.
+    #[serde(skip)]
+    pub facing: Option<Vec3>,
     /// Vitesse de l'air autour de lui (m/s), écrite par le moteur à chaque pas.
     #[serde(skip)]
     pub air: Vec3,
@@ -780,7 +808,7 @@ pub(crate) fn step<S: Space>(
     let set_down = p;
     if top_down {
         s.crouched = false;
-        let wish = config.gait(&mut s, input, dt);
+        let wish = config.gait(&mut s, input, 1.0, dt);
         let moved = mover.slide_flat(p, wish * dt);
         s.lose_momentum((moved - p) / dt);
         return CharacterStep {
@@ -817,7 +845,24 @@ pub(crate) fn step<S: Space>(
         s.crouched = false;
     }
     mover.capsule = config.capsule(s.crouched);
-    let mut wish = flat(config.gait(&mut s, input, dt));
+    // Une personne ralentit dans un escalier comme dans une pente.
+    let ahead = flat(input.wish).normalize_or_zero();
+    let pace = if config.motion == CharacterMotion::Realistic && s.grounded && ahead != Vec3::ZERO {
+        let ground = |far: f32| {
+            let from = p + ahead * far + Vec3::Y * (2.0 * config.step_height);
+            space
+                .ray_down(from, 4.0 * config.step_height)
+                .map(|(y, _)| y)
+        };
+        // Un mur ou un vide devant n'est pas une pente.
+        let slope = |a: f32, b: f32| (b - a) / (momentum::LOOK.0 + momentum::LOOK.1);
+        ground(-momentum::LOOK.1)
+            .zip(ground(momentum::LOOK.0))
+            .map_or(1.0, |(a, b)| momentum::on_slope(slope(a, b)))
+    } else {
+        1.0
+    };
+    let mut wish = flat(config.gait(&mut s, input, pace, dt));
 
     let asked = wish.length();
     let height = config.height_of(s.crouched);

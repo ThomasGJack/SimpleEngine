@@ -5,6 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use web_time::Instant;
+
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
@@ -263,6 +265,23 @@ impl SpatialAudio {
     /// Une mise à jour : sources, réverbération de la pièce, musique dynamique.
     /// `assets` sert à résoudre les chemins des sons ; `dt` en secondes.
     pub fn sync(
+        &mut self,
+        world: &mut World,
+        engine: &mut AudioEngine,
+        assets: &Path,
+        dt: f32,
+    ) -> SpatialReport {
+        let start = Instant::now();
+        let report = self.sync_sounds(world, engine, assets, dt);
+        let silent = engine.voice_stats().virtual_voices;
+        let eased = (silent > 0).then(|| {
+            format!("sons trop nombreux ou trop faibles, suivis sans être joués : {silent}")
+        });
+        se_detail::announce(world, "sound", "son", start.elapsed(), eased);
+        report
+    }
+
+    fn sync_sounds(
         &mut self,
         world: &mut World,
         engine: &mut AudioEngine,

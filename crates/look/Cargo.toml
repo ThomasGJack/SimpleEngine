@@ -12,6 +12,7 @@ description = "Composants visibles vers le moteur de rendu, communs au bureau et
 rubble = ["dep:se_destruction", "dep:se_physics"]
 
 [dependencies]
+se_astro.workspace = true
 se_destruction = { path = "../destruction", default-features = false, optional = true }
 se_physics = { workspace = true, optional = true }
 glam.workspace = true

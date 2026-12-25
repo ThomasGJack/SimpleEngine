@@ -70,6 +70,7 @@ fn render(
 fn next_sync(streamer: &AssetStreamer) -> SyncReport {
     match streamer.next_timeout(Duration::from_secs(20)) {
         Some(AssetEvent::Synced(report)) => report,
+        Some(AssetEvent::Progress(_)) => next_sync(streamer),
         Some(AssetEvent::Error(e)) => panic!("streaming : {e}"),
         None => panic!("aucune synchronisation en 20 s"),
     }

@@ -2,7 +2,7 @@
 
 `import_sources.py` construit `crates/matter/data/` (éléments, matériaux, spectres, frottements) à partir de sources libres. Il n'invente rien : une propriété absente des sources reste absente du fichier, et le moteur la rapporte « inconnue ».
 
-`sources.toml` (titre, adresse, licence de chaque source) et `finishes.toml` (finitions) sont écrits à la main ; tout le reste est régénéré.
+`sources.toml` (titre, adresse, licence de chaque source) et `finishes.toml` (finitions) sont écrits à la main ; tout le reste est régénéré. `materials/safety_glass.toml` (verres trempé et feuilleté) est aussi écrit à la main, avec ses sources.
 
 ## Régénérer
 

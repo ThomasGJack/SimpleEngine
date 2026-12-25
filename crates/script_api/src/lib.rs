@@ -4,6 +4,7 @@
 //! les systèmes que `se_script` ne doit pas connaître :
 //!
 //! - `physics` : rayons, zones de recherche, vitesses, poussées, gravité ;
+//! - `body` : corps des personnages, muscles, chair et chutes de référence (phase 181) ;
 //! - `camera` : placer la caméra, suivre une entité, zoomer ;
 //! - `cine` : jouer une cinématique `.secine` ; `trail` : suivre un trajet `.setrail` ;
 //! - `scene` : niveau suivant, recommencer, retour au menu ;
@@ -18,9 +19,11 @@
 //! exemple. Installation : [`install`] sur un moteur, [`install_world`] sur un monde miroir
 //! sans boucle de jeu (client réseau).
 
+mod body;
 pub mod camera;
 pub mod cine;
 pub mod creator;
+mod loading;
 pub mod nav;
 pub mod net;
 mod physics;
@@ -48,7 +51,10 @@ pub use camera::{Camera2d, CameraFollow, camera_step};
 pub use cine::{CinePlayback, CineStatus, cine_step, start_cinematics};
 pub use nav::NavTrip;
 pub use net::{NetOutbox, NetRole, OutgoingMessage, receive};
-pub use scene::{GameScenes, scene_opened, start_scenes, stop_scenes};
+pub use scene::{
+    GameScenes, SceneTurn, return_to_first_scene, scene_opened, scene_turn, start_scenes,
+    stop_scenes,
+};
 
 /// Implémentation d'une fonction : monde, registre, arguments déjà contrôlés.
 pub(crate) type Call = fn(&mut World, &ComponentRegistry, &Args<'_>) -> Result<Value, String>;
@@ -196,6 +202,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         .unwrap_or_default();
     for (spec, call) in [
         physics::FUNCTIONS,
+        body::FUNCTIONS,
         camera::FUNCTIONS,
         scene::FUNCTIONS,
         ui::FUNCTIONS,
@@ -206,6 +213,7 @@ pub fn install_world(world: &mut World, registry: &mut ComponentRegistry) -> Res
         cine::FUNCTIONS,
         trail::FUNCTIONS,
         creator::FUNCTIONS,
+        loading::FUNCTIONS,
     ]
     .into_iter()
     .flatten()
@@ -283,6 +291,7 @@ mod tests {
         let mut ext = ScriptExtensions::default();
         for (spec, _) in [
             physics::FUNCTIONS,
+            body::FUNCTIONS,
             camera::FUNCTIONS,
             scene::FUNCTIONS,
             ui::FUNCTIONS,
@@ -293,6 +302,7 @@ mod tests {
             cine::FUNCTIONS,
             trail::FUNCTIONS,
             creator::FUNCTIONS,
+            loading::FUNCTIONS,
         ]
         .into_iter()
         .flatten()

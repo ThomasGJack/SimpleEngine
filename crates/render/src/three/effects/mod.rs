@@ -2,6 +2,7 @@
 //! l'image (toon, PS1, peint, contours).
 
 mod obstacles;
+mod veil;
 
 use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use std::collections::HashMap;
@@ -12,6 +13,7 @@ use super::budget::far_update_period;
 use super::camera::Camera3d;
 use super::post::{HDR_FORMAT, SceneWrite, scene_targets};
 use crate::GpuContext;
+use veil::Veil;
 
 pub use obstacles::{
     GROUND_PATCH_SIDE, GroundPatch, MAX_EFFECT_OBSTACLES, Obstacle, ObstacleShape,
@@ -28,7 +30,7 @@ const BURST_STEP: f32 = 1.0 / 60.0;
 const SORT_LOCAL: u32 = 512;
 /// Particules triées au plus.
 const SORT_MAX: u32 = 1 << 20;
-const SLOT_SIZE: u64 = 256;
+const SLOT_SIZE: u64 = 512;
 /// Pas de simulation à la création d'un émetteur (l'effet est visible dès la 1ʳᵉ image).
 const PREWARM_STEPS: u32 = 24;
 
@@ -106,6 +108,12 @@ pub struct ParticleParams {
     pub streak: f32,
     /// Distance au décor (m) sur laquelle la particule s'efface au lieu d'être coupée net.
     pub soft: f32,
+    /// Chemin (m, monde) parcouru par l'émetteur depuis l'image d'avant, vu de sa place : les
+    /// particules d'une roue qui file naissent tout du long, pas en paquets.
+    pub trail: Vec3,
+    /// Bouffées nombreuses et presque transparentes (fumée, poussière, embruns) : réunies dans
+    /// une couche à demi-définition, bien moins chère. Sans effet sur une lueur (`additive`).
+    pub veil: bool,
 }
 
 impl Default for ParticleParams {
@@ -140,11 +148,18 @@ impl Default for ParticleParams {
             lit: false,
             streak: 0.0,
             soft: 0.0,
+            trail: Vec3::ZERO,
+            veil: false,
         }
     }
 }
 
 impl ParticleParams {
+    /// Passe par la couche des voiles.
+    fn veils(&self) -> bool {
+        self.veil && !self.additive
+    }
+
     /// Âge de la gerbe à l'instant `time` et numéro de la répétition ; `None` avant le départ.
     fn burst_age(&self, time: f32) -> Option<(f32, u32)> {
         let age = time - self.start;
@@ -213,6 +228,8 @@ pub enum DecalKind {
     Cracks,
     /// Brûlure.
     Scorch,
+    /// Trace de pneu : bande le long de Z, plus noire au bord des sculptures.
+    Track,
 }
 
 /// Décal : boîte unité placée par `transform` (taille comprise), projetée vers −Y local.
@@ -296,6 +313,7 @@ struct EmitterUniform {
     wind: [f32; 4],
     contact: [f32; 4],
     look: [f32; 4],
+    trail: [f32; 4],
 }
 
 #[repr(C)]
@@ -538,7 +556,11 @@ fn draw_source() -> String {
     format!(
         "{PARTICLES_COMMON}\n{draw}\n{}\n{}",
         include_str!("../vitrail/oit.wgsl"),
-        include_str!("particles_oit.wgsl")
+        format_args!(
+            "{}\n{}",
+            include_str!("particles_oit.wgsl"),
+            include_str!("particles_veil.wgsl")
+        )
     )
 }
 
@@ -547,6 +569,7 @@ pub struct EffectsRenderer {
     sim_pipeline: ComputePipeline,
     sort_pipelines: SortPipelines,
     oit_pipeline: RenderPipeline,
+    veil: Veil,
     scene_layout: wgpu::BindGroupLayout,
     shadow_sampler: wgpu::Sampler,
     /// Caméra, lumières et profondeur de l'image en cours.
@@ -788,12 +811,22 @@ impl LatePipelines {
     }
 }
 
+fn draw_emitter(pass: &mut wgpu::RenderPass<'_>, emitter: &GpuEmitter) {
+    pass.set_bind_group(
+        0,
+        &emitter.draw_group,
+        &[emitter.draw_slot * SLOT_SIZE as u32],
+    );
+    pass.draw(0..emitter.capacity * 6, 0..1);
+}
+
 /// Deux émetteurs transparents (ou un transparent et des lueurs) dont les particules
 /// peuvent se croiser ?
 fn interleaved(systems: &[ParticleSystem], drawn: &[u64]) -> bool {
     let near: Vec<(Vec3, f32, bool)> = systems
         .iter()
-        .filter(|s| drawn.contains(&s.key))
+        // Les voiles se mêlent déjà dans leur couche.
+        .filter(|s| drawn.contains(&s.key) && !s.params.veils())
         .map(|s| {
             (
                 s.transform.w_axis.truncate(),
@@ -968,10 +1001,12 @@ impl EffectsRenderer {
             std::mem::size_of::<StyleUniform>() as u64,
             wgpu::BufferUsages::UNIFORM,
         );
+        let veil = Veil::new(device, (&draw, &draw_pipeline_layout), glass_layout);
         let mut fx = Self {
             sim_pipeline,
             sort_pipelines: SortPipelines::new(gpu),
             oit_pipeline,
+            veil,
             scene_layout,
             shadow_sampler: medium_shadow_sampler(device),
             scene_group: None,
@@ -1007,6 +1042,7 @@ impl EffectsRenderer {
             let pipelines = LatePipelines::new(self, device, samples);
             self.late.push((samples, pipelines));
         }
+        self.veil.ensure_samples(device, samples);
     }
 
     fn late_pipelines(&self, samples: u32) -> Option<&LatePipelines> {
@@ -1040,8 +1076,8 @@ impl EffectsRenderer {
         // Tampon neuf : particules mortes (durée de vie 0).
         gpu.queue
             .write_buffer(&particles, 0, &vec![0u8; capacity as usize * 32]);
-        // Ordre de dessin : par défaut, celui du tampon (lueurs additives).
-        let sorted = !params.additive;
+        // Ordre de dessin : par défaut, celui du tampon (lueurs additives, voiles).
+        let sorted = !params.additive && !params.veil;
         let order_len = if sorted {
             capacity.next_power_of_two().max(SORT_LOCAL)
         } else {
@@ -1254,6 +1290,7 @@ impl EffectsRenderer {
         let recreate = self.emitters.get(&system.key).is_none_or(|e| {
             e.params.max_particles != p.max_particles
                 || e.params.additive != p.additive
+                || e.params.veil != p.veil
                 || time < e.last_time
                 // Une gerbe se rejoue depuis son départ : même image à chaque capture.
                 || (p.burst > 0 && (!input.continuous || e.cycle != cycle || e.params.start != p.start))
@@ -1396,6 +1433,7 @@ impl EffectsRenderer {
                     p.soft.max(0.0),
                     if slot == 0 { shift.z } else { 0.0 },
                 ],
+                trail: p.trail.extend(0.0).to_array(),
             };
             emitter.cursor = (emitter.cursor + count) % emitter.capacity;
             let offset = slot as u64 * SLOT_SIZE;
@@ -1444,6 +1482,7 @@ impl EffectsRenderer {
                             DecalKind::Splat => 2.0,
                             DecalKind::Cracks => 3.0,
                             DecalKind::Scorch => 4.0,
+                            DecalKind::Track => 5.0,
                         },
                         (d.seed % 1000) as f32 * 0.731,
                         0.0,
@@ -1519,6 +1558,36 @@ impl EffectsRenderer {
         }));
     }
 
+    /// Réunit les voiles de l'image dans leur couche, avant la passe tardive.
+    pub(crate) fn gather_veils(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        size: (u32, u32),
+        depth: &wgpu::TextureView,
+    ) {
+        self.veil.clear();
+        let veils = |e: &&GpuEmitter| e.params.veils();
+        let shown = || self.order.iter().filter_map(|key| self.emitters.get(key));
+        let Some(scene) = self.scene_group.as_ref() else {
+            return;
+        };
+        if !shown().any(|e| veils(&e)) {
+            return;
+        }
+        let Some(mut pass) =
+            self.veil
+                .begin(&gpu.device, encoder, size, (&self.camera_buffer, depth))
+        else {
+            return;
+        };
+        pass.set_pipeline(&self.veil.fill);
+        pass.set_bind_group(1, scene, &[]);
+        for emitter in shown().filter(veils) {
+            draw_emitter(&mut pass, emitter);
+        }
+    }
+
     /// Dessine les particules (après les objets opaques et transparents).
     pub(crate) fn draw_particles(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
         let Some(late) = self.late_pipelines(samples) else {
@@ -1531,11 +1600,13 @@ impl EffectsRenderer {
                 &late.alpha
             }
         });
+        self.veil.draw(pass, samples);
     }
 
     /// Verse les particules dans Vitrail (groupe 2 déjà posé par l'appelant).
     pub(crate) fn draw_particles_oit(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.draw_emitters(pass, |_| &self.oit_pipeline);
+        self.veil.draw_oit(pass);
     }
 
     fn draw_emitters<'a>(
@@ -1546,15 +1617,11 @@ impl EffectsRenderer {
         let Some(scene) = self.scene_group.as_ref() else {
             return;
         };
-        for emitter in self.order.iter().filter_map(|key| self.emitters.get(key)) {
+        let emitters = self.order.iter().filter_map(|key| self.emitters.get(key));
+        for emitter in emitters.filter(|e| !e.params.veils()) {
             pass.set_pipeline(pipeline(&emitter.params));
-            pass.set_bind_group(
-                0,
-                &emitter.draw_group,
-                &[emitter.draw_slot * SLOT_SIZE as u32],
-            );
             pass.set_bind_group(1, scene, &[]);
-            pass.draw(0..emitter.capacity * 6, 0..1);
+            draw_emitter(pass, emitter);
         }
     }
 
@@ -1702,7 +1769,7 @@ mod tests {
 
     #[test]
     fn gpu_struct_sizes() {
-        assert_eq!(std::mem::size_of::<EmitterUniform>(), 256);
+        assert_eq!(std::mem::size_of::<EmitterUniform>(), 272);
         assert!(std::mem::size_of::<EmitterUniform>() as u64 <= SLOT_SIZE);
         assert_eq!(std::mem::size_of::<DecalGpu>(), 160);
         assert_eq!(std::mem::size_of::<StyleUniform>(), 48);
@@ -1718,6 +1785,7 @@ mod shader_tests {
             ("sim", super::sim_source()),
             ("sort", super::sort_source()),
             ("draw", super::draw_source()),
+            ("veil", super::veil::source()),
             ("decal", include_str!("decal.wgsl").to_owned()),
             ("style", include_str!("style.wgsl").to_owned()),
             (

@@ -5,7 +5,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 use se_ecs::ComponentRegistry;
-use se_ecs::change_detection::DetectChangesMut;
+use se_ecs::change_detection::{DetectChangesMut, Mut};
 use se_ecs::error::FallbackErrorHandler;
 use se_ecs::query::QueryState;
 use se_ecs::resource::Resource;
@@ -60,17 +60,30 @@ pub struct FixedStep(pub f32);
 type SkyQuery = QueryState<(
     &'static mut se_ecs::Environment,
     Option<&'static mut se_ecs::LivingSky>,
+    Option<&'static se_ecs::Climate>,
 )>;
 
 /// Avance l'[`se_ecs::Environment`] (heure, neige) de `dt` secondes : fait à chaque tick, sur
 /// le serveur comme sur les clients (qui sont recalés par le serveur).
 pub fn advance_environment(world: &mut World, dt: f32) {
-    let mut query = world.query::<(&mut se_ecs::Environment, Option<&mut se_ecs::LivingSky>)>();
-    for (mut env, sky) in query.iter_mut(world) {
-        env.advance(dt);
-        if let Some(mut sky) = sky {
-            sky.advance(dt, &env);
-        }
+    let mut query: SkyQuery = world.query();
+    query.iter_mut(world).for_each(|e| advance_one(e, dt));
+}
+
+type SkyItem<'w> = (
+    Mut<'w, se_ecs::Environment>,
+    Option<Mut<'w, se_ecs::LivingSky>>,
+    Option<&'w se_ecs::Climate>,
+);
+
+fn advance_one((mut env, sky, climate): SkyItem<'_>, dt: f32) {
+    env.advance(dt);
+    // Une date sans climat (vrai ciel d'une ville) garde la neige des scènes simples.
+    if env.year.is_some() && climate.is_none() {
+        env.settle_snow(dt);
+    }
+    if let Some(mut sky) = sky {
+        sky.advance(dt, &env);
     }
 }
 
@@ -808,12 +821,9 @@ impl Engine {
         }
         let dt = self.clock.step().as_secs_f32();
         if let Some((_, query)) = self.env_query.as_mut() {
-            for (mut env, sky) in query.iter_mut(&mut self.world) {
-                env.advance(dt);
-                if let Some(mut sky) = sky {
-                    sky.advance(dt, &env);
-                }
-            }
+            query
+                .iter_mut(&mut self.world)
+                .for_each(|e| advance_one(e, dt));
         }
     }
 

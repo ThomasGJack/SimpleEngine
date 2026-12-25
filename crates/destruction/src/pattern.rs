@@ -3,7 +3,7 @@
 use glam::Vec3;
 use se_physics::ColliderShape3d;
 
-use crate::components::{Anchors, Cut, Rubble};
+use crate::components::{Anchors, Cut, Grain, Rubble};
 use crate::geometry::{Convex, OUTER};
 
 /// Part des morceaux resserrés autour du point d'impact.
@@ -27,6 +27,19 @@ pub struct Shard {
     pub neighbors: Vec<u16>,
     /// Tient au support de l'objet (voir [`Anchors`]).
     pub anchored: bool,
+}
+
+impl Shard {
+    /// Distance (m) de `p` (repère de l'objet entier) au morceau, 0 à l'intérieur : minorant,
+    /// exact devant une face.
+    #[must_use]
+    pub fn distance(&self, p: Vec3) -> f32 {
+        let p = p - self.center;
+        let faces = self.shape.faces.iter();
+        faces
+            .map(|f| f.normal().normalize_or_zero().dot(p - f.points[0]))
+            .fold(0.0, f32::max)
+    }
 }
 
 /// Masse volumique de l'air (kg/m³) et traînée d'un morceau anguleux qui tournoie.
@@ -81,10 +94,12 @@ fn inside(solid: &Convex, p: Vec3) -> bool {
 
 /// Mesure des distances : une matière à fibres est « plus courte » le long de ses fibres, ce
 /// qui allonge ses morceaux.
-pub(crate) fn metric(cut: Cut, size: Vec3) -> Vec3 {
+pub(crate) fn metric((cut, grain): (Cut, Option<Grain>), size: Vec3) -> Vec3 {
     let mut m = Vec3::ONE;
     if cut == Cut::Splinters {
-        let grain = if size.x >= size.y && size.x >= size.z {
+        let grain = if let Some(grain) = grain {
+            grain as usize
+        } else if size.x >= size.y && size.x >= size.z {
             0
         } else if size.y >= size.z {
             1
@@ -125,7 +140,13 @@ fn sites(
         star(solid, count, (origin, axis), random, &mut out);
     }
     let reach = 0.35 * size.max_element();
-    let near = (NEAR_SHARE * count as f32) as usize;
+    // La trempe se relâche partout à la fois : les dés sont aussi gros loin du choc.
+    let share = if matches!(cut, Cut::Dice(_)) {
+        0.0
+    } else {
+        NEAR_SHARE
+    };
+    let near = (share * count as f32) as usize;
     let min_gap = 0.05 * spacing;
     let mut tries = 0;
     while out.len() < count && tries < 400 * count {
@@ -204,8 +225,8 @@ fn star(
         (a * a + b * b).sqrt()
     })
     .fold(0.0, f32::max);
-    // Des éclats environ trois fois plus longs que larges au bord.
-    let rays = ((3.0 * count as f32).sqrt() as usize).clamp(5, 28);
+    // De longs éclats pointus : peu de cercles pour beaucoup de rayons.
+    let rays = ((7.0 * count as f32).sqrt() as usize).clamp(7, 48);
     let rings = (2 * count / rays).max(1);
     let first = random.unit();
     let angles: Vec<f32> = (0..rays)
@@ -262,7 +283,8 @@ fn cube_root(x: f32) -> f32 {
     r
 }
 
-/// Morceaux découpés d'affilée par un même cœur.
+/// Morceaux découpés d'affilée par un même cœur : en dessous, en réveiller un autre coûte plus
+/// qu'il ne fait gagner.
 const CELLS_PER_TASK: usize = 16;
 
 /// Cellules de Voronoï de `solid` : `(forme, numéro du germe)`.
@@ -293,8 +315,9 @@ fn cells(solid: &Convex, sites: &[Vec3], first: u32, metric: Vec3) -> Vec<Convex
             let other = sites[j as usize];
             let normal = (other - site) * metric * metric;
             let offset = normal.dot((other + site) * 0.5);
-            cell.clip(normal, offset, first + j);
-            radius = reach(&cell, site);
+            if cell.clip(normal, offset, first + j) {
+                radius = reach(&cell, site);
+            }
         }
         cell
     })
@@ -379,7 +402,7 @@ impl Pattern {
                 let share = target.min(count).saturating_sub(done).max(1);
                 done += share;
                 let (lo, hi) = part.bounds();
-                let metric = metric(rubble.cut, hi - lo);
+                let metric = metric((rubble.cut, rubble.grain), hi - lo);
                 let sites = sites(part, share, origin, (rubble.cut, metric), &mut random);
                 let first = raw.len() as u32;
                 raw.extend(cells(part, &sites, first, metric));
@@ -439,6 +462,17 @@ impl Pattern {
         }
     }
 
+    /// Aire (m²) des fissures qui séparent les morceaux.
+    #[must_use]
+    pub fn crack_area(&self) -> f32 {
+        let faces = self.shards.iter().flat_map(|s| &s.shape.faces);
+        // Chaque fissure a deux lèvres.
+        0.5 * faces
+            .filter(|f| f.tag < OUTER)
+            .map(|f| f.normal().length() * 0.5)
+            .sum::<f32>()
+    }
+
     /// Morceaux encore en place qui ne tiennent plus à rien. `held(i)` : le morceau `i` est en
     /// place.
     #[must_use]
@@ -476,7 +510,7 @@ impl Pattern {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn wall(pieces: u16) -> Rubble {
@@ -499,6 +533,7 @@ mod tests {
             model: None,
             movable: false,
             cut: Cut::Blocks,
+            grain: None,
             rebar: 0.0,
         }
     }

@@ -1,0 +1,16 @@
+# Mesurez et pesez votre objet, puis corrigez les nombres (mètres et kilogrammes).
+name = "Canette vide"
+sound = "canette.wav"
+source = "Enregistré par le mainteneur pour SimpleEngine, CC0"
+distance = 1.0
+keep = 0.25   # secondes gardées après le choc : arrêtez juste avant le premier rebond
+kind = "impact"
+floor = "ceramic_tile"
+drop = 0.5
+
+[object]
+material = "aluminium"
+radius = 0.033
+height = 0.115
+wall = 0.0001
+mass = 0.013

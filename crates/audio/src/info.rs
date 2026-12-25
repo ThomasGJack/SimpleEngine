@@ -9,6 +9,23 @@ use serde::Serialize;
 
 use crate::AudioError;
 
+/// Son lu et décodé, prêt à être confié à un moteur audio ([`crate::AudioEngine::keep`]).
+pub struct DecodedSound {
+    pub(crate) path: std::path::PathBuf,
+    pub(crate) data: StaticSoundData,
+}
+
+/// Lit et décode un son, sur n'importe quel fil : l'écran de chargement prépare ainsi ceux de la
+/// scène.
+///
+/// # Errors
+/// [`AudioError::Load`] si le fichier est absent ou n'est pas un .ogg/.wav valide.
+pub fn decode_sound(path: impl Into<std::path::PathBuf>) -> Result<DecodedSound, AudioError> {
+    let path = path.into();
+    let data = load_sound(&path)?;
+    Ok(DecodedSound { path, data })
+}
+
 /// Son entier en mémoire.
 pub(crate) fn load_sound(path: &Path) -> Result<StaticSoundData, AudioError> {
     // La durée d'un son à zéro échantillon par seconde n'existe pas : `kira` s'arrête net.

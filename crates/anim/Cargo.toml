@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 se_core.workspace = true
+se_detail.workspace = true
+web-time.workspace = true
 se_ecs.workspace = true
 se_physics.workspace = true
 se_wind.workspace = true

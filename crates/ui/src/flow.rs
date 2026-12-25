@@ -740,6 +740,13 @@ impl UiFlow {
         self.apply_effects();
     }
 
+    /// Met les barres à leur valeur sans attendre la fin de leur glissement.
+    pub fn settle_bars(&mut self) {
+        for l in &mut self.layers {
+            l.ui.animate(f32::INFINITY);
+        }
+    }
+
     /// `true` tant qu'un écran apparaît ou disparaît.
     #[must_use]
     pub fn in_transition(&self) -> bool {

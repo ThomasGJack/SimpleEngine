@@ -8,7 +8,7 @@ use glam::{Quat, Vec3};
 use se_ecs::entity::Entity;
 
 use super::design::EngineSound;
-use super::drive::{EngineDrive, TyreGround};
+use super::drive::EngineDrive;
 use super::live::LiveShared;
 use super::synth::{MotorState, Synth};
 use crate::VoiceId;
@@ -133,8 +133,9 @@ pub(crate) fn heard(
         rpm: drive.rpm,
         load: drive.load,
         speed: drive.speed,
-        slip: drive.slip,
-        loose: f32::from(drive.ground == TyreGround::Loose),
+        tyres: drive.tyres,
+        tyre_volume: drive.tyre_volume,
+        ground: drive.ground,
         wet: drive.wet,
         contact: drive.contact,
         inside,

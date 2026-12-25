@@ -17,7 +17,7 @@ use se_render::{
 
 use crate::effects3d::ShaderHost;
 use crate::view3d::{
-    FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
+    self, FieldHost, FrameSettings, SceneModels, collect_3d, load_model_data, prepare_post,
     publish_lueur, resolve_shaders, sync_fields, sync_maille, sync_plants,
 };
 
@@ -249,9 +249,15 @@ pub fn render_texture(
             .get_resource::<se_core::FixedStep>()
             .map_or(0.0, |s| s.0);
     scene.look_up(models, &camera, (ahead, true));
+    view3d::watch_liquids(world, &[camera], origin, size);
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
+    models
+        .flesh
+        .read(&mut scene, world, (gpu, &mut *three), (&[camera], size, dt))?;
+    scene.advance_flesh(dt, false);
+    scene.flesh.upload(gpu, three)?;
     let instances = scene.view_instances(&views);
     let settings = FrameSettings {
         post,

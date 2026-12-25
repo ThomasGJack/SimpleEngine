@@ -23,7 +23,7 @@
 - [Créer des matières](Creer-des-matieres)
 - [Rendu](Rendu-2D-et-3D) · [Lumière](Lumiere)
 - [Monde et génération](Monde-et-generation)
-- [Physique et matières](Physique-et-matieres)
+- [Physique et matières](Physique-et-matieres) · [Casse](Casse-en-laboratoire)
 - [Eau et liquides](Eau-et-liquides)
 - [Saisons et nature](Saisons-et-nature)
 - [Voitures](Voitures-realistes) · [Déformation](Voitures-deformables)

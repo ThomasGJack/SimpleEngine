@@ -81,6 +81,17 @@ impl AssetCache {
         std::fs::rename(&tmp, &target).map_err(|e| AssetError::io(&target, &e))
     }
 
+    /// Contenu déjà téléchargé, même si l'index ne le cite pas encore : un téléchargement coupé
+    /// reprend au fichier suivant.
+    #[must_use]
+    pub fn holds(&self, path: &str, entry: &AssetEntry) -> bool {
+        self.root
+            .join(OBJECTS_DIR)
+            .join(object_name(path, entry))
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == entry.size)
+    }
+
     /// Remplace l'index et l'écrit sur le disque. Les objets doivent déjà être stockés.
     ///
     /// # Errors

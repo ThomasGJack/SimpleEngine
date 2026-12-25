@@ -303,6 +303,9 @@ pub(super) fn sync_soft_body(
     let extra = impact_extra
         .max(load_extra as usize)
         .min(params.soft_bodies.max_extra_substeps);
+    // SimpleEngine: what the shock asked for, then what the body is allowed.
+    sb.extra_substeps = extra as u8;
+    let extra = extra.min(sb.impact_substeps.into());
     outcome.additional_solver_iterations =
         sb.particle_settings.additional_solver_iterations.max(extra);
     outcome

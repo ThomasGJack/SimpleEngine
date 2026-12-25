@@ -274,3 +274,25 @@ fn a_wrong_file_says_what_is_missing() {
     );
     assert!(unknown.unwrap_err().to_string().contains("physique"));
 }
+
+#[test]
+fn a_soft_body_with_variable_detail_ends_where_the_full_one_does() {
+    let mut board = Board::builtin().unwrap();
+    let report = board
+        .run(
+            &Options {
+                subject: Some("detail".to_owned()),
+                ..Options::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+    for row in report.rows() {
+        println!(
+            "{} {:?} {:?} {:?}",
+            row.id, row.status, row.measured, row.cost
+        );
+        assert_eq!(row.status, Status::Within);
+    }
+    assert_eq!(report.rows().count(), 12);
+}

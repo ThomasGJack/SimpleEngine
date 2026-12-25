@@ -8,7 +8,7 @@ use glam::{DVec3, Vec2, Vec3};
 use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
-use se_liquid::{FlowField, FlowSheet, PATCH_SIDE, Patch, PatchKey, Wet};
+use se_liquid::{FlowField, FlowSheet, OpenLip, PATCH_SIDE, Patch, PatchKey, Wet, open_lips};
 use se_render::{FlowMesh, FlowVertex};
 
 /// Une vague déferle quand sa surface monte plus vite que cette part de sa célérité (Kennedy et
@@ -56,6 +56,9 @@ struct Known {
     /// D'où elle a été lue.
     eye: Vec3,
     kept: BTreeMap<PatchKey, Kept>,
+    /// Bords où une chute remplace la nappe.
+    lips: Vec<OpenLip>,
+    recut: bool,
     /// Origine de l'image pour laquelle les maillages sont faits (phase 113).
     origin: DVec3,
     seen: bool,
@@ -91,6 +94,14 @@ impl Arrival {
 }
 
 impl Known {
+    /// Prend les chutes ouvertes ; si elles changent, tous les maillages sont à refaire.
+    fn cut(&mut self, lips: Vec<OpenLip>) {
+        if self.lips != lips {
+            self.lips = lips;
+            self.recut = true;
+        }
+    }
+
     fn follow(&mut self, origin: DVec3) {
         let shift = (self.origin - origin).as_vec3();
         if shift != Vec3::ZERO {
@@ -143,8 +154,10 @@ pub(crate) fn pictures(
                 .sheet
                 .refresh(field.view(), &flow.liquid, eye, skipped);
             (entry.tick, entry.eye) = (tick, eye);
-            let sheet = &entry.sheet;
-            rebuild(&mut entry.kept, sheet, elapsed, origin);
+            entry.cut(open_lips(world, entity));
+            let all = std::mem::take(&mut entry.recut);
+            let seen = (&entry.sheet, entry.lips.as_slice());
+            rebuild(&mut entry.kept, seen, all, elapsed, origin);
         }
         let lag = (1.0 - alpha.clamp(0.0, 1.0)) * step;
         out.push(picture(&entry.sheet, &entry.kept, (eye, origin), lag));
@@ -162,7 +175,10 @@ pub(crate) fn pictures(
         let at = (now * 1e3).max(0.0) as u64;
         let elapsed = at.wrapping_sub(entry.tick) as f32 * 1e-3;
         entry.tick = at;
-        rebuild(&mut entry.kept, sheet, elapsed.max(0.0), origin);
+        entry.cut(open_lips(world, entity));
+        let all = std::mem::take(&mut entry.recut);
+        let seen = (sheet, entry.lips.as_slice());
+        rebuild(&mut entry.kept, seen, all, elapsed.max(0.0), origin);
         if entry.arrival.ready(entities, elapsed.max(0.0)) {
             out.push(picture(sheet, &entry.kept, (eye, origin), 0.0));
         }
@@ -204,8 +220,14 @@ fn from_origin(sheet: &FlowSheet, origin: DVec3) -> Vec3 {
     (sheet.origin.as_dvec3() - origin).as_vec3()
 }
 
-/// Refait les maillages des carrés qui ont changé, ou dont un voisin a changé.
-fn rebuild(kept: &mut BTreeMap<PatchKey, Kept>, sheet: &FlowSheet, elapsed: f32, origin: DVec3) {
+/// Refait les maillages des carrés qui ont changé, ou dont un voisin a changé ; `all` : tous.
+fn rebuild(
+    kept: &mut BTreeMap<PatchKey, Kept>,
+    (sheet, lips): (&FlowSheet, &[OpenLip]),
+    all: bool,
+    elapsed: f32,
+    origin: DVec3,
+) {
     let same = |key: &PatchKey| match (kept.get(key), sheet.patches.get(key)) {
         (Some(k), Some(p)) => Arc::ptr_eq(&k.patch, p),
         _ => false,
@@ -223,11 +245,12 @@ fn rebuild(kept: &mut BTreeMap<PatchKey, Kept>, sheet: &FlowSheet, elapsed: f32,
         .patches
         .keys()
         .copied()
-        .filter(|key| fading(key) || changed.iter().any(|c| c.touches(*key)))
+        .filter(|key| all || fading(key) || changed.iter().any(|c| c.touches(*key)))
         .collect();
     let built = se_core::par_map(&due, 2, |_, key| {
         let old = kept.get(key).map(|k| k.foam.as_slice());
-        mesh(sheet, *key, old, elapsed, from_origin(sheet, origin))
+        let base = from_origin(sheet, origin);
+        mesh((sheet, lips), *key, old, elapsed, base)
     });
     kept.retain(|key, _| sheet.patches.contains_key(key));
     for (key, (mesh, foam)) in due.into_iter().zip(built) {
@@ -296,15 +319,21 @@ fn surface(sheet: &FlowSheet, level: u8, x: i64, z: i64) -> Option<f32> {
 }
 
 /// Coin (`x`, `z`) de la trame du niveau `level` : la moyenne des cases autour. Au bord d'un
-/// carré plus grossier, le coin suit son arête : la surface n'a pas de fente.
-fn corner(sheet: &FlowSheet, level: u8, x: i64, z: i64) -> Option<Corner> {
+/// carré plus grossier, le coin suit son arête : la surface n'a pas de fente. `skip` écarte les
+/// cases qui sont de l'autre côté d'une chute.
+fn corner(
+    sheet: &FlowSheet,
+    level: u8,
+    (x, z): (i64, i64),
+    skip: &dyn Fn((i64, i64)) -> bool,
+) -> Option<Corner> {
     let mut around = [None; 4];
     for (n, slot) in around.iter_mut().enumerate() {
         let (dx, dz) = (n as i64 % 2, n as i64 / 2);
         let (cx, cz) = (x - 1 + dx, z - 1 + dz);
         *slot = sheet
             .value(level, cx, cz)
-            .filter(|_| !divides(sheet, level, cx, cz));
+            .filter(|_| !divides(sheet, level, cx, cz) && !skip((cx, cz)));
     }
     let coarsest = around
         .iter()
@@ -316,15 +345,15 @@ fn corner(sheet: &FlowSheet, level: u8, x: i64, z: i64) -> Option<Corner> {
         let ratio = 1_i64 << (coarsest - level);
         let (cx, cz) = (x.div_euclid(ratio), z.div_euclid(ratio));
         let (rx, rz) = (x.rem_euclid(ratio), z.rem_euclid(ratio));
-        let here = corner(sheet, coarsest, cx, cz);
+        let here = corner(sheet, coarsest, (cx, cz), &|_| false);
         if rx == 0 && rz == 0 {
             return here;
         }
         // Une seule des deux coordonnées tombe entre deux coins : on est sur une arête.
         let (next, t) = if rx != 0 {
-            (corner(sheet, coarsest, cx + 1, cz), rx)
+            (corner(sheet, coarsest, (cx + 1, cz), &|_| false), rx)
         } else {
-            (corner(sheet, coarsest, cx, cz + 1), rz)
+            (corner(sheet, coarsest, (cx, cz + 1), &|_| false), rz)
         };
         return match (here, next) {
             (Some(a), Some(b)) => Some(a.mix(b, t as f32 / ratio as f32)),
@@ -404,7 +433,7 @@ fn whiteness(c: &Corner) -> f32 {
 }
 
 fn mesh(
-    sheet: &FlowSheet,
+    (sheet, lips): (&FlowSheet, &[OpenLip]),
     key: PatchKey,
     old: Option<&[f32]>,
     elapsed: f32,
@@ -422,18 +451,25 @@ fn mesh(
     let limit = Vec2::new(sheet.size[0] as f32, sheet.size[1] as f32) * sheet.cell;
     let keep = (-elapsed / FOAM_LIFE).exp();
     let mut index = vec![u16::MAX; WIDE * WIDE];
-    let mut vertex = |out: &mut FlowMesh, x: usize, z: usize| -> Option<u16> {
+    // `cell` : la case servie. Au bord d'une chute, chaque côté a ses propres coins.
+    let mut vertex = |out: &mut FlowMesh, cell: (i64, i64), x: usize, z: usize| -> Option<u16> {
         let at = z * WIDE + x;
-        if index[at] != u16::MAX {
+        let (gx, gz) = (x0 + x as i64, z0 + z as i64);
+        let around = [(gx - 1, gz - 1), (gx, gz - 1), (gx - 1, gz), (gx, gz)];
+        let skip = |other| key.level == 0 && lips.iter().any(|lip| lip.parts(cell, other));
+        let cut = !lips.is_empty() && around.into_iter().any(skip);
+        if index[at] != u16::MAX && !cut {
             return Some(index[at]);
         }
-        let (gx, gz) = (x0 + x as i64, z0 + z as i64);
-        let c = corner(sheet, key.level, gx, gz)?;
+        let c = corner(sheet, key.level, (gx, gz), &skip)?;
         let kept = old.map_or(0.0, |o| o[at]) * keep;
         let white = whiteness(&c).max(if kept < 0.01 { 0.0 } else { kept });
         foam[at] = white;
         let place = (Vec2::new(gx as f32, gz as f32) * spacing).min(limit);
-        index[at] = out.vertices.len() as u16;
+        let rank = out.vertices.len() as u16;
+        if !cut {
+            index[at] = rank;
+        }
         out.vertices.push(FlowVertex {
             position: (base + Vec3::new(place.x, c.height, place.y)).to_array(),
             slope: c.slope.to_array(),
@@ -442,7 +478,7 @@ fn mesh(
             rise: c.rise,
             foam: white,
         });
-        Some(index[at])
+        Some(rank)
     };
     for z in 0..PATCH_SIDE {
         for x in 0..PATCH_SIDE {
@@ -461,7 +497,8 @@ fn mesh(
                         1 => 1,
                         _ => across,
                     };
-                    let edge = [0, 1].map(|n| vertex(&mut out, x + at(dx, n), z + at(dz, n)));
+                    let edge =
+                        [0, 1].map(|n| vertex(&mut out, (gx, gz), x + at(dx, n), z + at(dz, n)));
                     if let [Some(a), Some(b)] = edge {
                         let [c, d] = [a, b].map(|near| {
                             let mut inner = out.vertices[usize::from(near)];
@@ -480,8 +517,8 @@ fn mesh(
                 }
                 continue;
             }
-            let corners =
-                [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(dx, dz)| vertex(&mut out, x + dx, z + dz));
+            let corners = [(0, 0), (0, 1), (1, 0), (1, 1)]
+                .map(|(dx, dz)| vertex(&mut out, (gx, gz), x + dx, z + dz));
             if let [Some(a), Some(b), Some(c), Some(d)] = corners {
                 out.indices.extend([a, b, c, c, b, d]);
             }
@@ -552,7 +589,7 @@ mod tests {
             sheet.cell = 0.4;
             sheet.size = [PATCH_SIDE as u32; 2];
             sheet.patches.insert(key, Arc::new(patch));
-            let (mesh, _) = mesh(&sheet, key, None, 0.0, Vec3::ZERO);
+            let (mesh, _) = mesh((&sheet, &[]), key, None, 0.0, Vec3::ZERO);
             let middle = (DAM as f32 + 0.5) * 0.4;
             let mut reach = [f32::MIN, f32::MAX];
             for v in &mesh.vertices {
@@ -577,5 +614,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Là où une chute est ouverte, la nappe s'arrête au bord, à plat de chaque côté ; sans elle,
+    /// un rideau relie toujours les deux niveaux.
+    #[test]
+    fn an_open_fall_cuts_the_sheet_at_its_lip() {
+        const LIP: usize = 12;
+        let key = PatchKey {
+            level: 0,
+            x: 0,
+            z: 0,
+        };
+        let count = PATCH_SIDE * PATCH_SIDE;
+        let high = |i: usize| i % PATCH_SIDE < LIP;
+        let patch = Patch {
+            key,
+            height: (0..count)
+                .map(|i| if high(i) { 1.02 } else { 0.02 })
+                .collect(),
+            bed: (0..count)
+                .map(|i| if high(i) { 1.0 } else { 0.0 })
+                .collect(),
+            flow: vec![[0.3, 0.0]; count],
+            wet: vec![Wet::Wet; count],
+        };
+        let mut sheet = FlowSheet::default();
+        sheet.cell = 0.05;
+        sheet.size = [PATCH_SIDE as u32; 2];
+        sheet.patches.insert(key, Arc::new(patch));
+        let lip = OpenLip {
+            axis: 0,
+            rank: LIP as i64,
+            along: [0, PATCH_SIDE as i64],
+        };
+        let steep = |lips: &[OpenLip]| {
+            let (mesh, _) = mesh((&sheet, lips), key, None, 0.0, Vec3::ZERO);
+            let height = |i: u16| mesh.vertices[usize::from(i)].position[1];
+            let tilted = (mesh.indices.as_chunks::<3>().0.iter())
+                .filter(|t| {
+                    (height(t[0]) - height(t[1]))
+                        .abs()
+                        .max((height(t[0]) - height(t[2])).abs())
+                        > 0.01
+                })
+                .count();
+            (tilted, mesh.indices.len())
+        };
+        let (open, whole) = steep(&[]);
+        let (cut, kept) = steep(&[lip]);
+        assert!(open > 0);
+        assert_eq!((cut, kept), (0, whole));
     }
 }

@@ -115,7 +115,7 @@ verified_only = true    # seulement des mods signés (par défaut)
 ranked = false          # true : aucun mod personnel accepté
 ```
 
-Le jeu les télécharge avant d'entrer, avec `--mods-url`, et contrôle leur empreinte. Ils passent par le port TCP de même numéro que le port UDP du jeu : ouvre les deux. Un joueur dont un mod manque ou a été modifié est refusé, avec un message qui le nomme. `client_whitelist` autorise des mods personnels précis.
+Le jeu les télécharge derrière l'écran de chargement avant d'entrer, avec `--mods-url`, et contrôle leur empreinte. Ils passent par le port TCP de même numéro que le port UDP du jeu : ouvre les deux. Un joueur dont un mod manque ou a été modifié est refusé, avec un message qui le nomme. `client_whitelist` autorise des mods personnels précis.
 
 ## Partager en ligne
 

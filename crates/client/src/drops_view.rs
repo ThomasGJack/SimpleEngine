@@ -9,7 +9,7 @@ use se_ecs::entity::Entity;
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_liquid::bulk::Skin;
-use se_liquid::{Droplet, LiquidDrops, ThreadPoint};
+use se_liquid::{Droplet, LiquidDrops, SkinDresser, ThreadPoint};
 use se_render::{FlowMesh, FlowVertex, fold_normal};
 
 use crate::flow_view::{FlowPicture, move_by};
@@ -566,6 +566,10 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
     if !any {
         return Vec::new();
     }
+    if !world.contains_resource::<SkinDresser>() {
+        let dress = |skin: &Skin| -> se_liquid::Dressed { Arc::new(flowing(skin)) };
+        world.insert_resource(SkinDresser(Arc::new(dress)));
+    }
     let step = world
         .get_resource::<se_core::FixedStep>()
         .map_or(0.05, |s| s.0);
@@ -581,8 +585,8 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
             blob.lag().unwrap_or((1.0 - alpha.clamp(0.0, 1.0)) * step)
         };
         let whole = blob.flowing_skin(behind);
-        let Some(middle) = (whole.and_then(|w| w.1.points.first().map(|p| p.at)))
-            .or_else(|| whole?.1.loose.first().map(|d| d.at))
+        let Some(middle) = (whole.and_then(|w| w.1.skin.points.first().map(|p| p.at)))
+            .or_else(|| whole?.1.skin.loose.first().map(|d| d.at))
             .or_else(|| blob.drops.first().map(|d| d.at))
         else {
             continue;
@@ -601,8 +605,13 @@ pub(crate) fn pictures(world: &mut World, origin: DVec3, alpha: f32) -> Vec<Flow
                 (blob.drops.iter().filter(|d| !d.flying)).copied().collect();
             kept.meshes = skin(&settled);
             kept.meshes.extend(tubes(&blob.threads(), blob.is_steady()));
-            if let Some((_, whole, _)) = whole {
-                kept.meshes.extend(flowing(whole));
+            if let Some((_, shown, _)) = whole {
+                // Le maillage est déjà fait dans le fil du calcul, sauf à la toute première image.
+                let ready = shown.dressed.as_ref();
+                match ready.and_then(|d| d.downcast_ref::<Vec<Arc<FlowMesh>>>()) {
+                    Some(meshes) => kept.meshes.extend(meshes.iter().cloned()),
+                    None => kept.meshes.extend(flowing(&shown.skin)),
+                }
             }
             kept.origin = DVec3::ZERO;
         }

@@ -473,8 +473,8 @@ fn a_player_moved_by_the_world_is_not_a_cheater() {
         t.translation = at;
     }
     let tick = config.tick_rate as f32;
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(4) {
+    // Quatre secondes de jeu, comptées en ticks : une machine en retard n'écourte pas le trajet.
+    for _ in 0..(4.0 * config.tick_rate).round() as u32 {
         thread::sleep(game.until_next_tick());
         for (entity, speed) in [(train, TRAIN), (plough, PLOUGH)] {
             let mut t = game.engine.world.get_mut::<Transform3d>(entity).unwrap();

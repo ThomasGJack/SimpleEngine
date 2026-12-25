@@ -2,11 +2,12 @@
 //! pas variables ; les voitures lointaines suivent les mêmes lois ; les voitures garées dorment.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
 use se_ecs::Transform3d;
 use se_net::MoveInput;
+use se_physics::{Collider3d, ColliderShape3d};
 use se_vehicle::controls::BUTTON_AIDS;
 use se_vehicle::equipment::VehicleEquipment;
 use se_vehicle::real::reference::compare;
@@ -164,6 +165,29 @@ fn a_sleeping_car_falls_when_the_ground_leaves_and_moves_when_pushed() {
     assert!(engine.world.get::<VehicleState>(car).unwrap().position.y < y - 1.0);
 }
 
+/// Garée sur un pont : elle dort longtemps, mais tombe dans la demi-seconde s'il disparaît.
+#[test]
+fn a_sleeping_car_falls_when_its_bridge_is_removed() {
+    let mut ground = SimpleGround::flat();
+    ground.base = -20.0;
+    let (mut engine, car) = park(ground);
+    let deck = Collider3d::new(ColliderShape3d::Box {
+        half_extents: Vec3::new(10.0, 0.5, 10.0),
+    });
+    let place = Transform3d::from_xyz(0.0, -0.5, 0.0);
+    let bridge = engine.world.spawn((EntityId(2), place, deck)).id();
+    let mut state = *engine.world.get::<VehicleState>(car).unwrap();
+    state.position.y = sedan().ride_height;
+    engine.world.entity_mut(car).insert(state);
+    engine.run_ticks(200);
+    assert_eq!(asleep(&engine), 1);
+    let y = engine.world.get::<VehicleState>(car).unwrap().position.y;
+    assert!(y > 0.0, "posée sur le pont : {y}");
+    engine.world.despawn(bridge);
+    engine.run_ticks(20);
+    assert!(engine.world.get::<VehicleState>(car).unwrap().position.y < y - 0.5);
+}
+
 /// Les freins d'une voiture endormie refroidissent comme ceux d'une voiture calculée.
 #[test]
 fn brakes_cool_while_it_sleeps() {
@@ -186,7 +210,8 @@ fn brakes_cool_while_it_sleeps() {
         "{gap} {}",
         now.brake_temp[0]
     );
-    assert!((now.fuel_used - state.car.fuel_used).abs() < 1e-4);
+    // Au plus deux secondes de ralenti (0,8 L/h) restent à rattraper au prochain pas.
+    assert!((now.fuel_used - state.car.fuel_used).abs() < 0.8 / 3600.0 * 2.1);
 }
 
 /// Plus grande dérive de la caisse (rad) pour un débutant au clavier : pied au plancher tout du

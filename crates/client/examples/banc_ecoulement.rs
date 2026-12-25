@@ -4,8 +4,11 @@
 //! ```text
 //! cargo run --release -p client --example banc_ecoulement -- [--liquids honey,water]
 //!     [--seconds 6] [--rate 15] [--quality ultra] [--size 1280x720] [--cells 40000]
-//!     [--png dossier]
+//!     [--png dossier] [--scene cascade]
 //! ```
+//!
+//! `--scene cascade` : au lieu des becs, un ruisseau de 8 l/s tombe d'une marche de 50 cm, de la
+//! nappe au volume et du volume à la nappe.
 //!
 //! `--rate` : débit de chaque bec (ml/s). Sans `--png`, le banc tient le rythme de 60 images par
 //! seconde et mesure ; avec, il enregistre chaque image à la place.
@@ -34,8 +37,13 @@ fn parse() -> Result<PourTrial> {
             }
             "--cells" => o.cells = Some(value.parse()?),
             "--png" => o.png = Some(value.into()),
+            "--scene" => match value.as_str() {
+                "cascade" => o.cascade = true,
+                "becs" => o.cascade = false,
+                _ => bail!("scène « {value} » inconnue ; scènes : becs, cascade"),
+            },
             other => bail!(
-                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png"
+                "option « {other} » inconnue ; options : --liquids, --seconds, --rate, --quality, --size, --cells, --png, --scene"
             ),
         }
     }

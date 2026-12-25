@@ -223,7 +223,9 @@
         "Transform3d": { "translation": [0, 0, 8], "scale": [1, 1, 1] },
         "Model3d": { "model": "models/personnage.glb" },
         "Animator": { "clip": "repos" },
-        "Data": { "speed": 6, "jump": 7, "start": [0, 0, 8] },
+        "Stride": {},
+        "CharacterController": { "config": { "jump_height": 1.25, "gravity": 19.62 } },
+        "Data": { "speed": 6, "start": [0, 0, 8] },
         "Script": { "path": "heros.luau" }
       }
     },

@@ -21,6 +21,7 @@ use crate::output::{
 };
 use crate::reverb::{ReverbBuilder, ReverbShared};
 use crate::room::RoomSound;
+use crate::shot::{ShotData, ShotShared};
 use crate::stream::{StreamData, StreamShared};
 use crate::strip::{DuckRule, StripBuilder, StripShared};
 use crate::voice::{Mode, Stage, VoiceBuilder, VoiceShared};
@@ -76,6 +77,11 @@ pub struct VoiceId(pub u64);
 
 /// Phase 102 : voix réellement jouées au plus (les autres sont virtuelles).
 pub const DEFAULT_MAX_REAL_VOICES: usize = 48;
+/// Sons brefs (chocs, pas, casses) rendus avec tout leur relief : les plus forts. Au milieu de
+/// ceux-là, les autres gardent leur volume, leur distance et leur côté.
+const FULL_SHOTS: usize = 16;
+/// Sons brefs simplifiés joués en plus des voix ci-dessus : ils coûtent quatre fois moins.
+const LIGHT_SHOTS: usize = 90;
 /// En dessous de ce volume, une voix n'est jamais jouée réellement (inaudible).
 const AUDIBLE_GAIN: f32 = 0.001;
 /// Avantage d'une voix déjà jouée sur une voix virtuelle (évite les bascules incessantes).
@@ -160,6 +166,8 @@ struct RealVoice {
 
 /// Son en cours d'une voix.
 enum Playing {
+    /// Son bref, et sa fréquence.
+    Shot(Arc<ShotShared>, u32),
     /// Préparé d'avance.
     Static(StaticSoundHandle),
     /// Calculé pendant qu'on l'écoute ; mis à vrai pour l'éteindre.
@@ -170,6 +178,7 @@ impl RealVoice {
     fn stop(&mut self) {
         self.shared.close();
         match &mut self.sound {
+            Playing::Shot(shot, _) => shot.closing.store(true, Ordering::Relaxed),
             Playing::Static(sound) => sound.stop(smooth()),
             Playing::Live(closing) => closing.store(true, Ordering::Relaxed),
         }
@@ -177,7 +186,11 @@ impl RealVoice {
 
     /// Un son préparé est arrivé au bout.
     fn ended(&self) -> bool {
-        matches!(&self.sound, Playing::Static(s) if s.state() == PlaybackState::Stopped)
+        match &self.sound {
+            Playing::Shot(shot, _) => shot.ended(),
+            Playing::Static(s) => s.state() == PlaybackState::Stopped,
+            Playing::Live(_) => false,
+        }
     }
 }
 
@@ -196,6 +209,8 @@ enum VoiceSound {
 struct Voice {
     bus: Bus,
     data: VoiceSound,
+    /// Son bref ; `Some(true)` : simplifié, voir [`FULL_SHOTS`].
+    shot: Option<bool>,
     looping: bool,
     hearing: Hearing,
     real: Option<RealVoice>,
@@ -541,6 +556,7 @@ impl AudioEngine {
         let strip = StripShared::new();
         let builder = TrackBuilder::new()
             .sound_capacity(SOUNDS_PER_BUS)
+            .sub_track_capacity(256)
             .with_effect(StripBuilder(strip.clone()));
         self.buses.push(BusTrack {
             name: name.to_owned(),
@@ -786,6 +802,12 @@ impl AudioEngine {
     /// [`AudioError::Load`] si le fichier est absent ou n'est pas un .ogg/.wav valide.
     pub fn preload(&mut self, path: impl AsRef<Path>) -> Result<(), AudioError> {
         self.sound(path.as_ref()).map(|_| ())
+    }
+
+    /// Garde un son décodé d'avance ([`crate::decode_sound`]) : son premier jeu n'attend plus le
+    /// disque.
+    pub fn keep(&mut self, sound: crate::DecodedSound) {
+        self.cache.insert(sound.path, sound.data);
     }
 
     fn sound(&mut self, path: &Path) -> Result<StaticSoundData, AudioError> {
@@ -1075,7 +1097,42 @@ impl AudioEngine {
         if looping {
             data = data.loop_region(..);
         }
-        self.place_sound(bus, VoiceSound::Static(Box::new(data)), looping, hearing)
+        let sound = VoiceSound::Static(Box::new(data));
+        self.place_sound(bus, sound, (looping, None), hearing)
+    }
+
+    /// Place un son bref en mémoire, joué une fois à vitesse normale (choc, pas, casse).
+    ///
+    /// # Errors
+    /// Fréquence nulle ou bus inconnu.
+    pub fn play_shot(
+        &mut self,
+        bus: Bus,
+        samples: &[f32],
+        sample_rate: u32,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
+        if sample_rate == 0 {
+            return Err(AudioError::Limit(
+                "fréquence d'échantillonnage nulle".to_owned(),
+            ));
+        }
+        self.place_shot(bus, pcm(samples, sample_rate), hearing)
+    }
+
+    pub(crate) fn place_shot(
+        &mut self,
+        bus: Bus,
+        data: StaticSoundData,
+        hearing: &Hearing,
+    ) -> Result<VoiceId, AudioError> {
+        let louder = self
+            .voices
+            .values()
+            .filter(|v| v.shot == Some(false) && !v.finished && v.hearing.gain >= hearing.gain)
+            .count();
+        let sound = VoiceSound::Static(Box::new(data));
+        self.place_sound(bus, sound, (false, Some(louder >= FULL_SHOTS)), hearing)
     }
 
     /// Place un moteur calculé en direct ; `state` se règle ensuite par le partage rendu.
@@ -1088,14 +1145,14 @@ impl AudioEngine {
     ) -> Result<(VoiceId, Arc<LiveShared>), AudioError> {
         let shared = LiveShared::new(state);
         let sound = VoiceSound::Live(Box::new(synth), shared.clone(), coarse);
-        Ok((self.place_sound(bus, sound, true, hearing)?, shared))
+        Ok((self.place_sound(bus, sound, (true, None), hearing)?, shared))
     }
 
     fn place_sound(
         &mut self,
         bus: Bus,
         data: VoiceSound,
-        looping: bool,
+        (looping, shot): (bool, Option<bool>),
         hearing: &Hearing,
     ) -> Result<VoiceId, AudioError> {
         if self.buses.get(bus.index()).is_none() {
@@ -1109,6 +1166,7 @@ impl AudioEngine {
             Voice {
                 bus,
                 data,
+                shot,
                 looping,
                 hearing: hearing.clone(),
                 real: None,
@@ -1133,6 +1191,7 @@ impl AudioEngine {
             shared: shared.clone(),
             stage: self.stage.clone(),
             max_delay: voice.max_delay(),
+            simple: voice.shot == Some(true),
         };
         let unknown = self.unknown_bus(voice.bus);
         let parent = self.buses.get_mut(voice.bus.index()).ok_or(unknown)?;
@@ -1146,6 +1205,12 @@ impl AudioEngine {
             .add_sub_track(builder)
             .map_err(|e| AudioError::Limit(e.to_string()))?;
         let sound = match &voice.data {
+            VoiceSound::Static(data) if voice.shot.is_some() => {
+                let shot = ShotData::new(data, voice.position);
+                let playing = Playing::Shot(shot.shared.clone(), shot.rate);
+                track.play(shot).map_err(|e| too_many(&e))?;
+                playing
+            }
             VoiceSound::Static(data) => {
                 let mut data = StaticSoundData::clone(data)
                     .start_position(voice.position)
@@ -1220,10 +1285,17 @@ impl AudioEngine {
             })
             .collect();
         ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let (mut full, mut light) = (self.max_real, LIGHT_SHOTS.min(2 * self.max_real));
         let keep: std::collections::HashSet<VoiceId> = ranked
             .iter()
-            .take(self.max_real)
             .map(|(_, id)| *id)
+            .filter(|id| {
+                let simple = self.voices.get(id).is_some_and(|v| v.shot == Some(true));
+                let left = if simple { &mut light } else { &mut full };
+                let kept = *left > 0;
+                *left = left.saturating_sub(1);
+                kept
+            })
             .collect();
         // Rétrogradées : la position est notée, le sous-bus libéré.
         let mut demote: Vec<VoiceId> = self
@@ -1240,8 +1312,10 @@ impl AudioEngine {
                 if real.ended() {
                     v.finished = !v.looping;
                 }
-                if let Playing::Static(sound) = &real.sound {
-                    v.position = sound.position();
+                match &real.sound {
+                    Playing::Static(sound) => v.position = sound.position(),
+                    Playing::Shot(shot, rate) => v.position = shot.position(*rate),
+                    Playing::Live(_) => {}
                 }
                 real.stop();
                 self.virtualized += 1;
