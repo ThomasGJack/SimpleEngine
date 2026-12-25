@@ -737,8 +737,10 @@ impl Track {
 fn judge(steps: &[Step], fast: &Timeline, slow: &Timeline, elapsed: f64) -> Option<Pace> {
     /// En dessous (s), deux durées ne se distinguent pas.
     const CLOSE: f64 = 0.1;
+    /// Seules étapes que la compilation des shaders ralentit : les autres ne disent rien.
+    const TOLD_BY: [&str; 4] = [steps::ENGINE, steps::MODELS, steps::SHADERS, steps::PREPARE];
     let mut out = None;
-    for step in steps {
+    for step in steps.iter().filter(|s| TOLD_BY.contains(&s.id.as_str())) {
         let (Some(start), Some(quick), Some(long)) = (
             step.start,
             fast.steps.get(&step.id),
@@ -923,16 +925,18 @@ mod tests {
     fn shaders_compiled_again_do_not_leave_the_bar_almost_full() {
         // (étape, début, fin, compte), relevés sur une RTX 5070 Ti ; la fenêtre s'y montre à 2 s.
         let warm: &Script = &[
-            (steps::ENGINE, 0.0, 2.04, 0),
-            (steps::MODELS, 2.04, 2.64, 40),
-            (steps::SHADERS, 2.04, 2.63, 50),
-            (steps::PREPARE, 2.64, 2.75, 0),
+            (steps::ENGINE, 0.0, 2.12, 0),
+            (steps::MODELS, 2.07, 2.64, 12),
+            (steps::SHADERS, 2.12, 2.68, 0),
+            (steps::PREPARE, 2.68, 2.79, 0),
+            (steps::SOUNDS, 0.0, 2.07, 1),
         ];
         let cold: &Script = &[
-            (steps::ENGINE, 0.0, 3.71, 0),
-            (steps::MODELS, 3.71, 5.32, 40),
-            (steps::SHADERS, 3.71, 15.57, 50),
-            (steps::PREPARE, 15.57, 25.6, 0),
+            (steps::ENGINE, 0.0, 3.85, 0),
+            (steps::MODELS, 2.26, 3.89, 12),
+            (steps::SHADERS, 3.85, 15.45, 9),
+            (steps::PREPARE, 15.45, 25.46, 0),
+            (steps::SOUNDS, 0.0, 2.26, 1),
         ];
         let mut timings = Timings::default();
         // Lancements de suite, comme ils arrivent : le pilote garde parfois les shaders d'un

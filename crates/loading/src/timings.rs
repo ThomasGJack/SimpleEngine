@@ -132,10 +132,10 @@ impl Timeline {
                 .iter()
                 .filter(|(_, s)| s.start < middle && middle < s.end);
             let alone = busy.clone().next().is_some() && busy.clone().all(|(id, _)| kept(id));
-            let lighter = |id: &str| id == steps::ENGINE || id == steps::MODELS;
+            let slowed = |id: &String| kept(id) || id == steps::ENGINE || id == steps::MODELS;
             let pace = match alone {
                 true => ONCE_KEPT,
-                false if busy.any(|(id, _)| lighter(id)) => LIGHTER,
+                false if busy.clone().next().is_some() && busy.all(|(id, _)| slowed(id)) => LIGHTER,
                 false => 1.0,
             };
             let (from, to, before) = parts[parts.len() - 1];
@@ -207,8 +207,9 @@ impl From<Timeline> for Guide {
 const KEPT_BY_DRIVER: [&str; 2] = [steps::SHADERS, steps::PREPARE];
 /// Part de leur durée qui reste quand tout est gardé.
 const ONCE_KEPT: f64 = 0.02;
-/// Part de la durée du moteur 3D et des modèles, qui attendent le pilote pendant qu'il compile.
-const LIGHTER: f64 = 0.55;
+/// Part de la durée du moteur 3D et des modèles, qui attendent le pilote pendant qu'il compile,
+/// quand rien d'autre ne les accompagne.
+const LIGHTER: f64 = 0.4;
 /// En dessous (s), ces étapes ne distinguent pas un premier lancement d'un autre.
 const LIGHT: f64 = 0.5;
 

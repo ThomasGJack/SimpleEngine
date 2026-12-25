@@ -15,6 +15,8 @@ use crate::{Answer, Loading, LoadingConfig, LoadingError, screen};
 
 /// Tours du reflet par seconde.
 const SHINE_SPEED: f32 = 0.55;
+/// Au début (s), la barre se place sans glisser : le chargement a commencé avant la fenêtre.
+const SETTLING: f64 = 0.3;
 
 /// Écran de chargement. Il vit à côté des écrans du jeu : ouvrir ou fermer un menu n'y change
 /// rien.
@@ -210,6 +212,9 @@ impl LoadingView {
         self.flow
             .apply_bindings(&|path| screen::resolve(&values, path));
         self.flow.advance(seconds.min(0.1));
+        if self.seconds < SETTLING {
+            self.flow.settle_bars();
+        }
         let events = self.flow.frame(input, size)?;
         let answer = events.iter().find_map(|e| match e {
             FlowEvent::Action { action, .. } => Answer::from_action(action),
