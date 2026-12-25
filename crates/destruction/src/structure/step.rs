@@ -30,8 +30,8 @@ use super::model::{Building, Outcome};
 use super::shape::{Block3, Part, TOUCH, plane_between};
 use crate::burden::Burden;
 use crate::components::{
-    Anchors, Breakable, Crack, Cut, DestructionSettings, Rubble, Straight, StructurePart,
-    StructureWear,
+    Anchors, Breakable, Crack, CrackKind, CrackLook, Cut, DestructionSettings, Fissure, Fissures,
+    Rubble, Straight, StructurePart, StructureWear,
 };
 use crate::step::{
     BreakReport, Fallen, Frame, Ruins, break_up, forget, loosen, matter_name, modified, settings,
@@ -311,7 +311,11 @@ pub(crate) fn install(engine: &mut Engine) {
 }
 
 /// Système exclusif : un tick des structures.
-pub fn structure_step(world: &mut World, any: &mut QueryState<(), With<StructurePart>>) {
+pub fn structure_step(
+    world: &mut World,
+    any: &mut QueryState<(), With<StructurePart>>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         if world
             .get_resource::<Structures>()
@@ -324,7 +328,7 @@ pub fn structure_step(world: &mut World, any: &mut QueryState<(), With<Structure
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     world.resource_scope(|world, mut all: se_ecs::world::Mut<Structures>| {
         with_ruins(world, |world, physics, ruins| {
             refresh(world, physics, ruins, &mut all);
@@ -1069,6 +1073,8 @@ fn aftermath(
                 force: (part.mass() * 9.81) as f32,
                 speed: 0.0,
                 energy: 0.0,
+                absorbed: 0.0,
+                cracks: 0.0,
                 pieces,
                 detached,
             };
@@ -1164,6 +1170,8 @@ fn aftermath(
                     force: (part.mass() * 9.81) as f32,
                     speed: 0.0,
                     energy: 0.0,
+                    absorbed: 0.0,
+                    cracks: 0.0,
                     pieces,
                     detached,
                 },
@@ -1221,9 +1229,60 @@ fn write_wear(world: &mut World, b: &Building, entity: Entity, own: &std::ops::R
         return;
     }
     let straight = old.and_then(|w| w.straight.clone());
+    show_cracks(world, entity, &cracks);
     world
         .entity_mut(entity)
         .insert(StructureWear { cracks, straight });
+}
+
+/// Fissures visibles des joints abîmés d'un élément qui ne plie pas.
+fn show_cracks(world: &mut World, entity: Entity, cracks: &[Crack]) {
+    let Some(t) = world.get::<Transform3d>(entity).copied() else {
+        return;
+    };
+    if world.get::<Breakable>(entity).is_none() || bends_here(world, entity) {
+        return;
+    }
+    let Some(half) = world
+        .get::<Collider3d>(entity)
+        .map(|c| crate::half_extents(&c.shape.scaled(t.scale)))
+    else {
+        return;
+    };
+    let back = t.quat().inverse();
+    let down = back * Vec3::NEG_Y;
+    let wood = world
+        .get::<RealMaterial>(entity)
+        .zip(se_command::MatterLibrary::of(world).ok())
+        .and_then(|(m, l)| Some(l.material(&m.material).ok()?.family == "wood"));
+    let mut state = Fissures {
+        texture: CrackLook::of_family(if wood == Some(true) {
+            "wood"
+        } else {
+            "concrete"
+        }),
+        ..Fissures::default()
+    };
+    // Par huitièmes : un effondrement abîme des centaines de joints à chaque pas, et chaque
+    // changement part à tous les joueurs.
+    let depth = |c: &Crack| ((1.0 - c.soft) * 8.0).floor() / 8.0;
+    for c in cracks.iter().filter(|c| depth(c) > 0.0) {
+        state.grow(
+            Fissure {
+                at: back * (c.at - t.translation),
+                push: down,
+                reach: 2.0 * half.max_element(),
+                depth: depth(c),
+                kind: CrackKind::Line,
+            },
+            0.5 * half.max_element(),
+        );
+    }
+    if state.cracks.is_empty() {
+        world.entity_mut(entity).remove::<Fissures>();
+    } else if world.get::<Fissures>(entity) != Some(&state) {
+        world.entity_mut(entity).insert(state);
+    }
 }
 
 /// Change la forme d'un élément de métal selon ses plis.
@@ -1298,7 +1357,7 @@ fn drop_whole(world: &mut World, ruins: &Ruins, entity: Entity, part: &Part) {
     if let Some(mut b) = e.get_mut::<Breakable>() {
         b.anchors = Anchors::None;
     }
-    e.remove::<StructureWear>();
+    e.remove::<(StructureWear, Fissures)>();
     e.insert(RigidBody3d::new(BodyKind::Dynamic));
     if let Some(origin) = origin {
         e.insert(origin);
@@ -1376,6 +1435,8 @@ pub(crate) fn fold(
                 force: out.as_ref().map_or(0.0, |o| o.0.force),
                 speed: impact.speed,
                 energy: 0.5 * impact.mass * impact.speed * impact.speed,
+                absorbed: 0.0,
+                cracks: 0.0,
                 pieces: 1,
                 detached: 0,
             };
@@ -1564,6 +1625,7 @@ fn fold_with(all: &mut Structures, target: Entity, impact: &Impact) -> Option<Fo
         radius: 0.0,
         energy: h.energy as f32,
         absorbed: taken as f32,
+        crushed: 0.0,
     };
     Some((failure, h.index, torn))
 }

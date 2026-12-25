@@ -8,8 +8,9 @@ use se_command::{
     existing_ids,
 };
 use se_core::{Engine, SceneFile};
-use se_ecs::{Name, PARENT, Parent, SerializedComponents, children_of};
+use se_ecs::{Name, PARENT, Parent, RealMaterial, SerializedComponents, children_of};
 use se_ecs::{entity::Entity, world::World};
+use se_physics::Collider3d;
 use se_resources::{ResourceManager, ResourceManifest, Side};
 use se_script::{ScriptError, ScriptHost};
 use serde_json::{Map, Value, json};
@@ -62,6 +63,8 @@ fn file_change(
     Some(match tool {
         "set_translation" => crate::game_data::set_translation(assets, args),
         "set_translations" => crate::locale::set_translations(assets, args),
+        "loading_screen_set" => crate::loading::set(assets, args),
+        "loading_screen_export" => crate::loading::export(assets, args),
         "set_style_guide" => crate::generation::set_style_guide(assets, args),
         _ => return None,
     })
@@ -286,6 +289,12 @@ impl ToolContext<'_> {
                 .entry("Name".to_owned())
                 .or_insert_with(|| name.clone());
         }
+        let material = components
+            .get("RealMaterial")
+            .and_then(|m| m["material"].as_str().map(str::to_owned));
+        if let Some(collider) = components.get_mut("Collider3d") {
+            self.weigh(collider, material.as_deref(), None);
+        }
         let out = self.execute(
             client,
             "create_entity",
@@ -432,10 +441,18 @@ impl ToolContext<'_> {
     fn set_component(&mut self, client: &str, args: &Map<String, Value>) -> Out {
         let id = arg_id(args)?;
         let name = arg_str(args, "name")?.to_owned();
-        let value = args
+        let mut value = args
             .get("value")
             .cloned()
             .ok_or("argument « value » manquant (valeur JSON du composant)")?;
+        if name == "Collider3d" {
+            let entity = entity_by_id(&mut self.engine.world, id).ok();
+            let world = &self.engine.world;
+            let material = entity.and_then(|e| world.get::<RealMaterial>(e));
+            let before = entity.and_then(|e| world.get::<Collider3d>(e));
+            let (material, before) = (material.map(|m| &*m.material), before.map(|c| c.density));
+            self.weigh(&mut value, material, before);
+        }
         let out = self.execute(
             client,
             "set_component",
@@ -688,6 +705,15 @@ impl ToolContext<'_> {
         Ok((vec![ToolContent::Text(summary.clone())], summary))
     }
 
+    /// Image de l'application, sans rien vérifier de la scène.
+    pub(crate) fn capture_png(&mut self, args: &Map<String, Value>) -> Result<Vec<u8>, String> {
+        let request = screenshot_request(args)?;
+        let capture = self.screenshot.as_mut().ok_or_else(|| {
+            "capture indisponible : ce moteur tourne sans rendu (pas de GPU)".to_owned()
+        })?;
+        capture(self.engine, &request)
+    }
+
     /// Capture (aussi utilisée par `screenshot_path_traced`, phase 24).
     pub(crate) fn call_screenshot(&mut self, args: &Map<String, Value>) -> Out {
         self.screenshot(args)
@@ -762,6 +788,11 @@ impl ToolContext<'_> {
             report.window,
             report.budget_ms
         )];
+        lines.push(format!(
+            "ECS, autour des systèmes (lancement, conditions, commandes) : {:.3} ms, {:.1} % du tick",
+            report.ecs_ms,
+            report.ecs_share * 100.0
+        ));
         if let Some(lod) = self.engine.world.get_resource::<se_core::SimLodStats>()
             && lod.entities > 0
         {
@@ -1207,6 +1238,13 @@ impl ToolContext<'_> {
             "undo" => self.undo_redo(client, false),
             "redo" => self.undo_redo(client, true),
             "run" => {
+                if let Some(v) = args.get("speed").filter(|v| !v.is_null()) {
+                    let speed = v
+                        .as_f64()
+                        .ok_or_else(|| format!("« speed » : nombre attendu, reçu {v}"))?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    se_core::GameSpeed::set(&mut self.engine.world, speed as f32)?;
+                }
                 self.run.paused = false;
                 Ok((
                     vec![ToolContent::Text("simulation lancée".into())],
@@ -1255,6 +1293,8 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_body(client, other, args) => out,
+            other if let Some(out) = self.call_gait(client, other, args) => out,
+            other if let Some(out) = self.call_flesh(client, other, args) => out,
             other if let Some(out) = self.call_twod(client, other, args) => out,
             other if let Some(out) = self.call_code(other, args) => out,
             other if let Some(out) = self.call_debugger(other, args) => out,
@@ -1264,6 +1304,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_audio(client, other, args) => out,
             other if let Some(out) = self.call_mixer(client, other, args) => out,
             other if let Some(out) = self.call_audio_space(other, args) => out,
+            other if let Some(out) = self.call_sound_reference(other, args) => out,
             other if let Some(out) = crate::generation::call(self.assets_root, other, args) => out,
             other if let Some(out) = crate::gamegen::call(self.assets_root, other, args) => out,
             other if let Some(out) = self.call_world(client, other, args) => out,
@@ -1277,6 +1318,16 @@ impl ToolContext<'_> {
             other
                 if let Some(out) =
                     crate::deploy::call(&mut self.engine.world, self.assets_root, other, args) =>
+            {
+                out
+            }
+            other
+                if let Some(out) = crate::fidelity::call(
+                    &mut self.engine.world,
+                    self.assets_root,
+                    other,
+                    args,
+                ) =>
             {
                 out
             }
@@ -1302,11 +1353,16 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_matter(client, other, args) => out,
             other if let Some(out) = self.call_fire(client, other, args) => out,
             other if let Some(out) = self.call_living_sky(client, other, args) => out,
+            other if let Some(out) = self.call_rain(client, other, args) => out,
+            other if let Some(out) = self.call_heavens(client, other, args) => out,
             other if let Some(out) = self.call_liquid(client, other, args) => out,
             other if let Some(out) = self.call_gas(client, other, args) => out,
             other if let Some(out) = self.call_heat(client, other, args) => out,
             other if let Some(out) = self.call_electric(client, other, args) => out,
+            other if let Some(out) = self.call_ropes(client, other, args) => out,
             other if let Some(out) = self.call_destruction(client, other, args) => out,
+            other if let Some(out) = self.call_lab(client, other, args) => out,
+            other if let Some(out) = self.call_detail(client, other, args) => out,
             other if let Some(out) = self.call_structure(client, other, args) => out,
             other if let Some(out) = self.call_wind(client, other, args) => out,
             other if let Some(out) = self.call_space(client, other, args) => out,
@@ -1317,6 +1373,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_inputs(client, other, args) => out,
             other if let Some(out) = self.call_creator(client, other, args) => out,
             other if let Some(out) = self.call_mobile(client, other, args) => out,
+            other if let Some(out) = self.call_loading(other, args) => out,
             other
                 if let Some(out) =
                     crate::locale::call(&mut self.engine.world, self.assets_root, other, args) =>

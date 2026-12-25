@@ -96,3 +96,50 @@ fn luau_pushes_active_ragdoll() {
     assert_ne!(rag.state, se_anim::RagdollState::Standing);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const WALK: &str = r#"--!strict
+function on_tick(self: number, dt: number)
+    if world.tick() == 1 then
+        anim.stride(self)
+    end
+    local t = entity.get(self, "Transform3d")
+    t.translation[3] -= 1.11 * dt
+    entity.set(self, "Transform3d", t)
+    -- La mesure commence une fois le personnage lancé.
+    local marche = if world.tick() > 40 and world.tick() <= 160 then anim.gait(self) else nil
+    if marche and world.tick() == 160 then
+        local texte = if marche.good then "bien" else marche.problems[1]
+        entity.set(self, "Name", `{marche.kind} {texte} {math.round(marche.cadence or 0)}`)
+        anim.gait(self, false)
+    end
+end
+"#;
+
+/// Phase 190 : un script fait marcher un personnage et mesure sa marche.
+#[test]
+fn luau_makes_a_character_walk_and_measures_it() {
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let dir = std::env::temp_dir().join(format!("se_script_gait_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("marche.luau"), WALK).unwrap();
+    let mut engine = Engine::new(20.0).unwrap();
+    register_script_component(&mut engine.registry).unwrap();
+    se_anim::register_anim_components(&mut engine.registry).unwrap();
+    let host = ScriptHost::new(dir.clone(), engine.registry.clone()).unwrap();
+    engine.world.insert_non_send(host);
+    engine.add_fixed_systems(run_scripts);
+    install_anim(&mut engine, &assets, true).unwrap();
+    engine.world.spawn((
+        se_ecs::Name("Marcheur".into()),
+        Model3d::new("models/personnage.glb"),
+        Transform3d::IDENTITY,
+        Script::new("marche.luau"),
+    ));
+    engine.run_ticks(165);
+    let who = entity_by_id(&mut engine.world, EntityId(1)).unwrap();
+    let said = engine.world.get::<se_ecs::Name>(who).unwrap().0.clone();
+    assert!(said.starts_with("walking bien 10"), "{said}");
+    assert!(engine.world.get::<se_anim::GaitProbe>(who).is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

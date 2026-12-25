@@ -340,7 +340,8 @@ struct VertexIn {
     @location(8) normal_1: vec4<f32>,
     @location(9) normal_2: vec4<f32>,
     @location(10) tint: vec4<f32>,
-    // x : premier os de l'instance dans `joints` ; y : matériau d'instance (0 = aucun).
+    // x : premier os de l'instance dans `joints` ; y : premier poids de blend shape ;
+    // z : matériau d'instance (0 = aucun) ; w : chair dans `joints` (0 = aucune).
     @location(11) joint_info: vec4<u32>,
 };
 
@@ -378,12 +379,36 @@ fn transform_vertex(in: VertexIn, position: vec3<f32>, normal: vec3<f32>, outlin
     return out;
 }
 
+//#flesh
+
 fn skin_matrix(in: VertexIn, skin: SkinIn) -> mat4x4<f32> {
     let base = in.joint_info.x;
-    return joints[base + skin.joint_ids.x] * skin.weights.x
-        + joints[base + skin.joint_ids.y] * skin.weights.y
-        + joints[base + skin.joint_ids.z] * skin.weights.z
-        + joints[base + skin.joint_ids.w] * skin.weights.w;
+    let ids = flesh_bones(skin.joint_ids);
+    return joints[base + ids.x] * skin.weights.x
+        + joints[base + ids.y] * skin.weights.y
+        + joints[base + ids.z] * skin.weights.z
+        + joints[base + ids.w] * skin.weights.w;
+}
+
+// Os d'un sommet, inutiles si sa peau est déjà calculée.
+fn posing_matrix(in: VertexIn, skin: SkinIn) -> mat4x4<f32> {
+    if (in.joint_info.w & FLESH_READY) != 0u {
+        return mat4x4<f32>();
+    }
+    return skin_matrix(in, skin);
+}
+
+// Peau placée par les os `m`, puis par la chair.
+fn flesh_over(in: VertexIn, skin: SkinIn, m: mat4x4<f32>, position: vec3<f32>, normal: vec3<f32>) -> Fleshed {
+    return flesh(
+        in.joint_info.w, in.joint_info.x, position, normal, skin.joint_ids, skin.weights,
+        (m * vec4<f32>(position, 1.0)).xyz, (m * vec4<f32>(normal, 0.0)).xyz,
+    );
+}
+
+// Teinte d'un sommet, celle de la carte de déformation si elle est demandée.
+fn flesh_tint(f: Fleshed, tint: vec4<f32>) -> vec4<f32> {
+    return select(tint, vec4<f32>(strain_color(f.strain), 1.0), f.strain >= 0.0);
 }
 
 @vertex
@@ -394,10 +419,11 @@ fn vs_main(in: VertexIn) -> VertexOut {
 // Sommet déformé par jusqu'à 4 os (skinning linéaire).
 @vertex
 fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
-    let m = skin_matrix(in, skin);
-    let position = (m * vec4<f32>(in.position, 1.0)).xyz;
-    let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, 0.0);
+    let m = posing_matrix(in, skin);
+    let f = flesh_over(in, skin, m, in.position, in.normal);
+    var out = transform_vertex(in, f.position, f.normal, 0.0);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 // Maillage dont la matière a des cartes ou des couleurs de sommets.
@@ -451,7 +477,10 @@ fn vs_detail(in: VertexIn, @location(14) detail: vec4<u32>) -> DetailOut {
 fn vs_detail_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec4<u32>) -> DetailOut {
     let m = skin_matrix(in, skin);
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
-    return detail_vertex(in, (m * vec4<f32>(in.position, 1.0)).xyz, turn * in.normal, turn, detail);
+    let f = flesh_over(in, skin, m, in.position, in.normal);
+    var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 @vertex
@@ -465,7 +494,10 @@ fn vs_detail_morph_skinned(in: VertexIn, skin: SkinIn, @location(14) detail: vec
     let morphed = apply_morphs(in, vertex);
     let m = skin_matrix(in, skin);
     let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
-    return detail_vertex(in, (m * vec4<f32>(morphed.position, 1.0)).xyz, turn * morphed.normal, turn, detail);
+    let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
+    var out = detail_vertex(in, f.position, f.normal, turn, detail);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 // Coque de contour (matériaux avec `outline`).
@@ -476,10 +508,9 @@ fn vs_outline(in: VertexIn) -> VertexOut {
 
 @vertex
 fn vs_outline_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
-    let m = skin_matrix(in, skin);
-    let position = (m * vec4<f32>(in.position, 1.0)).xyz;
-    let normal = (m * vec4<f32>(in.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, overrides[7u * in.joint_info.z + 5u].w);
+    let m = posing_matrix(in, skin);
+    let f = flesh_over(in, skin, m, in.position, in.normal);
+    return transform_vertex(in, f.position, f.normal, overrides[7u * in.joint_info.z + 5u].w);
 }
 
 // Surface sans occlusion ni reflet ajoutés après coup : les cibles 2 et 3 restent à 0.
@@ -530,14 +561,11 @@ fn vs_morph(in: VertexIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
 @vertex
 fn vs_morph_skinned(in: VertexIn, skin: SkinIn, @builtin(vertex_index) vertex: u32) -> VertexOut {
     let morphed = apply_morphs(in, vertex);
-    let base = in.joint_info.x;
-    let m = joints[base + skin.joint_ids.x] * skin.weights.x
-        + joints[base + skin.joint_ids.y] * skin.weights.y
-        + joints[base + skin.joint_ids.z] * skin.weights.z
-        + joints[base + skin.joint_ids.w] * skin.weights.w;
-    let position = (m * vec4<f32>(morphed.position, 1.0)).xyz;
-    let normal = (m * vec4<f32>(morphed.normal, 0.0)).xyz;
-    return transform_vertex(in, position, normal, 0.0);
+    let m = posing_matrix(in, skin);
+    let f = flesh_over(in, skin, m, morphed.position, morphed.normal);
+    var out = transform_vertex(in, f.position, f.normal, 0.0);
+    out.tint = flesh_tint(f, out.tint);
+    return out;
 }
 
 const PI: f32 = 3.14159265;
@@ -638,11 +666,11 @@ fn sun_shadow_over(
         }
         return traced * cascade_shadow(world_pos, n, n_dot_l, pixel, i32(lights.main_cam_pos.w));
     }
-    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos);
+    return cascade_shadow(world_pos, n, n_dot_l, pixel, 0) * sun_tint(world_pos, n);
 }
 
 // Phase 121 : teinte prise par le soleil dans les objets transparents (cartes d'ombre).
-fn sun_tint(world_pos: vec3<f32>) -> vec3<f32> {
+fn sun_tint(world_pos: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     if textureDimensions(sun_tint_map).x <= 1u {
         return vec3<f32>(1.0);
     }
@@ -658,10 +686,23 @@ fn sun_tint(world_pos: vec3<f32>) -> vec3<f32> {
             let size = vec2<f32>(textureDimensions(sun_tint_map));
             let m = lights.cascade_vp[i];
             // 2 cm, plus la précision de la carte.
-            let bias = 0.0006 + 0.02 * length(vec3<f32>(m[0].z, m[1].z, m[2].z));
-            let near = textureLoad(sun_tint_map, vec2<i32>(uv * size), i, 0).a;
+            let forward = vec3<f32>(m[0].z, m[1].z, m[2].z);
+            let scale = length(forward);
+            let bias = 0.0006 + 0.02 * scale;
+            let cell = floor(uv * size);
+            let near = textureLoad(sun_tint_map, vec2<i32>(cell), i, 0).a;
+            // La carte donne la profondeur au milieu du texel. Sur une vitre inclinée, celle d'ici
+            // en diffère : on la suit jusque-là, sinon la vitre se fait de l'ombre par endroits.
+            let right = normalize(vec3<f32>(m[0].x, m[1].x, m[2].x));
+            let up = normalize(vec3<f32>(m[0].y, m[1].y, m[2].y));
+            let facing = -dot(n, forward) / scale;
+            let slope = vec2<f32>(dot(n, right), -dot(n, up))
+                / select(min(facing, -0.05), max(facing, 0.05), facing >= 0.0);
+            // Largeur de la carte (m) : elle a moins de texels que celle des ombres.
+            let wide = 2.0 / length(vec3<f32>(m[0].x, m[1].x, m[2].x));
+            let there = p.z + dot(slope, (cell + 0.5) / size - uv) * wide * scale;
             // Devant la vitre (la surface de la vitre comprise) : lumière intacte.
-            if p.z <= near + bias {
+            if there <= near + bias {
                 return vec3<f32>(1.0);
             }
             return textureSampleLevel(sun_tint_map, env_sampler, uv, i, 0.0).rgb;
@@ -1699,6 +1740,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
     // branche (les dérivées exigent un flot uniforme). Pareil pour la place du pixel sur la surface.
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
+    let own_step = mat2x3<f32>(dpdx(in.local_pos), dpdy(in.local_pos));
     var curv = 0.0;
     if LAYERS_AND_STYLE {
         curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
@@ -1827,8 +1869,27 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let open = open_sky(in.world_pos, n);
     let soaked = wet_surface(in.world_pos, n, s.base_color.rgb, clamp(s.roughness, 0.04, 1.0), metallic, open);
     let roughness = soaked.roughness;
-    n = normalize(mix(n, vec3<f32>(0.0, 1.0, 0.0), soaked.puddle));
+    n = normalize(mix(n, vec3<f32>(-soaked.slope.x, 1.0, -soaked.slope.y), soaked.puddle));
     base = vec4<f32>(soaked.base, s.base_color.a);
+    // Phase 194 : gouttes et buée sur une vitre qui voit le ciel d'un côté.
+    if shading == 4u && cloud_data.toward.w > 0.5 && (cloud_data.glass.x > 0.0 || ground_wet(in.world_pos) > 0.01)
+        && abs(n.y) < 0.985 && max(open_sky(in.world_pos + 0.4 * n, n), open_sky(in.world_pos - 0.4 * n, -n)) > 0.5 {
+        // Mètres par unité du modèle, arrondis : la dérivée tremble d'un pixel à l'autre.
+        let ratio = length(footprint[0]) / max(length(own_step[0]), 1e-7);
+        let metres = exp2(round(4.0 * log2(max(ratio, 1e-4))) * 0.25);
+        let face = abs(cross(own_step[0], own_step[1]));
+        let side = select(in.local_pos.x, in.local_pos.z, face.x > face.z);
+        let water = glass_rain(in.world_pos, vec2<f32>(side, in.local_pos.y) * metres, length(footprint[0]));
+        let right = normalize(vec3<f32>(n.z, 0.0, -n.x));
+        n = normalize(n + right * water.x + cross(n, right) * water.y);
+        let fog = 0.6 * cloud_data.glass.y;
+        // Une goutte montre le dehors à l'envers : le ciel en bas, le sol en haut.
+        let upside = mix(0.1, 1.0, smoothstep(0.45, -0.55, water.y));
+        let veil = max(0.42 * water.z, fog);
+        s.opacity = max(s.opacity, veil);
+        let shown = mix(0.9, upside, clamp(water.z / max(fog + water.z, 0.01), 0.0, 1.0));
+        base = vec4<f32>(mix(base.rgb, vec3<f32>(shown), clamp(veil * 3.0, 0.0, 1.0)), base.a);
+    }
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();

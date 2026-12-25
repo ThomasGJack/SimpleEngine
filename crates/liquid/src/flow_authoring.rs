@@ -1,6 +1,8 @@
 //! Créer, régler et mesurer l'eau qui coule : étendues, sources, pompes, vannes, seaux versés.
 //! Les mêmes demandes servent au MCP, à Luau et à l'éditeur.
 
+use std::f32::consts::PI;
+
 use glam::Vec3;
 use se_command::{Command, EntityId, entity_by_id};
 use se_ecs::entity::Entity;
@@ -8,6 +10,7 @@ use se_ecs::world::World;
 use se_ecs::{
     FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource, LiquidTank, Transform3d,
 };
+use se_matter::Property;
 use se_terrain::{TERRAIN_WEAR, TerrainWear};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -26,6 +29,8 @@ const PLATE: f32 = 0.12;
 const CELLS: [f32; 8] = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
 /// Cases par côté visées par le choix automatique.
 const AIM: f32 = 512.0;
+/// Cadence d'affichage à laquelle on ramène le coût.
+const IMAGES_PER_SECOND: f32 = 60.0;
 /// Côté de l'étendue créée quand on verse sur un sol sec (m).
 const SPILL: f32 = 24.0;
 
@@ -417,6 +422,28 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
         finite("jet", &jet)?;
         source.jet = Some(jet);
     }
+    // « Verse du miel ici », sans plus : un filet qui tombe droit, pas une source de rivière.
+    let pours = request.id.is_none() && request.liquid.is_some() && source.rate > 0.0;
+    if pours && request.jet.is_none() && request.from.is_none() && request.into.is_none() {
+        let rate = request.liters_per_second.map(|r| r / 1000.0);
+        if let (Some(rate), None) = (rate, request.radius) {
+            source.radius = (rate / (PI * GENTLE)).sqrt().max(THREAD);
+        } else if request.radius.is_none() {
+            source.radius = 0.01;
+        }
+        let hole = PI * source.radius * source.radius;
+        let speed = rate.map_or(GENTLE, |rate| rate / hole.max(1e-8));
+        source.jet = Some([0.0, -speed, 0.0]);
+    }
+    if request.id.is_none()
+        && request.liters_per_second.is_none()
+        && request.from.is_none()
+        && let Some(jet) = source.jet
+    {
+        // Le débit d'un trou de cette taille à cette vitesse.
+        let radius = request.radius.unwrap_or(0.01);
+        source.rate = PI * radius * radius * Vec3::from(jet).length();
+    }
     let mut position = request.position;
     if let Some(from) = request.from {
         let entity = entity_by_id(world, from).map_err(|e| e.to_string())?;
@@ -443,7 +470,7 @@ pub fn source_command(world: &mut World, request: SourceRequest) -> Result<Plan,
         if source.rate < 0.0 {
             return Err("un jet verse : « liters_per_second » doit être positif".to_owned());
         }
-        if !was_jet && request.radius.is_none() {
+        if !was_jet && request.radius.is_none() && !pours {
             source.radius = 0.01;
         }
     }
@@ -622,15 +649,23 @@ pub fn spill_command(world: &mut World, request: &SpillRequest) -> Result<Plan, 
         None => None,
     };
     let at = Vec3::from(request.position);
-    let mut query = world.query::<(&EntityId, &LiquidFlow, &FlowField)>();
+    let mut query = world.query::<(&EntityId, &LiquidFlow, &FlowField, Option<&LiquidDrops>)>();
     let mut other = None;
     let mut found: Option<(EntityId, String, FlowField)> = None;
-    for (id, flow, field) in query.iter(world) {
+    for (id, flow, field, drops) in query.iter(world) {
         if field.view().cell_at(at).is_none() {
             continue;
         }
-        if wanted.as_ref().is_some_and(|w| *w != flow.liquid) {
-            other = Some((*id, flow.liquid.clone()));
+        // Un autre liquide de la même étendue, mais pas à cet endroit : chacun garde la sienne.
+        let holds = field.grid().volume() > 0.0 || drops.is_some_and(|d| !d.is_empty());
+        let elsewhere = field.is_ready() && holds && !wet_near(field, at, request.radius);
+        let liquid = wanted
+            .as_deref()
+            .unwrap_or(if elsewhere { "water" } else { &flow.liquid });
+        if liquid != flow.liquid {
+            if !elsewhere {
+                other = Some((*id, flow.liquid.clone()));
+            }
         } else if found.as_ref().is_none_or(|f| *id < f.0) {
             found = Some((*id, flow.liquid.clone(), field.clone()));
         }
@@ -677,6 +712,24 @@ pub fn spill_command(world: &mut World, request: &SpillRequest) -> Result<Plan, 
     Ok(batch(id, vec![create(id, entity)], summary))
 }
 
+/// `true` si l'étendue porte du liquide à cet endroit, ou au bord de ce rayon.
+fn wet_near(field: &FlowField, at: Vec3, radius: f32) -> bool {
+    let around = [Vec3::ZERO, Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z];
+    around.iter().any(|way| {
+        (field.view().cell_at(at + *way * radius))
+            .is_some_and(|(x, z)| field.grid().depth(x, z) > 0.001)
+    })
+}
+
+/// Vitesse d'un filet versé sans autre précision (m/s).
+const GENTLE: f32 = 0.4;
+/// Rayon du plus fin des filets choisis (m).
+const THREAD: f32 = 0.003;
+/// Sur un sol sec, un liquide aussi peu abondant (m³) ou aussi épais (Pa·s) garde sa vraie forme
+/// au lieu de devenir une nappe de cases de 10 cm.
+const CUPFUL: f64 = 0.005;
+const THICK: f32 = 0.1;
+
 /// Volume versé en gouttes au plus (m³) : au-delà, il arrive droit au sol.
 const MOST_THROWN: f64 = 0.06;
 /// Au-dessus de cette hauteur (m), un seau versé tombe en gouttes.
@@ -690,7 +743,7 @@ fn throw(
     found: &Option<(EntityId, String, FlowField)>,
     wanted: Option<&str>,
 ) -> Result<Option<Plan>, String> {
-    let at = Vec3::from(request.position);
+    let mut at = Vec3::from(request.position);
     let velocity = Vec3::from(request.velocity.unwrap_or_default());
     finite("velocity", &velocity.to_array())?;
     let mut tanks = world.query::<(&EntityId, &LiquidTank, &Transform3d)>();
@@ -715,8 +768,23 @@ fn throw(
         }),
     };
     let low = ground.is_none_or(|g| at.y - g < HELD);
+    let volume = request.liters / 1000.0;
     if tank.is_none() && request.velocity.is_none() && low {
-        return Ok(None);
+        let Some(ground) = ground.filter(|_| found.is_none()) else {
+            return Ok(None);
+        };
+        let name = wanted.unwrap_or("water");
+        let library = library(world)?;
+        let material = library.material(name).map_err(|e| e.to_string())?;
+        let thick = material
+            .value(Property::Viscosity)
+            .is_some_and(|v| v as f32 > THICK);
+        if volume > CUPFUL && !thick {
+            return Ok(None);
+        }
+        // La boule de liquide part posée sur le sol, pas à moitié dedans.
+        let ball = (volume as f32 * 0.75 / PI).cbrt();
+        at.y = at.y.max(ground + ball);
     }
     let liquid = wanted.map_or_else(
         || {
@@ -725,7 +793,6 @@ fn throw(
         },
         str::to_owned,
     );
-    let volume = request.liters / 1000.0;
     let holder = tank.or_else(|| found.as_ref().map(|f| f.0));
     let existing = holder
         .and_then(|id| entity_by_id(world, id).ok())
@@ -785,6 +852,46 @@ pub fn describe_drops(world: &mut World, only: Option<EntityId>) -> Value {
         .collect();
     found.sort_by_key(|(id, _)| *id);
     found.into_iter().map(|(_, state)| state).collect()
+}
+
+/// Ce que coûte le calcul complet des liquides de la scène, tel que mesuré au
+/// dernier tick : il tourne sur ses propres fils, à côté de l'image.
+///
+/// `tick` : durée d'un tick de logique (s), pour ramener le coût à une image.
+pub fn describe_cost(world: &mut World, tick: f32) -> Value {
+    let mut query = world.query::<(Option<&EntityId>, &LiquidDrops)>();
+    let (mut pours, mut falls, mut resting, mut cells) = (0_u32, 0_u32, 0_u32, 0_usize);
+    let (mut total, mut longest) = (0.0_f32, 0.0_f32);
+    for (id, drops) in query.iter(world) {
+        let Some((seconds, count)) = drops.flowing_cost() else {
+            continue;
+        };
+        if drops.is_asleep() {
+            resting += 1;
+            continue;
+        }
+        // Une chute née d'une nappe n'a pas d'identifiant : c'est l'eau de la nappe.
+        if id.is_some() {
+            pours += 1;
+        } else {
+            falls += 1;
+        }
+        cells += count;
+        total += seconds;
+        longest = longest.max(seconds);
+    }
+    let images = (tick * IMAGES_PER_SECOND).max(1.0);
+    json!({
+        "pours": pours,
+        "sheet_falls": falls,
+        "at_rest": resting,
+        "cells": cells,
+        "ms_per_tick": total * 1000.0,
+        "ms_per_image_at_60_fps": total * 1000.0 / images,
+        "longest_ms": longest * 1000.0,
+        "tick_ms": tick * 1000.0,
+        "late": longest > tick,
+    })
 }
 
 /// Mesure les étendues qui coulent, et l'eau en des points choisis.

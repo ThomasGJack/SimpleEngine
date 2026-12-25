@@ -6,6 +6,7 @@
 //! listes d'eau ([`WaterSurface`]) et d'herbe ([`GrassPatch`]) passées dans `Frame3d`.
 
 mod atmosphere;
+mod heavens;
 mod liquid;
 
 use crate::three::pipelines::RenderPipeline;
@@ -15,15 +16,20 @@ use glam::{DVec3, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 pub use atmosphere::{sky_radiance_cpu, sun_transmittance};
+pub(crate) use heavens::source as heavens_source;
+pub use heavens::{Heavens, Meteor, MoonLook, OLD_SUN_RADIUS, PlanetPoint};
 pub use liquid::{
     LiquidKinds, LiquidLook, MAX_TANK_LAYERS, TankLayer, TankSurface, WakeField, WakeTable,
     WakeTrail,
 };
 pub(crate) use liquid::{LiquidRenderer, LiquidTargets};
 
+use heavens::HeavensUniform;
+
 use crate::three::clouds::shade_source;
 use crate::three::cover;
 use crate::three::post::{SceneWrite, scene_targets};
+use crate::three::rain::RainRenderer;
 use crate::{Camera3d, DirectionalLight, GpuContext};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -41,6 +47,8 @@ pub struct Sky {
     pub fog_height: f32,
     /// Précipitations (0 à 1).
     pub precipitation: f32,
+    /// Pluie (mm/h) ; 0 : déduite de `precipitation`.
+    pub rain_rate: f32,
     /// `true` : il neige (sinon il pleut, si `precipitation` > 0).
     pub snowing: bool,
     /// Neige accumulée au sol et sur la végétation (0 à 1).
@@ -65,6 +73,8 @@ pub struct Sky {
     pub living: bool,
     /// Ciel vivant : lumière que les éclairs en cours envoient autour de la caméra (0 à 1).
     pub glow: f32,
+    /// Astres (phase 211) ; `None` : une belle nuit d'été sans lune, et le clair de lune constant.
+    pub heavens: Option<Heavens>,
 }
 
 impl Default for Sky {
@@ -75,6 +85,7 @@ impl Default for Sky {
             fog_density: 0.0004,
             fog_height: 400.0,
             precipitation: 0.0,
+            rain_rate: 0.0,
             snowing: false,
             snow_cover: 0.0,
             wind: Vec2::new(2.0, 1.0),
@@ -86,6 +97,7 @@ impl Default for Sky {
             planet: None,
             living: false,
             glow: 0.0,
+            heavens: None,
         }
     }
 }
@@ -97,18 +109,49 @@ impl Sky {
         (-self.sun_direction).normalize_or(Vec3::Y)
     }
 
+    /// Pluie qui tombe (mm/h), 0 s'il neige.
+    #[must_use]
+    pub fn rain(&self) -> f32 {
+        if self.snowing || self.vacuum > 0.0 {
+            0.0
+        } else if self.rain_rate > 0.0 {
+            self.rain_rate
+        } else {
+            // L'inverse de la clarté perdue sous la pluie (`se_look::weather_at`).
+            -12.0 * (1.0 - self.precipitation.clamp(0.0, 0.985)).ln()
+        }
+    }
+
     /// 1 la nuit, 0 le jour (transition au crépuscule).
     #[must_use]
     pub fn night(&self) -> f32 {
         ((0.08 - self.to_sun().y) / 0.16).clamp(0.0, 1.0)
     }
 
-    /// Éclat des étoiles : 0 tant que le ciel est clair, 1 en pleine nuit. Les premières
-    /// apparaissent quand le soleil est à 5° sous l'horizon, toutes sont là à 14°.
+    /// Couleur et force du soleil : blanc pour le nôtre, assombri par une éclipse.
     #[must_use]
-    pub fn stars(&self) -> f32 {
-        let t = ((-0.087 - self.to_sun().y) / 0.155).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
+    pub fn sun_tint(&self) -> Vec3 {
+        self.heavens.map_or(Vec3::ONE, |h| h.sun_tint)
+    }
+
+    /// Lumière de la nuit.
+    fn night_light(&self) -> heavens::Night {
+        self.heavens.unwrap_or_default().night()
+    }
+
+    /// Lueur du ciel de nuit, déjà fondue au crépuscule, avec celle des villes à l'horizon.
+    fn night_air(&self) -> Vec3 {
+        self.night_dome() + self.night_light().town * (0.2 * self.night() * heavens::dusk(self))
+    }
+
+    /// Lueur du ciel de nuit, la même dans toutes les directions.
+    fn night_dome(&self) -> Vec3 {
+        let glow = self.night_light().air * self.night();
+        if !self.heavens.is_some_and(|h| h.measured) {
+            return glow;
+        }
+        // Les lampes et la lune ne comptent qu'une fois le jour parti.
+        glow * heavens::dusk(self) + heavens::blue_hour(self)
     }
 
     /// Intensité de l'éclair à cet instant (0 à 1).
@@ -136,6 +179,7 @@ impl Sky {
         }
         // Sans air, le soleil n'est ni rougi ni adouci, et les ombres sont noires.
         let v = self.vacuum.min(1.0);
+        let tint = self.sun_tint();
         let sun = if self.eclipsed {
             0.0
         } else {
@@ -147,8 +191,8 @@ impl Sky {
             } else {
                 ground.direction
             },
-            color: ground.color.lerp(Vec3::ONE, v),
-            intensity: ground.intensity + (sun - ground.intensity) * v,
+            color: ground.color.lerp(hue(tint), v),
+            intensity: ground.intensity + (sun * tint.max_element() - ground.intensity) * v,
             ambient: ground.ambient.lerp(Vec3::splat(0.035), v),
             shadows: ground.shadows || v > 0.5 && !self.eclipsed,
         }
@@ -169,7 +213,7 @@ impl Sky {
     fn ground_light(&self) -> DirectionalLight {
         let to_sun = self.to_sun();
         let day = (to_sun.y * 6.0 + 0.3).clamp(0.0, 1.0);
-        let transmit = sun_transmittance(to_sun);
+        let transmit = sun_transmittance(to_sun) * self.sun_tint();
         // Ciel vivant : la carte d'ombre des nuages s'en charge, lieu par lieu.
         let clouds = if self.living {
             1.0
@@ -186,25 +230,30 @@ impl Sky {
         } else {
             ambient
         };
-        let color = transmit / transmit.max_element().max(1e-4);
+        if to_sun.y <= -0.02 {
+            // La nuit, la lune la plus claire éclaire à son tour, et son ombre est la sienne.
+            let moon = self.night_light().moon;
+            let measured = self.heavens.is_some_and(|h| h.measured);
+            let (toward, color, power) = moon.unwrap_or((Vec3::Y, Vec3::ONE, 0.0));
+            return DirectionalLight {
+                direction: -toward,
+                color,
+                intensity: if measured {
+                    power * clouds * gloom * self.night()
+                } else {
+                    power
+                },
+                ambient,
+                shadows: measured
+                    && power > 0.004
+                    && toward.y > 0.05
+                    && (self.living || self.cloud_cover < 0.8),
+            };
+        }
         DirectionalLight {
-            // La nuit, la « lumière » vient du dessus (lune) pour que les ombres restent
-            // cohérentes ; très faible.
-            direction: if to_sun.y > -0.02 {
-                self.sun_direction
-            } else {
-                Vec3::new(0.3, -1.0, 0.2)
-            },
-            color: if to_sun.y > -0.02 {
-                color
-            } else {
-                Vec3::new(0.6, 0.7, 1.0)
-            },
-            intensity: if to_sun.y > -0.02 {
-                atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element().min(1.0)
-            } else {
-                0.08
-            },
+            direction: self.sun_direction,
+            color: hue(transmit),
+            intensity: atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element(),
             ambient,
             shadows: (self.living || self.cloud_cover < 0.8) && day > 0.05,
         }
@@ -232,14 +281,14 @@ impl Sky {
                 sum += sky_radiance_cpu(dir, to_sun);
             }
         }
-        let sky = sum / 24.0;
+        let sky = sum / 24.0 * self.sun_tint();
         let flash = if self.living { 0.0 } else { self.flash() };
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
         let gloom = if self.lightning { 0.55 } else { 1.0 };
         sky.lerp(gray * 1.2, self.shading_cover())
             * (gloom * (1.0 - 0.3 * self.precipitation) * (1.0 + flash * 4.0 / gloom))
-            + Vec3::new(0.004, 0.006, 0.012) * self.night()
+            + self.night_air()
     }
 
     /// Couleur du brouillard (HDR) : horizon dans la direction opposée au soleil, grisée par
@@ -248,15 +297,20 @@ impl Sky {
     pub fn fog_color(&self) -> Vec3 {
         let to_sun = self.to_sun();
         let horizon_dir = Vec3::new(-to_sun.x, 0.05, -to_sun.z).normalize_or(Vec3::X);
-        let horizon = sky_radiance_cpu(horizon_dir, to_sun);
+        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint();
         let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
         let base = horizon.lerp(
             gray,
             (self.shading_cover() * 0.8 + self.precipitation * 0.3).min(1.0),
         );
         (1.0 - self.vacuum.clamp(0.0, 1.0)) * base * (1.0 - 0.3 * self.precipitation)
-            + Vec3::new(0.004, 0.006, 0.012) * self.night()
+            + self.night_air()
     }
+}
+
+/// Couleur d'une lumière, sans sa force.
+fn hue(light: Vec3) -> Vec3 {
+    light / light.max_element().max(1e-4)
 }
 
 /// Une étendue d'eau ou d'un autre liquide.
@@ -390,6 +444,8 @@ pub(crate) struct NatureUniform {
     planet: [f32; 4],
     planet_turn: [f32; 4],
     planet_air: [f32; 4],
+    night: [f32; 4],
+    sun_look: [f32; 4],
 }
 
 #[repr(C)]
@@ -503,6 +559,46 @@ impl NatureTargets {
             shader,
             (None, Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING)),
             (1, false, SceneWrite::Veil),
+        )
+    }
+
+    /// Pipeline de petites bandes (gouttes, brume) par-dessus les mêmes images.
+    pub(crate) fn strip_pipeline(
+        device: &wgpu::Device,
+        (label, layout): (&str, &wgpu::PipelineLayout),
+        (shader, vs, fs): (&wgpu::ShaderModule, &str, &str),
+    ) -> RenderPipeline {
+        let targets = scene_targets(
+            Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            SceneWrite::Veil,
+        );
+        let resolved = [targets[0].clone(), targets[2].clone(), targets[3].clone()];
+        crate::three::pipelines::render(
+            device,
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some(vs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..wgpu::PrimitiveState::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &resolved,
+                }),
+                multiview_mask: None,
+                cache: None,
+            },
         )
     }
 
@@ -677,6 +773,10 @@ pub struct NatureRenderer {
     layouts: [wgpu::PipelineLayout; 2],
     post_pipeline: RenderPipeline,
     uniform: wgpu::Buffer,
+    /// Astres (phase 211), et carte des étoiles, remplie au premier besoin.
+    heavens: wgpu::Buffer,
+    heavens_map: wgpu::Texture,
+    map_ready: bool,
     /// Uniforme du ciel et de la lumière, partagée avec les liquides.
     layout: wgpu::BindGroupLayout,
     group: wgpu::BindGroup,
@@ -692,8 +792,9 @@ pub struct NatureRenderer {
 
 fn source(main: &str) -> String {
     format!(
-        "{}\n{}\n{main}",
+        "{}\n{}\n{}\n{main}",
         include_str!("common.wgsl"),
+        heavens::source(),
         super::wind_map::shader_block(0, 1)
     )
 }
@@ -742,6 +843,26 @@ impl NatureRenderer {
                     wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE,
                 ),
                 uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                uniform_entry(
+                    2,
+                    wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                ),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
             ],
         });
         let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -782,6 +903,21 @@ impl NatureRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        heavens::prepare_map();
+        let heavens = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("se_render.heavens"),
+            size: std::mem::size_of::<HeavensUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let heavens_map = heavens::map_texture(device);
+        let map_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("se_render.heavens_smooth"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let map_view = heavens_map.create_view(&wgpu::TextureViewDescriptor::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("se_render.nature_group"),
             layout: &layout,
@@ -794,6 +930,18 @@ impl NatureRenderer {
                     binding: 1,
                     resource: wind.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: heavens.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&map_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&map_sampler),
+                },
             ],
         });
         Self {
@@ -802,6 +950,9 @@ impl NatureRenderer {
             layouts,
             post_pipeline,
             uniform,
+            heavens,
+            heavens_map,
+            map_ready: false,
             layout,
             group,
             item_layout,
@@ -846,6 +997,8 @@ impl NatureRenderer {
             planet: [0.0; 4],
             planet_turn: [0.0; 4],
             planet_air: [0.0; 4],
+            night: [0.0, 0.0, 0.0, 1.0],
+            sun_look: [1.0, 1.0, 1.0, OLD_SUN_RADIUS],
         };
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
@@ -867,16 +1020,24 @@ impl NatureRenderer {
         gpu: &GpuContext,
         sky: &Sky,
         camera: &Camera3d,
-        aspect: f32,
+        (width, height): (u32, u32),
         grass: &[GrassPatch],
     ) {
+        let height = height.max(1) as f32;
+        let aspect = width as f32 / height;
         let view_proj = camera.view_projection(aspect);
         let light = sky.light();
         let to_sun = sky.to_sun();
-        let sun_color = sun_transmittance(to_sun).lerp(
-            Vec3::splat(if sky.eclipsed { 0.0 } else { 1.0 }),
-            sky.vacuum.clamp(0.0, 1.0),
-        );
+        // Une éclipse cache le disque sans en ternir le bord ; un autre soleil a sa couleur.
+        let tint = sky.heavens.map_or(Vec3::ONE, |h| {
+            let t = hue(h.sun_tint);
+            if t == Vec3::ZERO { Vec3::ONE } else { t }
+        });
+        let sun_color = tint
+            * sun_transmittance(to_sun).lerp(
+                Vec3::splat(if sky.eclipsed { 0.0 } else { 1.0 }),
+                sky.vacuum.clamp(0.0, 1.0),
+            );
         let fog = sky.fog_color();
         let uniform = NatureUniform {
             view_proj: view_proj.to_cols_array_2d(),
@@ -907,7 +1068,7 @@ impl NatureRenderer {
                 // l'image : il est compté en négatif.
                 if sky.living { -sky.glow } else { sky.flash() },
             ],
-            tint: sky.foliage_tint.extend(sky.stars()).to_array(),
+            tint: sky.foliage_tint.extend(0.0).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
             origin: (self.origin.as_vec3())
@@ -919,7 +1080,20 @@ impl NatureRenderer {
                 let pixel = camera.fov_y / 1080.0;
                 [p.altitude, p.air, if p.alive { 1.0 } else { 0.0 }, pixel]
             }),
+            night: (sky.night_dome())
+                .extend(heavens::squash(to_sun.y))
+                .to_array(),
+            sun_look: (sky.sun_tint())
+                .extend(sky.heavens.map_or(OLD_SUN_RADIUS, |h| h.sun_radius))
+                .to_array(),
         };
+        let astres = HeavensUniform::new(sky, camera.fov_y / height);
+        gpu.queue
+            .write_buffer(&self.heavens, 0, bytemuck::bytes_of(&astres));
+        if !self.map_ready && (sky.to_sun().y < 0.02 || sky.vacuum > 0.0 || astres.has_moon()) {
+            self.map_ready = true;
+            heavens::upload(&gpu.queue, &self.heavens_map);
+        }
         gpu.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         // Tout sauf les matrices : ce qui change le ciel vu dans une direction donnée.
@@ -1024,14 +1198,20 @@ impl NatureRenderer {
         }
     }
 
-    /// Brouillard + pluie / neige, dans une passe à part qui lit la profondeur `depth`.
+    /// Dispositions de la passe par-dessus l'image : ciel, profondeur, abri.
+    pub(crate) fn over_layouts(&self) -> [&wgpu::BindGroupLayout; 3] {
+        [&self.layout, &self.depth_layout, &self.cover_layout]
+    }
+
+    /// Brouillard, neige et pluie, dans une passe à part qui lit la profondeur `depth`.
     /// `targets` : image HDR, lumière indirecte et reflet ; `cover` : abri de la pluie.
-    pub fn draw_post(
+    pub(crate) fn draw_post(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         (targets, depth): ([&wgpu::TextureView; 3], &wgpu::TextureView),
         cover: (&wgpu::TextureView, &wgpu::Buffer),
+        rain: &RainRenderer,
     ) {
         let cover_group = cover::group(&gpu.device, &self.cover_layout, cover);
         let depth_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1048,6 +1228,7 @@ impl NatureRenderer {
         pass.set_bind_group(1, &depth_group, &[]);
         pass.set_bind_group(2, &cover_group, &[]);
         pass.draw(0..3, 0..1);
+        rain.draw(&mut pass);
     }
 }
 
@@ -1057,7 +1238,7 @@ mod tests {
 
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
-        assert_eq!(std::mem::size_of::<NatureUniform>(), 320);
+        assert_eq!(std::mem::size_of::<NatureUniform>(), 352);
         assert_eq!(std::mem::size_of::<GrassUniform>(), 64);
     }
 
@@ -1087,23 +1268,64 @@ mod tests {
         assert!(night.light().intensity < 0.2);
     }
 
+    /// Au crépuscule, les astres sortent dans l'ordre : Vénus, les étoiles vives, les faibles.
     #[test]
     fn stars_wait_for_a_dark_sky() {
-        let stars = |degrees: f32| {
+        // Luminance d'un astre d'un pixel (1080 lignes) face à celle du ciel à cet instant.
+        let shows = |magnitude: f64, degrees: f32| {
             let (y, x) = degrees.to_radians().sin_cos();
-            Sky {
+            let sky = Sky {
                 sun_direction: -Vec3::new(x, y, 0.0),
                 ..Sky::default()
-            }
-            .stars()
+            };
+            let light = heavens::star_light(&sky) * se_astro::lux_of_magnitude(magnitude) as f32;
+            let up = Vec3::new(-0.5, 0.8, 0.0).normalize();
+            let behind = sky_radiance_cpu(up, sky.to_sun()) + sky.night_air();
+            light / 1.7e-6 > 0.25 * behind.y
         };
-        // Coucher de soleil, puis crépuscule encore clair : aucune étoile.
-        for degrees in [20.0, 4.0, 0.0, -4.0] {
-            assert_eq!(stars(degrees), 0.0, "soleil à {degrees}°");
+        for degrees in [20.0, 4.0, 1.0] {
+            assert!(!shows(-4.4, degrees), "soleil à {degrees}°");
         }
-        let dusk = stars(-9.0);
-        assert!(dusk > 0.1 && dusk < 0.9, "{dusk}");
-        assert_eq!(stars(-20.0), 1.0);
+        assert!(shows(-4.4, -5.0) && !shows(1.0, -3.0) && !shows(5.0, -7.0));
+        assert!(shows(1.0, -12.0) && shows(4.0, -18.0));
+    }
+
+    /// Lune pleine, quartier, absente : la nuit suit, sans jamais dépasser le crépuscule.
+    #[test]
+    fn the_night_follows_the_moon() {
+        let light = |lux: f32, up: f32| {
+            let moon = MoonLook {
+                direction: Vec3::new((1.0 - up * up).sqrt(), up, 0.0),
+                radius: 0.0045,
+                north: Vec3::Y,
+                to_sun: Vec3::X,
+                color: Vec3::ONE,
+                lux,
+                shadow: (Vec3::ZERO, [0.0; 2]),
+            };
+            let sky = Sky {
+                sun_direction: Vec3::new(0.0, 0.9, 0.4).normalize(),
+                cloud_cover: 0.0,
+                heavens: Some(Heavens {
+                    moons: [Some(moon), None],
+                    measured: true,
+                    ..Heavens::default()
+                }),
+                ..Sky::default()
+            };
+            let l = sky.light();
+            (l.intensity, l.ambient.y, l.shadows)
+        };
+        let (full, quarter, below) = (light(0.31, 0.9), light(0.03, 0.9), light(0.31, -0.2));
+        assert!((0.06..0.1).contains(&full.0) && full.2, "{full:?}");
+        assert!(quarter.0 < full.0 * 0.5 && quarter.0 > 0.01, "{quarter:?}");
+        assert!(below.0 == 0.0 && !below.2, "{below:?}");
+        // Lumière reçue par le sol : l'œil s'ouvre sans lune, mais la nuit reste bien plus noire.
+        let ground = |l: (f32, f32, bool)| l.0 + std::f32::consts::PI * l.1;
+        assert!(
+            ground(below) < ground(full) * 0.2 && below.1 > 0.0,
+            "{below:?}, {full:?}"
+        );
     }
 
     #[test]

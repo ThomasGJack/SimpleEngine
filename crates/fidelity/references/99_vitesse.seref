@@ -1,0 +1,82 @@
+# Un ralentissement se juge face à la mesure de `scripts/perf-check` sur la même machine.
+version = 1
+id = "vitesse"
+title = "Vitesse"
+order = 99
+
+[[line]]
+id = "tick"
+title = "1 000 sprites, logique : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine (perf_check)"
+probe = "speed"
+measure = "tick"
+noisy = true
+
+[[line]]
+id = "rendu"
+title = "1 000 sprites, image complète : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine (perf_check)"
+probe = "speed"
+measure = "rendu"
+noisy = true
+
+[[line]]
+id = "gpu"
+title = "1 000 sprites, carte graphique : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine (perf_check)"
+probe = "speed"
+measure = "gpu"
+noisy = true
+
+[[line]]
+id = "ecs_creer"
+title = "ECS, créer 100 000 objets : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "creer"
+noisy = true
+
+[[line]]
+id = "ecs_supprimer"
+title = "ECS, supprimer 100 000 objets : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "supprimer"
+noisy = true
+
+[[line]]
+id = "ecs_acces"
+title = "ECS, lire 100 000 objets au hasard : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "acces"
+noisy = true
+
+[[line]]
+id = "ecs_lancer"
+title = "ECS, lancer 100 systèmes vides : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine au premier passage"
+probe = "ecs"
+measure = "lancer"
+noisy = true

@@ -7,15 +7,15 @@ use std::time::SystemTime;
 use glam::{DVec3, Quat, Vec2, Vec3};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
-use se_ecs::query::{With, Without};
+use se_ecs::query::{Has, QueryData, QueryFilter, QueryState, With, Without};
 use se_ecs::resource::Resource;
 use se_ecs::world::World;
 use se_ecs::{
     Environment, LivingSky, Model3d, RealMaterial, Season, Transform3d, Weather, local_origin,
 };
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
-    QueryFilter3d, RayHit3d, Reaction, RigidBody3d, SolidShape,
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Column, KinematicMass,
+    Physics3d, QueryFilter3d, RayHit3d, Reaction, RigidBody3d, SolidShape,
 };
 use se_sky::SkyNow;
 
@@ -26,12 +26,16 @@ use crate::hull::{Placed, VehicleHull};
 use crate::land::dig::{Earth, earth};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
+use crate::puddles::Puddles;
 use crate::state::VehicleState;
 use crate::surface::Surface;
 
 /// Composant porté par une seule entité (la météo) ; en cas de doute, la première. Seuls les
 /// archétypes qui l'ont sont lus.
 pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
+    if !any::<T>(world) {
+        return None;
+    }
     let id = world.component_id::<T>()?;
     world
         .archetypes()
@@ -39,6 +43,45 @@ pub(crate) fn only<T: Component>(world: &World) -> Option<&T> {
         .filter(|a| a.contains(id))
         .flat_map(|a| a.entities())
         .find_map(|e| world.get::<T>(e.id()))
+}
+
+/// Vrai si au moins une entité porte ce composant. Bien moins cher qu'une requête, pour ne rien
+/// faire quand il n'y a rien à faire.
+pub(crate) fn any<T: Component>(world: &World) -> bool {
+    let archetypes = world.archetypes();
+    let Some(id) = world.component_id::<T>() else {
+        return false;
+    };
+    archetypes.component_index().get(&id).is_some_and(|with| {
+        with.keys()
+            .filter_map(|a| archetypes.get(*a))
+            .any(|a| !a.is_empty())
+    })
+}
+
+/// Requête gardée d'un tick à l'autre : la préparer coûte plus que parcourir cent véhicules.
+#[derive(Resource)]
+struct Kept<D: QueryData + 'static, F: QueryFilter + 'static>(Option<QueryState<D, F>>);
+
+/// Lit `world` avec la requête `D`, `F`, préparée une seule fois par monde.
+pub(crate) fn kept<D, F, R>(
+    world: &mut World,
+    read: impl FnOnce(&mut QueryState<D, F>, &World) -> R,
+) -> R
+where
+    D: QueryData + 'static,
+    F: QueryFilter + 'static,
+{
+    let known = world
+        .get_resource_mut::<Kept<D, F>>()
+        .and_then(|mut k| k.0.take());
+    let mut query = known.unwrap_or_else(|| world.query_filtered::<D, F>());
+    let out = read(&mut query, world);
+    match world.get_resource_mut::<Kept<D, F>>() {
+        Some(mut k) => k.0 = Some(query),
+        None => world.insert_resource(Kept(Some(query))),
+    }
+    out
 }
 
 /// Une surface dont la normale monte plus que cela se roule, les autres arrêtent.
@@ -49,6 +92,8 @@ const STEP_UP: f32 = 0.5;
 const STEEP_UP: f32 = 4.0;
 /// Profondeur des rayons (m).
 const DEPTH: f32 = 4000.0;
+/// Portée (m) au-delà de laquelle chercher le décor d'un pas en une fois ne vaut plus la peine.
+const WIDEST: f32 = 60.0;
 /// Altitude d'où l'on cherche l'eau en dessous (m) : au-dessus de toute étendue, hors des cuves.
 const SKY: f32 = 10_000.0;
 /// Bas de la carrosserie au-dessus de la position du véhicule (m).
@@ -59,9 +104,12 @@ const CLEARANCE: f32 = 0.1;
 pub struct WorldGround<'a> {
     world: &'a World,
     physics: Option<&'a Physics3d>,
+    /// Décor tout autour du véhicule, si [`WorldGround::for_step`] l'a cherché.
+    column: Option<Column<'a>>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
     basins: Option<&'a se_liquid::Basins>,
+    puddles: Option<&'a Puddles>,
     base: GroundResource,
     exclude: Option<Entity>,
     origin: DVec3,
@@ -75,9 +123,11 @@ impl<'a> WorldGround<'a> {
         Self {
             world,
             physics: world.get_resource::<Physics3d>(),
+            column: None,
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
             basins: world.get_resource::<se_liquid::Basins>(),
+            puddles: world.get_resource::<Puddles>(),
             base: GroundResource::of(world),
             exclude: vehicle,
             origin: DVec3::ZERO,
@@ -90,6 +140,18 @@ impl<'a> WorldGround<'a> {
         let (x, z) = self.place(x, z);
         self.basins?
             .surface_exactly(DVec3::new(x, f64::from(SKY), z))
+    }
+
+    /// Point du monde d'où ce sol est mesuré.
+    pub(crate) fn start(&self) -> DVec3 {
+        self.origin
+    }
+
+    /// Hauteur et revêtement de ce que la pluie touche en premier en (x, z).
+    pub(crate) fn top(&self, x: f32, z: f32) -> (f32, Surface) {
+        let height = (self.hit(x, z, DEPTH, 2.0 * DEPTH, solid_layers()))
+            .map_or_else(|| self.floor(x, z), |h| h.point.y);
+        (height, self.surface_from(x, z, height))
     }
 
     /// Fond de l'eau de la scène en (x, z), sauf si le sol de repli connaît lui-même cette eau :
@@ -120,6 +182,30 @@ impl<'a> WorldGround<'a> {
             origin: near_origin(position),
             ..Self::new(world, vehicle)
         }
+    }
+
+    /// Le même sol, pour le pas entier d'un véhicule d'envergure `size` (m) : les solides à sa
+    /// portée sont cherchés une fois, puis chacun de ses rayons ne lit que ceux-là. Le résultat
+    /// est le même, il coûte moins cher.
+    #[must_use]
+    pub fn for_step(self, state: &VehicleState, size: f32, dt: f32) -> Self {
+        let at = state.seen_from(self.origin).position;
+        // Deux fois le trajet prévu : la vitesse change pendant le pas.
+        let reach = size + 2.0 * state.velocity.length() * dt + 2.0;
+        let filter = self.filter(solid_layers());
+        let column = (at.is_finite() && reach < WIDEST)
+            .then(|| self.physics.map(|p| p.column(at, reach, &filter)))
+            .flatten();
+        Self { column, ..self }
+    }
+
+    /// Vrai si la caisse `body` ne peut rien toucher du monde physique pendant ce trajet.
+    fn is_clear(&self, body: &Placed<'_>, delta: Vec3) -> bool {
+        let (Some(column), Some(shape)) = (&self.column, body.hull.around()) else {
+            return false;
+        };
+        let filter = self.filter(solid_layers());
+        column.is_clear(shape, (body.position, body.rotation), delta, &filter)
     }
 
     /// Le même sol, qui note les chocs contre les murs dans `log`.
@@ -177,8 +263,13 @@ impl<'a> WorldGround<'a> {
         depth: f32,
         layers: CollisionMask,
     ) -> Option<RayHit3d> {
-        self.physics?
-            .ground_below(Vec3::new(x, from, z), depth, &self.filter(layers))
+        let (at, filter) = (Vec3::new(x, from, z), self.filter(layers));
+        match &self.column {
+            Some(column) if column.holds(at, 0.0, &filter) => {
+                column.ground_below(at, depth, &filter)
+            }
+            _ => self.physics?.ground_below(at, depth, &filter),
+        }
     }
 }
 
@@ -313,6 +404,10 @@ impl Ground for WorldGround<'_> {
         })
     }
 
+    fn puddle(&self, at: Vec3) -> Option<se_sky::Puddle> {
+        self.puddles?.at(self.origin + at.as_dvec3())
+    }
+
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {
         let terrains = self.terrains?;
         let (x, z) = self.round(at.x, at.z);
@@ -369,7 +464,8 @@ impl Ground for WorldGround<'_> {
             at: w.at - self.shift(),
             ..w
         });
-        let here = self.physics.and_then(|physics| {
+        let physics = self.physics.filter(|_| !self.is_clear(body, Vec3::ZERO));
+        let here = physics.and_then(|physics| {
             let wall = physics.wall_contact(
                 body.hull.around()?,
                 &|| body.hull.solids(body.lost),
@@ -401,7 +497,8 @@ impl Ground for WorldGround<'_> {
                 let at = w.at - self.shift();
                 (t, Wall { at, ..w })
             });
-        let here = self.physics.and_then(|physics| {
+        let physics = self.physics.filter(|_| !self.is_clear(body, delta));
+        let here = physics.and_then(|physics| {
             let filter = self.filter(solid_layers());
             let sweep = |shape: &SolidShape, delta: Vec3| {
                 let from = (body.position, body.rotation);
@@ -457,12 +554,9 @@ pub fn mass(kind: VehicleKind) -> f32 {
     }
 }
 
-/// Forme de collision par défaut : une boîte de la longueur et de la largeur du véhicule,
-/// dont le bas laisse passer un trottoir.
-#[must_use]
-pub fn default_collider(params: &VehicleParams) -> Collider3d {
-    // (bas, haut) de la carrosserie autour de la position du véhicule.
-    let (bottom, top) = match params {
+/// Bas et haut de la carrosserie autour de la position du véhicule (m).
+fn body_span(params: &VehicleParams) -> (f32, f32) {
+    match params {
         VehicleParams::Car(p) => (0.25 - p.ride_height, 1.5 - p.ride_height),
         VehicleParams::RealCar(p) => (0.25 - p.ride_height, p.height - p.ride_height),
         VehicleParams::Moto(p) => (0.2 - p.ride_height, 1.2 - p.ride_height),
@@ -470,7 +564,14 @@ pub fn default_collider(params: &VehicleParams) -> Collider3d {
         VehicleParams::Plane(p) => (0.3 - p.gear_height, 1.2),
         VehicleParams::Horse(_) => (0.3, 1.7),
         VehicleParams::Built(b) => b.body_height(),
-    };
+    }
+}
+
+/// Forme de collision par défaut : une boîte de la longueur et de la largeur du véhicule,
+/// dont le bas laisse passer un trottoir.
+#[must_use]
+pub fn default_collider(params: &VehicleParams) -> Collider3d {
+    let (bottom, top) = body_span(params);
     // Le fuselage seul : les ailes d'un avion passent au-dessus des petits objets.
     let width = match params {
         VehicleParams::Plane(_) => 1.4,
@@ -520,15 +621,17 @@ pub fn hull_of(world: &World, entity: Entity, params: &VehicleParams) -> Vehicle
 }
 
 /// Forme de collision tirée du modèle, pour les véhicules nouveaux ou dont le modèle change.
-fn refresh_hulls(world: &mut World) {
+/// Vrai si un véhicule n'a pas encore de corps ou de forme.
+fn refresh_hulls(world: &mut World) -> bool {
     let mut clock = std::mem::take(&mut *world.get_resource_or_insert_with(HullClock::default));
     clock.ticks += 1;
     if clock.ticks >= LOOK_AGAIN {
         clock = HullClock::default();
     }
     let mut todo = Vec::new();
-    for (entity, vehicle, model, place, hull, source, state) in world
-        .query::<(
+    let mut bare = false;
+    kept::<
+        (
             Entity,
             &Vehicle,
             Option<&Model3d>,
@@ -536,45 +639,49 @@ fn refresh_hulls(world: &mut World) {
             Option<&VehicleHull>,
             Option<&HullSource>,
             Option<&VehicleState>,
-        )>()
-        .iter(world)
-    {
-        // Écrite à la main : on n'y touche pas.
-        if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
-            continue;
+            (Has<Collider3d>, Has<RigidBody3d>),
+        ),
+        (),
+        _,
+    >(world, |query, world| {
+        for (entity, vehicle, model, place, hull, source, state, solid) in query.iter(world) {
+            bare |= solid != (true, true);
+            // Écrite à la main : on n'y touche pas.
+            if source.is_none() && hull.is_some_and(|h| h.model.is_empty()) {
+                continue;
+            }
+            let path = model.map_or("", |m| m.model.as_str());
+            let date = match clock.dates.get(path) {
+                Some(date) => *date,
+                None => *clock
+                    .dates
+                    .entry(path.to_owned())
+                    .or_insert(crate::hull::model_date(path)),
+            };
+            let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
+            let lowest = body_span(&vehicle.params).0;
+            let lost = state.map_or((0.0, 0.0), |s| {
+                let (front, rear) = crushed(&vehicle.params, s);
+                let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
+                (step(front), step(rear))
+            });
+            if let Some(s) = source
+                && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
+                && s.model == path
+            {
+                continue;
+            }
+            let now = HullSource {
+                model: path.to_owned(),
+                scale,
+                kind,
+                lowest,
+                lost,
+                date,
+            };
+            todo.push((entity, vehicle.params.clone(), now));
         }
-        let path = model.map_or("", |m| m.model.as_str());
-        let date = match clock.dates.get(path) {
-            Some(date) => *date,
-            None => *clock
-                .dates
-                .entry(path.to_owned())
-                .or_insert(crate::hull::model_date(path)),
-        };
-        let (scale, kind) = (place.map_or(Vec3::ONE, |t| t.scale), vehicle.kind());
-        let usual = default_collider(&vehicle.params);
-        let lowest = usual.offset.y + usual.shape.bounds().0.y;
-        let lost = state.map_or((0.0, 0.0), |s| {
-            let (front, rear) = crushed(&vehicle.params, s);
-            let step = |v: f32| (v / CRUSH_STEP).floor() * CRUSH_STEP;
-            (step(front), step(rear))
-        });
-        if let Some(s) = source
-            && (s.date, s.scale, s.kind, s.lowest, s.lost) == (date, scale, kind, lowest, lost)
-            && s.model == path
-        {
-            continue;
-        }
-        let now = HullSource {
-            model: path.to_owned(),
-            scale,
-            kind,
-            lowest,
-            lost,
-            date,
-        };
-        todo.push((entity, vehicle.params.clone(), now));
-    }
+    });
     *world.get_resource_or_insert_with(HullClock::default) = clock;
     for (entity, params, source) in todo {
         let hull = VehicleHull::of_model(&source.model, &params, source.scale);
@@ -605,11 +712,14 @@ fn refresh_hulls(world: &mut World) {
         }
         e.insert(source);
     }
+    bare
 }
 
 /// Donne aux véhicules un corps cinématique et une forme de collision, tirée de leur modèle.
 pub fn ensure_vehicle_bodies(world: &mut World) {
-    refresh_hulls(world);
+    if !refresh_hulls(world) {
+        return;
+    }
     let bare: Vec<(Entity, Collider3d)> = world
         .query_filtered::<(Entity, &Vehicle, Option<&VehicleHull>), Without<Collider3d>>()
         .iter(world)

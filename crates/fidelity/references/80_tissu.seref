@@ -1,0 +1,86 @@
+version = 1
+id = "tissu"
+title = "Tissu"
+order = 80
+sheet = "docs/references-calculees/docs/14_tissu.md"
+
+[[line]]
+id = "drapeau-7-hauteur"
+title = "Drapeau à 7 m/s : hauteur moyenne du bout"
+expected = 0.43
+accept = [0.35, 0.48]
+unit = "m"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "drapeau-14-hauteur"
+title = "Drapeau à 14 m/s : hauteur moyenne du bout"
+expected = 0.48
+unit = "m"
+tolerance = "0.05 m"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "drapeau-7-portee"
+title = "Drapeau à 7 m/s : portée moyenne du bout"
+expected = 1.4
+unit = "m"
+tolerance = "0.05 m"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "drapeau-14-portee"
+title = "Drapeau à 14 m/s : portée moyenne du bout"
+expected = 1.41
+unit = "m"
+tolerance = "0.05 m"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "drapeau-7-battement"
+title = "Drapeau à 7 m/s : débattement de côté"
+expected = 0.6
+unit = "m"
+tolerance = "30 %"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "drapeau-14-battement"
+title = "Drapeau à 14 m/s : débattement de côté"
+expected = 0.73
+unit = "m"
+tolerance = "30 %"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "ourlet-dos"
+title = "T-shirt en course : hauteur moyenne de l'ourlet du dos"
+expected = 88.6
+unit = "cm"
+tolerance = "2 cm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "ourlet-montee"
+title = "T-shirt en course : montée et descente de l'ourlet du dos"
+expected = 12.1
+unit = "cm"
+tolerance = "2 cm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189
+
+[[line]]
+id = "ourlet-devant"
+title = "T-shirt en course : hauteur moyenne de l'ourlet de devant"
+expected = 85.4
+unit = "cm"
+tolerance = "2 cm"
+source = "calcul de référence 14 ; moyennes, jamais image par image"
+phase = 189

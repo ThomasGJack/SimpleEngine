@@ -45,7 +45,7 @@ SimpleEngine est le moteur de jeu de **SimpleGames** : 2D et 3D, écrit en Rust,
 | Fenêtre, entrées | `winit`, `gilrs` |
 | Rendu | `wgpu` (Vulkan, DirectX 12, Metal) |
 | Maths | `glam` |
-| ECS | `bevy_ecs` seul |
+| ECS | `se_ecs`, avec notre copie améliorée de `bevy_ecs` dans `vendor/` |
 | Scripts | Luau via `mlua` (feature `luau`), sandbox activée |
 | Éditeur | `egui`, `egui-wgpu`, `egui-winit`, `egui_dock` |
 | UI en jeu | maison + `taffy`, textes mis en forme par `parley` (**egui est réservé à l'éditeur**) |
@@ -108,6 +108,9 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sesave` | Partie enregistrée par un joueur : scène, état des scripts, données du jeu, titre et temps de jeu | JSON |
 | `.serelief` | Terrain volumique Relief (région, sol de base, sculptures) | JSON |
 | `.semat` | Matériaux réels ajoutés par un jeu ou un mod (`materials/` des assets) : grandeurs avec unité et source, couleur, finitions, tenue à la chaleur et au feu | TOML |
+| `.seref` | Références du tableau de fidélité : valeur attendue, unité, source, tolérance, et la scène ou le banc qui la mesure | TOML |
+
+Autres fichiers des assets, en TOML : `input.toml` (touches), `loading.toml` (écran de chargement : style, couleurs, logo, astuces, étapes, bouton).
 
 Scripts : `.luau`. Filtrage 2D : `filter = "nearest" | "linear"` dans le `.seproj`, surchargeable par asset.
 

@@ -51,6 +51,7 @@ mod electric;
 mod environment;
 mod gas;
 mod heat;
+mod heavens;
 mod hierarchy;
 mod id;
 mod layers;
@@ -69,10 +70,12 @@ mod real_material;
 mod registry;
 mod removals;
 mod render_settings;
+mod rope;
 mod scatter;
 mod seasons;
 mod smoke_fire;
 mod smoke_fire_text;
+mod trial;
 mod ui_label;
 mod ui_world;
 mod unknown;
@@ -107,12 +110,13 @@ pub use electric::{
     Bolt, BulbKind, Cable, Device, Electric, ElectricState, Fault, Magnet, Plug, Pole, Power, Shock,
 };
 pub use environment::{
-    Environment, GrassField, Season, Wake, Water, WaterKind, Weather, YearClock,
+    Environment, GrassField, RealPlace, Season, Wake, Water, WaterKind, Weather, YearClock,
 };
 pub use gas::{
     GasBlast, GasFlame, GasLink, GasPart, GasPiston, GasPump, GasShape, GasShell, GasVolume,
 };
 pub use heat::{Face, Heat, HeatSource, HeatState, RoomAir, Spray, SprayAgent};
+pub use heavens::{Heavens, Moon};
 pub use hierarchy::{
     AttachedTo, Attachments, KeepWhenParentRemoved, LocalTransform, PARENT, Parent, attach,
     check_attach, children_of, descendants_of, detach, parent_id, parent_of, parents_first,
@@ -128,8 +132,8 @@ pub use links::{EntityMap, each, link_id, link_id_keys, link_id_or_zero, link_id
 pub use liquid::{LiquidLayer, LiquidOutlet, LiquidTank, WetFilm};
 pub use liquid_flow::{FlowEdge, FlowPool, FlowSwell, LiquidFlow, LiquidGate, LiquidSource};
 pub use living_sky::{
-    CloudCover, DRIFT_ALTITUDES, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
-    wind_aloft,
+    CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
+    evaporation, saturation_pressure, wind_aloft,
 };
 pub use maille::Maille;
 pub use material::{
@@ -155,6 +159,7 @@ pub use render_settings::{
     ShadowsOverride, SimpleEffectOverride, SkyVaultOverride, SsaoOverride, SsrOverride,
     StreamingOverride, TonemapMode, TransparencyModeOption, TransparencyOverride, VignetteOverride,
 };
+pub use rope::{Pulley, Rope, RopeKind, RopeLine, RopeState, SuspensionBridge};
 pub use scatter::ScatterField;
 pub use seasons::{
     BurningCell, Climate, Cohort, Herd, HerdMember, IceCover, PlantLife, PlantView, PlantZone,
@@ -164,6 +169,7 @@ pub use smoke_fire::{
     EffectPreview, EffectStart, SmokeFire, SmokeFireReport, SmokeFireReports, SparksReport,
 };
 pub use smoke_fire_text::{FireEffect, fire_from_text, sparks};
+pub use trial::PhysicsTrial;
 pub use ui_label::{LabelAnchor, UiLabel};
 pub use ui_world::{MapMarker, MarkerShape, PANEL_HEIGHT_RANGE, WorldPanel};
 pub use wind::{ClothPins, WindBlocker, WindCloth, WindSource, WindSourceKind};

@@ -31,4 +31,4 @@ pub use manifest::{
     zone_of,
 };
 pub use server::{AssetServer, PushReport};
-pub use streamer::{AssetEvent, AssetStreamer, StreamerConfig, SyncReport};
+pub use streamer::{AssetEvent, AssetStreamer, DownloadProgress, StreamerConfig, SyncReport};

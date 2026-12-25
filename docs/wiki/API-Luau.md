@@ -14,18 +14,21 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
+- [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
-- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (21)
-- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
+- [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
 - [wind](#wind) : Vent réel : force, abris, ventilateurs, drapeaux (5)
 - [camera](#camera) : Caméra du jeu (5)
 - [cine](#cine) : Cinématiques : objets, caméra et événements (3)
 - [trail](#trail) : Trajets à suivre (Sillage) (3)
-- [scene](#scene) : Niveau suivant, recommencer, retour au menu (4)
+- [scene](#scene) : Niveau suivant, recommencer, retour au menu (5)
+- [loading](#loading) : Écran de chargement et étapes du jeu (6)
 - [ui](#ui) : Écrans et menus du jeu (8)
 - [nav](#nav) : Déplacement des personnages (7)
 - [senses](#senses) : Vue, ouïe et mémoire des PNJ (8)
@@ -35,7 +38,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [input](#input) : Actions du joueur (input.toml) (28)
 - [audio](#audio) : Sons et musique (11)
 - [i18n](#i18n) : Traductions (4)
-- [anim](#anim) : Animation des personnages (12)
+- [anim](#anim) : Animation des personnages (14)
 - [log](#log) : Console (3)
 - [inventory](#inventory) : Inventaires (8)
 - [wallet](#wallet) : Argent (4)
@@ -982,6 +985,63 @@ if liquid.at({ 0, 1, 0 }).wet then
 end
 ```
 
+## body
+
+Corps humain : chair, muscles, chutes de référence.
+
+### body.fall
+
+`body.fall(id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?)`
+
+Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
+
+```lua
+body.fall(self, "stairs")
+```
+
+### body.set
+
+`body.set(id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?})`
+
+Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
+
+```lua
+body.set(self, { corpulence = 1.4, tone = 0.8 })
+```
+
+### body.study
+
+`body.study(id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside")`
+
+Montre la peau, les muscles, le squelette, la déformation de la chair ou l'intérieur du corps, et active body.measure.
+
+```lua
+body.study(self, "muscles")
+```
+
+### body.measure
+
+`body.measure(id: EntityId): {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?`
+
+Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.
+
+```lua
+local cascadeur: EntityId?
+
+function on_start(self: EntityId)
+    cascadeur = entity.create({ Transform3d = {}, Model3d = { model = "models/corps_reference.glb" } })
+    body.study(cascadeur, "skin")
+    body.fall(cascadeur, "flat")
+end
+
+function on_tick(self: EntityId, dt: number)
+    local m = if cascadeur then body.measure(cascadeur) else nil
+    if m then
+        log.info("force au sol", m.ground_force, "N")
+    end
+end
+```
+
 ## gas
 
 Gaz réels : pression, fuites, vérins, explosions.
@@ -1437,9 +1497,9 @@ end
 
 ### vehicle.equip
 
-`vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
+`vehicle.equip(vehicle: EntityId, settings: {doors: any?, windows: any?, hood: number?, trunk: number?, wipers: string?, rear_wiper: boolean?, parking_brake: boolean?, aids: boolean?, gearbox: string?, gear: number?, engine: boolean?, switches: {[string]: boolean}?, knobs: {[string]: number}?, cutaway: boolean?, slow_motion: number?, press: string?})`
 
-Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
+Ouvre, règle ou commande une voiture ; un champ absent ne change pas. doors et windows : un nombre de 0 (fermé) à 1 pour toutes, ou { fl = 1 } (fl, fr, rl, rr). wipers : auto (au capteur de pluie, par défaut), off, pause, slow, fast. gearbox : automatic ou manual, puis gear : -1 marche arrière, 0 point mort, 1 à 8. cutaway : carrosserie transparente ; slow_motion : 0.01 montre le moteur cent fois plus lent. press enfonce un bouton du modèle et fait ce qu'il commande.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
@@ -1449,13 +1509,41 @@ vehicle.equip(auto, { gearbox = "manual", gear = 1 })
 
 ### vehicle.equipment
 
-`vehicle.equipment(vehicle: EntityId): {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}`
+`vehicle.equipment(vehicle: EntityId): {doors: {number}, windows: {number}, hood: number, trunk: number, wipers: string, rear_wiper: boolean, parking_brake: boolean, aids: boolean, gearbox: string, gear: number, engine: boolean, switches: {string}, knobs: {[string]: number}, cutaway: boolean, slow_motion: number, controls: {string}, mechanics: boolean, gears: number?}`
 
 Équipement d'une voiture : ouvertures, boîte, boutons enfoncés (switches), et noms des boutons de son modèle (controls). mechanics : son moteur est modélisé pièce par pièce.
 
 ```lua
 local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
 log.info(vehicle.equipment(auto).gearbox, #vehicle.equipment(auto).controls, "boutons")
+```
+
+### vehicle.wheels
+
+`vehicle.wheels(vehicle: EntityId): {{wheel: string, load_n: number, rest_n: number, travel_mm: number, slip_angle_deg: number, slip_percent: number, speed_kmh: number, angle_deg: number, grip_used_percent: number}}`
+
+Ce que fait chaque roue d'une voiture réaliste, dans l'ordre avant gauche, avant droite, arrière gauche, arrière droite : charge sur le sol (N, et au repos), débattement (mm), dérive et braquage (degrés), glissement (%, -100 quand elle bloque), vitesse et part de l'adhérence utilisée.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+for _, roue in vehicle.wheels(auto) do
+    log.info(roue.wheel, roue.load_n, "N")
+end
+```
+
+### vehicle.compare
+
+`vehicle.compare(vehicle: EntityId): {ok: boolean, lines: {{trial: string, what: string, unit: string, measured: number, expected: number, low: number, high: number?, ok: boolean}}}`
+
+Refait les essais de la vidéo de référence avec cette voiture, sans toucher à la scène, et rend le tableau : accélération, passages de rapport, freinage, braquage, virage et dos-d'âne. Quelques millisecondes : à appeler une fois, pas à chaque tick.
+
+```lua
+local auto = vehicle.create({ example = "berline", position = { 20, 0, 0 } })
+for _, ligne in vehicle.compare(auto).lines do
+    if not ligne.ok then
+        log.info(ligne.what, ligne.measured, "au lieu de", ligne.expected, ligne.unit)
+    end
+end
 ```
 
 ### vehicle.control_at
@@ -1481,7 +1569,7 @@ Casse et corps mous : murs, vitres, caisses, objets déformables.
 
 ### destruction.object
 
-`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
+`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, grain: string?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
 
 Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
 
@@ -1514,9 +1602,31 @@ local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, positi
 log.info("gelée", gelee)
 ```
 
+### destruction.bench
+
+`destruction.bench(args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, duration: number?, run: boolean?, progress: number?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}): EntityId`
+
+Pose une machine d'essai qui casse une matière, courbe en direct (trial : tension, compression, bending, impact), ou relance celle de id.
+
+```lua
+local machine = destruction.bench({ material = "pin", trial = "bending", position = { 0, 0, -3 } })
+destruction.bench({ id = machine, trial = "impact" })
+```
+
+### destruction.test
+
+`destruction.test(args: {of: EntityId?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}): any`
+
+Essaie une matière par le calcul seul : courbe, force, contrainte et écart avec la valeur mesurée (expected).
+
+```lua
+local essai = destruction.test({ material = "chêne", trial = "bending" })
+log.info(essai.stress, "MPa", essai.verdict)
+```
+
 ### destruction.state
 
-`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}`
+`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, benches: {any}, breaks: {any}, problems: {any}, totals: any}`
 
 Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
 
@@ -1534,6 +1644,33 @@ Limite les débris gardés, les morceaux par objet et le débit par joueur.
 
 ```lua
 destruction.settings({ max_debris = 400 })
+```
+
+## detail
+
+Budget de temps : limiter une simulation, voir ce qui est allégé.
+
+### detail.settings
+
+`detail.settings(args: {frame_ms: number?, game_ms: number?, system: string?, ms: number?, everything: boolean?}): {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}}`
+
+Limite le temps d'une image (frame_ms), des règles du jeu (game_ms) ou d'une famille de simulations (system et ms) ; 0 retire la limite. eased dit ce qui est allégé et l'erreur que cela coûte.
+
+```lua
+local etat = detail.settings({ system = "physics", ms = 3 })
+log.info("allégé :", etat.eased)
+```
+
+### detail.state
+
+`detail.state(args: {}): {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}}`
+
+Coût, niveau et erreur de chaque simulation à détail variable, et ce qui est allégé faute de temps.
+
+```lua
+for _, systeme in detail.state({}).systems do
+    log.info(systeme.label, systeme.planned_ms, "ms")
+end
 ```
 
 ## space
@@ -1912,6 +2049,17 @@ Recommence la scène en cours depuis le début, au tick suivant.
 if scene.current() then scene.restart() end
 ```
 
+### scene.speed
+
+`scene.speed(speed: number)`
+
+Vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois (de 0.01 à 4). Tout ralentit ensemble, physique comprise, et le résultat reste le même. Sans effet en ligne.
+
+```lua
+scene.speed(0.5)
+scene.speed(1)
+```
+
 ### scene.current
 
 `scene.current(): string?`
@@ -1930,6 +2078,74 @@ Scènes du jeu, triées par nom.
 
 ```lua
 log.info(table.concat(scene.list(), ", "))
+```
+
+## loading
+
+Écran de chargement et étapes du jeu.
+
+### loading.show
+
+`loading.show()`
+
+Montre l'écran de chargement jusqu'à loading.hide(). Le jeu tourne derrière.
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.step
+
+`loading.step(id: string, done: number, total: number?, text: string?)`
+
+Avancement d'une étape du jeu : « 34 sur 52 ». Sans total, l'écran dit « en cours ». text = nom montré, ou @clé d'une traduction. L'écran attend loading.finish(id).
+
+```lua
+loading.step("monde", 3, 10, "Génération du monde")
+loading.finish("monde")
+```
+
+### loading.finish
+
+`loading.finish(id: string)`
+
+Termine une étape du jeu. Quand il n'en reste plus, la partie commence.
+
+```lua
+loading.step("monde", 1)
+loading.finish("monde")
+```
+
+### loading.hide
+
+`loading.hide()`
+
+Retire l'écran montré par loading.show().
+
+```lua
+loading.show()
+loading.hide()
+```
+
+### loading.active
+
+`loading.active(): boolean`
+
+Vrai tant que l'écran de chargement cache le jeu.
+
+```lua
+if not loading.active() then log.info("le joueur voit le jeu") end
+```
+
+### loading.progress
+
+`loading.progress(): number`
+
+Avancement de 0 à 1 ; 1 quand rien ne se charge.
+
+```lua
+log.info("chargement", loading.progress())
 ```
 
 ## ui
@@ -2983,6 +3199,31 @@ Retire les mains posées, le regard ou les objets tenus ; tout si what est absen
 
 ```lua
 anim.release(self, "hands")
+```
+
+### anim.stride
+
+`anim.stride(id: EntityId, on: boolean?)`
+
+Le personnage marche, court, tourne et monte les marches comme une vraie personne : il suffit de le déplacer. false rend la main aux clips.
+
+```lua
+anim.stride(self)
+```
+
+### anim.gait
+
+`anim.gait(id: EntityId, on: boolean?): {kind: "standing" | "walking" | "running", good: boolean, speed: number, cadence: number?, stride: number?, stance: number?, double_support: number?, flight: number, knees: {number}, force_mean: number?, force_peak: number, slip_cm: number, problems: {string}}?`
+
+Mesure la marche du personnage pendant la partie. Le premier appel commence la mesure et rend nil ; false l'arrête.
+
+```lua
+function on_tick(self: EntityId)
+    local marche = anim.gait(self)
+    if marche and not marche.good then
+        log.warn(marche.problems[1])
+    end
+end
 ```
 
 ## log

@@ -10,7 +10,7 @@ use crate::map::{self, MapLook, MapView};
 use crate::reader::{AccessNode, AccessRole};
 use crate::theme::Theme;
 use crate::transition::Effect;
-use crate::{Font, RichText, UiError};
+use crate::{Fit, Font, RichText, UiError};
 
 /// Hauteur de la résolution virtuelle par défaut : l'UI est pensée pour 720 unités de haut,
 /// puis agrandie ou réduite à la taille réelle de l'écran.
@@ -290,6 +290,7 @@ enum Kind {
     Image {
         path: String,
         tint: Color,
+        fit: Fit,
     },
     Button {
         label: String,
@@ -1724,8 +1725,20 @@ impl Ui {
             Kind::Image {
                 path: path.into(),
                 tint: [1.0; 4],
+                fit: Fit::Stretch,
             },
         )
+    }
+
+    /// Place d'une image dans son cadre.
+    pub fn set_fit(&mut self, id: WidgetId, new: Fit) {
+        if let Some(Widget {
+            kind: Kind::Image { fit, .. },
+            ..
+        }) = self.widgets.get_mut(id.0)
+        {
+            *fit = new;
+        }
     }
 
     /// Ajoute un bouton (focalisable).
@@ -1872,8 +1885,9 @@ impl Ui {
                                 })
                                 .unwrap_or((0.0, 0.0));
                             Size {
-                                width: known.width.unwrap_or(content.0),
-                                height: known.height.unwrap_or(content.1),
+                                // Une marge plus grande que le cadre laisse une place négative.
+                                width: known.width.unwrap_or(content.0).max(0.0),
+                                height: known.height.unwrap_or(content.1).max(0.0),
                             }
                         },
                     )
@@ -2272,10 +2286,11 @@ impl Ui {
                     });
                 }
             }
-            Kind::Image { path, tint } => out.push(DrawCmd::Image {
+            Kind::Image { path, tint, fit } => out.push(DrawCmd::Image {
                 rect,
                 path: path.clone(),
                 tint: *tint,
+                fit: *fit,
             }),
             Kind::Button {
                 label, style, hint, ..

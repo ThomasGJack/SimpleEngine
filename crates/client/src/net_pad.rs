@@ -70,7 +70,7 @@ const BUTTONS: [(&str, &[&str]); 13] = [
     ("l1", &["Lacet <", "Vue <", "Clignotant <"]),
     ("r1", &["Lacet >", "Vue >", "Clignotant >"]),
     ("cross_up", &["Volets", "2", "Larguer", "Phares"]),
-    ("cross_down", &["Moteur", "Aide", "Redresser"]),
+    ("cross_down", &["Moteur", "Aide", "Redresser", "Aides"]),
     ("cross_left", &["1", "Orbite"]),
     ("cross_right", &["3", "Se poser"]),
     ("select", &["Carte"]),

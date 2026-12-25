@@ -1,6 +1,7 @@
 //! Création du moteur de rendu et préparation des pipelines.
 
 use super::*;
+use crate::three::brdf::FLESH_WGSL;
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
@@ -42,7 +43,11 @@ impl Renderer3d {
         let shader = pbr_module(device, "se_render.pbr_shader", None);
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("se_render.shadow_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                include_str!("../shadow.wgsl")
+                    .replacen("//#flesh", FLESH_WGSL, 1)
+                    .into(),
+            ),
         });
 
         let gi_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -259,8 +264,7 @@ impl Renderer3d {
         });
         let (sh_texture, sh_view) = sh_texture(device);
         let (dummy_cube_texture, dummy_cube) = dummy_cube(device);
-        let joint_capacity = 256;
-        let joints = joint_buffer(device, joint_capacity);
+        let joints = joint_buffer(device, 1);
         let override_capacity = 64;
         let overrides = override_buffer(device, override_capacity);
         let morph_weight_capacity = 1024;
@@ -526,7 +530,7 @@ impl Renderer3d {
             shadow_layout,
             shadow_sampler,
             joints,
-            joint_capacity,
+            flesh: flesh_cache::FleshCache::default(),
             material_layout,
             view_buffer,
             lights_buffer,
@@ -539,6 +543,7 @@ impl Renderer3d {
             sun_cascades: 1,
             point_shadows,
             cover,
+            rain: RainRenderer::default(),
             sh_view,
             _sh_texture: sh_texture,
             env: None,
@@ -630,6 +635,7 @@ impl Renderer3d {
             drawn_source: None,
             loading_frame: true,
             warming: false,
+            warm_parts: Vec::new(),
             pipeline_stutters: 0,
             myriade,
             myriade_stats: MyriadeStats::default(),
@@ -698,6 +704,13 @@ impl Renderer3d {
         self.start_background(true);
     }
 
+    /// Shaders dont la première image a besoin : prêts et demandés. Se lit d'un autre fil
+    /// pendant [`Self::warm_up`].
+    #[must_use]
+    pub fn shader_count(&self) -> crate::ShaderCount {
+        self.background.count()
+    }
+
     /// Attend la fin des créations lancées à côté du jeu depuis la deuxième image.
     pub fn finish_pipelines(&mut self) {
         self.background.finish();
@@ -728,6 +741,7 @@ impl Renderer3d {
         self.liquid.get_or_insert_with(|| {
             LiquidRenderer::new(gpu, self.nature.shared().0, self.clouds.shared().0)
         });
+        self.rain.wake(&gpu.device, self.nature.over_layouts());
         // Pas de saccade quand apparaît le premier modèle à cartes chargé en cours de partie.
         self.ensure_detail(&gpu.device, msaa);
         for samples in [msaa, 1] {
@@ -767,6 +781,7 @@ impl Renderer3d {
         if let Some(crowd) = &self.crowd {
             crowd.plan(&mut jobs);
         }
+        self.rain.plan(&mut jobs);
         self.background.run(jobs, hurry);
     }
 
@@ -813,6 +828,21 @@ impl Renderer3d {
         size: (u32, u32),
         frame: &Frame3d<'_>,
     ) -> Result<std::time::Duration, RenderError> {
+        self.warm_up_with(gpu, size, frame, || {})
+    }
+
+    /// Comme [`Self::warm_up`] ; `compiled` est appelée une fois les shaders prêts, avant de
+    /// dessiner.
+    ///
+    /// # Errors
+    /// Voir [`Self::draw`].
+    pub fn warm_up_with(
+        &mut self,
+        gpu: &GpuContext,
+        size: (u32, u32),
+        frame: &Frame3d<'_>,
+        compiled: impl FnOnce(),
+    ) -> Result<std::time::Duration, RenderError> {
         let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("se_render.warm_up"),
             size: wgpu::Extent3d {
@@ -847,14 +877,20 @@ impl Renderer3d {
             self.background.finish();
         }
         let compiling = start.elapsed();
+        compiled();
         self.warming = true;
         let drawn = self.draw(gpu, &mut encoder, &view, size, frame);
         self.warming = false;
+        let mut parts = std::mem::take(&mut self.warm_parts);
         drawn?;
-        self.submit(gpu, encoder);
+        parts.push(encoder.finish());
         self.start_background(false);
+        // Un morceau à la fois : l'écran de chargement passe entre deux.
+        for part in parts {
+            gpu.queue.submit([part]);
+            gpu.wait_beside_window()?;
+        }
         self.background.finish();
-        gpu.wait_idle()?;
         Ok(compiling)
     }
 

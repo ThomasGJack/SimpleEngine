@@ -21,12 +21,15 @@ Une voiture de SimpleEngine peut être simulée pièce par pièce : pneus, suspe
 | `electrique` | quatre roues motrices, couple immédiat |
 | `piste` | voiture de course légère, pneus lisses, sans aides |
 | `camion` | porteur de 12 tonnes, huit rapports |
+| `propulsion` | berline à propulsion de 1 250 kg, comparée roue par roue à une voiture de référence |
 
 L'IA utilise l'outil `vehicle_spawn` avec le réglage `preset`. Dans un [jeu de voiture](Tutoriel-jeu-de-voiture), le mot « réaliste » suffit.
 
 ## Facile ou réaliste
 
 Le réglage `arcade` va de 0 (réaliste) à 1 (très facile). 0,5 garde le poids de la voiture tout en pardonnant les erreurs. Les aides se règlent aussi une par une, de 0 à 1 : `abs`, `traction_control` (antipatinage), `stability_control` (trajectoire), `steer_help` (braquage au clavier).
+
+Pour couper toutes les aides d'un coup : **G** en course (croix du bas sur la manette), ou `vehicle_equip` avec `aids: false`. La voiture ne se retient plus : un coup de volant pied au plancher la met en tête-à-queue. Le même bouton les rend.
 
 ## Régler
 
@@ -64,6 +67,22 @@ Capot ouvert ou carrosserie transparente, on voit tourner le moteur, la boîte e
 Après dix freinages de suite, les disques dépassent 500 °C et la même voiture a besoin de 51 m.
 
 Le banc donne aussi les angles de la caisse (`body_deg`). À 100 km/h, la berline plonge de 1,9° au freinage et penche de 2,6° en virage ; la sportive, de 1,1° et 1,4°.
+
+## Voir ce que fait chaque roue
+
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/voiture-reference.jpg" alt="Virage à 54 km/h : la vidéo de référence à gauche, SimpleEngine à droite, charge de chaque roue affichée" width="760"></p>
+
+« Montre la charge des roues », ou la touche **F4** en jeu et dans l'éditeur : une flèche monte sous chaque roue, rouge si elle est surchargée, bleue si elle est allégée. Roues braquées, leurs axes se dessinent et se croisent au centre du virage.
+
+« Compare cette voiture à la référence » : `vehicle_bench` avec `reference: true` joue cinq essais (accélération, freinage, braquage, virages, dos-d'âne) et rend chaque mesure à côté de la valeur attendue. Dans l'éditeur, l'atelier de véhicules fait la même chose et trace la courbe de chaque roue.
+
+| Où | Quoi |
+|---|---|
+| `vehicle_status` | `wheels` : charge, débattement, dérive, glissement, vitesse et angle de chaque roue |
+| Luau | `vehicle.wheels(voiture)`, `vehicle.compare(voiture)` |
+| Ralenti | `scene.speed(0.1)` en Luau, `run` avec `speed` par MCP ; jeu en solo seulement |
+
+La démo [`demos/voiture-reference`](https://github.com/ThomasGJack/SimpleEngine/tree/main/demos/voiture-reference) joue ces cinq essais, une scène par essai.
 
 ## Les roues d'un modèle de Blender
 
@@ -106,6 +125,8 @@ Tiens **R** une seconde (croix du bas sur la manette, **Redresser** sur l'écran
 ## Sol, météo et chocs
 
 - L'adhérence change avec le sol : asphalte, terre, herbe, sable, neige, glace. La pluie et la neige de la scène comptent aussi.
+- Sous la pluie, chaque roue sent l'eau qu'elle traverse. Dans une flaque, un pneu à 2,3 bar flotte vers 96 km/h ; un pneu usé ou mou flotte plus tôt.
+- Les essuie-glaces partent seuls quand il pleut. `vehicle_equip` avec `wipers` les règle (`auto`, `off`, `pause`, `slow`, `fast`).
 - Deux véhicules qui se percutent réagissent selon leur masse, leur vitesse et l'endroit du choc. Tous les joueurs voient le même choc.
 - Un choc à l'avant affaiblit le moteur et freine la voiture dans l'air ; un choc sur le côté la fait tirer d'un côté, et un choc violent près d'une roue crève son pneu. `vehicle_status` montre les dégâts, `vehicle_set_params` avec `repair: true` répare.
 - Un pneu trop chaud ou trop usé éclate.
@@ -131,6 +152,27 @@ Le moteur est calculé pendant le jeu, cylindre par cylindre : il n'y a aucun fi
 L'outil MCP est `vehicle_sound` : `preset` choisit le caractère, `settings` règle le détail (cylindres, silencieux, turbo, pétarades…), `preview` enregistre un essai complet en `.wav`. Dans une course, `race_cars` a le même réglage sous le nom `engine`. En Luau : `entity.set(id, "EngineSound", { cylinders = 8, layout = "v", cross_plane = true })`.
 
 Les pneus, le vent et l'eau sur la route s'entendent aussi. Vu de l'habitacle, tout est plus sourd.
+
+## Les dérapages
+
+Le bruit et la fumée des pneus suivent ce que fait chaque roue : sa vitesse de glissement, sa charge et le sol qu'elle touche. Rien à régler.
+
+| Sol | On entend | On voit |
+|---|---|---|
+| Goudron, béton | un crissement qui baisse quand la voiture ralentit | fumée de gomme, traces noires |
+| Pavés | un crissement haché | fumée, traces |
+| Gravier | des cailloux qui claquent | poussière, cailloux, sillons |
+| Terre, sable, neige | un frottement grave | poussière ou poudre, mottes |
+| Herbe | un frottement sourd, sans crissement | mottes, brins arrachés, terre à nu |
+| Route mouillée | un chuintement | gerbes d'eau, pas de fumée |
+
+Le sol vient de la couche de terrain (`road`, `grass`, `gravel`…) ou du matériau réel de l'objet (`asphalt`, `earth`, `granite`…).
+
+- « Mets plus de fumée à cette voiture. »
+- « Baisse le crissement des pneus. »
+- « Fais-moi écouter un dérapage sur le gravier. »
+
+L'IA utilise `vehicle_tyres`. À la main, le composant **Effets des pneus** (`TyreEffects`) règle `sound`, `smoke`, `dust` et `marks`. Les traces s'effacent au bout d'une minute et demie.
 
 ## Casser le décor
 

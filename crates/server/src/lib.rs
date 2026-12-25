@@ -228,6 +228,8 @@ impl GameServer {
         se_liquid::install_liquids(&mut engine);
         // Gaz, pression et vérins (phase 156).
         se_gas::install_gas(&mut engine);
+        // Phase 179 : scènes des essais de référence.
+        se_trials::install(&mut engine);
         // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
         engine.world.insert_resource(se_wind::WindConfig {
             mark_scenery: true,
@@ -248,6 +250,8 @@ impl GameServer {
             &mut engine,
             se_physics::Physics3dConfig::default(),
         );
+        // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
+        se_rope::install_ropes(&mut engine);
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.
@@ -344,6 +348,8 @@ impl GameServer {
             "Interaction",
             "Ragdoll",
             "ActiveRagdoll",
+            "Flesh",
+            "BodyStudy",
             "Allure",
         ] {
             replication.add(name, &engine.registry)?;
@@ -374,6 +380,9 @@ impl GameServer {
         for name in se_space::REPLICATED {
             replication.add(name, &engine.registry)?;
         }
+        // Les clients placent un vaisseau d'après sa trajectoire : en retard, il resterait au sol
+        // puis sauterait de plusieurs mètres au décollage.
+        replication.add_prompt("SpaceTrack", &engine.registry)?;
         for name in ["WindBlocker", "WindCloth", "WindSource"] {
             replication.add(name, &engine.registry)?;
         }
@@ -392,6 +401,7 @@ impl GameServer {
             .world
             .insert_resource(model_size::ModelSizes::new(asset_root_of(config)));
         engine.add_fixed_systems(shown::update_reach);
+        engine.add_fixed_systems(walking::give_stride);
         // Phase 65 : la scène (ou l'instantané) contient un `LivingCity` → ville habitée.
         let city = se_living_city::populate_from_scene(&mut engine)?;
         let mut config = config.clone();

@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use glam::{DVec3, Quat, Vec3};
-use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, WorldSounds};
+use se_audio::contact::{BodySpec, Broken, Burst, Outline, SoundParts, Support, WorldSounds};
 use se_command::{EntityId, MatterLibrary, Signal, Signals};
 use se_core::{Engine, FixedStep};
 use se_ecs::change_detection::{DetectChanges, DetectChangesMut, Tick};
@@ -33,8 +33,12 @@ use serde::Serialize;
 
 use crate::burden::Burden;
 use crate::components::{
-    Anchors, Breakable, Cut, DestructionSettings, LooseShard, Rubble, RubbleShards, StructurePart,
+    Anchors, Breakable, CrackKind, CrackLook, Cut, DestructionSettings, Fissure, Fissures,
+    LooseShard, Rubble, RubbleShards, StructurePart,
 };
+use crate::fissure::Growth;
+use crate::geometry::Convex;
+use crate::lab::{dice, fatigue};
 use crate::pattern::{Pattern, Shard, half_extents, thinnest};
 use crate::strength::{Blow, Brittle, DEFAULT_YOUNG, Failure, Impact, Resistance};
 
@@ -60,6 +64,15 @@ const STAY_TICKS: u8 = 10;
 const CREEP: (f32, f32) = (20.0, 8.0);
 /// Un appui qui bouge de plus de 1 cm ou de 5° libère ce qu'il portait.
 const SUPPORT: (f32, f32) = (0.01, 0.999);
+/// … sauf s'il le touche encore et n'a fait que ramper : moins de 5 cm et de 10°. Sans cela, un
+/// seul éclat qui tremble remet tout son tas en mouvement, de proche en proche.
+const SLIDE: (f32, f32) = (0.05, 0.996);
+/// Un morceau calé qui tremble sans quitter cette place ([`SLIDE`]) pendant ce nombre de ticks ne
+/// va nulle part : le calcul le renvoie d'un appui à l'autre, un vrai gravat serait arrêté.
+const WEDGED: u16 = 60;
+/// Un morceau enfoncé de plus que cela (m) dans un voisin n'est pas figé là, ou repart : figé, il
+/// le presserait comme un coin, de bien plus que son poids.
+const SUNK: f64 = 0.01;
 /// Un morceau tombé si bas a quitté la scène.
 const ABYSS: f32 = -2000.0;
 /// Un morceau plus loin que cela de son objet (m) disparaît : le réseau ne décrit pas plus loin.
@@ -68,6 +81,8 @@ const FAR: f32 = 127.0;
 const FEWEST: usize = 16;
 /// Vitesse (m/s) sous laquelle l'air ne freine plus un morceau.
 const BREEZE: f32 = 1.0;
+/// Au-delà de cette vitesse (m/s), un projectile traverse une vitre avant qu'elle bouge.
+const SHOT: f32 = 100.0;
 /// Cassures gardées pour les outils.
 const HISTORY: usize = 32;
 
@@ -89,6 +104,10 @@ pub struct BreakReport {
     pub speed: f32,
     /// Énergie du choc (J).
     pub energy: f32,
+    /// Énergie prise à ce qui frappe (J).
+    pub absorbed: f32,
+    /// Énergie dépensée à ouvrir les fissures (J).
+    pub cracks: f32,
     /// Morceaux de l'objet.
     pub pieces: usize,
     /// Morceaux détachés par ce choc.
@@ -123,6 +142,8 @@ struct Rest {
     ticks: u8,
     /// Ticks de suite passés à remuer lentement, sans tomber. Voir [`CREEP`].
     slow: u16,
+    /// Pose et ticks passés sans s'en éloigner de plus de [`SLIDE`]. Voir [`WEDGED`].
+    around: (DVec3, Quat, u16),
     /// Appuis au moment où le morceau s'est figé, avec leur place.
     supports: Option<Vec<(rp::ColliderHandle, DVec3, Quat)>>,
     /// Déjà posé quand l'état a été remis (partie reprise, annulation) : figé là où il est, ses
@@ -134,27 +155,41 @@ struct Rest {
 /// éclat trop mince pour avoir un volume.
 struct Hulls {
     held: Option<rp::SharedShape>,
-    loose: Option<rp::SharedShape>,
+    /// Avec sa masse pour une densité de 1.
+    loose: Option<(rp::SharedShape, rp::MassProperties)>,
 }
 
 /// Morceaux découpés en un tick après lesquels le reste attend le suivant : une vitre.
 const CUT_PER_TICK: usize = 200;
 
-/// Morceaux dont un même cœur calcule les formes d'affilée.
+/// Morceaux dont un même cœur calcule les formes d'affilée : en dessous, réveiller un autre cœur
+/// coûte plus qu'il ne fait gagner.
 const HULLS_PER_TASK: usize = 16;
+
+/// Forme de collision d'un morceau. Ses faces sont connues depuis la découpe : l'enveloppe de ses
+/// sommets n'est cherchée que si l'arrondi les a mal refermées.
+fn hull(shape: &Convex) -> Option<rp::SharedShape> {
+    let closed = shape.closed_mesh().and_then(|(points, sides)| {
+        let points = points.iter().map(|p| v(*p)).collect();
+        rp::SharedShape::convex_mesh(points, &sides)
+    });
+    closed.or_else(|| {
+        let points: Vec<rp::Vector> = shape.points().iter().map(|p| v(*p)).collect();
+        rp::SharedShape::convex_hull(&points)
+    })
+}
 
 /// Les formes de tous les morceaux, réparties entre les cœurs : c'est le plus long d'une casse.
 fn hulls(pattern: &Pattern) -> Vec<Hulls> {
     se_core::par_map(&pattern.shards, HULLS_PER_TASK, |_, shard| {
-        let points = shard.shape.points();
-        let hull = |scale: f32| {
-            let points: Vec<rp::Vector> = points.iter().map(|p| v(*p * scale)).collect();
-            rp::SharedShape::convex_hull(&points)
-        };
-        Hulls {
-            held: hull(1.0),
-            loose: hull(SHRINK),
-        }
+        let held = hull(&shard.shape);
+        let loose = held.as_ref().and_then(|held| {
+            let small = held.as_convex_polyhedron()?.clone();
+            let small = small.scaled(v(Vec3::splat(SHRINK)))?;
+            let unit = rp::Shape::mass_properties(&small, 1.0);
+            Some((rp::SharedShape::new(small), unit))
+        });
+        Hulls { held, loose }
     })
 }
 
@@ -181,9 +216,15 @@ pub(crate) struct Live {
 #[derive(Resource, Default)]
 pub struct Ruins {
     pub(crate) live: BTreeMap<Entity, Live>,
+    /// Requête des objets brisés, gardée d'un tick à l'autre.
+    broken: Option<QueryState<Entity, With<Rubble>>>,
     matter: HashMap<String, Result<Brittle, String>>,
     pub(crate) library: Option<Library>,
     overload: HashMap<Entity, u8>,
+    /// Fissuration de chaque matière, par épaisseur (mm).
+    growth: HashMap<(String, u32), Arc<Growth>>,
+    /// Plus forte part de la charge de rupture depuis la dernière décharge.
+    peaks: HashMap<Entity, f32>,
     /// Morceaux découpés pendant ce tick.
     cut: usize,
     met: HashSet<Entity>,
@@ -276,6 +317,19 @@ impl Ruins {
     pub(crate) fn problem(&mut self, world: &World, entity: Entity, text: String) {
         let id = world.get::<EntityId>(entity).copied();
         self.problems.insert(entity, (id, text));
+    }
+
+    /// Fissuration de `material` sur `thick` mètres d'épaisseur.
+    fn growth_of(&mut self, material: &str, thick: f64) -> Arc<Growth> {
+        let key = (material.to_owned(), (thick * 1e3).round() as u32);
+        if let Some(known) = self.growth.get(&key) {
+            return known.clone();
+        }
+        let library = self.library.as_ref();
+        let found =
+            Arc::new(library.map_or_else(Growth::default, |l| Growth::of(l, material, thick)));
+        self.growth.insert(key, found.clone());
+        found
     }
 
     pub(crate) fn note(&mut self, report: BreakReport) {
@@ -477,14 +531,18 @@ pub fn install_physics_with_destruction(engine: &mut Engine, config: Physics3dCo
     se_physics::add_physics3d_systems(engine, config);
     if first {
         engine.add_fixed_systems(after_physics.after(se_physics::physics3d_step));
+        engine.add_fixed_systems(crate::lab::bench_step.before(before_physics));
         crate::structure::install(engine);
         crate::ground::install(engine);
         engine.add_fixed_systems(crate::soft::after_physics.after(se_physics::physics3d_step));
     }
 }
 
-pub(crate) fn settings(world: &mut World) -> DestructionSettings {
-    let mut query = world.query::<&DestructionSettings>();
+/// Réglages de la scène. `query` est gardée d'un tick à l'autre plutôt que refaite à chaque fois.
+pub(crate) fn settings(
+    world: &World,
+    query: &mut QueryState<&'static DestructionSettings>,
+) -> DestructionSettings {
     query.iter(world).next().copied().unwrap_or_default()
 }
 
@@ -534,7 +592,11 @@ fn take_bullets(world: &mut World, ruins: &mut Ruins) {
 }
 
 /// Système exclusif : chocs du tick à venir.
-pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
+pub fn before_physics(
+    world: &mut World,
+    any: &mut QueryState<(), AnyBreakable>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         // `peek` d'abord : un monde sans destruction ne doit rien écrire.
         if world.get_resource::<Ruins>().is_some_and(|r| {
@@ -567,7 +629,7 @@ pub fn before_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>)
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     with_ruins(world, |world, physics, ruins| {
         ruins.tick += 1;
         ruins.cut = 0;
@@ -648,7 +710,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
             .get_entity(*e)
             .is_ok_and(|e| e.contains::<Rubble>() || e.contains::<Fallen>())
     });
-    let mut query = world.query_filtered::<Entity, With<Rubble>>();
+    let mut query = (ruins.broken.take()).unwrap_or_else(|| world.query_filtered());
     let mut stale: Vec<Entity> = query
         .iter(world)
         .filter(|e| {
@@ -658,6 +720,7 @@ fn sync(world: &mut World, physics: &mut Physics3d, ruins: &mut Ruins) {
                 .is_none_or(|l| l.seen != stamps(world, *e))
         })
         .collect();
+    ruins.broken = Some(query);
     stale.sort_unstable();
     // Au chargement d'une ville, tous les gravats se découpent au même tick : un par cœur.
     let mut uncut: Vec<(Entity, Rubble)> = stale
@@ -786,6 +849,8 @@ fn sounding_shard(material: &str, shard: &Shard, density: f32) -> BodySpec {
         outline: Outline::Box(size),
         mass: Some((density * shard.volume).max(1e-4)),
         wall: None,
+        support: Support::Dropped,
+        fill: 0.0,
     }
 }
 
@@ -917,7 +982,7 @@ fn release(
     let collider = hulls[index]
         .loose
         .clone()
-        .map(rp::ColliderBuilder::new)
+        .map(|(shape, unit)| rp::ColliderBuilder::new(shape).unit_mass(unit))
         .unwrap_or_else(|| rp::ColliderBuilder::ball((0.3 * shard.radius).into()))
         .mass((frame.density * shard.volume).into())
         .friction(frame.friction.into())
@@ -1396,11 +1461,32 @@ fn apply_strike(
         local,
         height,
     } = judge(world, ruins, target, impact)?;
-    let failure = used.hit(impact, height)?;
+    let failure = match used.hit(impact, height) {
+        Some(failure) => failure,
+        None => tire(world, target, (&used, local, impact, height))?,
+    };
     if crate::structure::withstands(world, target, impact) {
         return None;
     }
-    let detached = shatter(
+    if let Some(kept) = star(world, target, (&used, &failure, local, impact)) {
+        report(
+            world,
+            ruins,
+            (target, by, "cracked"),
+            (&kept, impact.point, impact.speed, 0),
+        );
+        return Some((kept, impact.point));
+    }
+    let failure = if resistance.matter().laminated {
+        // Le film est percé juste autour de ce qui passe.
+        Failure {
+            radius: 1.2 * impact.radius,
+            ..failure
+        }
+    } else {
+        failure
+    };
+    let mut detached = shatter(
         world,
         physics,
         ruins,
@@ -1408,6 +1494,9 @@ fn apply_strike(
         target,
         (&resistance, &failure, local, shard),
     );
+    if impact.speed < SHOT {
+        detached += drop_splinters(world, physics, ruins, target);
+    }
     report(
         world,
         ruins,
@@ -1415,6 +1504,173 @@ fn apply_strike(
         (&failure, impact.point, impact.speed, detached),
     );
     Some((failure, impact.point))
+}
+
+/// Sens d'un choc dans le repère de l'objet.
+fn inward(world: &World, entity: Entity, direction: Vec3) -> Vec3 {
+    let turn = world
+        .get::<Transform3d>(entity)
+        .map_or(Quat::IDENTITY, Transform3d::quat);
+    (turn.inverse() * direction).normalize_or_zero()
+}
+
+fn fissures_of(world: &World, entity: Entity, family: &str) -> Fissures {
+    let known = world.get::<Fissures>(entity).cloned();
+    known.unwrap_or_else(|| Fissures {
+        texture: CrackLook::of_family(family),
+        ..Fissures::default()
+    })
+}
+
+/// Un choc trop faible use l'objet et y laisse une fissure ; à force, il cède.
+fn tire(
+    world: &mut World,
+    target: Entity,
+    (used, local, impact, height): (&Resistance, Vec3, &Impact, f32),
+) -> Option<Failure> {
+    let half = half_extents(&Frame::of(world, target)?.shape);
+    // Ce qui est déjà en morceaux s'use par ses morceaux.
+    world.get::<Breakable>(target)?;
+    let ratio = used.strain_of(impact, height);
+    let family = used.matter().family.as_str();
+    // Au-delà de 1, le choc a la force de casser l'objet mais pas l'énergie d'ouvrir une fissure.
+    // Un élément porteur est jugé avec son bâtiment.
+    if ratio >= 1.0
+        || fatigue::cycles(family, ratio) > 1e6
+        || crate::structure::bearing(world, target)
+    {
+        return None;
+    }
+    let mut state = fissures_of(world, target, &used.matter().family);
+    state.wear = fatigue::wear(family, ratio, f64::from(state.wear)) as f32;
+    let worn = state.wear;
+    if family != "glass" {
+        state.grow(
+            Fissure {
+                at: local,
+                push: inward(world, target, impact.direction),
+                reach: 0.5 * worn * half.max_element(),
+                depth: worn,
+                kind: kind_of(used, half),
+            },
+            half.max_element(),
+        );
+    }
+    world.entity_mut(target).insert(state);
+    (worn >= 1.0).then(|| used.worn_out(impact))
+}
+
+/// Une plaque large se fissure en étoile, une pièce longue par le travers.
+fn kind_of(resistance: &Resistance, half: Vec3) -> CrackKind {
+    let long = half.max_element();
+    let wide = half.element_sum() - long - half.min_element();
+    if resistance.is_plate() && long < 2.5 * wide {
+        CrackKind::Star
+    } else {
+        CrackKind::Line
+    }
+}
+
+/// Un verre feuilleté se fissure en étoile et reste en place tant que son film n'est pas percé.
+/// Renvoie la rupture, toute l'énergie prise ; `None` : l'objet part en morceaux.
+fn star(
+    world: &mut World,
+    target: Entity,
+    (used, failure, local, impact): (&Resistance, &Failure, Vec3, &Impact),
+) -> Option<Failure> {
+    if !used.matter().laminated {
+        return None;
+    }
+    world.get::<Breakable>(target)?;
+    let frame = Frame::of(world, target)?;
+    if failure.energy > Resistance::film(impact.radius) && frame.kind == BodyKind::Fixed {
+        return None;
+    }
+    let half = half_extents(&frame.shape);
+    let mut state = fissures_of(world, target, &used.matter().family);
+    state.grow(
+        Fissure {
+            at: local,
+            push: inward(world, target, impact.direction),
+            // Une fissure du verre court jusqu'au bord.
+            reach: 1.4 * half.max_element(),
+            depth: 1.0,
+            kind: CrackKind::Star,
+        },
+        0.4 * half.max_element(),
+    );
+    world.entity_mut(target).insert(state);
+    Some(Failure {
+        absorbed: failure.energy,
+        ..*failure
+    })
+}
+
+/// Fissure d'une charge posée : `ratio` fois la charge de rupture. L'objet s'use quand la
+/// charge s'en va. Renvoie `true` s'il est usé jusqu'à rompre.
+fn strain(
+    world: &mut World,
+    ruins: &mut Ruins,
+    entity: Entity,
+    resistance: &Resistance,
+    (ratio, local, push): (f32, Vec3, Vec3),
+) -> bool {
+    let peak = ruins.peaks.get(&entity).copied().unwrap_or(0.0);
+    let family = resistance.matter().family.as_str();
+    if ratio < 0.5 * peak {
+        // Déchargé : un aller-retour de plus.
+        ruins.peaks.remove(&entity);
+        if fatigue::cycles(family, f64::from(peak.min(0.999))) < 1e6 {
+            let mut state = fissures_of(world, entity, family);
+            state.wear =
+                fatigue::wear(family, f64::from(peak.min(0.999)), f64::from(state.wear)) as f32;
+            let done = state.wear >= 1.0;
+            world.entity_mut(entity).insert(state);
+            return done;
+        }
+        return false;
+    }
+    if ratio <= 1.01 * peak || ratio < 0.3 {
+        return false;
+    }
+    ruins.peaks.insert(entity, ratio);
+    let depth = ruins
+        .growth_of(&matter_name(world, entity), resistance.thickness())
+        .at(ratio);
+    if depth <= 0.0 {
+        return false;
+    }
+    let Some(frame) = Frame::of(world, entity) else {
+        return false;
+    };
+    let half = half_extents(&frame.shape);
+    let upright = resistance.stands_on_foot();
+    let at = if upright {
+        // Un mur tenu par le bas s'ouvre à son pied.
+        Vec3::new(local.x, -0.98 * half.y, local.z)
+    } else {
+        local
+    };
+    let mut state = fissures_of(world, entity, family);
+    let kind = kind_of(resistance, half);
+    let wide = half.element_sum() - half.max_element() - half.min_element();
+    let reach = match kind {
+        CrackKind::Star => 1.5 * depth * half.max_element(),
+        CrackKind::Line => (5.0 * depth * wide).max(0.05 * wide),
+    };
+    if state.grow(
+        Fissure {
+            at,
+            push,
+            reach,
+            depth,
+            kind,
+        },
+        half.max_element(),
+    ) {
+        world.entity_mut(entity).insert(state);
+    }
+    false
 }
 
 /// Résistance d'un objet au point d'un choc.
@@ -1538,6 +1794,13 @@ fn report(
     let id = world.get::<EntityId>(target).copied();
     let by = by.and_then(|e| world.get::<EntityId>(e).copied());
     let pieces = ruins.live.get(&target).map_or(0, |l| l.held.len());
+    let opened = ruins
+        .live
+        .get(&target)
+        .map_or(0.0, |l| f64::from(l.pattern.crack_area()));
+    let opened = ruins
+        .brittle(&matter_name(world, target))
+        .map_or(0.0, |m| m.running() * opened);
     ruins.note(BreakReport {
         id,
         by,
@@ -1546,6 +1809,8 @@ fn report(
         force: failure.force,
         speed,
         energy: failure.energy,
+        absorbed: failure.absorbed,
+        cracks: opened as f32,
         pieces,
         detached,
     });
@@ -1560,6 +1825,34 @@ fn report(
             energy: failure.energy,
         });
     }
+}
+
+/// Une vitre ordinaire étoilée ne tient plus que par son cadre : ce qui ne le touche pas tombe.
+/// Une balle, trop brève pour la secouer, n'y laisse qu'un trou.
+fn drop_splinters(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+) -> usize {
+    let radial = world
+        .get::<Rubble>(entity)
+        .is_some_and(|r| r.cut == Cut::Radial && r.shell.is_none());
+    let laminated = ruins
+        .brittle(&matter_name(world, entity))
+        .is_ok_and(|m| m.laminated);
+    let (Some(frame), Some(live)) = (Frame::of(world, entity), ruins.live.get(&entity)) else {
+        return 0;
+    };
+    if !radial || laminated || crate::structure::bearing(world, entity) {
+        return 0;
+    }
+    let shards = live.pattern.shards.iter().zip(&live.held).enumerate();
+    let free: Vec<usize> = shards
+        .filter(|(_, (s, held))| **held && !s.anchored)
+        .map(|(i, _)| i)
+        .collect();
+    loosen(world, physics, ruins, entity, &frame, free).len()
 }
 
 /// Brise un objet entier, ou agrandit la brèche d'un objet déjà brisé. Renvoie le nombre de
@@ -1577,16 +1870,30 @@ fn shatter(
     };
     if let Some(breakable) = world.get::<Breakable>(entity) {
         let max = limits.max_pieces.clamp(2, crate::pattern::MAX_PIECES);
-        let pieces = breakable
-            .pieces
-            .unwrap_or_else(|| resistance.pieces(failure.energy, max))
-            .clamp(2, max);
-        let cut = Cut::of_family(&resistance.matter().family, [1; 3]);
+        let matter = resistance.matter();
+        let (cut, natural) = if matter.temper > 0.0 {
+            let count = dice::counted(matter.temper, matter.young, matter.poisson);
+            let area = f64::from(frame.shape.volume()) / resistance.thickness();
+            let square = dice::COUNTING_SQUARE * dice::COUNTING_SQUARE;
+            let all = (count * area / square).min(1e6) as u32;
+            (
+                Cut::Dice(count.clamp(1.0, 5000.0) as u16),
+                all.min(u32::from(max)) as u16,
+            )
+        } else {
+            (
+                Cut::of_family(&matter.family, [1; 3]),
+                resistance.shards(failure, max),
+            )
+        };
+        let pieces = breakable.pieces.unwrap_or(natural).clamp(2, max);
         break_up(world, physics, ruins, entity, &frame, (pieces, local, cut));
         let free = world
             .get::<Rubble>(entity)
             .is_none_or(|r| r.anchors == Anchors::None);
-        let reach = if free { f32::MAX } else { failure.radius };
+        // La trempe se relâche d'un coup : toute la vitre tombe en dés.
+        let whole = free || matches!(cut, Cut::Dice(_));
+        let reach = if whole { f32::MAX } else { failure.radius };
         let freed = detach(world, physics, ruins, entity, &frame, (local, reach, None));
         let at = frame.center + frame.rotation * local;
         sound_break(world, ruins, entity, (resistance, at, &freed));
@@ -1598,6 +1905,23 @@ fn shatter(
         sound_break(world, ruins, entity, (resistance, at, &freed));
         freed.len()
     }
+}
+
+/// Lâche tous les morceaux d'un objet qui vient de rompre d'un coup.
+pub(crate) fn let_go(world: &mut World, entity: Entity) {
+    with_ruins(world, |world, physics, ruins| {
+        ruins.refresh_library(world);
+        rebuild(world, physics, ruins, entity, None);
+        let (Some(frame), Some(live)) = (Frame::of(world, entity), ruins.live.get(&entity)) else {
+            return;
+        };
+        let all = (0..live.held.len()).collect();
+        let freed = loosen(world, physics, ruins, entity, &frame, all);
+        ruins.announced.insert(entity);
+        if let Some(resistance) = known_resistance(world, ruins, entity) {
+            sound_break(world, ruins, entity, (&resistance, frame.center, &freed));
+        }
+    });
 }
 
 /// Remplace un objet entier par ses morceaux, tous encore en place.
@@ -1645,6 +1969,7 @@ pub(crate) fn break_up(
             .or(straight.and_then(|s| s.model)),
         movable: frame.kind == BodyKind::Dynamic && !world.entity(entity).contains::<Fallen>(),
         cut,
+        grain: breakable.grain,
         rebar: world.get::<StructurePart>(entity).map_or(0.0, |p| p.rebar),
     };
     let mut rubble = rubble;
@@ -1656,7 +1981,7 @@ pub(crate) fn break_up(
     }
     let look = look_of(world, ruins, entity);
     let mut e = world.entity_mut(entity);
-    e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d)>();
+    e.remove::<(Breakable, Collider3d, RigidBody3d, Model3d, Fissures)>();
     // Sinon l'objet entier cache encore ce qu'il y a derrière lui jusqu'au prochain pas.
     physics.withdraw(entity);
     // Un mur en morceaux n'étouffe plus les sons, et ce n'est plus une pièce de construction.
@@ -1763,7 +2088,7 @@ fn carry(
     }
 }
 
-/// Emporte les morceaux devant un corps qui passe à travers.
+/// Emporte tous les morceaux sur lesquels un corps de rayon `size` passe.
 fn sweep_out(
     world: &mut World,
     physics: &mut Physics3d,
@@ -1772,10 +2097,35 @@ fn sweep_out(
     point: Vec3,
     size: f32,
 ) {
-    if let Some(frame) = Frame::of(world, entity) {
-        let local = frame.rotation.inverse() * (point - frame.center);
-        detach(world, physics, ruins, entity, &frame, (local, size, None));
+    let (Some(frame), Some(live)) = (Frame::of(world, entity), ruins.live.get(&entity)) else {
+        return;
+    };
+    let local = frame.rotation.inverse() * (point - frame.center);
+    let pattern = live.pattern.clone();
+    let hit = |i: &usize| live.held[*i] && pattern.shards[*i].distance(local) < size;
+    let free: Vec<usize> = (0..pattern.shards.len()).filter(hit).collect();
+    free_with_unsupported(world, physics, ruins, entity, &frame, free);
+}
+
+/// Détache `free` et ce qui ne tient plus à rien sans eux.
+fn free_with_unsupported(
+    world: &mut World,
+    physics: &mut Physics3d,
+    ruins: &mut Ruins,
+    entity: Entity,
+    frame: &Frame,
+    mut free: Vec<usize>,
+) -> Vec<usize> {
+    let Some(live) = ruins.live.get(&entity) else {
+        return Vec::new();
+    };
+    // Les morceaux d'un élément porteur tiennent par ses joints : la structure en décide.
+    if !crate::structure::bearing(world, entity) {
+        let held = |i: usize| live.held[i] && !free.contains(&i);
+        let falling = live.pattern.unsupported(held);
+        free.extend(falling);
     }
+    loosen(world, physics, ruins, entity, frame, free)
 }
 
 /// Détache les morceaux à moins de `reach` de `local`, puis ceux qui ne tiennent plus à rien.
@@ -1792,7 +2142,9 @@ fn detach(
     };
     let pattern = live.pattern.clone();
     // Une écharde qui passe sous la charge cède, même si son milieu est loin.
-    let cut = world.get::<Rubble>(entity).map_or(Cut::Blocks, |r| r.cut);
+    let cut = world
+        .get::<Rubble>(entity)
+        .map_or((Cut::Blocks, None), |r| (r.cut, r.grain));
     let metric = crate::pattern::metric(cut, 2.0 * half_extents(&frame.shape));
     let away = |i: usize| ((pattern.shards[i].center - local) * metric).length_squared();
     let mut free: Vec<usize> = (0..pattern.shards.len())
@@ -1806,12 +2158,7 @@ fn detach(
                 .min_by(|&a, &b| away(a).total_cmp(&away(b))),
         );
     }
-    // Les morceaux d'un élément porteur tiennent par ses joints : la structure en décide.
-    if !crate::structure::bearing(world, entity) {
-        let falling = pattern.unsupported(|i| live.held[i] && !free.contains(&i));
-        free.extend(falling);
-    }
-    loosen(world, physics, ruins, entity, frame, free)
+    free_with_unsupported(world, physics, ruins, entity, frame, free)
 }
 
 /// Détache les morceaux `free`, encore en place, d'un objet brisé. Renvoie leurs numéros.
@@ -1916,14 +2263,18 @@ fn push_shards(world: &World, physics: &mut Physics3d, ruins: &Ruins, dt: f32, g
 }
 
 /// Système exclusif : charges posées, état des morceaux et budget.
-pub fn after_physics(world: &mut World, any: &mut QueryState<(), AnyBreakable>) {
+pub fn after_physics(
+    world: &mut World,
+    any: &mut QueryState<(), AnyBreakable>,
+    limits: &mut QueryState<&'static DestructionSettings>,
+) {
     if any.query(world).is_empty() {
         return;
     }
     let gravity = world
         .get_resource::<Physics3dConfig>()
         .map_or(se_physics::DEFAULT_GRAVITY_3D, |c| c.gravity);
-    let limits = settings(world);
+    let limits = settings(world, limits);
     with_ruins(world, |world, physics, ruins| {
         hold_back(physics, ruins);
         settle(world, physics, ruins);
@@ -2032,25 +2383,99 @@ fn sleepy(world: &World) -> bool {
         .is_none_or(|c| c.sleep)
 }
 
-/// Solides juste sous un morceau : ceux qui le touchent s'il descend de [`UNDER`].
-fn under(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<(rp::ColliderHandle, DVec3, Quat)> {
+/// Solides juste sous un morceau ou contre ses côtés : ceux qu'il touche s'il bouge de [`UNDER`]
+/// vers eux. Un morceau calé de travers ne tient parfois que par le côté.
+fn around(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<(rp::ColliderHandle, DVec3, Quat)> {
     let world = physics.rapier();
     let Some(c) = world.colliders.get(own) else {
         return Vec::new();
     };
-    let mut at = *c.position();
-    at.translation.y -= f64::from(UNDER);
     let filter = rp::QueryFilter::default()
         .exclude_collider(own)
         .exclude_sensors()
         .groups(c.collision_groups());
-    world
-        .intersect_shape(at, c.shape(), filter)
-        .map(|(handle, c)| {
-            let (p, q) = place(c.position());
-            (handle, p, q)
+    let step = f64::from(UNDER);
+    let mut found: Vec<(rp::ColliderHandle, DVec3, Quat)> = Vec::new();
+    for (x, y, z) in [
+        (0.0, -step, 0.0),
+        (step, 0.0, 0.0),
+        (-step, 0.0, 0.0),
+        (0.0, 0.0, step),
+        (0.0, 0.0, -step),
+    ] {
+        let mut at = *c.position();
+        at.translation += rp::Vector::new(x, y, z);
+        for (handle, other) in world.intersect_shape(at, c.shape(), filter) {
+            if !found.iter().any(|(h, ..)| *h == handle) {
+                let (p, q) = place(other.position());
+                found.push((handle, p, q));
+            }
+        }
+    }
+    found
+}
+
+/// Part de sa vitesse que `striker` donne à un morceau de masse `mass` (kg) en l'emportant avec
+/// lui : 1 pour ce que rien n'arrête (véhicule mû par le jeu), presque 0 pour un éclat contre une
+/// dalle.
+fn weight_against(physics: &Physics3d, striker: rp::ColliderHandle, mass: f64) -> f32 {
+    let world = physics.rapier();
+    let body = world
+        .colliders
+        .get(striker)
+        .and_then(rp::Collider::parent)
+        .and_then(|b| world.bodies.get(b))
+        .filter(|b| b.is_dynamic());
+    body.map_or(1.0, |b| single(b.mass() / (b.mass() + mass).max(1e-9)))
+}
+
+/// Solides qui portent ou calent un morceau : ceux qui le touchent, sans ce qui repose sur lui.
+fn holding(physics: &Physics3d, own: rp::ColliderHandle) -> Vec<rp::ColliderHandle> {
+    physics
+        .rapier()
+        .contact_pairs_with(own)
+        .filter_map(|pair| {
+            // La normale va du premier solide vers le second.
+            let (other, side) = if pair.collider1 == own {
+                (pair.collider2, -1.0)
+            } else {
+                (pair.collider1, 1.0)
+            };
+            let (mut push, mut up) = (0.0, 0.0);
+            for m in pair.manifolds() {
+                let impulse: rp::Real = m.points.iter().map(|p| p.data.impulse).sum();
+                push += impulse;
+                up += side * m.data.normal.y * impulse;
+            }
+            (push > 0.0 && up > -0.5 * push).then_some(other)
         })
         .collect()
+}
+
+/// Écart (m) entre un morceau et un solide, négatif s'ils se recouvrent. `None` au-delà de
+/// [`UNDER`].
+fn gap(physics: &Physics3d, own: rp::ColliderHandle, solid: &rp::Collider) -> Option<f64> {
+    let c = physics.rapier().colliders.get(own)?;
+    se_physics::rapier3d::parry::query::contact(
+        c.position(),
+        c.shape(),
+        solid.position(),
+        solid.shape(),
+        f64::from(UNDER),
+    )
+    .ok()
+    .flatten()
+    .map(|c| c.dist)
+}
+
+/// `solid` porte-t-il encore le morceau, sans s'y enfoncer ? Jamais vrai d'un plateau mû par le
+/// jeu (ascenseur, porte) : ce qu'il porte repart dès qu'il bouge.
+fn still_under(physics: &Physics3d, own: rp::ColliderHandle, solid: &rp::Collider) -> bool {
+    let driven = solid
+        .parent()
+        .and_then(|b| physics.rapier().bodies.get(b))
+        .is_some_and(rp::RigidBody::is_kinematic);
+    !driven && gap(physics, own, solid).is_some_and(|d| d > -SUNK)
 }
 
 /// Fige les morceaux qui ne vont plus nulle part et libère ceux qui perdent un appui ou
@@ -2095,20 +2520,26 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
                     })
             };
             if std::mem::take(&mut rest.laid) {
-                rest.supports = Some(under(physics, own));
+                rest.supports = Some(around(physics, own));
             }
             if let Some(supports) = &rest.supports {
                 let lost = supports.is_empty()
                     || supports.iter().any(|(c, at, turn)| {
-                        physics
-                            .rapier()
-                            .colliders
-                            .get(*c)
-                            .is_none_or(|c| moved(place(c.position()), (*at, *turn), SUPPORT))
+                        physics.rapier().colliders.get(*c).is_none_or(|solid| {
+                            let now = place(solid.position());
+                            moved(now, (*at, *turn), SUPPORT)
+                                && (moved(now, (*at, *turn), SLIDE)
+                                    || !still_under(physics, own, solid))
+                        })
                     });
-                if lost || touching().any(|c| speed_of(physics, c) > TOUCH) {
+                let struck = |c| {
+                    let speed = speed_of(physics, c);
+                    speed > TOUCH && speed * weight_against(physics, c, body.mass()) > 0.5 * TOUCH
+                };
+                if lost || touching().any(struck) {
                     rest.supports = None;
                     rest.ticks = 0;
+                    rest.around.2 = 0;
                     if let Some(body) = physics.rapier_mut().bodies.get_mut(handle) {
                         body.set_body_type(rp::RigidBodyType::Dynamic, true);
                     }
@@ -2130,7 +2561,12 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             let half_angle = (0.5 * STAY / radius).min(0.028) * wide;
             // Développement du cosinus : même résultat sur toutes les machines.
             let limits = (STAY * wide, 1.0 - 0.5 * half_angle * half_angle);
-            if moved(now, (rest.place, rest.turn), limits) {
+            if moved(now, (rest.around.0, rest.around.1), SLIDE) {
+                rest.around = (now.0, now.1, 0);
+            }
+            rest.around.2 = rest.around.2.saturating_add(1);
+            let wedged = rest.around.2 >= WEDGED;
+            if !wedged && moved(now, (rest.place, rest.turn), limits) {
                 (rest.place, rest.turn) = now;
                 rest.ticks = 0;
                 continue;
@@ -2141,11 +2577,27 @@ fn settle(world: &World, physics: &mut Physics3d, ruins: &mut Ruins) {
             } else {
                 2 * STAY_TICKS
             };
-            if rest.ticks < needed || basins.is_some_and(|b| b.near(now.0.as_vec3(), 1.0)) {
+            if (rest.ticks < needed && !wedged)
+                || basins.is_some_and(|b| b.near(now.0.as_vec3(), 1.0))
+            {
                 continue;
             }
-            let supports: Vec<rp::ColliderHandle> = touching().collect();
+            let supports: Vec<rp::ColliderHandle> = holding(physics, own);
             if supports.is_empty() || supports.iter().any(|c| speed_of(physics, *c) > TOUCH) {
+                continue;
+            }
+            let sunk = |c: rp::ColliderHandle| {
+                let solid = physics.rapier().colliders.get(c);
+                let mobile = |s: &&rp::Collider| {
+                    let body = s.parent().and_then(|b| physics.rapier().bodies.get(b));
+                    body.is_some_and(rp::RigidBody::is_dynamic)
+                };
+                solid
+                    .filter(mobile)
+                    .and_then(|s| gap(physics, own, s))
+                    .is_some_and(|d| d < -SUNK)
+            };
+            if rest.ticks < needed && rest.around.2 < 2 * WEDGED && touching().any(sunk) {
                 continue;
             }
             rest.supports = Some(
@@ -2235,6 +2687,8 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
     let mut total = Load::default();
     let mut points: Vec<(Vec3, f32)> = Vec::new();
     let mut burden = Burden::new(world);
+    // Le plus fort appui tel que mesuré, et ce que des morceaux posés pressent de trop.
+    let (mut measured, mut wedge) = (Vec3::ZERO, Vec3::ZERO);
     for pair in world.contact_pairs_with(own) {
         let first = pair.collider1 == own;
         let other = if first {
@@ -2273,11 +2727,16 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
         if here.is_empty() {
             continue;
         }
+        let raw = force;
         let force = force * single(burden.share(own, other, f64::from(force.length())));
         if dynamic {
+            if raw.dot(from_v(world.gravity)) > 0.0 {
+                wedge += raw * single(burden.excess(other, f64::from(raw.length())));
+            }
             // Un objet mobile est pris entre ses appuis : c'est le plus fort qui compte.
             if force.length_squared() > total.force.length_squared() {
                 total.force = force;
+                measured = raw;
                 points = here;
             }
         } else {
@@ -2288,6 +2747,11 @@ fn load_on(physics: &Physics3d, entity: Entity, dynamic: bool) -> Option<Load> {
     let weight: f32 = points.iter().map(|p| p.1).sum();
     if weight <= 0.0 {
         return None;
+    }
+    // L'appui d'en face renvoie aussi ce trop-plein : il ne vient d'aucun poids.
+    if wedge != Vec3::ZERO {
+        let real = measured.length() + wedge.dot(measured.normalize_or_zero()).min(0.0);
+        total.force = total.force.clamp_length_max(real.max(0.0));
     }
     total.point = points.iter().map(|(p, w)| *p * *w).sum::<Vec3>() / weight;
     total.spread = points
@@ -2330,14 +2794,25 @@ fn check_loads(
             }
             continue;
         };
+        if resistance.matter().laminated && world.get::<Fissures>(entity).is_some() {
+            // Fissuré, il tient par son film.
+            continue;
+        }
         let load = load_on(physics, entity, frame.kind == BodyKind::Dynamic);
         let axis = frame.axis();
         let top = half_extents(&frame.shape).y;
+        let mut strained = None;
         let by_load = load.and_then(|l| {
             let across = l.force.dot(axis).abs();
             let along = (l.force - axis * l.force.dot(axis)).length();
             let local = frame.rotation.inverse() * (l.point - frame.center);
             let height = (local.y + top).max(0.0);
+            let share = |r: &Resistance, force: f32| {
+                force / r.breaking_force(f64::from(l.spread), f64::from(height)) as f32
+            };
+            let ratio = share(&resistance, across).max(share(&resistance.edgewise(), along));
+            let push = (frame.rotation.inverse() * l.force).normalize_or_zero();
+            strained = Some((ratio, local, push));
             resistance
                 .load(across, l.spread, height)
                 .or_else(|| resistance.edgewise().load(along, l.spread, height))
@@ -2352,10 +2827,26 @@ fn check_loads(
                         radius: f32::MAX,
                         energy: 0.0,
                         absorbed: 0.0,
+                        crushed: 0.0,
                     };
                     (failure, frame.center, Vec3::ZERO)
                 },
             )
+        });
+        let (ratio, spot, push) = strained.unwrap_or_default();
+        let tired = (strained.is_some() || ruins.peaks.contains_key(&entity))
+            && strain(world, ruins, entity, &resistance, (ratio, spot, push));
+        let failure = failure.or_else(|| {
+            tired.then(|| {
+                let failure = Failure {
+                    force: 0.0,
+                    radius: 0.5 * half_extents(&frame.shape).max_element(),
+                    energy: 0.0,
+                    absorbed: 0.0,
+                    crushed: 0.0,
+                };
+                (failure, frame.center, Vec3::ZERO)
+            })
         });
         let Some((failure, point, local)) = failure else {
             ruins.overload.remove(&entity);
@@ -2363,8 +2854,27 @@ fn check_loads(
         };
         let ticks = ruins.overload.entry(entity).or_insert(0);
         *ticks += 1;
-        if *ticks < OVERLOAD_TICKS {
+        if *ticks < OVERLOAD_TICKS && !tired {
             continue;
+        }
+        if resistance.matter().laminated {
+            let impact = Impact {
+                point,
+                direction: frame.rotation * push,
+                speed: 0.0,
+                mass: 0.0,
+                radius: 1.0,
+                young: DEFAULT_YOUNG,
+            };
+            if let Some(kept) = star(world, entity, (&resistance, &failure, local, &impact)) {
+                report(
+                    world,
+                    ruins,
+                    (entity, None, "cracked"),
+                    (&kept, point, 0.0, 0),
+                );
+                continue;
+            }
         }
         let detached = shatter(
             world,
@@ -2377,11 +2887,14 @@ fn check_loads(
         report(
             world,
             ruins,
-            (entity, None, "load"),
+            (entity, None, if tired { "fatigue" } else { "load" }),
             (&failure, point, 0.0, detached),
         );
         broke = true;
     }
+    ruins
+        .peaks
+        .retain(|e, _| world.get::<Breakable>(*e).is_some());
     if broke {
         physics.refresh_queries();
     }
@@ -2475,4 +2988,44 @@ pub fn weaken(world: &mut World, entity: Entity, strength: f32) -> bool {
         return true;
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::Cut;
+
+    #[test]
+    fn the_faces_of_a_cut_give_the_same_solid_as_the_hull_of_its_points() {
+        let (mut closed, mut all) = (0, 0);
+        for (cut, half) in [
+            (Cut::Radial, Vec3::new(0.6, 0.7, 0.003)),
+            (Cut::Dice(60), Vec3::new(0.6, 0.7, 0.003)),
+            (Cut::Splinters, Vec3::new(0.75, 0.015, 0.1)),
+            (Cut::Blocks, Vec3::new(1.5, 1.1, 0.1)),
+        ] {
+            for seed in 0..40 {
+                let pattern = Pattern::new(&Rubble {
+                    shape: ColliderShape3d::Box { half_extents: half },
+                    seed,
+                    cut,
+                    ..crate::pattern::tests::wall(40)
+                });
+                for shard in &pattern.shards {
+                    all += 1;
+                    closed += usize::from(shard.shape.closed_mesh().is_some());
+                    let points: Vec<_> = shard.shape.points().iter().map(|p| v(*p)).collect();
+                    let known = hull(&shard.shape).unwrap();
+                    let sought = rp::SharedShape::convex_hull(&points).unwrap();
+                    let (known, sought) = (known.mass_properties(1.0), sought.mass_properties(1.0));
+                    let gap = known.mass() / sought.mass() - 1.0;
+                    assert!(gap.abs() < 1e-4, "{cut:?}, graine {seed} : {gap}");
+                    let gap = known.local_com.distance(sought.local_com);
+                    assert!(gap < 1e-5, "{cut:?}, graine {seed} : {gap} m");
+                }
+            }
+        }
+        println!("{closed} morceaux fermés sur {all}");
+        assert!(closed * 100 > all * 90, "{closed} sur {all}");
+    }
 }

@@ -261,8 +261,20 @@ impl Scene2d {
         gpu: &GpuContext,
         image: &str,
     ) -> Result<(TextureId, (u32, u32))> {
+        self.color_from(renderer, gpu, image, &mut load_image)
+    }
+
+    /// Comme [`Self::color`], avec un lecteur d'images à soi : l'écran de chargement les a déjà
+    /// décodées.
+    pub(crate) fn color_from(
+        &mut self,
+        renderer: &mut Renderer2d,
+        gpu: &GpuContext,
+        image: &str,
+        read: &mut dyn FnMut(&Path) -> Result<ImageData, RenderError>,
+    ) -> Result<(TextureId, (u32, u32))> {
         let mut load = |path: &Path| {
-            let img = load_image(path)?;
+            let img = read(path)?;
             let size = (img.width(), img.height());
             renderer.load_texture(gpu, &img).map(|id| (id, size))
         };
@@ -275,8 +287,19 @@ impl Scene2d {
         gpu: &GpuContext,
         image: &str,
     ) -> Result<TextureId> {
+        self.normal_from(renderer, gpu, image, &mut load_image)
+    }
+
+    /// Comme [`Self::normal`], avec un lecteur d'images à soi.
+    pub(crate) fn normal_from(
+        &mut self,
+        renderer: &mut Renderer2d,
+        gpu: &GpuContext,
+        image: &str,
+        read: &mut dyn FnMut(&Path) -> Result<ImageData, RenderError>,
+    ) -> Result<TextureId> {
         let mut load = |path: &Path| {
-            let img = load_image(path)?;
+            let img = read(path)?;
             let size = (img.width(), img.height());
             renderer.load_normal_map(gpu, &img).map(|id| (id, size))
         };

@@ -14,6 +14,8 @@ use crate::geometry::{
 use crate::math::Vector;
 use crate::pipeline::{EventHandler, PhysicsHooks};
 
+mod glide;
+pub use glide::KinematicGlide;
 mod quarantine;
 pub use quarantine::Quarantine;
 mod solve;

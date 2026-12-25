@@ -53,7 +53,7 @@ M = {
     "peinture": Matiere("peinture", (.80, .80, .78), .55),
     "jaune": Matiere("peinture_jaune", (.85, .52, .03), .55),
 }
-SOL = {"enrobe": "asphalt", "beton": "concrete", "paves": "granite", "herbe": "earth", "gravier": "gravel"}
+SOL = {"enrobe": "asphalt", "beton": "concrete", "paves": "granite", "herbe": "grass", "gravier": "gravel"}
 sol, lointain, collisions = Glb(), Glb(), {}
 
 

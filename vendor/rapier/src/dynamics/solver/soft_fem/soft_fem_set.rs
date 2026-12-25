@@ -4,6 +4,7 @@
 use super::system::SoftFemSystem;
 use crate::alloc_prelude::*;
 use crate::dynamics::solver::soft_constraint::SoftConstraintsSet;
+use crate::dynamics::solver::soft_constraint::narrow::{Narrow, narrow};
 use crate::dynamics::solver::soft_constraint::soft_attachment::FemAttachment;
 use crate::dynamics::solver::soft_constraint::soft_constraints_set::{
     FemOverlapSide, FemVolumeSide,
@@ -140,6 +141,7 @@ impl SoftFemSet {
 
         // `awake` is already sorted by group, so a single pass keeps the group-major order.
         let slots_all = &soft_constraints.slots;
+        let mut slot_lists: Vec<&[u32]> = Vec::new();
         for (ai, awake) in soft_constraints.awake.iter_mut().enumerate() {
             awake.fem = None;
             let sb = unsafe { &*awake.ptr };
@@ -149,12 +151,12 @@ impl SoftFemSet {
             let slots = &slots_all[awake.slot_start..awake.slot_start + awake.num_particles];
             let dt = group_dt(awake.group as usize);
             let system = self.systems.entry(awake.handle).or_default();
-            system.prepare(sb, slots);
             awake.fem = Some(AwakeFem {
                 system: &mut **system as *mut SoftFemSystem,
                 params: *params,
             });
             self.fem_of_awake[ai] = self.active.len() as u32;
+            slot_lists.push(slots);
             self.active.push(ActiveFem {
                 body: awake.ptr,
                 system: &mut **system as *mut SoftFemSystem,
@@ -164,6 +166,19 @@ impl SoftFemSet {
                 num_particles: awake.num_particles as u32,
             });
         }
+
+        // SimpleEngine: every system is its own body's, all are prepared side by side.
+        let prepare = |(fem, slots): (&ActiveFem, &&[u32])| {
+            // SAFETY: one entry per body and per system; the body is only read.
+            unsafe { (*fem.system).prepare(&*fem.body, slots) };
+        };
+        #[cfg(feature = "parallel")]
+        {
+            use rayon::prelude::*;
+            (self.active.par_iter().zip(&slot_lists)).for_each(prepare);
+        }
+        #[cfg(not(feature = "parallel"))]
+        (self.active.iter().zip(&slot_lists)).for_each(prepare);
     }
 
     /// The index into `active` of an awake soft body, if it is on the FEM path.
@@ -181,6 +196,7 @@ impl SoftFemSet {
     /// ranges in `soft.fem_responses` and records the sides [`Self::compute_responses`] fills.
     pub fn plan_responses(&mut self, soft: &mut SoftConstraintsSet) {
         soft.fem_responses.clear();
+        soft.contact_responses.clear();
         for refs in &mut self.refs {
             refs.clear();
         }
@@ -199,6 +215,8 @@ impl SoftFemSet {
             overlap_warm_impulses,
             overlap_fem_sides,
             fem_responses,
+            contact_responses,
+            contact_changes,
             ..
         } = soft;
         let mut pool_len = 0u32;
@@ -208,6 +226,8 @@ impl SoftFemSet {
             start
         };
 
+        // SimpleEngine: the contacts' responses have their own pool, in single precision.
+        let mut contact_len = 0u32;
         for (constraint, c) in contacts.iter_mut().enumerate() {
             c.fem = [None, None];
             let mut support = self.fem_of(c.support_body);
@@ -240,11 +260,12 @@ impl SoftFemSet {
                     continue;
                 }
                 let entry = &self.active[fi];
-                let n = entry.num_particles as usize;
+                let start = contact_len;
+                contact_len += DIM as u32 * entry.num_particles;
                 c.fem[side] = Some(FemContactSide {
                     first_slot: entry.first_slot,
                     num_particles: entry.num_particles,
-                    start: reserve(DIM * n),
+                    start,
                     gains: [0.0; DIM],
                     covers_other: side == 0 && same_body,
                 });
@@ -366,6 +387,14 @@ impl SoftFemSet {
             constraint.fem_sides = sides_start..overlap_fem_sides.len() as u32;
         }
         fem_responses.resize(pool_len as usize, Vector::ZERO);
+        contact_responses.resize(contact_len as usize, [0.0; 4]);
+        let slots = self
+            .active
+            .iter()
+            .map(|a| a.first_slot + a.num_particles)
+            .max();
+        contact_changes.clear();
+        contact_changes.resize(slots.unwrap_or(0) as usize, [0.0; 4]);
     }
 
     /// The response stage's work for `active[index]`: factorizes the body's step matrix and fills
@@ -384,6 +413,11 @@ impl SoftFemSet {
         // SAFETY: the ranges were reserved for this body alone (see `plan_responses`).
         let range = |start: u32, len: usize| unsafe {
             core::slice::from_raw_parts_mut(pool.add(start as usize), len)
+        };
+        let contact_pool = soft.contact_responses.as_mut_ptr();
+        // SAFETY: same as above.
+        let contact_range = |start: u32, len: usize| unsafe {
+            core::slice::from_raw_parts_mut(contact_pool.add(start as usize), len)
         };
         let in_body = |slot: u32| slot != u32::MAX && slot >= first && slot < first + n as u32;
 
@@ -496,13 +530,20 @@ impl SoftFemSet {
                     for (k, d) in directions.iter().enumerate() {
                         let d = *d;
                         let entries = anchors.iter().map(move |&(p, w)| (p, d * w));
-                        let out = range(fem.start + (k * n) as u32, n);
+                        let out = contact_range(fem.start + (k * n) as u32, n);
                         gains[k] = match system.response_from_columns(entries.clone(), out) {
                             Some(gain) => gain,
-                            None => system.response_into(entries, out, params),
+                            None => {
+                                let mut full = vec![Vector::ZERO; n];
+                                let gain = system.response_into(entries, &mut full, params);
+                                for (o, f) in out.iter_mut().zip(&full) {
+                                    *o = narrow(*f);
+                                }
+                                gain
+                            }
                         };
                     }
-                    if !well_conditioned(range(fem.start, DIM * n), &gains, n) {
+                    if !well_conditioned(contact_range(fem.start, DIM * n), &gains, n) {
                         // Ill-conditioned (`MAX_RESPONSE_AMPLIFICATION`): the lumped gain (never
                         // below the augmented one, `A ≥ M`) under-relaxes it; its impulses still
                         // spread through the true response, keeping its constraints consistent.
@@ -584,7 +625,7 @@ impl SoftFemSet {
     /// Same contract as [`Self::predict`].
     pub unsafe fn writeback(&self, index: usize, step_dt: Real) {
         let entry = &self.active[index];
-        let system = unsafe { &*entry.system };
+        let system = unsafe { &mut *entry.system };
         let sb = unsafe { &mut *entry.body };
         system.writeback(sb, step_dt);
     }
@@ -639,10 +680,15 @@ pub(crate) const MAX_RESPONSE_AMPLIFICATION: Real = 8.0;
 
 /// Whether every direction's response is usable: a positive gain, and the amplification
 /// `max |u| / gain` within `MAX_RESPONSE_AMPLIFICATION`.
-fn well_conditioned(responses: &[Vector], gains: &[Real; DIM], n: usize) -> bool {
+fn well_conditioned(responses: &[Narrow], gains: &[Real; DIM], n: usize) -> bool {
     for (k, gain) in gains.iter().enumerate() {
         let u = &responses[k * n..(k + 1) * n];
-        let u_max = u.iter().map(|v| v.length()).fold(0.0, Real::max);
+        let mut u_max: f32 = 0.0;
+        for v in u {
+            u_max = u_max.max(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        }
+        #[allow(clippy::unnecessary_cast)]
+        let u_max = (u_max as Real).sqrt();
         if u_max == 0.0 {
             continue;
         }

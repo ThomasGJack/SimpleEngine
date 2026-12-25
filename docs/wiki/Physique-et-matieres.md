@@ -81,6 +81,8 @@ Dans l'éditeur, le menu **Autres** crée un **Objet cassable**. L'inspecteur a 
 
 <p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/destruction-verre.jpg" alt="Une vitre brisée en éclats" width="760"></p>
 
+Chaque matière casse à sa façon : longs éclats, petits dés du verre trempé, échardes du bois, fissures du béton. La page [Casse en laboratoire](Casse-en-laboratoire) les montre, avec une machine d'essai.
+
 En ligne, tous les joueurs voient les mêmes morceaux. `destruction_settings` limite leur nombre : 800 débris au plus par défaut.
 
 ## Objets mous
@@ -140,6 +142,28 @@ electric.cable({ from = secteur, to = lampe, section = 1.5 })
 `section` est la grosseur du câble en mm². Trop fin pour l'appareil, il chauffe et peut prendre feu. `electric_device` crée aussi batterie, moteur, radiateur, interrupteur, fusible et disjoncteur. `electric_magnet` pose un aimant, `electric_strike` fait tomber la foudre, `electric_state` mesure tensions et courants.
 
 Pour un cordon qui peut casser, ajoute `flexible = true` et une longueur (`length`, en mètres). Si l'appareil s'éloigne trop, ses brins lâchent un à un ; avec moins de cuivre, le même courant chauffe le cordon jusqu'à faire fondre sa gaine. `repair = true` en pose un neuf.
+
+## Cordes, câbles et ponts suspendus
+
+Demande simplement : « attache la caisse à la grue avec un câble », « un pont suspendu sur le ravin », puis « combien de voitures avant qu'il casse ? ».
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `rope_create` | Tend une ficelle, une corde, un câble d'acier, une chaîne, un élastique ou un tuyau entre deux objets ou deux points |
+| `rope_set` | Change la longueur, le genre, le diamètre, ou met le treuil en marche (`winch`) |
+| `rope_state` | Donne la tension, la charge en kilos, l'usure et la part de la rupture |
+| `bridge_create` | Crée un pont suspendu entre deux points, pour voitures ou pour piétons |
+| `bridge_load` | Dit combien de voitures il tient |
+
+Une corde pèse, s'enroule autour d'un poteau, frotte, s'use sur les arêtes et casse à sa vraie charge. Passée dans plusieurs poulies (`via`), elle démultiplie l'effort. Depuis un script, tout se règle par le composant `Rope` :
+
+```lua
+local corde = entity.get(id, "Rope")
+corde.winch = -0.5 -- remonte la charge de 50 cm par seconde
+entity.set(id, "Rope", corde)
+```
+
+Le pont se creuse sous les charges et se balance sous les pas et le vent. Trop chargé, ses câbles lâchent et le tablier tombe. Essaie le projet `demos/pont-suspendu`.
 
 ## Gaz et pression
 

@@ -10,13 +10,29 @@ use std::sync::Arc;
 use se_command::MatterLibrary;
 use se_ecs::RealMaterial;
 use se_ecs::change_detection::{DetectChanges, Tick};
-use se_ecs::entity::Entity;
+use se_ecs::entity::{Entity, EntityHash};
 use se_ecs::world::World;
 use se_matter::{Library, Surface};
 
 /// Vitesse de Stribeck (m/s) : en glissant plus vite, le frottement passe de sa valeur au
 /// départ à sa valeur en mouvement.
 const STRIBECK_SPEED: f32 = 0.02;
+
+/// Glissement (m/s) encore pris pour de l'adhérence : le solveur en laisse un peu à un objet
+/// poussé d'un coup, qui partirait sinon avant la force prévue (92 % au lieu de 98 %).
+const STICKING: f32 = 0.01;
+
+/// Part restante du frottement de départ à la vitesse de glissement `slip` (courbe de
+/// Stribeck) : 1 au repos, 0 en glissant pour de bon.
+fn grip(slip: f32) -> f32 {
+    (-((slip - STICKING).max(0.0) / STRIBECK_SPEED).powi(2)).exp()
+}
+
+/// Frottement à la vitesse `slip`, en part de celui du départ, quand il en reste `ratio` en
+/// mouvement.
+pub(crate) fn sliding(slip: f32, ratio: f32) -> f32 {
+    ratio + (1.0 - ratio) * grip(slip)
+}
 
 /// Réglages d'un collider neuf : ceux que personne n'a choisis.
 const DEFAULT_FRICTION: f32 = 0.5;
@@ -36,8 +52,7 @@ pub(crate) struct Pair {
 impl Pair {
     /// Frottement à cette vitesse de glissement (courbe de Stribeck).
     pub(crate) fn friction_at(&self, slip: f32) -> f32 {
-        let grip = (-(slip / STRIBECK_SPEED).powi(2)).exp();
-        self.kinetic_friction + (self.static_friction - self.kinetic_friction) * grip
+        self.kinetic_friction + (self.static_friction - self.kinetic_friction) * grip(slip)
     }
 }
 
@@ -61,10 +76,12 @@ struct Known {
 
 #[derive(Debug, Clone, Default)]
 struct Table {
-    skins: HashMap<Entity, Skin>,
+    skins: HashMap<Entity, Skin, EntityHash>,
     known: Vec<Known>,
     /// Contact des matières `i` et `j`, dans les deux ordres.
     contacts: HashMap<(usize, usize), [f32; 3]>,
+    /// Objets qui frottent moins en glissant : part qui reste.
+    slides: HashMap<Entity, f32>,
 }
 
 /// Matières des objets et contacts de leurs couples. Copie gratuite.
@@ -95,9 +112,40 @@ impl Pairs {
         self.0 = Arc::default();
     }
 
-    /// Relit la matière de `entity`, dont le collider a ce frottement et ce rebond. `true` si
-    /// elle a changé.
+    /// Relit la matière de `entity`, dont le collider a ce frottement et ce rebond, et garde la
+    /// part `slide` de son frottement en glissant. `true` si l'un des deux a changé.
     pub(crate) fn refresh(
+        &mut self,
+        world: &World,
+        entity: Entity,
+        friction: f32,
+        restitution: f32,
+        slide: f32,
+    ) -> bool {
+        let known = self.0.slides.get(&entity).copied().unwrap_or(1.0);
+        if known != slide {
+            let slides = &mut Arc::make_mut(&mut self.0).slides;
+            if slide == 1.0 {
+                slides.remove(&entity);
+            } else {
+                slides.insert(entity, slide);
+            }
+        }
+        self.refresh_skin(world, entity, friction, restitution) || known != slide
+    }
+
+    /// Part du frottement qui reste en glissant, moyenne des deux objets ; `None` si aucun ne
+    /// frotte moins en mouvement.
+    pub(crate) fn slide_ratio(&self, a: Entity, b: Entity) -> Option<f32> {
+        if self.0.slides.is_empty() {
+            return None;
+        }
+        let (a, b) = (self.0.slides.get(&a), self.0.slides.get(&b));
+        (a.is_some() || b.is_some())
+            .then(|| 0.5 * (a.copied().unwrap_or(1.0) + b.copied().unwrap_or(1.0)))
+    }
+
+    fn refresh_skin(
         &mut self,
         world: &World,
         entity: Entity,
@@ -173,6 +221,9 @@ impl Pairs {
     pub(crate) fn forget(&mut self, entity: Entity) {
         if self.0.skins.contains_key(&entity) {
             Arc::make_mut(&mut self.0).skins.remove(&entity);
+        }
+        if self.0.slides.contains_key(&entity) {
+            Arc::make_mut(&mut self.0).slides.remove(&entity);
         }
     }
 

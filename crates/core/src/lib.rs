@@ -6,6 +6,8 @@
 mod animation;
 mod asset_ids;
 pub mod blades;
+mod cell_map;
+mod ecs_bench;
 mod effects;
 mod engine;
 mod error;
@@ -33,10 +35,12 @@ pub use asset_ids::{
     asset_filter, asset_path, content_hash, declared_asset, forget_asset_index, is_asset_id,
     is_tracked, meta_path, register_asset_root, scan_assets,
 };
+pub use cell_map::{CellHasher, CellMap};
+pub use ecs_bench::{EcsBenchLine, ecs_bench, ecs_bench_here};
 pub use effects::effect_time;
 pub use engine::{
-    DEFAULT_TICK_RATE, Engine, FixedStep, GamePaused, KnownComponents, MousePoint, PauseWhen,
-    PressedKeys, SystemStatus, Tick, advance_environment,
+    DEFAULT_TICK_RATE, Engine, FixedStep, GamePaused, GameSpeed, KnownComponents, MousePoint,
+    PauseWhen, PressedKeys, SystemStatus, Tick, advance_environment,
 };
 pub use error::CoreError;
 pub use faults::{SystemFault, SystemFaults, non_send_scope};

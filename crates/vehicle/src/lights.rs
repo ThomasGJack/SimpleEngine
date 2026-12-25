@@ -10,6 +10,7 @@ use se_ecs::world::World;
 use se_net::MoveInput;
 use serde::{Deserialize, Serialize};
 
+use crate::components::Vehicle;
 use crate::controls::{BUTTON_INDICATOR_LEFT, BUTTON_INDICATOR_RIGHT, BUTTON_LIGHTS};
 use crate::params::{VehicleKind, VehicleParams};
 use crate::state::VehicleState;
@@ -147,17 +148,14 @@ impl VehicleLights {
 
 /// Feux de `vehicle` après son pas : boutons du conducteur, frein, recul. `running` : quelqu'un
 /// ou quelque chose le conduit.
-pub(crate) fn update(
-    world: &mut World,
-    vehicle: Entity,
-    params: &VehicleParams,
-    input: MoveInput,
-    running: bool,
-) {
-    if !has_lights(params) {
+pub(crate) fn update(world: &mut World, vehicle: Entity, input: MoveInput, running: bool) {
+    if !world
+        .get::<Vehicle>(vehicle)
+        .is_some_and(|v| has_lights(&v.params))
+    {
         return;
     }
-    let Some(state) = world.get::<VehicleState>(vehicle).copied() else {
+    let Some(state) = world.get::<VehicleState>(vehicle) else {
         return;
     };
     let old = world.get::<VehicleLights>(vehicle).copied();
@@ -165,7 +163,7 @@ pub(crate) fn update(
     let mut switches = before;
     let lights = VehicleLights {
         running,
-        ..old.unwrap_or_default().after(&mut switches, input, &state)
+        ..old.unwrap_or_default().after(&mut switches, input, state)
     };
     let mut e = world.entity_mut(vehicle);
     if switches != before {

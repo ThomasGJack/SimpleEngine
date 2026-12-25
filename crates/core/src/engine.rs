@@ -5,13 +5,14 @@ use std::time::Duration;
 use web_time::Instant;
 
 use se_ecs::ComponentRegistry;
-use se_ecs::change_detection::DetectChangesMut;
+use se_ecs::change_detection::{DetectChangesMut, Mut};
 use se_ecs::error::FallbackErrorHandler;
 use se_ecs::query::QueryState;
 use se_ecs::resource::Resource;
 use se_ecs::schedule::passes::AutoInsertApplyDeferredPass;
 use se_ecs::schedule::{
     IntoScheduleConfigs, NodeId, Schedule, SingleThreadedExecutor, Stepping, SystemSet,
+    measure_launch_cost,
 };
 use se_ecs::system::{ResMut, ScheduleSystem};
 use se_ecs::world::{World, WorldId};
@@ -59,17 +60,30 @@ pub struct FixedStep(pub f32);
 type SkyQuery = QueryState<(
     &'static mut se_ecs::Environment,
     Option<&'static mut se_ecs::LivingSky>,
+    Option<&'static se_ecs::Climate>,
 )>;
 
 /// Avance l'[`se_ecs::Environment`] (heure, neige) de `dt` secondes : fait à chaque tick, sur
 /// le serveur comme sur les clients (qui sont recalés par le serveur).
 pub fn advance_environment(world: &mut World, dt: f32) {
-    let mut query = world.query::<(&mut se_ecs::Environment, Option<&mut se_ecs::LivingSky>)>();
-    for (mut env, sky) in query.iter_mut(world) {
-        env.advance(dt);
-        if let Some(mut sky) = sky {
-            sky.advance(dt, &env);
-        }
+    let mut query: SkyQuery = world.query();
+    query.iter_mut(world).for_each(|e| advance_one(e, dt));
+}
+
+type SkyItem<'w> = (
+    Mut<'w, se_ecs::Environment>,
+    Option<Mut<'w, se_ecs::LivingSky>>,
+    Option<&'w se_ecs::Climate>,
+);
+
+fn advance_one((mut env, sky, climate): SkyItem<'_>, dt: f32) {
+    env.advance(dt);
+    // Une date sans climat (vrai ciel d'une ville) garde la neige des scènes simples.
+    if env.year.is_some() && climate.is_none() {
+        env.settle_snow(dt);
+    }
+    if let Some(mut sky) = sky {
+        sky.advance(dt, &env);
     }
 }
 
@@ -119,6 +133,9 @@ const BUILTIN: [&str; BUILTIN_STAGES] = [
 ];
 const BUILTIN_STAGES: usize = 3;
 
+/// Un tick sur combien mesure le coût du lancement des systèmes ([`TickProfile::record_launch`]).
+const LAUNCH_SAMPLE_TICKS: u64 = 10;
+
 /// Gain attendu à partir duquel le réglage automatique lance les systèmes en parallèle (ms par
 /// tick) : la répartition elle-même coûte quelques dizaines de microsecondes.
 const PARALLEL_WORTH_MS: f64 = 0.25;
@@ -143,6 +160,39 @@ impl GamePaused {
     pub(crate) fn write(world: &mut World, value: &serde_json::Value) -> Result<(), String> {
         world.insert_resource(Self(value.as_bool().unwrap_or(false)));
         Ok(())
+    }
+}
+
+/// Vitesse du jeu solo : 1 normale, 0,5 deux fois plus lente. Tout ralentit ensemble, physique
+/// comprise, et chaque tick reste le même : seul leur rythme à l'horloge change. En ligne, le
+/// temps est celui du serveur.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct GameSpeed(f32);
+
+impl GameSpeed {
+    /// Vitesses admises : cent fois plus lent, quatre fois plus vite.
+    pub const RANGE: std::ops::RangeInclusive<f32> = 0.01..=4.0;
+
+    /// Règle la vitesse de `world`.
+    ///
+    /// # Errors
+    /// Vitesse hors de [`Self::RANGE`].
+    pub fn set(world: &mut World, speed: f32) -> Result<(), String> {
+        if !Self::RANGE.contains(&speed) {
+            return Err(format!(
+                "vitesse de jeu {speed} hors limites : de {} à {} (1 = normale)",
+                Self::RANGE.start(),
+                Self::RANGE.end()
+            ));
+        }
+        world.insert_resource(Self(speed));
+        Ok(())
+    }
+
+    /// Vitesse en cours.
+    #[must_use]
+    pub fn of(world: &World) -> f32 {
+        world.get_resource::<Self>().map_or(1.0, |s| s.0)
     }
 }
 
@@ -689,6 +739,12 @@ impl Engine {
                 allocs: Vec::with_capacity(self.stages),
             }),
         }
+        // Deux lectures d'horloge par système : de temps en temps suffit.
+        let sample_launch = self
+            .world
+            .get_resource::<TickProfile>()
+            .is_none_or(|p| p.ticks().is_multiple_of(LAUNCH_SAMPLE_TICKS));
+        let mut launch_cost = None;
         let world = &mut self.world;
         if paused {
             let schedule = &mut self.paused;
@@ -697,7 +753,14 @@ impl Engine {
             }
         } else {
             let fixed = &mut self.fixed;
-            if !run_ticking(|| fixed.run(world)) {
+            let fine = if sample_launch {
+                let (fine, cost) = measure_launch_cost(|| run_ticking(|| fixed.run(world)));
+                launch_cost = Some(cost);
+                fine
+            } else {
+                run_ticking(|| fixed.run(world))
+            };
+            if !fine {
                 self.reset_executor();
             }
         }
@@ -738,6 +801,9 @@ impl Engine {
             &self.stage_allocs,
             total,
         );
+        if let Some(cost) = launch_cost {
+            profile.record_launch(cost);
+        }
         let mut tick = self.world.get_resource_or_insert_with(Tick::default);
         tick.0 += 1;
         self.record_after();
@@ -755,12 +821,9 @@ impl Engine {
         }
         let dt = self.clock.step().as_secs_f32();
         if let Some((_, query)) = self.env_query.as_mut() {
-            for (mut env, sky) in query.iter_mut(&mut self.world) {
-                env.advance(dt);
-                if let Some(mut sky) = sky {
-                    sky.advance(dt, &env);
-                }
-            }
+            query
+                .iter_mut(&mut self.world)
+                .for_each(|e| advance_one(e, dt));
         }
     }
 
@@ -771,8 +834,15 @@ impl Engine {
         }
     }
 
-    /// Avance le temps réel de `elapsed` et exécute les ticks dus. Renvoie leur nombre.
+    /// Avance le temps réel de `elapsed`, à la vitesse de [`GameSpeed`], et exécute les ticks
+    /// dus. Renvoie leur nombre.
     pub fn advance(&mut self, elapsed: Duration) -> u32 {
+        let speed = GameSpeed::of(&self.world);
+        let elapsed = if speed == 1.0 {
+            elapsed
+        } else {
+            elapsed.mul_f32(speed)
+        };
         let ticks = self.clock.accumulate(elapsed);
         for _ in 0..ticks {
             self.tick();
@@ -907,6 +977,18 @@ mod tests {
         assert_eq!(prev.translation.x, 0.0);
         let shown = interpolated_transform(&engine.world.entity(e), engine.alpha()).unwrap();
         assert!((shown.translation.x - 0.05).abs() < 1e-5, "{shown:?}");
+    }
+
+    #[test]
+    fn a_slowed_game_plays_the_same_ticks_later() {
+        let mut engine = Engine::new(20.0).unwrap();
+        GameSpeed::set(&mut engine.world, 0.5).unwrap();
+        assert_eq!(engine.advance(Duration::from_millis(60)), 0);
+        assert!((engine.alpha() - 0.6).abs() < 1e-3);
+        assert_eq!(engine.advance(Duration::from_millis(60)), 1);
+        let refused = GameSpeed::set(&mut engine.world, 0.0).unwrap_err();
+        assert!(refused.contains("0.01 à 4"), "{refused}");
+        assert_eq!(GameSpeed::of(&engine.world), 0.5);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use glam::{IVec3, Vec3};
 
-use super::grid::{AXES, BLOCK, Grid};
+use super::grid::{AXES, BLOCK, CELLS, Grid};
 use super::{Bulk, Parcel};
 use crate::Droplet;
 
@@ -48,10 +48,16 @@ impl Bulk {
                 ..Skin::default()
             };
         }
-        let soft = smooth(grid, wrap(self));
+        // Le vide d'une paroi n'est pas de l'air : il rongerait un film posé dessus.
+        let solid = grid.solid();
+        let (mut soft, mut spare) = (wrap(self), Vec::new());
+        grid.blur(&mut soft, &mut spare, Some(&solid));
         // Les reflets et les images vues au travers grossissent le moindre grain : la pente se lit
         // sur un champ plus lisse que la place.
-        let even = smooth(grid, smooth(grid, smooth(grid, soft.clone())));
+        let mut even = soft.clone();
+        for _ in 0..3 {
+            grid.blur(&mut even, &mut spare, Some(&solid));
+        }
         let slope =
             |c: usize| Vec3::from_array(AXES.map(|a| even[grid.up(a, c)] - even[grid.down(a, c)]));
         let ages = if self.liquid.cooling.is_some() {
@@ -75,7 +81,7 @@ impl Bulk {
             ]
         };
         let cells: Vec<u32> = (BLOCK as u32..soft.len() as u32).collect();
-        let found: Vec<Option<SkinPoint>> = se_core::par_map(&cells, 1024, |_, i| {
+        let found: Vec<Option<SkinPoint>> = se_core::par_map(&cells, 4096, |_, i| {
             let i = *i as usize;
             let around = corners(i);
             let values = around.map(|c| soft[c]);
@@ -209,7 +215,7 @@ impl Bulk {
         Droplet {
             at: p.at,
             velocity: p.velocity,
-            volume: self.parcel_volume(),
+            volume: self.parcel_volume() * p.weight,
             age: p.bared,
             rests: self.grid.rests(p.at),
             ..Droplet::default()
@@ -244,7 +250,7 @@ fn wrap(bulk: &Bulk) -> Vec<f32> {
     let blocks: Vec<usize> = (0..grid.depth.len() / BLOCK).collect();
     // Ce que chaque bloc dépose autour de lui : poids, puis positions pesées depuis son coin.
     let given: Vec<Option<Box<[[f32; 4]; WIDE * WIDE * WIDE]>>> =
-        se_core::par_map(&blocks, 4, |_, n| {
+        se_core::par_map(&blocks, 16, |_, n| {
             let (from, to) = grid.parcels_of(*n);
             if *n == 0 || from == to {
                 return None;
@@ -279,7 +285,7 @@ fn wrap(bulk: &Bulk) -> Vec<f32> {
             Some(out)
         });
     let mut sums = vec![[[0.0_f32; 4]; BLOCK]; blocks.len()];
-    se_core::par_for_each_mut(&mut sums, 4, |n, out| {
+    se_core::par_for_each_mut(&mut sums, 64, |n, out| {
         if n == 0 {
             return;
         }
@@ -308,34 +314,13 @@ fn wrap(bulk: &Bulk) -> Vec<f32> {
         }
     });
     let sums = sums.as_flattened();
-    se_core::par_map(sums, 2048, |_, [w, x, y, z]| {
+    se_core::par_map(sums, CELLS, |_, [w, x, y, z]| {
         if *w < 1e-4 {
             return cell;
         }
         let away = Vec3::new(*x, *y, *z).length() / w;
         (away - COVER) * cell
     })
-}
-
-/// Lisse un champ sur les cellules voisines : les particules y laissent un grain que l'œil verrait.
-fn smooth(grid: &Grid, mut soft: Vec<f32>) -> Vec<f32> {
-    let mut next = vec![0.0; soft.len()];
-    for a in AXES {
-        let from = &soft;
-        se_core::par_for_each_mut(&mut next, 2048, |i, out| {
-            // Le vide d'une paroi n'est pas de l'air : il rongerait un film posé dessus.
-            let near = |j: usize| {
-                if grid.wall_at_center(j) <= 0.0 {
-                    from[i]
-                } else {
-                    from[j]
-                }
-            };
-            *out = 0.5 * from[i] + 0.25 * (near(grid.down(a, i)) + near(grid.up(a, i)));
-        });
-        std::mem::swap(&mut soft, &mut next);
-    }
-    soft
 }
 
 impl Grid {

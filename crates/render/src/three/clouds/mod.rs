@@ -9,12 +9,13 @@ mod optics;
 use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::GpuContext;
-use crate::three::nature::{NatureTargets, Sky, sun_transmittance};
+use crate::three::nature::{NatureTargets, Sky, heavens_source, sun_transmittance};
 use crate::three::pipelines;
+use crate::three::rain::WetWheel;
 
 /// Côté du bruit 3D.
 const NOISE_SIDE: u32 = 128;
@@ -22,6 +23,12 @@ const NOISE_SIDE: u32 = 128;
 const SHADOW_SIDE: u32 = 512;
 /// Images pour refaire toute la carte d'ombre, bande par bande.
 const SHADOW_BANDS: u32 = 8;
+/// Carte de l'eau au sol, sous la carte d'ombre dans la même texture : carrés par côté, cases par
+/// côté d'un carré et côté d'un carré (m).
+const WATER_TILES: u32 = 4;
+const WATER_CELLS: u32 = 128;
+/// Côté (m) d'un carré de [`GroundTile`].
+pub const WATER_TILE: f32 = 64.0;
 /// Éclairs montrés à la fois.
 pub const MAX_FLASHES: usize = 4;
 /// Part de la lumière que renvoie le sol sous les nuages.
@@ -69,6 +76,77 @@ pub struct CloudFlash {
     pub seed: f32,
 }
 
+/// Eau au sol d'un carré de [`WATER_TILE`] mètres.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GroundTile {
+    /// Numéro du carré dans le monde (X, Z).
+    pub place: [i32; 2],
+    /// Change quand `texels` change.
+    pub revision: u64,
+    /// 128 × 128 cases, par Z puis X : niveau de l'eau (mm) au-dessus du sol moyen, défauts du sol
+    /// (mm), film (0 à 1), hauteur du sol dans le monde (m).
+    pub texels: Arc<Vec<[f32; 4]>>,
+}
+
+/// Bras d'essuie-glace qui balaie une vitre.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WiperArm {
+    /// Pied du bras (m).
+    pub pivot: Vec3,
+    /// Axe autour duquel il monte (unitaire).
+    pub axis: Vec3,
+    /// Du pied au bout, au repos (m).
+    pub arm: Vec3,
+    /// Angle le plus grand (rad).
+    pub most: f32,
+    /// Où il en est de son aller-retour (0 à 1).
+    pub turn: f32,
+    /// Allers-retours par seconde.
+    pub speed: f32,
+}
+
+/// Eau laissée au sol par la pluie (phase 194).
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroundWater {
+    /// Place de l'origine de l'image dans le monde (X, Z), modulo 4096 m, et sa hauteur.
+    pub origin: Vec3,
+    /// Carrés connus.
+    pub tiles: Vec<GroundTile>,
+    /// Niveau (mm) de l'eau sur une route plate, là où aucun carré n'est connu.
+    pub pond: f32,
+    /// Pluie qui frappe un mur, pour 1 mm/h au sol, dans la direction du vent (X, Z).
+    pub walls: Vec2,
+    /// Gouttes assez grosses pour faire un rond, par m² et par seconde.
+    pub rings: f32,
+    /// Roues qui lèvent de l'eau.
+    pub wheels: Vec<WetWheel>,
+    /// Essuie-glaces en mouvement : les quatre premiers comptent.
+    pub wipers: Vec<WiperArm>,
+    /// Du monde vers la boîte (−1 à 1) d'un habitacle où est la caméra : il n'y pleut pas.
+    pub cabin: Option<Mat4>,
+    /// Pluie qui tombe ici (mm/h).
+    pub rain: f32,
+    /// Buée sur les vitres (0 à 1).
+    pub mist: f32,
+}
+
+impl Default for GroundWater {
+    fn default() -> Self {
+        Self {
+            origin: Vec3::ZERO,
+            tiles: Vec::new(),
+            pond: -100.0,
+            walls: Vec2::ZERO,
+            rings: 0.0,
+            wheels: Vec::new(),
+            wipers: Vec::new(),
+            cabin: None,
+            rain: 0.0,
+            mist: 0.0,
+        }
+    }
+}
+
 /// Nuages d'une image.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CloudScene {
@@ -92,6 +170,8 @@ pub struct CloudScene {
     pub far: CloudMap,
     /// Sol mouillé par la pluie : part du film d'eau (0 à 1), en première composante.
     pub wet: CloudMap,
+    /// Flaques et film autour de la caméra.
+    pub water: GroundWater,
     /// `true` s'il pleut quelque part sur les cartes.
     pub raining: bool,
     /// Éclairs en cours : les [`MAX_FLASHES`] premiers comptent.
@@ -111,6 +191,12 @@ struct CloudUniform {
     toward: [f32; 4],
     sky: [f32; 4],
     ground: [f32; 4],
+    water: [f32; 4],
+    water_near: [f32; 4],
+    walls: [f32; 4],
+    eye: [f32; 4],
+    glass: [f32; 4],
+    wipers: [[f32; 4]; 3 * WIPERS],
     flashes: [[f32; 4]; MAX_FLASHES],
     bolts: [[f32; 4]; MAX_FLASHES],
 }
@@ -124,6 +210,11 @@ fn half(x: f32) -> u16 {
     // L'arrondi peut passer à l'exposant suivant : l'addition s'en occupe.
     let bits = x.to_bits() + 0x1000;
     ((bits >> 13) - (112 << 10)) as u16
+}
+
+/// [`half`] avec un signe.
+fn signed_half(x: f32) -> u16 {
+    half(x.abs()) | if x < 0.0 { 0x8000 } else { 0 }
 }
 
 struct MapTexture {
@@ -194,7 +285,49 @@ struct Engine {
     over: Option<(RenderPipeline, wgpu::BindGroupLayout)>,
     shadow: ComputePipeline,
     shadow_out: wgpu::BindGroup,
+    /// Texture de l'ombre, et ce que montre chaque carré de l'eau au sol.
+    texture: wgpu::Texture,
+    shown: Vec<Option<([i32; 2], u64)>>,
     write_group: wgpu::BindGroup,
+}
+
+impl Engine {
+    /// Envoie les carrés d'eau au sol qui ont changé, chacun à sa place dans une carte qui se
+    /// répète tous les 256 m.
+    fn show_water(&mut self, gpu: &GpuContext, water: &GroundWater) {
+        for tile in &water.tiles {
+            let [x, z] = tile.place.map(|c| c.rem_euclid(WATER_TILES as i32) as u32);
+            let slot = (z * WATER_TILES + x) as usize;
+            let state = Some((tile.place, tile.revision));
+            let count = (WATER_CELLS * WATER_CELLS) as usize;
+            if self.shown.get(slot) == Some(&state) || tile.texels.len() != count {
+                continue;
+            }
+            self.shown[slot] = state;
+            let data: Vec<[u16; 4]> = tile.texels.iter().map(|t| t.map(signed_half)).collect();
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    origin: wgpu::Origin3d {
+                        x: x * WATER_CELLS,
+                        y: SHADOW_SIDE + z * WATER_CELLS,
+                        z: 0,
+                    },
+                    ..self.texture.as_image_copy()
+                },
+                bytemuck::cast_slice(&data),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(WATER_CELLS * 8),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d {
+                    width: WATER_CELLS,
+                    height: WATER_CELLS,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
 }
 
 /// Textures du groupe des nuages : vides (1 × 1) tant qu'aucun ciel vivant ne se montre.
@@ -269,6 +402,7 @@ pub(crate) fn living_source(group: u32) -> String {
 fn sky_source(more: &str) -> String {
     [
         include_str!("../nature/common.wgsl"),
+        &heavens_source(),
         &living_source(1),
         more,
     ]
@@ -326,24 +460,25 @@ fn storage(
     label: &str,
     size: wgpu::Extent3d,
     format: wgpu::TextureFormat,
-) -> (wgpu::TextureView, wgpu::BindGroupLayout, wgpu::BindGroup) {
+) -> (wgpu::Texture, wgpu::BindGroupLayout, wgpu::BindGroup) {
     let volume = size.depth_or_array_layers > 1;
-    let view = device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: if volume {
-                wgpu::TextureDimension::D3
-            } else {
-                wgpu::TextureDimension::D2
-            },
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
-            view_formats: &[],
-        })
-        .create_view(&wgpu::TextureViewDescriptor::default());
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: if volume {
+            wgpu::TextureDimension::D3
+        } else {
+            wgpu::TextureDimension::D2
+        },
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &[wgpu::BindGroupLayoutEntry {
@@ -369,7 +504,7 @@ fn storage(
             resource: wgpu::BindingResource::TextureView(&view),
         }],
     });
-    (view, layout, group)
+    (texture, layout, group)
 }
 
 /// Calcule une fois pour toutes le bruit 3D.
@@ -380,7 +515,7 @@ fn bake_noise(gpu: &GpuContext) -> wgpu::TextureView {
         height: NOISE_SIDE,
         depth_or_array_layers: NOISE_SIDE,
     };
-    let (view, layout, group) = storage(
+    let (texture, layout, group) = storage(
         device,
         "se_render.cloud_noise",
         size,
@@ -400,7 +535,7 @@ fn bake_noise(gpu: &GpuContext) -> wgpu::TextureView {
         pass.dispatch_workgroups(n, n, n);
     }
     gpu.queue.submit([encoder.finish()]);
-    view
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 fn compute(
@@ -558,17 +693,17 @@ impl CloudRenderer {
             contents: bytemuck::cast_slice(&optics::phase_table()),
             usage: wgpu::BufferUsages::STORAGE,
         });
-        let (shadow_view, shadow_layout, shadow_out) = storage(
+        let (texture, shadow_layout, shadow_out) = storage(
             device,
             "se_render.cloud_shadow",
             wgpu::Extent3d {
                 width: SHADOW_SIDE,
-                height: SHADOW_SIDE,
+                height: SHADOW_SIDE + WATER_TILES * WATER_CELLS,
                 depth_or_array_layers: 1,
             },
             wgpu::TextureFormat::Rgba16Float,
         );
-        self.views.shadow = shadow_view;
+        self.views.shadow = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let module = |label, more: &str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -594,6 +729,8 @@ impl CloudRenderer {
             pipelines: Vec::new(),
             shadow,
             shadow_out,
+            texture,
+            shown: vec![None; (WATER_TILES * WATER_TILES) as usize],
             write_group: self.bind(device, false),
         }
     }
@@ -630,12 +767,12 @@ impl CloudRenderer {
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         nature: &wgpu::BindGroup,
-        (sky, scene): (&Sky, &CloudScene),
+        (sky, scene, eye): (&Sky, &CloudScene, Vec3),
         (steps, moving): (u32, bool),
     ) {
         self.active = true;
         self.frame = if moving { self.frame % 64 + 1 } else { 0 };
-        let mut uniform = uniform_of(sky, scene, steps, self.frame);
+        let mut uniform = uniform_of(sky, scene, eye, (steps, self.frame));
         let [x, y, z, _] = uniform.toward;
         let mut state = ShadowState {
             anchor: scene.near.center - scene.drift[0],
@@ -661,9 +798,10 @@ impl CloudRenderer {
                 engine.write_group = write;
             }
         }
-        let Some(engine) = &self.engine else {
+        let Some(engine) = &mut self.engine else {
             return;
         };
+        engine.show_water(gpu, &scene.water);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("se_render.cloud_shadow"),
             timestamp_writes: None,
@@ -792,7 +930,12 @@ fn bind(
     })
 }
 
-fn uniform_of(sky: &Sky, scene: &CloudScene, steps: u32, frame: u32) -> CloudUniform {
+fn uniform_of(
+    sky: &Sky,
+    scene: &CloudScene,
+    eye: Vec3,
+    (steps, frame): (u32, u32),
+) -> CloudUniform {
     let light = sky.light();
     let toward = (-light.direction).normalize_or(Vec3::Y);
     // Aux nuages, le soleil a traversé moins d'air qu'au sol.
@@ -839,9 +982,72 @@ fn uniform_of(sky: &Sky, scene: &CloudScene, steps: u32, frame: u32) -> CloudUni
         ground: ground
             .extend(if scene.raining { 1.0 } else { 0.0 })
             .to_array(),
+        water: [
+            scene.water.origin.x,
+            scene.water.origin.z,
+            scene.water.pond,
+            // Part des cases de 25 cm où une goutte vient de tomber, par couche.
+            1.0 - (-scene.water.rings * RING_LIFE * 0.0625 / RING_LAYERS).exp(),
+        ],
+        water_near: water_near(&scene.water, eye),
+        walls: [
+            scene.water.walls.x,
+            scene.water.walls.y,
+            sky.time.rem_euclid(1024.0),
+            scene.water.origin.y,
+        ],
+        eye: eye.extend(0.0).to_array(),
+        glass: [scene.water.rain, scene.water.mist, 0.0, 0.0],
+        wipers: wiper_rows(&scene.water.wipers),
         flashes,
         bolts,
     }
+}
+
+/// Durée (s) d'un rond et couches de ronds, comme dans `data.wgsl`.
+const RING_LIFE: f32 = 0.37;
+const RING_LAYERS: f32 = 3.0;
+
+/// Essuie-glaces envoyés au GPU.
+const WIPERS: usize = 4;
+
+fn wiper_rows(arms: &[WiperArm]) -> [[f32; 4]; 3 * WIPERS] {
+    let mut out = [[0.0; 4]; 3 * WIPERS];
+    for (rows, w) in out.as_chunks_mut::<3>().0.iter_mut().zip(arms) {
+        let flat = w.arm - w.axis * w.arm.dot(w.axis);
+        *rows = [
+            w.pivot.extend(flat.length()).to_array(),
+            w.axis.extend(w.most.max(0.01)).to_array(),
+            // Partie entière : vitesse en centièmes de passage par seconde.
+            (flat.normalize_or_zero())
+                .extend((w.speed.clamp(0.1, 4.0) * 100.0).round() + w.turn.clamp(0.0, 0.999))
+                .to_array(),
+        ];
+    }
+    out
+}
+
+/// Centre (X, Z) et demi-côté (m) de la zone où les carrés d'eau sont tous connus.
+fn water_near(water: &GroundWater, eye: Vec3) -> [f32; 4] {
+    let at = Vec2::new(eye.x + water.origin.x, eye.z + water.origin.z);
+    let home = (at / WATER_TILE).floor();
+    let center = (home + 0.5) * WATER_TILE - Vec2::new(water.origin.x, water.origin.z);
+    let period = 4096 / WATER_TILE as i32;
+    let known = |dx: f32, dz: f32| {
+        let want = home + Vec2::new(dx, dz);
+        water.tiles.iter().any(|t| {
+            let same = |c: i32, w: f32| (c - w as i32).rem_euclid(period) == 0;
+            same(t.place[0], want.x) && same(t.place[1], want.y)
+        })
+    };
+    let ring = (-1..=1).all(|z| (-1..=1).all(|x| known(x as f32, z as f32)));
+    let half = match (ring, known(0.0, 0.0)) {
+        (true, _) => 1.5 * WATER_TILE,
+        (false, true) => 0.5 * WATER_TILE,
+        _ => 0.0,
+    };
+    // La lecture va jusqu'à la case voisine.
+    [center.x, center.y, (half - 1.0).max(0.0), 0.0]
 }
 
 #[cfg(test)]

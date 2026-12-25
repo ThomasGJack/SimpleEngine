@@ -13,8 +13,10 @@ pub(crate) const SKY_LOOKUP_WGSL: &str = include_str!("sky_lookup.wgsl");
 
 pub(super) fn sky_source() -> String {
     format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         include_str!("../nature/common.wgsl"),
+        // Sans les astres : la référence tire le soleil à part, et une étoile n'éclaire rien.
+        "fn celestial(rd: vec3<f32>, sky: vec3<f32>, disk: f32) -> vec3<f32> { return sky; }",
         include_str!("sky.wgsl")
     )
 }

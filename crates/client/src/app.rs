@@ -66,6 +66,7 @@ use crate::frame_blend::{Picture, Shown, View2dState};
 use crate::frame_gap::FrameGap;
 use crate::game::{GameSource, PlayerSettings, SETTINGS_FILE};
 use crate::gpu_recovery::{GpuRecovery, GpuState};
+use crate::loading::Turn;
 use crate::mcp_runtime::McpRuntime;
 use crate::render_thread::DisplayClock;
 use crate::touch_view::Pointer;
@@ -677,6 +678,16 @@ fn save_player_settings(
     }
 }
 
+/// Moteur complet d'une partie, scène `scene` chargée, sans fenêtre : pour en dessiner une image.
+#[cfg(feature = "mcp")]
+pub(crate) fn engine_of_scene(scene: PathBuf, assets: PathBuf) -> Result<Engine> {
+    build_engine(&Options {
+        scene,
+        assets: Some(assets),
+        ..Options::default()
+    })
+}
+
 fn build_engine(options: &Options) -> Result<Engine> {
     let mut engine = Engine::new(options.tick_rate)?;
     if options.tick_cost > 0.0 {
@@ -806,6 +817,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         .world
         .insert_resource(se_liquid::LiquidDetail::default());
     se_gas::install_gas(&mut engine);
+    // Phase 179 : scènes des essais de référence.
+    se_trials::install(&mut engine);
     se_wind::install_wind(&mut engine);
     se_space::install_space(&mut engine)?;
     se_heat::install_heat(&mut engine);
@@ -816,6 +829,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         &mut engine,
         se_physics::Physics3dConfig::default(),
     );
+    // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
+    se_rope::install_ropes(&mut engine);
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine
@@ -923,8 +938,8 @@ fn start_asset_server(options: &Options) -> Result<Option<AssetServer>> {
     Ok(Some(server))
 }
 
-/// Démarre le streaming depuis `--asset-server` et attend la première synchronisation.
-fn start_streamer(options: &Options) -> Result<Option<(AssetStreamer, SyncReport)>> {
+/// Démarre le streaming depuis `--asset-server`.
+fn open_streamer(options: &Options) -> Result<Option<AssetStreamer>> {
     let Some(url) = &options.asset_server else {
         return Ok(None);
     };
@@ -932,6 +947,15 @@ fn start_streamer(options: &Options) -> Result<Option<(AssetStreamer, SyncReport
     config.zones = options.zones.clone();
     let streamer = AssetStreamer::start(config)?;
     say!("assets : téléchargement initial depuis {url}…");
+    Ok(Some(streamer))
+}
+
+/// Comme [`open_streamer`], et attend la première synchronisation : sans fenêtre, il n'y a pas
+/// d'écran de chargement.
+fn start_streamer(options: &Options) -> Result<Option<(AssetStreamer, SyncReport)>> {
+    let Some(streamer) = open_streamer(options)? else {
+        return Ok(None);
+    };
     let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         match streamer.next_timeout(Duration::from_millis(200)) {
@@ -940,9 +964,10 @@ fn start_streamer(options: &Options) -> Result<Option<(AssetStreamer, SyncReport
                 return Ok(Some((streamer, report)));
             }
             Some(AssetEvent::Error(e)) => say!("assets : {e} (nouvel essai)"),
-            None => {}
+            Some(AssetEvent::Progress(_)) | None => {}
         }
     }
+    let url = options.asset_server.as_deref().unwrap_or_default();
     bail!("serveur d'assets « {url} » injoignable depuis 60 s : vérifiez --asset-server")
 }
 
@@ -1022,6 +1047,7 @@ fn start_mcp_server(
         capturer: with_capture.then(|| Capturer::new(assets_root.clone(), options.filter)),
         assets_root,
         asset_server: asset_server.take(),
+        waiting: Vec::new(),
     }))
 }
 
@@ -1102,6 +1128,7 @@ fn run_headless_mcp(
                     }
                 }
                 AssetEvent::Error(e) => say!("assets : {e}"),
+                AssetEvent::Progress(_) => {}
             }
         }
         let now = Instant::now();
@@ -1173,18 +1200,23 @@ fn run_without_window(options: &mut Options) -> Result<()> {
     Ok(())
 }
 
+/// Dossier du joueur : parties enregistrées, réglages, durées de chargement.
+fn player_dir(options: &Options) -> PathBuf {
+    let name = options.game.as_ref().map_or_else(
+        || "simpleengine-essai".to_owned(),
+        |g| g.project.executable_name(),
+    );
+    se_platform::paths::user_data_dir(&name)
+}
+
 /// Phase 164 : parties enregistrées, et lien avec le créateur si le jeu en a un.
 fn open_player_data(options: &Options, engine: &mut Engine) -> crate::player_data::PlayerScreens {
     let project = options.game.as_ref().map(|g| &g.project);
-    let name = project.map_or_else(
-        || "simpleengine-essai".to_owned(),
-        se_build::ProjectFile::executable_name,
-    );
     let level = options
         .scene
         .file_stem()
         .map_or(String::new(), |s| s.to_string_lossy().into_owned());
-    let dir = se_platform::paths::user_data_dir(&name);
+    let dir = player_dir(options);
     let (screens, messages) = crate::player_data::open(&mut engine.world, project, &dir, &level);
     for message in messages {
         say!("données du joueur : {message}");
@@ -1203,9 +1235,8 @@ struct App {
     renderer: Option<WindowRenderer>,
     /// Reprise après une perte du GPU (phase 120).
     gpu: GpuRecovery,
-    /// Phase 147 : préparation du moteur 3D sur un autre fil ; vide sur un ordinateur, sauf
-    /// avec la variable `SE_WARMUP` (essais).
-    warmup: crate::warmup::Warmup,
+    /// Écran de chargement (phase 180) ; il prépare aussi le moteur 3D sur un autre fil.
+    loading: crate::loading::LoadingScreen,
     /// Lancement du programme, pour dire en combien de temps vient la première image.
     launched: Instant,
     /// Partie en ligne à ouvrir dans cette fenêtre quand le jeu en solo s'arrête (téléphone).
@@ -1331,9 +1362,9 @@ impl App {
         mut options: Options,
         mut engine: Engine,
         mcp: Option<McpRuntime>,
-        streamer: Option<(AssetStreamer, SyncReport)>,
+        (streamer, synced): (Option<AssetStreamer>, Option<SyncReport>),
         asset_server: Option<AssetServer>,
-    ) -> Self {
+    ) -> Result<Self> {
         let paused = options.paused;
         let asset_root = options
             .assets
@@ -1376,18 +1407,29 @@ impl App {
         }
         let mut textures = SceneTextures::new(asset_root.clone());
         let mut mcp = mcp;
-        let streamer = streamer.map(|(streamer, report)| {
+        if let Some(report) = synced {
             // Aucune texture chargée : seule la résolution vers le cache change.
             let mut none = |_, _: &Path| Ok::<(), std::io::Error>(());
             let _ = textures.apply_sync(&report, &mut none);
             if let Some(capturer) = mcp.as_mut().and_then(|m| m.capturer.as_mut()) {
                 let _ = capturer.apply_sync(&report);
             }
-            streamer
-        });
+        }
+        let name = options
+            .game
+            .as_ref()
+            .map_or_else(|| ENGINE_NAME.to_owned(), |g| g.project.name.clone());
+        let limited = options.seconds.is_some() || options.ticks.is_some();
+        let loading = crate::loading::LoadingScreen::new(
+            &engine.world,
+            &asset_root,
+            &name,
+            Some(&player_dir(&options)),
+        )?
+        .automatic(limited);
         let console = start_console(&options);
         let pacing = options.pacing;
-        Self {
+        Ok(Self {
             game_io,
             window_choice: crate::player_options::WindowChoice::default(),
             game_ui,
@@ -1412,7 +1454,7 @@ impl App {
             window: None,
             renderer: None,
             gpu: GpuRecovery::default(),
-            warmup: crate::warmup::Warmup::default(),
+            loading,
             launched: now,
             online: None,
             online_menu: crate::online_menu::OnlineMenu::default(),
@@ -1443,7 +1485,16 @@ impl App {
             error: None,
             mod_browser: None,
             reader: None,
-        }
+        })
+    }
+
+    /// Ouvre l'écran de chargement du lancement. `download` : attend les fichiers du serveur
+    /// d'assets.
+    fn start_loading(&mut self, download: bool) {
+        let scene = self.options.scene.file_name().map(|n| n.to_string_lossy());
+        let server = self.options.asset_server.clone().filter(|_| download);
+        self.loading
+            .launch(&mut self.engine, &scene.unwrap_or_default(), server);
     }
 
     fn init(&mut self, event_loop: &ActiveEventLoop) -> Result<()> {
@@ -1534,6 +1585,7 @@ impl App {
         // Le temps passé ailleurs ne compte pas.
         self.last_frame = Instant::now();
         self.last_drawn = self.last_frame;
+        self.loading.come_back();
         self.clock = DisplayClock::default();
         self.fps_window = self.last_frame;
         self.fps_frames = 0;
@@ -1565,6 +1617,7 @@ impl App {
             .map_or(DEFAULT_REFRESH, |hz| {
                 Duration::from_secs_f64(1000.0 / f64::from(hz))
             });
+        crate::detail_budget::set_screen(&mut self.engine.world, self.refresh);
     }
 
     fn update_title(&self) {
@@ -1765,6 +1818,10 @@ impl App {
             let shapes = (touch.shapes(size), touch.opacity());
             sprites.extend(self.touch_overlay.sprites(shapes, renderer, camera, size)?);
         }
+        sprites.extend(
+            self.loading
+                .sprites(&self.engine.world, renderer, camera, size)?,
+        );
         Ok(sprites)
     }
 
@@ -1853,6 +1910,7 @@ impl App {
                     }
                 }
                 AssetEvent::Error(e) => say!("assets : {e}"),
+                AssetEvent::Progress(_) => {}
             }
         }
         // Rechargement à chaud des images (spritesheets exportées par l'éditeur pixel art ou
@@ -2127,7 +2185,7 @@ impl App {
                     .as_ref()
                     .context("jeu introuvable")
                     .and_then(|game| crate::net_game::phone_options(game, ready.args))
-                    .and_then(crate::net_game::NetSession::new)
+                    .and_then(crate::net_game::NetSession::behind_screen)
                     .map(|session| self.online = Some(Box::new(session)))
             } else {
                 let window = self.window.as_deref();
@@ -2333,15 +2391,33 @@ impl App {
         (now, elapsed): (Instant, Duration),
         profiler: &se_debug::ProfilerHandle,
     ) -> Result<()> {
-        if self.warming_up(elapsed)? {
+        if self.loading.covering() && self.load(event_loop, elapsed, profiler)? {
             return Ok(());
         }
         self.advance_game(now, elapsed, profiler);
+        self.loading.watch(&mut self.engine);
+        if self.loading.covering() {
+            self.hide_game();
+            print_script_logs(&mut self.engine, &mut self.log_seq);
+            return Ok(());
+        }
         let taken = self.frame_ui(event_loop);
         self.click_world(taken);
         self.update_mouse_capture();
         print_script_logs(&mut self.engine, &mut self.log_seq);
 
+        if !self.gpu_ready()? {
+            return Ok(());
+        }
+        let drawn = self.draw_window(event_loop, now, profiler);
+        if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
+            return Ok(());
+        }
+        drawn
+    }
+
+    /// Vérifie la carte graphique ; `false` tant qu'elle redémarre.
+    fn gpu_ready(&mut self) -> Result<bool> {
         // GPU perdu (pilote réinitialisé, carte débranchée) : le rendu est recréé et le jeu
         // continue (phase 120).
         match self.gpu.check(&mut self.renderer, &mut self.engine.world)? {
@@ -2353,7 +2429,7 @@ impl App {
                 self.lit2d = None;
                 self.hud.gpu_lost();
                 self.touch_overlay.gpu_lost();
-                self.warmup.gpu_lost();
+                self.loading.gpu_lost();
                 if let Some(ui) = &mut self.game_ui {
                     ui.gpu_lost();
                 }
@@ -2362,25 +2438,98 @@ impl App {
                 self.shown = None;
                 // La logique continue ; rien à montrer, on laisse le pilote redémarrer.
                 std::thread::sleep(Duration::from_millis(5));
-                return Ok(());
+                return Ok(false);
             }
         }
-        let drawn = self.draw_window(event_loop, now, profiler);
-        if drawn.is_err() && GpuRecovery::explains_failure(self.renderer.as_ref()) {
-            return Ok(());
-        }
-        drawn
+        Ok(true)
     }
 
-    /// Phase 147 : prépare la première image 3D sur un autre fil. `true` tant que le jeu
-    /// attend : la fenêtre répond, la partie n'a pas commencé.
-    fn warming_up(&mut self, elapsed: Duration) -> Result<bool> {
+    /// Écran de chargement : prépare la scène sur d'autres fils et le dit au joueur. `true` tant
+    /// que la partie attend.
+    fn load(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        elapsed: Duration,
+        profiler: &se_debug::ProfilerHandle,
+    ) -> Result<bool> {
+        if !self.gpu_ready()? {
+            return Ok(true);
+        }
+        match self.loading.time_behind(&self.engine, elapsed) {
+            Some(time) if !self.paused => {
+                self.shown = None;
+                self.game_logic(time, profiler);
+            }
+            _ => {
+                let failed = crate::loading::LoadingScreen::failed(&self.engine.world);
+                if let Some(mcp) = &mut self.mcp {
+                    mcp.pump_loading(&mut self.engine, failed);
+                }
+            }
+        }
         let Some(renderer) = &mut self.renderer else {
-            return Ok(false);
+            return Ok(true);
         };
-        let scene = (&mut self.engine.world, &self.engine.registry);
-        self.warmup
-            .advance(renderer, scene, &mut self.models, elapsed)
+        let turn = self.loading.frame(crate::loading::Stage {
+            engine: &mut self.engine,
+            renderer,
+            models: &mut self.models,
+            textures: &mut self.textures,
+            lit2d: &mut self.lit2d,
+            streamer: self.streamer.as_ref(),
+            reader: self.reader.as_mut().zip(self.window.as_deref()),
+            paused: self.paused,
+        });
+        let turn = match turn {
+            Err(_) if GpuRecovery::explains_failure(self.renderer.as_ref()) => return Ok(true),
+            turn => turn?,
+        };
+        if self.loading.needs_audio() || !self.loading.sounds.is_empty() {
+            if let Some(audio) = self.game_io.open_audio(&self.engine.world) {
+                self.loading.play_music(audio);
+            } else {
+                self.loading.sounds.clear();
+            }
+        }
+        if let Some(capturer) = self.mcp.as_mut().and_then(|m| m.capturer.as_mut()) {
+            for report in self.loading.synced.drain(..) {
+                if let Err(e) = capturer.apply_sync(&report) {
+                    say!("assets : {e}");
+                }
+            }
+        }
+        for message in self.loading.messages.drain(..) {
+            say!("{message}");
+        }
+        print_script_logs(&mut self.engine, &mut self.log_seq);
+        match turn {
+            Turn::Wait | Turn::Reconnect => {
+                // Personne ne répondra à un échec pendant un essai borné.
+                if crate::loading::LoadingScreen::failed(&self.engine.world) && self.time_is_up() {
+                    event_loop.exit();
+                }
+                return Ok(true);
+            }
+            Turn::Menu => se_script_api::return_to_first_scene(&mut self.engine.world),
+            Turn::Play => {}
+        }
+        // Le temps du chargement ne compte pas pour la partie.
+        self.last_frame = Instant::now();
+        self.last_drawn = self.last_frame;
+        self.click = false;
+        self.script_clicks.clear();
+        Ok(false)
+    }
+
+    /// L'écran de chargement passe devant : le jeu lâche ce que tenait le joueur.
+    fn hide_game(&mut self) {
+        self.shown = None;
+        self.camera_fitted = false;
+        self.game_io.release_all(&mut self.engine.world);
+        crate::keys::release_all(&mut self.engine.world);
+        if let Some(ui) = &mut self.game_ui {
+            ui.release_all();
+        }
     }
 
     fn draw_window(
@@ -2517,6 +2666,15 @@ impl ApplicationHandler for App {
         if let (Some(reader), Some(window)) = (&mut self.reader, &self.window) {
             reader.window_event(window, &event);
         }
+        if self.loading.covering() && self.loading.window_event(&event) {
+            let leaves = matches!(&event, WindowEvent::KeyboardInput { event, .. }
+                if event.state == ElementState::Pressed
+                    && back_as_escape(event.clone()).logical_key == Key::Named(NamedKey::Escape));
+            if leaves {
+                event_loop.exit();
+            }
+            return;
+        }
         if self.game_ui.is_some()
             && crate::game_ui::GameUi::handle_text_event(&mut self.engine.world, &event)
         {
@@ -2534,11 +2692,16 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let event = back_as_escape(event);
-                if event.logical_key == Key::Named(NamedKey::F9)
-                    && event.state == ElementState::Pressed
-                    && !event.repeat
-                {
-                    se_physics::CollisionView::toggle(&mut self.engine.world);
+                if event.state == ElementState::Pressed && !event.repeat {
+                    match event.logical_key {
+                        Key::Named(NamedKey::F9) => {
+                            se_physics::CollisionView::toggle(&mut self.engine.world);
+                        }
+                        Key::Named(NamedKey::F4) => {
+                            se_vehicle::WheelView::toggle(&mut self.engine.world);
+                        }
+                        _ => {}
+                    }
                 }
                 self.game_io.handle_key_event(&event);
                 crate::key_labels::learn(&mut self.engine.world, &event);
@@ -2678,20 +2841,23 @@ fn run_with_window(
     let mut engine = build_engine(&options)?;
     engine.world.insert_resource(platform);
     let mut asset_server = start_asset_server(&options)?;
-    let streamer = start_streamer(&options)?;
     let mcp = start_mcp(&options, true, &mut asset_server)?;
     if let Some(display) = display {
         let vr = options.vr.clone();
-        let app = App::new(options, engine, mcp, streamer, asset_server);
+        // Le casque montre le jeu dès sa première image : ses fichiers sont attendus avant.
+        let streamer = start_streamer(&options)?.unzip();
+        let app = App::new(options, engine, mcp, streamer, asset_server)?;
         let mut host = local_vr::LocalVr::new(app);
         display.run(&vr, &mut host)?;
         let mut app = host.close();
         return save_if_asked(&mut app.engine, app.options.save.as_deref());
     }
+    let streamer = open_streamer(&options)?;
     let mut event_loop = open_event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
-    let mut app = App::new(options, engine, mcp, streamer, asset_server);
+    let mut app = App::new(options, engine, mcp, (streamer, None), asset_server)?;
     app.launched = launched;
+    app.start_loading(app.streamer.is_some());
     event_loop.run_app_on_demand(&mut app)?;
     if let Err(e) = crate::player_data::close(&mut app.engine.world) {
         say!("données du joueur : {e}");
@@ -2849,7 +3015,7 @@ pub fn run_android(
     let closed: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(closed);
     let multiplayer = game.project.multiplayer.as_ref();
     if multiplayer.is_some_and(|m| !m.menu) {
-        let session = crate::net_game::NetSession::new(crate::net_game::phone_options(
+        let session = crate::net_game::NetSession::behind_screen(crate::net_game::phone_options(
             &game,
             crate::net_game::online_args(Some(&game), None)?,
         )?)?;

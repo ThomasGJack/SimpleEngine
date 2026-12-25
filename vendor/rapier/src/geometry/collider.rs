@@ -62,11 +62,82 @@ pub struct Collider {
     /// Reference to the soft body associated to this collider's shape if it is deformable; the soft
     /// body keeps its mesh (automatic skinning, tearing) and syncs it into the shape each frame.
     pub(crate) deformable_mesh_ref: Option<crate::dynamics::SoftMeshRef>,
+    /// SimpleEngine : ce qui a déjà été calculé pour ce polyèdre.
+    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    pub(crate) known: KnownShape,
     /// User-defined data associated to this collider.
     pub user_data: u128,
 }
 
+/// SimpleEngine : boîte et masse d'un polyèdre convexe, gardées tant que sa forme ne change pas.
+/// Chaque paire de voisins et chaque passe de collision continue les refaisaient. Les autres
+/// formes ne gardent rien : une boule ou une boîte se recalcule aussi vite.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct KnownShape {
+    /// Boîte, et la pose où elle vaut.
+    bounds: std::sync::OnceLock<Box<(Pose, Aabb)>>,
+    /// Masse, centre et inertie pour une densité de 1.
+    unit: std::sync::OnceLock<Box<MassProperties>>,
+}
+
+impl KnownShape {
+    #[cfg(feature = "dim3")]
+    fn keeps(shape: &dyn Shape) -> bool {
+        shape.as_convex_polyhedron().is_some()
+    }
+
+    #[cfg(feature = "dim2")]
+    fn keeps(_: &dyn Shape) -> bool {
+        false
+    }
+
+    /// `shape.mass_properties(1.0)`.
+    pub(crate) fn unit_mass(&self, shape: &dyn Shape) -> MassProperties {
+        if !Self::keeps(shape) {
+            return shape.mass_properties(1.0);
+        }
+        **self
+            .unit
+            .get_or_init(|| Box::new(shape.mass_properties(1.0)))
+    }
+
+    /// `mprops.mass_properties(shape)`.
+    pub(crate) fn mass(&self, mprops: &ColliderMassProps, shape: &dyn Shape) -> MassProperties {
+        match mprops {
+            ColliderMassProps::Mass(mass) if *mass != 0.0 => {
+                let mut known = self.unit_mass(shape);
+                known.set_mass(*mass, true);
+                known
+            }
+            _ => mprops.mass_properties(shape),
+        }
+    }
+
+    /// `shape.compute_aabb(pose)`.
+    fn aabb(&self, shape: &dyn Shape, pose: &Pose) -> Aabb {
+        if !Self::keeps(shape) {
+            return shape.compute_aabb(pose);
+        }
+        match self.bounds.get() {
+            Some(known) if known.0 == *pose => known.1,
+            Some(_) => shape.compute_aabb(pose),
+            None => {
+                let aabb = shape.compute_aabb(pose);
+                let _ = self.bounds.set(Box::new((*pose, aabb)));
+                aabb
+            }
+        }
+    }
+}
+
 impl Collider {
+    /// SimpleEngine : refait la boîte gardée après un déplacement, si elle a déjà servi.
+    pub(crate) fn refresh_bounds(&mut self) {
+        if let Some(known) = self.known.bounds.get_mut() {
+            **known = (self.pos.0, self.shape.compute_aabb(&self.pos.0));
+        }
+    }
+
     pub(crate) fn reset_internal_references(&mut self) {
         self.changes = ColliderChanges::all();
         self.deformable_mesh_ref = None;
@@ -95,13 +166,22 @@ impl Collider {
     /// Deforms the shape of a soft-body surface collider in place through `f` without
     /// invalidating the narrow-phase pair workspaces (its topology and identity are unchanged).
     pub(crate) fn deform_shape(&mut self, f: impl FnOnce(&mut dyn Shape)) {
+        self.known = KnownShape::default();
         f(self.shape.make_mut());
         self.changes.insert(ColliderChanges::DEFORMED);
+    }
+
+    /// SimpleEngine: takes the shape of a soft-body surface collider out to deform it apart from the
+    /// set (`place` stands in for it), before [`Self::replace_deformed_shape`].
+    pub(crate) fn take_deformed_shape(&mut self, place: SharedShape) -> SharedShape {
+        self.known = KnownShape::default();
+        core::mem::replace(&mut self.shape, place)
     }
 
     /// Replaces the shape of a soft-body surface collider whose topology changed (a tear), as a
     /// deformation: no narrow-phase pair workspace invalidation, no wake-up.
     pub(crate) fn replace_deformed_shape(&mut self, shape: SharedShape) {
+        self.known = KnownShape::default();
         self.shape = shape;
         self.changes.insert(ColliderChanges::DEFORMED);
     }
@@ -180,6 +260,7 @@ impl Collider {
             contact_force_event_threshold,
             user_data,
             contact_skin,
+            known,
             deformable_mesh_ref: _soft_mesh, // The soft-body markers belong to the collider's identity.
         } = other;
 
@@ -188,6 +269,7 @@ impl Collider {
         }
 
         self.coll_type = *coll_type;
+        self.known = known.clone();
         self.shape = shape.clone();
         self.mprops = mprops.clone();
         self.material = *material;
@@ -574,12 +656,14 @@ impl Collider {
     /// shape that you can modify.
     pub fn shape_mut(&mut self) -> &mut dyn Shape {
         self.changes.insert(ColliderChanges::SHAPE);
+        self.known = KnownShape::default();
         self.shape.make_mut()
     }
 
     /// Sets the shape of this collider.
     pub fn set_shape(&mut self, shape: SharedShape) {
         self.changes.insert(ColliderChanges::SHAPE);
+        self.known = KnownShape::default();
         self.shape = shape;
     }
 
@@ -595,15 +679,14 @@ impl Collider {
     /// The AABB is the smallest box (aligned with world axes) that contains the shape.
     /// Doesn't include contact skin.
     pub fn compute_aabb(&self) -> Aabb {
-        self.shape.compute_aabb(&self.pos)
+        self.known.aabb(&*self.shape, &self.pos)
     }
 
     /// Computes the AABB including contact skin and prediction distance.
     ///
     /// This is the AABB used for collision detection (slightly larger than the visual shape).
     pub fn compute_collision_aabb(&self, prediction: Real) -> Aabb {
-        self.shape
-            .compute_aabb(&self.pos)
+        self.compute_aabb()
             .loosened(self.contact_skin + prediction)
     }
 
@@ -654,7 +737,7 @@ impl Collider {
     ///
     /// Returns properties in the collider's local coordinate system.
     pub fn mass_properties(&self) -> MassProperties {
-        self.mprops.mass_properties(&*self.shape)
+        self.known.mass(&self.mprops, &*self.shape)
     }
 
     /// Returns the force threshold for contact force events.
@@ -727,6 +810,9 @@ pub struct ColliderBuilder {
     pub contact_force_event_threshold: Real,
     /// An extra thickness around the collider shape to keep them further apart when colliding.
     pub contact_skin: Real,
+    /// SimpleEngine : voir [`Self::unit_mass`].
+    #[cfg_attr(feature = "serde-serialize", serde(skip))]
+    known: KnownShape,
 }
 
 impl Default for ColliderBuilder {
@@ -756,6 +842,7 @@ impl ColliderBuilder {
             enabled: true,
             contact_force_event_threshold: 0.0,
             contact_skin: 0.0,
+            known: KnownShape::default(),
         }
     }
 
@@ -1366,6 +1453,13 @@ impl ColliderBuilder {
         self
     }
 
+    /// SimpleEngine : `shape.mass_properties(1.0)` de la forme de ce collisionneur, déjà calculé
+    /// ailleurs (sur un autre fil). À n'appeler qu'avec cette valeur : elle ne sera pas refaite.
+    pub fn unit_mass(mut self, unit: MassProperties) -> Self {
+        self.known.unit = Box::new(unit).into();
+        self
+    }
+
     /// Sets the mass properties of the collider this builder will build.
     ///
     /// This will be overridden by a call to [`Self::density`] or [`Self::mass`] so it only
@@ -1515,6 +1609,7 @@ impl ColliderBuilder {
             contact_force_event_threshold: self.contact_force_event_threshold,
             contact_skin: self.contact_skin,
             deformable_mesh_ref: None,
+            known: self.known.clone(),
             user_data: self.user_data,
         }
     }

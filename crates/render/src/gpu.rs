@@ -165,6 +165,12 @@ impl GpuContext {
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
 
+    /// `true` si le processeur dessine à la place d'une carte graphique.
+    #[must_use]
+    pub fn is_software(&self) -> bool {
+        self.adapter.get_info().device_type == wgpu::DeviceType::Cpu
+    }
+
     /// Attend que le GPU ait fini tout le travail soumis (mesure du temps GPU, `--bench`).
     ///
     /// # Errors
@@ -174,6 +180,38 @@ impl GpuContext {
             .poll(wgpu::PollType::wait_indefinitely())
             .map(|_| ())
             .map_err(|e| RenderError::Readback(format!("attente du GPU impossible : {e}")))
+    }
+
+    /// Comme [`Self::wait_idle`], pour le travail soumis jusqu'ici, sans arrêter la fenêtre :
+    /// `wgpu` garde pendant son attente un verrou dont une autre image a besoin pour se montrer.
+    ///
+    /// # Errors
+    /// [`RenderError::Readback`] si le périphérique est perdu.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_beside_window(&self) -> Result<(), RenderError> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let sign = std::sync::Arc::clone(&done);
+        self.queue
+            .on_submitted_work_done(move || sign.store(true, Ordering::Release));
+        loop {
+            self.device
+                .poll(wgpu::PollType::Poll)
+                .map_err(|e| RenderError::Readback(format!("attente du GPU impossible : {e}")))?;
+            if done.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// Dans un navigateur, rien n'attend : voir [`Self::wait_idle`].
+    ///
+    /// # Errors
+    /// Voir [`Self::wait_idle`].
+    #[cfg(target_arch = "wasm32")]
+    pub fn wait_beside_window(&self) -> Result<(), RenderError> {
+        self.wait_idle()
     }
 
     /// Phase 24 : ray tracing matériel disponible sur ce périphérique.

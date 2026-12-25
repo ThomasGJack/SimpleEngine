@@ -16,6 +16,7 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         fog_density: weather.fog_density(),
         fog_height: if weather == Weather::Fog { 80.0 } else { 400.0 },
         precipitation: weather.precipitation(),
+        rain_rate: 0.0,
         snowing: weather == Weather::Snow,
         snow_cover: env.snow,
         wind: glam::Vec2::from(env.wind),
@@ -27,6 +28,7 @@ pub fn sky_from_environment(env: &se_ecs::Environment, time: f32) -> Sky {
         planet: None,
         living: false,
         glow: 0.0,
+        heavens: Some(crate::heavens::heavens_of(env, time)),
     }
 }
 

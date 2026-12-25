@@ -11,6 +11,7 @@ use glam::{Mat4, Quat, Vec3, Vec4};
 
 use crate::clip_store::{ChannelView, ClipKeys, GlbFile};
 use crate::compress::Rig;
+use crate::flesh::BodySkin;
 use crate::pose::{LocalPose, palette_of};
 
 /// Nœud de la hiérarchie du modèle (os ou objet), avec sa pose de repos.
@@ -111,6 +112,8 @@ pub struct Skeleton {
     pub skins: Vec<SkinData>,
     /// Clips d'animation.
     pub clips: Vec<AnimationClip>,
+    /// Peau relevée autour des os d'un corps humain (phase 181) ; `None` pour les autres modèles.
+    pub body: Option<Arc<BodySkin>>,
 }
 
 thread_local! {
@@ -341,6 +344,7 @@ pub fn read_skeleton(
             inverse_bind,
         });
     }
+    skeleton.body = BodySkin::measure(gltf, buffers, &skeleton).map(Arc::new);
     let rig = Arc::new(Rig::of(&skeleton));
     let file = file.map(Arc::new);
     let animations: Vec<gltf::Animation<'_>> = gltf.animations().collect();
@@ -553,6 +557,7 @@ mod tests {
                 .into(),
                 ..AnimationClip::default()
             }],
+            body: None,
         }
     }
 

@@ -15,7 +15,7 @@ use rapier3d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
 use se_ecs::component::Component;
-use se_ecs::entity::{Entity, EntityIndexSet};
+use se_ecs::entity::{Entity, EntityHash, EntityIndexSet};
 use se_ecs::lifecycle::RemovedComponents;
 use se_ecs::query::{Changed, Or, QueryState, With};
 use se_ecs::resource::Resource;
@@ -29,7 +29,7 @@ pub(crate) use crate::convert::*;
 use crate::family::Families;
 use crate::joints::{JointSet3d, Lines};
 use crate::knocks::{ContactKnocks, KnockRecorder};
-use crate::layers::{CollisionLayer, CollisionMask};
+use crate::layers::{CollisionLayer, CollisionMask, layer_of};
 use crate::pairs::{Pairs, library_changed};
 use crate::query3d::owner;
 pub use crate::shape3d::ColliderShape3d;
@@ -121,10 +121,23 @@ pub struct Collider3d {
     /// Centre de la forme dans le repère de l'entité (m), avant l'échelle.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub offset: Vec3,
+    /// Frottement une fois que l'objet glisse, s'il est plus faible qu'au départ (`friction`).
+    /// Absent : le même. Deux vrais matériaux gardent celui de leur couple.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sliding_friction: Option<f32>,
+    /// Creux intérieur, de 0 (plein) à 1 (paroi très mince) : un ballon, une caisse vide ; un
+    /// cylindre creux est un tube ouvert (tuyau, anneau). Le poids ne change pas (`density` est
+    /// la masse divisée par le volume extérieur) ; l'objet est plus dur à faire tourner.
+    #[serde(default, skip_serializing_if = "is_full")]
+    pub hollow: f32,
 }
 
 fn is_default_layer(layer: &CollisionLayer) -> bool {
     *layer == CollisionLayer::default()
+}
+
+fn is_full(hollow: &f32) -> bool {
+    *hollow == 0.0
 }
 
 fn is_zero(v: &Vec3) -> bool {
@@ -151,6 +164,8 @@ impl Collider3d {
             layer: CollisionLayer::Object,
             collides_with: CollisionMask::ALL,
             offset: Vec3::ZERO,
+            sliding_friction: None,
+            hollow: 0.0,
         }
     }
 
@@ -176,7 +191,46 @@ impl Collider3d {
         if !(self.friction.is_finite() && self.friction >= 0.0) {
             return Err(format!("friction = {} (doit être ≥ 0)", self.friction));
         }
+        if let Some(sliding) = self.sliding_friction
+            && !(sliding.is_finite() && sliding >= 0.0)
+        {
+            return Err(format!("sliding_friction = {sliding} (doit être ≥ 0)"));
+        }
+        if !(0.0..=1.0).contains(&self.hollow) {
+            return Err(format!(
+                "hollow = {} (de 0, plein, à 1, paroi très mince)",
+                self.hollow
+            ));
+        }
         positive("density", self.density)
+    }
+
+    /// Part du frottement qui reste en glissant.
+    fn slide_ratio(&self) -> f32 {
+        self.sliding_friction
+            .map_or(1.0, |s| (s / self.friction.max(1e-6)).min(1.0))
+    }
+
+    /// Masse et inertie d'un objet creux.
+    fn hollow_mass(&self, shape: &rp::SharedShape) -> rp::MassProperties {
+        let full = shape.mass_properties(self.density.into());
+        let h = rp::Real::from(self.hollow);
+        let mut inertia = full.principal_inertia();
+        if matches!(self.shape, ColliderShape3d::Cylinder { .. }) {
+            // Tube ouvert : la cavité garde toute la longueur, I = m (R² + r²) / 2 sur l'axe.
+            let axis = inertia.y;
+            inertia += rp::Vector::new(0.5, 1.0, 0.5) * (axis * h * h);
+        } else {
+            // Coque fermée : cavité de même forme, (1 − h⁵) / (1 − h³), 5/3 à la limite.
+            let cavity = 1.0 + h + h * h;
+            inertia *= (cavity + h.powi(3) + h.powi(4)) / cavity;
+        }
+        rp::MassProperties::with_principal_inertia_frame(
+            full.local_com,
+            full.mass(),
+            inertia,
+            full.principal_inertia_local_frame,
+        )
     }
 }
 
@@ -315,6 +369,9 @@ pub struct Physics3dStats {
     pub removed: usize,
     /// Sous-pas du dernier tick.
     pub substeps: usize,
+    /// Rien d'autre que des corps cinématiques n'était éveillé, et ils n'approchaient de rien : ils
+    /// ont été posés à leur place, sans vrai pas.
+    pub glided: bool,
     /// Fils de calcul utilisés.
     pub threads: usize,
     /// Trop de corps bougent : le dernier tick a fait moins de sous-pas (voir
@@ -349,6 +406,26 @@ const FAST: f32 = 1.0;
 /// Trajet par sous-pas (m) surveillé d'avance pour un objet qui rebondit.
 const BOUNCE_LOOKAHEAD: f32 = 1.0;
 
+/// Profondeur de chair (m) d'un os de ragdoll avant l'os lui-même, rangée au-dessus de l'entité
+/// propriétaire (voir [`with_flesh`]).
+#[must_use]
+pub fn flesh_depth(collider: &rp::Collider) -> f32 {
+    if layer_of(collider) == CollisionLayer::Ragdoll {
+        f32::from_bits((collider.user_data >> 64) as u32)
+    } else {
+        0.0
+    }
+}
+
+/// `user_data` d'un os de ragdoll de `entity` couvert de `depth` mètres de chair (phase 181).
+///
+/// Sa forme est celle de la peau. Le solveur ne l'arrête qu'une fois la chair écrasée : avant,
+/// c'est le pilote du corps qui la fait résister, comme un ressort amorti.
+#[must_use]
+pub fn with_flesh(entity: Entity, depth: f32) -> u128 {
+    u128::from(entity.to_bits()) | (u128::from(depth.max(0.0).to_bits()) << 64)
+}
+
 /// Règles de contact du moteur.
 ///
 /// - Les colliders d'une même entité ne se touchent pas (membres d'un ragdoll entre eux, ou
@@ -363,8 +440,6 @@ struct ContactRules {
     families: Families,
     pairs: Pairs,
     gravity: rp::Vector,
-    /// Moitié d'un pas interne du solveur (s).
-    half_step: f32,
 }
 
 impl ContactRules {
@@ -384,14 +459,34 @@ impl rp::PhysicsHooks for ContactRules {
             [Some(a), Some(b)] => self.pairs.between(a, b),
             _ => None,
         };
+        let slides = match skins {
+            [Some(a), Some(b)] => self.pairs.slide_ratio(a, b),
+            _ => None,
+        };
+        // Frottement au départ : la moyenne des deux objets, comme `rapier3d`.
+        let rest = [context.collider1, context.collider2]
+            .iter()
+            .filter_map(|h| context.colliders.get(*h))
+            .map(|c| 0.5 * c.friction())
+            .sum::<rp::Real>();
         let (one, two) = (
             context.rigid_body1.and_then(|h| bodies.get(h)),
             context.rigid_body2.and_then(|h| bodies.get(h)),
         );
         let pull = self.acceleration(two) - self.acceleration(one);
+        // Sous la chair, l'os : le solveur ne voit que lui, la chair s'écrase avant.
+        let flesh = [context.collider1, context.collider2]
+            .map(|h| context.colliders.get(h).map_or(0.0, flesh_depth))
+            .iter()
+            .sum::<f32>();
         let Some(manifold) = context.rigid_mut() else {
             return;
         };
+        if flesh > 0.0 {
+            for contact in manifold.solver_contacts.iter_mut() {
+                contact.dist += rp::Real::from(flesh);
+            }
+        }
         let normal = *manifold.normal;
         // Point le plus proche : c'est lui qui touchera le premier.
         let Some(contact) = manifold
@@ -407,6 +502,12 @@ impl rp::PhysicsHooks for ContactRules {
         // La normale va du premier corps vers le second : ils se rapprochent si c'est > 0.
         let relative = speed(one, contact.anchor1) - speed(two, contact.anchor2);
         let approach = relative.dot(normal);
+        if let Some(ratio) = slides
+            && pair.is_none_or(|p| !p.use_friction)
+        {
+            let slip = (relative - normal * approach).length();
+            *manifold.friction = rp::Real::from(crate::pairs::sliding(single(slip), ratio)) * rest;
+        }
         if let Some(pair) = pair {
             if pair.use_friction {
                 let slip = (relative - normal * approach).length();
@@ -422,15 +523,12 @@ impl rp::PhysicsHooks for ContactRules {
         if approach <= 0.0 || pull == 0.0 || e <= 0.0 || e >= 1.0 {
             return;
         }
-        // Le solveur avance vitesse puis position : la vitesse qu'il garde est celle d'un
-        // demi-pas interne plus tôt.
-        let lag = pull * rp::Real::from(self.half_step);
         // Travail de la gravité entre maintenant et le contact exact : positif s'il reste un
         // écart à parcourir, négatif si le corps est déjà enfoncé.
         let work = 2.0 * pull * contact.dist;
-        let impact = ((approach + lag).powi(2) + work).max(0.0);
+        let impact = (approach * approach + work).max(0.0);
         // Un corps enfoncé doit en plus remonter jusqu'à la surface.
-        let after = (e * e * impact - work.min(0.0)).sqrt() + lag;
+        let after = (e * e * impact - work.min(0.0)).sqrt();
         // À 1 et plus, `rapier3d` croirait à un rebond sans fin.
         *manifold.restitution = (after / approach).clamp(0.0, 0.999);
     }
@@ -604,6 +702,16 @@ struct KinematicMove {
     to: rp::Pose,
 }
 
+impl KinematicMove {
+    /// Pose à la fraction `t` du trajet.
+    fn at(&self, t: f32) -> rp::Pose {
+        rp::Pose::from_parts(
+            self.from.translation.lerp(self.to.translation, t.into()),
+            self.from.rotation.slerp(self.to.rotation, t.into()),
+        )
+    }
+}
+
 /// Morceau de décor immobile rendu par [`Physics3d::scenery`].
 #[derive(Clone)]
 pub struct Scenery3d {
@@ -671,8 +779,9 @@ struct Entry {
 /// État de la simulation 3D (ressource ECS, reconstruite depuis l'ECS).
 #[derive(Resource)]
 pub struct Physics3d {
-    world: rp::PhysicsWorld,
-    links: HashMap<Entity, Link>,
+    /// Dans sa propre mémoire : plus de cent Ko, que chaque échange de la ressource recopierait.
+    world: Box<rp::PhysicsWorld>,
+    links: HashMap<Entity, Link, EntityHash>,
     seen: SeenBodies,
     /// Contacts du pas en cours (phase 135).
     contacts: ContactRecorder3d,
@@ -682,9 +791,9 @@ pub struct Physics3d {
     /// Colliders retirés depuis le dernier pas : leur fin de contact arrive après eux.
     removed_colliders: Vec<(rp::ColliderHandle, Option<(u64, bool)>)>,
     /// Entités vues (liées ou ignorées) : sert à repérer les disparitions sans tout relire.
-    known: HashSet<Entity>,
+    known: HashSet<Entity, EntityHash>,
     /// Entités ignorées, avec la raison (gardées tant qu'elles ne changent pas).
-    skipped: HashMap<Entity, (SortKey, PhysicsError)>,
+    skipped: HashMap<Entity, (SortKey, PhysicsError), EntityHash>,
     warnings: Vec<PhysicsError>,
     warnings_dirty: bool,
     /// Tick ECS de la dernière synchronisation (détection de changement).
@@ -728,6 +837,8 @@ pub struct Physics3d {
     /// Pilotes des sous-pas, dans l'ordre des entités.
     drivers: BTreeMap<Entity, Box<dyn PhysicsDriver>>,
     kinematic_moves: Vec<KinematicMove>,
+    /// Tampon des mêmes déplacements, pour un tick sans vrai pas.
+    glides: Vec<rp::KinematicGlide>,
     /// Durée du tick en cours (s).
     tick_dt: f32,
     /// Objets attachés les uns aux autres.
@@ -783,10 +894,10 @@ impl Reaction {
 impl Default for Physics3d {
     fn default() -> Self {
         Self {
-            world: rp::PhysicsWorld {
+            world: Box::new(rp::PhysicsWorld {
                 narrow_phase: rp::NarrowPhase::with_query_dispatcher(crate::boxes::Dispatcher),
                 ..rp::PhysicsWorld::default()
-            },
+            }),
             links: Default::default(),
             seen: Default::default(),
             contacts: Default::default(),
@@ -819,6 +930,7 @@ impl Default for Physics3d {
             scenery_revision: 0,
             drivers: Default::default(),
             kinematic_moves: Default::default(),
+            glides: Vec::new(),
             tick_dt: Default::default(),
             families: Default::default(),
             pairs: Default::default(),
@@ -996,6 +1108,12 @@ impl Physics3d {
         self.reactions.remove(&entity).unwrap_or_default()
     }
 
+    /// Vrai si le véhicule `entity` a reçu un choc qu'il n'a pas encore lu.
+    #[must_use]
+    pub fn has_reaction(&self, entity: Entity) -> bool {
+        self.reactions.contains_key(&entity)
+    }
+
     /// Rend `impulse` (N·s), reçue au point `at`, au véhicule cinématique `entity`, en plus de ce
     /// que les corps poussés lui renverront pendant le prochain pas : l'élan pris par un mur qui
     /// casse.
@@ -1126,25 +1244,49 @@ impl Physics3d {
         self.listened = world.contains_resource::<ContactKnocks>();
         self.prepare(world, &config);
         let active = self.handles.len();
+        let count = self.rhythm(dt, active, &config);
+        self.stats.substeps = count;
+        self.stats.glided = self.coast(count);
+        if self.stats.glided {
+            self.newborn = 0;
+            self.finish(world);
+            self.since = Some(world.increment_change_tick());
+            self.stats.threads = 1;
+            self.lines.stretch(world, &self.joints, &self.world);
+            self.count_up(
+                [started, synced_at, web_time::Instant::now()],
+                [synced, 0, removed],
+            );
+            return;
+        }
         let mut workers = std::mem::take(&mut self.workers);
         // Des morceaux encore emboîtés se touchent tous : leur premier pas est le plus lourd.
         let load = active + 3 * std::mem::take(&mut self.newborn);
         let ((stepped, written), threads) = workers.run(config.threads, load, || {
-            self.advance(world, dt, active, &config);
+            self.advance(world, dt, count);
             let stepped = web_time::Instant::now();
             (stepped, self.write_back_all(world))
         });
         self.workers = workers;
         self.stats.threads = threads;
         self.lines.stretch(world, &self.joints, &self.world);
+        self.count_up([started, synced_at, stepped], [synced, written, removed]);
+    }
+
+    /// Bilan du tick : début, fin de la recopie, fin du calcul ; corps recopiés, réécrits,
+    /// retirés.
+    fn count_up(&mut self, at: [web_time::Instant; 3], bodies: [usize; 3]) {
+        let [started, synced_at, stepped] = at;
+        let [synced, written_back, removed] = bodies;
         let done = web_time::Instant::now();
         self.stats = Physics3dStats {
             bodies: self.body_count(),
             active_bodies: self.world.islands.active_bodies().count(),
             synced,
-            written_back: written,
+            written_back,
             removed,
             substeps: self.stats.substeps,
+            glided: self.stats.glided,
             threads: self.stats.threads,
             reduced: self.stats.reduced,
             statics: self.static_count(),
@@ -1298,9 +1440,13 @@ impl Physics3d {
             self.families
                 .refresh(world, entry.entity, &mut self.family_changes);
             if let Some(c) = &entry.collider
-                && self
-                    .pairs
-                    .refresh(world, entry.entity, c.friction, c.restitution)
+                && self.pairs.refresh(
+                    world,
+                    entry.entity,
+                    c.friction,
+                    c.restitution,
+                    c.slide_ratio(),
+                )
                 && self.links.contains_key(&entry.entity)
             {
                 // Autre matière : le contact se recalcule, et un objet posé sur une pente
@@ -1331,7 +1477,9 @@ impl Physics3d {
                 let mut hooks = c.active_hooks();
                 hooks.set(
                     rp::ActiveHooks::MODIFY_SOLVER_CONTACTS,
-                    bouncing || self.pairs.contains(entity),
+                    bouncing
+                        || self.pairs.contains(entity)
+                        || link.collider_settings.sliding_friction.is_some(),
                 );
                 c.set_active_hooks(hooks);
             }
@@ -1386,9 +1534,14 @@ impl Physics3d {
         self.push_external_forces(world);
     }
 
-    /// Un tick de simulation, contacts signalés aux scripts.
-    fn advance(&mut self, world: &mut World, dt: f32, active: usize, config: &Physics3dConfig) {
-        self.stats.substeps = self.substeps(dt, active, config);
+    /// Un tick de simulation en `count` sous-pas, contacts signalés aux scripts.
+    fn advance(&mut self, world: &mut World, dt: f32, count: usize) {
+        self.substeps(dt, count);
+        self.finish(world);
+    }
+
+    /// Après le pas : forces oubliées, contacts et chocs signalés.
+    fn finish(&mut self, world: &mut World) {
         self.clear_external_forces();
         self.statics_changed = false;
         self.report_contacts(world);
@@ -1481,12 +1634,10 @@ impl Physics3d {
     }
 
     fn contact_rules(&self) -> ContactRules {
-        let p = &self.world.integration_parameters;
         ContactRules {
             families: self.families.clone(),
             pairs: self.pairs.clone(),
             gravity: self.world.gravity,
-            half_step: single(p.dt) * 0.5 / p.num_solver_iterations.max(1) as f32,
         }
     }
 
@@ -1532,8 +1683,9 @@ impl Physics3d {
         }
     }
 
-    /// Avance d'un tick de `dt` secondes en sous-pas égaux. Renvoie leur nombre.
-    fn substeps(&mut self, dt: f32, active: usize, config: &Physics3dConfig) -> usize {
+    /// Choisit le nombre de sous-pas égaux d'un tick de `dt` secondes et règle les contacts en
+    /// conséquence. Renvoie ce nombre.
+    fn rhythm(&mut self, dt: f32, active: usize, config: &Physics3dConfig) -> usize {
         // 50 ms à 60 Hz tombe juste : l'arrondi ne doit pas ajouter un sous-pas.
         let steps = |rate: f32| ((dt * rate - 1e-3).ceil() as usize).clamp(1, 64);
         let full = steps(config.substep_rate);
@@ -1563,6 +1715,44 @@ impl Physics3d {
         // Rapier serre quatre fois plus les contacts des corps mous : plus vite que les sous-pas, ce
         // ressort rend plus qu'il n'a reçu, et une balle de mousse roulait des minutes.
         p.soft_bodies.contact_stiffening = 1.0;
+        // Résolution directe jusqu'aux plus gros maillages permis : elle est gardée d'un pas à l'autre.
+        p.soft_bodies.fem.max_dense_dofs = 4000;
+        count
+    }
+
+    /// Tick où rien d'autre que des corps cinématiques n'est éveillé, et où ils ne s'approchent
+    /// de rien : les poser à leur place donne le même résultat qu'un vrai pas, pour bien moins
+    /// cher (cent voitures sur une route vide). Renvoie faux, sans avoir rien changé, s'il faut
+    /// un vrai pas.
+    fn coast(&mut self, count: usize) -> bool {
+        if self.new_bodies || !self.drivers.is_empty() {
+            return false;
+        }
+        let mut glides = std::mem::take(&mut self.glides);
+        glides.clear();
+        glides.extend(self.kinematic_moves.iter().map(|m| rp::KinematicGlide {
+            body: m.body,
+            before: if count == 1 {
+                m.from
+            } else {
+                m.at((count - 1) as f32 / count as f32)
+            },
+            to: m.to,
+        }));
+        // Rien ne bouge : autant d'appels que de sous-pas, pour laisser le même monde qu'eux.
+        let calls = if glides.is_empty() { count } else { 1 };
+        let done = (0..calls).all(|_| self.world.glide(&glides));
+        self.glides = glides;
+        if done {
+            self.reactions = std::mem::take(&mut self.owed);
+            self.knocks.quiet();
+        }
+        done
+    }
+
+    /// Avance d'un tick de `dt` secondes en `count` sous-pas égaux.
+    fn substeps(&mut self, dt: f32, count: usize) {
+        let h = dt / count as f32;
         self.reactions = std::mem::take(&mut self.owed);
         self.knocks.begin();
         let rules = self.contact_rules();
@@ -1573,14 +1763,7 @@ impl Physics3d {
             let t = i as f32 / count as f32;
             for m in &self.kinematic_moves {
                 if let Some(rb) = self.world.bodies.get_mut(m.body) {
-                    let next = if i == count {
-                        m.to
-                    } else {
-                        rp::Pose::from_parts(
-                            m.from.translation.lerp(m.to.translation, t.into()),
-                            m.from.rotation.slerp(m.to.rotation, t.into()),
-                        )
-                    };
+                    let next = if i == count { m.to } else { m.at(t) };
                     rb.set_next_kinematic_position(next);
                 }
             }
@@ -1600,7 +1783,6 @@ impl Physics3d {
             self.collect_reactions();
         }
         self.drivers = drivers;
-        count
     }
 
     /// Ajoute les impulsions de contact des corps dynamiques sur les véhicules cinématiques :
@@ -1824,9 +2006,13 @@ impl Physics3d {
                 "RigidBody3d sans Collider3d (ajouter un composant « Collider3d »)".to_owned(),
             );
         };
-        collider
-            .validate()
-            .map_err(|e| format!("Collider3d invalide : {e} ; formes : {SHAPES_3D}"))?;
+        // Forme déjà acceptée : rien à revoir.
+        let known = |l: &Link| l.collider_settings == *collider;
+        if !self.links.get(&entry.entity).is_some_and(known) {
+            collider
+                .validate()
+                .map_err(|e| format!("Collider3d invalide : {e} ; formes : {SHAPES_3D}"))?;
+        }
         if collider.shape.is_surface()
             && !collider.sensor
             && entry.body.is_some_and(|b| b.kind == BodyKind::Dynamic)
@@ -1873,6 +2059,7 @@ impl Physics3d {
         let Some(link) = self.links.get_mut(&entry.entity) else {
             return Ok(());
         };
+        link.id = entry.id;
         let seen = match link.body {
             Some(body) => self.seen.get_mut(body).unwrap_or(&mut link.placed),
             None => &mut link.placed,
@@ -1881,24 +2068,28 @@ impl Physics3d {
         let moved = before.position != t.position() || before.rotation != t.rotation;
         match (link.body, entry.body) {
             (Some(handle), Some(body)) => {
+                if body.kind == BodyKind::Kinematic {
+                    // Lu sans `get_mut`, qui compterait comme un changement à prendre en compte.
+                    let Some(rb) = self.world.bodies.get(handle).filter(|_| moved) else {
+                        return Ok(());
+                    };
+                    let (from, to) = (*rb.position(), pose(t));
+                    let jump = single((from.translation - to.translation).length());
+                    if jump <= TELEPORT_SPEED * self.tick_dt {
+                        self.kinematic_moves.push(KinematicMove {
+                            body: handle,
+                            from,
+                            to,
+                        });
+                    } else if let Some(rb) = self.world.bodies.get_mut(handle) {
+                        rb.set_position(to, true);
+                    }
+                    return Ok(());
+                }
                 let Some(rb) = self.world.bodies.get_mut(handle) else {
                     return Ok(());
                 };
-                if body.kind == BodyKind::Kinematic {
-                    if moved {
-                        let (from, to) = (*rb.position(), pose(t));
-                        let jump = single((from.translation - to.translation).length());
-                        if jump > TELEPORT_SPEED * self.tick_dt {
-                            rb.set_position(to, true);
-                        } else {
-                            self.kinematic_moves.push(KinematicMove {
-                                body: handle,
-                                from,
-                                to,
-                            });
-                        }
-                    }
-                } else if moved {
+                if moved {
                     rb.set_position(pose(t), true);
                 }
                 if body.kind == BodyKind::Dynamic {
@@ -1919,7 +2110,6 @@ impl Physics3d {
         if moved && link.is_scenery() {
             self.scenery_revision += 1;
         }
-        link.id = entry.id;
         Ok(())
     }
 
@@ -1936,13 +2126,15 @@ impl Physics3d {
         let t = &entry.transform;
         let mut hooks = rp::ActiveHooks::empty();
         // Seuls les objets qui rebondissent, ou d'une vraie matière, paient ces corrections.
-        let special = collider.restitution > 0.0 || has_matter;
+        let special =
+            collider.restitution > 0.0 || has_matter || collider.sliding_friction.is_some();
         hooks.set(rp::ActiveHooks::MODIFY_SOLVER_CONTACTS, special);
         hooks.set(
             rp::ActiveHooks::FILTER_CONTACT_PAIRS,
             self.families.contains(entry.entity),
         );
-        let shape = rp::ColliderBuilder::new(shape)
+        let hollow = (collider.hollow > 0.0).then(|| collider.hollow_mass(&shape));
+        let mut shape = rp::ColliderBuilder::new(shape)
             .friction(collider.friction.into())
             .restitution(collider.restitution.into())
             .density(collider.density.into())
@@ -1957,6 +2149,9 @@ impl Physics3d {
                 rp::ActiveCollisionTypes::default()
             })
             .active_hooks(hooks);
+        if let Some(mass) = hollow {
+            shape = shape.mass_properties(mass);
+        }
         let (body_handle, collider_handle) = match entry.body {
             Some(body) => {
                 let builder = match body.kind {
@@ -2035,6 +2230,11 @@ impl Physics3d {
 /// scène.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct KinematicMass(pub f32);
+
+/// Masse (kg) d'un joueur debout sur ses pieds, zéro en l'air : ce qu'un pont sent sous lui. Posé
+/// par le système qui fait marcher les joueurs ; ce n'est pas un composant de scène.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Footing(pub f32);
 
 /// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
 /// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène. Plusieurs
@@ -2134,6 +2334,10 @@ impl Physics3d {
     }
 }
 
+/// Monde physique vide, gardé pour remplacer le vrai pendant [`physics3d_step`].
+#[derive(Resource, Default)]
+struct Stand(Option<Box<Physics3d>>);
+
 /// Système exclusif : un pas de physique 3D par tick.
 pub fn physics3d_step(world: &mut World) {
     let dt = world
@@ -2142,12 +2346,23 @@ pub fn physics3d_step(world: &mut World) {
     let mut config = *world.get_resource_or_insert_with(Physics3dConfig::default);
     world.get_resource_or_insert_with(Physics3d::default);
     crate::controller::step_3d(world, dt);
-    world.resource_scope(|world, mut physics: Mut<Physics3d>| {
-        if let Some(budget) = physics.scene_budget(world) {
-            config.full_detail_bodies = budget.full_detail_bodies as usize;
-        }
-        physics.step(world, dt, config);
-    });
+    // Sorti du monde le temps du pas, un monde vide à sa place. `resource_scope` retirerait la
+    // ressource puis la remettrait : bien plus long, à chaque tick, que d'en échanger le contenu.
+    let mut stand = world.get_resource_or_insert_with(Stand::default);
+    let mut physics = stand.0.take().unwrap_or_default();
+    std::mem::swap(
+        &mut *physics,
+        &mut *world.get_resource_or_insert_with(Physics3d::default),
+    );
+    if let Some(budget) = physics.scene_budget(world) {
+        config.full_detail_bodies = budget.full_detail_bodies as usize;
+    }
+    physics.step(world, dt, config);
+    std::mem::swap(
+        &mut *physics,
+        &mut *world.get_resource_or_insert_with(Physics3d::default),
+    );
+    world.get_resource_or_insert_with(Stand::default).0 = Some(physics);
 }
 
 /// Enregistre « RigidBody3d » et « Collider3d ». Sans effet s'ils le sont déjà : plusieurs
@@ -2164,6 +2379,7 @@ pub fn register_physics3d_components(registry: &mut ComponentRegistry) -> Result
     registry.register::<Joints3d>("Joints3d")?;
     registry.register::<JointLine>("JointLine")?;
     registry.register::<PhysicsBudget>("PhysicsBudget")?;
+    registry.register::<crate::ImposedDrag>("ImposedDrag")?;
     crate::joints::link_entities(registry, "Joints3d");
     crate::world::register_controller(registry)
 }
@@ -2390,7 +2606,9 @@ mod tests {
             boxes.push(e);
         }
         let mut stats = Vec::new();
-        for tick in 0..300u64 {
+        // Assez long pour que la boule tombée de la pile s'arrête et s'endorme, quel que soit
+        // le tick où elle la quitte : il change avec l'arrondi des sinus de chaque système.
+        for tick in 0..600u64 {
             match tick {
                 60 => {
                     engine
@@ -2407,7 +2625,12 @@ mod tests {
                     engine.world.spawn((
                         EntityId(500),
                         Transform3d::from_xyz(2.0, 6.0, 0.5),
-                        RigidBody3d::new(BodyKind::Dynamic),
+                        // Sans frein, une boule qui quitte la pile roulerait sans fin.
+                        RigidBody3d {
+                            linear_damping: 0.5,
+                            angular_damping: 0.5,
+                            ..RigidBody3d::new(BodyKind::Dynamic)
+                        },
                         Collider3d::new(ColliderShape3d::Sphere { radius: 0.4 }),
                     ));
                     engine.world.get_mut::<Collider3d>(boxes[9]).unwrap().shape =

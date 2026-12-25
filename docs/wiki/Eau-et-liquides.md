@@ -55,6 +55,7 @@ Les couleurs et les reflets viennent aussi de mesures réelles ; `liquid_optics`
 | Tu dis | L'IA utilise |
 |---|---|
 | « Mets une source en haut de la colline » | `liquid_flow`, puis `liquid_source` |
+| « Verse du miel sur la table » | `liquid_source` ou `liquid_pour` avec `position` et `liquid`, sans autre réglage |
 | « Fais un barrage avec une vanne » | `liquid_gate` |
 | « Renverse un seau d'eau sur la table » | `liquid_pour` |
 | « Combien d'eau y a-t-il dans la cave ? » | `liquid_state` |

@@ -147,8 +147,11 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "run",
-            description: "Lance la simulation (logique à pas fixe, scripts).",
-            schema: object(json!({}), &[]),
+            description: "Lance la simulation (logique à pas fixe, scripts). `speed` règle la vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois ; les calculs restent les mêmes, seul leur rythme change.",
+            schema: object(
+                json!({ "speed": { "type": "number", "minimum": 0.01, "maximum": 4 } }),
+                &[],
+            ),
             permission: Run,
             hints: ToolHints::SET,
         },
@@ -199,7 +202,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_tick_profile",
-            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
+            description: "Profil CPU du tick logique (phase 98) : durée du tick (dernier, moyenne, p95, max sur les 100 derniers ticks) face au budget du pas fixe, puis chaque étape dans l'ordre d'exécution (systèmes : navigation, physique, scripts, animation…) avec sa part du tick. `ecs_ms` et `ecs_share` : temps et part de l'ECS autour des systèmes (lancement, conditions, commandes ; le parcours des objets reste compté dans les étapes). `top` : ne garder que les N étapes les plus chères. Lecture seule ; pour trouver ce qui ralentit la logique avant d'optimiser.",
             schema: object(json!({ "top": { "type": "integer", "minimum": 1 } }), &[]),
             permission: Read,
             hints: ToolHints::READ,
@@ -360,6 +363,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::character::defs());
     defs.extend(crate::anim::anim_tool_defs());
     defs.extend(crate::body::defs());
+    defs.extend(crate::gait::defs());
+    defs.extend(crate::flesh::defs());
     // Phase 25 : 2D avancée.
     defs.extend(crate::twod::defs());
     defs.extend(crate::code::code_tool_defs());
@@ -371,6 +376,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::audio::audio_tool_defs());
     defs.extend(crate::mixer::mixer_tool_defs());
     defs.extend(crate::audio_space::audio_space_tool_defs());
+    defs.extend(crate::sound_reference::sound_reference_tool_defs());
     defs.extend(crate::generation::defs());
     defs.extend(crate::gamegen::defs());
     defs.extend(crate::world::world_tool_defs());
@@ -387,6 +393,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::play::defs());
     // Phase 40 : déploiement et sauvegardes.
     defs.extend(crate::deploy::defs());
+    // Phase 192 : tableau de fidélité.
+    defs.extend(crate::fidelity::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
     // Phase 111 : cœur increvable.
@@ -418,11 +426,16 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::matter::defs());
     defs.extend(crate::fire::defs());
     defs.extend(crate::living_sky::defs());
+    defs.extend(crate::rain::defs());
+    defs.extend(crate::heavens::defs());
     defs.extend(crate::liquid::defs());
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
+    defs.extend(crate::ropes::defs());
     defs.extend(crate::destruction::defs());
+    defs.extend(crate::lab::defs());
+    defs.extend(crate::detail::defs());
     defs.extend(crate::structure::defs());
     defs.extend(crate::wind::defs());
     defs.extend(crate::space::defs());
@@ -441,6 +454,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::creator::defs());
     // Phase 147 : jeu sur téléphone.
     defs.extend(crate::mobile::defs());
+    // Phase 180 : écran de chargement.
+    defs.extend(crate::loading::defs());
     // Phase 86 : Greffe, les mods.
     defs.extend(crate::mods::defs());
     defs.extend(crate::mod_tools::defs());

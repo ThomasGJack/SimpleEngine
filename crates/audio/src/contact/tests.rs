@@ -172,3 +172,122 @@ fn glass_breaks_bright_wood_and_brick_break_dull() {
     );
     assert!(sound.samples.iter().all(|s| s.is_finite()));
 }
+
+/// Valeurs de 2 / (π·x·|Hₙ'(x)|²) intégrées à part, par les formules de Bessel.
+#[test]
+fn a_lobed_ring_is_as_silent_as_bessel_says() {
+    for (x, n, expected) in [
+        (0.37, 2, 6.829e-4),
+        (1.84, 4, 8.037e-3),
+        (2.405, 2, 1.0),
+        (2.9, 5, 2.957e-2),
+        (4.06, 6, 8.872e-2),
+    ] {
+        let found = super::body::lobed(x, n);
+        assert!((found / expected - 1.0).abs() < 0.01, "{x}, {n} : {found}");
+    }
+}
+
+fn plate(id: &str, size: Vec3) -> SoundBody {
+    let s = substance(id);
+    let mass = s.density * size.element_product();
+    SoundBody::new(s, Outline::Box(size), Some(mass), None)
+}
+
+#[test]
+fn a_held_or_resting_object_rings_shorter() {
+    let free = plate("steel", Vec3::new(0.3, 0.2, 0.004));
+    let first = |s: Support| free.supported(s).modes()[0];
+    let [hung, dropped, resting, held] = [
+        Support::Free,
+        Support::Dropped,
+        Support::Resting,
+        Support::Held,
+    ]
+    .map(first);
+    assert!(hung.t60() > 2.0 * dropped.t60());
+    assert!(dropped.t60() > resting.t60() && resting.t60() > held.t60());
+    assert!((hung.hz - held.hz).abs() < 1e-3, "la note ne change pas");
+}
+
+#[test]
+fn a_full_glass_sounds_lower_than_an_empty_one() {
+    let glass = SoundBody::new(
+        substance("glass"),
+        Outline::Tube(0.035, 0.1),
+        Some(0.2),
+        Some(0.002),
+    );
+    assert!(matches!(glass.form, Form::Vessel { .. }));
+    let note = |fill: f32| glass.filled(fill).modes()[0].hz;
+    assert!(note(0.5) < note(0.0) && note(0.5) > 0.9 * note(0.0));
+    assert!(note(1.0) < 0.8 * note(0.0), "{} {}", note(1.0), note(0.0));
+}
+
+#[test]
+fn twice_the_force_is_six_decibels_louder() {
+    let object = plate("aluminium", Vec3::new(0.4, 0.35, 0.002));
+    let hammer = SoundBody::new(substance("steel"), Outline::Ball(0.008), Some(0.0168), None);
+    let level = |v: f32| strike(&object, &hammer, v, 3).level;
+    let gain = level(1.0) - level(0.5);
+    // Plus vite, le contact est aussi plus bref : un peu plus que les 6 dB de la force.
+    assert!((6.0..8.0).contains(&gain), "{gain} dB");
+}
+
+#[test]
+fn a_stopped_ball_pushes_the_air_before_it_rings() {
+    let steel = substance("steel");
+    let shape = Outline::Ball(0.05);
+    let ball = SoundBody::new(steel, shape, Some(steel.density * shape.volume()), None);
+    let mut hit = strike(&ball, &floor("steel"), 1.0, 1);
+    hit.partials.clear();
+    let peak = hit.pressures().iter().fold(0.0_f32, |m, p| m.max(p.abs()));
+    // Arrêt instantané : ρ·c·v·a/r, en moyenne sur les directions.
+    let limit = 413.0 * 0.05 * hit.thuds[0].unwrap().speed / 3.0_f32.sqrt();
+    println!("{peak} Pa, au plus {limit}");
+    assert!(
+        peak < limit && peak > 0.1 * limit,
+        "{peak} Pa, au plus {limit}"
+    );
+}
+
+#[test]
+fn a_plate_is_louder_from_the_front_than_from_the_edge() {
+    let object = plate("steel", Vec3::new(0.3, 0.2, 0.003));
+    let seen = |facing| strike_seen(&object, &floor("concrete"), 1.0, 5, facing).level;
+    assert!(seen(Some(1.0)) > seen(None) && seen(None) > seen(Some(0.0)));
+}
+
+#[test]
+fn a_step_has_a_heel_then_a_toe_and_follows_weight_and_floor() {
+    let foot = |weight: f32, sole: &str| {
+        let library = Library::builtin().unwrap();
+        foot(sole.to_owned(), weight).body(library).unwrap()
+    };
+    let walk = heel_speed(1.4);
+    let rubber = foot(75.0, "rubber_floor");
+    let one = step(&rubber, &floor("concrete"), walk, 1);
+    let gap = one.toe.as_ref().unwrap().1;
+    assert!((0.08..0.15).contains(&gap), "{gap} s");
+    let running = step(&rubber, &floor("concrete"), heel_speed(4.0), 1);
+    assert!(running.toe.is_none());
+    let level =
+        |weight, sole: &str, ground: &str| step(&foot(weight, sole), &floor(ground), walk, 1).level;
+    for ground in ["concrete", WOOD, "steel", "carpet"] {
+        for sole in ["rubber_floor", "leather", "wood_oak_white_white"] {
+            let s = step(&foot(75.0, sole), &floor(ground), walk, 1);
+            println!(
+                "{sole} sur {ground} : {:.0} dB, talon {:.0} dB, {:.0} Hz",
+                s.level,
+                strike(&foot(75.0, sole), &floor(ground), walk, 1).level,
+                s.heel.brightness()
+            );
+        }
+        let heavier = level(110.0, "rubber_floor", ground) - level(50.0, "rubber_floor", ground);
+        println!("{ground} : {heavier:+.1} dB de 50 à 110 kg");
+        // Sur une dalle, un choc plus lourd dure plus longtemps sans être plus fort.
+        assert!(heavier > if ground == "concrete" { -1.0 } else { 2.0 });
+    }
+    // Un plancher résonne, une dalle non.
+    assert!(level(75.0, "rubber_floor", WOOD) > level(75.0, "rubber_floor", "concrete"));
+}

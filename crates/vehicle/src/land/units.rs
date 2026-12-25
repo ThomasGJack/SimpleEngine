@@ -18,6 +18,7 @@ use super::{arm, trailer};
 use crate::components::Vehicle;
 use crate::machine::Built;
 use crate::params::VehicleParams;
+use crate::solid::{any, kept};
 use crate::state::VehicleState;
 
 /// Modèle du tas de terre porté par un godet.
@@ -131,40 +132,51 @@ fn transform(from: DVec3, (at, q): (Vec3, Quat)) -> Transform3d {
 /// affiché de ceux que ce programme ne simule pas.
 pub(super) fn sync_units(world: &mut World, shown: &HashMap<Entity, LandState>) {
     let rails = world.get_resource::<Rails>().cloned().unwrap_or_default();
-    let mut wanted: Vec<(Entity, Arc<Built>, Vec<Transform3d>)> = world
-        .query::<(Entity, &Vehicle, &Transform3d, Option<&VehicleState>)>()
-        .iter(world)
-        .filter_map(|(e, v, t, s)| {
-            let VehicleParams::Built(b) = &v.params else {
-                return None;
-            };
-            if b.land.units.is_empty() {
-                return None;
-            }
-            let state = shown
-                .get(&e)
-                .copied()
-                .or_else(|| s.map(|s| s.land))
-                .unwrap_or_default();
-            // Mesurées depuis le véhicule, donc exactes loin du centre du monde. Seul un train
-            // se place dans le repère du monde, celui de sa voie.
-            let (from, near) = if b.land.train.is_some() {
-                (DVec3::ZERO, t.translation)
-            } else {
-                (t.position(), Vec3::ZERO)
-            };
-            let poses = b.unit_poses(near, t.quat(), &state, &rails.0);
-            let mut places: Vec<Transform3d> =
-                poses.into_iter().map(|p| transform(from, p)).collect();
-            for (place, unit) in places.iter_mut().zip(&b.land.units) {
-                if unit.kind == UnitKind::Soil {
-                    let arm = b.land.arm.as_ref();
-                    place.scale = arm.map_or(Vec3::ONE, |a| a.heap_size(&state.arm));
-                }
-            }
-            Some((e, b.clone(), places))
-        })
-        .collect();
+    type Carrier = (
+        Entity,
+        &'static Vehicle,
+        &'static Transform3d,
+        Option<&'static VehicleState>,
+    );
+    let mut wanted: Vec<(Entity, Arc<Built>, Vec<Transform3d>)> =
+        kept::<Carrier, (), _>(world, |query, world| {
+            query
+                .iter(world)
+                .filter_map(|(e, v, t, s)| {
+                    let VehicleParams::Built(b) = &v.params else {
+                        return None;
+                    };
+                    if b.land.units.is_empty() {
+                        return None;
+                    }
+                    let state = shown
+                        .get(&e)
+                        .copied()
+                        .or_else(|| s.map(|s| s.land))
+                        .unwrap_or_default();
+                    // Mesurées depuis le véhicule, donc exactes loin du centre du monde. Seul un train
+                    // se place dans le repère du monde, celui de sa voie.
+                    let (from, near) = if b.land.train.is_some() {
+                        (DVec3::ZERO, t.translation)
+                    } else {
+                        (t.position(), Vec3::ZERO)
+                    };
+                    let poses = b.unit_poses(near, t.quat(), &state, &rails.0);
+                    let mut places: Vec<Transform3d> =
+                        poses.into_iter().map(|p| transform(from, p)).collect();
+                    for (place, unit) in places.iter_mut().zip(&b.land.units) {
+                        if unit.kind == UnitKind::Soil {
+                            let arm = b.land.arm.as_ref();
+                            place.scale = arm.map_or(Vec3::ONE, |a| a.heap_size(&state.arm));
+                        }
+                    }
+                    Some((e, b.clone(), places))
+                })
+                .collect()
+        });
+    if wanted.is_empty() && !any::<VehicleUnit>(world) {
+        return;
+    }
     let mut have: HashMap<(Entity, usize), Entity> = world
         .query::<(Entity, &VehicleUnit)>()
         .iter(world)

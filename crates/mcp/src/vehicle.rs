@@ -15,14 +15,16 @@ use se_vehicle::controls::{BUTTON_NAMES, button_bit};
 use se_vehicle::damage::tools::mend_commands;
 use se_vehicle::equipment::tools;
 use se_vehicle::real::bench::{Bench, Road};
+use se_vehicle::real::reference::{Trial, drive};
 use se_vehicle::seats::{entity_of, plan_enter, plan_exit, vehicle_ids, vehicle_of};
 use se_vehicle::workshop::edit;
 use se_vehicle::workshop::{Place, edit::components_at};
 use se_vehicle::{
-    Built, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED, FLAG_IN_WATER, FLAG_STALL,
-    Ground, PRESETS, RealCarParams, Seated, Surface, VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi,
-    VehicleControls, VehicleKind, VehicleLights, VehicleParams, VehicleState, VehicleType,
-    WorldGround,
+    Built, FLAG_AIDS_OFF, FLAG_CRASHED, FLAG_ENGINE_OFF, FLAG_EXHAUSTED, FLAG_GROUNDED,
+    FLAG_IN_WATER, FLAG_STALL, Ground, PRESETS, RealCarParams, Seated, Surface,
+    VEHICLE_TYPE_EXTENSION, Vehicle, VehicleAi, VehicleControls, VehicleKind, VehicleLights,
+    VehicleParams, VehicleState, VehicleType, WHEEL_LABELS, WheelReport, WheelView, Wheels,
+    WorldGround, compare_to_reference,
 };
 use serde_json::{Map, Value, json};
 
@@ -96,7 +98,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "vehicle_equip",
-            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : off, pause, slow, fast ; `rear_wiper` ; `parking_brake`. `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
+            description: "Ouvre, règle ou commande l'équipement de la voiture `id` ; un champ absent ne change pas, et chaque mouvement prend le temps d'une vraie voiture. `doors` et `windows` : nombre de 0 (fermé) à 1 (ouvert) pour les quatre, liste [avant gauche, avant droite, arrière gauche, arrière droite], ou {\"fl\": 1, \"rr\": 0.5} ; `hood` et `trunk` : 0 à 1 ; `wipers` : auto (au capteur de pluie, par défaut), off, pause, slow, fast ; `rear_wiper` ; `parking_brake` ; `aids: false` coupe les aides à la conduite (antiblocage, antipatinage, correcteur de trajectoire, volant retenu au clavier ; en jeu, touche G). `gearbox` : automatic ou manual (voiture réaliste) ; en manuelle, `gear` : -1 marche arrière, 0 point mort, 1 à 8. `engine` : false coupe le moteur. `switches` : {\"sport\": true} et `knobs` : {\"volume\": 0.4}, par nom de bouton du modèle ; `press` enfonce un bouton et fait ce qu'il commande (window_fl, trunk, start, hazard, lights…). `cutaway: true` : carrosserie et carters transparents, pour voir vilebrequin, bielles, soupapes, pignons, direction et ressorts ; `slow_motion` : 0.01 montre le moteur cent fois plus lent sans changer la conduite. Sans champ : lit l'équipement. Renvoie l'équipement et les boutons du modèle (`controls`). Tout modèle dont les objets portent les bons noms s'anime : voir la page « Mécanique visible » du wiki. Annulable.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -104,9 +106,10 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                     "windows": {},
                     "hood": { "type": "number", "minimum": 0, "maximum": 1 },
                     "trunk": { "type": "number", "minimum": 0, "maximum": 1 },
-                    "wipers": { "type": "string", "enum": ["off", "pause", "slow", "fast"] },
+                    "wipers": { "type": "string", "enum": ["auto", "off", "pause", "slow", "fast"] },
                     "rear_wiper": { "type": "boolean" },
                     "parking_brake": { "type": "boolean" },
+                    "aids": { "type": "boolean" },
                     "gearbox": { "type": "string", "enum": ["automatic", "manual"] },
                     "gear": { "type": "integer", "minimum": -1, "maximum": 8 },
                     "engine": { "type": "boolean" },
@@ -213,9 +216,10 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
         ToolDef {
             name: "vehicle_bench",
             description: leak(format!(
-                "Banc d'essai, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Véhicule fait de pièces (vehicle_design), toutes familles : accélération, freinage, virage, soufflerie, bassin, vol stationnaire, inclinaison d'une moto, oscillation d'une remorque, arrêt d'un train, pivot d'une chenille ou levage d'un bras selon la famille, chaque mesure face à sa loi, et les courbes. Voiture réaliste, ou voiture en pièces avec une route précisée : mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture.",
+                "Banc d'essai, sans rien changer à la scène : `id` (véhicule de la scène), `type` (.sevehicle) ou `preset` ({}), réglages à essayer dans `params`. Véhicule fait de pièces (vehicle_design), toutes familles : accélération, freinage, virage, soufflerie, bassin, vol stationnaire, inclinaison d'une moto, oscillation d'une remorque, arrêt d'un train, pivot d'une chenille ou levage d'un bras selon la famille, chaque mesure face à sa loi, et les courbes. Voiture réaliste, ou voiture en pièces avec une route précisée : mesure l'accélération, le freinage, le virage à fond et `stops` freinages de suite (10 par défaut, 20 au plus) à `speed_kmh` (100 par défaut) sur `surface` ({}), route mouillée `wet` et enneigée `snow` de 0 à 1. Le freinage et le virage sont comparés aux lois du mouvement (v²/2µg pour l'arrêt, µg moins le report de charge en virage). Changer un réglage, relancer, comparer : c'est ainsi qu'on règle une voiture. `reference: true` compare la voiture à la vidéo de référence (berline à propulsion, preset « propulsion ») : charge, dérive et braquage roue par roue, accélération et passages de rapport, freinage, virage à 54 km/h et dos-d'âne, un tableau avec la valeur attendue et ce qui sort de la tolérance ; `trial` ({}) rend en plus chaque instant d'un de ses essais.",
                 presets.join(", "),
-                Surface::ALL.map(Surface::name).join(", ")
+                Surface::ALL.map(Surface::name).join(", "),
+                Trial::ALL.map(Trial::name).join(", ")
             )),
             schema: object(
                 json!({
@@ -227,12 +231,24 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
                     "surface": { "type": "string", "enum": Surface::ALL.map(Surface::name) },
                     "wet": { "type": "number", "minimum": 0, "maximum": 1 },
                     "snow": { "type": "number", "minimum": 0, "maximum": 1 },
-                    "stops": { "type": "integer", "minimum": 1, "maximum": 20 }
+                    "stops": { "type": "integer", "minimum": 1, "maximum": 20 },
+                    "reference": { "type": "boolean" },
+                    "trial": { "type": "string", "enum": Trial::ALL.map(Trial::name) }
                 }),
                 &[],
             ),
             permission: Read,
             hints: ToolHints::READ,
+        },
+        ToolDef {
+            name: "vehicle_show",
+            description: "Dessine sous chaque roue des voitures réalistes sa charge, ou la cache (touche F4 en jeu et dans l'éditeur) : une flèche d'autant plus haute que la roue porte, bleue quand elle est allégée, grise au repos, rouge quand elle est surchargée. Roues braquées, les axes des roues se dessinent jusqu'au centre du virage. Prendre ensuite un `screenshot`. Sans `on` : bascule. Ne change rien à la scène.",
+            schema: object(
+                json!({ "on": { "type": "boolean", "description": "true : montrer, false : cacher" } }),
+                &[],
+            ),
+            permission: Read,
+            hints: ToolHints::CHANGE,
         },
     ];
     defs.extend(crate::workshop::workshop_tool_defs());
@@ -240,6 +256,7 @@ pub fn vehicle_tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::vehicle_damage::damage_tool_defs());
     defs.extend(crate::cabin::cabin_tool_defs());
     defs.extend(crate::engine_sound::engine_sound_tool_defs());
+    defs.extend(crate::tyres::tyre_tool_defs());
     defs
 }
 
@@ -294,14 +311,6 @@ pub(crate) fn arg_between(
     }
 }
 
-/// Roues d'une voiture, dans l'ordre du moteur.
-const WHEEL_NAMES: [&str; 4] = [
-    "avant gauche",
-    "avant droite",
-    "arrière gauche",
-    "arrière droite",
-];
-
 /// Pression d'un pneu au manomètre (bars), à sa température du moment.
 fn tyre_pressure(p: &RealCarParams, c: &se_vehicle::CarState, wheel: usize) -> f64 {
     if c.is_burst(wheel) {
@@ -325,7 +334,7 @@ fn car_status(p: &RealCarParams, s: &VehicleState) -> Value {
         "rpm": f64::from(c.rpm.round()),
         "gas": round2(c.gas),
         "brake": round2(c.brake),
-        "wheel_order": WHEEL_NAMES,
+        "wheel_order": WHEEL_LABELS,
         "wheel_kmh": c.wheel_speed.map(|w| round2(w * p.wheel_radius * 3.6)),
         "tyre_temp_c": round(c.tyre_temp),
         "tyre_wear_percent": percent(c.tyre_wear),
@@ -374,6 +383,7 @@ fn flag_names(flags: u8) -> Vec<&'static str> {
         (FLAG_EXHAUSTED, "exhausted"),
         (FLAG_ENGINE_OFF, "engine_off"),
         (FLAG_STALL, "stalled"),
+        (FLAG_AIDS_OFF, "aids_off"),
     ]
     .into_iter()
     .filter(|(f, _)| flags & f != 0)
@@ -479,6 +489,9 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
         let lights = world.get::<VehicleLights>(entity).copied();
         value["lights"] = to_value(&lights.unwrap_or_default())?;
     }
+    if let Some(w) = Wheels::read(world, entity) {
+        value["wheels"] = rounded(to_value(&WheelReport::all(&w.params, &w.wheels))?);
+    }
     match &vehicle.params {
         VehicleParams::Plane(_) => {
             value["throttle"] = json!(round2(state.throttle));
@@ -520,6 +533,37 @@ fn status_of(world: &mut World, id: EntityId) -> Result<Value, String> {
     Ok(value)
 }
 
+/// Tableau de `params` face à la vidéo de référence, et les instants d'un essai demandé.
+fn against_reference(name: &str, params: &VehicleParams, args: &Map<String, Value>) -> Out {
+    let table = compare_to_reference(params)?;
+    let held = table.lines.iter().filter(|l| l.ok).count();
+    let summary = format!(
+        "{name} : {held} mesures sur {} dans la tolérance de la référence",
+        table.lines.len()
+    );
+    let mut value = rounded(to_value(&table)?);
+    value["vehicle"] = json!(name);
+    value["summary"] = json!(summary);
+    if let (Some(trial), Some(car)) = (args.get("trial").and_then(Value::as_str), params.real_car())
+    {
+        let moments: Vec<Value> = drive(car, Trial::named(trial)?, false)
+            .iter()
+            .step_by(if matches!(trial, "bump" | "one_wheel") {
+                4
+            } else {
+                2
+            })
+            .map(|m| {
+                let mut v = to_value(m)?;
+                v["wheels"] = to_value(&WheelReport::all(car, &m.wheels))?;
+                Ok(rounded(v))
+            })
+            .collect::<Result<_, String>>()?;
+        value["trial"] = json!({ "name": trial, "moments": moments });
+    }
+    Ok((vec![json_text(&value)], summary))
+}
+
 impl ToolContext<'_> {
     pub(crate) fn call_vehicle(
         &mut self,
@@ -545,6 +589,7 @@ impl ToolContext<'_> {
             "vehicle_drive" => self.vehicle_drive(client, args),
             "vehicle_status" => self.vehicle_status(args),
             "vehicle_bench" => self.vehicle_bench(args),
+            "vehicle_show" => self.vehicle_show(args),
             "vehicle_damage" => self.vehicle_damage(args),
             "vehicle_equip" => self.vehicle_equip(client, args),
             "vehicle_damage_settings" => self.vehicle_damage_settings(client, args),
@@ -807,13 +852,13 @@ impl ToolContext<'_> {
             .get("wheel")
             .and_then(Value::as_str)
             .unwrap_or("toutes");
-        let wheels = match WHEEL_NAMES.iter().position(|n| *n == wheel.trim()) {
+        let wheels = match WHEEL_LABELS.iter().position(|n| *n == wheel.trim()) {
             Some(i) => i..i + 1,
             None if wheel.trim() == "toutes" => 0..4,
             None => {
                 return Err(format!(
                     "roue « {wheel} » inconnue ; choix : {}, toutes",
-                    WHEEL_NAMES.join(", ")
+                    WHEEL_LABELS.join(", ")
                 ));
             }
         };
@@ -836,7 +881,7 @@ impl ToolContext<'_> {
                 if car.is_burst(i) {
                     return Err(format!(
                         "le pneu {} est éclaté : ajouter `repair: true` pour le changer",
-                        WHEEL_NAMES[i]
+                        WHEEL_LABELS[i]
                     ));
                 }
                 car.tyre_air[i] = se_vehicle::real::tyre::air_for(p.tyre_pressure, pressure);
@@ -1126,6 +1171,11 @@ impl ToolContext<'_> {
             Some(patch) => params.merged(patch)?,
             None => params,
         };
+        if args.get("reference").and_then(Value::as_bool) == Some(true)
+            || args.contains_key("trial")
+        {
+            return against_reference(&name, &params, args);
+        }
         let road_test = ["surface", "wet", "snow", "stops"]
             .iter()
             .any(|a| args.contains_key(*a));
@@ -1165,6 +1215,22 @@ impl ToolContext<'_> {
         value["surface"] = json!(road.surface.name());
         value["summary"] = json!(summary);
         Ok((vec![json_text(&value)], summary))
+    }
+
+    fn vehicle_show(&mut self, args: &Map<String, Value>) -> Out {
+        let world = &mut self.engine.world;
+        let on = match args.get("on").filter(|v| !v.is_null()) {
+            Some(v) => v
+                .as_bool()
+                .ok_or("argument « on » invalide : true ou false attendu")?,
+            None => !WheelView::is_on(world),
+        };
+        world.insert_resource(WheelView(on));
+        let what = if on { "affichées" } else { "cachées" };
+        Ok((
+            vec![json_text(&json!({ "on": on }))],
+            format!("charges des roues {what}"),
+        ))
     }
 
     fn vehicle_status(&mut self, args: &Map<String, Value>) -> Out {

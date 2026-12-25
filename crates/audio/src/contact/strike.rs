@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use super::body::{AIR_IMPEDANCE, Form, HIGHEST, bounded};
+use super::body::{AIR_IMPEDANCE, AIR_SPEED, Form, HIGHEST, bounded};
 use super::{Burst, SoundBody};
 
 /// Fréquence d'échantillonnage des sons calculés (Hz).
@@ -10,7 +10,7 @@ pub const RATE: u32 = 48_000;
 /// Pression de référence des décibels (Pa).
 pub(super) const QUIET: f32 = 2e-5;
 /// Durée sur laquelle l'oreille juge un niveau (s) : pondération « Fast » des sonomètres.
-const FAST: f32 = 0.125;
+pub(super) const FAST: f32 = 0.125;
 /// Durée maximale d'un son de choc (s).
 const LONGEST: f32 = 3.0;
 /// Durée de la boucle d'un frottement (s), et de son raccord.
@@ -32,6 +32,48 @@ pub struct Partial {
     pub pressure: f32,
 }
 
+/// Coup d'air d'un objet arrêté net : sa masse change de vitesse d'un bloc et pousse l'air
+/// devant elle, avant même de vibrer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Thud {
+    /// Rayon de la boule de même volume (m).
+    pub radius: f32,
+    /// Changement de vitesse (m/s).
+    pub speed: f32,
+}
+
+/// Coup d'air calculé au plus (s) : au-delà, la poussée est trop lente pour s'entendre. Sans
+/// cette borne, un objet au poids absurde figeait la partie pendant dix secondes.
+const LONGEST_THUD: f32 = 2.0;
+
+impl Thud {
+    /// Pression à 1 m, échantillon par échantillon, pour un choc de `contact` secondes.
+    ///
+    /// Boule rigide qui accélère, solution exacte au loin : ρ·c·v·(a/r)·cos θ, à travers un
+    /// passe-haut du second ordre accordé sur le temps que met le son à la traverser. La
+    /// direction est prise en moyenne (cos² θ = 1/3).
+    fn pressure(self, contact: f32) -> impl Iterator<Item = f32> {
+        let rate = RATE as f32;
+        let cross = self.radius / AIR_SPEED;
+        let push = AIR_IMPEDANCE * self.speed * self.radius / 3.0_f32.sqrt();
+        // Passe-haut s²T² / (2 + 2sT + s²T²), transformée bilinéaire.
+        let k = 2.0 * rate * cross;
+        let (k2, all) = (k * k, 2.0 + 2.0 * k + k * k);
+        let (g, a1, a2) = (k2 / all, 2.0 * (2.0 - k2) / all, (2.0 - 2.0 * k + k2) / all);
+        let secs = (contact + 12.0 * cross).min(LONGEST_THUD);
+        let mut x = [0.0_f32; 2];
+        let mut y = [0.0_f32; 2];
+        (0..(secs * rate) as usize + 2).map(move |i| {
+            let t = (i as f32 / rate / contact.max(1e-6)).min(1.0);
+            let v = 0.5 - 0.5 * (PI * t).cos();
+            let out = g * (v - 2.0 * x[0] + x[1]) - a1 * y[0] - a2 * y[1];
+            x = [v, x[0]];
+            y = [out, y[0]];
+            push * out
+        })
+    }
+}
+
 /// Choc calculé, avant d'en faire un son.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Strike {
@@ -41,6 +83,8 @@ pub struct Strike {
     pub contact: f32,
     /// Bruit des grains d'un sol meuble : fréquence (Hz), durée (s), amplitude (Pa).
     pub grains: Option<[f32; 3]>,
+    /// Coups d'air des deux objets.
+    pub thuds: [Option<Thud>; 2],
     /// Niveau à 1 m (dB).
     pub level: f32,
     seed: u32,
@@ -71,7 +115,7 @@ impl Dice {
     }
 }
 
-fn decibels(pressure: f32) -> f32 {
+pub(super) fn decibels(pressure: f32) -> f32 {
     20.0 * (pressure / QUIET).max(1e-3).log10()
 }
 
@@ -85,7 +129,7 @@ pub fn contact_time(mass: f32, radius: f32, modulus: f32, speed: f32) -> f32 {
 
 /// Part de l'élan qui excite une vibration de `hz` : spectre d'une demi-sinusoïde de `time`
 /// secondes, lissé au-delà de son premier creux.
-fn pulse(hz: f32, time: f32) -> f32 {
+pub(super) fn pulse(hz: f32, time: f32) -> f32 {
     let x = 2.0 * hz * time;
     if x < 1.5 && (x - 1.0).abs() > 1e-3 {
         ((PI * x / 2.0).cos() / (1.0 - x * x)).abs()
@@ -114,6 +158,19 @@ const FASTEST: f32 = 1000.0;
 /// vibrations, jamais leur hauteur.
 #[must_use]
 pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
+    strike_seen(a, b, speed, seed, None)
+}
+
+/// Comme [`strike`], entendu d'une direction : `facing` va de 0 (dans le plan de l'objet plat)
+/// à 1 (face à lui). `None` : moyenne de toutes les directions.
+#[must_use]
+pub fn strike_seen(
+    a: &SoundBody,
+    b: &SoundBody,
+    speed: f32,
+    seed: u32,
+    facing: Option<f32>,
+) -> Strike {
     let speed = bounded(speed, [1e-3, FASTEST]);
     let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9) | 1);
     let (radius, modulus, mass) = meeting(a, b);
@@ -133,13 +190,23 @@ pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
             let place = (PI * dice.next()).sin().max(0.1);
             let velocity = momentum * pulse(mode.hz, contact) * place / mode.mass;
             vibration += 0.5 * mode.count * mode.mass * velocity * velocity;
+            // Deux faces en opposition : 3·cos² θ en énergie, 1 en moyenne sur la sphère.
+            let aim = facing.map_or(1.0, |f| {
+                (1.0 - mode.beam + mode.beam * 3.0 * f * f).max(0.0).sqrt()
+            });
             partials.push(Partial {
                 hz: mode.hz,
                 decay: mode.decay,
-                pressure: velocity * mode.radiation,
+                pressure: velocity * mode.radiation * aim,
             });
         }
     }
+    let thuds = [a, b].map(|body| {
+        (body.mass.is_finite() && grain <= 0.0).then(|| Thud {
+            radius: body.girth(),
+            speed: momentum / body.mass,
+        })
+    });
     // Le reste de l'énergie du choc part en rebond et en écrasement.
     let available = VIBRATION_SHARE * 0.5 * mass * speed * speed;
     let limit = (available / vibration.max(1e-30)).sqrt().min(1.0);
@@ -156,12 +223,18 @@ pub fn strike(a: &SoundBody, b: &SoundBody, speed: f32, seed: u32) -> Strike {
         let pressure = (energy / secs * AIR_IMPEDANCE / (4.0 * PI)).sqrt();
         [hz, secs, pressure]
     });
-    let heard: f32 = partials.iter().map(|p| energy(p, FAST)).sum::<f32>() / FAST
+    let puff: f32 = thuds
+        .iter()
+        .flatten()
+        .map(|t| t.pressure(contact).map(|p| p * p).sum::<f32>() / RATE as f32)
+        .sum();
+    let heard: f32 = (partials.iter().map(|p| energy(p, FAST)).sum::<f32>() + puff) / FAST
         + grains.map_or(0.0, |[_, secs, p]| p * p * (secs / FAST).min(1.0));
     Strike {
         partials,
         contact,
         grains,
+        thuds,
         level: decibels(heard.sqrt()),
         seed: dice.0,
     }
@@ -184,7 +257,9 @@ pub fn shatter(shard: &SoundBody, burst: Burst, seed: u32) -> Strike {
     let s = &shard.substance;
     let size = match shard.form {
         Form::Plate { a, .. } => a,
-        Form::Bar { length, .. } | Form::Shell { length, .. } => length,
+        Form::Bar { length, .. }
+        | Form::Shell { length, .. }
+        | Form::Vessel { height: length, .. } => length,
         Form::Ball { radius } => 2.0 * radius,
         Form::Block { size } | Form::Crate { size, .. } => size.abs().max_element(),
     };
@@ -229,17 +304,31 @@ pub fn shatter(shard: &SoundBody, burst: Burst, seed: u32) -> Strike {
         partials,
         contact: release,
         grains: None,
+        thuds: [None; 2],
         level: decibels(heard.sqrt()),
         seed: dice.0,
     }
 }
 
 /// ∫p² d'une vibration pendant `secs` secondes (Pa²·s).
-fn energy(p: &Partial, secs: f32) -> f32 {
+pub(super) fn energy(p: &Partial, secs: f32) -> f32 {
     p.pressure * p.pressure / (4.0 * p.decay) * (1.0 - (-2.0 * p.decay * secs).exp())
 }
 
 impl Strike {
+    /// Vibrations données d'avance, après un contact de `contact` secondes.
+    pub(crate) fn ringing(partials: Vec<Partial>, contact: f32) -> Self {
+        let heard = partials.iter().map(|p| energy(p, FAST)).sum::<f32>() / FAST;
+        Self {
+            partials,
+            contact,
+            grains: None,
+            thuds: [None; 2],
+            level: decibels(heard.sqrt()),
+            seed: 1,
+        }
+    }
+
     /// Durée mise pour perdre 60 dB (s), toutes vibrations réunies.
     #[must_use]
     pub fn t60(&self) -> f32 {
@@ -277,6 +366,12 @@ impl Strike {
     /// Calcule le son.
     #[must_use]
     pub fn render(&self) -> Rendered {
+        normalize(self.pressures(), self.level)
+    }
+
+    /// Pression à 1 m (Pa), échantillon par échantillon.
+    #[must_use]
+    pub fn pressures(&self) -> Vec<f32> {
         let rate = RATE as f32;
         let peak = self
             .partials
@@ -324,6 +419,11 @@ impl Strike {
         for (i, s) in samples[..rise].iter_mut().enumerate() {
             *s *= (PI / 2.0 * i as f32 / rise as f32).sin().powi(2);
         }
+        for thud in self.thuds.iter().flatten() {
+            for (s, p) in samples.iter_mut().zip(thud.pressure(self.contact)) {
+                *s += p;
+            }
+        }
         if let Some([hz, secs, pressure]) = self.grains {
             add_grains(&mut samples, &mut dice, hz, secs, pressure);
         }
@@ -332,7 +432,7 @@ impl Strike {
         for (i, s) in samples[length - fade..].iter_mut().enumerate() {
             *s *= 1.0 - i as f32 / fade as f32;
         }
-        normalize(samples, self.level)
+        samples
     }
 }
 

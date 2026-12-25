@@ -142,7 +142,7 @@ pub fn mixer_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "world_sounds",
-            description: "Sons du monde du jeu en cours : derniers chocs, pas et casses (matières, vitesse, niveau en dB à 1 m, objet qui l'a fait), frottements qui durent, volumes en place. Tout objet physique sonne sans script ni fichier, d'après son RealMaterial, sa forme et son poids ; composant ContactSound pour changer ou couper un objet (volume, material, wall).",
+            description: "Sons du monde du jeu en cours : derniers chocs, pas et casses (matières, vitesse, niveau en dB à 1 m, objet qui l'a fait), frottements qui durent, volumes en place. Tout objet physique sonne sans script ni fichier, d'après son RealMaterial, sa forme et son poids ; composant ContactSound pour changer ou couper un objet (volume, material, wall, fill pour un verre ou une bouteille plus ou moins pleins ; sur un personnage : material pour la semelle, weight en kg).",
             schema: object(
                 json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 64 } }),
                 &[],

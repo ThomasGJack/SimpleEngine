@@ -28,6 +28,10 @@ pub struct GameScenes {
     unsaved: Option<(String, String)>,
     /// Gravité du projet, remise à chaque changement de scène.
     gravity: Option<Value>,
+    /// Scène du lancement : là où ramène « Retour au menu ».
+    first: Option<String>,
+    /// Nombre de scènes ouvertes depuis le lancement.
+    opened: u64,
     state: State,
 }
 
@@ -71,6 +75,8 @@ pub fn start_scenes(
         registry: registry.clone(),
         unsaved,
         gravity,
+        first: current.clone(),
+        opened: 0,
         state: State {
             current,
             next: None,
@@ -91,10 +97,50 @@ pub fn stop_scenes(world: &mut World) {
 /// La scène en cours a été ouverte autrement que par un script (outil `load_scene`).
 pub fn scene_opened(world: &mut World, path: &str) {
     if let Some(mut scenes) = world.get_resource_mut::<GameScenes>() {
+        scenes.opened += 1;
         scenes.state = State {
             current: Some(path.to_owned()),
             next: None,
         };
+    }
+}
+
+/// Où en sont les scènes du jeu (écran de chargement).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SceneTurn {
+    /// Scène du lancement.
+    pub first: Option<String>,
+    /// Scène jouée.
+    pub current: Option<String>,
+    /// Scène demandée, ouverte au tick suivant.
+    pub next: Option<String>,
+    /// Nombre de scènes ouvertes depuis le lancement : augmente à chaque changement.
+    pub opened: u64,
+}
+
+/// Scène jouée, demandée, et nombre de changements.
+#[must_use]
+pub fn scene_turn(world: &World) -> SceneTurn {
+    world
+        .get_resource::<GameScenes>()
+        .map(|s| SceneTurn {
+            first: s.first.clone(),
+            current: s.state.current.clone(),
+            next: s.state.next.as_ref().map(|n| n.scene.clone()),
+            opened: s.opened,
+        })
+        .unwrap_or_default()
+}
+
+/// Demande de revenir à la scène du lancement (« Retour au menu » de l'écran de chargement).
+pub fn return_to_first_scene(world: &mut World) {
+    if let Some(mut scenes) = world.get_resource_mut::<GameScenes>()
+        && let Some(scene) = scenes.first.clone()
+    {
+        scenes.state.next = Some(Next {
+            scene,
+            keep: Vec::new(),
+        });
     }
 }
 
@@ -119,6 +165,7 @@ pub(crate) fn game_state(world: &mut World) -> Value {
 pub(crate) fn resume_game(world: &mut World, state: &Value) -> Result<(), String> {
     if let Some(mut scenes) = world.get_resource_mut::<GameScenes>() {
         scenes.state.next = None;
+        scenes.opened += 1;
         if let Some(scene) = state["scene"].as_str() {
             scenes.state.current = Some(scene.to_owned());
         }
@@ -167,6 +214,17 @@ pub(crate) const FUNCTIONS: Functions = &[
             "if scene.current() then scene.restart() end",
         ),
         restart,
+    ),
+    (
+        api(
+            "scene",
+            "speed",
+            &[("speed", "number")],
+            "",
+            "Vitesse du jeu en solo : 1 normale, 0.5 deux fois plus lente, 0.1 dix fois (de 0.01 à 4). Tout ralentit ensemble, physique comprise, et le résultat reste le même. Sans effet en ligne.",
+            "scene.speed(0.5)\nscene.speed(1)",
+        ),
+        speed,
     ),
     (
         api(
@@ -308,6 +366,11 @@ fn load(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value,
     Ok(Value::Null)
 }
 
+fn speed(world: &mut World, _: &ComponentRegistry, a: &Args<'_>) -> Result<Value, String> {
+    let speed = a.number("speed").ok_or("« speed » : nombre attendu")?;
+    se_core::GameSpeed::set(world, speed).map(|()| Value::Null)
+}
+
 fn restart(world: &mut World, _: &ComponentRegistry, _: &Args<'_>) -> Result<Value, String> {
     ask_restart(world).map(|()| Value::Null)
 }
@@ -382,6 +445,7 @@ pub(crate) fn switch_system(world: &mut World) {
                 .get_resource_or_insert_with(PlayerData::default)
                 .enter_scene(&next.scene);
             if let Some(mut scenes) = world.get_resource_mut::<GameScenes>() {
+                scenes.opened += 1;
                 scenes.state.current = Some(next.scene);
             }
         }

@@ -5,7 +5,7 @@ use se_ecs::world::World;
 use se_net::{NetId, NetPose, ServerWalker, WalkMove, WalkState};
 use se_physics::{
     CharacterConfig, CharacterInput, CharacterPush, CharacterState, CharacterView, Collider3d,
-    ColliderShape3d, CollisionLayer, GravityZones, Physics, Physics3d,
+    ColliderShape3d, CollisionLayer, Footing, GravityZones, Physics, Physics3d,
 };
 use se_wind::WindField;
 
@@ -55,6 +55,7 @@ impl ServerCharacters {
         for input in &walk.inputs[..walk.count] {
             let mut wanted = intent(*input, speed, true);
             wanted.air = air_at(wind, &config, feet_of(&out.pose), out.state.crouched);
+            face(&mut out.pose, &mut wanted, Some(&config), &out.state, dt);
             let (step, feet) = physics.move_character_exact(
                 &config,
                 out.pose.feet(),
@@ -64,7 +65,6 @@ impl ServerCharacters {
                 Some(walk.avatar),
             );
             out.pose.set_feet(feet);
-            face(&mut out.pose, *input);
             out.state = step.state;
             out.pushes.extend(step.pushes);
             out.carried += step.carried;
@@ -148,6 +148,16 @@ impl ServerWalker for ServerCharacters {
             for (walk, walked) in moves.iter_mut().zip(&walked) {
                 let crouched = walk.state.crouched;
                 store(world, walk, walked);
+                let weight = if walked.state.grounded {
+                    self.config.character.mass
+                } else {
+                    0.0
+                };
+                if world.get::<Footing>(walk.avatar) != Some(&Footing(weight))
+                    && let Ok(mut avatar) = world.get_entity_mut(walk.avatar)
+                {
+                    avatar.insert(Footing(weight));
+                }
                 if walk.state.crouched != crouched {
                     fit_capsule(world, walk, &self.config.character);
                 }

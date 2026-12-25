@@ -6,7 +6,7 @@
 //! tick : le moment du premier contact est cherché le long du pas, puis la fin du pas est
 //! refaite avec les vitesses d'après le choc.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::entity::Entity;
 use se_ecs::prelude::Resource;
@@ -22,6 +22,7 @@ use crate::hull::{SIDES, VehicleHull, turned};
 use crate::impact::{BODY_FRICTION, Body, collide};
 use crate::params::VehicleParams;
 use crate::physics::wrap_angle;
+use crate::solid::kept;
 use crate::state::VehicleState;
 
 /// Écart de position (m) entre deux instants essayés le long d'un pas.
@@ -387,32 +388,59 @@ pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>,
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
-    let mut found: Vec<(EntityId, Car)> = world
-        .query::<(
-            Entity,
-            &EntityId,
-            &Vehicle,
-            &VehicleState,
-            Option<&ScriptedMotion>,
-            Option<&VehicleShell>,
-            Option<&VehicleHull>,
-        )>()
-        .iter(world)
-        .map(|(entity, id, v, state, driven, shell, hull)| {
-            let hull = hull
-                .cloned()
-                .unwrap_or_else(|| VehicleHull::of_params(&v.params));
-            let mut car = Car::new(entity, v.params.clone(), hull, *state, driven.is_some());
-            car.stiffness = shell.map_or(1.0, |s| s.stiffness);
-            (*id, car)
-        })
-        .collect();
+    // Les places d'abord : une voiture loin des autres n'est pas recopiée.
+    type Shape = (
+        Entity,
+        &'static EntityId,
+        &'static Vehicle,
+        &'static VehicleState,
+        Option<&'static VehicleHull>,
+    );
+    let mut found: Vec<(EntityId, Entity, Spot)> = kept::<Shape, (), _>(world, |query, world| {
+        let spot = |(entity, id, v, state, hull): (_, &EntityId, &Vehicle, _, Option<_>)| {
+            let reach = hull.map_or_else(
+                || VehicleHull::of_params(&v.params).reach(),
+                VehicleHull::reach,
+            );
+            (*id, entity, Spot::new(state, reach))
+        };
+        query.iter(world).map(spot).collect()
+    });
+    found.sort_unstable_by_key(|f| f.0);
+    let spots: Vec<Spot> = found.iter().map(|f| f.2).collect();
+    let pairs = near_pairs(&spots, dt);
     let mut hits = Vec::new();
     let mut crashes = Vec::new();
-    if found.len() > 1 {
-        found.sort_unstable_by_key(|(id, _)| *id);
-        let mut cars: Vec<Car> = found.into_iter().map(|(_, car)| car).collect();
-        let pairs = near_pairs(&cars, dt);
+    if !pairs.is_empty() {
+        // Seules celles qui ont une voisine sont recopiées ; elles gardent leur ordre.
+        let mut place = vec![usize::MAX; spots.len()];
+        for &(i, j) in &pairs {
+            (place[i], place[j]) = (0, 0);
+        }
+        for (rank, p) in place.iter_mut().filter(|p| **p == 0).enumerate() {
+            *p = rank;
+        }
+        let pairs: Vec<_> = pairs.iter().map(|&(i, j)| (place[i], place[j])).collect();
+        let shared = &*world;
+        let mut cars: Vec<Car> = found
+            .iter()
+            .zip(&place)
+            .filter(|(_, p)| **p != usize::MAX)
+            .filter_map(|(&(_, entity, _), _)| {
+                let v = shared.get::<Vehicle>(entity)?;
+                let hull = shared
+                    .get::<VehicleHull>(entity)
+                    .cloned()
+                    .unwrap_or_else(|| VehicleHull::of_params(&v.params));
+                let state = *shared.get::<VehicleState>(entity)?;
+                let driven = shared.get::<ScriptedMotion>(entity).is_some();
+                let mut car = Car::new(entity, v.params.clone(), hull, state, driven);
+                car.stiffness = shared
+                    .get::<VehicleShell>(entity)
+                    .map_or(1.0, |s| s.stiffness);
+                Some(car)
+            })
+            .collect();
         // Tour où chaque voiture a bougé pour la dernière fois, et où chaque paire a été vue :
         // deux voitures immobiles depuis ne se touchent toujours pas.
         let mut stirred = vec![0usize; cars.len()];
@@ -467,16 +495,36 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
     world.insert_resource(VehicleHits(hits));
 }
 
+/// Place d'une voiture : de quoi savoir qui est près de qui.
+#[derive(Clone, Copy)]
+struct Spot {
+    x: f32,
+    exact: DVec3,
+    velocity: Vec3,
+    reach: f32,
+}
+
+impl Spot {
+    fn new(state: &VehicleState, reach: f32) -> Self {
+        Self {
+            x: state.position.x,
+            exact: state.exact(),
+            velocity: state.velocity,
+            reach,
+        }
+    }
+}
+
 /// Paires assez proches pour se toucher pendant le pas, en ordre croissant.
-fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
+fn near_pairs(cars: &[Spot], dt: f32) -> Vec<(usize, usize)> {
     let mut spans: Vec<(f32, f32, usize)> = cars
         .iter()
         .enumerate()
         .map(|(i, c)| {
             // Une marge pour les voitures poussées par un choc du même pas.
             let r = c.reach + 0.5;
-            let x = c.state.position.x;
-            let back = x - c.state.velocity.x * dt;
+            let x = c.x;
+            let back = x - c.velocity.x * dt;
             (x.min(back) - r, x.max(back) + r, i)
         })
         .collect();
@@ -488,9 +536,8 @@ fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
                 break;
             }
             let (a, b) = (&cars[i], &cars[j]);
-            let reach =
-                a.reach + b.reach + 1.0 + (a.state.velocity - b.state.velocity).length() * dt;
-            let gap = (a.state.exact() - b.state.exact()).as_vec3();
+            let reach = a.reach + b.reach + 1.0 + (a.velocity - b.velocity).length() * dt;
+            let gap = (a.exact - b.exact).as_vec3();
             if Vec2::new(gap.x, gap.z).length_squared() < reach * reach {
                 pairs.push((i.min(j), i.max(j)));
             }

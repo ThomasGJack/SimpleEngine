@@ -1,7 +1,7 @@
 //! « Ciel et météo » dans l'inspecteur (phase 159), pour l'entité de l'`Environment` : nuages,
 //! averses et orages. Mêmes outils que l'IA (`set_sky`, `add_weather`, `remove_weather`), donc
 //! mêmes commandes annulables. « Saisons » (phase 162) règle la date, le climat et la vitesse de
-//! l'année par les outils `season_*`.
+//! l'année par les outils `season_*`. « Ciel réel » (phase 211) est dans `heavens`.
 
 use egui::{RichText, Ui};
 use se_command::EntityId;
@@ -17,7 +17,7 @@ use super::Viewer;
 #[derive(Default)]
 pub struct SkySection {
     pending: Option<(EntityId, CloudCover)>,
-    message: String,
+    pub(super) message: String,
 }
 
 fn kind_name(kind: WeatherSystemKind) -> &'static str {
@@ -85,6 +85,22 @@ impl Viewer<'_> {
         egui::CollapsingHeader::new("Ciel et météo")
             .default_open(true)
             .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let hint = "Tout s'enchaîne en jeu : le vent, la pluie, les flaques, puis la \
+                                route qui sèche";
+                    if ui.button("Faire pleuvoir").on_hover_text(hint).clicked() {
+                        self.sky_tool("make_it_rain", json!({ "thunder": false, "mm_h": 10 }));
+                    }
+                    let hint = "Un orage entier passe sur la scène, du premier coup de tonnerre \
+                                jusqu'au soleil revenu";
+                    if ui
+                        .button("Faire venir un orage")
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        self.sky_tool("make_it_rain", json!({}));
+                    }
+                });
                 let Some(sky) = sky else {
                     ui.label("Ciel simple : la même météo partout.");
                     if ui.button("Passer au ciel vivant").clicked() {
@@ -94,6 +110,7 @@ impl Viewer<'_> {
                 };
                 self.living_sky_ui(ui, id, (&env, &sky));
             });
+        self.heavens_ui(ui, &env);
         self.seasons_ui(ui, &env);
         if !self.ui_state.sky.message.is_empty() {
             ui.label(RichText::new(&self.ui_state.sky.message).color(color::warn()));

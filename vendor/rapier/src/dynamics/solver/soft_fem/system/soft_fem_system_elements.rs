@@ -1,7 +1,9 @@
 //! The element state of a FEM soft body and the `SoftFemSystem` that owns it.
 
 use super::super::soft_fem_sparse::{BlockMatrix, ConjugateGradient};
+use super::soft_fem_system_lines::Lines;
 use crate::alloc_prelude::*;
+use crate::dynamics::solver::soft_constraint::narrow::Narrow;
 use crate::dynamics::solver::soft_constraint::soft_element_constraint::{
     MAX_CONSTRAINT_PARTICLES, StrainMatrix, StrainVector,
 };
@@ -92,8 +94,6 @@ pub(crate) struct SoftFemSystem {
     pub(super) matrix: BlockMatrix,
     pub(super) cg: ConjugateGradient,
     pub(super) cells: Vec<FemCell>,
-    /// SimpleEngine: the cells of the previous step (their buffer is reused).
-    pub(super) old_cells: Vec<FemCell>,
     /// Slots of every cell's `(DIM+1)²` blocks, row-major over its particles.
     pub(super) cell_blocks: Vec<[u32; CELL_BLOCKS]>,
     pub(super) volume_cells: Vec<FemVolumeCell>,
@@ -135,7 +135,7 @@ pub(crate) struct SoftFemSystem {
     /// The column responses of the step (see [`Self::load_particle`]): per loaded particle, `DIM`
     /// axis-major responses `A_step⁻¹ (e_p ⊗ axis)` of `num_particles` vectors each, plus every
     /// particle's column index (`u32::MAX`: not loaded).
-    pub(super) columns: Vec<Vector>,
+    pub(super) columns: Vec<Narrow>,
     pub(super) column_of: Vec<u32>,
     pub(super) num_columns: usize,
     /// SimpleEngine: the columns already solved, among the `num_columns` loaded ones.
@@ -143,6 +143,26 @@ pub(crate) struct SoftFemSystem {
     /// SimpleEngine: the state the kept operator was assembled at (see [`Self::operator_holds`]).
     pub(super) kept: Vec<KeptCell>,
     pub(super) kept_dt: Real,
+    /// SimpleEngine: how the body as a whole turned: `body` since the start, `kept_body` when
+    /// `matrix` was assembled, `step_body` when `step_matrix` was. A body that turns without
+    /// changing shape keeps its matrix: `A = Q A_kept Qᵀ`, `Q = body kept_body⁻¹`.
+    pub(super) body: Rotation,
+    pub(super) kept_body: Rotation,
+    pub(super) step_body: Rotation,
+    /// SimpleEngine: right-hand side in the frame of the kept matrix.
+    pub(super) turned: Vec<Vector>,
+    /// SimpleEngine: the elastic stiffness alone, in the pattern of `matrix`.
+    pub(super) stiffness: Vec<Matrix>,
+    /// SimpleEngine: the particles around the centre of mass when `matrix` was assembled, and the
+    /// current ones in that same frame with their cells' deformation gradients.
+    pub(super) kept_position: Vec<Vector>,
+    pub(super) turned_position: Vec<Vector>,
+    /// SimpleEngine: change of a cell, in strain or in radians, up to which it follows its tangent
+    /// instead of being computed again (`0`: always computed), the lines, and whether the last
+    /// assembly went through them.
+    pub(super) slack: Real,
+    pub(super) lines: Lines,
+    pub(super) on_line: bool,
     pub(super) kept_zeta: Real,
     /// SimpleEngine: bumped by every assembly of `matrix`; `step_version` is the one `step_matrix`
     /// and its factorization come from, `columns_version` the one of `columns`.
@@ -151,9 +171,17 @@ pub(crate) struct SoftFemSystem {
     pub(super) columns_version: u64,
 }
 
-/// SimpleEngine: a cell as the kept operator saw it.
+/// SimpleEngine: a cell as the kept operator saw it, and the line it follows since; everything in
+/// the frame of the matrix.
 #[derive(Copy, Clone, Debug)]
 pub(super) struct KeptCell {
+    /// Rotation and tangent at the assembly.
+    pub(super) turn: Matrix,
+    pub(super) tangent: StrainMatrix,
+    /// Last exact state: the exact stress minus the one the kept stiffness gives there, rotation,
+    /// strain and side.
+    pub(super) offset: Matrix,
     pub(super) rotation: Rotation,
     pub(super) strain: StrainVector,
+    pub(super) inverted: bool,
 }

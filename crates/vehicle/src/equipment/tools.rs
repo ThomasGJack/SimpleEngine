@@ -113,13 +113,14 @@ impl VehicleEquipment {
             "start" => self.engine = !self.engine,
             "wipers" => {
                 self.wipers = match self.wipers {
-                    Wipers::Off => Wipers::Pause,
+                    Wipers::Auto | Wipers::Off => Wipers::Pause,
                     Wipers::Pause => Wipers::Slow,
                     Wipers::Slow => Wipers::Fast,
                     Wipers::Fast => Wipers::Off,
                 };
             }
             "rear_wiper" => self.rear_wiper = !self.rear_wiper,
+            "aids" | "esp" => self.aids = !self.aids,
             "handbrake" => self.parking_brake = !self.parking_brake,
             "hazard" => {
                 lights.turn = if lights.turn == Turn::Hazard {
@@ -198,7 +199,7 @@ pub fn equip_command(
     let mut asked = asked.clone();
     let press = asked.remove("press").filter(|v| !v.is_null());
     if asked.is_empty() && press.is_none() {
-        return Err("rien à changer : donner doors, windows, hood, trunk, wipers, rear_wiper, parking_brake, gearbox, gear, engine, switches, knobs, cutaway, slow_motion ou press".into());
+        return Err("rien à changer : donner doors, windows, hood, trunk, wipers, rear_wiper, parking_brake, aids, gearbox, gear, engine, switches, knobs, cutaway, slow_motion ou press".into());
     }
     let mut next = old.merged(&asked)?;
     if next.gearbox == Gearbox::Manual || next.gear != old.gear {

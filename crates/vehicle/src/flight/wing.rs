@@ -8,7 +8,7 @@
 
 use glam::Vec3;
 
-use super::foil::{Foil, FoilSetting, control_effect, ground_effect, lift_slope};
+use super::foil::{Foil, FoilCoefficients, FoilSetting, control_effect, ground_effect, lift_slope};
 
 /// Traînée de profil d'une aile.
 pub const WING_DRAG: f32 = 0.012;
@@ -163,8 +163,20 @@ impl Wing {
     /// Effort de l'air sur le panneau dont le quart de corde est en `at`.
     #[must_use]
     pub fn load(&self, at: Vec3, air: &WingAir) -> WingLoad {
-        let mut load = WingLoad::default();
         let foil = self.foil();
+        self.load_of(at, air, |angle, setting| foil.coefficients(angle, setting))
+    }
+
+    /// Comme [`Self::load`], avec les coefficients d'un profil mesuré : `polar` les donne pour
+    /// un angle d'attaque (rad, de −π à π).
+    #[must_use]
+    pub fn load_of(
+        &self,
+        at: Vec3,
+        air: &WingAir,
+        polar: impl Fn(f32, &FoilSetting) -> FoilCoefficients,
+    ) -> WingLoad {
+        let mut load = WingLoad::default();
         let out = self.along.cross(self.normal);
         let length = self.length();
         let chord = self.area / length.max(1e-4);
@@ -200,7 +212,7 @@ impl Wing {
                 induced,
             };
             let angle = (-above).atan2(ahead) + self.incidence - air.downwash;
-            let c = foil.coefficients(crate::physics::wrap_angle(angle), &setting);
+            let c = polar(crate::physics::wrap_angle(angle), &setting);
             let press = 0.5 * air.density * speed2 * area;
             let speed = speed2.sqrt();
             let back = -(self.along * ahead + self.normal * above) / speed;

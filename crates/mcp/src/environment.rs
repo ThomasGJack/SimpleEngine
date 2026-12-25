@@ -34,7 +34,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_weather",
-            description: "Change la météo (nuages, pluie, orage, brouillard, neige). Sur un serveur, tous les clients la reçoivent. Annulable.",
+            description: "Change la météo (nuages, pluie, orage, brouillard, neige). Pour une averse ou un orage complet, qui arrive, passe et laisse la route sécher : make_it_rain. Sur un serveur, tous les clients la reçoivent. Annulable.",
             schema: object(
                 json!({ "weather": { "type": "string", "enum": weathers } }),
                 &["weather"],
@@ -90,6 +90,7 @@ pub(crate) fn describe(env: &Environment) -> Value {
         "roughness": env.roughness,
         "snow": env.snow,
         "sun_height": env.sun_height(),
+        "real_place": env.year.and_then(|y| y.place).is_some(),
         "weathers": Weather::ALL.map(Weather::name),
         "seasons": Season::ALL.map(Season::name),
     })
@@ -106,7 +107,7 @@ impl ToolContext<'_> {
     }
 
     /// Applique `change` à l'environnement (créé s'il manque) via une commande annulable.
-    fn edit_environment(
+    pub(crate) fn edit_environment(
         &mut self,
         client: &str,
         tool: &str,

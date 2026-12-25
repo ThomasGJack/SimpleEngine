@@ -282,5 +282,6 @@ pub fn register_vehicle_components(registry: &mut ComponentRegistry) -> Result<(
         se_ecs::link_id(v.get_mut("owner"), map);
     });
     registry.register::<RailTrack>("RailTrack")?;
+    registry.register::<crate::skid::TyreEffects>("TyreEffects")?;
     Ok(())
 }

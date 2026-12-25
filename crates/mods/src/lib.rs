@@ -46,7 +46,7 @@ pub use manifest::{
 pub use net::{
     ClientMod, DownloadedMods, MOD_ARCHIVE_DIR, MOD_LIST_FILE, MOD_LIST_VERSION, ModPolicy,
     ServerModEntry, ServerModList, ServerMods, cached_archive, cleanup_mod_data, download_mods,
-    fetch_mod_list, migrate_mod_data, publish_server_mods,
+    download_mods_with, fetch_mod_list, migrate_mod_data, publish_server_mods,
 };
 pub use order::{LoadOrder, dependency_graph, load_order};
 pub use pack::{
