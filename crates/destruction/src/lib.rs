@@ -12,6 +12,7 @@ mod burden;
 pub mod components;
 pub mod geometry;
 pub mod ground;
+pub mod lab;
 pub mod pattern;
 pub mod persist;
 pub mod rebar;
