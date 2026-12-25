@@ -87,6 +87,7 @@ mod populate;
 mod proc;
 mod quality;
 mod race;
+mod rain;
 mod reliability;
 mod render;
 mod replaced;

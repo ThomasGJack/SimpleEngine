@@ -34,7 +34,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "set_weather",
-            description: "Change la météo (nuages, pluie, orage, brouillard, neige). Sur un serveur, tous les clients la reçoivent. Annulable.",
+            description: "Change la météo (nuages, pluie, orage, brouillard, neige). Pour une averse ou un orage complet, qui arrive, passe et laisse la route sécher : make_it_rain. Sur un serveur, tous les clients la reçoivent. Annulable.",
             schema: object(
                 json!({ "weather": { "type": "string", "enum": weathers } }),
                 &["weather"],

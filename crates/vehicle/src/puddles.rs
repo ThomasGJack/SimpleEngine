@@ -181,6 +181,14 @@ fn cell_of(at: DVec2, corner: DVec2) -> Option<usize> {
     (inside(q.x) && inside(q.y)).then(|| q.y as usize * TRACKS + q.x as usize)
 }
 
+/// Sol sec autour de `at`, lu dans le décor.
+#[must_use]
+pub(crate) fn patch(world: &World, at: DVec2) -> WetGround {
+    let key = key_of(at);
+    let shapes = around(key).map(|k| Arc::new(Shape::read(world, k)));
+    Tile::new(key, shapes.collect()).ground
+}
+
 impl Puddles {
     /// L'affichage montre aussi l'eau autour de `eye` (X, Z).
     pub fn watch(&mut self, eye: DVec2) {

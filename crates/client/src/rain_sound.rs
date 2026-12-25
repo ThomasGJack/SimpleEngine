@@ -189,7 +189,9 @@ fn heard(world: &mut World) -> RainSound {
         return RainSound::default();
     };
     let ear = se_audio::find_listener(world).position;
-    let rain = SkyNow::new(&sky, &env).sample(ear.x.into(), ear.z.into()).rain;
+    let rain = SkyNow::new(&sky, &env)
+        .sample(ear.x.into(), ear.z.into())
+        .rain;
     if rain <= 0.0 {
         return RainSound::default();
     }

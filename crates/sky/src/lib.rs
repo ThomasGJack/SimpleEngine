@@ -10,6 +10,7 @@ mod air;
 mod clouds;
 mod drops;
 mod map;
+mod plan;
 mod soil;
 mod storm;
 mod thunder;
@@ -22,6 +23,7 @@ pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound, win
 pub use clouds::{Cell, Outflow, Updrafts, air_of, cells, outflows, presence, velocity_of};
 pub use drops::{DropField, fall_speed, mean_diameter, rate_of};
 pub use map::SkyMap;
+pub use plan::{Plan, Wanted, summon};
 pub use soil::{Basins, Budget, Ground, GroundKind, Puddle, Soil, relief, wall_rain, wet_color};
 pub use storm::{LONGEST_FLASH, MEDIAN_KILOAMPS, Strike, Stroke, strikes};
 pub use thunder::{HEARD_WITHIN, THUNDER_RATE, Thunder};
