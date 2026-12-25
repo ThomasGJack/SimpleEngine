@@ -2673,7 +2673,10 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Glissement compté comme de l'adhérence | Jusqu'à 1 cm/s | Le solveur laisse ce peu de jeu à un objet poussé d'un coup ; il lui faisait perdre son frottement de départ dès 92 % de la force |
 | Objets creux | `hollow` ne change que l'inertie | Le poids reste celui de `density` : passer un objet de plein à creux ne change qu'une chose à la fois |
 | Traînée, eau et aile des essais | Portées par les objets de l'essai (`ImposedDrag`, `PhysicsTrial`), eau à 1000 kg/m³ dans le projet | Le jeu garde ses lois : air à 1,204 kg/m³, traînée selon la forme et la vitesse, eau à 998,2 kg/m³ |
+| Scène sans `Environment` | Toujours pas d'air, sauf si un objet porte `ImposedDrag` : l'air y est alors calme | Donner un coefficient de traînée et ne voir aucun effet serait un piège. Les dix scènes n'ont pas d'`Environment` : ni vent, ni brume, ni soleil de midi devant une caméra à 80 m |
 | Poids d'un objet posé sans réglage | 100 kg/m³ dans l'éditeur et par MCP, ou la matière réelle de l'objet ; un fichier ou un script qui n'en dit rien garde 1 | Caisses et ballons des essais font 40 à 85 kg/m³. Changer la valeur des fichiers aurait alourdi cent fois les objets des jeux existants |
 | Test d'effondrement d'un immeuble (phase 160) | Le chaînage voisin de la partie qui tombe peut casser ou non | Des gravats le frôlent : selon le tick de départ, il cassait déjà deux fois sur huit avant le changement du vol, trois fois sur huit après |
+
+**Avion posé sans réglage.** Il quitte la piste à 28,3 m/s, et celui de l'atelier à 35,4 m/s ; l'essai 09 attend 30.
 
 **Écarts expliqués.** La feuille A4 de l'essai 01 met 5,9 s dans l'air au lieu de 5,1 : la référence lui impose un balancement et une dérive ; à plat, avec la même traînée, la formule donne 5,9 s. Dans l'essai 06, les boules roulent après l'impact, alors que la référence les fige. Dans l'essai 07, le solveur de la référence est en 2D : seul le nombre de caisses emportées se compare.

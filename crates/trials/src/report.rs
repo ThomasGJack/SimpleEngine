@@ -59,7 +59,7 @@ impl Gap {
             curve.push([time, *value, wanted]);
             let error = (value - wanted).abs();
             // Une valeur qui n'est pas un nombre est le pire des écarts.
-            if !(error <= worst.error) {
+            if error.is_nan() || error > worst.error {
                 worst = Self {
                     time,
                     measured: *value,

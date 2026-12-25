@@ -23,10 +23,10 @@
     {
       "components": {
         "DirectionalLight": {
-          "direction": [-0.35, -1.0, -0.6],
+          "direction": [-0.45, -0.75, -0.9],
           "color": [1.0, 0.97, 0.92],
-          "intensity": 3.0,
-          "ambient": [0.18, 0.2, 0.24],
+          "intensity": 2.4,
+          "ambient": [0.2, 0.2, 0.2],
           "shadows": true
         },
         "Name": "Soleil"
@@ -34,17 +34,1696 @@
     },
     {
       "components": {
-        "Environment": {
-          "time_of_day": 12.0,
-          "day_length": 1440.0,
-          "weather": "clear",
-          "wind": [0.0, 0.0],
-          "season": "summer",
-          "snow": 0.0,
-          "gusts": 0.0,
-          "roughness": 0.05
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.5, 0.78, 1.0, 1.0]
         },
-        "Name": "Air immobile"
+        "Name": "Ciel",
+        "Transform3d": {
+          "translation": [200.0, 150.0, -120.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1600.0, 700.0, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-60.0, 150.0, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-63.0, 149.2, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-56.8, 149.1, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-46.0, 205.62306, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-49.0, 204.82306, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-42.8, 204.72307, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-32.0, 171.24612, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-35.0, 170.44612, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-28.8, 170.34613, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-18.0, 226.86917, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-21.0, 226.06917, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-14.8, 225.96918, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-4.0, 192.49225, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-7.0, 191.69225, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [-0.79999995, 191.59225, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [10.0, 158.1153, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [7.0, 157.31529, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [13.2, 157.2153, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [24.0, 213.73836, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [21.0, 212.93835, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [27.2, 212.83836, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [38.0, 179.36143, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [35.0, 178.56143, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [41.2, 178.46144, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [52.0, 234.98448, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [49.0, 234.18448, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [55.2, 234.08449, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [66.0, 200.60753, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [63.0, 199.80753, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [69.2, 199.70753, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [80.0, 166.23059, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [77.0, 165.43059, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [83.2, 165.3306, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [94.0, 221.85367, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [91.0, 221.05367, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [97.2, 220.95367, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [108.0, 187.47673, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [105.0, 186.67673, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [111.2, 186.57674, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [122.0, 153.09978, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [119.0, 152.29977, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [125.2, 152.19978, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [136.0, 208.72287, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [133.0, 207.92287, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [139.2, 207.82288, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [150.0, 174.34587, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [147.0, 173.54587, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [153.2, 173.44588, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [164.0, 229.96896, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [161.0, 229.16896, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [167.2, 229.06897, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [178.0, 195.59206, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [175.0, 194.79205, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [181.2, 194.69206, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [192.0, 161.21507, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [189.0, 160.41507, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [195.2, 160.31508, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [206.0, 216.83817, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [203.0, 216.03816, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [209.2, 215.93817, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [220.0, 182.46117, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [217.0, 181.66116, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [223.2, 181.56117, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [234.0, 238.08426, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [231.0, 237.28426, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [237.2, 237.18427, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [248.0, 203.70735, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [245.0, 202.90735, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [251.2, 202.80736, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [262.0, 169.33035, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [259.0, 168.53035, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [265.2, 168.43036, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [276.0, 224.95346, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [273.0, 224.15346, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [279.2, 224.05347, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [290.0, 190.57654, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [287.0, 189.77654, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [293.2, 189.67654, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [304.0, 156.19955, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [301.0, 155.39955, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [307.2, 155.29956, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [318.0, 211.82265, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [315.0, 211.02264, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [321.2, 210.92265, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [332.0, 177.44574, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [329.0, 176.64574, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [335.2, 176.54575, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [346.0, 233.06883, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [343.0, 232.26883, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [349.2, 232.16884, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [360.0, 198.69174, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [357.0, 197.89174, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [363.2, 197.79175, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [374.0, 164.31485, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [371.0, 163.51485, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [377.2, 163.41486, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [388.0, 219.93793, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [385.0, 219.13792, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [391.2, 219.03793, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [402.0, 185.56104, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [399.0, 184.76103, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [405.2, 184.66104, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [416.0, 151.18411, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [413.0, 150.38411, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [419.2, 150.28412, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [430.0, 206.80704, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [427.0, 206.00703, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [433.2, 205.90704, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [444.0, 172.43013, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [441.0, 171.63013, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [447.2, 171.53014, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [458.0, 228.05322, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [455.0, 227.25322, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [461.2, 227.15323, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [472.0, 193.67632, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [469.0, 192.87631, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [475.2, 192.77632, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [486.0, 159.29941, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [8.0, 4.8, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [483.0, 158.4994, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [6.0, 3.6000001, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.95, 0.95, 0.95, 1.0]
+        },
+        "Name": "Nuage",
+        "Transform3d": {
+          "translation": [489.2, 158.39941, -60.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [5.5, 3.3000002, 2.0]
+        }
       }
     },
     {
@@ -87,14 +1766,238 @@
     {
       "components": {
         "Model3d": {
-          "model": "models/vehicles/plane.glb",
-          "tint": [1.0, 1.0, 1.0, 1.0]
+          "model": "@sphere",
+          "tint": [0.8, 0.8, 0.8, 1.0]
         },
         "Name": "Visuel",
         "Transform3d": {
-          "translation": [0.0, 220.0, 0.0],
+          "translation": [1.8, 220.2, 0.0],
           "rotation": [0.0, 0.0, 0.0],
-          "scale": [2.0, 2.0, 2.0]
+          "scale": [9.2, 2.6, 2.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.8, 0.8, 0.8, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4, 220.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [13.2, 1.44, 1.24]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.03, 0.12, 0.42, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.8, 220.24, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [10.8, 0.32, 2.38]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.02, 0.02, 0.04, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.9, 221.44, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.4, 1.0, 2.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.8, 0.8, 0.8, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.9, 221.44, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.2, 1.04, 2.04]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.8, 0.8, 0.8, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [1.0, 222.06, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [3.2, 0.28, 22.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.03, 0.12, 0.42, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-8.1, 221.9, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.7, 3.0, 0.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.03, 0.12, 0.42, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-8.0, 220.7, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.8, 0.16, 6.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.03, 0.12, 0.42, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [6.4, 220.2, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 0.68, 0.68]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.02, 0.02, 0.04, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [6.6, 220.2, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.1, 3.6, 0.28]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.2, 218.9, 1.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.18, 1.4, 0.18]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.2, 218.9, -1.2],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.18, 1.4, 0.18]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.6, 218.9, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.18, 1.2, 0.18]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.02, 0.02, 0.04, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.2, 218.44, 1.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.88, 0.32, 0.88]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.02, 0.02, 0.04, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.2, 218.44, -1.8],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.88, 0.32, 0.88]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.02, 0.02, 0.04, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [4.6, 218.4, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.8, 0.28, 0.8]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.9, 220.9, 3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.16, 3.0, 0.12]
         }
       }
     }
