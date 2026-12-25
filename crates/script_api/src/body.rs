@@ -73,7 +73,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             &[("id", "EntityId")],
             "{seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?",
             "Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.",
-            "body.study(self, \"skin\")\nlocal m = body.measure(self)\nif m then log.info(\"force\", m.peak_ground_force) end",
+            "local cascadeur: EntityId?\n\nfunction on_start(self: EntityId)\n    cascadeur = entity.create({ Transform3d = {}, Model3d = { model = \"models/corps_reference.glb\" } })\n    body.study(cascadeur, \"skin\")\n    body.fall(cascadeur, \"flat\")\nend\n\nfunction on_tick(self: EntityId, dt: number)\n    local m = if cascadeur then body.measure(cascadeur) else nil\n    if m then\n        log.info(\"force au sol\", m.ground_force, \"N\")\n    end\nend",
         ),
         measure,
     ),

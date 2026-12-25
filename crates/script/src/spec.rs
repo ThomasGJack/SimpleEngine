@@ -1243,6 +1243,7 @@ pub const API_MODULES: &[(&str, &str)] = &[
         "liquid",
         "Liquides réels : cuves, lacs, flottaison, reflets",
     ),
+    ("body", "Corps humain : chair, muscles, chutes de référence"),
     ("gas", "Gaz réels : pression, fuites, vérins, explosions"),
     ("heat", "Chaleur et feu : allumer, éteindre, mesurer"),
     (

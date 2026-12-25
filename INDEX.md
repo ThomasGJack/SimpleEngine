@@ -975,6 +975,7 @@ Tests, outils et données :
 | `crates/client/examples/perf_bench.rs` | Phase 63 : `cargo run --release -p client --example perf_bench -- [--scene S] [--ticks N] [--out R.seperf] [--check R.seperf] [--threshold P]` (métriques `tick`, `rendu`, `gpu`) |
 | `crates/server/tests/tactile_en_ligne.rs` | Partie en ligne jouée au doigt avec un vrai serveur : marcher, ramasser |
 | `crates/client/examples/banc_jeu.rs` | Temps de chaque passe sur la scène d'un vrai jeu, caméra et voitures en mouvement : `cargo run --release -p client --example banc_jeu -- --project dossier [--scene S] [--quality low,high] [--size 1600x900] [--frames 120] [--set '{json}'] [--png dossier] [--at x,z]` ; `--at` : caméra immobile, pour voir si la mémoire vidéo tient la scène |
+| `crates/client/examples/banc_chair.rs` | Coût de la chair et des muscles : des corps tombent puis restent au sol, chair montrée puis cachée : `cargo run --release -p client --example banc_chair -- [--bodies 10,100] [--size 1920x1080] [--quality high] [--png dossier]` |
 | `crates/client/examples/banc_lumiere.rs` | Phase 121 : temps de chaque passe sur les scènes de `assets/scenes/lumiere/`, `cargo run --release -p client --example banc_lumiere -- [--quality ultra,medium] [--scene S] [--size 1920x1080] [--frames 120]` |
 | `crates/client/tests/tactile132.rs` | Phase 132 : Pong et Arène joués au doigt, gyroscope, réglages gardés |
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |

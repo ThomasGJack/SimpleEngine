@@ -14,6 +14,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [physics](#physics) : Rayons, vitesses, poussées, articulations (13)
 - [material](#material) : Matériaux réels : poids, frottement, son, aspect (5)
 - [liquid](#liquid) : Liquides réels : cuves, lacs, flottaison, reflets (9)
+- [body](#body) : Corps humain : chair, muscles, chutes de référence (4)
 - [gas](#gas) : Gaz réels : pression, fuites, vérins, explosions (7)
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
@@ -980,6 +981,63 @@ Eau en un point, vagues comprises : sous l'eau ou non, hauteur de la surface, pr
 ```lua
 if liquid.at({ 0, 1, 0 }).wet then
     log.info("la tête est sous l'eau")
+end
+```
+
+## body
+
+Corps humain : chair, muscles, chutes de référence.
+
+### body.fall
+
+`body.fall(id: EntityId, fall: "trip" | "push" | "faint" | "stairs" | "flat" | "jump_roll" | "slope", position: Vec3?)`
+
+Monte le décor d'une chute de référence autour du personnage et le fait tomber une demi-seconde plus tard.
+
+```lua
+body.fall(self, "stairs")
+```
+
+### body.set
+
+`body.set(id: EntityId, settings: {corpulence: number?, firmness: number?, tone: number?, mass: number?, visible: boolean?})`
+
+Règle le corps d'un personnage : épaisseur et fermeté de la chair, tonus des muscles (1 = moyens), masse en kg. Ce qui n'est pas donné reste.
+
+```lua
+body.set(self, { corpulence = 1.4, tone = 0.8 })
+```
+
+### body.study
+
+`body.study(id: EntityId, view: "skin" | "muscles" | "bones" | "strain" | "inside")`
+
+Montre la peau, les muscles, le squelette, la déformation de la chair ou l'intérieur du corps, et active body.measure.
+
+```lua
+body.study(self, "muscles")
+```
+
+### body.measure
+
+`body.measure(id: EntityId): {seconds: number, ground_force: number, peak_ground_force: number, pelvis_speed: number, peak_pelvis_speed: number, deformation: number, peak_deformation: number}?`
+
+Mesures d'un personnage étudié : force du sol (N), vitesse du bassin (m/s), déformation de la chair (mm), maintenant et au plus fort de la chute. nil avant le premier tick d'étude.
+
+```lua
+local cascadeur: EntityId?
+
+function on_start(self: EntityId)
+    cascadeur = entity.create({ Transform3d = {}, Model3d = { model = "models/corps_reference.glb" } })
+    body.study(cascadeur, "skin")
+    body.fall(cascadeur, "flat")
+end
+
+function on_tick(self: EntityId, dt: number)
+    local m = if cascadeur then body.measure(cascadeur) else nil
+    if m then
+        log.info("force au sol", m.ground_force, "N")
+    end
 end
 ```
 
