@@ -329,6 +329,9 @@ pub struct Renderer3d {
     /// moment-là, et MSAA dont tous les liquides le sont.
     spare_sources: Vec<(readiness::Source, readiness::Kinds)>,
     spare_liquids: Vec<u32>,
+    /// La dernière image a dessiné ses matières avec les ombres par rayons. Le réglage ne suffit
+    /// pas : la nuit, sans ombre du soleil ni d'une lampe, elles s'en passent.
+    drawn_rays: bool,
     /// Pipelines de l'image d'avant, et les réglages qui les ont choisis.
     drawn_source: Option<(readiness::Source, crate::RayTracingSettings, u32)>,
     /// Phase 120 : image de chargement (première image, capture) : compiler y est normal.

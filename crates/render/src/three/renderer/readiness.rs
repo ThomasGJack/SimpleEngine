@@ -68,7 +68,7 @@ pub(super) struct Shown<'a> {
 }
 
 impl Renderer3d {
-    /// Pipelines que `settings` demande.
+    /// Pipelines que `settings` demande, avec les ombres de la dernière image.
     fn source(&self, frame: &Frame3d<'_>, settings: &PostSettings) -> Source {
         // L'éclairage par pixel de l'ultra dessine sans MSAA.
         let lit_by_rays = settings.ray_tracing.wants_path_lighting()
@@ -77,6 +77,7 @@ impl Renderer3d {
             && self.split.1 <= 1;
         Source {
             rays: self.rt.is_some()
+                && self.drawn_rays
                 && (frame.ray_traced_shadows || settings.ray_tracing.wants_shadows()),
             msaa: if lit_by_rays {
                 1
@@ -256,6 +257,32 @@ impl Renderer3d {
         }
     }
 
+    /// Ombres par rayons de cette image, qui voudrait `wanted` : le soleil se couche, une lampe
+    /// s'allume. Tant que les pipelines de l'autre sorte ne sont pas prêts, l'image garde ceux
+    /// d'avant : sans lampe ni soleil, les rayons ne changent rien ; sans rayons, les cartes
+    /// d'ombre les remplacent.
+    pub(super) fn ready_rays(
+        &mut self,
+        gpu: &GpuContext,
+        frame: &Frame3d<'_>,
+        settings: &PostSettings,
+        wanted: bool,
+    ) -> bool {
+        let before = self.source(frame, settings);
+        if self.patient || self.loading_frame || self.rt.is_none() || before.rays == wanted {
+            return wanted;
+        }
+        let source = Source {
+            rays: wanted,
+            ..before
+        };
+        if self.source_ready(gpu, frame, source) {
+            wanted
+        } else {
+            before.rays
+        }
+    }
+
     /// L'éclairage ultra peut se passer des ombres par rayons de l'image ordinaire : les
     /// pipelines sans elles sont prêts.
     pub(super) fn ready_without_rays(&mut self, gpu: &GpuContext, frame: &Frame3d<'_>) -> bool {
@@ -263,7 +290,7 @@ impl Renderer3d {
             return true;
         }
         let source = Source {
-            rays: self.rt.is_some() && frame.ray_traced_shadows,
+            rays: false,
             msaa: 1,
         };
         self.source_ready(gpu, frame, source)
@@ -570,5 +597,100 @@ mod tests {
             assert!(started.elapsed().as_secs() < 120, "le réglage n'arrive pas");
         }
         assert_ne!(three.ready_kinds(other, (None, true)) & PLAIN, 0);
+    }
+
+    /// La nuit tombe en « haut », puis un verre apparaît : sans ombre du soleil, les matières
+    /// changent de pipelines, et l'image d'avant sert jusqu'à ce qu'ils soient prêts.
+    #[test]
+    fn nightfall_and_dawn_never_stop_the_game() {
+        let Ok(r) = OffscreenRenderer::new(160, 90) else {
+            assert_ne!(std::env::var("SE_REQUIRE_GPU").as_deref(), Ok("1"));
+            return;
+        };
+        let gpu = r.gpu().clone();
+        if !gpu.ray_tracing().ray_query {
+            return;
+        }
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut three = Renderer3d::new(&gpu, format).unwrap();
+        let cube = three
+            .load_model(&gpu, &ModelData::cube(1.0, [0.8, 0.7, 0.6, 1.0]))
+            .unwrap();
+        let plain = ModelInstance::new(cube, Mat4::IDENTITY);
+        let glass = ModelInstance {
+            material: Some(MaterialOverride {
+                base_color: [0.6, 0.8, 1.0, 0.3],
+                ..MaterialOverride::default()
+            }),
+            ..ModelInstance::new(cube, Mat4::from_translation(Vec3::X * 2.0))
+        };
+        let (one, two) = ([plain], [plain, glass]);
+        let camera = Camera3d::look_at(Vec3::new(0.0, 2.0, 8.0), Vec3::ZERO);
+        let mut day = Frame3d {
+            continuous: true,
+            ..Frame3d::new(camera, &one)
+        };
+        day.post.ray_tracing.enabled = true;
+        day.post.ray_tracing.shadows = true;
+        day.post.ray_tracing.reflections = false;
+        day.post.ray_tracing.ao = false;
+        day.post.ray_tracing.bounce_light = false;
+        day.light.shadows = true;
+        let mut night = day.clone();
+        night.light.intensity = 0.0;
+        night.light.shadows = false;
+        three.warm_up(&gpu, (160, 90), &day).unwrap();
+        let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 160,
+                height: 90,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        // Dessine jusqu'à ce que tout se montre avec la sorte d'ombres voulue.
+        let mut until = |frame: &Frame3d<'_>, rays: bool| {
+            let started = std::time::Instant::now();
+            loop {
+                let mut encoder = gpu
+                    .device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                three
+                    .draw(&gpu, &mut encoder, &view, (160, 90), frame)
+                    .unwrap();
+                three.submit(&gpu, encoder);
+                gpu.wait_idle().unwrap();
+                let p = three.profile();
+                assert_eq!(p.pipelines_created, 0, "{}", p.summary());
+                let all = p.instances as usize == frame.instances.len();
+                if all && three.drawn_rays == rays {
+                    break;
+                }
+                assert!(started.elapsed().as_secs() < 120, "rien ne change");
+            }
+        };
+        until(&day, true);
+        until(&night, false);
+        until(
+            &Frame3d {
+                instances: &two,
+                ..night.clone()
+            },
+            false,
+        );
+        until(
+            &Frame3d {
+                instances: &two,
+                ..day.clone()
+            },
+            true,
+        );
     }
 }

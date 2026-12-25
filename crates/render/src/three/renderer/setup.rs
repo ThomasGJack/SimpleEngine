@@ -623,6 +623,7 @@ impl Renderer3d {
             spare_planned: false,
             spare_sources: Vec::new(),
             spare_liquids: Vec::new(),
+            drawn_rays: true,
             drawn_source: None,
             loading_frame: true,
             warming: false,
