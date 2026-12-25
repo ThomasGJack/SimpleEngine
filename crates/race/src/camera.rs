@@ -1,12 +1,12 @@
 //! Caméra d'un jeu de voiture : la caméra du joueur ([`se_camera`]), arrêtée aussi par le relief,
 //! la mer et les gros obstacles du circuit. La même en solo et en ligne.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::With;
-use bevy_ecs::world::World;
 use glam::{DVec3, Vec3};
 use se_camera::{CameraOptions, CameraPose, CameraRig, Look, Subject};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::query::With;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, PlayerCamera, Transform3d};
 use se_vehicle::Ground;
 

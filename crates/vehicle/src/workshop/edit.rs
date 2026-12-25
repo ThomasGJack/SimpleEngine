@@ -7,9 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bevy_ecs::prelude::*;
 use glam::{Quat, Vec2, Vec3};
 use se_command::{Command, EntityId, IdAllocator};
+use se_ecs::prelude::*;
 use se_ecs::{Model3d, Name, SerializedComponents, Transform3d};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

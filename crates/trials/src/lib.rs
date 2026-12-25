@@ -19,10 +19,10 @@ mod trials;
 use glam::Vec3;
 use se_command::MatterLibrary;
 use se_core::{Engine, FixedStep};
-use se_ecs::bevy_ecs::entity::Entity;
-use se_ecs::bevy_ecs::query::QueryState;
-use se_ecs::bevy_ecs::schedule::IntoScheduleConfigs;
-use se_ecs::bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::query::QueryState;
+use se_ecs::schedule::IntoScheduleConfigs;
+use se_ecs::world::World;
 use se_ecs::{Camera3d, PhysicsTrial, Transform3d};
 use se_physics::{ExternalForce3d, Physics3dConfig, RigidBody3d};
 

@@ -167,6 +167,7 @@ pub const SKIPPED: &[&str] = &[
     "collab_join",
     "compare_with_reference",
     "deploy_server",
+    "fidelity_check",
     "list_backups",
     "redo",
     "run_blender_script",

@@ -2,13 +2,13 @@
 
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::world::World;
 use se_command::{
     Command, CommandHistory, CommandSource, EntityId, JournalAction, assign_ids, existing_ids,
     world_snapshot,
 };
 use se_core::{load_scene_str, scene_to_string};
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use serde_json::json;
 
 /// Générateur pseudo-aléatoire déterministe (xorshift64), sans dépendance.

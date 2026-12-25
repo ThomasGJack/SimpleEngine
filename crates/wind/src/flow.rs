@@ -937,7 +937,7 @@ async fn conserve_mass(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::entity::Entity;
+    use se_ecs::entity::Entity;
 
     fn slab(center: [f32; 3], size: [f32; 3]) -> Scenery3d {
         Scenery3d {

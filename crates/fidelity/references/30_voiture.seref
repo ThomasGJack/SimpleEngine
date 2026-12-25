@@ -1,0 +1,113 @@
+version = 1
+id = "voiture"
+title = "Voiture"
+order = 30
+sheet = "docs/reference-corps-voiture/README.md"
+
+[[line]]
+id = "freinage"
+title = "Berline, arrêt depuis 100 km/h : distance"
+unit = "m"
+tolerance = "5 %"
+probe = "vehicle"
+measure = "berline/stop"
+source = "v² / 2 µ g, freins et pneus du préréglage (banc de la phase 118)"
+
+[[line]]
+id = "virage"
+title = "Berline, virage à la limite : accélération"
+unit = "g"
+tolerance = "10 %"
+probe = "vehicle"
+measure = "berline/corner"
+source = "équilibre de Coulomb : µ g, transfert de charge et appui compris (banc de la phase 118)"
+
+[[line]]
+id = "rayon"
+title = "Berline, virage à la limite à 100 km/h : rayon"
+unit = "m"
+tolerance = "10 %"
+probe = "vehicle"
+measure = "berline/radius"
+source = "v² / a (banc de la phase 118)"
+
+[[line]]
+id = "freinage-sportive"
+title = "Sportive, arrêt depuis 100 km/h : distance"
+unit = "m"
+tolerance = "5 %"
+probe = "vehicle"
+measure = "sportive/stop"
+source = "v² / 2 µ g, freins et pneus du préréglage (banc de la phase 118)"
+
+[[line]]
+id = "virage-sportive"
+title = "Sportive, virage à la limite : accélération"
+unit = "g"
+tolerance = "10 %"
+probe = "vehicle"
+measure = "sportive/corner"
+source = "équilibre de Coulomb : µ g, transfert de charge et appui compris (banc de la phase 118)"
+
+[[line]]
+id = "charge-avant"
+title = "Berline de la vidéo, à l'arrêt : charge d'une roue avant"
+expected = 3300
+unit = "N"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182
+
+[[line]]
+id = "charge-arriere"
+title = "Berline de la vidéo, à l'arrêt : charge d'une roue arrière"
+expected = 2850
+unit = "N"
+tolerance = "15 %"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182
+
+[[line]]
+id = "freinage-video"
+title = "Berline de la vidéo : décélération au freinage"
+expected = 1.0
+unit = "g"
+tolerance = "5 %"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182
+
+[[line]]
+id = "plongee"
+title = "Berline de la vidéo : plongée au freinage"
+expected = 2.7
+unit = "°"
+tolerance = "0.3 °"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182
+
+[[line]]
+id = "virage-gauche"
+title = "Berline de la vidéo, 54 km/h à gauche : accélération"
+expected = 0.81
+unit = "g"
+tolerance = "5 %"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182
+
+[[line]]
+id = "roulis"
+title = "Berline de la vidéo, 54 km/h à gauche : roulis"
+expected = 4.3
+unit = "°"
+tolerance = "0.4 °"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182
+
+[[line]]
+id = "volant"
+title = "Berline de la vidéo : rayon de braquage"
+expected = 4.5
+unit = "m"
+tolerance = "5 %"
+source = "vidéo du mainteneur, valeur affichée"
+phase = 182

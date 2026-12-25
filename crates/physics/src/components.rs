@@ -3,8 +3,8 @@
 //! L'état (position, vitesses) vit dans l'ECS : le monde `rapier2d` n'est qu'un cache
 //! reconstruit à partir de ces composants (voir [`crate::Physics`]).
 
-use bevy_ecs::component::Component;
 use glam::Vec2;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::PhysicsError;

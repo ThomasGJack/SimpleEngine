@@ -68,8 +68,7 @@ impl Session {
     /// Déplace toute la scène de `offset`.
     fn shift(&mut self, offset: DVec3) {
         let world = &mut self.engine.world;
-        let mut placed =
-            world.query_filtered::<&mut Transform3d, bevy_ecs::query::Without<Parent>>();
+        let mut placed = world.query_filtered::<&mut Transform3d, se_ecs::query::Without<Parent>>();
         for mut transform in placed.iter_mut(world) {
             let position = transform.position() + offset;
             transform.set_position(position);

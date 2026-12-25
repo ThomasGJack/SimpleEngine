@@ -9,11 +9,11 @@
 //! - `physics_trials` (phase 179) : dix essais comparés image par image à leur référence.
 //! - `physics_load` (phase 117) : combien de corps cette machine peut simuler.
 
-use bevy_ecs::world::Mut;
 use glam::{Quat, Vec3};
 use se_command::MatterLibrary;
 use se_command::{EntityId, entity_by_id};
 use se_ecs::Name;
+use se_ecs::world::Mut;
 use se_matter::Surface;
 use se_physics::load::{self, LoadScene};
 use se_physics::reference::{self, ReferenceMatter, SCENES};
@@ -198,7 +198,7 @@ impl ToolContext<'_> {
         })
     }
 
-    fn describe(&self, entity: bevy_ecs::entity::Entity) -> (Value, String) {
+    fn describe(&self, entity: se_ecs::entity::Entity) -> (Value, String) {
         let world = &self.engine.world;
         let id = world.get::<EntityId>(entity).map(|id| id.0);
         let name = world.get::<Name>(entity).map(|n| n.0.clone());

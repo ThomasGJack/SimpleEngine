@@ -23,13 +23,13 @@ pub mod wildfire;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::{Or, QueryState, With, Without};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::{EntityId, Signal, Signals};
 use se_core::{Engine, FixedStep};
+use se_ecs::entity::Entity;
+use se_ecs::query::{Or, QueryState, With, Without};
+use se_ecs::resource::Resource;
+use se_ecs::world::World;
 use se_ecs::{
     Climate, CloudCover, Environment, Heat, HeatSource, HeatState, LiquidFlow, LiquidTank,
     LivingSky, RealMaterial, RoomAir, SmokeFire, Spray, SprayAgent, Transform3d, WildfireView,
@@ -99,7 +99,7 @@ impl Cache {
     fn refresh(&mut self, world: &World) {
         let changed = world
             .get_resource_ref::<se_command::MatterLibrary>()
-            .is_some_and(|l| bevy_ecs::change_detection::DetectChanges::is_changed(&l));
+            .is_some_and(|l| se_ecs::change_detection::DetectChanges::is_changed(&l));
         if self.library.is_none() || changed {
             self.thermals.clear();
             self.library = se_command::MatterLibrary::of(world).ok();

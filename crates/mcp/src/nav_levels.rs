@@ -403,10 +403,10 @@ impl ToolContext<'_> {
     }
 
     /// Dernière entité créée qui porte le composant `C`.
-    fn last_with<C: bevy_ecs::component::Component>(&mut self) -> Option<u64> {
+    fn last_with<C: se_ecs::component::Component>(&mut self) -> Option<u64> {
         self.engine
             .world
-            .query_filtered::<&EntityId, bevy_ecs::query::With<C>>()
+            .query_filtered::<&EntityId, se_ecs::query::With<C>>()
             .iter(&self.engine.world)
             .map(|id| id.0)
             .max()

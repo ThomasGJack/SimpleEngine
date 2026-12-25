@@ -4,9 +4,9 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{EntityRef, World};
 use glam::{DVec3, Mat4, Vec3};
+use se_ecs::entity::Entity;
+use se_ecs::world::{EntityRef, World};
 use se_ecs::{Animator, Model3d, SeatStyle, Sitting, Transform3d};
 
 use crate::active_ragdoll::{self, ActiveRagdoll};
@@ -96,11 +96,11 @@ pub fn is_authored_clip(clip: &str) -> bool {
 /// Entités qui ont une animation avancée (voir [`has_advanced_anim`]), en une requête :
 /// bien plus rapide que de tester chaque entité d'une grande scène.
 pub fn advanced_anim_entities(
-    world: &mut bevy_ecs::world::World,
-) -> std::collections::HashSet<bevy_ecs::entity::Entity> {
-    use bevy_ecs::query::{Or, With};
+    world: &mut se_ecs::world::World,
+) -> std::collections::HashSet<se_ecs::entity::Entity> {
+    use se_ecs::query::{Or, With};
     let mut set: std::collections::HashSet<_> = world
-        .query_filtered::<bevy_ecs::entity::Entity, Or<(
+        .query_filtered::<se_ecs::entity::Entity, Or<(
             With<AnimGraph>,
             With<Allure>,
             With<Emote>,
@@ -113,7 +113,7 @@ pub fn advanced_anim_entities(
         )>>()
         .iter(world)
         .collect();
-    let mut authored = world.query::<(bevy_ecs::entity::Entity, &Animator)>();
+    let mut authored = world.query::<(se_ecs::entity::Entity, &Animator)>();
     set.extend(
         authored
             .iter(world)

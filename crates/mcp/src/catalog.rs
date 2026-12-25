@@ -7,7 +7,7 @@
 //! - [`DOMAINS`] : les domaines que le MCP doit couvrir (`docs/roadmap-archive.md`, phase 42) ;
 //!   [`domain_coverage`] dit lesquels ont au moins un outil.
 
-use bevy_ecs::prelude::{Resource, World};
+use se_ecs::prelude::{Resource, World};
 use serde_json::{Map, Value, json};
 
 use crate::dispatch::{Out, json_text};
@@ -317,6 +317,9 @@ const GROUPS: &[(&str, &[&str])] = &[
             "golden_check",
             "perf_baseline",
             "perf_check",
+            "fidelity_check",
+            "fidelity_board",
+            "fidelity_accept",
         ],
     ),
     (

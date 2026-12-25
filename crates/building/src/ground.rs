@@ -3,7 +3,7 @@
 //! une grille de hauteurs simple (tests, serveur sans terrain) ; le terrain de la phase 26
 //! (`se_terrain`) implémentera le même trait.
 
-use bevy_ecs::world::World;
+use se_ecs::world::World;
 
 use crate::components::{GroundEdit, WorldObject};
 

@@ -394,6 +394,20 @@ pub(crate) fn hash_words(mut h: u64, bytes: &[u8]) -> u64 {
 
 const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
 
+/// Empreinte de ce qui dessine une image de référence : path tracer, ciel et réglages de `post`
+/// qui y comptent encore. Une image gardée sous une autre empreinte est à refaire.
+#[must_use]
+pub fn reference_key(post: &PostSettings, settings: PathTraceSettings) -> u64 {
+    let post = serde_json::to_vec(&reference_post(post, settings)).unwrap_or_default();
+    [
+        trace_source(false).as_bytes(),
+        SKY_LOOKUP_WGSL.as_bytes(),
+        &post,
+    ]
+    .into_iter()
+    .fold(HASH_START, hash_words)
+}
+
 fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,

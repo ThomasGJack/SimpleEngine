@@ -7,11 +7,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy_ecs::change_detection::{DetectChanges, Tick};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use se_command::MatterLibrary;
 use se_ecs::RealMaterial;
+use se_ecs::change_detection::{DetectChanges, Tick};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_matter::{Library, Surface};
 
 /// Vitesse de Stribeck (m/s) : en glissant plus vite, le frottement passe de sa valeur au

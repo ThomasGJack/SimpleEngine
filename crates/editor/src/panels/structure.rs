@@ -1,7 +1,6 @@
 //! « Structure porteuse » (phase 160) : créer un immeuble ou un élément, voir sa charge, le
 //! régler, le réparer, déblayer. Mêmes commandes annulables que les outils MCP `structure_*`.
 
-use bevy_ecs::entity::Entity;
 use egui::{RichText, Ui};
 use se_command::EntityId;
 use se_destruction::structure::build::{
@@ -9,6 +8,7 @@ use se_destruction::structure::build::{
 };
 use se_destruction::structure::step::Structures;
 use se_destruction::{Fallen, Rubble, StructurePart};
+use se_ecs::entity::Entity;
 use se_physics::{Collider3d, ColliderShape3d};
 
 use super::Viewer;

@@ -7,7 +7,7 @@
 //! Une scène sans `Environment` n'a pas d'air ; un seul objet qui porte ce composant y met un air
 //! calme, pour tous les objets.
 
-use se_ecs::bevy_ecs::component::Component;
+use se_ecs::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Coefficient de traînée fixe d'un objet, dans l'air comme dans l'eau.

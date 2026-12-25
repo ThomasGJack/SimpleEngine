@@ -3,10 +3,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::prelude::*;
 use glam::{Quat, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::Transform3d;
+use se_ecs::prelude::*;
 use se_net::MoveInput;
 use se_physics::{
     Collider3d, ColliderShape3d, CollisionLayer, Physics3d, QueryFilter3d, RayQuery3d, nearest_in,

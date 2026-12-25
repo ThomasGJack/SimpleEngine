@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bevy_ecs::world::World;
 use se_compat::{Kind, Replacements};
+use se_ecs::world::World;
 use serde::Serialize;
 
 use crate::ScriptExtensions;

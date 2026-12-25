@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
+use se_ecs::entity::Entity;
 use se_net::{ClientOptions, LinkSwitch, MoveInput, NetClient, NetId, ServerConfig};
 use se_persist::{BatchSaver, MemoryStore, PersistError, PlayerRecord, PlayerStore};
 use serde_json::json;

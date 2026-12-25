@@ -1,7 +1,7 @@
 //! Glace des lacs : à partir de 10 cm, on marche dessus.
 
-use bevy_ecs::prelude::{Commands, Entity, Query};
 use glam::Vec3;
+use se_ecs::prelude::{Commands, Entity, Query};
 use se_ecs::{IceCover, Water};
 use se_physics::{Collider3d, ColliderShape3d};
 

@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bevy_ecs::component::Component;
 use glam::{Vec2, Vec3};
+use se_ecs::component::Component;
 
 use super::field::{FlowSample, FlowView};
 use super::grid::{FlowGrid, TILE};

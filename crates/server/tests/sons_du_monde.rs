@@ -105,7 +105,7 @@ const FROZEN: Duration = Duration::from_millis(80);
 
 /// Un joueur sur un sol d'acier et une caisse qui tombe, jusqu'au bruit du choc. Renvoie aussi
 /// l'entité du joueur et la hauteur affichée de la caisse à cet instant.
-fn drop_a_crate() -> (Stage, bevy_ecs::entity::Entity, f32) {
+fn drop_a_crate() -> (Stage, se_ecs::entity::Entity, f32) {
     let mut s = Stage::new();
     assert!(s.run(10.0, MoveInput::default(), |s| {
         let net = &s.session.net;

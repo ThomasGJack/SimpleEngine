@@ -10,7 +10,6 @@ description = "Réseau SimpleEngine : protocole, handshake, réplication, prédi
 [dependencies]
 se_core.workspace = true
 se_ecs.workspace = true
-bevy_ecs.workspace = true
 glam.workspace = true
 serde.workspace = true
 serde_json.workspace = true

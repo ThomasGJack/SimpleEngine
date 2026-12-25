@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use bevy_ecs::prelude::*;
 use glam::{DVec3, Vec3};
 use se_command::EntityId;
 use se_core::Engine;
+use se_ecs::prelude::*;
 use se_ecs::{Name, Transform3d};
 use se_physics::{Collider3d, ColliderShape3d, CollisionLayer};
 use se_vehicle::{

@@ -4,7 +4,6 @@
 
 use std::path::Path;
 
-use bevy_ecs::world::World;
 use glam::Vec3;
 use se_audio::contact::{
     BodySpec, Burst, Explosion, Outline, WorldRub, WorldSound, WorldSoundKind, WorldSounds,
@@ -12,6 +11,7 @@ use se_audio::contact::{
 };
 use se_audio::{AudioEmitter, AudioEngine, Bus, Listener, SpatialAudio};
 use se_ecs::Transform3d;
+use se_ecs::world::World;
 use se_matter::Library;
 
 const DT: f32 = 1.0 / 60.0;

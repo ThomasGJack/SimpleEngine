@@ -11,7 +11,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use bevy_ecs::resource::Resource;
+use se_ecs::resource::Resource;
 use serde::Serialize;
 
 use crate::memory::AllocCounters;

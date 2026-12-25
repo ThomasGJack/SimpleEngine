@@ -3,7 +3,6 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_command::{Command, CommandHistory, CommandSource, EntityId, Signals};
 use se_core::Engine;
@@ -15,6 +14,7 @@ use se_destruction::structure::step::Structures;
 use se_destruction::{
     Fallen, Impact, Rubble, RubbleShards, Ruins, StructureWear, install_physics_with_destruction,
 };
+use se_ecs::entity::Entity;
 use se_ecs::{Heat, Transform3d};
 use se_physics::{BodyKind, Collider3d, ColliderShape3d, Physics3dConfig, RigidBody3d};
 use serde_json::json;

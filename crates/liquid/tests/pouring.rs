@@ -1,9 +1,9 @@
 //! Liquides versés : filets continus, miel qui s'étale lentement, boue en tas, surface des cuves.
 #![allow(clippy::unwrap_used)]
 
-use bevy_ecs::entity::Entity;
 use glam::Vec3;
 use se_core::Engine;
+use se_ecs::entity::Entity;
 use se_ecs::{EntityId, LiquidLayer, LiquidSource, LiquidTank, Transform3d};
 use se_liquid::{LiquidDrops, TankRipples, install_liquids};
 use se_physics::{

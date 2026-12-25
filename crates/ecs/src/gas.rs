@@ -1,6 +1,6 @@
 //! Phase 156 : gaz enfermés, ouvertures, tuyaux et vérins.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::EntityId;

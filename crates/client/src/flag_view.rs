@@ -6,10 +6,10 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::resource::Resource;
 use glam::{DVec3, Mat4, Vec3};
 use se_cloth::{ClothAir, ClothModel, ClothParams, GpuCloth, SolverKind};
+use se_ecs::entity::Entity;
+use se_ecs::resource::Resource;
 use se_ecs::{ClothPins, WindCloth};
 use se_render::{
     GpuContext, ImageData, MaterialData, MeshData, ModelData, ModelId, ModelInstance, Renderer3d,

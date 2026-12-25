@@ -1,7 +1,7 @@
 //! Caméra du joueur : à pied (troisième et première personne) et en véhicule (derrière, capot,
 //! intérieur, de haut). Le composant ne porte que des réglages ; le calcul est dans `se_camera`.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use serde::{Deserialize, Serialize};
 
 /// Vue à pied.
@@ -143,5 +143,5 @@ impl Default for PlayerCamera {
 
 /// Réglage du flou de mouvement voulu par la caméra du joueur (0 : coupé), appliqué par-dessus
 /// les réglages de rendu de la scène.
-#[derive(bevy_ecs::resource::Resource, Debug, Clone, Copy, PartialEq)]
+#[derive(crate::resource::Resource, Debug, Clone, Copy, PartialEq)]
 pub struct CameraBlur(pub f32);

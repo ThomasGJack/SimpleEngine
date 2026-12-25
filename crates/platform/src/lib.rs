@@ -107,7 +107,7 @@ enum Backend {
 
 /// Services de plateforme (Steam ou local). Ressource du monde ECS : le jeu, les scripts
 /// et le MCP utilisent la même instance.
-#[derive(bevy_ecs::prelude::Resource)]
+#[derive(se_ecs::prelude::Resource)]
 pub struct Platform {
     backend: Backend,
     local_dir: PathBuf,

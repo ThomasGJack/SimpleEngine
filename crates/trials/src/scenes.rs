@@ -7,8 +7,8 @@
 use std::sync::LazyLock;
 
 use glam::Vec3;
-use se_ecs::bevy_ecs::entity::Entity;
-use se_ecs::bevy_ecs::world::World;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     Camera3d, DirectionalLight, LocalTransform, Model3d, Name, Parent, PhysicsTrial, Transform3d,
     Water, WaterKind, ensure_id,

@@ -11,7 +11,7 @@
 //! ici pour que la navigation, l'IA et les véhicules puissent les poser sans dépendre de
 //! l'animation.
 
-use bevy_ecs::component::Component;
+use crate::component::Component;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

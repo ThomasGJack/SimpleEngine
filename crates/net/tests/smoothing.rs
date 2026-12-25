@@ -5,8 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::world::World;
 use se_ecs::ComponentRegistry;
+use se_ecs::world::World;
 use se_net::probe::{NetProbe, NetProbeReport, NetProbeSettings};
 use se_net::{LagSettings, NetServer, ReplicationRegistry, ServerConfig, SmoothingSettings};
 

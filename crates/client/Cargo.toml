@@ -38,6 +38,7 @@ se_walk.workspace = true
 se_ui = { workspace = true, features = ["render"] }
 se_i18n.workspace = true
 se_mcp = { workspace = true, optional = true }
+se_fidelity = { workspace = true, optional = true }
 se_nav.workspace = true
 se_populate.workspace = true
 se_build.workspace = true
@@ -69,7 +70,6 @@ se_openxr.workspace = true
 se_living_city.workspace = true
 se_race.workspace = true
 se_brain.workspace = true
-bevy_ecs.workspace = true
 serde_json.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
@@ -88,7 +88,7 @@ winit = { workspace = true, features = ["android-native-activity"] }
 # distribution (sebuild) compile avec `--no-default-features` : `--mcp` y est refusé, et
 # `se_mcp` (avec ses outils, axum, rmcp, la génération…) n'est pas compilé du tout (phase 103).
 default = ["mcp"]
-mcp = ["dep:se_mcp"]
+mcp = ["dep:se_mcp", "dep:se_fidelity"]
 # Steamworks (succès, Steam Cloud, overlay) ; nécessite steam_api64.dll à côté de l'exe.
 steam = ["se_platform/steam"]
 

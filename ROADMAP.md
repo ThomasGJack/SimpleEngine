@@ -550,7 +550,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 
 # Feuille de route 3
 
-*(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Rien ne démarre ici sans son accord ; les règles du début du document s'appliquent.)*
+*(Ouverte le 22 décembre 2026 à la demande du mainteneur. Elle rassemble ce qui viendra après les vagues ci-dessus. Le mainteneur a donné son accord le 25 décembre 2026 : elle est commencée, dans l'ordre conseillé à la fin de cette feuille de route. Les règles du début du document s'appliquent.)*
 
 **Le but, pour toutes ses phases : le réalisme à la portée d'un débutant, dans un moteur fidèle et fiable.**
 
@@ -559,6 +559,8 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 3. **Sans réglage.** Un débutant pose l'objet ou le demande en une phrase, et le résultat est juste du premier coup. Les réglages existent pour qui les cherche.
 
 Chaque phase porte donc trois critères : fidélité, coût maximal et débutant. Elle n'est cochée que si les trois sont tenus en même temps, avec les mêmes réglages.
+
+**En cours depuis le 25 décembre 2026 :** vague A (phase 192, étapes 1 et 2 de la phase 218, phases 184 et 179) et, en parallèle, la phase 180 (écrans de chargement). Rien de tout cela n'est encore livré.
 
 **Par où commencer :** la phase 192 (tableau de fidélité), puis la 184 (détail variable et budget commun). L'ordre complet, les références à fournir et les idées pour la suite sont à la fin de cette feuille de route.
 
@@ -1021,6 +1023,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** le mode court dure moins de 3 minutes sur le PC fixe ; le tableau n'ajoute rien au temps d'image d'un jeu ;
   - **débutant :** le panneau dit en une phrase par sujet « fidèle », « proche » ou « à revoir », avec une image ou une courbe ; aucun réglage n'est demandé ;
   - par MCP, « est-ce que mon moteur est toujours fidèle ? » rend le tableau, les lignes rouges et leur cause probable.
+- **État :** en cours. Le tableau répond par commande, par MCP et dans l'éditeur ; les bancs cités et les dix essais de la phase 179 y sont, et les trois défauts volontaires rougissent leurs lignes. Sur le PC fixe (RTX 5070 Ti, 2026-12-25), deux lancements de suite donnent les mêmes verdicts. Il reste à confirmer que le mode court tient sous 3 minutes depuis que la lumière est mesurée en 1080p (4 min 9 s avant allègement), et à publier la page de résultats.
 
 ### [ ] Phase 193 — Peau, yeux et cheveux de référence
 - **Vague :** feuille de route 3 (après les phases 192 et 186)
@@ -1723,6 +1726,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Relevé du 24 décembre 2026 :** 615 fichiers Rust le citent, dans 53 crates. L'usage est concentré : `World`, `Entity`, `Component`, `Resource` et les filtres de requête en font l'essentiel. Les endroits délicats sont peu nombreux : ordre des systèmes (`ordering.rs`), arrêt d'un système en panne (`Stepping`), détection des changements, composants retirés.
 - **Déjà là, à réutiliser :** `se_ecs`, qui réexporte déjà `bevy_ecs` ; `banc_cpu` (un million d'objets) et `TickProfile` ; empreinte du monde et parties rejouables (phase 111) ; copies modifiées de Rapier et de wgpu-core dans `vendor/`, avec leur règle « même résultat ».
 - **Ce qui manque :** une porte unique. Réexporter ne suffit pas : `#[derive(Component)]` et `#[derive(Resource)]` viennent de Bevy et cherchent le nom `bevy_ecs` dans les dépendances de chaque crate. Il faut donc aussi nos propres dérivations.
+- **État au 25 décembre 2026 :** étape 1 faite (porte unique, nos dérivations, parties d'avant rejouées à l'identique sous Linux) ; étape 2 : banc `banc_ecs` écrit et premier relevé dans `docs/decisions.md`. Restent les mesures sur le PC fixe, le rejeu sous Windows et le suivi dans le tableau de fidélité.
 - **Livrables :** un moteur dont l'ECS est à nous : une porte unique, puis notre copie améliorée de `bevy_ecs`.
   - **1. une seule porte :** tous les crates passent par `se_ecs`, avec nos propres dérivations (`Component`, `Resource`, messages) ; `bevy_ecs`, `bevy_platform` et leurs types ne sont plus cités que dans `se_ecs` ; un test de la CI refuse tout retour en arrière et dit quoi écrire à la place ;
   - **2. mesurer :** banc à 100 000 puis 1 000 000 d'objets, qui isole l'ECS des règles du jeu : créer, supprimer, parcourir, ajouter ou retirer un composant, trouver ce qui a changé, lancer les systèmes à vide, de 1 à 16 fils ; puis part de l'ECS dans le tick de `banc_cpu`. Résultats suivis dans le tableau de fidélité (phase 192) ;

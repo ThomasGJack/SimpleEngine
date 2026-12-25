@@ -5,10 +5,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bevy_ecs::change_detection::Tick;
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::{EntityRef, EntityWorldMut, World};
+use crate::change_detection::Tick;
+use crate::component::Component;
+use crate::entity::Entity;
+use crate::world::{EntityRef, EntityWorldMut, World};
 use se_compat::{Kind, Replacements, Version, engine_version};
 use serde::Serialize;
 use serde::de::DeserializeOwned;

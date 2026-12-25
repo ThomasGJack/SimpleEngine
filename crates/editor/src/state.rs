@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::outline::{Outline, Row};
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use client::capture::Capturer;
 use se_command::{
     Command, CommandError, CommandHistory, CommandOutput, CommandSource, EntityId, HistoryStacks,
     assign_ids, entity_by_id, existing_ids,
 };
 use se_core::{Engine, SceneOrder};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, IdAllocator, SerializedComponents};
 use se_mcp::{
     McpConfig, McpLog, McpServer, RunState, ScreenshotRequest, ToolContext, handle_request,
@@ -349,6 +349,10 @@ impl EditorState {
             .parent()
             .map_or_else(PathBuf::new, std::path::Path::to_path_buf);
         let game_io = client::game_io::GameIo::load(&mut engine.world, &assets_root);
+        // Phase 192 : tableau de fidélité, avec les scènes et le rendu du moteur.
+        engine
+            .world
+            .insert_resource(client::fidelity::desk(se_starter::engine_assets()));
         // Phase 42 : les outils de l'éditeur sont visibles par `find_tools`.
         engine
             .world
@@ -530,7 +534,7 @@ impl EditorState {
     /// Noms des entités, triés.
     pub fn entity_names(&mut self) -> Vec<String> {
         let world = &mut self.engine.world;
-        let mut query = world.query_filtered::<&se_ecs::Name, bevy_ecs::query::With<EntityId>>();
+        let mut query = world.query_filtered::<&se_ecs::Name, se_ecs::query::With<EntityId>>();
         let mut names: Vec<String> = query.iter(world).map(|n| n.0.clone()).collect();
         names.sort();
         names

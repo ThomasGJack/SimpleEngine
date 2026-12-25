@@ -5,9 +5,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
 use client::net_game::{NetOptions, NetSession};
 use glam::{Vec2, Vec3};
+use se_ecs::entity::Entity;
 use se_ecs::{Name, Transform, Transform3d};
 use se_net::{MoveInput, ServerConfig};
 use se_vehicle::workshop::edit::{self, Place, Wish};
@@ -90,7 +90,7 @@ impl Online {
     }
 }
 
-fn named(world: &mut bevy_ecs::world::World, name: &str) -> Option<Entity> {
+fn named(world: &mut se_ecs::world::World, name: &str) -> Option<Entity> {
     let mut query = world.query::<(Entity, &Name)>();
     query.iter(world).find(|(_, n)| n.0 == name).map(|(e, _)| e)
 }

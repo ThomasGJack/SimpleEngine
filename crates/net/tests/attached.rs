@@ -7,9 +7,9 @@
 
 use std::time::{Duration, Instant};
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{
     ComponentRegistry, LocalTransform, Model3d, Name, Parent, PointLight, Transform3d, attach,
     detach,
@@ -271,7 +271,7 @@ fn riders_survive_when_their_old_carrier_disappears() {
     let seen = |g: &mut Game| {
         let mut list: Vec<Entity> = g
             .mirror
-            .query_filtered::<Entity, bevy_ecs::query::With<Parent>>()
+            .query_filtered::<Entity, se_ecs::query::With<Parent>>()
             .iter(&g.mirror)
             .collect();
         list.sort_unstable();

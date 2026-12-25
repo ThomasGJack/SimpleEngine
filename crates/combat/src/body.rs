@@ -8,11 +8,11 @@
 //! Le serveur et le joueur appellent les mêmes fonctions : l'impact affiché tout de suite est
 //! celui que le serveur calcule pour la même image.
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{Mat4, Vec3};
 use se_anim::{AnimAssets, LocalPose, Skeleton, evaluate_entity, has_advanced_anim, standard_name};
+use se_ecs::component::Component;
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Animator, Model3d, Transform3d};
 use se_net::BodyPart;
 use se_physics::{Collider3d, ColliderShape3d, RayQuery3d, ray_shape};

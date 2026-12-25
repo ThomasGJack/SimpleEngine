@@ -4,10 +4,10 @@
 //! Les objets produits portent [`RacePiece`] ou [`RaceCar`] ; les autres entités de la scène
 //! (ajoutées à la main) ne sont jamais touchées.
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::world::World;
 use glam::{DVec3, Quat, Vec3};
 use se_command::{Command, EntityId};
+use se_ecs::entity::Entity;
+use se_ecs::world::World;
 use se_ecs::{Model3d, SerializedComponents, Transform3d};
 use se_gen::write_glb;
 use serde_json::{Value, json};

@@ -30,6 +30,7 @@ mod collab;
 mod deploy;
 mod destruction;
 mod electric;
+mod fidelity;
 mod gas;
 mod heat;
 mod layers;
@@ -49,6 +50,7 @@ pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
 pub use deploy::DeployWindow;
+pub use fidelity::FidelityPanel;
 pub use layers::LayersPanel;
 pub use lives::LivesPanel;
 pub use particles::ParticlesPanel;
@@ -104,6 +106,8 @@ pub enum Tab {
     PixelArt,
     /// Temps des images, portées, GPU (phase 63).
     Profiler,
+    /// Phase 192 : le moteur comparé à ses références.
+    Fidelity,
     /// Cinématiques, mode photo, replays (`.secine`, `.sereplay`).
     Cinematic,
     /// Phase 44 : déroulé des scripts écrits par l'IA.
@@ -134,7 +138,7 @@ pub enum Tab {
 
 impl Tab {
     /// Tous les panneaux.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Viewport,
         Self::Hierarchy,
         Self::Inspector,
@@ -152,6 +156,7 @@ impl Tab {
         Self::Semis,
         Self::Patine,
         Self::Workshop,
+        Self::Fidelity,
     ];
 
     /// Panneau d'après son titre (sans tenir compte de la casse). Les titres d'avant la refonte
@@ -180,6 +185,7 @@ impl Tab {
             Self::Assets => "Fichiers",
             Self::PixelArt => "Pixel art",
             Self::Profiler => "Profileur",
+            Self::Fidelity => "Fidélité",
             Self::Cinematic => "Cinématique",
             Self::Reflection => "Réflexion IA",
             Self::Particles => "Particules",
@@ -198,7 +204,7 @@ impl Tab {
 }
 
 /// Disposition complète : Objets à gauche, Inspecteur à droite, Scène au centre avec Fichiers,
-/// Messages, Journal IA, Git et Profileur en dessous, et tous les panneaux spécialisés.
+/// Messages, Journal IA, Git, Profileur et Fidélité en dessous, et tous les panneaux spécialisés.
 #[must_use]
 pub fn default_layout() -> DockState<Tab> {
     dock_of(
@@ -224,6 +230,7 @@ pub fn default_layout() -> DockState<Tab> {
             Tab::Journal,
             Tab::Git,
             Tab::Profiler,
+            Tab::Fidelity,
         ],
     )
 }
@@ -426,6 +433,8 @@ pub struct EditorUi {
     pub pixel: PixelPanel,
     /// Fenêtre Déploiement (phase 40).
     pub deploy: DeployWindow,
+    /// Panneau « Fidélité » (phase 192).
+    pub fidelity: FidelityPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
     /// Panneau cinématique.
@@ -575,6 +584,7 @@ impl Default for EditorUi {
             welcome: WelcomePage::default(),
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
+            fidelity: FidelityPanel::default(),
             players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
@@ -962,7 +972,8 @@ impl EditorUi {
             .map(|(_, rect)| *rect)
     }
 
-    fn focus_tab(&mut self, tab: Tab) {
+    /// Montre le panneau `tab`, ouvert au besoin.
+    pub fn focus_tab(&mut self, tab: Tab) {
         if self.os_windows.contains(&tab) {
             self.window_requests.push(WindowRequest::Focus(tab));
             return;
@@ -1403,6 +1414,7 @@ impl TabViewer for Viewer<'_> {
             Tab::Assets => self.assets_ui(ui),
             Tab::PixelArt => self.pixel_ui(ui),
             Tab::Profiler => self.profiler_ui(ui),
+            Tab::Fidelity => self.fidelity_ui(ui),
             Tab::Cinematic => self.cine_ui(ui),
             Tab::Reflection => self.reflection_ui(ui),
             Tab::Particles => self.particles_ui(ui),
@@ -2000,7 +2012,7 @@ impl Viewer<'_> {
         &mut self,
         ui: &mut Ui,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         components: &se_ecs::SerializedComponents,
     ) {
         ui.horizontal(|ui| {
@@ -2079,7 +2091,7 @@ impl Viewer<'_> {
         &mut self,
         ui: &mut Ui,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         name: &str,
         value: &Value,
     ) {
@@ -2206,7 +2218,7 @@ impl Viewer<'_> {
         }
     }
 
-    fn transform_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn transform_fields(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Some(mut t) = self
             .state
             .engine
@@ -2271,7 +2283,7 @@ impl Viewer<'_> {
         self.live_edit(id, entity, "Transform", before, t, &responses);
     }
 
-    fn transform3d_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn transform3d_fields(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Some(mut t) = self
             .state
             .engine
@@ -2321,7 +2333,7 @@ impl Viewer<'_> {
     }
 
     /// Réglages du jeu (`Data`) : un champ par nombre et par valeur vrai / faux.
-    fn data_fields(&mut self, ui: &mut Ui, id: EntityId, entity: bevy_ecs::entity::Entity) {
+    fn data_fields(&mut self, ui: &mut Ui, id: EntityId, entity: se_ecs::entity::Entity) {
         let Some(before) = self
             .state
             .engine
@@ -2367,7 +2379,7 @@ impl Viewer<'_> {
         &mut self,
         ui: &mut Ui,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         component: &str,
     ) {
         let world = &self.state.engine.world;
@@ -2396,13 +2408,13 @@ impl Viewer<'_> {
     fn live_edit<T>(
         &mut self,
         id: EntityId,
-        entity: bevy_ecs::entity::Entity,
+        entity: se_ecs::entity::Entity,
         component: &'static str,
         before: T,
         after: T,
         responses: &[egui::Response],
     ) where
-        T: bevy_ecs::component::Component<Mutability = bevy_ecs::component::Mutable>
+        T: se_ecs::component::Component<Mutability = se_ecs::component::Mutable>
             + serde::Serialize
             + PartialEq,
     {
@@ -2689,7 +2701,7 @@ fn component_header(
 }
 
 /// Icône d'un objet, d'après ce qu'il porte.
-fn object_icon(world: &bevy_ecs::world::World, entity: bevy_ecs::entity::Entity) -> Icon {
+fn object_icon(world: &se_ecs::world::World, entity: se_ecs::entity::Entity) -> Icon {
     use se_ecs as e;
     if world.get::<e::Camera3d>(entity).is_some() {
         Icon::Camera

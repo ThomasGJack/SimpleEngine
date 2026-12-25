@@ -10,17 +10,17 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use bevy_ecs::component::Component;
-use bevy_ecs::entity::{Entity, EntityIndexSet};
-use bevy_ecs::lifecycle::RemovedComponents;
-use bevy_ecs::query::{Changed, Or, QueryState, With};
-use bevy_ecs::resource::Resource;
-use bevy_ecs::system::SystemState;
-use bevy_ecs::world::{Mut, World, WorldId};
 use glam::{DVec3, EulerRot, Quat, Vec3};
 use rapier3d::prelude as rp;
 use se_command::EntityId;
 use se_core::{Engine, FixedStep};
+use se_ecs::component::Component;
+use se_ecs::entity::{Entity, EntityIndexSet};
+use se_ecs::lifecycle::RemovedComponents;
+use se_ecs::query::{Changed, Or, QueryState, With};
+use se_ecs::resource::Resource;
+use se_ecs::system::SystemState;
+use se_ecs::world::{Mut, World, WorldId};
 use se_ecs::{AttachedTo, ComponentRegistry, EcsError, RealMaterial, Transform3d};
 use serde::{Deserialize, Serialize};
 
@@ -753,7 +753,7 @@ pub struct Physics3d {
     warnings: Vec<PhysicsError>,
     warnings_dirty: bool,
     /// Tick ECS de la dernière synchronisation (détection de changement).
-    since: Option<bevy_ecs::change_detection::Tick>,
+    since: Option<se_ecs::change_detection::Tick>,
     /// Réglages appliqués aux corps existants.
     applied: Option<Physics3dConfig>,
     /// Lecteurs des composants retirés (créés au premier pas).
@@ -1722,7 +1722,7 @@ impl Physics3d {
     fn collect_entries(
         &mut self,
         world: &mut World,
-        since: Option<bevy_ecs::change_detection::Tick>,
+        since: Option<se_ecs::change_detection::Tick>,
     ) {
         let mut entries = std::mem::take(&mut self.entries);
         entries.clear();

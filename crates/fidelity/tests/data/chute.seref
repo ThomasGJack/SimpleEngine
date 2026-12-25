@@ -1,0 +1,33 @@
+version = 1
+id = "chute"
+title = "Chute d'une bille"
+
+[[line]]
+id = "hauteur"
+title = "Bille lâchée de 5 m : hauteur après une demi-seconde"
+expected = 3.774
+unit = "m"
+tolerance = "2 %"
+source = "h − g t² / 2"
+
+[line.scene]
+file = "bille.sescene"
+entity = "Bille"
+field = "Transform3d.translation.1"
+seconds = 0.5
+
+[[line]]
+id = "instant"
+title = "Bille lâchée de 5 m : passage à 1 m"
+expected = 0.903
+unit = "s"
+tolerance = "0.02 s"
+source = "√(2 h / g)"
+
+[line.scene]
+file = "bille.sescene"
+entity = "Bille"
+field = "Transform3d.translation.1"
+seconds = 2.0
+take = "time_below"
+level = 1.0

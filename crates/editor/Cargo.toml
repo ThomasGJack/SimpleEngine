@@ -33,6 +33,7 @@ se_matter.workspace = true
 se_script.workspace = true
 se_script_api.workspace = true
 se_vcs.workspace = true
+se_fidelity.workspace = true
 se_collab.workspace = true
 se_mcp.workspace = true
 se_build.workspace = true
@@ -52,7 +53,6 @@ se_ui.workspace = true
 se_render2d.workspace = true
 se_cine.workspace = true
 client = { path = "../client" }
-bevy_ecs.workspace = true
 glam.workspace = true
 winit.workspace = true
 wgpu.workspace = true

@@ -68,6 +68,8 @@ fn world_ground() -> SimpleGround {
 struct Smoothness {
     /// (déplacement de l'image précédente, de l'image courante) par véhicule.
     last: HashMap<u32, (Vec3, f32, f32, u32)>,
+    /// Durée de l'image précédente et de l'image courante.
+    lasted: [Duration; 2],
     frames: u64,
     frozen: u64,
     jumps: u64,
@@ -75,11 +77,21 @@ struct Smoothness {
 }
 
 impl Smoothness {
-    /// Relève la pose affichée de chaque véhicule distant. Une image est « figée » si le
+    /// Relève la pose affichée de chaque véhicule distant, `lasted` après l'image d'avant. Une image est « figée » si le
     /// véhicule ne bouge pas alors qu'il bougeait à l'image d'avant et à celle d'après ; un
     /// « saut » est un déplacement 4 fois plus grand que ses voisins (et > 0,3 m).
-    fn observe(&mut self, client: &NetClient, mirror: &bevy_ecs::world::World, own: Option<u32>) {
+    fn observe(
+        &mut self,
+        client: &NetClient,
+        mirror: &se_ecs::world::World,
+        own: Option<u32>,
+        lasted: Duration,
+    ) {
         let mut seen = Vec::new();
+        // Une image de 50 ms montre trois pas d'un coup : un avion à 60 m/s y avance de 3 m sans
+        // aucun bond. Le chemin fait pendant ce retard, à l'allure d'avant, ne compte pas.
+        let [before, current] = self.lasted;
+        let late = current.saturating_sub(FRAME).as_secs_f32() / before.max(FRAME).as_secs_f32();
         for (net_id, remote) in client.entities() {
             if Some(*net_id) == own || !remote.components.contains_key("Vehicle") {
                 continue;
@@ -117,7 +129,7 @@ impl Smoothness {
                             self.jumps += 1;
                             println!("saut du véhicule {net_id} : {d_prev} → {d_cur} → {d_next} m");
                         }
-                        self.max_step = self.max_step.max(*d_cur);
+                        self.max_step = self.max_step.max(*d_cur - *d_prev * late);
                     }
                     *d_prev = *d_cur;
                     *d_cur = d_next;
@@ -127,6 +139,7 @@ impl Smoothness {
             }
         }
         self.last.retain(|id, _| seen.contains(id));
+        self.lasted = [current, lasted];
     }
 }
 
@@ -219,8 +232,8 @@ fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
         .collect();
     let mut registry = ComponentRegistry::with_base_components();
     register_vehicle_components(&mut registry).unwrap();
-    let mut mirrors: Vec<bevy_ecs::world::World> =
-        (0..2).map(|_| bevy_ecs::world::World::new()).collect();
+    let mut mirrors: Vec<se_ecs::world::World> =
+        (0..2).map(|_| se_ecs::world::World::new()).collect();
     let mut vehicles = [VehicleClient::new(), VehicleClient::new()];
     let ground = world_ground();
 
@@ -441,7 +454,8 @@ fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
         if now - last_frame >= FRAME {
             // Fil du banc arrêté le temps de plusieurs images : tous les véhicules avancent
             // d'autant à l'image suivante, sans que le réseau y soit pour rien.
-            if now - last_frame > 3 * FRAME {
+            let lasted = now - last_frame;
+            if lasted > 3 * FRAME {
                 late_frames += 1;
                 for s in smooth.iter_mut().chain(&mut arriving) {
                     s.last.clear();
@@ -454,7 +468,7 @@ fn smooth_at_150_ms(label: &str, built: bool, fleet: &[Squad]) {
                 if drive_start[i].is_some() {
                     let settled = fleet_at.is_some_and(|t| now - t > ARRIVAL);
                     let seen = if settled { &mut smooth } else { &mut arriving };
-                    seen[i].observe(p, &mirrors[i], vehicles[i].vehicle());
+                    seen[i].observe(p, &mirrors[i], vehicles[i].vehicle(), lasted);
                 }
             }
         }

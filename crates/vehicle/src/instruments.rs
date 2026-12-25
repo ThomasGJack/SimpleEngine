@@ -1,10 +1,10 @@
 //! Instruments de bord d'un aéronef (phase 169) : mêmes valeurs à l'écran, dans les scripts
 //! (`vehicle.instruments`) et par le MCP (`vehicle_status`).
 
-use bevy_ecs::entity::Entity;
-use bevy_ecs::query::Without;
-use bevy_ecs::world::World;
 use glam::Vec3;
+use se_ecs::entity::Entity;
+use se_ecs::query::Without;
+use se_ecs::world::World;
 use se_ecs::{EntityId, LabelAnchor, UiLabel};
 use se_net::{Bot, Player};
 use serde::Serialize;
@@ -248,7 +248,7 @@ pub fn local_labels(world: &mut World) -> Vec<UiLabel> {
         Option<&VehicleControls>,
     ), Without<VehicleAi>>();
     let mut players =
-        world.query_filtered::<&EntityId, (bevy_ecs::query::With<Player>, Without<Bot>)>();
+        world.query_filtered::<&EntityId, (se_ecs::query::With<Player>, Without<Bot>)>();
     let world = &*world;
     let piloted = query
         .iter(world)
