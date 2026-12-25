@@ -2692,7 +2692,7 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 
 | Sujet | Décision | Raison |
 |---|---|---|
-| Calcul de l'essai | Fissure cohésive dans une poutre à charnière fissurée ; loi de Ramberg et striction pour les métaux ; fibres empilées pour le bois | La courbe entière sort en moins d'une milliseconde, et retrouve quinze poutres publiées à 15 % près |
+| Calcul de l'essai | Fissure cohésive dans une poutre à charnière fissurée ; courbe de Yun et Gardner et striction pour les métaux ; fibres empilées pour le bois | La courbe entière se calcule assez vite pour être refaite par chaque joueur, et retrouve quinze poutres publiées à 15 % près |
 | Machine dans la scène | Un composant `TestBench` : l'essai demandé et son avancement. Serveur et clients refont la même courbe | Rien d'autre à envoyer ni à enregistrer |
 | Chute brusque de la force | La machine n'avance que dans un sens : la force tombe sans course | C'est ce qu'enregistre une vraie machine quand le verre ou le bois rend son énergie |
 | Verre trempé en jeu | Au plus `max_pieces` paquets dans la physique ; les dés sont dessinés dessus, puis en tas | Une vitre de 1 m² fait plus de 30 000 morceaux : le nombre compté est juste, sans autant de corps |
