@@ -70,6 +70,8 @@ Le banc donne aussi les angles de la caisse (`body_deg`). À 100 km/h, la berlin
 
 ## Voir ce que fait chaque roue
 
+<p align="center"><img src="https://raw.githubusercontent.com/wiki/ThomasGJack/SimpleEngine/images/voiture-reference.jpg" alt="Virage à 54 km/h : la vidéo de référence à gauche, SimpleEngine à droite, charge de chaque roue affichée" width="760"></p>
+
 « Montre la charge des roues », ou la touche **F4** en jeu et dans l'éditeur : une flèche monte sous chaque roue, rouge si elle est surchargée, bleue si elle est allégée. Roues braquées, leurs axes se dessinent et se croisent au centre du virage.
 
 « Compare cette voiture à la référence » : `vehicle_bench` avec `reference: true` joue cinq essais (accélération, freinage, braquage, virages, dos-d'âne) et rend chaque mesure à côté de la valeur attendue. Dans l'éditeur, l'atelier de véhicules fait la même chose et trace la courbe de chaque roue.
