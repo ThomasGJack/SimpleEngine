@@ -263,6 +263,9 @@ fn same_image(a: f32, b: f32) -> bool {
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.6;
 const STILL_GRAIN: f32 = 0.15;
+// En mouvement, un pixel au grain très faible n'est éclairé qu'une image sur huit.
+const QUIET_GRAIN: f32 = 0.3;
+const QUIET_DRAWS: f32 = 16.0;
 const STILL_DRAWS: f32 = 48.0;
 // Tirages en dessous desquels un pixel vient d'apparaître.
 const FRESH: f32 = 4.0;
@@ -303,7 +306,9 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     if count < FRESH {
         return NEW;
     }
-    if count < 8.0 || params.pace.z == 0u {
+    // Vue immobile : l'image finale est la moyenne de toutes, ses premiers tirages comptent le plus.
+    let still = params.pace.y == 1u;
+    if count < select(8.0, 24.0, still) || params.pace.z == 0u {
         return ALWAYS;
     }
     // Reflet net qui glisse sur sa surface : sans tirage de cette image, on ne sait pas quel objet
@@ -325,14 +330,18 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     let turn = params.pace.x;
     let at = vec2<u32>(p);
-    // Vue immobile : l'image finale est la moyenne de toutes. Un tirage sur deux plus longtemps, ou
-    // tant qu'il reste du grain, sinon les pièces peu éclairées gardent des taches larges et pâles.
-    let still = params.pace.y == 1u;
+    // Un tirage sur deux plus longtemps à l'arrêt, ou tant qu'il reste du grain, sinon les pièces peu
+    // éclairées gardent des taches larges et pâles.
     let grainy = still && spread.x + spread.y > STILL_GRAIN * (l.x + l.y);
     if count < select(12.0, STILL_DRAWS, still) || grainy {
         return vec2<f32>(select(0.0, 2.0, ((at.x + at.y + turn) & 1u) == 0u), 0.0);
     }
-    return vec2<f32>(select(0.0, 4.0, ((at.x + at.y) & 1u) + 2u * (at.y & 1u) == (turn & 3u)), 0.0);
+    let place = ((at.x + at.y) & 1u) + 2u * (at.y & 1u);
+    if !still && count >= QUIET_DRAWS && spread.x + spread.y < QUIET_GRAIN * (l.x + l.y) {
+        let block = ((at.x >> 1u) + (at.y >> 1u)) & 1u;
+        return vec2<f32>(select(0.0, 8.0, place + 4u * block == (turn & 7u)), 0.0);
+    }
+    return vec2<f32>(select(0.0, 4.0, place == (turn & 3u)), 0.0);
 }
 
 // Tirages gardés d'une moyenne que la lumière d'aujourd'hui contredit.
