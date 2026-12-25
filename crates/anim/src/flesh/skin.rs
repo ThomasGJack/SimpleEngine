@@ -6,7 +6,7 @@
 
 use std::f32::consts::TAU;
 
-use glam::{Affine3A, Mat3, Mat4, Vec2, Vec3, Vec4};
+use glam::{Affine3A, Mat3, Mat4, Vec2, Vec3, Vec3A, Vec4};
 
 use crate::anatomy::BodyPart;
 use crate::joints::{part_of, segment_axis};
@@ -37,6 +37,8 @@ pub struct BoneSkin {
     pub to_chart: Affine3A,
     /// Longueur couverte par le relevé (m).
     pub length: f32,
+    /// Direction du bas, vue du relevé, dans la pose de repos.
+    pub down: Vec3A,
     /// Distance de l'axe à la peau (m), rangée par rangée ([`ROWS`] × [`COLUMNS`]).
     pub radius: Vec<f32>,
 }
@@ -285,6 +287,7 @@ fn measure_bone(
         part,
         to_chart,
         length,
+        down: Vec3A::from(axes.transpose() * Vec3::NEG_Y),
         radius,
     })
 }
