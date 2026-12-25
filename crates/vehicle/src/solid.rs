@@ -14,8 +14,8 @@ use se_ecs::{
     Environment, LivingSky, Model3d, RealMaterial, Season, Transform3d, Weather, local_origin,
 };
 use se_physics::{
-    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, KinematicMass, Physics3d,
-    QueryFilter3d, RayHit3d, Reaction, RigidBody3d, SolidShape,
+    BodyKind, Collider3d, ColliderShape3d, CollisionLayer, CollisionMask, Column, KinematicMass,
+    Physics3d, QueryFilter3d, RayHit3d, Reaction, RigidBody3d, SolidShape,
 };
 use se_sky::SkyNow;
 
@@ -49,6 +49,8 @@ const STEP_UP: f32 = 0.5;
 const STEEP_UP: f32 = 4.0;
 /// Profondeur des rayons (m).
 const DEPTH: f32 = 4000.0;
+/// Portée (m) au-delà de laquelle chercher le décor d'un pas en une fois ne vaut plus la peine.
+const WIDEST: f32 = 60.0;
 /// Altitude d'où l'on cherche l'eau en dessous (m) : au-dessus de toute étendue, hors des cuves.
 const SKY: f32 = 10_000.0;
 /// Bas de la carrosserie au-dessus de la position du véhicule (m).
@@ -59,6 +61,8 @@ const CLEARANCE: f32 = 0.1;
 pub struct WorldGround<'a> {
     world: &'a World,
     physics: Option<&'a Physics3d>,
+    /// Décor tout autour du véhicule, si [`WorldGround::for_step`] l'a cherché.
+    column: Option<Column<'a>>,
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
     basins: Option<&'a se_liquid::Basins>,
@@ -75,6 +79,7 @@ impl<'a> WorldGround<'a> {
         Self {
             world,
             physics: world.get_resource::<Physics3d>(),
+            column: None,
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
             basins: world.get_resource::<se_liquid::Basins>(),
@@ -120,6 +125,30 @@ impl<'a> WorldGround<'a> {
             origin: near_origin(position),
             ..Self::new(world, vehicle)
         }
+    }
+
+    /// Le même sol, pour le pas entier d'un véhicule d'envergure `size` (m) : les solides à sa
+    /// portée sont cherchés une fois, puis chacun de ses rayons ne lit que ceux-là. Le résultat
+    /// est le même, il coûte moins cher.
+    #[must_use]
+    pub fn for_step(self, state: &VehicleState, size: f32, dt: f32) -> Self {
+        let at = state.seen_from(self.origin).position;
+        // Deux fois le trajet prévu : la vitesse change pendant le pas.
+        let reach = size + 2.0 * state.velocity.length() * dt + 2.0;
+        let filter = self.filter(solid_layers());
+        let column = (at.is_finite() && reach < WIDEST)
+            .then(|| self.physics.map(|p| p.column(at, reach, &filter)))
+            .flatten();
+        Self { column, ..self }
+    }
+
+    /// Vrai si la caisse `body` ne peut rien toucher du monde physique pendant ce trajet.
+    fn is_clear(&self, body: &Placed<'_>, delta: Vec3) -> bool {
+        let (Some(column), Some(shape)) = (&self.column, body.hull.around()) else {
+            return false;
+        };
+        let filter = self.filter(solid_layers());
+        column.is_clear(shape, (body.position, body.rotation), delta, &filter)
     }
 
     /// Le même sol, qui note les chocs contre les murs dans `log`.
@@ -177,8 +206,13 @@ impl<'a> WorldGround<'a> {
         depth: f32,
         layers: CollisionMask,
     ) -> Option<RayHit3d> {
-        self.physics?
-            .ground_below(Vec3::new(x, from, z), depth, &self.filter(layers))
+        let (at, filter) = (Vec3::new(x, from, z), self.filter(layers));
+        match &self.column {
+            Some(column) if column.holds(at, 0.0, &filter) => {
+                column.ground_below(at, depth, &filter)
+            }
+            _ => self.physics?.ground_below(at, depth, &filter),
+        }
     }
 }
 
@@ -369,7 +403,8 @@ impl Ground for WorldGround<'_> {
             at: w.at - self.shift(),
             ..w
         });
-        let here = self.physics.and_then(|physics| {
+        let physics = self.physics.filter(|_| !self.is_clear(body, Vec3::ZERO));
+        let here = physics.and_then(|physics| {
             let wall = physics.wall_contact(
                 body.hull.around()?,
                 &|| body.hull.solids(body.lost),
@@ -401,7 +436,8 @@ impl Ground for WorldGround<'_> {
                 let at = w.at - self.shift();
                 (t, Wall { at, ..w })
             });
-        let here = self.physics.and_then(|physics| {
+        let physics = self.physics.filter(|_| !self.is_clear(body, delta));
+        let here = physics.and_then(|physics| {
             let filter = self.filter(solid_layers());
             let sweep = |shape: &SolidShape, delta: Vec3| {
                 let from = (body.position, body.rotation);

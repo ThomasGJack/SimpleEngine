@@ -216,23 +216,39 @@ impl VehicleHull {
         })
     }
 
-    /// Boîte des dimensions déclarées, pour un véhicule sans modèle.
+    /// Boîte des dimensions déclarées, pour un véhicule sans modèle. Gardée en mémoire : deux
+    /// véhicules de mêmes dimensions partagent la même, et ses formes déjà construites.
     #[must_use]
     pub fn of_params(params: &VehicleParams) -> Self {
+        static KNOWN: Mutex<BTreeMap<[u32; 6], VehicleHull>> = Mutex::new(BTreeMap::new());
+        /// Boîtes gardées au plus.
+        const MOST: usize = 256;
         let shape = default_collider(params);
         let half = match shape.shape {
             ColliderShape3d::Box { half_extents } => half_extents,
             _ => Vec3::new(params.width(), 1.0, params.length()) * 0.5,
         };
+        let [x, y, z] = half.to_array().map(f32::to_bits);
+        let [a, b, c] = shape.offset.to_array().map(f32::to_bits);
+        let key = [x, y, z, a, b, c];
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(hull) = known.get(&key) {
+            return hull.clone();
+        }
         let (low, high) = (shape.offset - half, shape.offset + half);
         let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
             .map(|(x, z)| Vec2::new(half.x * x, half.z * z));
         let ring = |y| Ring::around(y, &corners);
-        Self {
+        let hull = Self {
             model: String::new(),
             rings: [ring(low.y), ring(high.y)].into_iter().flatten().collect(),
             ready: Ready::default(),
+        };
+        if known.len() >= MOST {
+            known.pop_first();
         }
+        known.insert(key, hull.clone());
+        hull
     }
 
     /// Enveloppe d'une caisse dont les triangles sont `body`, au-dessus de la hauteur

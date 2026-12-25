@@ -652,7 +652,7 @@ impl RealCarParams {
                 tyre_peak_angle: 0.156,
                 tyre_peak_ratio: 0.07,
                 rolling_resistance: 0.012,
-                brake_force: 1.0,
+                brake_force: 1.06,
                 brake_bias: 0.7,
                 power_kw: 117.2,
                 power_rpm: 6000.0,

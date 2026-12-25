@@ -9,7 +9,7 @@
 use bevy_ecs::entity::Entity;
 use bevy_ecs::prelude::Resource;
 use bevy_ecs::world::World;
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_command::EntityId;
 use se_ecs::{Transform3d, local_origin};
 
@@ -387,32 +387,55 @@ pub(crate) fn bump<'a>(own: &mut Car, others: impl Iterator<Item = &'a mut Car>,
 /// Calcule les chocs entre tous les véhicules du monde, dans l'ordre des `EntityId`, et
 /// remplit [`VehicleHits`].
 pub fn vehicle_collisions(world: &mut World, dt: f32) {
-    let mut found: Vec<(EntityId, Car)> = world
-        .query::<(
-            Entity,
-            &EntityId,
-            &Vehicle,
-            &VehicleState,
-            Option<&ScriptedMotion>,
-            Option<&VehicleShell>,
-            Option<&VehicleHull>,
-        )>()
+    let mut query = world.query::<(
+        Entity,
+        &EntityId,
+        &Vehicle,
+        &VehicleState,
+        Option<&ScriptedMotion>,
+        Option<&VehicleShell>,
+        Option<&VehicleHull>,
+    )>();
+    // Les places d'abord : une voiture loin des autres n'est pas recopiée.
+    let mut found: Vec<_> = query
         .iter(world)
         .map(|(entity, id, v, state, driven, shell, hull)| {
-            let hull = hull
-                .cloned()
-                .unwrap_or_else(|| VehicleHull::of_params(&v.params));
-            let mut car = Car::new(entity, v.params.clone(), hull, *state, driven.is_some());
-            car.stiffness = shell.map_or(1.0, |s| s.stiffness);
-            (*id, car)
+            let boxed;
+            let reach = if let Some(hull) = hull {
+                hull.reach()
+            } else {
+                boxed = VehicleHull::of_params(&v.params);
+                boxed.reach()
+            };
+            (
+                *id,
+                Spot::new(state, reach),
+                entity,
+                v,
+                state,
+                driven,
+                shell,
+                hull,
+            )
         })
         .collect();
+    found.sort_unstable_by_key(|f| f.0);
+    let spots: Vec<Spot> = found.iter().map(|f| f.1).collect();
+    let pairs = near_pairs(&spots, dt);
     let mut hits = Vec::new();
     let mut crashes = Vec::new();
-    if found.len() > 1 {
-        found.sort_unstable_by_key(|(id, _)| *id);
-        let mut cars: Vec<Car> = found.into_iter().map(|(_, car)| car).collect();
-        let pairs = near_pairs(&cars, dt);
+    if !pairs.is_empty() {
+        let mut cars: Vec<Car> = found
+            .into_iter()
+            .map(|(_, _, entity, v, state, driven, shell, hull)| {
+                let hull = hull
+                    .cloned()
+                    .unwrap_or_else(|| VehicleHull::of_params(&v.params));
+                let mut car = Car::new(entity, v.params.clone(), hull, *state, driven.is_some());
+                car.stiffness = shell.map_or(1.0, |s| s.stiffness);
+                car
+            })
+            .collect();
         // Tour où chaque voiture a bougé pour la dernière fois, et où chaque paire a été vue :
         // deux voitures immobiles depuis ne se touchent toujours pas.
         let mut stirred = vec![0usize; cars.len()];
@@ -467,16 +490,36 @@ pub fn vehicle_collisions(world: &mut World, dt: f32) {
     world.insert_resource(VehicleHits(hits));
 }
 
+/// Place d'une voiture : de quoi savoir qui est près de qui.
+#[derive(Clone, Copy)]
+struct Spot {
+    x: f32,
+    exact: DVec3,
+    velocity: Vec3,
+    reach: f32,
+}
+
+impl Spot {
+    fn new(state: &VehicleState, reach: f32) -> Self {
+        Self {
+            x: state.position.x,
+            exact: state.exact(),
+            velocity: state.velocity,
+            reach,
+        }
+    }
+}
+
 /// Paires assez proches pour se toucher pendant le pas, en ordre croissant.
-fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
+fn near_pairs(cars: &[Spot], dt: f32) -> Vec<(usize, usize)> {
     let mut spans: Vec<(f32, f32, usize)> = cars
         .iter()
         .enumerate()
         .map(|(i, c)| {
             // Une marge pour les voitures poussées par un choc du même pas.
             let r = c.reach + 0.5;
-            let x = c.state.position.x;
-            let back = x - c.state.velocity.x * dt;
+            let x = c.x;
+            let back = x - c.velocity.x * dt;
             (x.min(back) - r, x.max(back) + r, i)
         })
         .collect();
@@ -488,9 +531,8 @@ fn near_pairs(cars: &[Car], dt: f32) -> Vec<(usize, usize)> {
                 break;
             }
             let (a, b) = (&cars[i], &cars[j]);
-            let reach =
-                a.reach + b.reach + 1.0 + (a.state.velocity - b.state.velocity).length() * dt;
-            let gap = (a.state.exact() - b.state.exact()).as_vec3();
+            let reach = a.reach + b.reach + 1.0 + (a.velocity - b.velocity).length() * dt;
+            let gap = (a.exact - b.exact).as_vec3();
             if Vec2::new(gap.x, gap.z).length_squared() < reach * reach {
                 pairs.push((i.min(j), i.max(j)));
             }

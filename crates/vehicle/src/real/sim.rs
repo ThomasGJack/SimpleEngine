@@ -160,6 +160,66 @@ fn driver(
     }
 }
 
+/// Énergies dépensées pendant un pas (J).
+#[derive(Default)]
+struct Spent {
+    slip: [f32; WHEELS],
+    roll: [f32; WHEELS],
+    brake: [f32; WHEELS],
+    /// Travail du moteur.
+    work: f32,
+}
+
+impl Spent {
+    /// Températures, usure, carburant.
+    fn age(&self, p: &RealCarParams, car: &mut CarState, speed: f32, dt: f32) {
+        for i in 0..WHEELS {
+            let state = (car.tyre_temp[i], car.tyre_wear[i]);
+            let (temp, wear) = heat_and_wear(
+                p,
+                state,
+                self.slip[i] / dt,
+                self.roll[i] / dt,
+                speed,
+                car.wet,
+                dt,
+            );
+            car.tyre_temp[i] = temp;
+            car.tyre_wear[i] = wear;
+            car.tyre_air[i] = leak(
+                p,
+                car.tyre_air[i],
+                f32::from(car.tyre_hole[i]) * 0.1,
+                temp,
+                dt,
+            );
+            if temp > BURST_TEMPERATURE || wear >= 1.0 || over_inflated(p, car.tyre_air[i], temp) {
+                car.burst |= 1 << i;
+            }
+            let drum = i >= 2 && p.drum_rear > 0.5;
+            let disc = if i < 2 { p.disc_front } else { p.disc_rear };
+            let cooling = (3.0 + 0.7 * speed) * (disc / 6.5).sqrt() * if drum { 0.45 } else { 1.0 };
+            let heat = self.brake[i] - cooling * (car.brake_temp[i] - AIR_TEMPERATURE) * dt;
+            car.brake_temp[i] =
+                (car.brake_temp[i] + heat / (disc * IRON_HEAT)).clamp(AIR_TEMPERATURE, 1200.0);
+        }
+        if p.electric > 0.5 {
+            car.fuel_used += self.work / 0.9 / 3.6e6;
+        } else {
+            // Le ralenti consomme environ 0,8 L par heure.
+            car.fuel_used += self.work / 3.6e6 * p.fuel_consumption / (1000.0 * FUEL_DENSITY)
+                + 0.8 / 3600.0 * dt;
+        }
+        car.fuel_used = car.fuel_used.min(p.fuel_capacity);
+    }
+}
+
+/// Laisse passer `dt` secondes pour une voiture arrêtée : ses pneus et ses freins refroidissent,
+/// un pneu crevé se vide, le moteur au ralenti consomme.
+pub fn idle(p: &RealCarParams, car: &mut CarState, dt: f32) {
+    Spent::default().age(p, car, 0.0, dt);
+}
+
 /// Avance `s` d'un pas de `dt` secondes.
 #[must_use]
 pub fn step(
@@ -374,10 +434,14 @@ fn advance(
                 car.wheel_speed[i] = next;
                 let most = tyre.grip_at(load) * load;
                 let long = (f.long + gain * (next - wheel)).clamp(-most, most);
+                // L'effort en travers suit la vitesse que la roue vient de prendre : avec celle
+                // d'avant, une voiture qui accélère dériverait selon la longueur du pas.
+                let ratio = (next * radius - g.long) / base;
+                let lat = tyre.force(ratio, g.angle, load, g.lean).lat;
                 slip_energy[i] +=
-                    ((long * (next * radius - g.long)).abs() + (f.lat * g.lat).abs()) * h;
+                    ((long * (next * radius - g.long)).abs() + (lat * g.lat).abs()) * h;
                 roll_energy[i] += tyre.rolling * load * g.long.abs() * h;
-                held[i] = Held::new(load, g.ahead * long + g.right * f.lat);
+                held[i] = Held::new(load, g.ahead * long + g.right * lat);
             }
             let push = normal * load + held[i].at(load);
             force += push;
@@ -434,45 +498,13 @@ fn advance(
         q = (q * Quat::from_scaled_axis(spin * h)).normalize();
     }
 
-    // Températures, usure, carburant.
-    for i in 0..WHEELS {
-        let state = (car.tyre_temp[i], car.tyre_wear[i]);
-        let (temp, wear) = heat_and_wear(
-            p,
-            state,
-            slip_energy[i] / dt,
-            roll_energy[i] / dt,
-            speed,
-            car.wet,
-            dt,
-        );
-        car.tyre_temp[i] = temp;
-        car.tyre_wear[i] = wear;
-        car.tyre_air[i] = leak(
-            p,
-            car.tyre_air[i],
-            f32::from(car.tyre_hole[i]) * 0.1,
-            temp,
-            dt,
-        );
-        if temp > BURST_TEMPERATURE || wear >= 1.0 || over_inflated(p, car.tyre_air[i], temp) {
-            car.burst |= 1 << i;
-        }
-        let drum = i >= 2 && p.drum_rear > 0.5;
-        let disc = if i < 2 { p.disc_front } else { p.disc_rear };
-        let cooling = (3.0 + 0.7 * speed) * (disc / 6.5).sqrt() * if drum { 0.45 } else { 1.0 };
-        let heat = brake_energy[i] - cooling * (car.brake_temp[i] - AIR_TEMPERATURE) * dt;
-        car.brake_temp[i] =
-            (car.brake_temp[i] + heat / (disc * IRON_HEAT)).clamp(AIR_TEMPERATURE, 1200.0);
-    }
-    if p.electric > 0.5 {
-        car.fuel_used += work / 0.9 / 3.6e6;
-    } else {
-        // Le ralenti consomme environ 0,8 L par heure.
-        car.fuel_used +=
-            work / 3.6e6 * p.fuel_consumption / (1000.0 * FUEL_DENSITY) + 0.8 / 3600.0 * dt;
-    }
-    car.fuel_used = car.fuel_used.min(p.fuel_capacity);
+    let spent = Spent {
+        slip: slip_energy,
+        roll: roll_energy,
+        brake: brake_energy,
+        work,
+    };
+    spent.age(p, car, speed, dt);
 
     // Sur le toit et presque arrêtée : tourner le volant la remet sur ses roues.
     // Près du sol seulement : en l'air, elle monterait sans fin.

@@ -26,6 +26,17 @@ const FINE: f32 = 0.0025;
 /// Pas (s) d'une roue près de sa limite d'adhérence.
 const SLIDING: f32 = 0.006_25;
 
+/// Durée (s) d'un tick. Un pas plus long n'arrive que si personne n'est près de la voiture : elle
+/// rattrape plusieurs ticks d'un coup (phase 99), avec les mêmes lois et des sous-pas plus longs.
+const TICK: f32 = 0.05;
+/// Allongement maximal des sous-pas d'une voiture lointaine : au-delà, la butée oscille.
+const FAR: f32 = 4.0;
+
+/// Allongement des sous-pas pour un pas de `dt` secondes.
+fn stretch(dt: f32) -> f32 {
+    (dt / TICK).clamp(1.0, FAR)
+}
+
 /// Caisse à un instant du pas.
 #[derive(Clone, Copy)]
 pub(super) struct Body {
@@ -105,7 +116,7 @@ pub(super) fn corners(
         let a = s.position + q * wheel;
         let b = s.position + travel + turn * (q * wheel);
         let way = b - a;
-        let road = Road::read(way.length(), p.wheel_radius, dt, |part| {
+        let road = Road::read(way.length(), p.wheel_radius, (dt, stretch(dt)), |part| {
             let at = a + way * part;
             ground.height(at.x, at.z)
         });
@@ -466,7 +477,8 @@ pub(super) fn paces(
     car: &CarState,
     dt: f32,
 ) -> [Rhythm; WHEELS] {
-    let limit = finest(dt);
+    let far = stretch(dt);
+    let limit = Rhythm::of(FINE * far, dt, finest(dt));
     let up = body.q * Vec3::Y;
     if up.y < 0.9 {
         // Couchée ou sur le toit : la caisse touche par des coins raides.
@@ -476,20 +488,20 @@ pub(super) fn paces(
     let omega = body.q * body.spin;
     let mut out: [Rhythm; WHEELS] = std::array::from_fn(|i| {
         let c = &corners[i];
-        let mut step = CALM;
+        let mut step = CALM * far;
         // Bosse, ou butée atteinte pendant le pas.
         let end = hang.squash[i] + hang.rate[i].max(0.0) * dt;
         if !c.road.is_smooth() || end > p.suspension_travel || hang.rate[i].abs() > 0.5 {
-            step = FINE;
+            step = FINE * far;
         } else if hang.load[i] > 0.0 {
             let slide = body.velocity + omega.cross(hang.arm[i] + up * hang.squash[i].max(0.0));
             let g = Grip::read(p, c, body, normal, slide, car.wheel_speed[i]);
             // Temps que met le pneu à redresser la voiture : plus court, le calcul oscille.
             let settle = c.tyre.peak_angle * g.base / (1.5 * c.tyre.mu * GRAVITY);
-            step = step.min(0.5 * settle);
+            step = step.min(0.5 * settle * far.sqrt());
             let (x, y) = (g.ratio / c.tyre.peak_ratio, g.angle / c.tyre.peak_angle);
-            if x * x + y * y > 0.7 {
-                step = step.min(SLIDING);
+            if x * x + y * y > 1.0 {
+                step = step.min(SLIDING * far);
             }
         }
         Rhythm::of(step, dt, limit)

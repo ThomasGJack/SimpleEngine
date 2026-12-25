@@ -5,7 +5,7 @@ use bevy_ecs::query::{With, Without};
 use bevy_ecs::world::World;
 use glam::Vec3;
 use se_command::EntityId;
-use se_core::{Engine, FixedStep, SimLod};
+use se_core::{Engine, FixedStep, SessionHooks, SimLod};
 use se_ecs::{ComponentRegistry, EcsError, Transform3d};
 use se_net::{Bot, Everywhere, MoveInput, Player, Replicated};
 use se_physics::{Physics3d, Physics3dConfig, Reaction, install_physics3d};
@@ -27,7 +27,8 @@ use crate::land::{Rigging, refresh, refresh_rails};
 use crate::lights;
 use crate::occupants::{eject_occupants, seat_bodies};
 use crate::params::VehicleParams;
-use crate::physics::step_hull;
+use crate::parked::Parked;
+use crate::physics::{rest, step_hull};
 use crate::righting;
 use crate::road::road_weather;
 use crate::seats::{ensure_id, seat_transform};
@@ -171,7 +172,9 @@ pub fn apply_step(world: &mut World, entity: Entity, input: MoveInput, dt: f32) 
         return;
     };
     let log = CrashLog::default();
-    let ground = WorldGround::around(world, Some(entity), state.exact()).noting(&log);
+    let ground = WorldGround::around(world, Some(entity), state.exact())
+        .for_step(&state, vehicle.params.length(), dt)
+        .noting(&log);
     let hull = hull_of(world, entity, &vehicle.params);
     let next = step_hull(&vehicle.params, &hull, &state, input, &ground, dt);
     settle(world, entity, next);
@@ -195,6 +198,7 @@ struct Job {
     entity: Entity,
     vehicle: Vehicle,
     hull: VehicleHull,
+    before: VehicleState,
     state: VehicleState,
     ai: Option<VehicleAi>,
     input: MoveInput,
@@ -214,8 +218,9 @@ impl Job {
         }
         let log = CrashLog::default();
         for _ in 0..self.substeps {
-            let ground =
-                WorldGround::around(world, Some(self.entity), self.state.exact()).noting(&log);
+            let ground = WorldGround::around(world, Some(self.entity), self.state.exact())
+                .for_step(&self.state, self.vehicle.params.length(), self.dt)
+                .noting(&log);
             self.state = step_hull(
                 &self.vehicle.params,
                 &self.hull,
@@ -256,14 +261,16 @@ pub fn vehicle_step_system(world: &mut World) {
         .collect();
     vehicles.sort_unstable_by_key(|(id, _)| *id);
     let mut jobs = Vec::new();
+    let mut parked = std::mem::take(&mut *world.get_resource_or_insert_with(Parked::default));
+    parked.forget_lost(world);
     for (id, entity) in vehicles {
-        let Some(vehicle) = world.get::<Vehicle>(entity).cloned() else {
+        let Some(places) = world.get::<Vehicle>(entity).map(Vehicle::seat_count) else {
             continue;
         };
         // Places : taille juste, occupants encore là et assis ici.
         let mut seats = world.get::<Seats>(entity).cloned().unwrap_or_default();
         let before = seats.clone();
-        seats.occupants.resize(vehicle.seat_count(), None);
+        seats.occupants.resize(places, None);
         for (index, slot) in seats.occupants.iter_mut().enumerate() {
             if let Some(occupant) = *slot {
                 let valid = occupants.get(&occupant).is_some_and(|(_, s)| {
@@ -297,17 +304,25 @@ pub fn vehicle_step_system(world: &mut World) {
         if ticks == 0 {
             continue;
         }
-        let Some((vehicle, state)) = ready(world, entity) else {
-            continue;
-        };
-        let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
         let running = online
             || world.get::<VehicleAi>(entity).is_some()
             || world.get::<VehicleControls>(entity).is_some();
+        if !running && parked.sleeps(world, entity, ticks) {
+            continue;
+        }
+        let Some((vehicle, mut state)) = ready(world, entity) else {
+            continue;
+        };
+        let missed = parked.wake(entity);
+        if missed > 0 {
+            rest(&vehicle.params, &mut state, dt * missed as f32);
+        }
+        let substeps = ticks.div_ceil(MAX_LOD_SUBSTEP_TICKS);
         jobs.push(Job {
             entity,
             hull: hull_of(world, entity, &vehicle.params),
             vehicle,
+            before: state,
             state,
             ai: world.get::<VehicleAi>(entity).filter(|_| !online).copied(),
             input: world
@@ -340,11 +355,16 @@ pub fn vehicle_step_system(world: &mut World) {
             job.input,
             job.running,
         );
+        let ticks = (job.dt * job.substeps as f32 / dt).round() as u32;
+        let idle = !job.running && job.crashes.is_empty();
+        let (before, params) = (&job.before, &job.vehicle.params);
+        parked.note(world, job.entity, (before, idle), params, ticks);
         note(world, job.entity, job.crashes);
         if let Some(ai) = job.ai {
             world.entity_mut(job.entity).insert(ai);
         }
     }
+    world.insert_resource(parked);
     dig::settle(world);
     vehicle_collisions(world, dt);
     damage_system(world);
@@ -458,6 +478,12 @@ pub fn install(engine: &mut Engine) -> Result<(), EcsError> {
         .unwrap_or_default();
     install_physics3d(engine, physics)?;
     engine.world.init_resource::<se_physics::BulletImpacts>();
+    engine
+        .world
+        .get_resource_or_insert_with(SessionHooks::default)
+        .reset("parked", |world, _| {
+            world.insert_resource(Parked::default())
+        });
     engine.add_fixed_systems(vehicle_step_system);
     engine.add_fixed_systems(crate::wake::wake_system);
     Ok(())

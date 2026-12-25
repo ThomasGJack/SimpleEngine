@@ -55,6 +55,7 @@ pub mod net;
 pub mod occupants;
 pub mod paint;
 pub mod params;
+pub mod parked;
 pub mod physics;
 pub mod real;
 pub mod righting;

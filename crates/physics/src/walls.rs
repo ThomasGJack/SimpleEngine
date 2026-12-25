@@ -13,7 +13,7 @@ use crate::query3d::{QueryFilter3d, SweepHit3d, owner};
 
 /// Forme prête pour les requêtes : à garder d'un tick à l'autre, la construire coûte cher.
 #[derive(Clone)]
-pub struct SolidShape(rp::SharedShape);
+pub struct SolidShape(rp::SharedShape, f32);
 
 impl std::fmt::Debug for SolidShape {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -27,7 +27,21 @@ impl SolidShape {
     /// # Errors
     /// Forme sans volume.
     pub fn new(shape: &ColliderShape3d) -> Result<Self, String> {
-        shape.build(Vec3::ONE).map(Self)
+        let shape = shape.build(Vec3::ONE)?;
+        let bounds = shape.compute_local_aabb();
+        let radius = from_exact(bounds.mins.abs().max(bounds.maxs.abs())).length() as f32;
+        Ok(Self(shape, radius))
+    }
+
+    /// Rayon (m) d'une boule centrée sur son origine qui la contient, quel que soit son sens.
+    #[must_use]
+    pub fn radius(&self) -> f32 {
+        self.1
+    }
+
+    /// Boîte qui l'entoure, posée en `at`.
+    pub(crate) fn bounds_at(&self, at: &rp::Pose) -> rapier3d::parry::bounding_volume::Aabb {
+        self.0.compute_aabb(at)
     }
 }
 

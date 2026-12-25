@@ -27,6 +27,7 @@ pub mod bullets;
 pub mod character;
 mod character2d;
 mod character3d;
+mod column;
 pub mod components;
 mod contacts;
 pub mod controller;
@@ -65,6 +66,7 @@ pub use character::{
     CharacterWater,
 };
 pub use character3d::{WaterMap, character_blockers};
+pub use column::Column;
 pub use components::{BodyKind, Collider, RigidBody};
 pub use controller::CharacterController;
 pub use error::PhysicsError;
