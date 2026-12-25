@@ -183,17 +183,18 @@ impl Trial {
             }
             Self::FrontPole => {}
             Self::SidePole => {
-                // Volkswagen Jetta 2012 (NHTSA CC5803), hauteurs depuis le sol.
+                // Volkswagen Jetta 2012 (NHTSA CC5803), hauteurs depuis le sol (mm).
                 let at = self.aim(frame.low, frame.high).0;
                 let doors = [
-                    (0.221, 0.305),
-                    (0.493, 0.318),
-                    (0.594, 0.33),
-                    (0.895, 0.293),
+                    (221.0, 305.0),
+                    (493.0, 318.0),
+                    (594.0, 330.0),
+                    (895.0, 293.0),
                 ];
-                for (up, expected) in doors {
+                for (up_mm, expected_mm) in doors {
+                    let (up, expected) = (up_mm / 1000.0, expected_mm / 1000.0);
                     let p = Vec3::new(at.x, ground + up, at.z);
-                    let name = format!("crush_door_{:.0}mm", up * 1000.0);
+                    let name = format!("crush_door_{up_mm:.0}mm");
                     row(&name, "m", moved(p).x, expected, near(expected, 0.2));
                 }
                 let top = Vec3::new(at.x, ground + 0.92 * (frame.high.y - ground), at.z);

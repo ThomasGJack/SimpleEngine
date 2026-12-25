@@ -201,7 +201,7 @@ local function film(state: any, place: any, motion: any)
         camera.zoom(35)
     elseif trial == "mur" or trial == "poteau" then
         -- Caméra posée à côté de l'obstacle : on voit la tôle se plier, pas le décor filer.
-        camera.place({ 6.3, 1.7, -11.2 }, { 0, 0.65, -9.6 })
+        camera.place({ 6.6, 1.7, -10.2 }, { 0, 0.55, -10.9 })
         camera.zoom(35)
     elseif trial == "poteau_lateral" then
         camera.place({ -5.6, 2.1, -4.4 }, { -0.9, 0.65, -0.3 })

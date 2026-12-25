@@ -2979,3 +2979,19 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
 | Nouveaux panneaux de l'éditeur | Ouverts à côté de la Scène, et non dans la colonne étroite de gauche | Le formulaire et son aperçu ont besoin de largeur |
+
+## Choc de voiture comparé à de vrais essais (phase 187) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Quand le choc se calcule | En entier au premier contact, par pas de 0,2 ms, puis appliqué en un tick | Un choc dure 0,1 s, soit deux ticks : à 20 Hz, ni le pic ni la durée ne peuvent être justes |
+| Image du choc | Chaque client rejoue la boîte noire image par image, voiture et tôle ensemble | Le serveur n'envoie que les bosses et une courbe ; le ralenti reste régulier |
+| Force de l'avant | Par tranches de profondeur, réglée sur les essais de la fiche 12, jamais sur la vidéo | La voiture de la vidéo est trop molle |
+| Deux tôles l'une contre l'autre | La plus dure cède en dernier ; à 5 % près, la moins enfoncée cède | Deux voitures égales se plient autant |
+| Petit choc | Les 4 premiers centimètres reviennent presque en entier | Un pare-chocs de parking ne garde pas de bosse |
+| Seuils des pièces, de la fumée et du feu | Ramenés aux enfoncements réels, plus petits | Les anciens supposaient une tôle qui pliait trop |
+| Épave | L'essieu écrasé frotte : elle s'arrête en un ou deux mètres | Elle roulait seule pendant dix secondes |
+| Longueur de l'avant | Déduite de la taille ; 0,95 m pour la citadine, 0,7 m pour le camion, 0,85 m pour un véhicule construit de plus de 2,1 m de haut | Seul écart entre les types avec la masse : rien à régler |
+| Poteau de côté | Poussée en travers, vitesse mesurée selon la trajectoire à 75° | C'est ainsi que l'essai FMVSS 214 est donné |
+| Poteau de face | Aucune borne chiffrée | Aucun essai publié dans la fiche : jugé à l'œil |
+| Vitres de côté après un choc de face | Restent en place | Elles tiennent dans les vrais essais, pas dans la vidéo |

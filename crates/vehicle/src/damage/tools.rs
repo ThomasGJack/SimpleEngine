@@ -671,6 +671,30 @@ pub fn crash_command(
     Ok((Command::Batch { label, commands }, report))
 }
 
+/// Fait passer l'essai `trial` à un véhicule neuf de ces réglages, hors de toute partie : banc,
+/// tableau de fidélité.
+///
+/// # Errors
+/// Voir [`crash_command`].
+pub fn try_out(params: &VehicleParams, trial: Trial) -> Result<CrashReport, String> {
+    let mut world = World::new();
+    let id = EntityId(1);
+    let vehicle = Vehicle {
+        params: params.clone(),
+        ..Vehicle::new(params.kind())
+    };
+    let state = VehicleState {
+        position: Vec3::Y * params.standing_height(),
+        ..VehicleState::default()
+    };
+    world.spawn((id, vehicle, state.transform(&Transform3d::IDENTITY), state));
+    let wish = CrashWish {
+        trial: Some(trial.name().to_owned()),
+        ..CrashWish::default()
+    };
+    Ok(crash_command(&mut world, id, &wish)?.1)
+}
+
 /// Chocs notés par la boîte noire du véhicule `id`, du plus ancien au plus récent ; vide :
 /// aucun depuis sa dernière réparation.
 ///

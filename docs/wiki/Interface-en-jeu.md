@@ -60,7 +60,7 @@ Dans l'éditeur, l'onglet **Éditeur d'UI** montre l'écran : clique sur un él�
 | `button` | Bouton, avec une `action` |
 | `toggle`, `slider`, `choice` | Interrupteur, curseur, choix dans une liste |
 | `setting` | Ligne d'options : un libellé et un contrôle |
-| `bar` | Barre de vie ou de progression |
+| `bar` | Barre de vie ou de progression ; plus haute que large, elle se remplit vers le haut |
 | `slot`, `slots` | Case ou grille d'inventaire |
 | `radial`, `hints` | Menu en cercle, rappel des touches |
 | `input` | Champ de texte, y compris au clavier japonais ou chinois |

@@ -204,7 +204,7 @@ pub(crate) const FUNCTIONS: Functions = &[
             "vehicle",
             "black_box",
             &[("vehicle", "EntityId")],
-            "{{tick: number, push: {number}, speed_kmh: number, change_kmh: number, peak_g: number, peak_ms: number, pulse_ms: number, stop_ms: number, rebound: number, force_kn: number, depth_cm: {number}, lost_kj: number, sheet_kj: number, rub_kj: number, parts_kj: number, decel_g: {number}, crush_cm: {number}}}",
+            "{{tick: number, push: {number}, fixed: boolean, speed_kmh: number, change_kmh: number, peak_g: number, peak_ms: number, pulse_ms: number, stop_ms: number, rebound: number, force_kn: number, depth_cm: {number}, lost_kj: number, sheet_kj: number, rub_kj: number, parts_kj: number, decel_g: {number}, crush_cm: {number}}}",
             "Boîte noire d'un véhicule : ses quatre derniers chocs, du plus ancien au plus récent, le plus violent toujours gardé. Pic de décélération (g) et son moment, durée, rebond, force, enfoncement le plus grand puis restant, énergies ; decel_g et crush_cm sont les courbes, un point tous les 2 ms depuis le contact. Une réparation complète la vide.",
             "local auto = vehicle.create({ example = \"berline\", position = { 20, 0, 0 } })\nvehicle.crash(auto, { speed_kmh = 50 })\nfor _, choc in vehicle.black_box(auto) do\n    log.info(choc.speed_kmh, \"km/h\", choc.peak_g, \"g à\", choc.peak_ms, \"ms\")\nend",
         ),

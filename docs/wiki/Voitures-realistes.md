@@ -82,7 +82,7 @@ Le banc donne aussi les angles de la caisse (`body_deg`). À 100 km/h, la berlin
 | Luau | `vehicle.wheels(voiture)`, `vehicle.compare(voiture)` |
 | Ralenti | `scene.speed(0.1)` en Luau, `run` avec `speed` par MCP ; jeu en solo seulement |
 
-La démo [`demos/voiture-reference`](https://github.com/ThomasGJack/SimpleEngine/tree/main/demos/voiture-reference) joue ces cinq essais, une scène par essai.
+La démo [`demos/voiture-reference`](https://github.com/ThomasGJack/SimpleEngine/tree/main/demos/voiture-reference) joue ces cinq essais, une scène par essai, et trois chocs au ralenti ([des voitures qui se déforment](Voitures-deformables#comparer-à-de-vrais-essais)).
 
 ## Les roues d'un modèle de Blender
 

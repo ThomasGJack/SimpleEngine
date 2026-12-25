@@ -170,6 +170,9 @@ pub struct CarViews {
     shards: Vec<Shards>,
     /// Emplacements à réutiliser.
     free: Vec<ModelId>,
+    /// Emplacements quittés aux deux dernières images. Une image déjà préparée peut encore
+    /// être redessinée : elle montrerait la tôle avec la matière d'une vitre.
+    retired: [Vec<ModelId>; 2],
     count: u64,
     /// Disque flou des hélices.
     disc: Option<ModelId>,
@@ -262,7 +265,10 @@ impl CarViews {
             order.then(a.entity.cmp(&b.entity))
         });
         let here: HashSet<Entity> = rows.iter().map(|r| r.entity).collect();
-        let free = &mut self.free;
+        let [fresh, old] = &mut self.retired;
+        self.free.append(old);
+        std::mem::swap(fresh, old);
+        let free = &mut self.retired[0];
         self.cars.retain(|e, view| {
             let keep = here.contains(e);
             if !keep && let Some((_, models)) = view.wreck.take() {
@@ -434,7 +440,7 @@ impl CarViews {
             if let Some(old) = self.cars.remove(&row.entity)
                 && let Some((_, models)) = old.wreck
             {
-                self.free.extend(models.into_iter().map(|m| m.1));
+                self.retired[0].extend(models.into_iter().map(|m| m.1));
             }
             if row.distance > LAMP_DISTANCE {
                 return None;
@@ -455,7 +461,7 @@ impl CarViews {
             Some(view) if view.path == model.model => view,
             old => {
                 let models = old.and_then(|o| o.wreck).map(|w| w.1);
-                self.free.extend(models.into_iter().flatten().map(|m| m.1));
+                self.retired[0].extend(models.into_iter().flatten().map(|m| m.1));
                 CarView {
                     path: model.model.clone(),
                     wreck: None,
@@ -894,7 +900,7 @@ impl CarViews {
             // Réparée, ou seul le moteur est touché.
             view.pending = None;
             if let Some((_, models)) = view.wreck.take() {
-                self.free.extend(models.into_iter().map(|m| m.1));
+                self.retired[0].extend(models.into_iter().map(|m| m.1));
             }
             return;
         };
@@ -920,18 +926,20 @@ impl CarViews {
         let Some((done, _)) = view.pending.take() else {
             return;
         };
-        // Les anciens emplacements resservent dès maintenant.
-        if let Some((_, models)) = view.wreck.take() {
-            self.free.extend(models.into_iter().map(|m| m.1));
-        }
+        // Chaque pièce garde son emplacement d'une forme à la suivante.
+        let mut old = view.wreck.take().map(|w| w.1).unwrap_or_default();
         let mut models = Vec::new();
         for (slot, data) in shapes {
-            let free = self.free.pop();
+            let own = old.iter().position(|m| m.0 == slot);
+            let free = own
+                .map(|i| old.swap_remove(i).1)
+                .or_else(|| self.free.pop());
             match three.load_dynamic_model_like(gpu, &data, free, paint) {
                 Ok(id) => models.push((slot, id)),
-                Err(_) => self.free.extend(free),
+                Err(_) => self.retired[0].extend(free),
             }
         }
+        self.retired[0].extend(old.into_iter().map(|m| m.1));
         view.wreck = Some((done, models));
     }
 
@@ -1021,13 +1029,13 @@ impl CarViews {
                     pending: None,
                 },
             );
-            self.free.extend(old.and_then(|o| o.model));
+            self.retired[0].extend(old.and_then(|o| o.model));
         }
         let mut views = std::mem::take(&mut self.fallen);
         views.retain(|entity, view| {
             let keep = world.get::<VehicleDebris>(*entity).is_some();
             if !keep {
-                self.free.extend(view.model);
+                self.retired[0].extend(view.model);
             }
             keep
         });
@@ -1064,7 +1072,7 @@ impl CarViews {
                     let (gpu, three) = &mut *gpu;
                     match three.load_dynamic_model_like(gpu, &data, free, paint) {
                         Ok(id) => view.model = Some(id),
-                        Err(_) => self.free.extend(free),
+                        Err(_) => self.retired[0].extend(free),
                     }
                 }
             }
