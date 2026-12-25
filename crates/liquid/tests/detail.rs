@@ -312,18 +312,19 @@ fn a_shallow_stream_falls_too() {
 /// Une heure de jeu : une pompe remonte l'eau d'une cascade, ouverte 10 s toutes les 40 s, si
 /// bien que nappe et volume se relaient sans arrêt. Rien ne se perd, à 0,1 % près.
 #[test]
-#[ignore = "une heure de jeu : environ vingt minutes de calcul, à lancer à part"]
+#[ignore = "une heure de jeu : environ quinze minutes de calcul, à lancer à part"]
 fn an_hour_of_falls_that_open_and_close_loses_nothing() {
     let hours = std::env::var("SE_HOURS").map_or(1.0, |h| h.parse::<f64>().unwrap());
-    let mut engine = engine(8_000);
+    let mut engine = engine(4_000);
+    // Les parois descendent sous la dalle : l'eau n'a aucune fente où se glisser.
     let stones = [
         ([0.0, -0.51, 0.0], [10.0, 0.5, 10.0]),
         ([-0.75, 0.25, 0.0], [0.75, 0.25, 0.25]),
         ([0.75, 0.0, 0.0], [0.75, 0.01, 0.25]),
         ([-1.525, 0.5, 0.0], [0.025, 0.5, 0.3]),
-        ([1.525, 0.5, 0.0], [0.025, 0.5, 0.3]),
-        ([0.0, 0.5, 0.275], [1.55, 0.5, 0.025]),
-        ([0.0, 0.5, -0.275], [1.55, 0.5, 0.025]),
+        ([1.525, 0.45, 0.0], [0.025, 0.55, 0.3]),
+        ([0.0, 0.45, 0.275], [1.55, 0.55, 0.025]),
+        ([0.0, 0.45, -0.275], [1.55, 0.55, 0.025]),
     ];
     for (place, half) in stones {
         block(&mut engine, Vec3::from(place), Vec3::from(half));
@@ -359,6 +360,7 @@ fn an_hour_of_falls_that_open_and_close_loses_nothing() {
         1080.0,
     ))));
     let (mut start, mut worst, mut turns, mut open) = (None, 0.0_f64, 0, false);
+    let clock = std::time::Instant::now();
     for n in 0..(hours * 72_000.0) as u32 {
         if n % 200 == 0 {
             engine.world.get_mut::<LiquidSource>(pump).unwrap().open = n % 800 == 0;
@@ -366,7 +368,8 @@ fn an_hour_of_falls_that_open_and_close_loses_nothing() {
         engine.tick();
         let mut query = engine.world.query::<&LiquidDrops>();
         let falling: f64 = query.iter(&engine.world).map(LiquidDrops::volume).sum();
-        if (falling > 0.0) != open {
+        // Quelques gouttes endormies sur la pierre ne sont pas une chute.
+        if (falling > 1e-4) != open {
             (open, turns) = (!open, turns + 1);
         }
         if n < 2 {
@@ -376,6 +379,14 @@ fn an_hour_of_falls_that_open_and_close_loses_nothing() {
         let whole = sheet.volume() + falling;
         let first = *start.get_or_insert(whole);
         worst = worst.max((whole / first - 1.0).abs());
+        if n % 1_200 == 0 {
+            println!(
+                "{} min de jeu en {:.0} s : {turns} passages, écart {:.5} %",
+                n / 1_200,
+                clock.elapsed().as_secs_f64(),
+                worst * 100.0
+            );
+        }
     }
     println!(
         "{turns} passages, écart le plus grand {:.5} %",

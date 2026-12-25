@@ -159,7 +159,7 @@ fn cascade(engine: &mut Engine, o: &Options) -> Result<()> {
             [1.5, 0.66, 0.05],
             stone,
         )?;
-        block(engine, [0.75, 0.05, side * 0.275], [1.5, 0.1, 0.05], stone)?;
+        block(engine, [0.75, 0.04, side * 0.275], [1.5, 0.12, 0.05], stone)?;
     }
     block(engine, [-1.525, 0.33, 0.0], [0.05, 0.66, 0.6], stone)?;
     create(
