@@ -3,11 +3,14 @@
 //! Tout se déduit de l'état [`se_ecs::LivingSky`] par des fonctions pures : le serveur n'envoie
 //! que cet état, et chaque client recalcule les mêmes nuages, la même pluie et les mêmes
 //! éclairs. La hauteur des nuages et l'eau qu'ils portent viennent de la physique de l'air
-//! humide ([`Air`]).
+//! humide ([`Air`]). Les gouttes, le sol mouillé et les flaques suivent des mesures (phase 194) :
+//! [`DropField`], [`Soil`].
 
 mod air;
 mod clouds;
+mod drops;
 mod map;
+mod soil;
 mod storm;
 mod thunder;
 mod wet;
@@ -17,10 +20,12 @@ use se_ecs::{CloudCover, Environment, LivingSky};
 
 pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound};
 pub use clouds::{Cell, Outflow, Updrafts, air_of, cells, outflows, presence, velocity_of};
+pub use drops::{DropField, fall_speed, mean_diameter, rate_of};
 pub use map::SkyMap;
-pub use storm::{Strike, strikes};
+pub use soil::{Basins, Budget, Ground, GroundKind, Puddle, Soil, relief, wall_rain, wet_color};
+pub use storm::{LONGEST_FLASH, MEDIAN_KILOAMPS, Strike, Stroke, strikes};
 pub use thunder::{HEARD_WITHIN, THUNDER_RATE, Thunder};
-pub use wet::{FILM, evaporation, film_step, films, rewound};
+pub use wet::{FILM, Spell, evaporation, film_step, films, rewound, spells};
 
 /// Temps qu'il fait en un lieu.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -94,7 +99,7 @@ impl<'a> SkyNow<'a> {
     /// Pluie de la couche basse (mm/h), partout la même.
     #[must_use]
     pub fn layer_rain(&self) -> f32 {
-        self.cover.rain * smooth_part(self.cover.stratus)
+        self.cover.layer_rain()
     }
 
     /// Éclairs partis entre `from` et `to` (horloge du ciel).
@@ -102,11 +107,6 @@ impl<'a> SkyNow<'a> {
     pub fn strikes(&self, from: f64, to: f64) -> Vec<Strike> {
         strikes(self.sky, &self.updrafts, from, to)
     }
-}
-
-/// Une couche encore mince ne pleut pas.
-fn smooth_part(stratus: f32) -> f32 {
-    clouds::smooth(0.4, 0.8, stratus)
 }
 
 #[cfg(test)]

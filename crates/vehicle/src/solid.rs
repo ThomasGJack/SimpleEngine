@@ -26,6 +26,7 @@ use crate::hull::{Placed, VehicleHull};
 use crate::land::dig::{Earth, earth};
 use crate::land::rail::{Rail, Rails};
 use crate::params::{VehicleKind, VehicleParams};
+use crate::puddles::Puddles;
 use crate::state::VehicleState;
 use crate::surface::Surface;
 
@@ -66,6 +67,7 @@ pub struct WorldGround<'a> {
     terrains: Option<&'a se_terrain::TerrainSolids>,
     wind: Option<&'a se_wind::WindField>,
     basins: Option<&'a se_liquid::Basins>,
+    puddles: Option<&'a Puddles>,
     base: GroundResource,
     exclude: Option<Entity>,
     origin: DVec3,
@@ -83,6 +85,7 @@ impl<'a> WorldGround<'a> {
             terrains: world.get_resource::<se_terrain::TerrainSolids>(),
             wind: world.get_resource::<se_wind::WindField>(),
             basins: world.get_resource::<se_liquid::Basins>(),
+            puddles: world.get_resource::<Puddles>(),
             base: GroundResource::of(world),
             exclude: vehicle,
             origin: DVec3::ZERO,
@@ -95,6 +98,18 @@ impl<'a> WorldGround<'a> {
         let (x, z) = self.place(x, z);
         self.basins?
             .surface_exactly(DVec3::new(x, f64::from(SKY), z))
+    }
+
+    /// Point du monde d'où ce sol est mesuré.
+    pub(crate) fn start(&self) -> DVec3 {
+        self.origin
+    }
+
+    /// Hauteur et revêtement de ce que la pluie touche en premier en (x, z).
+    pub(crate) fn top(&self, x: f32, z: f32) -> (f32, Surface) {
+        let height = (self.hit(x, z, DEPTH, 2.0 * DEPTH, solid_layers()))
+            .map_or_else(|| self.floor(x, z), |h| h.point.y);
+        (height, self.surface_from(x, z, height))
     }
 
     /// Fond de l'eau de la scène en (x, z), sauf si le sol de repli connaît lui-même cette eau :
@@ -345,6 +360,10 @@ impl Ground for WorldGround<'_> {
             Weather::Snow => 0.6,
             Weather::Rain | Weather::Storm => 1.0,
         })
+    }
+
+    fn puddle(&self, at: Vec3) -> Option<se_sky::Puddle> {
+        self.puddles?.at(self.origin + at.as_dvec3())
     }
 
     fn earth(&self, at: Vec3) -> Option<(&'static Earth, f32)> {

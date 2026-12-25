@@ -246,6 +246,7 @@ pub fn vehicle_step_system(world: &mut World) {
     let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     refresh_rails(world);
     ensure_vehicle_bodies(world);
+    crate::puddles::puddle_system(world);
     // Véhicules sans identifiant (bots créés par le serveur) : on leur en donne un.
     let missing: Vec<Entity> = world
         .query_filtered::<Entity, (With<Vehicle>, Without<EntityId>)>()

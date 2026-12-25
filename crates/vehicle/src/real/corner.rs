@@ -12,7 +12,7 @@ use super::params::RealCarParams;
 use super::road::Road;
 use super::sim::{brake_heat_factor, current_mass};
 use super::state::{CarState, ENGINE_CUT, WHEELS};
-use super::tyre::{FLAT_DROP, Tyre, flatness};
+use super::tyre::{FLAT_DROP, Tyre, UnderWheel, flatness};
 use crate::ground::Ground;
 use crate::physics::GRAVITY;
 use crate::state::VehicleState;
@@ -122,6 +122,16 @@ pub(super) fn corners(
         });
         at[i] = a;
         let surface = ground.surface(a.x, a.z);
+        let water = ground.puddle(a).map_or_else(
+            || UnderWheel::from(car.wet),
+            |p| {
+                let mm = p.film + p.depth;
+                UnderWheel {
+                    wet: (mm / se_sky::FILM).clamp(0.0, 1.0),
+                    depth: Some(mm),
+                }
+            },
+        );
         let rest = resting_load(p, i, p.mass);
         // Un pneu éclaté garde les réglages d'un pneu plein : `flat` dit déjà tout.
         let (air, flat) = if car.is_burst(i) {
@@ -152,8 +162,8 @@ pub(super) fn corners(
         Corner {
             tyre: Tyre::new(
                 p,
-                surface.grip(car.wet, car.snow, p.tyre_winter),
-                car.wet,
+                surface.grip(water.wet, car.snow, p.tyre_winter),
+                water,
                 speed,
                 car.tyre_temp[i],
                 car.tyre_wear[i],

@@ -43,11 +43,7 @@ pub struct Updraft {
     pub water: f32,
 }
 
-/// Pression de vapeur saturante (hPa) à `celsius` (Bolton, 1980).
-#[must_use]
-pub fn saturation_pressure(celsius: f32) -> f32 {
-    6.112 * (17.67 * celsius / (celsius + 243.5)).exp()
-}
+pub use se_ecs::saturation_pressure;
 
 /// Vapeur que l'air peut porter (kg par kg) à `kelvin` sous `pressure` hPa.
 fn saturation_mixing_ratio(kelvin: f32, pressure: f32) -> f32 {
