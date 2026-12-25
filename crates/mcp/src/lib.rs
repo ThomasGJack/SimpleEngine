@@ -49,6 +49,7 @@ mod fidelity;
 mod figure;
 mod fingers;
 mod fire;
+mod flesh;
 mod flow_tools;
 mod gait;
 mod game_data;

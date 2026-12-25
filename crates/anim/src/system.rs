@@ -36,6 +36,8 @@ use crate::assets::AnimAssets;
 use crate::clip_store::next_clip_frame;
 use crate::emote::{Emote, EmoteClock};
 use crate::eval::{base_pose, strides};
+use crate::flesh::gauge::Measured;
+use crate::flesh::{BodyGauges, BodyStudy, Flesh};
 use crate::foot_ik::{
     self, FlatGround, FootIk, GroundFrom, GroundProvider, GroundQuery, WorldGround,
 };
@@ -77,6 +79,8 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
         se_ecs::link_id_or_zero(v.get_mut("partner"), map);
     });
     registry.register::<ActiveRagdoll>("ActiveRagdoll")?;
+    registry.register::<crate::flesh::Flesh>("Flesh")?;
+    registry.register::<crate::flesh::BodyStudy>("BodyStudy")?;
     registry.register::<Allure>("Allure")?;
     registry.register::<Stride>("Stride")?;
     registry.register::<crate::gait::GaitProbe>("GaitProbe")?;
@@ -1014,6 +1018,8 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
             let transform = entity.get::<Transform3d>().copied().unwrap_or_default();
             let mut rag = rag.clone();
             rag.follow(transform.position());
+            let flesh = entity.get::<Flesh>().copied().unwrap_or_default();
+            rag.build = flesh.build();
             let root = transform.seen_from(rag.origin).matrix();
             let shown = (rag.origin, root, 1.0);
             let mut pose = base_pose(
@@ -1037,6 +1043,8 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
         });
     }
     let mut sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
+    let mut gauges = world.remove_resource::<BodyGauges>().unwrap_or_default();
+    gauges.keep_studied(world);
     if inputs.iter().all(Option::is_none) && sims.0.is_empty() {
         return;
     }
@@ -1057,6 +1065,20 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 air,
                 dt,
             );
+            if world.get::<BodyStudy>(e).is_some() {
+                let globals = active_ragdoll::globals(&next, &skeleton, &targets);
+                let globals = globals.unwrap_or_else(|| targets.clone());
+                let body = Measured {
+                    entity: e,
+                    skeleton: &skeleton,
+                    origin: next.origin,
+                    root,
+                    globals,
+                    ragdoll: &next,
+                    sim: sim.as_ref(),
+                };
+                gauges.measure(world, &physics, &body, dt);
+            }
             if let Some(sim) = sim {
                 kept.0.insert(e, sim);
             }
@@ -1081,4 +1103,5 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
         }
     });
     world.insert_resource(kept);
+    world.insert_resource(gauges);
 }

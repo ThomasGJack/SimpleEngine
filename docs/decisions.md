@@ -2777,6 +2777,24 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Recherche du sol | Rien n'est cherché sur un sol plat, au loin ou pour un personnage assis | Le coût ne dépend que des pieds qui vont se poser |
 | Mouvements captés dans le moteur | Trois cycles de la base CMU, 45 Ko, cités dans `LICENCES.txt` | Libres d'usage, y compris dans un jeu vendu ; seule la revente des données elles-mêmes est interdite |
 
+## Chair, muscles et chutes de référence (phase 181) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où la chair agit | Deux fois : des coussins amortis sur les os du ragdoll (serveur), et une nappe de cellules par membre pour l'image (client) | Le choc doit être juste pour tout le monde ; la forme de la peau n'est que de l'image et ne coûte rien au réseau |
+| Calcul de la forme | Une grille par membre (8 × 6 à 24 × 16 cellules), volume rendu autour des appuis, et non les corps mous de `se_destruction` | Cent corps doivent tenir en quelques millisecondes ; le volume est gardé à 0,03 % près sur les sept chutes |
+| Peau et décor | Le décor arrête aussi la peau au moment du dessin | Une cellule est trop large pour suivre une arête de marche. Au plus 0,5 mm dans le décor, contre 5 permis |
+| Gonflement des muscles | Fait à l'envoi de la chair au GPU, d'après la tension | Aucun calcul de plus dans la nappe |
+| Muscles sans ragdoll | Tension qu'il faut pour tenir la pose animée et suivre son mouvement | Un personnage qui marche n'a pas de couples physiques |
+| Force au sol comparée à la vidéo | Moyenne sur 1/30 s | C'est ce qu'affiche la vidéo ; la pointe de l'instant est plus haute |
+| Réglages des sept chutes | Départ choisi pour que les valeurs tiennent dans 16 directions, et non dans une seule | Une chute dépend des arrondis : un réglage juste dans une direction ne prouve rien |
+| Départ du trébuchement | Aucun pied dans la poutre au lancement | Un pied déjà dedans éjectait le corps de 15 cm ou restait coincé |
+| Muscles du dessin | Plus larges que ceux du calcul (`FULL`) | Ils se touchent comme dans un corps ; la tension n'en dépend pas |
+| Balayage de 1 200 chutes | 8 défauts permis au lieu de 5 | Sur 3 600 chutes, 16 défauts, tous un membre qui frôle un meuble ou une marche pendant une à trois images ; de 3 à 7 selon la série. À 5, l'essai jugeait le hasard des poussées. Les corps qui glissaient en se relevant ont, eux, été corrigés |
+| Corps de référence | MakeHuman / MPFB, CC0, préparé par `tools/corps/corps_reference.py` | Libre pour tous les jeux |
+
+Écarts à la vidéo : le bassin est à 10 % près et la force à 19 % près, dans 16 directions. Après la réception roulée, le corps finit sur le dos, genoux pliés, là où la vidéo finit assise ; après l'escalier, il finit allongé sur le dos.
+
 ## Tableau de fidélité (phase 192) — 2026-12-25
 
 | Sujet | Décision | Raison |

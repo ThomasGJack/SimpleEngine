@@ -253,6 +253,11 @@ pub fn render_texture(
     let movers = scene.movers();
     // La vue de l'éditeur a sa propre caméra : jamais d'écran partagé.
     let views = [(se_render::ViewRect::FULL, camera)];
+    models
+        .flesh
+        .read(&mut scene, world, (gpu, &mut *three), (&[camera], size, dt))?;
+    scene.advance_flesh(dt, false);
+    scene.flesh.upload(gpu, three)?;
     let instances = scene.view_instances(&views);
     let settings = FrameSettings {
         post,

@@ -27,7 +27,8 @@ struct Instance {
     @location(12) past_1: vec4<f32>,
     @location(13) past_2: vec4<f32>,
     @location(14) past_3: vec4<f32>,
-    // Os (maillages) : x = premier os actuel, y = premier os précédent.
+    // Os (maillages) : x = premier os actuel, y = premier os précédent,
+    // z et w = leur chair (0 = aucune).
     @location(15) joint_info: vec4<u32>,
 };
 
@@ -103,6 +104,14 @@ fn skin(base: u32, ids: vec4<u32>, weights: vec4<f32>) -> mat4x4<f32> {
         + joints[base + ids.w] * weights.w;
 }
 
+//#flesh
+
+fn fleshed(start: u32, base: u32, position: vec3<f32>, ids: vec4<u32>, weights: vec4<f32>) -> vec4<f32> {
+    let p = (skin(base, ids, weights) * vec4<f32>(position, 1.0)).xyz;
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    return vec4<f32>(flesh(start, base, position, up, ids, weights, p, up).position, 1.0);
+}
+
 @vertex
 fn vs_skinned(
     @location(0) position: vec3<f32>,
@@ -110,11 +119,10 @@ fn vs_skinned(
     @location(2) weights: vec4<f32>,
     in: Instance,
 ) -> Out {
-    let p = vec4<f32>(position, 1.0);
     return transform(
         in,
-        skin(in.joint_info.x, ids, weights) * p,
-        skin(in.joint_info.y, ids, weights) * p,
+        fleshed(in.joint_info.z, in.joint_info.x, position, ids, weights),
+        fleshed(in.joint_info.w, in.joint_info.y, position, ids, weights),
     );
 }
 

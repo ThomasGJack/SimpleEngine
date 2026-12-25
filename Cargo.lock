@@ -1060,6 +1060,7 @@ dependencies = [
  "glam 0.34.3",
  "image 0.25.9",
  "mlua",
+ "rayon",
  "se_access",
  "se_action",
  "se_anim",
@@ -1822,6 +1823,7 @@ dependencies = [
  "se_audio",
  "se_brain",
  "se_build",
+ "se_building",
  "se_camera",
  "se_character",
  "se_cine",
@@ -6624,6 +6626,7 @@ dependencies = [
  "se_astro",
  "se_color",
  "se_ecs",
+ "se_physics",
  "se_shader",
  "se_sky",
  "serde",
@@ -6697,6 +6700,8 @@ name = "se_script_api"
 version = "0.2.2"
 dependencies = [
  "glam 0.34.3",
+ "se_anim",
+ "se_building",
  "se_cine",
  "se_command",
  "se_core",

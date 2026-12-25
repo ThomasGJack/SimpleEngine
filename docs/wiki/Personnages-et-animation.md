@@ -167,6 +167,32 @@ end
 
 L'IA dispose de `ragdoll_push`, `ragdoll_trip` (un croc-en-jambe) et `ragdoll_settings` : tonus du corps, temps au sol, masse en kilogrammes.
 
+## Chair et muscles
+
+La peau d'un personnage ne suit plus ses os comme une coque : elle s'écrase au contact, ballotte et reprend sa forme en moins d'une seconde. Il n'y a rien à activer. La chair d'un modèle importé est estimée d'après sa peau et son squelette.
+
+Demande à l'IA : « fais tomber ce personnage dans l'escalier et montre ses muscles ». Elle monte la scène, la joue et te donne les mesures avec une image.
+
+| Outil | Ce qu'il fait |
+|---|---|
+| `body_fall` | Lance une des sept chutes : `trip`, `push`, `faint`, `stairs`, `flat`, `jump_roll`, `slope` |
+| `body_flesh` | Règle la corpulence, la fermeté, le tonus et la masse |
+| `body_study` | Montre la peau, les muscles, les os, la carte de déformation ou l'intérieur |
+| `body_measure` | Donne la force au sol, la vitesse du bassin, l'écrasement et la tension des muscles |
+| `body_views` | Prend plusieurs vues du même instant, côte à côte |
+| `body_film` | Filme au ralenti |
+
+En Luau :
+
+```lua
+body.set(self, { corpulence = 1.5, firmness = 0.8 })
+body.fall(self, "stairs")
+```
+
+Dans l'éditeur, la section **Corps** de l'inspecteur a les mêmes réglages et un bouton par chute.
+
+La chute est décidée par le serveur ; la chair est calculée par chaque joueur, sans rien de plus sur le réseau. Elle s'allège avec la distance.
+
 ## Vêtements, bouche et visage
 
 - **Tissu.** « Fais bouger sa cape » simule le vêtement (`cloth_attach`, puis `cloth_set_params` pour le poids ou la raideur). C'est un effet visuel : chaque joueur le calcule chez lui.

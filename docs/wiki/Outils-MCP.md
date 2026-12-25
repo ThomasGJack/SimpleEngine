@@ -51,6 +51,17 @@ Elle est produite à partir du moteur : 764 outils, en 70 groupes. La colonne «
 | `ragdoll_state` | read | État du ragdoll actif d'un personnage : standing / stumbling / falling / down / getting_up, temps dans l'état, nombre de chutes, poids de la physique, réglages |
 | `ragdoll_trip` | scenes | Fait trébucher un personnage (croc-en-jambe) : pieds balayés dans le sens « direction » [x, y, z] (m/s), haut du corps vers l'arrière |
 
+## Animation (chair et chutes)
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `body_fall` | scenes | Fait tomber un personnage dans une des sept chutes de référence : trip (trébuche sur une poutre), push (poussée dans le dos), faint (malaise), stairs (escalier), flat (à plat, de 1,9 m), jump_roll (saut et roulade), slope (pente) |
+| `body_flesh` | scenes | Règle le corps d'un personnage : `corpulence` (épaisseur de la chair, 1 = moyenne, 0,3 à 2,5), `firmness` (fermeté, 1 = moyenne, 0,3 à 4 : plus haut, la chair s'écrase et ballotte moins), `tone` (tonus des muscles pendant une chute : 0 pantin, 1 normal, 2 très solide), `mass` (kg), `visible: false` (la peau ne se déforme plus) |
+| `body_study` | scenes | Choisit ce qu'un personnage montre : sa peau, ses muscles, son squelette, la carte de déformation de sa chair, ou l'intérieur sous une peau transparente |
+| `body_measure` | read | Mesures d'un personnage étudié (après body_fall ou body_study, et au moins un tick) : force reçue du sol et vitesse du bassin, maintenant et au plus fort de la chute ; déformation de la chair de chaque membre (mm) ; tension de chaque muscle (0 à 1, à droite et à gauche) ; articulations (0 libre, 1 en butée) |
+| `body_views` | read | Photographie un personnage sous plusieurs vues au même instant, dans une seule image : la première en grand, les autres empilées à droite ; deux vues sont mises côte à côte |
+| `body_film` | run | Filme un personnage au ralenti sous une à quatre vues côte à côte (défaut : strain et inside), dans un GIF animé, et renvoie l'image du milieu |
+
 ## Animation (corps)
 
 | Outil | Permission | Rôle |
