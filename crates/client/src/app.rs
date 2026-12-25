@@ -828,6 +828,8 @@ fn build_engine(options: &Options) -> Result<Engine> {
         &mut engine,
         se_physics::Physics3dConfig::default(),
     );
+    // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
+    se_rope::install_ropes(&mut engine);
     // Animation avancée après la physique : IK des pieds sur le sol de ce tick.
     se_anim::install_anim(&mut engine, asset_root(options), true)?;
     engine

@@ -431,6 +431,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
+    defs.extend(crate::ropes::defs());
     defs.extend(crate::destruction::defs());
     defs.extend(crate::lab::defs());
     defs.extend(crate::detail::defs());

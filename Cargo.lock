@@ -1108,6 +1108,7 @@ dependencies = [
  "se_render",
  "se_render2d",
  "se_resources",
+ "se_rope",
  "se_script",
  "se_script_api",
  "se_seasons",
@@ -1859,6 +1860,7 @@ dependencies = [
  "se_render",
  "se_render2d",
  "se_resources",
+ "se_rope",
  "se_script",
  "se_script_api",
  "se_shard",
@@ -6034,6 +6036,7 @@ dependencies = [
 name = "se_ecs"
 version = "0.2.2"
 dependencies = [
+ "base64 0.22.1",
  "bevy_ecs",
  "bevy_platform",
  "bevy_tasks",
@@ -6089,6 +6092,7 @@ dependencies = [
  "se_liquid",
  "se_matter",
  "se_physics",
+ "se_rope",
  "se_trials",
  "se_vcs",
  "se_vehicle",
@@ -6351,6 +6355,7 @@ dependencies = [
  "se_race",
  "se_render",
  "se_resources",
+ "se_rope",
  "se_script",
  "se_script_api",
  "se_senses",
@@ -6663,6 +6668,24 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+]
+
+[[package]]
+name = "se_rope"
+version = "0.2.2"
+dependencies = [
+ "base64 0.22.1",
+ "glam 0.34.3",
+ "rapier3d-f64",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_matter",
+ "se_physics",
+ "se_wind",
+ "serde",
+ "serde_json",
+ "web-time",
 ]
 
 [[package]]
@@ -7228,6 +7251,7 @@ dependencies = [
  "se_race",
  "se_render",
  "se_resources",
+ "se_rope",
  "se_script",
  "se_script_api",
  "se_shard",

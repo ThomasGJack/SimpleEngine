@@ -2225,6 +2225,11 @@ impl Physics3d {
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct KinematicMass(pub f32);
 
+/// Masse (kg) d'un joueur debout sur ses pieds, zéro en l'air : ce qu'un pont sent sous lui. Posé
+/// par le système qui fait marcher les joueurs ; ce n'est pas un composant de scène.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Footing(pub f32);
+
 /// Force extérieure sur un corps dynamique (liquide, vent…), valable pour le prochain pas et
 /// ajoutée au poids. À réécrire à chaque tick : ce n'est pas un composant de scène. Plusieurs
 /// systèmes poussent le même corps : chacun ajoute sa part avec [`Self::add`].

@@ -41,6 +41,10 @@ pub struct SceneModels {
     pub collisions: crate::collision_view::CollisionViews,
     /// Charge de chaque roue, sous les voitures.
     pub(crate) wheels: crate::wheel_view::WheelViews,
+    /// Cordes, câbles et chaînes de l'image précédente (phase 205).
+    ropes: crate::rope_view::RopeViews,
+    /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
+    watched_from: Option<Vec3>,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
@@ -541,6 +545,8 @@ impl SceneModels {
             collisions: crate::collision_view::CollisionViews::default(),
             wheels: crate::wheel_view::WheelViews::default(),
             cars: crate::damage_view::CarViews::default(),
+            ropes: crate::rope_view::RopeViews::default(),
+            watched_from: None,
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
@@ -2065,16 +2071,6 @@ where
             }
         }
     }
-    if crate::electric_view::any(world) {
-        let cube = models.get_or_load("@cube", load)?;
-        let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
-        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, scene.origin, cube);
-        scene
-            .entities
-            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
-        scene.instances.extend(wires);
-        scene.point_lights.extend(lights);
-    }
     // Composants rares (personnages, caméra, lumières, effets…), dans l'ordre de la scène.
     let rare = rare_entities(world, registry);
     let (mut waters, mut tanks) = (Vec::new(), Vec::new());
@@ -2268,7 +2264,35 @@ where
             scene.light = se_look::sun(light);
         }
     }
-    let eye = scene.camera.map_or(Vec3::ZERO, |c| c.position);
+    // L'œil n'est connu qu'une fois la caméra trouvée, sauf si une capture impose le sien.
+    let eye = (models.watched_from)
+        .or(scene.camera.map(|c| c.position))
+        .unwrap_or_default();
+    if crate::electric_view::any(world) {
+        let cube = models.get_or_load("@cube", load)?;
+        let (wires, lights) = crate::electric_view::wires_and_bolts(world, eye, scene.origin, cube);
+        scene
+            .entities
+            .extend(std::iter::repeat_n(Entity::PLACEHOLDER, wires.len()));
+        scene.instances.extend(wires);
+        scene.point_lights.extend(lights);
+    }
+    if crate::rope_view::any(world) {
+        let mut piece = |name: &str| models.get_or_load(name, load);
+        let pieces = crate::rope_view::Pieces {
+            rope: piece("@corde")?,
+            cable: piece("@cable")?,
+            cord: piece("@cordon")?,
+            link: piece("@maillon")?,
+        };
+        let view = (eye, scene.origin);
+        models
+            .ropes
+            .draw(world, view, scene.instant, pieces, &mut scene.instances);
+        scene
+            .entities
+            .resize(scene.instances.len(), Entity::PLACEHOLDER);
+    }
     crate::tyre_view::show(world, &mut scene, eye, alpha);
     let mut flows = crate::flow_view::pictures(world, (eye + origin.as_vec3(), origin), alpha);
     flows.extend(crate::drops_view::pictures(world, origin, alpha));
@@ -3310,13 +3334,16 @@ fn offscreen_frame<T>(
     }
     let mut load =
         |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
-    let mut scene = collect_3d(
+    models.watched_from = eye;
+    let scene = collect_3d(
         &mut engine.world,
         &engine.registry,
         alpha,
         models,
         &mut load,
-    )?;
+    );
+    models.watched_from = None;
+    let mut scene = scene?;
     let agents = {
         let (gpu, three) = renderer.gpu_and_3d()?;
         models.rubble.extract(
