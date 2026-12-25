@@ -1080,8 +1080,10 @@ dependencies = [
  "se_creator",
  "se_debug",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
+ "se_fidelity",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -1115,6 +1117,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_trials",
  "se_ui",
  "se_vehicle",
  "se_voice",
@@ -1830,8 +1833,10 @@ dependencies = [
  "se_debug",
  "se_deploy",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
+ "se_fidelity",
  "se_gameplay",
  "se_gas",
  "se_heat",
@@ -1860,6 +1865,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_trials",
  "se_ui",
  "se_vcs",
  "se_vehicle",
@@ -5985,6 +5991,7 @@ dependencies = [
  "se_audio",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_liquid",
  "se_matter",
@@ -6013,6 +6020,7 @@ version = "0.2.2"
 dependencies = [
  "bevy_ecs",
  "bevy_platform",
+ "bevy_tasks",
  "glam 0.34.3",
  "se_compat",
  "se_ecs_derive",
@@ -6047,6 +6055,25 @@ dependencies = [
  "se_sky",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "se_fidelity"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "se_audio",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_physics",
+ "se_trials",
+ "se_vcs",
+ "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
@@ -6275,8 +6302,10 @@ dependencies = [
  "se_debug",
  "se_deploy",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
+ "se_fidelity",
  "se_gamegen",
  "se_gameplay",
  "se_gas",
@@ -6308,6 +6337,7 @@ dependencies = [
  "se_terrain",
  "se_tilemap",
  "se_trail",
+ "se_trials",
  "se_ui",
  "se_vcs",
  "se_vehicle",
@@ -6621,6 +6651,7 @@ dependencies = [
  "se_compat",
  "se_core",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_electric",
  "se_gas",
@@ -6802,6 +6833,22 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_trials"
+version = "0.2.2"
+dependencies = [
+ "glam 0.34.3",
+ "se_command",
+ "se_core",
+ "se_ecs",
+ "se_liquid",
+ "se_physics",
+ "se_vehicle",
+ "se_wind",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -7160,6 +7207,7 @@ dependencies = [
  "se_starter",
  "se_terrain",
  "se_trail",
+ "se_trials",
  "se_ui",
  "se_vehicle",
  "se_voice",

@@ -607,7 +607,13 @@ fn shots_hit_the_body_part_the_shooter_saw() {
             let mut gaps = Vec::new();
             for s in &shots {
                 let e = s.event.as_ref().unwrap();
-                let gap = s.to - Vec3::from(e.point.unwrap());
+                let Some(point) = e.point else {
+                    panic!(
+                        "{part:?} : tir refusé, {e:?}, réponse {:?} s",
+                        s.confirmed_after
+                    );
+                };
+                let gap = s.to - Vec3::from(point);
                 gaps.push(gap.truncate().length());
                 if s.predicted.map(|p| p.1) != e.part {
                     println!(

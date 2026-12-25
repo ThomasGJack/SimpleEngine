@@ -1,9 +1,11 @@
 //! The step matrix: its factorization at the step start, and the response and column solves the constraints go through.
 
-use super::super::soft_fem_skyline::SkylineCholesky;
+use super::super::soft_fem_skyline::{BATCH, SkylineCholesky};
 use super::SoftFemSystem;
 use crate::dynamics::SoftFemParameters;
+use crate::dynamics::solver::soft_constraint::narrow::{Narrow, add_scaled, narrow, widen};
 use crate::math::{DIM, Matrix, Real, Vector};
+use crate::utils::RotationOps;
 
 impl SoftFemSystem {
     /// Assembles `A` at the step's start and factorizes it: the operator the constraints
@@ -18,6 +20,7 @@ impl SoftFemSystem {
             return;
         }
         self.step_version = self.matrix_version;
+        self.step_body = self.kept_body;
         self.step_matrix.clone_from(&self.matrix);
         let dofs = self.matrix.num_rows() * DIM;
         self.direct_valid = false;
@@ -63,9 +66,11 @@ impl SoftFemSystem {
         rhs.clear();
         rhs.resize(n, Vector::ZERO);
         let mut any = false;
+        let turn = self.turn_of_step().to_mat();
+        let back = turn.transpose();
         for (p, g) in entries.clone() {
             if !self.pinned[p as usize] {
-                rhs[p as usize] += g;
+                rhs[p as usize] += back * g;
                 any = true;
             }
         }
@@ -75,6 +80,9 @@ impl SoftFemSystem {
             return 0.0;
         }
         self.solve_step(&rhs, out, params);
+        for o in out.iter_mut() {
+            *o = turn * *o;
+        }
         let mut gain = 0.0;
         for (p, g) in entries {
             if !self.pinned[p as usize] {
@@ -120,30 +128,61 @@ impl SoftFemSystem {
     pub fn compute_columns(&mut self, params: &SoftFemParameters) {
         let n = self.num_particles();
         let mut columns = core::mem::take(&mut self.columns);
-        columns.resize(self.num_columns * DIM * n, Vector::ZERO);
+        columns.resize(self.num_columns * DIM * n, [0.0; 4]);
+        let mut answer = core::mem::take(&mut self.response);
+        answer.resize(n, Vector::ZERO);
+        // SimpleEngine: several particles at a time through the direct factorization.
+        let mut first = self.solved_columns;
+        if let (true, Some(direct)) = (self.direct_valid, self.direct.as_mut()) {
+            while first < self.num_columns {
+                let mut batch = [u32::MAX; BATCH];
+                for (p, &column) in self.column_of.iter().enumerate() {
+                    let column = column as usize;
+                    if column >= first && column < first + BATCH {
+                        batch[column - first] = p as u32;
+                    }
+                }
+                let base = first * DIM;
+                let count = (self.num_columns - first).min(BATCH) * DIM;
+                if !direct.solve_units(&batch, |lane, p, d, value| {
+                    if lane < count {
+                        columns[(base + lane) * n + p][d] = value;
+                    }
+                }) {
+                    break;
+                }
+                first += BATCH;
+            }
+        }
         for p in 0..n {
             let column = self.column_of[p];
-            if column == u32::MAX || (column as usize) < self.solved_columns {
+            if column == u32::MAX || (column as usize) < first {
                 continue;
             }
             for k in 0..DIM {
                 let mut axis = Vector::ZERO;
                 axis[k] = 1.0;
                 let start = (column as usize * DIM + k) * n;
-                self.response_into(
-                    core::iter::once((p as u32, axis)),
-                    &mut columns[start..start + n],
-                    params,
-                );
+                // SimpleEngine: in the frame of the step matrix, so that a turning body keeps them.
+                let mut rhs = core::mem::take(&mut self.response_rhs);
+                rhs.clear();
+                rhs.resize(n, Vector::ZERO);
+                rhs[p] = axis;
+                self.solve_step(&rhs, &mut answer, params);
+                self.response_rhs = rhs;
+                for (c, a) in columns[start..start + n].iter_mut().zip(&answer) {
+                    *c = narrow(*a);
+                }
             }
         }
+        self.response = answer;
         self.columns = columns;
         self.solved_columns = self.num_columns;
     }
 
     /// The response of loaded `particle` to a unit impulse along axis `k`.
     #[inline]
-    fn column(&self, particle: u32, k: usize) -> Option<&[Vector]> {
+    fn column(&self, particle: u32, k: usize) -> Option<&[Narrow]> {
         let column = self.column_of[particle as usize];
         if column == u32::MAX {
             return None;
@@ -158,35 +197,43 @@ impl SoftFemSystem {
     pub fn response_from_columns(
         &self,
         entries: impl Iterator<Item = (u32, Vector)> + Clone,
-        out: &mut [Vector],
+        out: &mut [Narrow],
     ) -> Option<Real> {
-        let n = self.num_particles();
-        debug_assert_eq!(out.len(), n);
-        out.fill(Vector::ZERO);
+        debug_assert_eq!(out.len(), self.num_particles());
+        out.fill([0.0; 4]);
         let mut any = false;
+        let turn = self.turn_of_step().to_mat();
+        let back = turn.transpose();
         for (p, g) in entries.clone() {
             if self.pinned[p as usize] {
                 continue;
             }
             any = true;
+            let g = narrow(back * g);
             for k in 0..DIM {
-                let weight = g[k];
-                if weight == 0.0 {
-                    continue;
-                }
-                let column = self.column(p, k)?;
-                for (o, c) in out.iter_mut().zip(column) {
-                    *o += *c * weight;
+                if g[k] != 0.0 {
+                    add_scaled(out, self.column(p, k)?, g[k]);
                 }
             }
         }
         if !any {
             return Some(0.0);
         }
+        let turn: [Narrow; DIM] = core::array::from_fn(|k| narrow(turn.col(k)));
+        for o in out.iter_mut() {
+            let v = *o;
+            *o = core::array::from_fn(|r| {
+                let mut sum = turn[0][r] * v[0];
+                for k in 1..DIM {
+                    sum += turn[k][r] * v[k];
+                }
+                sum
+            });
+        }
         let mut gain = 0.0;
         for (p, g) in entries {
             if !self.pinned[p as usize] {
-                gain += g.dot(out[p as usize]);
+                gain += g.dot(widen(out[p as usize]));
             }
         }
         Some(gain.max(0.0))
@@ -203,10 +250,23 @@ impl SoftFemSystem {
             out.fill(Vector::ZERO);
             return Some(inv_mass);
         }
+        // SimpleEngine: the response to world axis `k` combines those of the kept frame's axes.
+        let turn = self.turn_of_step().to_mat();
+        let back = turn.transpose();
         for k in 0..DIM {
-            let column = self.column(particle, k)?;
-            out[k * n..(k + 1) * n].copy_from_slice(column);
-            *inv_mass.col_mut(k) = column[particle as usize];
+            let axis = back.col(k);
+            let answer = &mut out[k * n..(k + 1) * n];
+            answer.fill(Vector::ZERO);
+            for a in 0..DIM {
+                let column = self.column(particle, a)?;
+                for (o, c) in answer.iter_mut().zip(column) {
+                    *o += widen(*c) * axis[a];
+                }
+            }
+            for o in answer.iter_mut() {
+                *o = turn * *o;
+            }
+            *inv_mass.col_mut(k) = answer[particle as usize];
         }
         // The block is symmetric up to the solve's accuracy: symmetrize it so the constraint's
         // inverse stays consistent with the responses.

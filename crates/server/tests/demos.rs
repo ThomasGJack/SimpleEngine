@@ -89,6 +89,8 @@ fn every_file_cited_by_a_demo_scene_exists() {
     for scene in [
         "dernier-virage/assets/scenes/course.sescene",
         "dernier-virage/assets/scenes/demo.sescene",
+        "essais-physique/assets/scenes/09_portance_decollage.sescene",
+        "essais-physique/assets/scenes/10_decrochage.sescene",
         "maison-electrique/assets/scenes/maison.sescene",
         "piste-essais/assets/scenes/piste.sescene",
         "voiture-reference/assets/scenes/acceleration.sescene",

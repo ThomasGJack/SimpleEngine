@@ -282,6 +282,14 @@ declare destruction: {
     settings: (args: {max_debris: number?, max_pieces: number?, network_kb: number?}) -> EntityId,
 }
 
+-- Budget de temps : limiter une simulation, voir ce qui est allégé
+declare detail: {
+    -- Limite le temps d'une image (frame_ms), des règles du jeu (game_ms) ou d'une famille de simulations (system et ms) ; 0 retire la limite. eased dit ce qui est allégé et l'erreur que cela coûte.
+    settings: (args: {frame_ms: number?, game_ms: number?, system: string?, ms: number?, everything: boolean?}) -> {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}},
+    -- Coût, niveau et erreur de chaque simulation à détail variable, et ce qui est allégé faute de temps.
+    state: (args: {}) -> {settings: any, pools: {any}, systems: {any}, others: {any}, tick_stages: {any}, eased: any, missed: {string}},
+}
+
 -- Vaisseaux spatiaux : orbites, amarrage, passagers
 declare space: {
     -- Règle le ciel : "terre", "terre_lune" ou "petite" planète, lieu du centre du monde, temps accéléré en solo.

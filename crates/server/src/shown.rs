@@ -22,6 +22,7 @@ pub const SHOWN: &[&str] = &[
     "CrowdLook",
     "CrowdOutfit",
     "Decal3d",
+    "DetailSettings",
     "GrassField",
     "LiquidTank",
     "Maille",

@@ -1,0 +1,953 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 8.0,
+          "near": 6.572221,
+          "far": 3131.4443
+        },
+        "Name": "Caméra",
+        "Transform3d": {
+          "translation": [0.0, 0.0, 32.861103],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.45, -0.75, -0.9],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 2.4,
+          "ambient": [0.2, 0.2, 0.2],
+          "shadows": true
+        },
+        "Name": "Soleil"
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.93, 0.97, 1.0, 1.0]
+        },
+        "Name": "Fond",
+        "Transform3d": {
+          "translation": [0.0, 0.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [10.212766, 5.9574466, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [3.26, 0.02, 0.3]
+            }
+          },
+          "friction": 0.0,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Pente",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.35200033, 0.51421076, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.35200033, 0.51421076, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [6.52, 0.04, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.02, 0.15, 0.3]
+            }
+          },
+          "friction": 0.0,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Butée",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [3.5856187, 0.1369677, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [3.5856187, 0.1369677, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.04, 0.3, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.15, 0.15, 0.15]
+            }
+          },
+          "friction": 0.0,
+          "restitution": 0.0,
+          "density": 185.18517,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Cube sans frottement",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-2.5039663, 1.1904173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.3, 0.6, 0.6, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, 1.1904173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.36, 0.72, 0.72, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, 1.1904173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.24000001, 0.24000001, 0.303]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [3.26, 0.02, 0.3]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Pente",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.35200033, -0.15678923, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.35200033, -0.15678923, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [6.52, 0.04, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.02, 0.15, 0.3]
+            }
+          },
+          "friction": 0.0,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Butée",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [3.5856187, -0.5340323, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [3.5856187, -0.5340323, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.04, 0.3, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.15
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 353.6776,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Boule pleine",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-2.5039663, 0.5194173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.55, 0.02, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, 0.5194173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.1925, 0.0069999998, 0.0315, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, 0.5194173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.3036, 0.009000001, 0.3036]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.1925, 0.0069999998, 0.0315, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, 0.5194173, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.3036, 0.009000001, 0.3036]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [3.26, 0.02, 0.3]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Pente",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.35200033, -0.82778925, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.35200033, -0.82778925, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [6.52, 0.04, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.02, 0.15, 0.3]
+            }
+          },
+          "friction": 0.0,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Butée",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [3.5856187, -1.2050323, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [3.5856187, -1.2050323, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.04, 0.3, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.15,
+              "radius": 0.15
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 235.78506,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Cylindre plein",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-2.5039663, -0.1515827, 0.0],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.5, 0.27, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, -0.1515827, 0.0],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.3, 0.3, 0.3]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [3.26, 0.02, 0.3]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Pente",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [0.35200033, -1.4987892, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [0.35200033, -1.4987892, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [6.52, 0.04, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [0.02, 0.15, 0.3]
+            }
+          },
+          "friction": 0.0,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Butée",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [3.5856187, -1.8760324, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [3.5856187, -1.8760324, 0.0],
+          "rotation": [0.0, 0.0, -10.0],
+          "scale": [0.04, 0.3, 0.6]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "cylinder": {
+              "half_height": 0.15,
+              "radius": 0.15
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 235.78506,
+          "sensor": false,
+          "hollow": 1.0
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Anneau creux",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-2.5039663, -0.8225827, 0.0],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.55, 0.02, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.3689663, -0.8225827, 0.0],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.55, 0.02, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.3735664, -0.8225827, -0.03494057],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.55, 0.02, 0.09, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.387053, -0.8225827, -0.0675],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4085069, -0.8225827, -0.09545942],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4364662, -0.8225827, -0.11691344],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4690259, -0.8225827, -0.13039999],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, -0.8225827, -0.135],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5389068, -0.8225827, -0.13039999],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5714664, -0.8225827, -0.11691343],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5994258, -0.8225827, -0.09545942],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.6208797, -0.8225827, -0.06750001],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.6343663, -0.8225827, -0.034940585],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.6389663, -0.8225827, 1.1802075e-8],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.6343663, -0.8225827, 0.034940578],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.6208797, -0.8225827, 0.067499995],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5994258, -0.8225827, 0.09545941],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5714662, -0.8225827, 0.11691344],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5389068, -0.8225827, 0.1304],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.5039663, -0.8225827, 0.135],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4690259, -0.8225827, 0.13039999],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4364665, -0.8225827, 0.11691344],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.4085069, -0.8225827, 0.09545943],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.387053, -0.8225827, 0.067500025],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-2.3735664, -0.8225827, 0.034940604],
+          "rotation": [90.0, 0.0, 0.0],
+          "scale": [0.03, 0.3, 0.043]
+        }
+      }
+    }
+  ]
+}

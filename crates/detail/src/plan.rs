@@ -148,6 +148,7 @@ pub struct Detail {
     pub(crate) systems: Vec<System>,
     pub(crate) pools: [PoolState; 3],
     pub(crate) settings: DetailSettings,
+    pub(crate) others: Vec<crate::report::Other>,
 }
 
 impl Detail {
@@ -255,12 +256,27 @@ impl Detail {
     /// une fois par image ([`Pool::Cpu`], [`Pool::Gpu`]) ou par tick ([`Pool::Game`]), quand
     /// toutes les demandes sont posées et avant le calcul.
     pub fn plan(&mut self, pool: Pool, dt: f32) {
+        self.share(pool, dt, None);
+    }
+
+    /// Comme [`Self::plan`] pour un seul système, juste avant son calcul : les autres systèmes de
+    /// sa part comptent pour leur dernière demande et gardent leurs niveaux. Pour ce qui se suit
+    /// dans un tick sans point commun où tout partager.
+    pub fn plan_system(&mut self, system: SystemId, dt: f32) {
+        self.share(self.systems[system.0].spec.pool, dt, Some(system.0));
+    }
+
+    fn share(&mut self, pool: Pool, dt: f32, only: Option<usize>) {
         let settings = &self.settings;
         let full = settings.everything;
         let systems = &mut self.systems;
-        for s in systems.iter_mut().filter(|s| s.spec.pool == pool) {
-            s.forecast();
-            s.floor = 0;
+        for (i, s) in systems.iter_mut().enumerate() {
+            if s.spec.pool == pool {
+                s.floor = 0;
+                if only.is_none_or(|o| o == i) {
+                    s.forecast();
+                }
+            }
         }
         // Limites posées sur un système ou une famille.
         for limit in &settings.limits {
@@ -288,10 +304,20 @@ impl Detail {
                 here.map(|s| s.cost[b.max(s.floor)]).sum::<f32>() <= budget
             })
         });
-        let down = RETURN * STEPS * dt.clamp(0.0, 0.5);
+        // La tolérance ne redescend qu'une fois par tour, au passage du premier système de la part.
+        let first = systems.iter().position(|s| s.spec.pool == pool);
+        let turn = only.is_none() || only == first;
+        let down = if turn {
+            RETURN * STEPS * dt.clamp(0.0, 0.5)
+        } else {
+            0.0
+        };
         state.level = (state.level - down).max(wanted as f32);
         let common = state.level.ceil() as usize;
-        for s in systems.iter_mut().filter(|s| s.spec.pool == pool) {
+        for (i, s) in systems.iter_mut().enumerate() {
+            if s.spec.pool != pool || only.is_some_and(|o| o != i) {
+                continue;
+            }
             s.bin = common.max(s.floor);
             s.planned = if full { s.full_cost() } else { s.cost[s.bin] };
             s.past.rotate_right(1);

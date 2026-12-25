@@ -1,0 +1,525 @@
+{
+  "version": 2,
+  "entities": [
+    {
+      "components": {
+        "Camera3d": {
+          "fov": 8.0,
+          "near": 37.76215,
+          "far": 3755.243
+        },
+        "Name": "Caméra",
+        "Transform3d": {
+          "translation": [0.0, 9.779951, 188.81075],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "DirectionalLight": {
+          "direction": [-0.45, -0.75, -0.9],
+          "color": [1.0, 0.97, 0.92],
+          "intensity": 2.4,
+          "ambient": [0.2, 0.2, 0.2],
+          "shadows": true
+        },
+        "Name": "Soleil"
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.93, 0.97, 1.0, 1.0]
+        },
+        "Name": "Fond",
+        "Transform3d": {
+          "translation": [0.0, 9.779951, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [58.679703, 34.229828, 0.1]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [40.0, 1.0, 0.7]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Couloir",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [10.0, -1.053, -0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [10.0, -1.053, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [80.0, 2.0, 1.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.053
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 8017.7734,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.0
+        },
+        "Name": "Vide (théorie)",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [14.142136, 14.142136, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.1, 0.1, 0.1, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.318, 0.318, 0.318]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.035, 0.035, 0.035, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.32181597, 0.009539999, 0.32181597]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.035, 0.035, 0.035, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.32181597, 0.009539999, 0.32181597]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [40.0, 1.0, 0.7]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Couloir",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [10.0, -1.053, -1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [10.0, -1.053, -1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [80.0, 2.0, 1.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.053
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 8017.7734,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.47,
+          "air_density": 1.225
+        },
+        "Name": "Boule acier 5 kg",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [14.142136, 14.142136, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.16, 0.18, 0.22, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.318, 0.318, 0.318]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.055999998, 0.063, 0.077, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.32181597, 0.009539999, 0.32181597]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.055999998, 0.063, 0.077, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -1.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.32181597, 0.009539999, 0.32181597]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [40.0, 1.0, 0.7]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Couloir",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [10.0, -1.11, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [10.0, -1.11, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [80.0, 2.0, 1.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.11
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 77.12617,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.25,
+          "air_density": 1.225
+        },
+        "Name": "Ballon foot 430 g",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [14.142136, 14.142136, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.42, 0.42, 0.42, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.65999997, 0.65999997, 0.65999997]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.147, 0.147, 0.147, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.66791993, 0.019799998, 0.66791993]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.147, 0.147, 0.147, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [0.66791993, 0.019799998, 0.66791993]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "box": {
+              "half_extents": [40.0, 1.0, 0.7]
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 1.0,
+          "sensor": false
+        },
+        "Name": "Couloir",
+        "RigidBody3d": {
+          "kind": "fixed",
+          "velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [10.0, -1.2, -4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cube",
+          "tint": [0.16, 0.17, 0.18, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [10.0, -1.2, -4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [80.0, 2.0, 1.4]
+        }
+      }
+    },
+    {
+      "components": {
+        "Collider3d": {
+          "shape": {
+            "sphere": {
+              "radius": 0.2
+            }
+          },
+          "friction": 0.9,
+          "restitution": 0.0,
+          "density": 2.984155,
+          "sensor": false
+        },
+        "ImposedDrag": {
+          "coefficient": 0.47,
+          "air_density": 1.225
+        },
+        "Name": "Ballon plage 100 g",
+        "RigidBody3d": {
+          "kind": "dynamic",
+          "velocity": [14.142136, 14.142136, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "gravity_scale": 1.0,
+          "linear_damping": 0.0,
+          "angular_damping": 0.0,
+          "lock_rotation": false
+        },
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@sphere",
+          "tint": [0.75, 0.45, 0.03, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2, 1.2, 1.2]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.2625, 0.1575, 0.0105, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2144, 0.036000002, 1.2144]
+        }
+      }
+    },
+    {
+      "components": {
+        "Model3d": {
+          "model": "@cylindre",
+          "tint": [0.2625, 0.1575, 0.0105, 1.0]
+        },
+        "Name": "Visuel",
+        "Transform3d": {
+          "translation": [-20.8, 0.0, -4.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [1.2144, 0.036000002, 1.2144]
+        }
+      }
+    }
+  ]
+}

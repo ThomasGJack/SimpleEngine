@@ -2,11 +2,11 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 749 outils, en 66 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 756 outils, en 67 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
-[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (corps)](#animation-corps) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Données de jeu](#données-de-jeu) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git)
+[2D](#2d) · [Accessibilité](#accessibilité) · [Animation](#animation) · [Animation (corps)](#animation-corps) · [Animation (Pantin)](#animation-pantin) · [Assets](#assets) · [Audio](#audio) · [Boutique](#boutique) · [Build](#build) · [Capture faciale](#capture-faciale) · [Catalogue](#catalogue) · [Chaleur et feu](#chaleur-et-feu) · [Ciel vivant](#ciel-vivant) · [Cinématique](#cinématique) · [Collaboration](#collaboration) · [Communauté](#communauté) · [Compatibilité](#compatibilité) · [Créateur et parties](#créateur-et-parties) · [Débogueur](#débogueur) · [Debug et performance](#debug-et-performance) · [Déploiement](#déploiement) · [Destruction et corps mous](#destruction-et-corps-mous) · [Détail variable et budget de temps](#détail-variable-et-budget-de-temps) · [Données de jeu](#données-de-jeu) · [Éditeur](#éditeur) · [Électricité](#électricité) · [Environnement](#environnement) · [Espace](#espace) · [Exécution](#exécution) · [Feu, fumée et explosions](#feu-fumée-et-explosions) · [Fiabilité](#fiabilité) · [Gameplay](#gameplay) · [Gaz, pression et vérins](#gaz-pression-et-vérins) · [Génération](#génération) · [Génération procédurale](#génération-procédurale) · [Greffe (mods)](#greffe-mods) · [Greffe : création de mods](#greffe--création-de-mods) · [Instinct](#instinct) · [Interface](#interface) · [Jeu complet](#jeu-complet) · [Jeu de voiture](#jeu-de-voiture) · [Jouer](#jouer) · [Langues et accessibilité](#langues-et-accessibilité) · [Liquides réels](#liquides-réels) · [Lumières](#lumières) · [Matériaux et effets](#matériaux-et-effets) · [Matériaux réels](#matériaux-réels) · [Matières (Patine)](#matières-patine) · [Mobile](#mobile) · [Monde](#monde) · [Personnages](#personnages) · [Personnages réalistes](#personnages-réalistes) · [Physique](#physique) · [Pixel art](#pixel-art) · [Plateformes et Steam](#plateformes-et-steam) · [Prefabs](#prefabs) · [Projets et exemples](#projets-et-exemples) · [Qualité du rendu](#qualité-du-rendu) · [Rendu](#rendu) · [Ressources](#ressources) · [Scène](#scène) · [Scripts](#scripts) · [Serveur](#serveur) · [Structures et effondrement](#structures-et-effondrement) · [Véhicules](#véhicules) · [Vent](#vent) · [Versions (git)](#versions-git)
 
 ## 2D
 
@@ -236,9 +236,12 @@ Elle est produite à partir du moteur : 749 outils, en 66 groupes. La colonne «
 | Outil | Permission | Rôle |
 |---|---|---|
 | `export_profile` | run | Écrit l'enregistrement du profileur en trace Chrome JSON dans `profiles/<name>.json` (ouvrable dans https://ui.perfetto.dev ou chrome://tracing) |
+| `fidelity_accept` | run | Accepte exprès l'écart d'aujourd'hui de la ligne `line` (identifiant donné par fidelity_board) : ses mesures passées sont oubliées, et une ligne rouge parce que son écart avait grandi redevient juste |
+| `fidelity_board` | read | Dernier tableau de fidélité : un verdict par sujet (fidèle, proche, à revoir) en une phrase, puis chaque ligne rouge avec sa valeur attendue, sa source, sa mesure, son écart, son coût et les commits qui l'ont probablement causée |
+| `fidelity_check` | run | Le moteur est-il toujours fidèle à la réalité ? Compare le moteur à toutes ses références (lois de la physique, voiture, sons, liquides, lumière, images, vitesse) en arrière-plan et rend la main tout de suite ; lire le résultat avec fidelity_board |
 | `get_gpu_recovery` | read | Reprises du rendu après une perte du GPU : nombre depuis le lancement, durée de la dernière de la perte à la première image revenue, raison, et essai encore en attente |
 | `get_profile` | read | Statistiques du profileur (en cours ou dernier enregistrement) |
-| `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture) |
+| `golden_capture` | run | Capture la scène et l'enregistre comme image de référence `golden/<name>.png` (avec ses paramètres de capture et une copie de la scène, que `fidelity_check` redessine) |
 | `golden_check` | read | Recapture la scène avec les paramètres de la référence `golden/<name>.png` et compare pixel à pixel |
 | `gpu_timings` | read | Temps GPU des dernières images (horodatages wgpu) : dernier, moyenne, max, et si l'adaptateur les gère |
 | `list_crashes` | read | Liste les rapports de crash .secrash (application, date, message, emplacement), du plus récent au plus ancien |
@@ -268,6 +271,14 @@ Elle est produite à partir du moteur : 749 outils, en 66 groupes. La colonne «
 | `destruction_settings` | scenes | Limites de la destruction dans la scène : `max_debris` morceaux détachés gardés en même temps (défaut 800, les plus anciens au repos partent d'abord), `max_pieces` par objet (défaut 200), `network_kb` : débit par joueur en Ko/s pour les morceaux et les corps mous (défaut 8) |
 | `destruction_state` | read | Mesure la destruction au dernier tick : pour chaque objet cassable, la charge qu'il porte et la vitesse qui le casse ; pour chaque objet brisé, ses morceaux en place, détachés, en mouvement et retirés ; pour chaque corps mou, sa taille, son volume et son repos ; les dernières cassures (cause, force, énergie) et les problèmes avec leur remède |
 | `soft_body` | scenes | Crée un objet mou (sans `id`), ou rend mou ou règle un objet existant (`id`) |
+
+## Détail variable et budget de temps
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `detail_settings` | scenes | Budget de temps de la scène, partagé entre toutes les simulations ; la réponse dit ce qui est allégé pour le tenir et l'erreur que cela coûte |
+| `detail_show` | read | Dessine la boîte de chaque zone à détail variable par-dessus l'image, ou les cache : bleu au plus grossier, vert au plus fin, rouge ce qui est allégé faute de temps |
+| `detail_state` | read | Où passe le temps des simulations à détail variable, et ce qui a été allégé faute de temps |
 
 ## Données de jeu
 
@@ -877,6 +888,7 @@ Elle est produite à partir du moteur : 749 outils, en 66 groupes. La colonne «
 | `physics_reference` | read | Banc de physique de référence : simule des scènes dont le résultat est connu par la formule (chute, pendule, rebond, plan incliné, choc, pile de 10 caisses pendant 60 s, corps articulé) avec le moteur et les réglages du projet, puis compare |
 | `physics_show` | read | Dessine les formes de collision par-dessus les modèles, ou les cache (touche F9 en jeu et dans l'éditeur) : bleu le décor, orange les véhicules, vert ce qui bouge, violet les zones traversables, rouge les glissières et obstacles d'une course |
 | `physics_sweep` | read | Déplace une forme de `from` à `to` dans le monde physique 3D et renvoie le premier contact : part du trajet parcourue (0 à 1), position atteinte, point, normale, couche et entité ; `hit: null` si le passage est libre |
+| `physics_trials` | read | Vérifie la physique du moteur : rejoue dix essais de référence (chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente et inertie, tir freiné par l'air, choc contre un mur de caisses, flottaison, décollage, décrochage) et les compare image par image |
 | `physics_world` | read | État du monde physique 3D commun : nombre de corps (dont éveillés), morceaux de décor fixe (terrain, ville), sous-pas par tick, temps de calcul, fils employés, entités ignorées avec la raison et fichiers de terrain illisibles |
 
 ## Pixel art

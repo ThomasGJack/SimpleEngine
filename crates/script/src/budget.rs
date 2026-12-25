@@ -199,6 +199,12 @@ impl ScriptProfiler {
         newly_over
     }
 
+    /// Temps des scripts au dernier tick (ms).
+    #[must_use]
+    pub fn last_tick_ms(&self) -> f32 {
+        self.last_tick.as_secs_f32() * 1000.0
+    }
+
     /// Oublie un fichier (déchargé).
     pub fn forget(&mut self, script: &str) {
         self.scripts.remove(script);

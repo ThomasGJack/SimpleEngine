@@ -899,6 +899,7 @@ impl NetSession {
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_physics::register_physics_components(&mut engine.registry)?;
         se_destruction::register_destruction_components(&mut engine.registry)?;
+        se_detail::install_detail(&mut engine);
         se_terrain::register_terrain_components(&mut engine.registry)?;
         engine
             .world
@@ -2238,6 +2239,7 @@ impl NetApp {
             .map_or(self.refresh, |hz| {
                 Duration::from_secs_f64(1000.0 / f64::from(hz))
             });
+        crate::detail_budget::set_screen(&mut self.session.engine.world, self.refresh);
         if let Some(link) = self
             .session
             .engine

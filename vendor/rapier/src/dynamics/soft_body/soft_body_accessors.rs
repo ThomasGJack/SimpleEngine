@@ -200,6 +200,18 @@ impl SoftBody {
         self.modified = true;
     }
 
+    /// SimpleEngine: change of a cell, in strain or in radians, up to which the FEM solver follows
+    /// the tangent of its force instead of computing it again; the force of the cell is then off
+    /// by the square of it, times its stiffness. `0`, the default: always computed.
+    pub fn set_elastic_slack(&mut self, slack: Real) {
+        self.elastic_slack = slack.max(0.0);
+    }
+
+    /// SimpleEngine: see [`Self::set_elastic_slack`].
+    pub fn elastic_slack(&self) -> Real {
+        self.elastic_slack
+    }
+
     /// SimpleEngine: the total normal impulse the contacts gave to the surface over the last step,
     /// for the laws that depend on the load carried (rolling resistance).
     pub fn contact_load(&self) -> Real {

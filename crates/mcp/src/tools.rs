@@ -390,6 +390,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::play::defs());
     // Phase 40 : déploiement et sauvegardes.
     defs.extend(crate::deploy::defs());
+    // Phase 192 : tableau de fidélité.
+    defs.extend(crate::fidelity::defs());
     // Phase 59 : cinématiques, mode photo, replays.
     defs.extend(crate::cine::cine_tool_defs());
     // Phase 111 : cœur increvable.
@@ -426,6 +428,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());
     defs.extend(crate::destruction::defs());
+    defs.extend(crate::detail::defs());
     defs.extend(crate::structure::defs());
     defs.extend(crate::wind::defs());
     defs.extend(crate::space::defs());

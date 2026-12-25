@@ -1,0 +1,38 @@
+# Un ralentissement se juge face à la mesure de `scripts/perf-check` sur la même machine.
+version = 1
+id = "vitesse"
+title = "Vitesse"
+order = 99
+
+[[line]]
+id = "tick"
+title = "1 000 sprites, logique : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine (perf_check)"
+probe = "speed"
+measure = "tick"
+noisy = true
+
+[[line]]
+id = "rendu"
+title = "1 000 sprites, image complète : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine (perf_check)"
+probe = "speed"
+measure = "rendu"
+noisy = true
+
+[[line]]
+id = "gpu"
+title = "1 000 sprites, carte graphique : ralentissement"
+expected = 0.0
+unit = "%"
+tolerance = "25 %"
+source = "mesure gardée sur cette machine (perf_check)"
+probe = "speed"
+measure = "gpu"
+noisy = true

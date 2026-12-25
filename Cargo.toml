@@ -3,6 +3,7 @@ exclude = ["vendor"]
 resolver = "3"
 members = [
     "crates/matter",
+    "crates/fidelity",
     "crates/access",
     "crates/destruction",
     "crates/detail",
@@ -79,6 +80,7 @@ members = [
     "crates/community",
     "crates/launcher",
     "crates/trail",
+    "crates/trials",
     "crates/web",
     "crates/demos",
     "crates/native_mods",
@@ -118,6 +120,7 @@ se_mcp = { path = "crates/mcp" }
 se_persist = { path = "crates/persist" }
 se_admin = { path = "crates/admin" }
 se_physics = { path = "crates/physics" }
+se_fidelity = { path = "crates/fidelity" }
 se_input = { path = "crates/input" }
 se_audio = { path = "crates/audio", default-features = false }
 se_ui = { path = "crates/ui", default-features = false }
@@ -183,6 +186,7 @@ se_detail = { path = "crates/detail" }
 se_liquid = { path = "crates/liquid" }
 se_space = { path = "crates/space" }
 se_wind = { path = "crates/wind" }
+se_trials = { path = "crates/trials" }
 se_look = { path = "crates/look" }
 se_gas = { path = "crates/gas" }
 
@@ -425,6 +429,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.se_heat]
+opt-level = 2
+
+[profile.dev.package.se_trials]
 opt-level = 2
 
 [profile.dev.package.se_wind]
