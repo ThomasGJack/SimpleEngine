@@ -5642,12 +5642,14 @@ dependencies = [
  "rapier3d-f64",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_physics",
  "se_wind",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "web-time",
 ]
 
 [[package]]
@@ -5699,6 +5701,7 @@ dependencies = [
  "kira",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_matter",
  "se_physics",
@@ -5707,6 +5710,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "toml",
+ "web-time",
 ]
 
 [[package]]
@@ -5718,6 +5722,7 @@ dependencies = [
  "mlua",
  "se_command",
  "se_core",
+ "se_detail",
  "se_ecs",
  "se_nav",
  "se_populate",
@@ -6074,8 +6079,10 @@ dependencies = [
  "glam 0.34.3",
  "se_anim",
  "se_audio",
+ "se_command",
  "se_core",
  "se_destruction",
+ "se_detail",
  "se_ecs",
  "se_liquid",
  "se_matter",

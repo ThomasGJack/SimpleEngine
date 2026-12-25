@@ -259,7 +259,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
 | `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
-| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Lab` (phase 204), `Trials` (dix essais, phase 179), `Vehicles`, `Liquids`, `Sounds`, `Scenes`, `Gait` (marche, phase 190) | Bancs sans carte graphique, et scènes jouées sans code |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Lab` (phase 204), `Trials` (dix essais, phase 179), `SoftDetail` (objets mous à détail variable, phase 184), `Vehicles`, `Liquids`, `Sounds`, `Scenes`, `Gait` (marche, phase 190) | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
@@ -393,7 +393,7 @@ Points d'accroche ailleurs : `se_physics::BulletImpacts` (balles à lire), `Phys
 | `eye` | `crates/detail/src/eye.rs` | `Eye` (`new`, `pixels`, `place`), `touch_error` | Erreur en pixels (client) ou en part d'un seuil physique (serveur) |
 | `clock` | `crates/detail/src/clock.rs` | `Rhythm`, `Beat`, `balance` | Temps local : petits et grands pas, recalés à chaque tick |
 | `weave` | `crates/detail/src/weave.rs` | `Weave` (`push`, `refine`, `gather_mass`, `gather_velocity`) | Passage d'une maille à l'autre, masse et élan conservés |
-| `settings`, `report` | `crates/detail/src/settings.rs`, `report.rs` | `DetailSettings`, `Limit`, `DetailRequest`, `settings_command`, `settle`, `describe`, `install_detail`, `register_detail_components`, `with_detail` ; `Detail::report`, `Detail::announce`, `DetailReport`, `Other` | Budget dans la scène (annulable) et ce qui a été allégé |
+| `settings`, `report` | `crates/detail/src/settings.rs`, `report.rs` | `DetailSettings`, `Limit`, `DetailRequest`, `settings_command`, `settle`, `describe`, `install_detail`, `register_detail_components`, `with_detail` ; `Detail::report`, `Detail::announce`, `announce`, `DetailReport`, `Other` | Budget dans la scène (annulable) et ce qui a été allégé |
 | `view` | `crates/detail/src/view.rs` | `DetailView`, `Mark`, `Detail::marks` | Vue en couleurs : boîte de chaque zone, dessinée par `crates/client/src/collision_view.rs` |
 
 Réglage par le créateur : outils MCP `detail_state`, `detail_settings`, `detail_show` (`crates/mcp/src/detail.rs`), module Luau `detail` (`crates/script/src/detail.rs`), haut du panneau **Profileur** (`crates/editor/src/panels/detail.rs`). Lien avec la cadence de l'écran et la qualité automatique du rendu : `crates/client/src/detail_budget.rs`.

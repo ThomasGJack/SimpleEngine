@@ -2556,6 +2556,8 @@ Un modèle à squelette tourne avec ses propres clips. Le navigateur tourne les 
 | Premier système branché | Les objets mous de la phase 119, dans la part « jeu » : le budget compte un coût de référence, pas le temps mesuré | Le serveur doit donner le même résultat sur toutes les machines |
 | Marge des objets mous | 0,06, 0,03, 0,015 ou 0 (calcul complet) ; 0,015 d'office pour un objet de 60 cm, soit 0,2 mm au contact | À 0,03, la place finale de seize objets s'écartait de 12 mm au milieu du classement |
 | Juger un tas | Écart comparé à celui du calcul complet lâché 0,1 mm plus haut | Un tas est chaotique : le calcul complet lui-même ne retrouve pas sa place |
+| Cadence des objets mous calmes | Inchangée : quatre calculs par sous-pas, même au repos | À trois ou à deux, une balle finissait 20 à 90 cm plus loin, pour un gain d'un quart au plus |
+| Partage entre les fils | Un objet mou isolé est résolu en entier par un seul fil | À quatre fils, près de la moitié du temps se perdait à s'attendre entre deux étapes |
 | Temps d'une image | Un seul réglage pour le rendu et les simulations ; tiré de l'écran d'office, et un tick entier y est compté | Deux budgets séparés se disputeraient la même image |
 | Limite impossible | Appliquée au mieux, et la réponse dit ce que coûte le calcul le plus grossier | La refuser laisserait sans limite ; la promettre serait faux |
 | Vue des zones | Une boîte par zone, du bleu (grossier) au vert (au plus fin) ; rouge quand la limite fait dépasser l'erreur permise | Se lit sans légende, et le rouge ne sert qu'aux vrais défauts |

@@ -13,9 +13,11 @@
 
 use std::sync::Arc;
 
+use web_time::Instant;
+
 use glam::{DVec3, Mat4};
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
-use se_core::{Engine, FixedStep, SimLod, Tick};
+use se_core::{Engine, FixedStep, SimLod, SimLodStats, Tick};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::query::{Or, With, Without};
@@ -180,6 +182,7 @@ pub fn anim_step(world: &mut World) {
     let Some(dt) = world.get_resource::<FixedStep>().map(|s| s.0) else {
         return;
     };
+    let start = Instant::now();
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
     let authority = world
         .get_resource::<AnimSettings>()
@@ -194,6 +197,12 @@ pub fn anim_step(world: &mut World) {
     // État à la fin de ce tick = tick réseau `tick + 1` (celui des instantanés).
     #[allow(clippy::cast_precision_loss)]
     step_world(world, dt, authority, Some((tick + 1) as f64));
+    let slowed = world
+        .get_resource::<SimLodStats>()
+        .map_or(0, |s| s.entities - s.by_period[0]);
+    let eased = (slowed > 0)
+        .then(|| format!("objets loin des joueurs, animés moins souvent ou figés : {slowed}"));
+    se_detail::announce(world, "animation", "animation", start.elapsed(), eased);
 }
 
 /// Un corps lancé par un choc ([`Thrown`]) tombe par la physique : il reçoit un ragdoll actif
@@ -240,6 +249,7 @@ fn throw_bodies(world: &mut World) {
 /// émotes, IK des pieds et ragdoll avancés de `dt` secondes. Rien n'est retiré (le serveur
 /// décide) ; les champs locaux ne sont jamais répliqués.
 pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
+    let start = Instant::now();
     if let Some(tick) = server_tick {
         sync_interaction_clock(world, tick);
         sync_allure_clock(world, tick);
@@ -247,6 +257,7 @@ pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
     }
     if dt > 0.0 {
         step_world(world, dt, false, server_tick);
+        se_detail::announce(world, "animation", "animation", start.elapsed(), None);
     }
 }
 

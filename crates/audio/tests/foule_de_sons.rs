@@ -241,3 +241,14 @@ fn a_leak_is_heard_until_it_stops() {
     }
     assert_eq!(room.audio.voice_count(), 0);
 }
+
+#[test]
+fn the_common_budget_knows_what_sound_costs() {
+    let mut room = Room::new();
+    room.world.insert_resource(se_detail::Detail::default());
+    room.frame();
+    let detail = room.world.resource::<se_detail::Detail>();
+    let told = detail.others().iter().find(|o| o.name == "sound").unwrap();
+    assert_eq!((told.label, &told.eased), ("son", &None));
+    assert!(told.ms > 0.0);
+}
