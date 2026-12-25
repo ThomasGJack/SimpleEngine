@@ -2,7 +2,7 @@ use crate::alloc_prelude::*;
 use crate::dynamics::solver::solver_body::SolverBodies;
 use crate::dynamics::{MultibodyLinkId, solver::SolverVel};
 #[cfg(feature = "dim3")]
-use crate::math::{AngVector, Rotation};
+use crate::math::{AngVector, Rotation, Vector};
 use crate::math::{DVector, Real};
 
 /// Per-solver-body data for the staged solver's per-substep gyroscopic pass (3D
@@ -48,6 +48,11 @@ pub(crate) struct VelocitySolver {
     /// gyro-free scenes (the common case) skip the pass entirely.
     #[cfg(feature = "dim3")]
     pub solver_gyro: Vec<GyroParams>,
+    /// SimpleEngine: linear velocity each solver body would have at the end of the substep if no
+    /// contact nor joint acted on it, indexed like `solver_bodies`. A body that keeps it is in
+    /// flight: its position follows the exact parabola of its constant forces.
+    #[cfg(feature = "dim3")]
+    pub free_linvels: Vec<Vector>,
 }
 
 impl VelocitySolver {
@@ -60,6 +65,8 @@ impl VelocitySolver {
             multibody_roots: Vec::new(),
             #[cfg(feature = "dim3")]
             solver_gyro: Vec::new(),
+            #[cfg(feature = "dim3")]
+            free_linvels: Vec::new(),
         }
     }
 }

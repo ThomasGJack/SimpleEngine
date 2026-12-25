@@ -228,6 +228,8 @@ impl GameServer {
         se_liquid::install_liquids(&mut engine);
         // Gaz, pression et vérins (phase 156).
         se_gas::install_gas(&mut engine);
+        // Phase 179 : scènes des essais de référence.
+        se_trials::install(&mut engine);
         // Vent réel (phase 158) : les clients refont le même champ à partir du décor marqué.
         engine.world.insert_resource(se_wind::WindConfig {
             mark_scenery: true,

@@ -59,6 +59,7 @@ se_patine.workspace = true
 se_proc.workspace = true
 se_terrain.workspace = true
 se_building.workspace = true
+se_trials.workspace = true
 se_vehicle.workspace = true
 se_race.workspace = true
 se_starter.workspace = true

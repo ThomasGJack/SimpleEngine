@@ -80,6 +80,8 @@ pub struct Reading {
     pub curve: Option<Curve>,
     /// Images.
     pub pictures: Vec<Picture>,
+    /// Le défaut demandé a touché cette mesure : c'est la cause à citer.
+    pub faulty: bool,
 }
 
 impl Reading {
@@ -111,6 +113,13 @@ impl Reading {
     #[must_use]
     pub fn costing(mut self, ms: f64, per: &'static str) -> Self {
         self.cost = Some(Cost { ms, per });
+        self
+    }
+
+    /// Mesure touchée par le défaut demandé.
+    #[must_use]
+    pub fn faulty(mut self, faulty: bool) -> Self {
+        self.faulty = faulty;
         self
     }
 

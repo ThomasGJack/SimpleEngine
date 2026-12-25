@@ -168,7 +168,8 @@ fn engine(ask: &Ask<'_>, out: &mut Vec<Reading>) -> Result<(), ProbeError> {
         out.push(
             Reading::new(format!("engine/{rpm}"), f64::from(check.found.hz))
                 .expecting(f64::from(design.firing_hz(speed)))
-                .costing(f64::from(check.core_percent) * 10.0, "seconde de son"),
+                .costing(f64::from(check.core_percent) * 10.0, "seconde de son")
+                .faulty(ask.defect == Some(Defect::Sound)),
         );
     }
     Ok(())

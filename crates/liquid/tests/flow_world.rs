@@ -644,7 +644,8 @@ fn a_boat_pushes_a_bow_wave() {
 /// Une caisse qui tombe de haut soulève une gerbe ; posée doucement, non. L'eau revient toute.
 #[test]
 fn a_falling_crate_throws_a_crown_of_water() {
-    for (from, splashes) in [(4.0_f32, true), (0.35, false)] {
+    // De 2 cm : 0,6 m/s à l'entrée, bien sous la vitesse (1 m/s) où l'eau commence à gicler.
+    for (from, splashes) in [(4.0_f32, true), (0.32, false)] {
         let mut engine = engine();
         let mut pond = walled([10.0, 10.0], 0.25);
         pond.pools = vec![FlowPool {

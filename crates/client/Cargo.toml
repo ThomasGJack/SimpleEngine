@@ -62,6 +62,7 @@ se_debug.workspace = true
 se_creator.workspace = true
 se_chat.workspace = true
 se_voice.workspace = true
+se_trials.workspace = true
 se_vehicle.workspace = true
 se_action.workspace = true
 se_xr.workspace = true

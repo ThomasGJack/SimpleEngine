@@ -2676,10 +2676,25 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Courbe mesurée | La ligne porte le point le plus loin de sa loi | Une moyenne cacherait un instant faux |
 | Bancs de lumière, d'images et de vitesse | Leur calcul passe dans `client::fidelity` ; les exemples et le test l'appellent | Une seule mesure : le tableau ne peut pas dire autre chose que le banc |
 | Lumière en qualité basse, moyenne et haute | Suivie, sans tolérance promise : seule une hausse alerte | L'écart de 0,05 est l'objectif des phases 121 et 151, écrit pour l'ultra. La haute échange de la justesse contre de la vitesse : 0,05 à 0,16 mesuré sur RTX 5070 Ti le 25 décembre 2026 |
-| Lumière mesurée comme en jeu | 1080p, joueur là depuis 60 images, référence de 1 024 tirages | Une image isolée ne montre pas ce qu'un joueur voit |
+| Lumière mesurée comme en jeu | 1080p, joueur là depuis 60 images, référence de 512 tirages | Une image isolée ne montre pas ce qu'un joueur voit |
 | Images clés | `golden_capture` garde aussi la scène ; le tableau redessine cette copie | Un changement de niveau n'est pas une perte de fidélité ; sans la scène, l'image ne se rejoue pas |
 | Miel et eau versés ensemble | 16,7 ms par image et 1 % d'images en retard au plus, sur une vraie carte graphique seulement | C'est l'objectif de 60 images par seconde de `banc_ecoulement` |
 | Défaut « lampe » | Lampes doublées dans la salle aux lampes seulement | Le défaut volontaire doit rougir ses lignes et aucune autre |
 | Ralentissement | Jugé à 25 %, comme `scripts/perf-check` ; une hausse sous ce seuil n'alerte pas | Une durée varie d'un passage à l'autre, un écart de fidélité non |
 | Mesures lancées par l'éditeur ou l'IA | Dans leur propre fil, avec leur propre moteur | Un calcul de plusieurs minutes gèlerait l'éditeur |
 | Jeux distribués | Le tableau n'y est pas compilé | Il ne sert qu'à créer |
+
+## Dix essais de physique de référence (phase 179) — 2026-12-25
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du banc | Crate `se_trials`, au-dessus de la physique, du vent, des liquides et des véhicules | Les essais ont besoin des quatre ; `se_physics` ne peut dépendre d'aucun des trois autres |
+| Vol d'un objet libre | Rapier modifié : quand ni contact ni articulation n'a changé la vitesse d'un corps pendant un sous-pas, sa position avance à la vitesse moyenne et non à la dernière | L'ancien calcul retardait le vol d'un demi-sous-pas interne : saut de Jupiter 3,4 % trop bas, pour 2 % permis. La parabole est exacte, et la correction de rebond de la phase 150 n'a plus à compenser ce retard. Les corps mous gardent leur calcul, et la 2D aussi |
+| Frottement de départ et de glissement | `sliding_friction`, facultatif, sur `Collider3d` ; deux vrais matériaux gardent celui de leur couple | L'essai donne 0,4 puis 0,3 sans matière. Sans ce champ, un créateur devait trouver deux matériaux qui conviennent |
+| Glissement compté comme de l'adhérence | Jusqu'à 1 cm/s | Le solveur laisse ce peu de jeu à un objet poussé d'un coup ; il lui faisait perdre son frottement de départ dès 92 % de la force |
+| Objets creux | `hollow` ne change que l'inertie | Le poids reste celui de `density` : passer un objet de plein à creux ne change qu'une chose à la fois |
+| Traînée, eau et aile des essais | Portées par les objets de l'essai (`ImposedDrag`, `PhysicsTrial`), eau à 1000 kg/m³ dans le projet | Le jeu garde ses lois : air à 1,204 kg/m³, traînée selon la forme et la vitesse, eau à 998,2 kg/m³ |
+| Poids d'un objet posé sans réglage | 100 kg/m³ dans l'éditeur et par MCP, ou la matière réelle de l'objet ; un fichier ou un script qui n'en dit rien garde 1 | Caisses et ballons des essais font 40 à 85 kg/m³. Changer la valeur des fichiers aurait alourdi cent fois les objets des jeux existants |
+| Test d'effondrement d'un immeuble (phase 160) | Le chaînage voisin de la partie qui tombe peut casser ou non | Des gravats le frôlent : selon le tick de départ, il cassait déjà deux fois sur huit avant le changement du vol, trois fois sur huit après |
+
+**Écarts expliqués.** La feuille A4 de l'essai 01 met 5,9 s dans l'air au lieu de 5,1 : la référence lui impose un balancement et une dérive ; à plat, avec la même traînée, la formule donne 5,9 s. Dans l'essai 06, les boules roulent après l'impact, alors que la référence les fige. Dans l'essai 07, le solveur de la référence est en 2D : seul le nombre de caisses emportées se compare.

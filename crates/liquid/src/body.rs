@@ -2,7 +2,7 @@
 
 use glam::{Quat, Vec3};
 use se_matter::{Fluid, drag_coefficient};
-use se_physics::RigidBody3d;
+use se_physics::{ImposedDrag, RigidBody3d};
 
 use crate::geometry::{Cut, Solid};
 
@@ -37,6 +37,8 @@ pub struct Immersion<'a> {
     pub current: Vec3,
     /// Gravité (m/s²).
     pub gravity: Vec3,
+    /// Traînée connue d'avance, à la place de celle que donnent la forme et la vitesse.
+    pub law: Option<ImposedDrag>,
 }
 
 /// Force et couple du liquide sur le corps pendant `dt` secondes, poids exclu.
@@ -51,7 +53,9 @@ pub fn apply_liquid(body: &RigidBody3d, immersion: &Immersion<'_>, dt: f32) -> (
         slices,
         current,
         gravity,
+        law,
     } = *immersion;
+    let law = law.map(ImposedDrag::checked);
     let gravity = gravity * body.gravity_scale;
     let g = gravity.length();
     let relative = body.velocity - current;
@@ -65,6 +69,11 @@ pub fn apply_liquid(body: &RigidBody3d, immersion: &Immersion<'_>, dt: f32) -> (
     let diameter = (4.0 * area / std::f32::consts::PI).sqrt();
     let arm = solid.half.max_element();
     let spin = body.angular_velocity.length();
+
+    let resistance = |rho: f32, mu: f32, speed: f32| match law {
+        Some(law) => 0.5 * rho * law.coefficient * area * speed,
+        None => linear_drag(rho, mu, speed, area, diameter, solid.round),
+    };
 
     let mut buoyancy = Vec3::ZERO;
     let mut torque = Vec3::ZERO;
@@ -81,8 +90,8 @@ pub fn apply_liquid(body: &RigidBody3d, immersion: &Immersion<'_>, dt: f32) -> (
         torque += slice.cut.center.cross(push);
         displaced += rho * slice.cut.volume;
         let share = slice.cut.volume / solid.volume;
-        drag += share * linear_drag(rho, mu, speed, area, diameter, solid.round);
-        let at_edge = linear_drag(rho, mu, spin * arm, area, diameter, solid.round);
+        drag += share * resistance(rho, mu, speed);
+        let at_edge = resistance(rho, mu, spin * arm);
         spin_drag += share * at_edge * arm * arm;
     }
 
@@ -96,7 +105,9 @@ pub fn apply_liquid(body: &RigidBody3d, immersion: &Immersion<'_>, dt: f32) -> (
         let waterline = step / (2.0 * e).max(f32::MIN_POSITIVE);
         heave = top.fluid.density as f32 * g * waterline;
         if heave > 0.0 {
-            waves = WAVE_DAMPING * displaced * (g / height.max(1e-4)).sqrt();
+            waves = law
+                .and_then(|l| l.wave_damping)
+                .unwrap_or_else(|| WAVE_DAMPING * displaced * (g / height.max(1e-4)).sqrt());
         }
     }
 

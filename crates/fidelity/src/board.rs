@@ -378,8 +378,7 @@ impl Board {
                 {
                     let mut row = blank(quality);
                     row.sources = probe.sources().iter().map(|s| (*s).to_owned()).collect();
-                    row.simulated = options.defect.filter(|d| d.probe() == probe.name());
-                    row.fill(line, outcome);
+                    row.fill(line, outcome, options.defect);
                     rows.push(row);
                 }
             }
@@ -441,7 +440,7 @@ impl Row {
         }
     }
 
-    fn fill(&mut self, line: &Line, outcome: &Outcome) {
+    fn fill(&mut self, line: &Line, outcome: &Outcome, defect: Option<Defect>) {
         let readings = match outcome {
             Ok(r) => r,
             Err(e) => {
@@ -464,6 +463,7 @@ impl Row {
         };
         self.expected = line.expected.or(reading.expected);
         self.cost = reading.cost;
+        self.simulated = defect.filter(|_| reading.faulty);
         self.curve.clone_from(&reading.curve);
         self.pictures.clone_from(&reading.pictures);
         if !reading.value.is_finite() {
@@ -534,7 +534,15 @@ fn judge(
         Tolerance::Percent(p) => expected.abs() * p / 100.0,
         Tolerance::Absolute(a) => a,
     };
-    Some((gap, gap / room))
+    // Aucun écart permis (« zéro caisse déplacée ») : le moindre écart est hors tolérance.
+    let used = if room > 0.0 {
+        gap / room
+    } else if gap == 0.0 {
+        0.0
+    } else {
+        1.0 + gap
+    };
+    Some((gap, used))
 }
 
 impl SubjectReport {

@@ -187,8 +187,11 @@ fn reference(
     let file = trial.references.as_ref().map(|dir| {
         let (w, h) = trial.size;
         dir.join(format!(
-            "{name}_{w}x{h}_{}_{}.png",
-            trial.samples, trial.bounces
+            "{name}_{w}x{h}_{}_{}_{:?}.png",
+            // Le préréglage change aussi l'image de référence : jamais la même pour deux qualités.
+            trial.samples,
+            trial.bounces,
+            trial.quality
         ))
     });
     if let Some(path) = &file

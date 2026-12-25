@@ -25,6 +25,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `space` (paquet `se_space`) | Vaisseaux spatiaux : orbites, fusées à étages, ordinateur de bord, cabines où l'on marche en vol | 170 | Phase 170 |
 | `electric` (paquet `se_electric`) | Électricité : circuits, câbles qui chauffent, protections, électrocution, foudre, aimants | 155 | Phase 155 |
 | `gas` (paquet `se_gas`) | Gaz sous pression : volumes, fuites, tuyaux, pompes, vérins, ballons, explosions, ondes de choc | 156 | Phase 156 |
+| `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `seasons` (paquet `se_seasons`) | Saisons et cycle de vie : climat, plantes, animaux, neige et glace, calculés par jours et par zones, avec rattrapage au retour d'un joueur | 162 | Phase 162 |
 | `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 en cours |
@@ -253,7 +254,7 @@ Convention de nommage : dossier `crates/<nom>`, paquet `se_<nom>` pour les bibli
 | `board` | `crates/fidelity/src/board.rs` | `Board` (`builtin`, `add_probe`, `add_folder`, `run`), `Options`, `Mode`, `Report`, `SubjectReport`, `Row`, `Status`, `Verdict` | Mesurer, comparer, juger : une ligne par essai, une phrase par sujet |
 | `file` | `crates/fidelity/src/file.rs` | `Subject`, `Line`, `Scene`, `Take`, `Tolerance` | Fichiers `.seref` ; ceux du moteur sont dans `crates/fidelity/references/` |
 | `probe` | `crates/fidelity/src/probe.rs` | `Probe`, `Ask`, `Reading`, `Cost`, `Curve`, `Picture`, `ProbeError` | Ce qu'un banc rend au tableau : c'est ici qu'une phase branche ses essais |
-| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Vehicles`, `Liquids`, `Sounds`, `Scenes` | Bancs sans carte graphique, et scènes jouées sans code |
+| `probes` | `crates/fidelity/src/probes/` | `all`, `Physics`, `Trials` (dix essais, phase 179), `Vehicles`, `Liquids`, `Sounds`, `Scenes` | Bancs sans carte graphique, et scènes jouées sans code |
 | `history` | `crates/fidelity/src/history.rs` | `History` (`load`, `save`, `compare`, `record`, `accept`), `Change`, `Entry` | Écarts d'une version à l'autre, par machine ; alerte quand un écart grandit |
 | `desk` | `crates/fidelity/src/desk.rs` | `Desk` (ressource), `Setup`, `check`, `Checked`, `Progress`, `history_file` | Tableau lancé dans son propre fil, partagé par l'éditeur et le MCP ; commits probablement en cause |
 | `defect` | `crates/fidelity/src/defect.rs` | `Defect` | Défauts simulés, pour vérifier que le tableau les voit |
@@ -389,6 +390,17 @@ Pilotage en ligne : `crates/server/src/helm.rs` (`ShipControlHook`, devant les v
 | `authoring` | `crates/gas/src/authoring.rs` | `volume_command`, `link_command`, `piston_command`, `ignite_command`, `blast_command`, `describe_state`, `describe_point` | Création et mesure, communes au MCP, à Luau et à l'éditeur |
 
 Composants dans `crates/ecs/src/gas.rs` (`GasVolume`, `GasLink`, `GasPiston`, `GasBlast` ; `vanish` : la charge disparaît après sa boule de feu). Lois des gaz réels dans `crates/matter/src/gas.rs` (`Library::gas`, `GasMix`, `GasState`). Pneus percés dans `crates/vehicle/src/real/tyre.rs` (`leak`, `flatness`). Ondes sur les objets cassables : `Ruins::blow`, `Resistance::blast` (`se_destruction`). Outils MCP dans `crates/mcp/src/gas.rs`, Luau dans `crates/script/src/gas.rs`, éditeur dans `crates/editor/src/panels/gas.rs`.
+
+### trials (`se_trials`)
+
+| Module | Fichier | Types / fonctions publiques | Rôle |
+|---|---|---|---|
+| racine | `crates/trials/src/lib.rs` | `TRIALS`, `Trial`, `find`, `run`, `engine`, `install`, `trial_step`, `REFERENCE_RATE`, `GAME_RATE`, `TRIAL_WATER` | Phase 179 : lance un essai ou tous, à 60 ou 20 ticks par seconde ; `install` fait vivre les scènes d'essai dans un jeu |
+| `report` | `crates/trials/src/report.rs` | `TrialReport`, `TrialLine` (valeur, écart, marge, `gap`, `curve`), `Gap`, `Kind`, `table` | Mesures et tableau lisible |
+| `scenes` | `crates/trials/src/scenes.rs` | `spawn` | Les dix scènes, cadrées comme leur vidéo ; les mêmes que `demos/essais-physique` |
+| `trials`, `csv`, `plane` | `crates/trials/src/` | (interne) | Comparaison aux CSV de `docs/reference-physique`, avion à courbe de portance imposée |
+
+Composants : `PhysicsTrial` (`crates/ecs/src/trial.rs`), `ImposedDrag` (`crates/physics/src/drag.rs`). Tests : `crates/trials/tests/dix_essais.rs` (`SE_ECRIRE=1` réécrit les scènes de la démo), `lois_simples.rs` (vol exact, départ et glissement, objets creux). Images et films : `cargo run -p client --example essais_physique`.
 
 ### wind (`se_wind`)
 
@@ -963,6 +975,7 @@ Tests, outils et données :
 | `crates/client/tests/resources_demo.rs` | Phase 11 : `restart demo` dans la console après modification de la ressource → nouvelle couleur et nouveau rayon, angle conservé (GPU). `SE_SHOT_DIR=d` écrit `phase11_avant_apres.png` |
 | `crates/client/examples/banc_ecart_lumiere.rs` | `cargo run --release -p client --example banc_ecart_lumiere` (phase 151) : par scène de `assets/scenes/lumiere`, écart à l'image de référence à l'arrêt et en mouvement, grain, temps de chaque passe GPU ; `--set` coupe une technique |
 | `crates/client/examples/capture.rs` | `cargo run -p client --example capture -- scène.sescene sortie.png [L H] [ticks]` : capture hors écran, même rendu que `screenshot` |
+| `crates/client/examples/essais_physique.rs` | `cargo run -p client --example essais_physique -- 04 dossier 0 1.5` (ou `film`) : images d'un essai de référence aux instants de sa vidéo (phase 179) |
 | `assets/scenes/donjon_2d.sescene`, `exterieur_2d.sescene`, `tuiles_iso_hex.sescene`, `village_25d.sescene` | Démos phase 25 (lumières + ombres + normal maps + auto-tiling ; parallax + pluie + options pixel art ; iso + hex ; 2.5D). Régénérées par `python3 tools/assets2d/gen.py` (assets `assets/2d/`) |
 | `crates/client/tests/render_scene.rs` | Validation : la scène de 1000 sprites se charge et s'affiche (GPU réel) ; interpolation entre deux ticks |
 | `crates/client/tests/golden_render.rs` | Validation phase 63 : deux rendus GPU identiques sont conformes, une entité déplacée est détectée avec l'image de diff ; `SE_GOLDEN_OUT=d` écrit référence, rendu et diff |
@@ -975,7 +988,7 @@ Tests, outils et données :
 | `crates/client/tests/tactile132.rs` | Phase 132 : Pong et Arène joués au doigt, gyroscope, réglages gardés |
 | `crates/client/tests/script_game_io.rs` | Luau : actions clavier/manette, sons, traductions, erreurs lisibles |
 | `crates/client/tests/arene.rs` | Validation phase 131 : `examples/arene` à la souris, à la manette, à 4 joueurs sur un écran (capture GPU), touche de tir changée en jeu et gardée, même jeu refait par MCP |
-| `demos/` | Démos techniques, trop lourdes pour l'installeur : `dernier-virage` (course et carte libre en ligne), `maison-electrique`, `piste-essais` (break à la mécanique visible ; `blender/` construit la voiture, `terrain/` la piste, les écrans et la musique) ; voir `demos/LISEZMOI.md` |
+| `demos/` | Démos techniques, trop lourdes pour l'installeur : `dernier-virage` (course et carte libre en ligne), `maison-electrique`, `essais-physique` (dix scènes de référence, phase 179), `piste-essais` (break à la mécanique visible ; `blender/` construit la voiture, `terrain/` la piste, les écrans et la musique) ; voir `demos/LISEZMOI.md` |
 | `crates/server/tests/piste_essais.rs` | La démo « Piste d'essai » : le break parcourt chaque voie sans casse ni erreur de script, tient le virage relevé à 90 km/h |
 | `crates/server/tests/demos.rs` | Les serveurs de `demos/dernier-virage` tournent sans erreur de script, chaque fichier cité par une scène de démo existe |
 | `crates/client/tests/maison_electrique.rs` | Démo `demos/maison-electrique` (phase 155) : le cordon trop court perd ses brins, le disjoncteur du salon saute et lui seul ; avec un clou à sa place, le rideau prend feu |
@@ -1165,6 +1178,7 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | `family` (phase 114) | `crates/physics/src/family.rs` | (interne) `Families` | Les objets attachés entre eux ne se cognent pas |
 | `layers` (phase 114) | `crates/physics/src/layers.rs` | `CollisionLayer`, `CollisionMask` | Couches de collision (terrain, bâtiments, personnages, véhicules, ragdolls…) |
 | `query3d` (phase 114) | `crates/physics/src/query3d.rs` | `RayQuery3d`, `RayHit3d`, `SweepHit3d`, `QueryFilter3d` (`fixed`, `solid_ground`, `excluding`, `layers`, `measured_from` : positions depuis un point du monde, phase 113), `ray_shape`, `ray_in`, `nearest_in` ; sur `Physics3d` : `cast_ray`, `cast_ray_where`, `cast_rays`, `cast_rays_filtered`, `ground_below`, `sweep`, `overlap`, `push_out`, `apply_impulse`, `refresh_queries` | La seule API de rayons et de balayages du moteur |
+| `drag` (phase 179) | `crates/physics/src/drag.rs` | `ImposedDrag` (`coefficient`, `air_density`, `wave_damping`) | Coefficient de traînée mesuré, à la place de celui que le moteur calcule d'après la forme |
 | `reference` (phase 150) | `crates/physics/src/reference.rs` | `run`, `SCENES`, `ReferenceMatter`, `Measure`, `join` | Banc comparé aux formules : chute, pendule, rebond, pente, choc, pile, corps articulé |
 | `statics` (phase 114) | `crates/physics/src/statics.rs` | `StaticCollider3d`, `StaticShape3d` ; sur `Physics3d` : `insert_static`, `insert_built_static`, `remove_static`, `remove_statics`, `has_static`, `static_count` | Décor fixe rattaché à une entité, sans entité par morceau |
 | `glide` (phase 125) | `crates/physics/src/glide.rs` | `stop_at_walls`, `clear_between` | Déplacement décidé hors de la physique arrêté par les murs (branché comme `se_anim::RootMotionRule`) ; ligne dégagée entre deux points |
@@ -1185,7 +1199,7 @@ Tests : `crates/persist/tests/postgres.rs` (PostgreSQL réel, 1000 joueurs par l
 | wgpu-core corrigé (phase 121) | `vendor/wgpu-core/` | `wgpu-core` | Copie de wgpu-core 30.0.2 : l'envoi au GPU ne relit plus tous les objets de la scène à chaque passe de rayons ; changement et mise à jour dans `LISEZ-MOI.md` |
 | `fit` (phase 116) | `crates/physics/src/fit.rs` | `fit_shape`, `FitKind` | Forme de collision tirée des triangles d'un modèle |
 | `points` (phase 116) | `crates/physics/src/points.rs` | `Shared` | Liste partagée, copiée sans coût |
-| `pairs` (phase 116) | `crates/physics/src/pairs.rs` | (interne) `Pairs` | Frottement et rebond par couple de vrais matériaux |
+| `pairs` (phase 116) | `crates/physics/src/pairs.rs` | (interne) `Pairs` | Frottement et rebond par couple de vrais matériaux ; frottement de départ et de glissement d'un `Collider3d` (`sliding_friction`, phase 179) |
 | `error` | `crates/physics/src/error.rs` | `PhysicsError` (`InvalidCollider`, `EntitySkipped`, `JointSkipped`) | « entité 12 ignorée par la physique : RigidBody sans Collider… » |
 
 Tests et démo :
@@ -1519,7 +1533,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 
 | Outil | Fichier | Phase |
 |---|---|---|
-| `physics_raycast`, `physics_sweep`, `physics_world` ; `physics_reference` ; `physics_load` | `crates/mcp/src/physics.rs` | 114 ; 150 ; 117 |
+| `physics_raycast`, `physics_sweep`, `physics_world` ; `physics_reference` ; `physics_load` ; `physics_trials` | `crates/mcp/src/physics.rs` | 114 ; 150 ; 117 ; 179 |
 | `create_entity`, `delete_entity`, `set_component`, `get_component`, `query_entities`, `load_scene`, `save_scene`, `undo`, `redo`, `run`, `pause`, `step`, `screenshot`, `get_logs`, `write_script`, `reload_script` | `crates/mcp/src/dispatch.rs` | 5 (servis aussi par l'éditeur en phase 6) |
 | `chat_send`, `chat_history`, `set_chat_filter`, `chat_pending_translations`, `chat_submit_translation`, `chat_set_member`, `voice_stats`, `voice_bots_talk`, `set_voice_range` | `crates/server/src/social.rs` (serveur de jeu) | 36 |
 | `list_players`, `server_metrics`, `spawn_bots`, `kick_bots` ; `bandwidth_report`, `set_bandwidth_budget`, `combat_stats`, `combat_fire` | `crates/server/src/mcp.rs` | 9 ; 35 |

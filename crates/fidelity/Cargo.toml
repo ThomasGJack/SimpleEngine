@@ -13,6 +13,7 @@ se_core.workspace = true
 se_ecs.workspace = true
 se_liquid.workspace = true
 se_physics.workspace = true
+se_trials.workspace = true
 se_vcs.workspace = true
 se_vehicle.workspace = true
 glam.workspace = true

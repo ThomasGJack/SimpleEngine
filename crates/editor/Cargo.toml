@@ -26,6 +26,7 @@ se_electric.workspace = true
 se_liquid.workspace = true
 se_space.workspace = true
 se_gas.workspace = true
+se_trials.workspace = true
 se_vehicle.workspace = true
 se_wind.workspace = true
 se_matter.workspace = true

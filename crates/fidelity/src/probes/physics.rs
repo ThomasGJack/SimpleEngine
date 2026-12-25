@@ -44,7 +44,8 @@ impl Probe for Physics {
                     Reading::new(format!("{scene}/{}", t.quantity), s.measured)
                         .expecting(t.expected)
                         .within(tolerance(t.tolerance, t.error_unit, t.unit))
-                        .costing(ms, "essai"),
+                        .costing(ms, "essai")
+                        .faulty(t.measured.to_bits() != s.measured.to_bits()),
                 );
             }
         }
