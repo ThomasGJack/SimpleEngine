@@ -1060,7 +1060,10 @@ fn pane(
 ) -> ([f32; 4], Option<MaterialOverride>) {
     let glass = car
         .glass_color()
-        .filter(|_| base.material.is_none() && distance < GLASS_DISTANCE)
+        .filter(|_| {
+            // Une voiture salie garde ses vitres : seule une vraie matière les remplace.
+            base.material.is_none_or(|m| m.keep_model_color) && distance < GLASS_DISTANCE
+        })
         .map(|base_color| MaterialOverride {
             shading: ShadingModel::Glass,
             base_color,

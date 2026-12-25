@@ -14,7 +14,7 @@ DEDANS, DEHORS = RAYON - LARGE / 2, RAYON + LARGE / 2
 SUD, NORD = 100., -85.                          # bords des plateformes, extrémités des voies
 VOIES = {                                       # nom : centre en X, demi-largeur
     "ville": (-90., 3.5), "alternees": (-70., 3.5), "paves": (-50., 3.5),
-    "sauts": (-28., 4.5), "pente": (-4., 4.), "gue": (16., 3.8)}
+    "sauts": (-28., 4.5), "pente": (-4., 4.), "gue": (16., 3.8), "terre": (29., 4.2)}
 CERCLE = (75., 8., 38.)                         # cercle de dérapage : centre X, Z, rayon
 
 
@@ -137,6 +137,45 @@ def gue(u, z):
     return -.42 * lisse(66, 56, z) * lisse(24, 34, z) + 0 * u
 
 
+def _bruit(u, z, taille, graine):
+    """Bosses douces au hasard, de 0 à 1, sur une grille de `taille` mètres."""
+    x, y = u / taille + 40, z / taille + 80
+    i, j = np.floor(x), np.floor(y)
+    a, b = lisse(0, 1, x - i), lisse(0, 1, y - j)
+
+    def tirage(p, q):
+        n = np.sin(p * 127.1 + q * 311.7 + graine * 74.7) * 43758.5453
+        return n - np.floor(n)
+
+    return (tirage(i, j) * (1 - a) + tirage(i + 1, j) * a) * (1 - b) + (tirage(i, j + 1) * (1 - a) + tirage(i + 1, j + 1) * a) * b
+
+
+ORNIERE = .78                                                  # demi-voie de la voiture
+BOUE, FLAQUE = (58., 14.), -.150                               # le bourbier (z) et le niveau de son eau
+
+
+def ornieres(u, z):
+    """Part d'ornière (0 à 1) : deux sillons qui serpentent, creusés par les passages."""
+    axe = .18 * np.sin(z * .11) + .10 * np.sin(z * .29 + 1)
+    return np.maximum(*(np.exp(-((u - axe - s * ORNIERE) / .24) ** 2) for s in (-1, 1)))
+
+
+def terre(u, z):
+    """Chemin de terre : ornières sèches, bourbier, vagues de terre, puis nids-de-poule."""
+    boue = lisse(BOUE[0] + 5, BOUE[0] - 3, z) * lisse(BOUE[1] - 5, BOUE[1] + 3, z)
+    sillon = ornieres(u, z)
+    h = .030 * (_bruit(u, z, 1.6, 1) - .5) + .014 * (_bruit(u, z, .55, 2) - .5)
+    h = h - (.035 + .065 * boue * (.55 + .9 * _bruit(u, z, 5, 3))) * sillon - .075 * boue
+    # La boue chassée fait un bourrelet de chaque côté des sillons.
+    h = h + .050 * boue * np.exp(-((np.abs(u) - ORNIERE - .52) / .20) ** 2) * (.5 + _bruit(u, z, .8, 4))
+    h = h + .17 * (.5 - .5 * np.cos(2 * np.pi * (z + 34) / 6.0)) * plateau(z, -28, 2, 3)
+    for k in range(9):
+        x, zz = 2.2 * np.sin(k * 2.4), -42 - 3.6 * k
+        h = h - (.05 + .012 * (k % 4)) * (1 - lisse(.35, 1., np.hypot(u - x, (z - zz) * .85) / .75))
+    bord = lisse(4.2, 3.3, np.abs(u + .35 * (_bruit(0 * u, z, 3, 5) - .5)))
+    return h * bord * lisse(96, 90, z) * lisse(-81, -76, z)
+
+
 EAU = -.10                                                     # niveau du gué
 
 ZONES = [
@@ -148,6 +187,9 @@ ZONES = [
     ("sauts", 68, -24, 9., .25, "beton", sauts),
     ("pente", 80, 8, 8., .5, "beton", pente),
     ("gue", 68, 22, 7.6, .5, "gravier", gue),
+    ("terre", 96, 58, .20, .22, "terre", terre),
+    ("terre", 58, 14, .14, .16, "boue", terre),
+    ("terre", 14, -81, .20, .22, "terre", terre),
 ]
 GRAVIER = ("gue", 6, -70)                                      # voie en gravier, après le gué
 

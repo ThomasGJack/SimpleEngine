@@ -649,12 +649,12 @@ class Mecanique:
 
         pot((0, -.20, .238), .062, .048, .36, (0, 1, 0))
         pot((-.08, -1.86, .310), .092, .078, .46, (1, 0, 0))
-        # Deux sorties à gauche, dans le diffuseur.
-        end = [Vector((-.330, -1.86, .305)), Vector((-.420, -1.92, .292)), Vector((-.500, -2.10, .272)), Vector((-.500, -2.30, .262))]
+        # Deux sorties à gauche, qui traversent le diffuseur.
+        end = [Vector((-.330, -1.86, .305)), Vector((-.372, -1.93, .312)), Vector((-.355, -2.10, .352)), Vector((-.355, -2.24, .372))]
         a.ajouter(part, tube(lisse(end, 6), .024, 14), "inox")
-        for x in (-.548, -.452):
-            a.ajouter(part, tube(lisse([(-.500, -2.16, .268), (x, -2.24, .262), (x, -2.31, .262)], 4), .021, 14), "inox")
-            m = repere((x, -2.385, .262), (0, -1, -.05), (1, 0, 0))
+        for x in (-.401, -.309):
+            a.ajouter(part, tube(lisse([(-.355, -2.20, .368), (x, -2.30, .377), (x, -2.38, .377)], 4), .021, 14), "inox")
+            m = repere((x, -2.452, .377), (0, -1, 0), (1, 0, 0))
             a.ajouter(part, deplacer(tour([(.034, -.10), (.0365, -.10), (.0400, .010), (.0385, .014), (.0350, .012), (.0320, -.09), (.034, -.10)], 30), m), "chrome")
             a.ajouter(part, deplacer(tour([(0, -.070), (.0325, -.070)], 24), m), "well", orient=("vers", (0, -1, 0)))
         for p in ((-.32, -1.94, .375), (.17, -1.90, .375), (.03, .30, .285)):

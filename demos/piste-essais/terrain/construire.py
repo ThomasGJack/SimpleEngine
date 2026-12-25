@@ -44,16 +44,51 @@ def _pave_essai(n, r):
     return c, .010 * dessus + .0015 * grain, .92 - .22 * dessus
 
 
+@matiere("enrobe_essai", 4.0, taille=1024)
+def _enrobe_essai(n, r):
+    """L'enrobé des routes, plus sombre et moins contrasté : un bitume de piste entretenu."""
+    from matieres_goudron import _enrobe
+    c, h, rugosite = _enrobe(n, r, 4.0)
+    moyenne = c.mean((0, 1))
+    return (moyenne + (c - moyenne) * .55) * np.array([.80, .80, .81]), h, rugosite
+
+
+@matiere("chemin", 3.0, taille=1024)
+def _chemin(n, r):
+    """Terre battue sèche : poussière claire, mottes et petits cailloux."""
+    from matieres import bruit, cellules, melange
+    large, grain = bruit(n, r, 3, 60, .9), bruit(n, r, 60, None, .4)
+    d, i = cellules(n, r, 2600)
+    rare = r.random(2600)[i[..., 0] if i.ndim == 3 else i] > .80
+    caillou = np.clip(1 - d[..., 0] * 2.2, 0, 1) * rare
+    c = melange((.300, .215, .145), (.500, .385, .275), np.clip(.55 * large + .5 * grain, 0, 1))
+    c = melange(c, (.52, .48, .42), .8 * R.lisse(0, .25, caillou))
+    return c, large * .010 + grain * .004 + caillou * .008, .96 - .10 * caillou
+
+
+@matiere("boue", 3.0, taille=1024)
+def _boue(n, r):
+    """Boue grasse : creux gorgés d'eau qui brillent, mottes ternes."""
+    from matieres import bruit, melange
+    large, grain = bruit(n, r, 4, 70, .9), bruit(n, r, 26, None, .5)
+    haut = np.clip(.65 * large + .40 * grain, 0, 1)
+    c = melange((.150, .100, .062), (.330, .235, .155), haut)
+    return c, haut * .022, .20 + .60 * R.lisse(.38, .62, haut)
+
+
 M = {
-    "enrobe": Matiere("enrobe", cartes=cartes("goudron", 1024)),
+    "enrobe": Matiere("enrobe", cartes=cartes("enrobe_essai", 1024)),
+    "terre": Matiere("terre", cartes=cartes("chemin", 1024)),
+    "boue": Matiere("boue", cartes=cartes("boue", 1024)),
     "beton": Matiere("beton", cartes=cartes("beton", 512)),
     "paves": Matiere("paves", cartes=cartes("pave_essai")),
     "herbe": Matiere("herbe", cartes=cartes("sol_prairie", 1024)),
     "gravier": Matiere("gravier", cartes=cartes("sol_gravier", 1024)),
     "peinture": Matiere("peinture", (.80, .80, .78), .55),
+    "bitume": Matiere("joint_bitume", (.030, .030, .033), .42),
     "jaune": Matiere("peinture_jaune", (.85, .52, .03), .55),
 }
-SOL = {"enrobe": "asphalt", "beton": "concrete", "paves": "granite", "herbe": "grass", "gravier": "gravel"}
+SOL = {"enrobe": "asphalt", "beton": "concrete", "paves": "granite", "herbe": "grass", "gravier": "gravel", "terre": "earth", "boue": "mud"}
 sol, lointain, collisions = Glb(), Glb(), {}
 
 
@@ -125,6 +160,46 @@ def teinte_herbe(xz):
     return np.stack([.62 + .20 * k, .74 + .12 * k, .42 + .14 * k], 1)
 
 
+def teinte_enrobe(xz):
+    """Nuances du goudron : reprises, zones usées et passages de roues, pour casser la répétition."""
+    x, z = xz[:, 0], xz[:, 1]
+    n = R._bruit(x, z, 23, 11) * .5 + R._bruit(x, z, 9, 12) * .3 + R._bruit(x, z, 4, 13) * .2
+    k = .80 + .34 * n
+    return np.stack([k, k, k * (1.01 - .03 * n)], 1)
+
+
+def carroyer(zone, cote):
+    """Coupe un grand polygone en carreaux : les nuances de couleur ont besoin de sommets."""
+    x0, z0, x1, z1 = zone.bounds
+    out = []
+    for x in np.arange(math.floor(x0 / cote) * cote, x1, cote):
+        for z in np.arange(math.floor(z0 / cote) * cote, z1, cote):
+            q = zone.intersection(box(x, z, x + cote, z + cote))
+            out += [p for p in shapely.get_parts(q) if p.geom_type == "Polygon" and p.area > 1e-4]
+    return shapely.MultiPolygon(out)
+
+
+def touffe():
+    """Une plaque de gazon de 80 cm : 260 brins fins et courbés, quelques-uns secs."""
+    rnd = np.random.default_rng(3)
+    v, t, c, n = [], [], [], []
+    for _ in range(260):
+        r, a = .40 * rnd.random() ** .6, rnd.uniform(0, 2 * np.pi)
+        pied = np.array([r * np.cos(a), -.01, r * np.sin(a)])
+        cap, haut, large = rnd.uniform(0, 2 * np.pi), rnd.uniform(.035, .095) * (1.15 - r), rnd.uniform(.0016, .0030)
+        penche = np.array([np.cos(cap), 0, np.sin(cap)]) * haut * rnd.uniform(.15, .8)
+        cote = np.array([-np.sin(cap), 0, np.cos(cap)]) * large
+        milieu, bout = pied + [0, haut * .6, 0] + penche * .35, pied + [0, haut, 0] + penche
+        k = len(v)
+        v += [pied - cote, pied + cote, milieu - cote * .8, milieu + cote * .8, bout]
+        t += [(k, k + 1, k + 2), (k + 1, k + 3, k + 2), (k + 2, k + 3, k + 4)]
+        vert = np.array([.42, .36, .17]) if rnd.random() < .12 else np.array([.13, .24, .055]) * rnd.uniform(.7, 1.3)
+        c += [vert * .35, vert * .35, vert * .8, vert * .8, vert * 1.15]
+        n += [(0, 1, 0)] * 5
+    t = np.array(t)
+    return np.array(v), np.concatenate([t, t[:, ::-1]]), None, np.array(c), np.array(n, float)
+
+
 # --- Marques au sol, découpées dans l'enrobé -------------------------------------------------
 def bande(points, large):
     return LineString(points).buffer(large / 2, cap_style="flat")
@@ -171,10 +246,67 @@ def drape(voie, points, m="peinture"):
             sol.ajouter("marques", M[m], v, np.arange(len(v)).reshape(-1, 3))
 
 
+def joints(zone):
+    """Joints de reprise coulés au bitume et fissures bouchées : un vrai enrobé en est plein."""
+    x0, z0, x1, z1 = zone.bounds
+    rnd = np.random.default_rng(41)
+    lignes = []
+    for x in np.arange(x0 + 3.1, x1, 7.4):                     # bords des bandes du finisseur
+        z = np.arange(z0, z1 + 3, 3.)
+        lignes.append(LineString(np.stack([x + .05 * (R._bruit(0 * z + x, z, 5, 31) - .5), z], 1)).buffer(.016, 1))
+    for z in np.arange(z0 + 9, z1, 41.):                       # reprises de chantier
+        x = np.arange(x0, x1 + 3, 3.)
+        lignes.append(LineString(np.stack([x, z + .06 * (R._bruit(x, 0 * x + z, 5, 32) - .5)], 1)).buffer(.022, 1))
+    for _ in range(150):                                       # fissures en zigzag
+        p, a = np.array([rnd.uniform(x0, x1), rnd.uniform(max(z0, -60), z1)]), rnd.uniform(0, 2 * np.pi)
+        points = [p]
+        for _ in range(rnd.integers(8, 26)):
+            a += rnd.normal(0, .42)
+            points.append(points[-1] + rnd.uniform(.12, .38) * np.array([np.cos(a), np.sin(a)]))
+        lignes.append(LineString(points).buffer(rnd.uniform(.018, .034), 1))
+    return unary_union(lignes)
+
+
+def gommes():
+    """Traces de pneus : freinages au bout des voies, arcs du parc et du cercle de dérapage."""
+    rnd = np.random.default_rng(17)
+    out = []
+
+    def paire(points):
+        p = np.asarray(points, float)
+        d = np.gradient(p, axis=0)
+        n = np.stack([-d[:, 1], d[:, 0]], 1) / np.linalg.norm(d, axis=1, keepdims=True)
+        for s in (-.78, .78):
+            # La gomme se dépose peu à peu : la trace naît et meurt en pointe.
+            large = rnd.uniform(.07, .10) * np.minimum(1, 6 * np.sin(np.pi * np.linspace(0, 1, len(p))) + .02)[:, None]
+            m = p + n * s
+            out.append(Polygon(np.concatenate([m + n * large, (m - n * large)[::-1]])).buffer(0))
+
+    for x, _ in R.VOIES.values():
+        for _ in range(2):
+            u, z = x + rnd.uniform(-.5, .5), rnd.uniform(104, 122)
+            paire(np.linspace((u, z), (u + rnd.uniform(-.1, .1), z - rnd.uniform(7, 13)), 24))
+    for _ in range(9):
+        c, r = np.array([rnd.uniform(-70, 70), rnd.uniform(118, 144)]), rnd.uniform(6, 15)
+        a = rnd.uniform(0, 2 * np.pi) + np.linspace(0, rnd.uniform(.6, 2.2), 24)
+        paire(c + r * np.stack([np.cos(a), np.sin(a)], 1))
+    cx, cz, rayon = R.CERCLE
+    for _ in range(12):
+        r, a = rnd.uniform(10, rayon - 4), rnd.uniform(0, 2 * np.pi) + np.linspace(0, rnd.uniform(.5, 1.9), 36)
+        paire(np.array([cx, cz]) + r * np.stack([np.cos(a), np.sin(a)], 1))
+    return unary_union(out)
+
+
 # --- Sol à plat ------------------------------------------------------------------------------
 goudron = R.goudron()
 blanc, jaune = marques()
-a_plat("piste", "enrobe", goudron.difference(unary_union([blanc, jaune])))
+peint = unary_union([blanc, jaune])
+nu = goudron.difference(peint)
+coutures = joints(goudron).intersection(nu)
+gomme = gommes().intersection(nu).difference(coutures)
+a_plat("piste", "enrobe", carroyer(nu.difference(unary_union([coutures, gomme])), 6.), couleurs=teinte_enrobe)
+a_plat("piste", "enrobe", carroyer(gomme, 6.), couleurs=lambda xz: teinte_enrobe(xz) * .66)
+a_plat("piste", "bitume", carroyer(coutures, 12.))
 a_plat("marques", "peinture", blanc.intersection(goudron))
 a_plat("marques", "jaune", jaune.intersection(goudron))
 xz = plaque(goudron)
@@ -194,10 +326,20 @@ for voie, z1, z0, px, pz, m, h in R.ZONES:
         couleurs = np.where(rouge[:, None], [.95, .30, .20], [1, 1, 1])
     if h is R.alternees:                                       # chaque bosse peinte en jaune
         couleurs = np.where((v[:, 1] > .012)[:, None], [1., .66, .16], [1, 1, 1])
+    if h is R.terre:                                           # ornières tassées
+        u, z = v[:, 0] - x0, v[:, 2]
+        k = (1 - .30 * R.ornieres(u, z)) * (.84 + .30 * R._bruit(u, z, 6, 14))
+        if m == "terre":                                       # la terre s'assombrit près du bourbier
+            k = k * (1 - .45 * np.maximum(R.lisse(70, 58, z) * (z >= 58), R.lisse(2, 14, z) * (z <= 14)))
+        else:
+            k = k * (.70 + .30 * R.lisse(58, 50, z) * R.lisse(14, 22, z))
+        couleurs = k[:, None] * np.ones(3)
     n = normales(v, t)
     poser("obstacles", m, v, t, uv, couleurs, n)
     # Collision des pavés deux fois moins fine : un pneu ne sent pas mieux.
     fin = grille(pas(x0 - demi, x0 + demi, .20), utile(pas(z0, z1, .15), xs_de(x0, demi), g), g) if px <= .1 else (v, t)
+    if h is R.terre:
+        fin = grille(pas(x0 - demi, x0 + demi, .30), pas(z0, z1, .35), g)
     heurter(m, *fin)
     for x in (x0 - demi, x0 + demi):                           # flancs
         y = g(np.full(len(zs), x), zs)
@@ -218,6 +360,19 @@ for z0, long in ((78, 2.0), (-20, 2.0), (56, 0)):
         u = -2.55 + 1.7 * k
         a = z0 + long if long else 61.3
         drape("ville", [(u - .35, a), (u + .35, a), (u, a - 1.2)])
+
+# Le chemin de terre n'a pas de bord droit : l'herbe avance dessus par touffes.
+x0, demi = R.VOIES["terre"]
+for s in (-1, 1):
+    zs, k = pas(-81, 96, .30), np.linspace(0, 1, 4)
+    fond = (.12 + 1.15 * R._bruit(0 * zs, zs, 1.3, 20 + s) * R._bruit(0 * zs, zs, 5, 22 + s) ** .5)[:, None] * k
+    u = s * (demi - fond)
+    Z = np.repeat(zs[:, None], 4, 1)
+    v = np.stack([x0 + u, R.terre(u, Z) + .022 * (1 - k) + .002, Z], -1).reshape(-1, 3)
+    _, t = grille(k, zs, lambda X, Z: 0 * X)
+    t = t if s < 0 else t[:, ::-1]
+    n = normales(v, t)
+    sol.ajouter("prairie", M["herbe"], v, t, None, teinte_herbe(v[:, [0, 2]]), n)
 
 # --- Virage relevé ---------------------------------------------------------------------------
 angles = np.linspace(0, np.pi, 193)
@@ -289,6 +444,9 @@ heurter("herbe", v, t)
 (ASSETS / "scenes").mkdir(parents=True, exist_ok=True)
 print("sol.glb", sol.ecrire(ASSETS / "models/piste/sol.glb"), "triangles")
 print("collines.glb", lointain.ecrire(ASSETS / "models/piste/collines.glb"), "triangles")
+gazon = Glb()
+gazon.ajouter("gazon", Matiere("brins", (1, 1, 1), .75), *touffe())
+print("gazon.glb", gazon.ecrire(ASSETS / "models/piste/gazon.glb"), "triangles")
 entites = []
 
 
@@ -309,7 +467,7 @@ def forme(v, t):
     return {"mesh": {"vertices": v.tolist(), "triangles": t.tolist()}}
 
 
-entite("Ciel", RenderSettings={"exposure": {"compensation": 0.0}}, Environment={"time_of_day": 10.2, "day_length": 0, "weather": "clear", "season": "summer",
+entite("Ciel", RenderSettings={"exposure": {"compensation": 0.0}}, Environment={"time_of_day": 9.0, "day_length": 0, "weather": "clear", "season": "summer",
                             "wind": [2.5, 1.0], "roughness": .05})
 entite("Sol", Transform3d=place(0, 0, 0), Model3d={"model": "models/piste/sol.glb"})
 entite("Collines", Transform3d=place(0, 0, 0), Model3d={"model": "models/piste/collines.glb"})
@@ -324,8 +482,22 @@ for surface, morceaux in collisions.items():
 gx = R.VOIES["gue"][0]
 entite("Eau du gué", Transform3d=place(gx, R.EAU, 45),
        Water={"kind": "river", "size": [7.6, 46], "wave_height": .015, "flow": [.05, 0], "depth": .35, "color": [.05, .10, .08]})
+gx, (z1, z0) = R.VOIES["terre"][0], R.BOUE
+entite("Flaques du bourbier", Transform3d=place(gx, R.FLAQUE, (z0 + z1) / 2),
+       Water={"kind": "river", "size": [5.0, z1 - z0 + 4], "wave_height": .002, "flow": [0, 0], "depth": .10, "color": [.16, .10, .055]})
+# De vrais brins d'herbe au bord des voies, là où passent les caméras.
+bords = sorted((x - d, x + d) for x, d in R.VOIES.values())
+talons = [(x - 1.05, 1.7) for x, _ in bords] + [(x + 1.05, 1.7) for _, x in bords]
+for k, (x, large) in enumerate(talons):
+    entite("Herbe", Transform3d=place(x, 0, (R.NORD + R.SUD) / 2),
+           ScatterField={"model": "models/piste/gazon.glb", "count": 1100, "area": [large, R.SUD - R.NORD - 1], "seed": k,
+                         "scale": [.7, 1.25], "draw_distance": 45, "cell_size": 16})
 decor.poser(ASSETS, entite, place, forme, colline, occupe)
 decor.voiture(entite, place)
+# Point d'où la carrosserie prend son reflet du décor : au-dessus du goudron, à hauteur de caisse.
+# Sans lui, le moteur le place au milieu de toute la scène, sous le sol : le bas de la voiture
+# reflétait de la brume claire et paraissait en plastique.
+entite("Sonde de reflets", Transform3d=place(9, 1.2, 128), ReflectionProbe={})
 (ASSETS / "scenes/piste.sescene").write_text(
     "{\n\"version\": 2,\n\"entities\": [\n" + ",\n".join(
         json.dumps(e, ensure_ascii=False, separators=(",", ":")) for e in entites) + "\n]\n}\n")

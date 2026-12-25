@@ -35,6 +35,7 @@ La voiture démarre au point mort : **E** passe la première. L'écran central s
 | Pavés et tôle | pavés, tôle ondulée, nids-de-poule | 30 à 50 km/h |
 | Tremplins | un petit, puis une table | 50 puis 70 km/h |
 | Pente à 30 % | montée, sommet, descente à 20 % | 30 km/h |
+| Terre et boue | ornières, bourbier plein d'eau, vagues de terre ; la voiture se salit, le gué la lave | 30 à 50 km/h |
 | Gué | 32 cm d'eau, puis du gravier | 20 km/h |
 | Anneau | virage relevé à 24° au nord | 90 km/h |
 | Cercle de dérapage | 38 m de rayon | à toi de voir |
@@ -47,7 +48,7 @@ La voiture démarre au point mort : **E** passe la première. L'écran central s
 |---|---|
 | `blender/` | La voiture : `blender --background --factory-startup --python blender/construire.py -- assets/models/voitures` |
 | `terrain/` | La piste et la scène (`construire.py`), les écrans (`ecrans.py`), les deux musiques (`musique.py`). Python avec numpy, scipy, shapely et pillow |
-| `outils/` | `mesure_vues.py` (images par seconde vue par vue, deux modèles comparés), `mesure_derapage.py` (coût des dérapages), `presentation.py` (film image par image) |
+| `outils/` | `mesure_vues.py` (images par seconde vue par vue, deux modèles comparés), `mesure_derapage.py` (coût des dérapages), `presentation.py` et `essai_routier.py` (films image par image), `plateau.py` (leur outil commun) |
 
 Refaire la voiture demande de relancer `terrain/construire.py` : la scène reprend la fiche `assets/vehicles/cevenne.sevehicle`.
 

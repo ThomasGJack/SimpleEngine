@@ -1306,8 +1306,10 @@ fn indirect_light(world_pos: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView,
 }
 
 // Masque d'une couche (phase 74) : 0 = absente, 1 = pleine. `p` en coordonnées du modèle,
-// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle.
-fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec2<f32>) -> f32 {
+// `n` normale monde, `curv` courbure à l'écran (arêtes), `extent` bas et haut du modèle, puis
+// distance de ses bords à son axe (X, Z),
+// `outward` 1 si la face regarde vers le dehors de l'objet.
+fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft: f32, extent: vec4<f32>, outward: f32) -> f32 {
     let s = max(soft, 0.02);
     // Hauteur relative dans le modèle : 0 en bas, 1 en haut.
     let h = (p.y - extent.x) / max(extent.y - extent.x, 1e-3);
@@ -1332,6 +1334,16 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
         case 5u: {
             let edge = s * 0.5;
             return smoothstep(scale - edge, scale + edge, h + wobble);
+        }
+        // Éclaboussures : serrées près du sol, puis des gouttes de plus en plus rares.
+        case 6u: {
+            let fall = clamp(1.0 - p.y / scale, 0.0, 1.0);
+            let drops = 0.3 * se_noise(p * 9.0) + 0.35 * se_noise(p * 31.0) + 0.35 * se_noise(p * 83.0);
+            let edge = 0.06 + 0.3 * s;
+            // Le dedans de l'objet reste propre : seul ce qui approche de ses bords est touché.
+            let near = abs(p.xz) / max(extent.zw, vec2<f32>(1e-3));
+            let skin = smoothstep(0.70, 0.78, max(near.x, near.y));
+            return outward * skin * smoothstep(0.5 - edge, 0.5 + edge, fall + 1.9 * (drops - 0.5));
         }
         default: {
             return 1.0;
@@ -1370,17 +1382,18 @@ fn apply_heat(s: ptr<function, Surface>, index: u32, p: vec3<f32>) {
 }
 
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
-// quantité. Renvoie la force du vernis (clear coat) qui reste visible en haut de la pile.
-fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32) -> f32 {
-    var coat = 0.0;
-    let extent = override_extra(index, 8u).xy;
+// quantité. `below` : vernis du modèle, sous la pile. Renvoie la force du vernis (clear coat)
+// qui reste visible en haut : la boue ou la poussière cachent aussi celui du modèle.
+fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, outward: f32, below: f32) -> f32 {
+    var coat = below;
+    let extent = override_extra(index, 8u);
     for (var i = 0u; i < min(count, 4u); i++) {
         let look = override_extra(index, 2u * i);
         let info = override_extra(index, 2u * i + 1u);
         let kind = u32(info.x + 0.5);
         let scale = info.z;
         let soft = info.w;
-        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent);
+        var m = layer_mask(u32(info.y + 0.5), p, n, curv, scale, soft, extent, outward);
         let amount = clamp(look.w, 0.0, 1.0);
         let color = look.rgb;
         let fine = se_noise(p * 37.0 + vec3<f32>(f32(i) * 13.1));
@@ -1742,8 +1755,14 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     let own_step = mat2x3<f32>(dpdx(in.local_pos), dpdy(in.local_pos));
     var curv = 0.0;
+    var outward = 0.0;
     if LAYERS_AND_STYLE {
         curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
+        // Normale de la face dans le repère de l'objet, du côté de sa normale monde.
+        let face = cross(own_step[0], own_step[1]);
+        let side = dot(cross(footprint[0], footprint[1]), in.normal);
+        let away = dot(face.xz, in.local_pos.xz) * sign(side);
+        outward = smoothstep(0.1, 0.5, away / max(length(face) * length(in.local_pos.xz), 1e-12));
     }
     // `base_tex` est échantillonné hors de toute branche : WebGPU (Tint) exige un flot de
     // contrôle uniforme pour `textureSample`, et la branche des surcharges dépend de l'instance.
@@ -1848,11 +1867,11 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
-            let painted = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv);
-            if !DETAIL || painted > coat {
-                coat = painted;
+            let top = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv, outward, coat);
+            if !DETAIL || top > coat {
                 coat_roughness = 0.06;
             }
+            coat = top;
         }
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);

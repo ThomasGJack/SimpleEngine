@@ -35,7 +35,7 @@ LIGNES = {
     "creux": (.004, .010, .026, .054, .062, .063, .057, .044, .030, .015, .008),  # creux de la portière sous le pli
     "bas_x": (.000, .003, .008, .010, .009, .008, .007, .006, .006, .005, .004),  # retrait de l'arête basse
     "bas_z": (.425, .410, .385, .352, .372, .400, .436, .470, .492, .530, .560),
-    "seuil": (.012, .018, .034, .060, .070, .070, .067, .058, .044, .026, .014),
+    "seuil": (.012, .016, .024, .032, .035, .035, .034, .031, .026, .020, .014),
 }
 PLI, PLI_BAS, PLI_CAPOT, GOUTTE = 4.42, 2.90, 6.35, 5.92  # places des arêtes, en t
 Y_PORTES = (.862, -.150, -1.105)  # charnière avant, montant central, fin de la portière arrière (m)
@@ -43,6 +43,7 @@ U_HAYON = 2.235  # bord du hayon sur la face arrière
 T_HAYON = 3.62  # bas du hayon, et haut du bouclier arrière jusqu'à la roue
 T_BOUCLIER = 3.85  # haut du bouclier avant, du phare à la roue
 Y_TOIT = -1.985  # coupe entre le toit et le hayon
+PLI_JOUE = .080  # largeur du pli du bouclier avant, en u
 LEVRE = .024  # largeur du rebord plat des passages de roue
 
 
@@ -119,7 +120,7 @@ def section(f):
     up = deck - belt
     k5, k6 = .955 - .015 * capot, .905 - .050 * capot
     return ((0, 0, low, 0), (1, .89 * sx, low, .10), (1.42, sx - .004, low + .040, .16), (T_SILL, sx, sz, .55),
-            (PLI_BAS, bx, bz, .055), (3.72, x - c["creux"], bz + (z - bz) * .60, .50), (PLI, x, z, .035),
+            (PLI_BAS, bx, bz, .16), (3.72, x - c["creux"], bz + (z - bz) * .60, .50), (PLI, x, z, .035),
             (5.0, cx, belt, .42), (T_HOOD, cx * k5, belt + up * .30, .16), (GOUTTE, cx * k6, belt + up * (.44 - .06 * capot), .18),
             (PLI_CAPOT, cx * .66, belt + up * .90, .07), (7.35, cx * .33, belt + up * 1.0, .60), (8, 0, deck, 0))
 
@@ -195,8 +196,8 @@ class Break(Car):
         front, rear = self.s["bulge"]
         if u < 1:
             x, y, z = self.body(0, t)
-            # Joues : de part et d'autre de la calandre, la tôle avance d'un pli net sous les phares.
-            joue = .013 * _pas((u - pli_joue(t)) / .030) * _pas((1 - u) / .16) * _pas((4.16 - t) / .5) * _pas((t - 1.15) / .4)
+            # Joues : de part et d'autre de la calandre, la tôle avance d'un pli doux sous les phares.
+            joue = .008 * _pas((u - pli_joue(t)) / PLI_JOUE) * _pas((1 - u) / .16) * _pas((4.16 - t) / .5) * _pas((t - 1.15) / .4)
             return (x * u, y + front * _rond(u, 2.5) * brisee1(NEZ, t) + joue, z)
         if u > 2:
             k = 3 - u
@@ -241,7 +242,7 @@ class Break(Car):
 
 def pli_joue(t):
     """Place u du pli qui descend du phare vers le bas du bouclier."""
-    return .735 - .085 * _pas((t - 1.6) / 2.4)
+    return .715 - .085 * _pas((t - 1.6) / 2.4)
 
 
 def brisee1(points, t):

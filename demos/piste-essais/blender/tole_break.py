@@ -5,7 +5,7 @@ import math
 import numpy as np
 from carrosserie import MIROIR, OUVERTURES, Tole
 from forme import T_DOOR, T_GLASS, T_HOOD, T_SILL
-from forme_break import GOUTTE, LEVRE, NOM, PLI, PLI_BAS, PLI_CAPOT, T_BOUCLIER, T_HAYON, U_HAYON, Y_TOIT, pli_joue
+from forme_break import GOUTTE, LEVRE, PLI_JOUE, NOM, PLI, PLI_BAS, PLI_CAPOT, T_BOUCLIER, T_HAYON, U_HAYON, Y_TOIT, pli_joue
 from maille import Nappe, arrondir, dedans, dilater, morceau, repere
 from mathutils import Vector
 
@@ -60,11 +60,11 @@ class ToleBreak(Tole):
         lines = [[(0, 1), (3, 1)], [(h0, T_HOOD), (h0, 8)], [(h1, T_HOOD), (h1, 8)], [(h0, T_HOOD), (h1, T_HOOD)], [(h1, T_GLASS), (car.deck_edge, T_GLASS), (3, T_GLASS)],
                  [(h0, T_HOOD), (h0, T_BOUCLIER)], [(h0, T_BOUCLIER), (b0, T_BOUCLIER)], [(b0, T_BOUCLIER), (b0, 1)], [(b1, T_HAYON), (3, T_HAYON)],
                  [(b1, T_HAYON), (b1, 1)], [(U_HAYON, T_HAYON), (U_HAYON, 8)],
-                 [(d0, 1), (d0, T_GLASS)], [(dm, T_SILL), (dm, T_GLASS)], porte, [(car.along(base), T_SILL), (first, T_SILL)],
+                 [(d0, 1), (d0, T_GLASS)], [(dm, T_SILL), (dm, T_GLASS)], porte, [(car.along(base), T_SILL), (car.along(-base), T_SILL)],
                  [(d0, T_DOOR), (car.along(-1.105), T_DOOR)], [(0, 1.42), (b0, 1.42)], bas]
-        lines += [[(pli_joue(t) + du, t) for t in np.linspace(1.2, 4.1, 16)] for du in (0, .015, .030)]
+        lines += [[(pli_joue(t) + du, t) for t in np.linspace(1.2, 4.1, 16)] for du in np.linspace(0, PLI_JOUE, 6)]
         # La maille suit chaque arête de tôle, avec une rangée de part et d'autre de son arrondi.
-        for t0, wide, u0, u1 in ((PLI, .085, 0, 3), (PLI_BAS, .11, 0, 3), (GOUTTE, .18, h0, h1), (PLI_CAPOT, .13, h0, h1)):
+        for t0, wide, u0, u1 in ((PLI, .085, 0, 3), (PLI_BAS, .22, 0, 3), (GOUTTE, .18, h0, h1), (PLI_CAPOT, .13, h0, h1)):
             lines += [[(u0, t0 + dt), (u1, t0 + dt)] for dt in (-wide, -wide / 2, 0, wide / 2, wide)]
         for axle in car.axles:
             lines += [car.arche(axle, 48, big)[2:-2] for big in (LEVRE - .003, LEVRE + .003, LEVRE + .018, LEVRE + .045)]

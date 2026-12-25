@@ -18,6 +18,29 @@ def tout(tole):
         step()
 
 
+def trancher(mesh, hauteur, cote):
+    """Garde le côté 1 ou -1 d'un plan, coupé droit à travers les faces. `hauteur` : distance signée d'un point au plan."""
+    verts, faces, coupes = [tuple(p) for p in mesh[0]], [], {}
+    for f in mesh[1]:
+        out = []
+        for a, b in zip(f, (*f[1:], f[0])):
+            da, db = hauteur(verts[a]) * cote, hauteur(verts[b]) * cote
+            if da >= 0:
+                out.append(a)
+            if da * db < 0:
+                key = (min(a, b), max(a, b))
+                if key not in coupes:
+                    p, q = verts[key[0]], verts[key[1]]
+                    k = hauteur(p) / (hauteur(p) - hauteur(q))
+                    coupes[key] = len(verts)
+                    verts.append(tuple(m + (n - m) * k for m, n in zip(p, q)))
+                out.append(coupes[key])
+        if len(out) > 2:
+            faces.append(tuple(out))
+    used = {k: i for i, k in enumerate(sorted({k for f in faces for k in f}))}
+    return [verts[k] for k in used], [tuple(used[k] for k in f) for f in faces]
+
+
 class Dehors(Exterieur):
     def _spot(self, c, u, v, depth, avant=1.6):
         t = self.t
@@ -256,28 +279,58 @@ class Dehors(Exterieur):
         car, a = self.car, self.a
         root = Vector(car.surface(car.along(.600), T_BELT + .02))
         self.a.poser("mirror_r", root + Vector((.02, 0, .04)))
-        c = root + Vector((.150, -.012, .118))
-        rx, rz, n = .112, .070, 32
-        sections = []
-        for y, k in ((.098, .08), (.093, .34), (.078, .62), (.050, .86), (.014, .985), (-.026, 1.0), (-.042, .985), (-.046, .955)):
-            shift = .030 * (y + .046) / .14
-            sections.append([c + Vector((x * k - shift, y - x * .16, z * k * (1 - .10 * x / rx))) for x, z in rond(rx, rz, n, 2.9)])
+        c = root + Vector((.158, -.012, .112))
+        rx, rz, n = .118, .068, 64
+        fond, nez = -.050, .092  # profondeur de la coque, derrière et devant son plus large
+
+        def contour(ex=1.0):
+            """Glace plus haute dehors que dedans, dessus tendu, dessous relevé vers la portière."""
+            out = []
+            for x, z in rond(rx * ex, rz * ex, n, 3.3):
+                q = x / rx
+                out.append((x, z * (1 + .07 * q) + (.004 * q if z > 0 else -.004 * q)))
+            return out
+
+        def coque(y, x, z):
+            """Point de la coque à la profondeur y : le devant s'affine en lame, plus vite en hauteur qu'en largeur."""
+            q = min(max(y + .022, 0) / (nez + .022), 1)
+            k = max(1 - q ** 2.1, 0) ** .5
+            dos = 1 - .05 * (max(-.022 - y, 0) / .028) ** 2
+            return c + Vector((x * k ** .72 * dos - .034 * q * q, y - x * .20, z * k * dos - .010 * q ** 1.5))
+
+        ys = [nez - (nez - fond) * (1 - math.cos(math.pi / 2 * i / 26)) for i in range(27)]
+        ys[0] = nez - .0001
+        sections = [[coque(y, x, z) for x, z in contour()] for y in ys]
         mesh = loft(sections, False)
-        high = [f for f in mesh[1] if np.mean([mesh[0][k][2] for k in f]) > c.z - .022]
-        low = [f for f in mesh[1] if np.mean([mesh[0][k][2] for k in f]) <= c.z - .022]
-        a.ajouter("mirror_*", (mesh[0], [*high, tuple(range(n))]), "paint", orient=tuple(c))
-        a.ajouter("mirror_*", (mesh[0], low), "laque", orient=tuple(c))
-        # Répétiteur de clignotant dans la coque.
-        strip = [[c + Vector((x * k - .030 * (y + .046) / .14 + .002, y - x * .16 + .002, z)) for z in (-.020, -.011)]
-                 for x, y, k in ((.030, .073, 1), (.060, .060, 1), (.088, .040, 1), (.106, .014, 1), (.1125, -.010, 1))]
-        a.ajouter("mirror_*.indicator", loft(strip, False, False), "ambre", orient=tuple(c))
-        rim = [c + Vector((x * .91, -.038 - x * .16, z * .91)) for x, z in rond(rx, rz, n, 2.9)]
+        mesh = (mesh[0], [*mesh[1], tuple(range(n))])
+
+        def coupe(p):
+            """Hauteur au-dessus de la ligne où la peinture laisse place au noir : elle remonte vers l'extérieur."""
+            return p[2] - c.z + .022 - .10 * (p[0] - c.x)
+
+        a.ajouter("mirror_*", trancher(mesh, coupe, 1), "paint", orient=tuple(c))
+        a.ajouter("mirror_*", trancher(mesh, coupe, -1), "laque", orient=tuple(c))
+        # Répétiteur de clignotant : une lame posée sur la coque, dans le noir, le long de la coupe.
+        lame = trancher(trancher(mesh, lambda p: coupe(p) + .0025, -1), lambda p: coupe(p) + .0095, 1)
+        lame = trancher(trancher(lame, lambda p: p[1] - c.y + .035, 1), lambda p: p[0] - c.x + .030, 1)
+        a.ajouter("mirror_*.indicator", ([tuple(Vector(p) + (Vector(p) - c).normalized() * .0012) for p in lame[0]], lame[1]), "ambre", orient=tuple(c))
+        # Lèvre noire, puis glace bombée en retrait.
+        rim = [c + Vector((x, -.040 - x * .20, z)) for x, z in contour(.90)]
         a.ajouter("mirror_*", loft([sections[-1], rim], False), "laque", orient=("vers", (0, -1, 0)))
-        glass = [[c + Vector((x * k, -.040 - .003 * (1 - k * k) - x * .16, z * k)) for x, z in rond(rx * .905, rz * .905, n, 2.9)] for k in (1, .55)]
+        glass = [[c + Vector((x * k, -.041 - .003 * (1 - k * k) - x * .20, z * k)) for x, z in contour(.895)] for k in (1, .55)]
         mesh = loft(glass, False)
         a.ajouter("mirror_*", (mesh[0], [*mesh[1], tuple(range(n, 2 * n))]), "miroir", orient=("vers", (0, -1, 0)))
-        foot = [root + Vector((-.020, .012, -.004)), root + Vector((.018, .008, .014)), root + Vector((.070, .002, .040)), c + Vector((-.030, .004, -rz * .70))]
-        a.ajouter("mirror_*", balayer(lisse(foot, 4), rond(.034, .011, 14, 3), up=(0, .1, 1)), "laque")
+        # Pied : large sur la portière, il se resserre puis s'évase sous la coque.
+        chemin = [Vector(p) for p in lisse([root + Vector((-.030, .016, -.022)), root + Vector((.016, .012, -.004)), root + Vector((.070, .004, .022)),
+                                            c + Vector((-.034, .010, -rz * .62))], 6)]
+        pied = []
+        for i, p in enumerate(chemin):
+            k = i / (len(chemin) - 1)
+            long, haut = .056 - .064 * k * (1 - k) - .010 * k, .019 - .020 * k * (1 - k)
+            d = (chemin[min(i + 1, len(chemin) - 1)] - chemin[max(i - 1, 0)]).normalized()
+            up = d.cross(Vector((0, 1, 0))).normalized()
+            pied.append([p + Vector((0, u, 0)) + up * w for u, w in rond(long, haut, 28, 2.6)])
+        a.ajouter("mirror_*", loft(pied), "laque")
 
     # --- Vitrages et toit ---
     def _sur_vitre(self, x, f, lift):
@@ -389,7 +442,7 @@ class Dehors(Exterieur):
         """Bas de pare-chocs arrière : diffuseur, sortie d'échappement double, catadioptres, capteurs."""
         car, t, a = self.car, self.t, self.a
         part = "bumper_rear"
-        for x in (.12, .27, .42):
+        for x in (.09, .235, .475):
             pts = []
             for tt in (1.10, 1.5, 1.9, 2.3, 2.62):
                 xx, _ = t.de_x(x, tt)
@@ -398,6 +451,14 @@ class Dehors(Exterieur):
             ring = [*(q + Vector((0, .01, 0)) for q in pts), *deep[::-1]]
             left, right = ([q + Vector((d, 0, 0)) for q in ring] for d in (-.004, .004))
             a.ajouter(part, loft([left, right]), "laque", miroir=True)
+        # Encadrement de la double sortie d'échappement, à gauche entre deux ailettes.
+        xx, yy = t.de_x(.355, 1.76)
+        c = arrondir([(xx - .098, yy - .050), (xx + .098, yy - .050), (xx + .098, yy + .050), (xx - .098, yy + .050)], .045, 6)
+        rings = []
+        for e, d in ((.006, -.002), (.006, .008), (0, .010), (-.004, -.004)):
+            ring = [car.above(t.sx.inv(x), t.sy.inv(y), d) for x, y in dilater(c, e)]
+            rings.append([(-x, y, z) for x, y, z in ring])
+        a.ajouter(part, loft(rings, caps=False), "laque", orient=("vers", (0, -1, 0)))
         xx, yy = t.de_x(.68, 2.28)
         c = arrondir([(xx - .095, yy - .011), (xx + .085, yy - .011), (xx + .085, yy + .011), (xx - .095, yy + .011)], .008, 3)
         rings = [[car.above(t.sx.inv(x), t.sy.inv(y), d) for x, y in dilater(c, e)] for e, d in ((0, -.002), (0, .003), (-.003, .0045))]

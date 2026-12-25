@@ -44,6 +44,7 @@ local LANES: { { name: string, x: number, half: number } } = {
     { name = "Tremplins", x = -28, half = 4.5 },
     { name = "Pente à 30 %", x = -4, half = 4 },
     { name = "Gué et gravier", x = 16, half = 3.8 },
+    { name = "Terre et boue", x = 29, half = 4.2 },
 }
 
 -- Point du repère de la voiture vers le monde (rotation en degrés, ordre Y, X, Z).
@@ -157,6 +158,42 @@ local function set_view(car: number, state: any, view: string)
     vehicle.equip(car, { cutaway = state.cutaway or SEE_THROUGH[view] == true })
 end
 
+-- Ce que la route laisse sur la voiture : boue du bourbier, poussière du chemin, et le gué qui lave.
+local function soil(car: number, state: any, at: { number }, speed: number, dt: number)
+    local far = speed * dt
+    local mud, dust = state.mud, state.dust
+    if state.lane == "Terre et boue" and at[3] < 58 and at[3] > 14 then
+        mud += far * 0.010
+    elseif state.lane == "Terre et boue" then
+        dust += far * 0.006
+    elseif state.lane == "Gué et gravier" and at[3] < 62 and at[3] > 28 then
+        mud -= far * 0.05
+        dust -= far * 0.08
+    end
+    state.mud, state.dust = math.clamp(mud, 0, 1), math.clamp(dust, 0, 1)
+    -- Par paliers : changer la matière d'un modèle à chaque pas coûterait pour rien.
+    local shown = math.round(state.mud * 40) * 100 + math.round(state.dust * 40)
+    if shown == state.soil then
+        return
+    end
+    state.soil = shown
+    if shown == 0 then
+        entity.remove(car, "Material3d")
+        return
+    end
+    entity.set(car, "Material3d", {
+        base_color = { 1, 1, 1, 1 },
+        keep_model_color = true,
+        layers = {
+            { kind = "dust", mask = "splash", amount = state.dust * 0.6, scale = 1.3, softness = 1 },
+            {
+                kind = "dirt", mask = "splash", color = { 0.075, 0.046, 0.026 },
+                amount = math.min(1, state.mud * 3), scale = 0.2 + 0.7 * state.mud, softness = 0.25,
+            },
+        },
+    })
+end
+
 local function drive(car: number, state: any, speed: number)
     local throttle = 0
     if input.pressed("gaz") then
@@ -257,6 +294,7 @@ local function put_back(car: number, state: any)
     })
     entity.patch(car, "Transform3d", { translation = START, rotation = { 0, 0, 0 } })
     vehicle.repair(car)
+    state.mud, state.dust = 0, 0
     state.heading = 0
 end
 
@@ -264,7 +302,7 @@ function on_start(self: number)
     entity.set(self, "Data", {
         page = "carte", view = "poursuite", view_name = "Poursuite", look = { 0, 0 }, heading = 0,
         manual = true, gear = 0, selector = "P", engine = true, cutaway = false, slow = 1, slow_text = "",
-        speed = 0, top = 0, rpm = 800, fuel = 52, gear_text = "N", lane = "Départ", target = "",
+        speed = 0, top = 0, mud = 0, dust = 0, soil = 0, rpm = 800, fuel = 52, gear_text = "N", lane = "Départ", target = "",
         track = 1, title = TRACKS[1].title, playing = false, help = true, tips = true, box = "Manuelle 6 rapports",
     })
     if has_player() then
@@ -338,6 +376,7 @@ function on_tick(self: number, dt: number)
     measure(car, state, place, motion)
     state.engine = vehicle.equipment(car).engine
     state.lane = lane_at(place.translation)
+    soil(car, state, place.translation, math.abs(motion.speed), dt)
     -- Marche arrière : la caméra de recul s'affiche seule, puis la page d'avant revient.
     local reversing = state.gear_text == "R"
     if reversing and state.page ~= "recul" then
