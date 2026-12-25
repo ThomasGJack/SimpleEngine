@@ -34,6 +34,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Moins de travail caché après l'ouverture d'un jeu 3D.** Le moteur compilait à côté du jeu les shaders de réglages, de liquides et de matières dont la scène ne se servait pas. Il ne prépare plus que ceux qu'elle utilise ; un changement de qualité garde l'ancien réglage jusqu'à ce que tout soit prêt, sans rien cacher entre-temps.
 - **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : bien moins de grain dans les reflets d'une boule chromée** (environ 40 % de moins à l'arrêt, un quart en marchant). Il en reste quand la caméra tourne très vite.
+- **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
+- **Lumière ultra : des vitres lisses.** Un pare-brise au soleil n'est plus moucheté de points clairs.
+- **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
+- **Une capture est aussi lisse que le jeu.** L'outil `screenshot` dessine plusieurs images de la même scène figée : fini les joints de carrosserie et les nuages en pointillés.
 - **Lumière ultra : plus de points clairs le long des arêtes** des objets, dans une pièce sombre ou en mouvement.
 - **Les avions pilotés par l'ordinateur volent sans trembler.** Leur nez et leurs ailes ne vibrent plus : ils s'inclinent franchement, tiennent leur virage, puis se remettent à plat.
 - **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 7,1 ms, contre 8,2 dans la 0.2.2.

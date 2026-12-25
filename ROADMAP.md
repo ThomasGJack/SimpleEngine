@@ -245,7 +245,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 3
 - **Livrables :** projecteurs, panneaux et tubes lumineux, profils IES, intensités en lumens et en lux, compatibles avec Myriade, Lueur et Rayons ; correction des 13 défauts listés dans `docs/lumiere.md`, en commençant par la sonde de réflexion posée dans un objet (un métal reflète sa propre couleur ; test ignoré `metals_show_their_true_colour_in_high_quality`, à réactiver).
 - **Validé si :** phares, néons et lampe torche ombrés dans la ville de nuit, 60 FPS en « moyen » sur le PC fixe ; en « ultra », écart moyen à l'image de référence sous 5 % sur toutes les scènes d'essai de la phase 149, sans reflet faux ni fuite de lumière visible.
-- **État (2026-12-24) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Restent le grain visible d'une boule chromée dans une pièce de jour, quelques points clairs au bord de l'écran quand la caméra bouge et l'écart en mouvement (0,073 dans la rue mouillée). Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-25) :** en cours. En « ultra », à l'arrêt, les huit scènes mesurées sur le PC fixe sont sous 0,05 (0,043 au pire). Les traînées derrière les objets vus dans un miroir ou à travers une vitre et les vitres mouchetées sont corrigées (mesure sur le PC fixe à faire). Restent un peu de grain sur une boule chromée en mouvement et l'écart en mouvement (0,071 dans la rue mouillée avant ces corrections). Chiffres dans `docs/lumiere.md`.
 
 ### [x] Phase 122 — Rendu sur son propre fil
 - **Vague :** 4
@@ -282,7 +282,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Vague :** 4 (après les phases 121 et 149)
 - **Livrables :** réemploi d'échantillons entre pixels et entre images (famille ReSTIR), échantillonnage guidé vers les lumières utiles, caches de lumière, débruitage qui garde les détails, calcul réservé aux zones qui changent ; chaque technique est réécrite pour SE à partir de publications et activable séparément pour mesurer son gain.
 - **Validé si :** temps de calcul de la lumière divisé par 2 au moins par rapport à la fin de la phase 121, sur le PC fixe et en « ultra », avec un écart à l'image de référence qui n'augmente sur aucune scène d'essai ; ni scintillement ni traînée visible en mouvement.
-- **État (2026-12-24) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent l'écart à la référence, que les techniques augmentent encore un peu (0,005 au plus à l'arrêt, 0,007 en mouvement dans la rue), et le grain d'une boule chromée. Chiffres dans `docs/lumiere.md`.
+- **État (2026-12-25) :** en cours. Le temps est tenu : par rapport à la fin de la phase 121, la lumière est divisée par 2,0 (extérieur) à 4,3 (salle des lampes) dans les sept scènes mesurées aux deux dates. Restent à prouver que l'écart à la référence n'a augmenté sur aucune scène depuis la fin de la phase 121, avec les mêmes images de référence (les techniques seules en ajoutent 0,005 au plus à l'arrêt), et le grain d'une boule chromée en mouvement. Chiffres dans `docs/lumiere.md`.
 
 ## Bloc AD — Animation
 
