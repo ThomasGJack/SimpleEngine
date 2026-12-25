@@ -1259,13 +1259,16 @@ fn show_cracks(world: &mut World, entity: Entity, cracks: &[Crack]) {
         }),
         ..Fissures::default()
     };
-    for c in cracks.iter().filter(|c| c.soft < 0.98) {
+    // Par huitièmes : un effondrement abîme des centaines de joints à chaque pas, et chaque
+    // changement part à tous les joueurs.
+    let depth = |c: &Crack| ((1.0 - c.soft) * 8.0).floor() / 8.0;
+    for c in cracks.iter().filter(|c| depth(c) > 0.0) {
         state.grow(
             Fissure {
                 at: back * (c.at - t.translation),
                 push: down,
                 reach: 2.0 * half.max_element(),
-                depth: 1.0 - c.soft,
+                depth: depth(c),
                 kind: CrackKind::Line,
             },
             0.5 * half.max_element(),
@@ -1273,7 +1276,7 @@ fn show_cracks(world: &mut World, entity: Entity, cracks: &[Crack]) {
     }
     if state.cracks.is_empty() {
         world.entity_mut(entity).remove::<Fissures>();
-    } else {
+    } else if world.get::<Fissures>(entity) != Some(&state) {
         world.entity_mut(entity).insert(state);
     }
 }

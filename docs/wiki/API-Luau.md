@@ -18,7 +18,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
-- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
