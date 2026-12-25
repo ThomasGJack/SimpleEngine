@@ -2503,7 +2503,9 @@ mod tests {
             boxes.push(e);
         }
         let mut stats = Vec::new();
-        for tick in 0..300u64 {
+        // Assez long pour que la boule tombée de la pile s'arrête et s'endorme, quel que soit
+        // le tick où elle la quitte : il change avec l'arrondi des sinus de chaque système.
+        for tick in 0..600u64 {
             match tick {
                 60 => {
                     engine
