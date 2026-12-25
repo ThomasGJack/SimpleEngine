@@ -22,7 +22,6 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Le vrai ciel d'une ville et d'une date.** Soleil, lune, planètes et étoiles sont à leur place, de 1950 à 2100, avec les phases de la lune, les éclipses, la voie lactée et les étoiles filantes des bonnes nuits. Une ville et une date suffisent : section « Ciel réel » de l'inspecteur, ou outil `place_sky`. `visible_sky` dit ce qu'on voit à l'œil nu.
 - **Des nuits qui suivent la lune.** Clair de lune avec ses ombres, nuit noire sans lune, ciel pâli par la lumière des villes, bleu du crépuscule. Les scènes sans ville choisie gardent leur lumière de nuit.
 - **Des mondes inventés** : autre soleil, une ou deux lunes avec leurs phases (`set_heavens`).
-- **L'eau qui tombe d'un bord devient une vraie chute.** Une nappe qui passe une marche tombe en volume, éclabousse, puis redevient une nappe, sans perdre d'eau.
 - **L'eau qui tombe d'un bord devient une vraie chute.** Une nappe qui passe une marche tombe en volume, éclabousse, puis redevient une nappe, sans perdre d'eau. L'eau d'un seau posé dans une flaque reste dans le seau.
 - **Verser un liquide sans rien régler.** « Verse du miel ici » : l'endroit et le nom suffisent, pour un filet comme pour un pot renversé. Un second liquide peut être versé à côté du premier.
 - **Le coût des liquides se lit par MCP** : `cost` dans `liquid_state`, par tick et par image.
