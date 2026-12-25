@@ -75,6 +75,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ### Corrigé
 - **Un feu dégage exactement la puissance demandée** : le calcul des flammes créait un peu de combustible, soit 5 % de chaleur de trop.
+- **La lumière d'un feu suit l'heure sur une image à l'arrêt.** Passer du jour à la nuit sans lancer la partie laissait autour du feu la faible lumière du jour.
 - Une flamme éblouissante n'est plus jaune citron avec la courbe d'image par défaut (ACES) : elle pâlit vers le blanc, comme sur une photo.
 - **Un sol en terre (`earth`) comptait comme du goudron** : la voiture y adhérait et y crissait comme sur la route. Il glisse maintenant comme de la terre. La pelouse de la piste d'essais est devenue de la vraie herbe.
 - Deux objets mous qui se touchaient ne donnaient pas le même résultat à chaque lancement ; il est maintenant identique, quel que soit le nombre de cœurs.

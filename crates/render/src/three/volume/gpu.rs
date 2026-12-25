@@ -167,6 +167,8 @@ pub(super) struct GpuVolume {
     state: Arc<AtomicU8>,
     /// Instant (âge) des mesures en cours de relecture, puis relues.
     pending_age: f32,
+    /// Éclat demandé quand la mesure a été prise.
+    pending_brightness: f32,
     report: Option<VolumeReport>,
 }
 
@@ -208,9 +210,11 @@ fn swirl(p: &VolumeParams, cell: f32) -> [f32; 2] {
     let force = FIRE_SWIRL * turbulence * (9.81 / length).sqrt() * cell;
     // Une flamme haute et étroite (torche) aspire l'air par moins de cellules qu'un large foyer.
     let narrow = slender(p).powf(1.6).clamp(0.9, 1.2);
-    let plume = (0.5 * finer.powf(-1.2)).min(0.6 * finer);
+    // Au-delà de 8 cellules par longueur de feu, la flamme en réclame encore, le panache moins.
+    let extra = (finer * SWIRL_FINENESS / 8.0).max(1.0).powi(2);
+    let plume = (0.5 * finer.powf(-1.2)).min(0.6 * finer) / extra;
     [
-        0.95 * force * finer.powi(4).min(3.1) * narrow,
+        0.95 * force * finer.powi(4).min(3.1 * extra) * narrow,
         force * plume,
     ]
 }
@@ -397,6 +401,7 @@ impl GpuVolume {
             }),
             state: Arc::new(AtomicU8::new(FREE)),
             pending_age: 0.0,
+            pending_brightness: 0.0,
             report: None,
         };
         volume.source_cells = volume.count_source_cells();
@@ -559,8 +564,12 @@ impl GpuVolume {
         &self.draw
     }
 
+    /// Dernière mesure ; sa lumière suit l'éclat de l'image, même quand le gaz n'avance pas.
     pub(super) fn report(&self) -> Option<VolumeReport> {
-        self.report
+        self.report.map(|r| VolumeReport {
+            light: r.light * self.params.brightness,
+            ..r
+        })
     }
 
     /// Centre de la source dans le repère de la grille.
@@ -835,6 +844,7 @@ impl GpuVolume {
             gpu.queue.submit(std::iter::once(encoder.finish()));
             if measure {
                 self.pending_age = self.age();
+                self.pending_brightness = self.params.brightness;
                 self.state.store(MAPPING, Ordering::Release);
                 let state = Arc::clone(&self.state);
                 self.readback
@@ -906,6 +916,8 @@ impl GpuVolume {
             if weight > 0.0 {
                 r.light_position = self.grid.origin + place / weight;
             }
+            // Lumière d'un éclat de 1 : l'heure change parfois sans que le gaz avance.
+            r.light /= self.pending_brightness.max(1e-6);
             self.report = Some(r);
         }
         self.readback.unmap();
@@ -942,7 +954,7 @@ impl GpuVolume {
 
     /// Position et intensité de la lampe tirée des flammes, s'il y en a.
     fn lamp(&self) -> Option<(Vec3, Vec3)> {
-        let r = self.report?;
+        let r = self.report()?;
         let intensity = r.light.max_element();
         (intensity > 1e-3 && r.light_position.is_finite() && intensity.is_finite())
             .then_some((r.light_position, r.light))

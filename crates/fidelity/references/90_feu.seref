@@ -53,6 +53,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "60kw/speed_2"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "axe-090"
@@ -74,6 +75,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "60kw/speed_3"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "axe-120"
@@ -95,6 +97,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "60kw/speed_4"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "axe-150"
@@ -105,6 +108,7 @@ tolerance = "20 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "60kw/temperature_5"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "vitesse-150"
@@ -115,6 +119,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "60kw/speed_5"
+promised = ["low", "medium", "high"]
 
 [[line]]
 id = "battement"
@@ -176,6 +181,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "300kw/speed_2"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "axe-171-300kw"
@@ -197,6 +203,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "300kw/speed_3"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "axe-228-300kw"
@@ -218,6 +225,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "300kw/speed_4"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "axe-286-300kw"
@@ -228,6 +236,7 @@ tolerance = "20 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "300kw/temperature_5"
+promised = ["high", "ultra"]
 
 [[line]]
 id = "vitesse-286-300kw"
@@ -238,6 +247,7 @@ tolerance = "15 %"
 source = "fiche 16 : McCaffrey pour l'axe"
 probe = "fire"
 measure = "300kw/speed_5"
+promised = ["low", "medium", "high"]
 
 [[line]]
 id = "battement-300kw"

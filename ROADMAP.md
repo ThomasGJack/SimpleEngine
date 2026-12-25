@@ -999,6 +999,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - les essais des phases 123 et 154 passent toujours ;
   - **débutant :** un feu de camp, une torche ou un brasier du catalogue a la bonne hauteur, la bonne chaleur et la bonne lumière, sans régler ni puissance ni maille ;
   - par MCP, « allume un feu de camp et vérifie-le » rend le tableau et une capture, de jour et de nuit.
+- **État (2026-12-25) :** en cours, il reste le coût à mesurer sur le PC fixe. En « haute », les feux de 60 et 300 kW tiennent tous les nombres du tableau, comme le feu de camp de 100 kW : hauteur à 5 % près, vitesse à 14 %, battement à 22 %. La torche et le brasier ont la bonne hauteur à 6 % près. `fire_check` (MCP), le bouton « Comparer aux vrais feux » et `heat.fire_profile` (Luau) rendent la courbe et le tableau. Limites : la torche bat un tiers trop lentement et le brasier un tiers trop vite ; en « moyenne », l'air chaud au-dessus de la flamme est trop chaud de 31 % au plus ; en « ultra », il monte 17 % trop lentement à 1,50 m ; la fumée d'un feu lointain monte jusqu'à 40 % trop vite.
 
 ## Bloc AV — Juger et compléter le réalisme
 

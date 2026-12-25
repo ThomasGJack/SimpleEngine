@@ -260,6 +260,7 @@ fn a_campfire_follows_the_laws_and_can_be_put_out() {
 fn a_campfire_is_checked_against_real_fires_by_day_and_night() {
     let mut s = Session::new();
     let id = s.ok("fire_create", json!({"text": "feu de camp"}))["id"].clone();
+    let mut lights = Vec::new();
     for (name, hour) in [("feu_verifie_jour", 14), ("feu_verifie_nuit", 23)] {
         s.ok("set_time_of_day", json!({"hour": hour, "day_length": 0}));
         // Relevé court : le tableau de fidélité fait le long.
@@ -283,7 +284,12 @@ fn a_campfire_is_checked_against_real_fires_by_day_and_night() {
         let flame = luminance(&image, [0.42, 0.58], [0.45, 0.8]);
         let side = luminance(&image, [0.05, 0.2], [0.45, 0.8]);
         assert!(flame > side + 8.0, "{name} : {flame} contre {side}");
+        // Même feu, même instant : sa lumière suit l'heure, sans attendre que la partie avance.
+        let ask = json!({"id": id, "age": 5, "image": false});
+        let out = s.ok("fire_measure", ask);
+        lights.push(number(&out, "/measured/light/0"));
     }
+    assert!(lights[1] > 10.0 * lights[0], "{lights:?}");
     let boom = s.ok("fire_create", json!({"text": "explosion"}))["id"].clone();
     let error = s.call("fire_check", json!({"id": boom})).unwrap_err();
     assert!(error.contains("fire_measure"), "{error}");
