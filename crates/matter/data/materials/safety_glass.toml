@@ -1,0 +1,53 @@
+# Verres de sécurité, écrits à la main : le verre à vitre de `glass.toml`, trempé ou collé.
+version = 1
+family = "glass"
+temperature = 293.15
+
+[[material]]
+id = "glass_tempered"
+name_fr = "Verre trempé"
+name_en = "Tempered glass"
+aliases = ["verre sécurit", "verre de sécurité", "toughened glass", "safety glass"]
+tags = ["tempered_glass", "glass", "mineral"]
+surface_compression = { value = 100.0, unit = "MPa", source = "mognato-2011", range = [80.0, 120.0], note = "verre courant de 4 à 10 mm ; 90 MPa recommandés au moins" }
+finish = "polished"
+shading = "glass"
+spectrum = "soda_lime"
+sound_absorption = { value = [0.08, 0.04, 0.03, 0.03, 0.02, 0.02, 0.02], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Single pane of glass, 3 mm" }
+density = { value = 2400.0, unit = "kg/m3", source = "pnnl-15870", range = [2400.0, 2485.0], check = { value = 2485.0, source = "ashby-ranges" } }
+young_modulus = { value = 65.65, unit = "GPa", source = "wikipedia-young", range = [47.7, 83.6], check = { value = 70.0, source = "openstax-young" } }
+poisson_ratio = { value = 0.24, unit = "1", source = "wikipedia-poisson", range = [0.18, 0.3] }
+tensile_strength = { value = 41.0, unit = "MPa", source = "wikipedia-strength", range = [41.0, 99.5], check = { value = 99.5, source = "ashby-ranges" } }
+compressive_strength = { value = 1196.0, unit = "MPa", source = "ashby-ranges", range = [264.0, 2129.0] }
+fracture_toughness = { value = 1.1, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.5, 1.7] }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "wikipedia-mohs" }
+specific_heat = { value = 750.0, unit = "J/(kg.K)", source = "en-12524", range = [750.0, 840.0], check = { value = 840.0, source = "wikipedia-heat" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.0, unit = "W/(m.K)", source = "en-12524", range = [1.0, 1.6], check = { value = 1.6, source = "ashby-ranges" } }
+thermal_expansion = { value = 2.286, unit = "1e-6/K", source = "ashby-ranges", range = [0.55, 9.5] }
+electrical_resistivity = { value = 2.828e14, unit = "ohm.m", source = "ashby-ranges", range = [8.0e9, 1.0e19] }
+emissivity = { value = 0.95, unit = "1", source = "wikipedia-emissivity" }
+ior = { value = 1.523, unit = "1", source = "refractiveindex", note = "à 590 nm" }
+
+[[material]]
+id = "glass_laminated"
+name_fr = "Verre feuilleté"
+name_en = "Laminated glass"
+aliases = ["pare-brise", "laminated safety glass", "windshield glass"]
+tags = ["laminated_glass", "glass", "mineral"]
+finish = "polished"
+shading = "glass"
+spectrum = "soda_lime"
+sound_absorption = { value = [0.08, 0.04, 0.03, 0.03, 0.02, 0.02, 0.02], unit = "1 (125 Hz à 8 kHz)", source = "vorlander", note = "Single pane of glass, 3 mm" }
+density = { value = 2400.0, unit = "kg/m3", source = "pnnl-15870", range = [2400.0, 2485.0], check = { value = 2485.0, source = "ashby-ranges" } }
+young_modulus = { value = 65.65, unit = "GPa", source = "wikipedia-young", range = [47.7, 83.6], check = { value = 70.0, source = "openstax-young" } }
+poisson_ratio = { value = 0.24, unit = "1", source = "wikipedia-poisson", range = [0.18, 0.3] }
+tensile_strength = { value = 41.0, unit = "MPa", source = "wikipedia-strength", range = [41.0, 99.5], check = { value = 99.5, source = "ashby-ranges" } }
+compressive_strength = { value = 1196.0, unit = "MPa", source = "ashby-ranges", range = [264.0, 2129.0] }
+fracture_toughness = { value = 1.1, unit = "MPa.m^0.5", source = "ashby-ranges", range = [0.5, 1.7] }
+hardness_mohs = { value = 5.5, unit = "Mohs", source = "wikipedia-mohs" }
+specific_heat = { value = 750.0, unit = "J/(kg.K)", source = "en-12524", range = [750.0, 840.0], check = { value = 840.0, source = "wikipedia-heat" }, note = "valeur de calcul arrondie de la norme" }
+thermal_conductivity = { value = 1.0, unit = "W/(m.K)", source = "en-12524", range = [1.0, 1.6], check = { value = 1.6, source = "ashby-ranges" } }
+thermal_expansion = { value = 2.286, unit = "1e-6/K", source = "ashby-ranges", range = [0.55, 9.5] }
+electrical_resistivity = { value = 2.828e14, unit = "ohm.m", source = "ashby-ranges", range = [8.0e9, 1.0e19] }
+emissivity = { value = 0.95, unit = "1", source = "wikipedia-emissivity" }
+ior = { value = 1.523, unit = "1", source = "refractiveindex", note = "à 590 nm" }

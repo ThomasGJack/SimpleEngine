@@ -10,6 +10,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Marcher et courir comme une personne (phase 190).** Le composant `Stride` (« Marche réaliste ») suffit : le personnage marche, court, tourne, s'arrête et monte un escalier sans que ses pieds glissent, quelle que soit sa taille. Foulée, cadence, appuis et force au sol sont comparés aux mouvements captés d'une vraie personne. En ligne, les joueurs l'ont dès leur arrivée.
 - **Personnage réaliste ou nerveux, au choix.** `motion = "realistic"` (section `[character]`, composant `CharacterController` ou outil `walk_settings`) donne de l'élan, un arrêt en plusieurs pas et un ralentissement avant un virage serré ou dans un escalier. Le réglage de départ reste nerveux.
 - **« Ce personnage marche-t-il bien ? »** Outils MCP `anim_stride`, `gait_check` et `gait_watch`, fonctions Luau `anim.stride` et `anim.gait`, composant `GaitProbe` : tableau de mesures, ce qui cloche en clair et capture.
+- **Casser comme en laboratoire (phase 204).** Une machine d'essai à poser dans la scène tire, écrase, plie ou frappe une matière, et trace sa courbe à côté de la valeur publiée. « Casse cette planche au banc et montre la courbe » suffit. Outils `test_bench` et `material_test`, `destruction.bench` et `destruction.test` en Luau, menu **Autres > Machine d'essai**.
+- **Trois verres.** Ordinaire en longs éclats, trempé (`glass_tempered`) en petits dés d'un coup, feuilleté (`glass_laminated`) qui se fissure en étoile et reste en place.
+- **Des fissures avant la rupture.** Elles naissent là où la matière travaille le plus, avancent avec la charge et s'arrêtent avec elle. Des coups répétés usent un objet jusqu'à la casse.
+- **Le sens du fil du bois** compte : fort en long, faible en travers (`grain`).
 - **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
 - **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
 - **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.
@@ -43,6 +47,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
 
 ### Interne
+- **Protocole réseau 27** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil.
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 

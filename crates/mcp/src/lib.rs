@@ -62,6 +62,7 @@ mod hints;
 mod inputs;
 mod joints;
 mod journal;
+mod lab;
 mod lights;
 pub mod link;
 mod liquid;

@@ -685,6 +685,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["destruction_hit"]),
     },
     EditorAction {
+        label: "Relancer l'essai",
+        place: "Inspecteur (Machine d'essai)",
+        mcp: tools(&["test_bench"]),
+    },
+    EditorAction {
         label: "Rendre porteur",
         place: "Inspecteur (Structure porteuse)",
         mcp: tools(&["structure_object", "structure_state"]),

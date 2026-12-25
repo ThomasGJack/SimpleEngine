@@ -1,7 +1,11 @@
 //! Composants visibles → moteur de rendu, communs au client de bureau et au navigateur : une
 //! matière, une lampe ou un feu a le même aspect partout. Aucun accès au disque ni à une fenêtre.
 
+#[cfg(feature = "rubble")]
+mod bench;
 mod blades;
+#[cfg(feature = "rubble")]
+mod cracks;
 mod fire;
 mod heavens;
 mod image;

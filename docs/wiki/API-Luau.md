@@ -18,7 +18,7 @@ Un exemple sans `function` est le contenu de `on_start(self)`. Pour apprendre à
 - [heat](#heat) : Chaleur et feu : allumer, éteindre, mesurer (6)
 - [electric](#electric) : Électricité : brancher, couper, réparer, mesurer (5)
 - [vehicle](#vehicle) : Atelier de véhicules : créer, régler, réparer pièce par pièce (23)
-- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (5)
+- [destruction](#destruction) : Casse et corps mous : murs, vitres, caisses, objets déformables (7)
 - [detail](#detail) : Budget de temps : limiter une simulation, voir ce qui est allégé (2)
 - [space](#space) : Vaisseaux spatiaux : orbites, amarrage, passagers (8)
 - [structure](#structure) : Bâtiments qui portent une charge et s'effondrent, explosions, débris (3)
@@ -1510,7 +1510,7 @@ Casse et corps mous : murs, vitres, caisses, objets déformables.
 
 ### destruction.object
 
-`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
+`destruction.object(args: {id: EntityId?, kind: string?, name: string?, position: {number}?, size: {number}?, yaw: number?, material: string?, finish: string?, pieces: number?, shell: number?, anchors: string?, strength: number?, joint: number?, grain: string?, seed: number?, movable: boolean?, repair: boolean?}): EntityId`
 
 Crée un objet cassable (wall, pane, floor, crate, vase, block), rend cassable un objet existant ou le répare. Sa résistance est celle de sa matière réelle.
 
@@ -1543,9 +1543,31 @@ local gelee = destruction.soft({ shape = "box", size = { 0.6, 0.6, 0.6 }, positi
 log.info("gelée", gelee)
 ```
 
+### destruction.bench
+
+`destruction.bench(args: {id: EntityId?, of: EntityId?, name: string?, position: {number}?, yaw: number?, duration: number?, run: boolean?, progress: number?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}): EntityId`
+
+Pose une machine d'essai qui casse une matière, courbe en direct (trial : tension, compression, bending, impact), ou relance celle de id.
+
+```lua
+local machine = destruction.bench({ material = "pin", trial = "bending", position = { 0, 0, -3 } })
+destruction.bench({ id = machine, trial = "impact" })
+```
+
+### destruction.test
+
+`destruction.test(args: {of: EntityId?, material: string?, trial: string?, size: {number}?, notch: number?, rebar: number?, grain: number?, mass: number?, speed: number?}): any`
+
+Essaie une matière par le calcul seul : courbe, force, contrainte et écart avec la valeur mesurée (expected).
+
+```lua
+local essai = destruction.test({ material = "chêne", trial = "bending" })
+log.info(essai.stress, "MPa", essai.verdict)
+```
+
 ### destruction.state
 
-`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, breaks: {any}, problems: {any}, totals: any}`
+`destruction.state(args: {id: EntityId?}): {breakable: {any}, broken: {any}, soft: {any}, benches: {any}, breaks: {any}, problems: {any}, totals: any}`
 
 Résistance des objets cassables, morceaux des objets brisés, forme des objets mous, dernières cassures.
 

@@ -57,7 +57,8 @@ fn lanes() -> Vec<Lane> {
             "poteau de béton",
             s,
             post("concrete", [0.25, 5.0, 0.25]),
-            (0.8, 1.2),
+            // 780 kg de béton : la voiture en pousse la moitié devant elle.
+            (0.7, 1.2),
         ),
         one(
             "poteau d'acier",

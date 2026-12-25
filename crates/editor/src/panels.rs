@@ -1970,6 +1970,7 @@ impl Viewer<'_> {
             .serialize_entity(&self.state.engine.world, entity)
             .unwrap_or_default();
         self.inspector_header(ui, id, entity, &components);
+        self.bench_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

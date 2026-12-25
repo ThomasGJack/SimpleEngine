@@ -441,3 +441,8 @@ licence = "faits cités"
 title = "FLOWGO, modèle de refroidissement des coulées de lave, université d'Hawaï"
 url = "https://www.soest.hawaii.edu/"
 licence = "faits cités"
+
+[source.mognato-2011]
+title = "Mognato, Barbieri, Schiavonato et Pace, « Thermally toughened safety glass : correlation between flexural strength, fragmentation and surface compressive stress », Glass Performance Days (2011)"
+url = "https://www.glassonweb.com/article/thermally-toughened-safety-glass-correlation-between-flexural-strength-fragmentation-and"
+licence = "valeurs citées"

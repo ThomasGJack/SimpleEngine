@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "description": "Poser une machine d'essai, changer la matière puis l'essai, et annuler.",
+  "project": "collecte-3d",
+  "steps": [
+    {"click": "Autres"},
+    {"click": "Machine d'essai"},
+    {"click": "Flexion"},
+    {"expect": {"component": "TestBench", "entity": "Machine d'essai", "path": "/test/material", "value": "pine"}},
+    {"click": "Verre trempé"},
+    {"expect": {"component": "TestBench", "entity": "Machine d'essai", "path": "/test/material", "value": "glass_tempered"}},
+    {"click": "Compression"},
+    {"expect": {"component": "TestBench", "entity": "Machine d'essai", "path": "/test/trial", "value": "compression"}},
+    {"click": "Relancer l'essai"},
+    {"expect": {"component": "TestBench", "entity": "Machine d'essai", "path": "/running", "value": true}},
+    {"key": "Ctrl+Z"},
+    {"key": "Ctrl+Z"},
+    {"expect": {"component": "TestBench", "entity": "Machine d'essai", "path": "/test/trial", "value": "bending"}}
+  ]
+}

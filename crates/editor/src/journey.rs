@@ -292,6 +292,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
         include_str!("../parcours/jouer-en-3d.sejourney"),
     ),
     (
+        "machine-dessai",
+        include_str!("../parcours/machine-dessai.sejourney"),
+    ),
+    (
         "matiere-par-phrase",
         include_str!("../parcours/matiere-par-phrase.sejourney"),
     ),

@@ -285,7 +285,7 @@ Elle est produite à partir du moteur : 759 outils, en 68 groupes. La colonne «
 | `destruction_hit` | run | Frappe un objet cassable et dit tout de suite s'il cède : force du choc, force et vitesse qu'il faut pour le casser |
 | `destruction_object` | scenes | Crée un objet cassable (sans `id`), ou rend cassable, règle ou répare un objet existant (`id`, qui doit avoir un Collider3d) : seuls les champs donnés changent |
 | `destruction_settings` | scenes | Limites de la destruction dans la scène : `max_debris` morceaux détachés gardés en même temps (défaut 800, les plus anciens au repos partent d'abord), `max_pieces` par objet (défaut 200), `network_kb` : débit par joueur en Ko/s pour les morceaux et les corps mous (défaut 8) |
-| `destruction_state` | read | Mesure la destruction au dernier tick : pour chaque objet cassable, la charge qu'il porte et la vitesse qui le casse ; pour chaque objet brisé, ses morceaux en place, détachés, en mouvement et retirés ; pour chaque corps mou, sa taille, son volume et son repos ; les dernières cassures (cause, force, énergie) et les problèmes avec leur remède |
+| `destruction_state` | read | Mesure la destruction au dernier tick : pour chaque objet cassable, la charge qu'il porte, la vitesse qui le casse, son usure et ses fissures ; pour chaque objet brisé, ses morceaux en place, détachés, en mouvement et retirés ; pour chaque corps mou, sa taille, son volume et son repos ; pour chaque machine d'essai, son avancement, sa force et son résultat ; les dernières cassures (cause, force, énergie) et les problèmes avec leur remède |
 | `soft_body` | scenes | Crée un objet mou (sans `id`), ou rend mou ou règle un objet existant (`id`) |
 
 ## Détail variable et budget de temps
@@ -712,6 +712,13 @@ Elle est produite à partir du moteur : 759 outils, en 68 groupes. La colonne «
 | `record_video` | run | Filme une courte séquence : fait avancer la simulation de `ticks` en prenant `frames` images (vue `view`/`target` comme view_from) |
 | `touch_play` | run | Joue avec des doigts, comme sur un téléphone, sans téléphone |
 | `view_from` | read | Capture d'écran depuis un point de vue : `view: "top"` (dessus) ou `"character"` (proche du personnage `target` ; en 3D derrière et au-dessus de lui) |
+
+## Laboratoire d'essais
+
+| Outil | Permission | Rôle |
+|---|---|---|
+| `material_test` | read | Essaie une matière comme en laboratoire, par le calcul seul, sans rien poser dans la scène : `trial` tension (traction), compression, bending (flexion trois points) ou impact (choc) |
+| `test_bench` | scenes | Casse une matière sur une vraie machine d'essai posée dans la scène, avec sa courbe qui se trace en direct à côté de la valeur mesurée |
 
 ## Langues et accessibilité
 
