@@ -30,7 +30,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `seasons` (paquet `se_seasons`) | Saisons et cycle de vie : climat, plantes, animaux, neige et glace, calculés par jours et par zones, avec rattrapage au retour d'un joueur | 162 | Phase 162 |
-| `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 en cours |
+| `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 terminée ; résultats dans `docs/fidelite.md` |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
 | `script` (paquet `se_script`) | Luau, sandbox, hot reload | 4, 58 | Phase 4 faite (`ScriptHost`, composant `Script`, API `entity`/`world`/`log`) ; phase 58 : débogueur, auto-complétion, tests Luau ; phases 135 et 136 : événements, API décrite dans une seule table |
