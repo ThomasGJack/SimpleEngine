@@ -354,3 +354,86 @@ fn the_nine_models_stand_side_by_side() {
         .collect();
     assert!(colours.len() > 12, "{} couleurs", colours.len());
 }
+
+#[test]
+fn a_car_is_compared_with_the_reference_wheel_by_wheel() {
+    let mut rig = Rig::new("reference_mcp");
+    // « Compare cette voiture à la référence. »
+    let table = rig.ok(
+        "vehicle_bench",
+        json!({ "preset": "propulsion", "reference": true, "trial": "corner" }),
+    );
+    let lines = table["lines"].as_array().unwrap();
+    assert!(table["ok"].as_bool().unwrap(), "{}", table["summary"]);
+    assert!(lines.len() > 40, "{}", lines.len());
+    let moments = table["trial"]["moments"].as_array().unwrap();
+    assert_eq!(moments[0]["wheels"].as_array().unwrap().len(), 4);
+    // Une autre voiture ne lui ressemble pas : le tableau dit où.
+    let truck = rig.ok(
+        "vehicle_bench",
+        json!({ "preset": "camion", "reference": true }),
+    );
+    assert_eq!(truck["ok"], false);
+
+    let car = rig.ok(
+        "vehicle_spawn",
+        json!({ "preset": "propulsion", "position": [0, 0, 0], "yaw": 0 }),
+    )["id"]
+        .clone();
+    rig.engine.tick();
+    let loads = |rig: &mut Rig| -> Vec<f64> {
+        let status = rig.ok("vehicle_status", json!({ "id": car }));
+        let wheels = status["wheels"].as_array().unwrap();
+        wheels.iter().map(|w| num(&w["load_n"])).collect()
+    };
+    for _ in 0..60 {
+        rig.engine.tick();
+    }
+    let rest = loads(&mut rig);
+    for (load, expected) in rest.iter().zip([3300.0, 3300.0, 2850.0, 2850.0]) {
+        assert!((load - expected).abs() < 0.03 * expected, "{rest:?}");
+    }
+    // Pleins gaz : l'arrière s'alourdit d'autant que l'avant s'allège.
+    rig.ok("vehicle_drive", json!({ "id": car, "throttle": 1 }));
+    for _ in 0..30 {
+        rig.engine.tick();
+    }
+    let pulled = loads(&mut rig);
+    assert!(
+        pulled[0] < 0.9 * rest[0] && pulled[2] > 1.1 * rest[2],
+        "{pulled:?}"
+    );
+
+    // Les flèches se voient, puis disparaissent.
+    let status = rig.ok("vehicle_status", json!({ "id": car }));
+    let at: Vec<f64> = status["position"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(num)
+        .collect();
+    let mut shot = |on: bool, name: &str| {
+        rig.ok("vehicle_show", json!({ "on": on }));
+        rig.ok(
+            "screenshot",
+            json!({
+                "eye": [at[0] - 5.0, at[1] + 1.0, at[2] - 2.0], "look_at": at,
+                "width": 960, "height": 540,
+            }),
+        );
+        let png = rig.png.take().unwrap();
+        if let Ok(folder) = std::env::var("SE_SHOT_DIR") {
+            std::fs::write(PathBuf::from(folder).join(name), &png).unwrap();
+        }
+        ImageData::from_png_bytes(&png, name).unwrap()
+    };
+    let (bare, shown) = (shot(false, "charges_non.png"), shot(true, "charges.png"));
+    let seen = (0..540)
+        .flat_map(|y| (0..960).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let (p, q) = (bare.pixel(x, y).unwrap(), shown.pixel(x, y).unwrap());
+            (0..3).any(|k| p[k].abs_diff(q[k]) > 25)
+        })
+        .count();
+    assert!(seen > 300, "{seen} pixels");
+}

@@ -58,7 +58,7 @@ Berline à propulsion, moteur avant 4 cylindres 2,0 L à double arbre à cames, 
 | | débattement avant ; arrière | −31 à +12 mm ; −24 à +36 mm |
 | Obstacle sous la roue droite | roue avant droite ; charge | +66 mm ; 5 650 N |
 
-La vitesse de passage des obstacles n'est pas affichée.
+La vitesse de passage des obstacles n'est pas affichée. Cherchée une fois en phase 182 : **14,5 km/h** sur une bosse de 80 cm de long et 11 cm de haut (`BUMP` et `BUMP_KMH` dans `crates/vehicle/src/real/reference.rs`).
 
 ### Mécanique
 

@@ -10,7 +10,17 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des corps en chair.** Un personnage qui tombe s'écrase au sol, ballotte et reprend sa forme : cuisses, ventre et dos cèdent là où ils touchent, sans traverser le sol. Ses muscles gonflent quand ils se tendent. Tous les personnages en profitent sans réglage, modèles importés compris ; corpulence et fermeté se règlent.
 - **Sept chutes de référence prêtes à lancer** : trébuchement, poussée, malaise, escalier, chute à plat, saut et roulade, pente. « Fais tomber ce personnage dans l'escalier et montre ses muscles » monte la scène, la joue et donne la force au sol, la vitesse du bassin et l'écrasement de la chair, comparés à une vidéo.
 - **Voir l'intérieur d'un corps** : muscles colorés selon leur tension, os et articulations selon leur butée, carte de déformation, vues côte à côte et film au ralenti. Par l'IA (`body_study`, `body_views`, `body_film`), en Luau (`body.study`) ou dans la section **Corps** de l'inspecteur.
+- **Tableau de fidélité.** Le moteur est comparé d'un coup à toutes ses références : lois de la physique, voiture, moteur, sons, liquides, lumière, images et vitesse. Le panneau « Fidélité » de l'éditeur dit par sujet « fidèle », « proche » ou « à revoir », avec une courbe ou une image ; l'IA répond à « est-ce que mon moteur est toujours fidèle ? » (`fidelity_check`, `fidelity_board`) et cite les commits probablement en cause. Une référence s'ajoute par un petit fichier texte `.seref`, sans code.
+- **Dix essais de physique de référence.** Chute dans le vide et dans l'air, rebonds, saut sur quatre mondes, frottement, pente, tir, choc, flottaison, décollage et décrochage : le moteur les rejoue et se compare image par image à des trajectoires connues. Outil MCP `physics_trials` (« vérifie la physique du moteur »), et dix scènes à ouvrir dans `demos/essais-physique`.
+- **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.
+- **Objets creux** : `hollow` d'un `Collider3d`, de 0 (plein) à 1 (ballon, tuyau). Le poids ne change pas, l'objet est plus dur à faire tourner.
+- **Traînée mesurée** : le composant `ImposedDrag` donne à un objet son vrai coefficient de traînée, dans l'air et dans l'eau.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
+- **Une voiture comparée à une référence, roue par roue.** La nouvelle berline `propulsion` du catalogue refait les cinq essais d'une vidéo de référence : accélération, freinage, braquage, virages et dos-d'âne. « Compare cette voiture à la référence » rend le tableau des 46 mesures, par l'IA, en Luau ou dans l'atelier de l'éditeur, avec la courbe de chaque roue.
+- **La charge de chaque roue à l'écran** (touche F4) : une flèche par roue, et les axes de braquage qui se croisent au centre du virage. `vehicle_status` et `vehicle.wheels` donnent les mêmes mesures.
+- **Toutes les aides à la conduite d'un bouton** : G en course, croix du bas à la manette, ou `vehicle_equip`.
+- **Ralenti du jeu en solo** : `scene.speed` en Luau, `speed` dans l'outil `run`.
+- **Démo « Voiture de référence »** (`demos/voiture-reference`) : une scène par essai, filmée du même endroit que la vidéo.
 - **Boîte manuelle.** Le jeu choisit le rapport, le point mort et la marche arrière ; l'automatique reste le réglage de départ.
 - **Bruit de moteur diesel**, calculé en temps réel comme les autres : `diesel` dans `vehicle_sound`.
 - **Démo « Piste d'essai »** (`demos/piste-essais`) : le break Cévenne, son écran central cliquable et sa caméra de recul, sur un centre d'essai avec virage relevé, ralentisseurs, bosses alternées, pavés, tôle ondulée, tremplins, pente à 30 % et gué.
@@ -19,12 +29,21 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
 
+### Modifié
+- **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+
 ### Interne
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
+- **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
+- **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près. Une partie (`.sesession`) enregistrée avant ce changement avec de la physique 3D ne se rejoue plus à l'identique : l'enregistrer de nouveau.
+- **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
+- **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
+- **Une ville se fige bien moins longtemps à l'ouverture.** La carte du vent se calcule sur tous les cœurs, quatre fois plus vite sur quatre cœurs, avec exactement le même vent.
+- **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.
 - **La mémoire d'un serveur ne suit plus la surface parcourue.** Le réseau, la discussion et la voix gardaient une petite réserve pour chaque case de la carte déjà visitée, et la relisaient à chaque tick.
 - **Une voiture debout sur son nez ne monte plus au ciel** quand on tourne le volant pour la redresser : l'aide n'agit que près du sol, et bascule la voiture par le plus court.
 - **La carte d'un écran posé dans la scène montre son fond**, même quand aucune carte n'est ouverte à l'écran du joueur.
@@ -32,6 +51,10 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Moins de travail caché après l'ouverture d'un jeu 3D.** Le moteur compilait à côté du jeu les shaders de réglages, de liquides et de matières dont la scène ne se servait pas. Il ne prépare plus que ceux qu'elle utilise ; un changement de qualité garde l'ancien réglage jusqu'à ce que tout soit prêt, sans rien cacher entre-temps.
 - **Lumière ultra : le paysage se voit de nouveau à travers le pare-brise.** Vue de derrière et inclinée, une vitre faite d'une simple feuille réfléchissait tout : du volant, on voyait l'habitacle à la place de la route.
 - **Lumière ultra : bien moins de grain dans les reflets d'une boule chromée** (environ 40 % de moins à l'arrêt, un quart en marchant). Il en reste quand la caméra tourne très vite.
+- **Lumière ultra : plus de traînée derrière un objet vu dans un miroir ou à travers une vitre** quand la caméra bouge, et plus de pointillés noirs au bord d'une vitre.
+- **Lumière ultra : des vitres lisses.** Un pare-brise au soleil n'est plus moucheté de points clairs.
+- **Sol mouillé la nuit : reflets à leur place en marchant** (ultra) et bien moins de tirets clairs autour des reflets de lampes (haut).
+- **Une capture est aussi lisse que le jeu.** L'outil `screenshot` dessine plusieurs images de la même scène figée : fini les joints de carrosserie et les nuages en pointillés.
 - **Lumière ultra : plus de points clairs le long des arêtes** des objets, dans une pièce sombre ou en mouvement.
 - **Les avions pilotés par l'ordinateur volent sans trembler.** Leur nez et leurs ailes ne vibrent plus : ils s'inclinent franchement, tiennent leur virage, puis se remettent à plat.
 - **Lumière ultra plus rapide.** Sur une RTX 5070 Ti en 1080p, le calcul de la lumière prend en moyenne 7,1 ms, contre 8,2 dans la 0.2.2.

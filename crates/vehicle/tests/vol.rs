@@ -324,3 +324,25 @@ fn aircraft_of_every_size_pass_their_bench() {
         assert!(trial.passed(), "{text}\n{}", trial.lines().join("\n"));
     }
 }
+
+/// Phase 179 : l'avion posé sans réglage, comme celui de l'atelier, quitte la piste vers 30 m/s,
+/// ainsi que dans l'essai de référence 09.
+#[test]
+fn a_default_plane_leaves_the_runway_near_thirty_metres_per_second() {
+    let ground = Sky::default();
+    for p in [
+        VehicleParams::Plane(Default::default()),
+        build("avion", 1.0),
+    ] {
+        let mut s = initial_state(&p, &SimpleGround::flat(), Vec2::ZERO, None, 0.0);
+        let start = s.position.y;
+        let mut seconds = 0.0;
+        while s.position.y < start + 0.1 && seconds < 60.0 {
+            let pull = i8::from(s.speed > 26.0);
+            s = fly(&p, s, &ground, TICK, (pull, 0, BUTTON_THROTTLE_UP));
+            seconds += TICK;
+        }
+        println!("décollage : {} m/s en {seconds} s", s.speed);
+        assert!((27.0..36.5).contains(&s.speed), "{s:?}");
+    }
+}

@@ -409,6 +409,19 @@ Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra e
 
 `get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`).
 
+### Miroirs et vitres en mouvement (25 décembre 2026)
+
+Écart à la référence, ultra, 480 × 270, 512 rayons par pixel (conteneur) :
+
+| Scène | Arrêt | En mouvement, avant | En mouvement, après |
+|---|---|---|---|
+| Miroir | 0,022 | 0,039 | 0,033 |
+| Verre | 0,030 | 0,072 | 0,051 |
+| Métal rugueux | 0,043 | 0,057 | 0,057 |
+| Rue mouillée de nuit | 0,058 | 0,112 | 0,102 |
+
+L'écart à l'arrêt ne change pas. Le test `ultra_mirrors_and_glass_leave_no_trail` compte les pixels faux après une marche de côté : 520 avant, 16 après.
+
 ### Reflets et halos en mouvement (24 décembre 2026)
 
 Écart à la référence, caméra en mouvement, ultra, 480 × 270, 512 rayons par pixel (conteneur) :

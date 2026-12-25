@@ -143,7 +143,7 @@ pub use post::{
 pub use profile::{PassTime, RenderProfile};
 pub use raytrace::RayTracingStats;
 pub(crate) use reference::reference_post;
-pub use reference::{PathTraceSettings, ReferenceStats};
+pub use reference::{PathTraceSettings, ReferenceStats, reference_key};
 pub(crate) use renderer::reference_batch;
 pub use renderer::{
     AnimationPose, FleshCells, FleshLook, Frame3d, MAX_MORPH_TARGETS, ModelId, ModelInstance,

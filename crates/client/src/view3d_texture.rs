@@ -209,6 +209,9 @@ pub fn render_texture(
     models
         .collisions
         .extract(&mut scene, world, (gpu, &mut *three), (near, alpha))?;
+    models
+        .wheels
+        .extract(&mut scene, world, (gpu, &mut *three), alpha)?;
     let agents = models.crowd.extract(&mut scene, world, gpu, three);
     for error in resolve_shaders(&mut scene, models, &mut Host { gpu, three }) {
         eprintln!("[rendu] {error}");

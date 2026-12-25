@@ -237,6 +237,25 @@ fn cs_plan(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(state_out, p, vec4<f32>(turn_of(p), 0.0, 0.0));
 }
 
+// Rugosité sous laquelle un reflet montre des objets aux bords nets.
+const CRISP: f32 = 0.15;
+// Rugosité d'un miroir, dont l'image d'avant s'oublie d'un coup ; un sol mouillé en garde
+// quelques tirages, sinon il serait granuleux.
+const POLISHED: f32 = 0.06;
+const WET_KEPT: f32 = 4.0;
+
+// Déplacement à l'écran (part de l'image) de plus d'un quart de pixel.
+fn slides(by: vec2<f32>) -> bool {
+    return length(by * vec2<f32>(params.size.xy)) > 0.25;
+}
+
+// Deux distances assez proches pour être celles du même objet reflété.
+fn same_image(a: f32, b: f32) -> bool {
+    let x = 1.0 / a;
+    let y = 1.0 / b;
+    return abs(x - y) < 0.1 * max(x, y) + 0.002;
+}
+
 // Grain relatif sous lequel un pixel n'est plus calculé qu'à son tour.
 const CALM_GRAIN: f32 = 0.6;
 // Tirages en dessous desquels un pixel vient d'apparaître.
@@ -280,6 +299,14 @@ fn turn_of(p: vec2<i32>) -> vec2<f32> {
     }
     if count < 8.0 || params.pace.z == 0u {
         return ALWAYS;
+    }
+    // Reflet net qui glisse sur sa surface : sans tirage de cette image, on ne sait pas quel objet
+    // le pixel montre maintenant.
+    if old.roughness < POLISHED && state.z > 0.0 {
+        let image = world + normalize(world - params.camera.xyz) * state.z;
+        if slides(shift(image) - shift(world)) {
+            return ALWAYS;
+        }
     }
     // Grain qui reste dans la moyenne, rapporté à la lumière du pixel : trop fort, le pixel a
     // encore besoin de tous ses tirages.
@@ -410,6 +437,41 @@ fn reach_of(past: Past, reflected: f32, light: f32, drawn: f32) -> f32 {
     return 1.0 / mix(1.0 / past.state.z, 1.0 / reflected, part);
 }
 
+// Distance médiane de ce que cette image trouve dans le reflet autour du pixel : un rayon isolé,
+// parti loin du reflet ou passé de l'autre côté d'un bord, ne dit pas ce que le pixel montre.
+fn image_distance(p: vec2<i32>, g: Guide, own: f32) -> f32 {
+    var found: array<f32, 9>;
+    var count = 0u;
+    for (var i = 0; i < 9; i += 1) {
+        let q = p + vec2<i32>(i % 3 - 1, i / 3 - 1);
+        if any(q < vec2<i32>(0)) || any(q >= vec2<i32>(params.size.xy)) {
+            continue;
+        }
+        let far = floor(textureLoad(direct_tex, q, 0).a) / 64.0;
+        let h = read_guide(textureLoad(guide_tex, q, 0));
+        if far <= 0.0 || !h.known || h.glass != g.glass || h.roughness >= CRISP || dot(h.normal, g.normal) < 0.9 {
+            continue;
+        }
+        // Rangé à sa place parmi les distances déjà lues.
+        var at = count;
+        while at > 0u && found[at - 1u] > far {
+            found[at] = found[at - 1u];
+            at -= 1u;
+        }
+        found[at] = far;
+        count += 1u;
+    }
+    if count < 3u {
+        return own;
+    }
+    return found[count / 2u];
+}
+
+// L'image d'avant montre l'objet trouvé à cette distance dans le reflet.
+fn shows(past: Past, reflected: f32) -> bool {
+    return past.specular_weight > 0.0 && past.state.z > 0.0 && same_image(past.state.z, reflected);
+}
+
 // Distance de ce que la scène tramée montre dans le pixel.
 const NOTHING: f32 = 1e9;
 
@@ -508,16 +570,44 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                 state.z = reach_of(past, reflected, luminance(specular.rgb), drawn_now);
                 // Reflet net : l'image reflétée est derrière la surface, à la distance du point vu.
                 var seen = past;
-                if g.roughness < ROUGH_IMAGE && state.z > 0.0 && !g.glass {
+                // Net, il se suit à la distance de l'objet que cette image y trouve, pas à la moyenne :
+                // au bord d'un cube, elle hésitait entre lui et le ciel et laissait une traînée.
+                let crisp = g.roughness < CRISP && reflected > 0.0 && drawn_now > 0.0;
+                var depth = state.z;
+                if crisp {
+                    depth = image_distance(p, g, reflected);
+                }
+                if depth > 0.0 && g.roughness < select(ROUGH_IMAGE, CRISP, g.glass) {
                     // Le reflet glisse sur la surface dans la direction où l'image s'en écarte.
-                    let slide = shift(params.camera.xyz + dir * (g.t + state.z)) - shift(world);
+                    let slide = shift(params.camera.xyz + dir * (g.t + depth)) - shift(world);
                     let bend = bending(p, g, dir, world, slide);
-                    let depth_behind = state.z / max(1.0 + state.z * bend, 0.1);
+                    var depth_behind = depth / max(1.0 + depth * bend, 0.1);
+                    if g.glass {
+                        // Une vitre plane montre l'objet où il est ; une boule de verre le renverse,
+                        // et son image reste alors sur la surface.
+                        depth_behind = select(0.0, depth, abs(bend) < 0.05);
+                    }
                     let image = params.camera.xyz + dir * (g.t + depth_behind);
-                    seen = recall(uv + shift(image) + moved, g, t);
-                    if seen.specular_weight > 0.0 && seen.state.z > 0.0 {
+                    let back = uv + shift(image) + moved;
+                    seen = recall(back, g, t);
+                    if crisp && slides(slide) && !shows(seen, depth) {
+                        // L'image d'avant montrait autre chose à cet endroit du reflet.
+                        if g.roughness < POLISHED {
+                            seen.specular_weight = 0.0;
+                        } else {
+                            seen.state.y = min(seen.state.y, WET_KEPT);
+                        }
+                    }
+                    if crisp && slides(slide) {
+                        state.z = depth;
+                    } else if seen.specular_weight > 0.0 && seen.state.z > 0.0 {
                         state.z = reach_of(seen, reflected, luminance(specular.rgb), drawn_now);
                     }
+                }
+                if drawn_now <= 0.0 && seen.specular_weight <= 0.0 {
+                    // Faute de mieux, et oublié dès le prochain tirage.
+                    seen = past;
+                    seen.state.y = min(past.state.y, 1.0);
                 }
                 if seen.specular_weight > 0.0 {
                     if now.count >= 6.0 && g.roughness >= 0.35 {
@@ -531,6 +621,11 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
             }
         }
+    }
+    if state.x <= 0.0 {
+        // Laissé de côté, et recouvert depuis par une surface sans passé (bord d'une vitre) : la
+        // scène tramée reste pour cette image, sinon le pixel serait noir.
+        state.w = 0.0;
     }
     textureStore(diffuse_out, p, round_fairly(diffuse, p, 0u));
     textureStore(specular_out, p, round_fairly(specular, p, 1u));

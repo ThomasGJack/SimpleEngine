@@ -36,6 +36,23 @@ adb shell wm dismiss-keyguard
 adb shell wm size 480x854
 adb shell wm density 160
 
+# Le jeu a-t-il été déclaré bloqué (« isn't responding ») ? Dit pourquoi, ce qui occupait la machine
+# et où en était le fil principal : la fenêtre d'Android peut ensuite fermer le jeu sous un doigt.
+blocages() {
+  local complet=$1 paquet=$2 trace
+  grep -q "ANR in $paquet" "$complet" || return 0
+  echo "ATTENTION : Android a déclaré $paquet bloqué"
+  grep -A25 "ANR in $paquet" "$complet" | cut -c1-180 | head -60 || true
+  { adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device; } || true
+  for trace in $(adb shell "ls /data/anr/ 2>/dev/null" | tr -d '\r'); do
+    adb exec-out cat "/data/anr/$trace" >"$out/blocage-$paquet-$trace.txt" || true
+    grep -q "Cmd line: $paquet" "$out/blocage-$paquet-$trace.txt" || continue
+    echo "--- $trace, fils du jeu"
+    sed -n "/Cmd line: $paquet/,/^----- end/p" "$out/blocage-$paquet-$trace.txt" \
+      | grep -E '^"|^  (native|at|#)|^    #' | cut -c1-180 | head -200 || true
+  done
+}
+
 echecs=0
 for apk in "$apks"/*.apk; do
   nom=$(basename "$apk" .apk)
@@ -127,6 +144,7 @@ for apk in "$apks"/*.apk; do
   fi
   adb logcat -d >"$out/$nom-complet.txt"
   adb logcat -d -s RustStdoutStderr:V >"$journal"
+  blocages "$out/$nom-complet.txt" "$paquet"
   grep -E " (W|E|F) (vulkan|gfxstream|goldfish|GraphicBuffer|BufferQueue|SurfaceFlinger|RenderEngine|libEGL)" "$out/$nom-complet.txt" | sort -u -k6 | tail -30 || true
   adb shell dumpsys meminfo "$paquet" | grep -E "TOTAL PSS|TOTAL:" || true
   tail -40 "$journal"

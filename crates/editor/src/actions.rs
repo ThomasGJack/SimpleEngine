@@ -397,6 +397,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["detail_settings", "detail_state"]),
     },
     EditorAction {
+        label: "Montrer la charge des roues",
+        place: "Affichage",
+        mcp: tools(&["vehicle_show"]),
+    },
+    EditorAction {
         label: "Cadrer la scène",
         place: "Affichage",
         mcp: tools(&["focus_view", "screenshot"]),
@@ -1007,6 +1012,17 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Profileur",
         mcp: tools(&["export_profile"]),
     },
+    // Panneau Fidélité (phase 192)
+    EditorAction {
+        label: "Vérifier le moteur",
+        place: "Fidélité",
+        mcp: tools(&["fidelity_check", "fidelity_board"]),
+    },
+    EditorAction {
+        label: "Tout vérifier",
+        place: "Fidélité",
+        mcp: tools(&["fidelity_check"]),
+    },
     // Cinématique (phase 59)
     EditorAction {
         label: "Nouvelle (30 s)",
@@ -1337,6 +1353,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Essayer au banc",
+        place: "Atelier",
+        mcp: tools(&["vehicle_bench"]),
+    },
+    EditorAction {
+        label: "Comparer à la référence",
         place: "Atelier",
         mcp: tools(&["vehicle_bench"]),
     },

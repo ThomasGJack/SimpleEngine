@@ -53,6 +53,14 @@ impl Beat {
         (self.now + 1).is_multiple_of(1 << gap.min(16))
     }
 
+    /// `true` si une zone de cadence `rhythm` commence un de ses pas à ce temps : elle calcule
+    /// ce qu'elle donne aux autres, qui le gardent jusqu'à son pas suivant.
+    #[must_use]
+    pub fn starts(self, rhythm: Rhythm) -> bool {
+        let gap = self.finest.0.saturating_sub(rhythm.0);
+        self.now.is_multiple_of(1 << gap.min(16))
+    }
+
     /// Part du tick déjà passée à la fin de ce temps ; vaut exactement 1 au dernier.
     #[must_use]
     pub fn progress(self) -> f32 {
@@ -90,6 +98,9 @@ mod tests {
     fn every_zone_meets_the_others_at_the_end_of_the_tick() {
         for rank in 0..=3 {
             let r = Rhythm(rank);
+            let begun = Beat::over(Rhythm(3)).filter(|b| b.starts(r));
+            assert_eq!(begun.count() as u32, r.steps());
+            assert!(Beat::over(Rhythm(3)).next().is_some_and(|b| b.starts(r)));
             let played = Beat::over(Rhythm(3)).filter(|b| b.plays(r));
             assert_eq!(played.count() as u32, r.steps());
             let last = Beat::over(Rhythm(3)).last().unwrap();

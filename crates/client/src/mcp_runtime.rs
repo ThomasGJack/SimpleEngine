@@ -38,6 +38,11 @@ impl McpRuntime {
                 Some(c) => c.capture(engine, req),
                 None => Err("capture indisponible : rendu désactivé".to_owned()),
             };
+            if !engine.world.contains_resource::<se_fidelity::Desk>() {
+                engine
+                    .world
+                    .insert_resource(crate::fidelity::desk(se_starter::engine_assets()));
+            }
             let mut ctx = ToolContext {
                 engine,
                 history: &mut self.history,

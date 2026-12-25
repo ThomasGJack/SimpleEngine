@@ -117,7 +117,7 @@ impl QueryFilter3d {
         self
     }
 
-    fn accepts(&self, collider: &rp::Collider) -> bool {
+    pub(crate) fn accepts(&self, collider: &rp::Collider) -> bool {
         self.layers.contains(layer_of(collider))
             && self.exclude.is_none_or(|e| e != owner(collider))
     }
