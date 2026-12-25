@@ -690,6 +690,7 @@ impl Renderer3d {
         let rain = frame.sky.as_ref().map(|sky| RainInput {
             sky,
             wheels: frame.clouds.map_or(&[], |c| c.water.wheels.as_slice()),
+            cabin: frame.clouds.and_then(|c| c.water.cabin),
             lamps: frame.point_lights,
             eye: frame.camera.position,
             size,

@@ -82,7 +82,7 @@ pub use builtin::{BUILTIN_MODELS, MISSING_MODEL};
 pub use camera::Camera3d;
 pub use clouds::{
     CloudFlash, CloudMap, CloudScene, GroundTile, GroundWater, MAX_FLASHES, StratusLayer,
-    WATER_TILE,
+    WATER_TILE, WiperArm,
 };
 pub use crowd::{
     BAKE_FPS, BakedAnimation, BakedClip, CROWD_LEVELS, CrowdAgent, CrowdConfig, CrowdFrameStats,

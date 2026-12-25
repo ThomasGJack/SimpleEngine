@@ -254,6 +254,8 @@ impl WetGround {
             } else {
                 0.0
             },
+            rain,
+            mist: se_sky::window_mist(now.sky.temperature, now.sky.humidity, rain),
             ..GroundWater::default()
         }
     }

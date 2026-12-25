@@ -32,6 +32,11 @@ struct Clouds {
     walls: vec4<f32>,
     // xyz : caméra.
     eye: vec4<f32>,
+    // x : pluie (mm/h), y : buée des vitres (0 à 1).
+    glass: vec4<f32>,
+    // Essuie-glaces, trois lignes chacun. xyz : pied, w : longueur ; xyz : axe, w : angle le plus
+    // grand ; xyz : direction au repos, w : passages par seconde × 100 et place dans l'aller-retour.
+    wipers: array<vec4<f32>, 12>,
     // Éclairs : xyz position, w intensité.
     flashes: array<vec4<f32>, 4>,
     // xy : pied de l'éclair (X, Z), z : graine de sa forme, w : 1 s'il touche le sol.
@@ -203,6 +208,87 @@ fn wall_runs(p: vec3<f32>, n: vec3<f32>, soaked: f32) -> f32 {
         run += 0.5 + mix(a, b, f.y);
     }
     return smoothstep(0.75 - 0.75 * caught, 1.25 - 0.75 * caught, 0.5 * run + 0.5 * caught);
+}
+
+// Eau sur une vitre. xy : pente vers la droite et le haut, z : goutte (0 à 1).
+fn glass_beads(at: vec2<f32>, size: f32, amount: f32, seed: u32) -> vec3<f32> {
+    var q = at / size;
+    // Colonnes décalées : aucune rangée ne se voit.
+    q.y += 7.0 * relief_corner(u32(i32(floor(q.x)) + 1048576), 5u, seed);
+    let cell = floor(q);
+    let c = vec2<u32>(vec2<i32>(cell) + 1048576);
+    if relief_corner(c.x, c.y, seed) + 0.5 > amount {
+        return vec3<f32>(0.0);
+    }
+    let h = vec2<f32>(relief_corner(c.x, c.y, seed + 1u), relief_corner(c.x, c.y, seed + 2u));
+    let radius = 0.08 + 0.26 * pow(relief_corner(c.x, c.y, seed + 3u) + 0.5, 2.0);
+    let gap = (q - cell - 0.5 - h * (1.0 - 2.2 * radius)) / radius;
+    let r = length(gap * vec2<f32>(1.0, 0.85));
+    if r >= 1.0 {
+        return vec3<f32>(0.0);
+    }
+    return vec3<f32>(gap * 0.75, smoothstep(1.0, 0.8, r));
+}
+
+// Secondes écoulées depuis le dernier passage d'un balai en `p` ; 1000 hors de leur portée.
+fn since_wiped(p: vec3<f32>) -> f32 {
+    var since = 1000.0;
+    for (var k = 0u; k < 4u; k++) {
+        let foot = cloud_data.wipers[3u * k];
+        if foot.w <= 0.0 {
+            break;
+        }
+        let axis = cloud_data.wipers[3u * k + 1u];
+        let rest = cloud_data.wipers[3u * k + 2u];
+        let d = p - foot.xyz;
+        let high = dot(d, axis.xyz);
+        let flat_way = d - axis.xyz * high;
+        let r = length(flat_way);
+        if abs(high) > 0.2 || r > foot.w || r < 0.22 * foot.w {
+            continue;
+        }
+        let turned = atan2(dot(cross(rest.xyz, flat_way), axis.xyz), dot(rest.xyz, flat_way)) / axis.w;
+        if turned < 0.0 || turned > 1.0 {
+            continue;
+        }
+        let up = acos(1.0 - 2.0 * turned) / 6.2831853;
+        let turn = fract(rest.w);
+        since = min(since, min(fract(turn - up), fract(turn + up)) * 100.0 / floor(rest.w));
+    }
+    return since;
+}
+
+// Gouttes et coulures sur une vitre dressée en `p`. `at` : place sur la vitre (m, vers la droite et
+// le haut), `pixel` : taille d'un pixel (m).
+fn glass_rain(p: vec3<f32>, at: vec2<f32>, pixel: f32) -> vec3<f32> {
+    let film = ground_wet(p);
+    let seen = 1.0 - smoothstep(0.0012, 0.004, pixel);
+    if film < 0.01 || seen <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let rain = cloud_data.glass.x;
+    // À 10 mm/h, il tombe chaque seconde une goutte sur une case de vitre sur douze.
+    let amount = 0.75 * film * (1.0 - exp(-since_wiped(p) * max(rain, 0.5) / 120.0));
+    var out = glass_beads(at, 0.011, amount, 20u);
+    let small = glass_beads(at + 0.37, 0.0047, 0.8 * amount, 30u);
+    out = select(small, out, out.z > small.z);
+    // Une goutte trop lourde descend, et laisse derrière elle un sillon propre.
+    let column = floor(at.x / 0.034);
+    let c = u32(i32(column) + 1048576);
+    let h = vec3<f32>(relief_corner(c, 1u, 40u), relief_corner(c, 2u, 40u), relief_corner(c, 3u, 40u)) + 0.5;
+    if h.x < 0.6 * amount * clamp(rain / 6.0, 0.0, 1.0) {
+        let way = 0.7;
+        let down = fract(at.y / way + cloud_data.walls.z * (0.08 + 0.3 * h.y) / way + h.z) * way;
+        let bend = 0.004 * sin(at.y * 38.0 + 20.0 * h.y) + 0.0022 * sin(at.y * 97.0);
+        let off = at.x - (column + 0.5) * 0.034 - bend;
+        let head = vec2<f32>(off, down - 0.006) / vec2<f32>(0.0038, 0.006);
+        if length(head) < 1.0 {
+            out = vec3<f32>(head * 0.75, 1.0);
+        } else if abs(off) < 0.0034 && down < 0.45 {
+            out = vec3<f32>(off * 90.0, 0.0, 0.25) * (1.0 - down / 0.45);
+        }
+    }
+    return out * seen;
 }
 
 // Aspect d'une surface sous la pluie. `open` : part de la pluie qui l'atteint (0 sous un toit).

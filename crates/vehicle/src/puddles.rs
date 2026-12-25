@@ -59,6 +59,8 @@ struct Shape {
 #[derive(Debug)]
 struct Tile {
     ground: WetGround,
+    /// Pluie du moment (mm/h).
+    rain: f32,
     clock: f64,
     /// Relief qui a servi, dans l'ordre des neuf carrés.
     made_of: Vec<Arc<Shape>>,
@@ -157,6 +159,7 @@ impl Tile {
         let corner = corner_of(key) - HALO as f64;
         Self {
             ground: WetGround::new(corner, Basins::new(side, 1.0, heights, kinds)),
+            rain: 0.0,
             clock: f64::NEG_INFINITY,
             made_of,
             tracks: Vec::new(),
@@ -245,6 +248,14 @@ impl Puddles {
         Some(out)
     }
 
+    /// Pluie (mm/h) qui tombe en `at`, 0 sous un toit ou hors des carrés connus.
+    #[must_use]
+    pub fn rain_at(&self, at: DVec3) -> f32 {
+        let key = key_of(DVec2::new(at.x, at.z));
+        let open = self.at(at).is_some_and(|p| p.film > 0.0);
+        (self.tiles.get(&key).filter(|_| open)).map_or(0.0, |t| t.rain)
+    }
+
     /// Il n'a pas plu : rien à calculer.
     #[must_use]
     pub fn is_idle(&self) -> bool {
@@ -314,6 +325,7 @@ impl Puddles {
             tile.ground
                 .step(rain, evaporation(sky, env, here.cover), late as f32);
             tile.clock = sky.clock;
+            tile.rain = rain;
             // La pluie recouvre les traces.
             if !tile.tracks.is_empty() {
                 let back = rain * late as f32 / 3600.0 / FILM;
@@ -343,6 +355,7 @@ impl Puddles {
             for spell in spells(sky, env, &[center], (center, 100.0), start) {
                 let rain = spell.rain.first().copied().unwrap_or_default();
                 tile.ground.step(rain, spell.drying, spell.seconds);
+                tile.rain = rain;
             }
         }
         tile.clock = sky.clock;

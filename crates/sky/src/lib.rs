@@ -18,7 +18,7 @@ mod wet;
 use glam::{DVec2, Vec2};
 use se_ecs::{CloudCover, Environment, LivingSky};
 
-pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound};
+pub use air::{Air, TROPOPAUSE, Updraft, saturation_pressure, speed_of_sound, window_mist};
 pub use clouds::{Cell, Outflow, Updrafts, air_of, cells, outflows, presence, velocity_of};
 pub use drops::{DropField, fall_speed, mean_diameter, rate_of};
 pub use map::SkyMap;

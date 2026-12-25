@@ -6,7 +6,7 @@
 //! une, le voile de pluie des nuages les porte. Rien n'est gardé d'une image à l'autre : tout se
 //! déduit du temps.
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 use crate::GpuContext;
 use crate::three::cover;
@@ -67,7 +67,10 @@ struct RainUniform {
     motion: [f32; 4],
     camera: [f32; 4],
     sky: f32,
-    _pad: [f32; 3],
+    /// 1 : `cabin` compte.
+    inside: f32,
+    _pad: [f32; 2],
+    cabin: [[f32; 4]; 4],
     lamps: [[f32; 4]; 3 * LAMPS],
     wheels: [[f32; 4]; 2 * MAX_WET_WHEELS],
 }
@@ -77,6 +80,7 @@ struct RainUniform {
 pub(crate) struct RainInput<'a> {
     pub sky: &'a Sky,
     pub wheels: &'a [WetWheel],
+    pub cabin: Option<Mat4>,
     pub lamps: &'a [PointLight],
     pub eye: Vec3,
     pub size: (u32, u32),
@@ -187,6 +191,10 @@ impl RainRenderer {
         out.camera = moved.extend(1.0 - cover).to_array();
         // Les nuages d'un ciel vivant sont plus lumineux que la lumière diffuse qui en est déduite :
         // les gouttes prennent la clarté du ciel que l'on voit.
+        if let Some(cabin) = input.cabin {
+            out.cabin = cabin.to_cols_array_2d();
+            out.inside = 1.0;
+        }
         out.sky = if sky.living {
             1.0 + 1.3 * cover * day
         } else {
@@ -328,6 +336,7 @@ mod tests {
                 &RainInput {
                     sky: &sky,
                     wheels: &[],
+                    cabin: None,
                     lamps: &[],
                     eye: Vec3::ZERO,
                     size: (1920, 1080),

@@ -9,7 +9,7 @@ mod optics;
 use crate::three::pipelines::{ComputePipeline, RenderPipeline};
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::GpuContext;
@@ -88,6 +88,23 @@ pub struct GroundTile {
     pub texels: Arc<Vec<[f32; 4]>>,
 }
 
+/// Bras d'essuie-glace qui balaie une vitre.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WiperArm {
+    /// Pied du bras (m).
+    pub pivot: Vec3,
+    /// Axe autour duquel il monte (unitaire).
+    pub axis: Vec3,
+    /// Du pied au bout, au repos (m).
+    pub arm: Vec3,
+    /// Angle le plus grand (rad).
+    pub most: f32,
+    /// Où il en est de son aller-retour (0 à 1).
+    pub turn: f32,
+    /// Allers-retours par seconde.
+    pub speed: f32,
+}
+
 /// Eau laissée au sol par la pluie (phase 194).
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroundWater {
@@ -103,6 +120,14 @@ pub struct GroundWater {
     pub rings: f32,
     /// Roues qui lèvent de l'eau.
     pub wheels: Vec<WetWheel>,
+    /// Essuie-glaces en mouvement : les quatre premiers comptent.
+    pub wipers: Vec<WiperArm>,
+    /// Du monde vers la boîte (−1 à 1) d'un habitacle où est la caméra : il n'y pleut pas.
+    pub cabin: Option<Mat4>,
+    /// Pluie qui tombe ici (mm/h).
+    pub rain: f32,
+    /// Buée sur les vitres (0 à 1).
+    pub mist: f32,
 }
 
 impl Default for GroundWater {
@@ -114,6 +139,10 @@ impl Default for GroundWater {
             walls: Vec2::ZERO,
             rings: 0.0,
             wheels: Vec::new(),
+            wipers: Vec::new(),
+            cabin: None,
+            rain: 0.0,
+            mist: 0.0,
         }
     }
 }
@@ -166,6 +195,8 @@ struct CloudUniform {
     water_near: [f32; 4],
     walls: [f32; 4],
     eye: [f32; 4],
+    glass: [f32; 4],
+    wipers: [[f32; 4]; 3 * WIPERS],
     flashes: [[f32; 4]; MAX_FLASHES],
     bolts: [[f32; 4]; MAX_FLASHES],
 }
@@ -965,6 +996,8 @@ fn uniform_of(
             scene.water.origin.y,
         ],
         eye: eye.extend(0.0).to_array(),
+        glass: [scene.water.rain, scene.water.mist, 0.0, 0.0],
+        wipers: wiper_rows(&scene.water.wipers),
         flashes,
         bolts,
     }
@@ -973,6 +1006,25 @@ fn uniform_of(
 /// Durée (s) d'un rond et couches de ronds, comme dans `data.wgsl`.
 const RING_LIFE: f32 = 0.37;
 const RING_LAYERS: f32 = 3.0;
+
+/// Essuie-glaces envoyés au GPU.
+const WIPERS: usize = 4;
+
+fn wiper_rows(arms: &[WiperArm]) -> [[f32; 4]; 3 * WIPERS] {
+    let mut out = [[0.0; 4]; 3 * WIPERS];
+    for (rows, w) in out.as_chunks_mut::<3>().0.iter_mut().zip(arms) {
+        let flat = w.arm - w.axis * w.arm.dot(w.axis);
+        *rows = [
+            w.pivot.extend(flat.length()).to_array(),
+            w.axis.extend(w.most.max(0.01)).to_array(),
+            // Partie entière : vitesse en centièmes de passage par seconde.
+            (flat.normalize_or_zero())
+                .extend((w.speed.clamp(0.1, 4.0) * 100.0).round() + w.turn.clamp(0.0, 0.999))
+                .to_array(),
+        ];
+    }
+    out
+}
 
 /// Centre (X, Z) et demi-côté (m) de la zone où les carrés d'eau sont tous connus.
 fn water_near(water: &GroundWater, eye: Vec3) -> [f32; 4] {

@@ -129,7 +129,7 @@ pub use three::{
 };
 pub use three::{
     CloudFlash, CloudMap, CloudScene, GroundTile, GroundWater, MAX_FLASHES, MAX_WET_WHEELS,
-    SkyRender, StratusLayer, WATER_TILE, WetWheel,
+    SkyRender, StratusLayer, WATER_TILE, WetWheel, WiperArm,
 };
 pub use three::{
     DynamicResolution, PathTraceSettings, ReferenceStats, UpscaleMode, Upscaler, Upscaling,

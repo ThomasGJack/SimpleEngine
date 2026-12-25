@@ -12,8 +12,10 @@ struct Rain {
     motion: vec4<f32>,
     // xyz : vitesse de la caméra (m/s), w : part du soleil qui traverse les nuages.
     camera: vec4<f32>,
-    // x : clarté du ciel visible, en parts de la lumière diffuse.
+    // x : clarté du ciel visible, en parts de la lumière diffuse ; y : 1 si `cabin` compte.
     sky: vec4<f32>,
+    // Du monde vers la boîte (−1 à 1) de l'habitacle où est la caméra.
+    cabin: mat4x4<f32>,
     // Lampes proches, trois lignes chacune. xyz : place, w : portée ; rgb : intensité,
     // w : cosinus du bord du faisceau ; xyz : direction, w : cosinus du cœur.
     lamps: array<vec4<f32>, 24>,
@@ -40,6 +42,12 @@ struct Drop {
     @location(2) @interpolate(flat) kind: vec4<f32>,
     @location(3) away: f32,
 };
+
+// Dans l'habitacle, il ne pleut pas.
+fn in_cabin(p: vec3<f32>) -> bool {
+    let at = abs((rain.cabin * vec4<f32>(p, 1.0)).xyz);
+    return rain.sky.y > 0.5 && max(at.x, max(at.y, at.z)) < 1.0;
+}
 
 fn shuffle(v: vec3<u32>) -> vec3<u32> {
     var h = v * 1664525u + 1013904223u;
@@ -127,7 +135,7 @@ fn falling(v: u32, index: u32) -> Drop {
         return hidden();
     }
     let p = cam + off;
-    if !drop_falls(p) {
+    if !drop_falls(p) || in_cabin(p) {
         return hidden();
     }
     // Traînée laissée pendant la pose, vue depuis la caméra qui avance.

@@ -1019,6 +1019,10 @@ pub struct Scene3d {
     pub sky: Option<Sky>,
     /// Ciel vivant (phase 159) de la même entité, et l'environnement où il évolue.
     pub(crate) living: Option<(se_ecs::LivingSky, se_ecs::Environment)>,
+    /// Phase 194 : essuie-glaces en mouvement près de la caméra.
+    pub wipers: Vec<se_render::WiperArm>,
+    /// Phase 194 : du monde vers la boîte (−1 à 1) de la voiture où est la caméra.
+    pub cabin: Option<glam::Mat4>,
     /// Nuages vus par la caméra, tirés de `living` (voir [`Self::look_up`]).
     pub clouds: Option<se_render::CloudScene>,
     /// Étendues d'eau.
@@ -1520,6 +1524,8 @@ impl Scene3d {
         let seen_from = (origin + eye.as_dvec3(), origin);
         let mut clouds = models.living.scene(living, env, seen_from, continuous);
         (models.rain).pour(world, &mut clouds.water, seen_from, (alpha, continuous));
+        clouds.water.wipers.clone_from(&self.wipers);
+        clouds.water.cabin = self.cabin;
         se_look::weather_at(sky, (living, env), &clouds, (eye, origin));
         self.light = sky.light();
         self.clouds = Some(clouds);
@@ -1726,6 +1732,8 @@ where
         morph_weights: Vec::new(),
         sky: None,
         living: None,
+        wipers: Vec::new(),
+        cabin: None,
         clouds: None,
         water: Vec::new(),
         tanks: Vec::new(),

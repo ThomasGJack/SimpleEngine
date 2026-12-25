@@ -1699,6 +1699,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     // Courbure à l'écran (masque « arêtes » des couches, phase 74) : calculée avant toute
     // branche (les dérivées exigent un flot uniforme). Pareil pour la place du pixel sur la surface.
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
+    let own_step = mat2x3<f32>(dpdx(in.local_pos), dpdy(in.local_pos));
     var curv = 0.0;
     if LAYERS_AND_STYLE {
         curv = length(fwidth(in.normal)) / max(length(fwidth(in.world_pos)), 1e-4) * 0.25;
@@ -1829,6 +1830,25 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
     let roughness = soaked.roughness;
     n = normalize(mix(n, vec3<f32>(-soaked.slope.x, 1.0, -soaked.slope.y), soaked.puddle));
     base = vec4<f32>(soaked.base, s.base_color.a);
+    // Phase 194 : gouttes et buée sur une vitre qui voit le ciel d'un côté.
+    if shading == 4u && cloud_data.toward.w > 0.5 && (cloud_data.glass.x > 0.0 || ground_wet(in.world_pos) > 0.01)
+        && abs(n.y) < 0.985 && max(open_sky(in.world_pos + 0.4 * n, n), open_sky(in.world_pos - 0.4 * n, -n)) > 0.5 {
+        // Mètres par unité du modèle, arrondis : la dérivée tremble d'un pixel à l'autre.
+        let ratio = length(footprint[0]) / max(length(own_step[0]), 1e-7);
+        let metres = exp2(round(4.0 * log2(max(ratio, 1e-4))) * 0.25);
+        let face = abs(cross(own_step[0], own_step[1]));
+        let side = select(in.local_pos.x, in.local_pos.z, face.x > face.z);
+        let water = glass_rain(in.world_pos, vec2<f32>(side, in.local_pos.y) * metres, length(footprint[0]));
+        let right = normalize(vec3<f32>(n.z, 0.0, -n.x));
+        n = normalize(n + right * water.x + cross(n, right) * water.y);
+        let fog = 0.6 * cloud_data.glass.y;
+        // Une goutte montre le dehors à l'envers : le ciel en bas, le sol en haut.
+        let upside = mix(0.1, 1.0, smoothstep(0.45, -0.55, water.y));
+        let veil = max(0.42 * water.z, fog);
+        s.opacity = max(s.opacity, veil);
+        let shown = mix(0.9, upside, clamp(water.z / max(fog + water.z, 0.01), 0.0, 1.0));
+        base = vec4<f32>(mix(base.rgb, vec3<f32>(shown), clamp(veil * 3.0, 0.0, 1.0)), base.a);
+    }
     // Phase 71 : Myriade, calculé avant tout retour anticipé (les dérivées fines qui
     // partagent les rayons entre pixels voisins demandent un flot de contrôle uniforme).
     let myriade_on = myriade_active();
