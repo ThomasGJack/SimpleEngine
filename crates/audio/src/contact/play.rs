@@ -12,7 +12,7 @@ use se_matter::Library;
 use super::world::WorldRub;
 use super::{
     BodySpec, Burst, RATE, Rendered, RubKind, WorldSound, WorldSoundKind, blast, hiss, scrape,
-    shatter, strike,
+    shatter, step, strike_seen,
 };
 use crate::acoustics::{Acoustics, HearOptions, Listener, Source};
 use crate::engine::pcm;
@@ -27,7 +27,7 @@ const TAKES: u32 = 4;
 const LOUDER: f32 = 1.5;
 /// Chocs lancés au plus par image, et à la fois.
 const STARTS: usize = 8;
-const MAX_SHOTS: usize = 32;
+const MAX_SHOTS: usize = 100;
 /// Niveau joué à plein volume (dB à 1 m).
 const FULL_LEVEL: f32 = 100.0;
 /// Écart en décibels réels rendu par 20 dB à l'écoute : du pas au tonneau qui tombe, l'écart
@@ -256,7 +256,18 @@ impl ContactVoices {
                 pieces: b.pieces.clamp(1, 16).next_power_of_two(),
                 energy: 1.0,
             });
-            let extra = (step_of(sound.speed), take, burst.map(|b| b.pieces));
+            // Trois directions suffisent : de face, de biais, par la tranche.
+            let facing = sound.facing.map(|face| {
+                let toward = (listener.position - sound.position).normalize_or_zero();
+                (2.0 * face.dot(toward).abs()).round() / 2.0
+            });
+            let extra = (
+                sound.kind == WorldSoundKind::Step,
+                step_of(sound.speed),
+                take,
+                burst.map(|b| b.pieces),
+                facing.map(|f| (f * 2.0) as u8),
+            );
             // Explosions de même ordre d'énergie : même son, le niveau reste le leur.
             let explosion = (sound.kind == WorldSoundKind::Blast)
                 .then(|| step_of(sound.burst.map_or(0.0, |b| b.energy)));
@@ -284,16 +295,19 @@ impl ContactVoices {
                     };
                     let speed = 2.0_f32.powf(step_of(sound.speed) as f32 / 2.0);
                     let made = match burst {
-                        Some(burst) => shatter(&a, burst, take + 1),
-                        None => strike(&a, &b, speed, take + 1),
+                        Some(burst) => shatter(&a, burst, take + 1).render(),
+                        None if sound.kind == WorldSoundKind::Step => {
+                            step(&a, &b, speed, take + 1).render()
+                        }
+                        None => strike_seen(&a, &b, speed, take + 1, facing).render(),
                     };
-                    self.keep(key, made.render())
+                    self.keep(key, made)
                 }
             };
             if let Some((i, _)) = quietest {
                 engine.stop_voice(self.shots.swap_remove(i).voice);
             }
-            match engine.place(Bus::Effects, data.0, false, &hearing) {
+            match engine.place_shot(Bus::Effects, data.0, &hearing) {
                 Ok(voice) => self.shots.push(Shot {
                     voice,
                     source,

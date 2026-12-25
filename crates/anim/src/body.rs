@@ -390,7 +390,15 @@ fn advance_body(
     };
     let rig = Rig::new(&skeleton);
     let (origin, root) = crate::system::frame_of(world, entity);
-    let globals = base_pose(assets, &model.model, &skeleton, &e, 0.0).globals(&skeleton, root);
+    let globals = base_pose(
+        (world, assets),
+        &model.model,
+        &skeleton,
+        &e,
+        0.0,
+        (origin, root, 1.0),
+    )
+    .globals(&skeleton, root);
     let inverse = root.inverse();
     let forward = root.transform_vector3(Vec3::NEG_Z).normalize_or_zero();
     // Ragdoll en cours : les mains et le regard sont lâchés.

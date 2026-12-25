@@ -332,3 +332,84 @@ fn un_corps_mou_est_vu_a_sa_place_et_a_sa_forme() {
     }
     assert!(peak < LIMIT);
 }
+
+/// Phase 204 : verre trempé, fissure sous une charge et machine d'essai, vus par deux joueurs et
+/// par un troisième arrivé après.
+#[test]
+fn deux_joueurs_voient_les_memes_morceaux_et_les_memes_fissures() {
+    use se_destruction::Fissures;
+    use se_destruction::lab::TestBench;
+
+    let mut table = Table::new();
+    let port = table.game.net.local_addr().unwrap().port();
+    let mut screens: Vec<Screen> = (0..2).map(|i| Screen::new(port, i)).collect();
+    let pane = table.call(
+        "destruction_object",
+        json!({ "kind": "pane", "position": [-3, 0, -6], "size": [1, 1.2, 0.006],
+                "material": "glass_tempered" }),
+    );
+    let star = table.call(
+        "destruction_object",
+        json!({ "kind": "pane", "position": [0, 0, -6], "size": [1, 1.2, 0.006],
+                "material": "glass_laminated" }),
+    );
+    let bench = table.call(
+        "test_bench",
+        json!({ "material": "glass", "trial": "bending", "position": [4, 0, -6],
+                "duration": 1.5 }),
+    );
+    let peak = live(&mut table, &mut screens, 2.5);
+    for id in [&pane["id"], &star["id"]] {
+        table.call(
+            "destruction_hit",
+            json!({ "id": id, "mass": 1, "speed": 14 }),
+        );
+    }
+    let peak = peak.max(live(&mut table, &mut screens, 7.0));
+    println!("débit au plus fort : {:.1} Ko/s", peak as f32 / 1024.0);
+    assert!(peak < LIMIT, "{peak} octets/s");
+    screens.push(Screen::new(port, 99));
+    live(&mut table, &mut screens, 3.0);
+
+    let ids = [&pane["id"], &star["id"], &bench["id"]].map(|id| {
+        let id = se_command::EntityId(id.as_u64().unwrap());
+        let entity = se_command::entity_by_id(&mut table.game.engine.world, id).unwrap();
+        (
+            entity,
+            table.game.engine.world.get::<NetId>(entity).unwrap().0,
+        )
+    });
+    let truth = &table.game.engine.world;
+    for (i, s) in screens.iter().enumerate() {
+        let world = &s.engine.world;
+        for (entity, id) in ids {
+            let seen = s.net.mirror_entity(id).unwrap();
+            assert_eq!(world.get::<Fissures>(seen), truth.get::<Fissures>(entity));
+            assert_eq!(world.get::<TestBench>(seen), truth.get::<TestBench>(entity));
+            let (a, b) = (world.get::<Rubble>(seen), truth.get::<Rubble>(entity));
+            assert_eq!(a, b, "écran {i}");
+            let (Some(a), Some(b)) = (a, b) else { continue };
+            let (a, b) = (Pattern::new(a), Pattern::new(b));
+            assert_eq!(a.shards.len(), b.shards.len());
+            assert!(
+                a.shards
+                    .iter()
+                    .zip(&b.shards)
+                    .all(|(a, b)| a.center == b.center)
+            );
+            let seen = world.get::<RubbleShards>(seen).unwrap();
+            for shard in &truth.get::<RubbleShards>(entity).unwrap().loose {
+                let there = seen.loose.iter().find(|s| s.shard == shard.shard).unwrap();
+                let gap = there.position.distance(shard.position);
+                assert!(gap < 0.1, "écran {i}, morceau {} : {gap} m", shard.shard);
+            }
+        }
+    }
+    assert!(truth.get::<Rubble>(ids[0].0).is_some(), "trempé entier");
+    assert!(truth.get::<Rubble>(ids[1].0).is_none(), "feuilleté tombé");
+    assert!(!truth.get::<Fissures>(ids[1].0).unwrap().cracks.is_empty());
+    assert!(
+        truth.get::<Rubble>(ids[2].0).is_some(),
+        "éprouvette entière"
+    );
+}

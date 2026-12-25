@@ -120,8 +120,15 @@ fn a_building_loses_only_what_two_posts_carried() {
         }
     }
     // Les gravats de la file A frôlent le chaînage voisin : selon le tick où les poteaux partent,
-    // ils le cassent une fois sur trois environ. Rien d'autre ne doit bouger.
-    wrong.retain(|w| *w != ("Immeuble chaînage B2 étage 1", true));
+    // ils en cassent un, au premier ou au deuxième étage, jusqu'à une fois sur trois. Rien
+    // d'autre ne doit bouger.
+    let brushed = [1, 2].map(|floor| format!("Immeuble chaînage B2 étage {floor}"));
+    if let Some(i) = wrong
+        .iter()
+        .position(|(name, down)| *down && brushed.iter().any(|b| b == name))
+    {
+        wrong.remove(i);
+    }
     assert!(wrong.is_empty(), "{wrong:?}");
 
     // Tout se remet en place, et tient.

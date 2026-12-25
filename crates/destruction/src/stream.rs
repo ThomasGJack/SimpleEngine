@@ -55,7 +55,7 @@ const JUMP: f32 = 2.0;
 enum Sent {
     Held,
     Gone,
-    Resting,
+    Resting(Vec3, Quat),
     Flying(Flight, u32),
 }
 
@@ -416,7 +416,17 @@ fn wish_shards(
         let wish = match (state, known) {
             (Now::Held, Sent::Held) | (Now::Gone, Sent::Gone) => None,
             (Now::Held | Now::Gone, _) => Some(certain(MARK, far(now.center))),
-            (Now::Loose(s, _), Sent::Resting) if s.resting => None,
+            // Poussé puis reposé avant qu'on ait pu le dire : sa dernière place serait fausse.
+            (Now::Loose(s, _), Sent::Resting(at, turn))
+                if s.resting
+                    && gap(
+                        (*at, *turn),
+                        (s.position, Quat::from_array(s.rotation)),
+                        now.radius[i],
+                    ) < TOLERANCE.0 =>
+            {
+                None
+            }
             (Now::Loose(s, _), _) if s.resting => Some(certain(RESTING, far(s.position))),
             (Now::Loose(s, _), Sent::Flying(flight, at)) => {
                 let age = tick.wrapping_sub(*at) as f32 * dt;
@@ -591,7 +601,7 @@ fn serve(
             *slot = match news {
                 ShardNews::Held => Sent::Held,
                 ShardNews::Gone => Sent::Gone,
-                ShardNews::Resting(..) => Sent::Resting,
+                ShardNews::Resting(p, q) => Sent::Resting(p, q),
                 ShardNews::Flying(f) => Sent::Flying(f, tick),
             };
         }

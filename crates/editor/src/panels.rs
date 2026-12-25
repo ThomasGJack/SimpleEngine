@@ -23,6 +23,7 @@ use crate::thumbs::Thumbs;
 use crate::tutorial::Target;
 use crate::viewport::Viewport;
 
+mod blind;
 mod body;
 mod brain;
 mod cine;
@@ -35,6 +36,7 @@ mod electric;
 mod fidelity;
 mod gas;
 mod heat;
+mod heavens;
 mod layers;
 mod liquid;
 mod lives;
@@ -48,6 +50,7 @@ mod smoke_fire;
 mod structure;
 mod talk;
 mod wind;
+pub use blind::BlindPanel;
 pub use brain::BrainPanel;
 pub use cine::CinePanel;
 pub use collab::CollabWindow;
@@ -386,6 +389,7 @@ pub struct EditorUi {
     liquid: liquid::LiquidPicker,
     /// Section « Ciel et météo ».
     sky: sky::SkySection,
+    heavens: heavens::HeavensSection,
     /// Puissance choisie dans la section « Chaleur et feu » (W).
     heat_watts: f32,
     /// Appareil d'où part le câble en cours de pose.
@@ -438,6 +442,8 @@ pub struct EditorUi {
     pub deploy: DeployWindow,
     /// Panneau « Fidélité » (phase 192).
     pub fidelity: FidelityPanel,
+    /// Essai « lequel est le vrai ? » (phase 195).
+    pub blind: BlindPanel,
     /// Fenêtre « Joueurs et plantages » (phase 164).
     pub players: PlayersWindow,
     /// Panneau cinématique.
@@ -557,6 +563,7 @@ impl Default for EditorUi {
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
+            heavens: heavens::HeavensSection::default(),
             heat_watts: 1000.0,
             cable_from: None,
             json_buffers: std::collections::HashMap::new(),
@@ -589,6 +596,7 @@ impl Default for EditorUi {
             pixel: PixelPanel::default(),
             deploy: DeployWindow::default(),
             fidelity: FidelityPanel::default(),
+            blind: BlindPanel::default(),
             players: PlayersWindow::default(),
             cine: CinePanel::default(),
             reflection: ReflectionPanel::default(),
@@ -1970,6 +1978,7 @@ impl Viewer<'_> {
             .serialize_entity(&self.state.engine.world, entity)
             .unwrap_or_default();
         self.inspector_header(ui, id, entity, &components);
+        self.bench_ui(ui, id, entity);
 
         let mut remove = None;
         for (name, value) in inspector_order(&components) {

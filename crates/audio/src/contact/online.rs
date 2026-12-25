@@ -8,6 +8,8 @@ use se_ecs::world::World;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(test)]
+use super::Support;
 use super::play::{reach, reach_of};
 use super::{BodySpec, Burst, Explosion, WorldRub, WorldSound, WorldSoundKind, WorldSounds};
 
@@ -333,6 +335,7 @@ impl WorldSoundFeed {
                     seed: u32::from(*seed),
                     source: None,
                     burst: None,
+                    facing: None,
                 },
             ));
         }
@@ -354,6 +357,7 @@ impl WorldSoundFeed {
                         pieces: u32::from(*pieces),
                         energy,
                     }),
+                    facing: None,
                 },
             ));
         }
@@ -441,6 +445,8 @@ mod tests {
             outline: Outline::Box(Vec3::splat(0.5)),
             mass,
             wall: None,
+            support: Support::Free,
+            fill: 0.0,
         }
     }
 
@@ -455,6 +461,7 @@ mod tests {
             seed: 7,
             source: None,
             burst: None,
+            facing: None,
         }
     }
 

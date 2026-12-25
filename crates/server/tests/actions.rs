@@ -662,3 +662,48 @@ fn a_forged_shot_is_refused_and_reported() {
     assert_eq!(found[0].kind.name(), "impossible_action", "{found:?}");
     assert!(guard.detections(Some("Ana")).is_empty());
 }
+
+/// Phase 190 : à 150 ms d'aller-retour, Ana voit Bob marcher puis s'arrêter sur ses pieds, sans
+/// qu'ils glissent, et lui aussi se voit bien marcher.
+#[test]
+fn feet_of_other_players_do_not_slide() {
+    const IMAGE: Duration = Duration::from_millis(16);
+    let mut s = Stage::new(&["Ana", "Bob"]);
+    let bob = s.players[1].id();
+    let mut films = [None, None];
+    let begin = Instant::now();
+    let mut next = begin;
+    while begin.elapsed().as_secs_f32() < 5.0 {
+        s.game.poll();
+        std::thread::sleep(Duration::from_millis(1));
+        if Instant::now() < next {
+            continue;
+        }
+        next += IMAGE;
+        let forward = i8::from(begin.elapsed().as_secs_f32() < 3.0);
+        s.players[0].frame(MoveInput::default());
+        s.players[1].frame(MoveInput::new(forward, 0));
+        for (p, film) in s.players.iter().zip(&mut films) {
+            let world = &p.session.engine.world;
+            let e = p.session.net.mirror_entity(bob).unwrap();
+            assert!(world.get::<se_anim::Stride>(e).is_some(), "foulée reçue");
+            let pose = se_anim::evaluate_entity(world, e, 0.0, None).unwrap();
+            let recorder = film.get_or_insert_with(|| {
+                let sole = world
+                    .resource::<se_anim::AnimAssets>()
+                    .sole(&world.get::<Model3d>(e).unwrap().model);
+                se_anim::gait::GaitRecorder::new(pose.skeleton.clone(), sole, IMAGE.as_secs_f32())
+                    .unwrap()
+            });
+            let level = pose.root.w_axis.y;
+            recorder.push(&pose.globals, pose.root, pose.origin, &|_| level);
+        }
+    }
+    for (film, who) in films.into_iter().zip(["Ana", "Bob"]) {
+        let r = film.unwrap().report().unwrap();
+        println!("vu par {who} : {r:?}");
+        assert!(r.footfalls.len() >= 4, "{who} : {r:?}");
+        assert!(r.climb_m.abs() < 0.1, "{who} : debout à la fin");
+        assert!(r.worst_slip_cm <= 1.0, "{who} : {r:?}");
+    }
+}

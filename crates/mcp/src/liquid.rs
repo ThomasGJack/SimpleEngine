@@ -5,8 +5,9 @@
 
 use se_command::EntityId;
 use se_liquid::{
-    Plan, SpillRequest, describe_drops, describe_flows, describe_optics, describe_state,
-    flow_command, gate_command, source_command, spill_command, surface_command, tank_command,
+    Plan, SpillRequest, describe_cost, describe_drops, describe_flows, describe_optics,
+    describe_state, flow_command, gate_command, source_command, spill_command, surface_command,
+    tank_command,
 };
 use serde_json::{Map, Value, json};
 
@@ -90,7 +91,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_state",
-            description: "Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse. Pour chaque étendue qui coule (`flows`) : volume, surface mouillée, profondeur et vitesse les plus fortes, entrées, sorties et pertes (toujours nulles). `worn_grounds` : volume creusé et déposé de chaque terrain que l'eau use. `points` : profondeur et courant à ces endroits. `id` : une seule cuve, étendue ou objet. Avancez le jeu avec `step` avant de mesurer.",
+            description: "Mesure les liquides au dernier tick : litres et hauteur de chaque couche d'une cuve, débit du tube (L/min, vitesse, nombre de Reynolds, régime), et pour chaque objet plongé la part immergée, la poussée d'Archimède et la vitesse. Pour chaque étendue qui coule (`flows`) : volume, surface mouillée, profondeur et vitesse les plus fortes, entrées, sorties et pertes (toujours nulles). `worn_grounds` : volume creusé et déposé de chaque terrain que l'eau use. `points` : profondeur et courant à ces endroits. `cost` : temps du calcul des liquides versés ou qui tombent dans toute la scène, par tick et ramené à une image à 60 images par seconde (`late` : le calcul ne tient plus dans le tick) ; il tourne à côté de l'image. `id` : une seule cuve, étendue ou objet. Avancez le jeu avec `step` avant de mesurer.",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -146,7 +147,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_source",
-            description: "Crée une source, un tuyau percé ou une pompe dans une étendue `liquid_flow` (sans `id`), ou la modifie (`id`). `liters_per_second` : débit (défaut 10), négatif pour pomper ; `into` : cuve que la pompe remplit, ou entité près de laquelle elle rejette ; `radius` en mètres ; `open: false` arrête. `jet` : vitesse de sortie en m/s ([X, Y, Z]) ; le liquide tombe alors en gouttes (robinet, tuyau percé, gouttière), remplit un seau ou une cuve, s'étale au sol ; `radius` est celui du trou (défaut 0,01). `from` : cuve percée ; le débit et la vitesse viennent de la hauteur du liquide au-dessus du trou, `jet` donne la direction, et la cuve se vide. `liquid` : liquide du jet (défaut eau) ; `celsius` : sa température, qui change sa viscosité (miel : 4 fois plus fluide à 30 °C qu'à 20 °C).",
+            description: "Crée une source, un tuyau percé ou une pompe dans une étendue `liquid_flow` (sans `id`), ou la modifie (`id`). `liters_per_second` : débit (défaut 10), négatif pour pomper ; `into` : cuve que la pompe remplit, ou entité près de laquelle elle rejette ; `radius` en mètres ; `open: false` arrête. `jet` : vitesse de sortie en m/s ([X, Y, Z]) ; le liquide tombe alors en gouttes (robinet, tuyau percé, gouttière), remplit un seau ou une cuve, s'étale au sol ; `radius` est celui du trou (défaut 0,01). `from` : cuve percée ; le débit et la vitesse viennent de la hauteur du liquide au-dessus du trou, `jet` donne la direction, et la cuve se vide. `liquid` : liquide du jet (défaut eau) ; donné sans `jet`, le filet tombe tout droit, avec un débit et une grosseur qui vont ensemble (« verse du miel » : `position` et `liquid` suffisent) ; `celsius` : sa température, qui change sa viscosité (miel : 4 fois plus fluide à 30 °C qu'à 20 °C).",
             schema: object(
                 json!({
                     "id": { "type": "integer", "minimum": 1 },
@@ -186,7 +187,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "liquid_pour",
-            description: "Verse un seau d'un coup à cet endroit, ou en retire (`liters` négatif). Sur un sol sec, une petite étendue fine est créée toute seule ; `liquid` choisit alors le liquide (défaut eau). `radius` en mètres (défaut 0,5). Tenu à plus de 30 cm du sol, au-dessus d'une cuve, ou lancé (`velocity`, en m/s), le seau (60 L au plus) tombe en vraies gouttes qui éclaboussent, puis s'étalent. Annulable.",
+            description: "Verse un seau d'un coup à cet endroit, ou en retire (`liters` négatif). Sur un sol sec, une petite étendue fine est créée toute seule ; `liquid` choisit alors le liquide (défaut eau). `radius` en mètres (défaut 0,5). Un verre d'eau (5 L au plus) ou un liquide épais (miel, boue, lave), tenu à plus de 30 cm du sol, au-dessus d'une cuve, ou lancé (`velocity`, en m/s), le seau (60 L au plus) tombe en vraies gouttes qui éclaboussent, puis s'étalent. Annulable.",
             schema: object(
                 json!({
                     "position": vec3,
@@ -260,6 +261,8 @@ impl ToolContext<'_> {
                 state["flows"] = flows["flows"].clone();
                 state["worn_grounds"] = flows["worn_grounds"].clone();
                 state["drops"] = describe_drops(&mut self.engine.world, id);
+                let tick = self.engine.step().as_secs_f32();
+                state["cost"] = describe_cost(&mut self.engine.world, tick);
                 state["points"] = flows["points"].clone();
                 let count = |key: &str| state[key].as_array().map_or(0, Vec::len);
                 let summary = format!(

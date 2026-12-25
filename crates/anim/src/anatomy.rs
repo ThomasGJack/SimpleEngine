@@ -7,14 +7,24 @@
 //! - Amplitudes : mesures du CDC, « Normal Joint Range of Motion Study » (hommes de 20 à 44
 //!   ans) pour la hanche, le genou, la cheville, l'épaule et le coude en flexion et
 //!   extension ; les autres viennent du tableau 3.5.1 « Average ranges of joint movements »
-//!   du ministère australien des anciens combattants (clik.dva.gov.au), comme le relevé du
-//!   pied en appui (20°). Colonne : 60° de flexion au lieu de 90°, car le bassin du
-//!   squelette fait le reste à la hanche.
+//!   du ministère australien des anciens combattants (clik.dva.gov.au). Colonne : 60° de
+//!   flexion au lieu de 90°, car le bassin du squelette fait le reste à la hanche.
+//! - Amplitudes revues en phase 190, parce que l'ancienne valeur coupait la marche, la course
+//!   ou l'escalier d'une personne : relevé du pied en charge 40° (J. Calatayud et coll.,
+//!   *Int J Sports Phys Ther* 10(2), 2015 : 40,6 ± 5,2°, 26 hommes ; 20° est la valeur pied
+//!   en l'air) ; hanche en arrière 23° (S. Svenningsen et coll., *Acta Orthop Scand* 60(1),
+//!   1989 : 23°, de 16 à 30°) ; pied tourné par rapport à la cuisse, porté ici par la
+//!   cheville car le genou est une charnière : 25° vers l'intérieur, 45° vers l'extérieur
+//!   (B. Zarins et coll., *Am J Sports Med* 11, 1983, genou plié de 30 à 90°) ; angle de
+//!   portage du coude 11° (A. Amis et J. Miller, *Clin Rheum Dis* 8(3), 1982).
 //! - Force : couple isométrique maximal moyen chez l'homme, T. Harbo et coll., *European
 //!   Journal of Applied Physiology* 112, 2012 (178 sujets sains) : épaule 61 N·m, coude 51,
 //!   poignet 25, flexion de hanche 156, extension du genou 247, relevé du pied 44 ;
 //!   extension de hanche 141 (PMC7077068). Les autres (tronc, cou, flexion du genou,
 //!   extension du pied) ne viennent pas d'une table : ordres de grandeur, marqués « estimé ».
+
+/// Angle de portage du coude (degrés) : l'avant-bras s'écarte un peu de l'axe du bras.
+pub(crate) const CARRYING: f32 = 11.0;
 
 /// Masse du corps de référence (kg).
 pub const BODY_MASS: f32 = 75.0;
@@ -158,10 +168,10 @@ impl BodyPart {
             // La pronation et la supination sont portées par le poignet.
             Self::Forearm => r([145.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             Self::Hand => r([70.0, 60.0, 20.0, 30.0, 77.0, 85.0]),
-            Self::Thigh => r([130.0, 17.0, 40.0, 20.0, 40.0, 50.0]),
+            Self::Thigh => r([130.0, 23.0, 40.0, 20.0, 40.0, 50.0]),
             Self::Shank => r([138.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             // Flexion = relever le pied ; écartement = éversion.
-            Self::Foot => r([20.0, 55.0, 20.0, 30.0, 0.0, 0.0]),
+            Self::Foot => r([40.0, 55.0, 20.0, 30.0, 25.0, 45.0]),
         })
     }
 

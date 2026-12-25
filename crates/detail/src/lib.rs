@@ -55,7 +55,7 @@ pub use clock::{Beat, Rhythm, balance};
 pub use eye::{Eye, touch_error};
 pub use law::{Law, MAX_LEVELS};
 pub use plan::{Detail, Pool, Spec, SystemId};
-pub use report::{DetailReport, Other, PoolReport, SystemReport};
+pub use report::{DetailReport, Other, PoolReport, SystemReport, announce};
 pub use settings::{
     DetailRequest, DetailSettings, Limit, Plan, describe, install_detail,
     register_detail_components, settings_command, settle, with_detail,

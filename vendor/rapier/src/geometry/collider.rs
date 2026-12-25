@@ -99,6 +99,12 @@ impl Collider {
         self.changes.insert(ColliderChanges::DEFORMED);
     }
 
+    /// SimpleEngine: takes the shape of a soft-body surface collider out to deform it apart from the
+    /// set (`place` stands in for it), before [`Self::replace_deformed_shape`].
+    pub(crate) fn take_deformed_shape(&mut self, place: SharedShape) -> SharedShape {
+        core::mem::replace(&mut self.shape, place)
+    }
+
     /// Replaces the shape of a soft-body surface collider whose topology changed (a tear), as a
     /// deformation: no narrow-phase pair workspace invalidation, no wake-up.
     pub(crate) fn replace_deformed_shape(&mut self, shape: SharedShape) {

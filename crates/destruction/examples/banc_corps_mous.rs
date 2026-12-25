@@ -2,7 +2,7 @@
 //! en calcul complet et en détail variable.
 //!
 //! `cargo run --release -p se_destruction --example banc_corps_mous [-- --seconds 20 --scene tas]`
-//! `FILS=1` borne la physique à un fil, `--trace` donne le coût de chaque seconde.
+//! `--only-variable` ne joue que le détail variable (profileur). `FILS=1` borne la physique à un fil, `--trace` donne le coût de chaque seconde.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stdout)]
 
@@ -201,6 +201,11 @@ fn main() {
         |s| vec![s],
     );
     for name in names {
+        if args.iter().any(|a| a == "--only-variable") {
+            let eased = play(&name, seconds, false, 0.0, trace);
+            println!("{name:<11} variable : {:8.1} ms en tout", eased.total);
+            continue;
+        }
         let full = play(&name, seconds, true, 0.0, trace);
         // Le même calcul lâché un dixième de millimètre plus haut : ce que vaut sa propre place finale.
         let nudged = play(&name, seconds, true, 1e-4, false);

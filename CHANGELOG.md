@@ -7,6 +7,14 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Marcher et courir comme une personne (phase 190).** Le composant `Stride` (« Marche réaliste ») suffit : le personnage marche, court, tourne, s'arrête et monte un escalier sans que ses pieds glissent, quelle que soit sa taille. Foulée, cadence, appuis et force au sol sont comparés aux mouvements captés d'une vraie personne. En ligne, les joueurs l'ont dès leur arrivée.
+- **Personnage réaliste ou nerveux, au choix.** `motion = "realistic"` (section `[character]`, composant `CharacterController` ou outil `walk_settings`) donne de l'élan, un arrêt en plusieurs pas et un ralentissement avant un virage serré ou dans un escalier. Le réglage de départ reste nerveux.
+- **« Ce personnage marche-t-il bien ? »** Outils MCP `anim_stride`, `gait_check` et `gait_watch`, fonctions Luau `anim.stride` et `anim.gait`, composant `GaitProbe` : tableau de mesures, ce qui cloche en clair et capture.
+- **Casser comme en laboratoire (phase 204).** Une machine d'essai à poser dans la scène tire, écrase, plie ou frappe une matière, et trace sa courbe à côté de la valeur publiée. « Casse cette planche au banc et montre la courbe » suffit. Outils `test_bench` et `material_test`, `destruction.bench` et `destruction.test` en Luau, menu **Autres > Machine d'essai**.
+- **Trois verres.** Ordinaire en longs éclats, trempé (`glass_tempered`) en petits dés d'un coup, feuilleté (`glass_laminated`) qui se fissure en étoile et reste en place.
+- **Des fissures avant la rupture.** Elles naissent là où la matière travaille le plus, avancent avec la charge et s'arrêtent avec elle. Des coups répétés usent un objet jusqu'à la casse.
+- **Le sens du fil du bois** compte : fort en long, faible en travers (`grain`).
+- **Un budget de temps commun, et des calculs qui se concentrent là où cela compte.** Une simulation se découpe en zones, chacune au détail que l'œil ou le choc réclame ; quand le temps manque, tous les systèmes cèdent un peu, jamais un seul. « Garde la physique sous 3 ms » suffit : l'IA pose la limite et dit ce qui a été allégé, avec l'erreur. Panneau **Profileur**, outils MCP `detail_settings`, `detail_state` et `detail_show` (vue en couleurs), module Luau `detail`, bouton « tout calculer ». L'image, les scripts, l'animation, le son et les mini IA y annoncent leur coût.
 - **Des corps en chair.** Un personnage qui tombe s'écrase au sol, ballotte et reprend sa forme : cuisses, ventre et dos cèdent là où ils touchent, sans traverser le sol. Ses muscles gonflent quand ils se tendent. Tous les personnages en profitent sans réglage, modèles importés compris ; corpulence et fermeté se règlent.
 - **Sept chutes de référence prêtes à lancer** : trébuchement, poussée, malaise, escalier, chute à plat, saut et roulade, pente. « Fais tomber ce personnage dans l'escalier et montre ses muscles » monte la scène, la joue et donne la force au sol, la vitesse du bassin et l'écrasement de la chair, comparés à une vidéo.
 - **Voir l'intérieur d'un corps** : muscles colorés selon leur tension, os et articulations selon leur butée, carte de déformation, vues côte à côte et film au ralenti. Par l'IA (`body_study`, `body_views`, `body_film`), en Luau (`body.study`) ou dans la section **Corps** de l'inspecteur.
@@ -15,6 +23,12 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Un objet peut partir plus tard qu'il ne glisse** : `sliding_friction` d'un `Collider3d`, en plus de `friction`.
 - **Objets creux** : `hollow` d'un `Collider3d`, de 0 (plein) à 1 (ballon, tuyau). Le poids ne change pas, l'objet est plus dur à faire tourner.
 - **Traînée mesurée** : le composant `ImposedDrag` donne à un objet son vrai coefficient de traînée, dans l'air et dans l'eau.
+- **Le vrai ciel d'une ville et d'une date.** Soleil, lune, planètes et étoiles sont à leur place, de 1950 à 2100, avec les phases de la lune, les éclipses, la voie lactée et les étoiles filantes des bonnes nuits. Une ville et une date suffisent : section « Ciel réel » de l'inspecteur, ou outil `place_sky`. `visible_sky` dit ce qu'on voit à l'œil nu.
+- **Des nuits qui suivent la lune.** Clair de lune avec ses ombres, nuit noire sans lune, ciel pâli par la lumière des villes, bleu du crépuscule. Les scènes sans ville choisie gardent leur lumière de nuit.
+- **Des mondes inventés** : autre soleil, une ou deux lunes avec leurs phases (`set_heavens`).
+- **L'eau qui tombe d'un bord devient une vraie chute.** Une nappe qui passe une marche tombe en volume, éclabousse, puis redevient une nappe, sans perdre d'eau. L'eau d'un seau posé dans une flaque reste dans le seau.
+- **Verser un liquide sans rien régler.** « Verse du miel ici » : l'endroit et le nom suffisent, pour un filet comme pour un pot renversé. Un second liquide peut être versé à côté du premier.
+- **Le coût des liquides se lit par MCP** : `cost` dans `liquid_state`, par tick et par image.
 - **Une voiture dont toute la mécanique bouge.** Vilebrequin, bielles, soupapes, turbo, pignons de la boîte, crémaillère et bras de suspension s'animent d'après les noms des pièces du modèle, au vrai régime et au vrai braquage. Portières, vitres, capot, coffre, essuie-glaces et boutons aussi. Une vue transparente et un ralenti jusqu'à mille fois montrent l'intérieur. Outil MCP `vehicle_equip`, fonctions Luau `vehicle.equip`, `vehicle.equipment` et `vehicle.control_at` ; mode d'emploi dans la page « Mécanique visible » du wiki.
 - **Une voiture comparée à une référence, roue par roue.** La nouvelle berline `propulsion` du catalogue refait les cinq essais d'une vidéo de référence : accélération, freinage, braquage, virages et dos-d'âne. « Compare cette voiture à la référence » rend le tableau des 46 mesures, par l'IA, en Luau ou dans l'atelier de l'éditeur, avec la courbe de chaque roue.
 - **La charge de chaque roue à l'écran** (touche F4) : une flèche par roue, et les axes de braquage qui se croisent au centre du virage. `vehicle_status` et `vehicle.wheels` donnent les mêmes mesures.
@@ -29,19 +43,32 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Des objets mous moins chers à calculer.** Un objet mou ne recalcule que ce qui a changé, et le budget de temps commun choisit la précision de chacun.
 - **Un budget de temps pour les simulations.** « Garde la physique sous 3 ms » : l'IA pose la limite et répond ce qu'elle allège et l'erreur que cela coûte, ou dit que la limite est impossible à tenir. Même réglage en Luau (`detail.settings`) et en haut du panneau **Profileur**, avec **Tout calculer** pour comparer à la référence et une vue en couleurs du détail de chaque objet. Outils MCP `detail_settings`, `detail_state` et `detail_show`.
 
+- **Des sons comparés à de vrais objets.** « Compare le bruit de ce verre à la référence » (`sound_reference`) juge le calcul contre six objets frappés en laboratoire, et rend l'écart, les deux spectres et les deux sons. Le même outil juge vos propres enregistrements d'objets, de pas et de moteurs, posés dans `references/sons` avec une courte fiche.
+- **« Lequel est le vrai ? »** : dans le panneau « Fidélité », dix paires à écouter, l'enregistrement contre le calcul. L'IA prépare le même essai avec `sound_blind_test`.
+- **Des pas qui ont un talon, une pointe, une semelle et un poids.** Le composant `ContactSound` d'un personnage règle la semelle (`material`) et le poids (`weight`) ; un plancher résonne sous le corps, une dalle non.
+- **Un verre plein sonne plus grave** : `fill` d'un `ContactSound`, de 0 à 1.
+
 ### Modifié
-- **Cent voitures réalistes demandent trois fois moins de calculs.** Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+- **Cent voitures réalistes demandent trois fois moins de calculs**, et 1,5 fois moins de temps sur un processeur à plusieurs cœurs. Chaque roue choisit la finesse de son calcul : fine sur une bosse, en glisse ou au blocage, plus large quand elle roule droit. Une voiture garée ne calcule plus rien.
+- **Le héros du modèle « Collecte 3D »** passe au `CharacterController` : il monte les marches, et son script est deux fois plus court.
+- **Limites des articulations revues** d'après des mesures publiées (hanche, cheville, pied) : une marche normale ne les dépasse plus.
+- **Objets mous deux à quatre fois plus rapides** (mesuré sur quatre cœurs de serveur) : chaque objet ne recalcule que ce qui a assez bougé, et les objets isolés se partagent entre les cœurs. Volume à moins de 0,04 % du calcul complet.
+- **Le bruit des chocs est plus juste.** Une plaque jetée vibre par ses bords libres : ses notes sont à 1 à 3 % près de celles mesurées, au lieu de 45 à 96 %. Un verre ou un bol sonne comme un verre. Un objet tenu, posé ou en vol s'éteint différemment, le choc lui-même s'entend, et une plaque est plus forte de face que par la tranche.
+- **Cent bruits de choc à la fois**, au lieu de 32, pour deux fois et demie moins de calculs : les 16 plus forts gardent tout leur relief au casque, les autres leur volume, leur distance et leur côté.
 
 ### Interne
+- **Protocole réseau 27** : composants `Fissures` et `TestBench`, découpe en dés, sens du fil.
 - **Une seule porte vers l'ECS (phase 218, étape 1).** Tous les crates passent par `se_ecs`, avec nos propres dérivations ; aucun comportement ne change. Dans une branche en cours : remplacer `bevy_ecs::` par `se_ecs::` dans le code et `bevy_ecs` par `se_ecs` dans les `Cargo.toml`.
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- Deux objets mous qui se touchaient ne donnaient pas le même résultat à chaque lancement ; il est maintenant identique, quel que soit le nombre de cœurs.
 - **Un corps couché au bord d'un décor ne repose plus sur un sol invisible.**
 - **Un corps dont l'appui cède continue de tomber** (caisse qui bascule, bord d'une marche) au lieu de se relever en glissant.
 - **Un objet en vol suit la parabole exacte.** Le solveur prenait un peu de retard dès le départ : un petit saut perdait jusqu'à 3 % de sa hauteur. Les rebonds aussi sont maintenant justes à 0,1 % près. Une partie (`.sesession`) enregistrée avant ce changement avec de la physique 3D ne se rejoue plus à l'identique : l'enregistrer de nouveau.
 - **Une caisse poussée d'un coup part à la bonne force.** Elle partait à 92 % de la force prévue par son frottement de départ.
 - **Un objet posé sans réglage a un poids crédible** : 100 kg par m³, ou celui de sa matière réelle, au lieu de 1. Il flottait presque dans l'air. Les scènes et les scripts existants gardent leurs valeurs.
+- **Liquides versés plus légers.** Leur finesse suit la taille à l'écran, le cœur utilise de plus grosses particules et la pression se calcule bien plus vite. Une flaque posée s'endort au lieu de trembler.
 - **Des objets mous empilés donnent toujours le même résultat.** Deux objets mous qui se touchaient pouvaient finir à des places différentes d'un lancement à l'autre ; le résultat est maintenant le même quel que soit le nombre de cœurs.
 - **Une ville se fige bien moins longtemps à l'ouverture.** La carte du vent se calcule sur tous les cœurs, quatre fois plus vite sur quatre cœurs, avec exactement le même vent.
 - **Des foules un peu plus légères.** Chaque piéton lit ses voisins rangés côte à côte en mémoire, sans rien changer à sa marche.

@@ -1,0 +1,305 @@
+version = 1
+id = "casse"
+title = "Casser comme en laboratoire"
+order = 65
+sheet = "docs/wiki/Casse-en-laboratoire.md"
+
+[[line]]
+id = "hoover-40-30"
+title = "Poutre de béton de 40 mm, entaille de 30 % : résistance"
+expected = 3.68
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-40-30"
+
+[[line]]
+id = "hoover-40-15"
+title = "Poutre de béton de 40 mm, entaille de 15 % : résistance"
+expected = 5.38
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-40-15"
+
+[[line]]
+id = "hoover-40-7"
+title = "Poutre de béton de 40 mm, entaille de 7,5 % : résistance"
+expected = 6.69
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-40-7"
+
+[[line]]
+id = "hoover-93-30"
+title = "Poutre de béton de 93 mm, entaille de 30 % : résistance"
+expected = 3.04
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-93-30"
+
+[[line]]
+id = "hoover-93-15"
+title = "Poutre de béton de 93 mm, entaille de 15 % : résistance"
+expected = 4.54
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-93-15"
+
+[[line]]
+id = "hoover-93-7"
+title = "Poutre de béton de 93 mm, entaille de 7,5 % : résistance"
+expected = 5.49
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-93-7"
+
+[[line]]
+id = "hoover-215-30"
+title = "Poutre de béton de 215 mm, entaille de 30 % : résistance"
+expected = 2.55
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-215-30"
+
+[[line]]
+id = "hoover-215-15"
+title = "Poutre de béton de 215 mm, entaille de 15 % : résistance"
+expected = 3.68
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-215-15"
+
+[[line]]
+id = "hoover-215-7"
+title = "Poutre de béton de 215 mm, entaille de 7,5 % : résistance"
+expected = 4.59
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-215-7"
+
+[[line]]
+id = "hoover-500-30"
+title = "Poutre de béton de 500 mm, entaille de 30 % : résistance"
+expected = 1.88
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-500-30"
+
+[[line]]
+id = "hoover-500-15"
+title = "Poutre de béton de 500 mm, entaille de 15 % : résistance"
+expected = 2.93
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-500-15"
+
+[[line]]
+id = "hoover-500-7"
+title = "Poutre de béton de 500 mm, entaille de 7,5 % : résistance"
+expected = 3.63
+unit = "MPa"
+tolerance = "15 %"
+source = "Hoover et Bažant (2013), 12 poutres entaillées"
+probe = "lab"
+measure = "hoover-500-7"
+
+[[line]]
+id = "garcia-80"
+title = "Poutre de béton de 80 mm, entaille de 25 % : résistance"
+expected = 3.61
+unit = "MPa"
+tolerance = "15 %"
+source = "García-Álvarez, Gettu et Carol (2012)"
+probe = "lab"
+measure = "garcia-80"
+
+[[line]]
+id = "garcia-160"
+title = "Poutre de béton de 160 mm, entaille de 25 % : résistance"
+expected = 2.66
+unit = "MPa"
+tolerance = "15 %"
+source = "García-Álvarez, Gettu et Carol (2012)"
+probe = "lab"
+measure = "garcia-160"
+
+[[line]]
+id = "garcia-320"
+title = "Poutre de béton de 320 mm, entaille de 25 % : résistance"
+expected = 2.36
+unit = "MPa"
+tolerance = "15 %"
+source = "García-Álvarez, Gettu et Carol (2012)"
+probe = "lab"
+measure = "garcia-320"
+
+[[line]]
+id = "energie-fissure"
+title = "Énergie prise par une fissure du béton"
+expected = 72.5
+unit = "J/m²"
+tolerance = "10 %"
+source = "Hoover et Bažant (2013)"
+probe = "lab"
+measure = "energie-fissure"
+
+[[line]]
+id = "travail-wood_pine_loblolly"
+title = "Travail avant rupture : pin à encens"
+expected = 72.0
+unit = "kJ/m³"
+tolerance = "34 %"
+source = "Wood Handbook, tableau 5-3a ; varie de 34 % d'un arbre à l'autre"
+probe = "lab"
+measure = "travail-wood_pine_loblolly"
+
+[[line]]
+id = "travail-wood_pine_longleaf"
+title = "Travail avant rupture : pin des marais"
+expected = 81.0
+unit = "kJ/m³"
+tolerance = "34 %"
+source = "Wood Handbook, tableau 5-3a ; varie de 34 % d'un arbre à l'autre"
+probe = "lab"
+measure = "travail-wood_pine_longleaf"
+
+[[line]]
+id = "travail-wood_pine_ponderosa"
+title = "Travail avant rupture : pin ponderosa"
+expected = 49.0
+unit = "kJ/m³"
+tolerance = "34 %"
+source = "Wood Handbook, tableau 5-3a ; varie de 34 % d'un arbre à l'autre"
+probe = "lab"
+measure = "travail-wood_pine_ponderosa"
+
+[[line]]
+id = "travail-wood_pine_eastern_white"
+title = "Travail avant rupture : pin blanc"
+expected = 47.0
+unit = "kJ/m³"
+tolerance = "34 %"
+source = "Wood Handbook, tableau 5-3a ; varie de 34 % d'un arbre à l'autre"
+probe = "lab"
+measure = "travail-wood_pine_eastern_white"
+
+[[line]]
+id = "travail-wood_oak_red_northern"
+title = "Travail avant rupture : chêne rouge"
+expected = 100.0
+unit = "kJ/m³"
+tolerance = "34 %"
+source = "Wood Handbook, tableau 5-3a ; varie de 34 % d'un arbre à l'autre"
+probe = "lab"
+measure = "travail-wood_oak_red_northern"
+
+[[line]]
+id = "travail-wood_spruce_sitka"
+title = "Travail avant rupture : épicéa de Sitka"
+expected = 65.0
+unit = "kJ/m³"
+tolerance = "34 %"
+source = "Wood Handbook, tableau 5-3a ; varie de 34 % d'un arbre à l'autre"
+probe = "lab"
+measure = "travail-wood_spruce_sitka"
+
+[[line]]
+id = "morceaux-trempe"
+title = "Verre trempé à 100 MPa : morceaux dans 50 × 50 mm"
+expected = 93.0
+unit = "morceaux"
+tolerance = "20 %"
+source = "Mognato et al. (2011) : 4,5·σ − 357"
+probe = "lab"
+measure = "morceaux-trempe"
+
+[[line]]
+id = "pine-flexion"
+title = "Pin blanc en flexion : résistance"
+expected = 59.0
+unit = "MPa"
+tolerance = "10 %"
+source = "résistance mesurée, Wood Handbook"
+probe = "lab"
+measure = "pine-flexion"
+
+[[line]]
+id = "pine-compression"
+title = "Pin blanc en compression : résistance"
+expected = 33.1
+unit = "MPa"
+tolerance = "10 %"
+source = "résistance mesurée, Wood Handbook"
+probe = "lab"
+measure = "pine-compression"
+
+[[line]]
+id = "concrete-flexion"
+title = "Béton en flexion : résistance"
+expected = 5.25
+unit = "MPa"
+tolerance = "15 %"
+source = "EN 1992-1-1, 3.23 : petite poutre"
+probe = "lab"
+measure = "concrete-flexion"
+
+[[line]]
+id = "concrete-compression"
+title = "Béton en compression : résistance"
+expected = 43.5
+unit = "MPa"
+tolerance = "15 %"
+source = "résistance mesurée du béton"
+probe = "lab"
+measure = "concrete-compression"
+
+[[line]]
+id = "glass-flexion"
+title = "Verre ordinaire en flexion : résistance"
+expected = 41.0
+unit = "MPa"
+tolerance = "10 %"
+source = "résistance mesurée du verre à vitre"
+probe = "lab"
+measure = "glass-flexion"
+
+[[line]]
+id = "glass_tempered-flexion"
+title = "Verre trempé en flexion : résistance"
+expected = 171.0
+unit = "MPa"
+tolerance = "20 %"
+source = "Mognato et al. (2011) : 1,11·trempe + 60 MPa"
+probe = "lab"
+measure = "glass_tempered-flexion"
+
+[[line]]
+id = "steel-traction"
+title = "Acier de construction en traction : résistance"
+expected = 360.0
+unit = "MPa"
+tolerance = "10 %"
+source = "EN 10025-2, S235JR"
+probe = "lab"
+measure = "steel-traction"

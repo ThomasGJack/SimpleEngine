@@ -26,7 +26,7 @@ struct Nature {
     // xy : vent (X, Z) en m/s ; z : 1 s'il neige ; w : éclair d'un ciel simple (0..1),
     // ou, en négatif, lueur des éclairs d'un ciel vivant.
     wind: vec4<f32>,
-    // rgb : teinte saisonnière du feuillage ; w : éclat des étoiles (0 le jour et au crépuscule).
+    // rgb : teinte saisonnière du feuillage.
     tint: vec4<f32>,
     // rgb : couleur du brouillard (horizon) ; w : hauteur caractéristique du brouillard.
     fog_color: vec4<f32>,
@@ -41,6 +41,10 @@ struct Nature {
     planet: vec4<f32>,
     planet_turn: vec4<f32>,
     planet_air: vec4<f32>,
+    // Phase 211. rgb : lueur du ciel de nuit ; w : aplatissement du soleil par la réfraction.
+    night: vec4<f32>,
+    // rgb : couleur et force du soleil (blanc : le nôtre) ; w : son rayon apparent (rad).
+    sun_look: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> nature: Nature;
@@ -130,7 +134,7 @@ fn air_color(air: AirLight, mu: f32) -> vec3<f32> {
     let g = 0.76;
     let phase_m = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu))
         / ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
-    return air.r * phase_r + air.m * phase_m;
+    return (air.r * phase_r + air.m * phase_m) * nature.sun_look.rgb;
 }
 
 // Direction du calcul de l'air : jamais sous l'horizon.
@@ -390,23 +394,27 @@ fn sky_parts(rd: vec3<f32>, disk: f32) -> vec3<f32> {
     return sky_over(rd, disk, atmosphere(rd, nature.sun.xyz), c);
 }
 
+// Lueur de la nuit, ajoutée à l'air.
+fn night_air() -> vec3<f32> {
+    return nature.night.rgb;
+}
+
+// Couleur du disque du soleil dans la direction `rd` (0 à côté), aplati près de l'horizon.
+fn sun_disk(rd: vec3<f32>) -> vec3<f32> {
+    var d = rd - nature.sun.xyz;
+    d.y /= nature.night.w;
+    let r = nature.sun_look.w;
+    return select(vec3<f32>(0.0), nature.sun_color.rgb, dot(d, d) < r * r);
+}
+
 // Assemble le ciel : `air` sans nuage, `c` nuages (couleur et transmittance).
 fn sky_over(rd: vec3<f32>, disk: f32, air: vec3<f32>, c: vec4<f32>) -> vec3<f32> {
-    let sun = nature.sun.xyz;
     let vacuum = nature.origin.w;
     var sky = air * (1.0 - vacuum);
-    // Nuit : un peu de bleu nuit et des étoiles.
-    sky += vec3<f32>(0.004, 0.006, 0.014) * nature.sun.w * (1.0 - vacuum);
-    let stars = max(nature.tint.w, smoothstep(0.85, 1.0, vacuum));
-    if stars > 0.0 && (rd.y > 0.0 || vacuum > 0.5) {
-        let cell = floor(rd * 300.0);
-        let star = step(0.9975, hash31(cell)) * stars * (1.0 - nature.params.x);
-        sky += vec3<f32>(star * 2.0);
-    }
-    // Disque du soleil.
-    let mu = dot(rd, sun);
-    if mu > 0.99996 && (rd.y > -0.01 || vacuum > 0.5) {
-        sky += nature.sun_color.rgb * disk;
+    // Nuit : un peu de bleu nuit et les astres.
+    sky += night_air() * (1.0 - vacuum);
+    if disk > 0.0 {
+        sky = celestial(rd, sky, disk);
     }
     if vacuum < 0.3 {
         sky = mix(sky, sky * c.a + c.rgb, 1.0 - vacuum / 0.3);

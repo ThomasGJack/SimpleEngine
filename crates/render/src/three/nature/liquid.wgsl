@@ -508,6 +508,21 @@ fn crust(p: vec2<f32>, flow: vec2<f32>, time: f32, kelvin: f32) -> f32 {
     return min(303.0 + 273.15 - 140.0 * (age - 3.5563), kelvin);
 }
 
+// Un sol mouillé est plus sombre : une partie de la lumière qu'il renvoie reste prise sous l'eau et
+// y est absorbée (Lekner et Dorf, 1988). 0,47 : part que la surface de l'eau renvoie vers le bas.
+// La même loi sous une nappe et sous des gouttes : le passage de l'une à l'autre ne se voit pas.
+// Un sol déjà vu à travers une autre eau (alpha `UNDER_WATER`) n'est pas assombri deux fois.
+const UNDER_WATER: f32 = 2.0;
+fn soaking(at: vec3<f32>, seen: vec3<f32>, light: vec3<f32>) -> vec3<f32> {
+    let size = vec2<f32>(textureDimensions(background));
+    let uv = to_uv(nature.view_proj * vec4<f32>(at, 1.0));
+    if textureLoad(background, vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - 1.0)), 0).a > 1.5 {
+        return vec3<f32>(1.0);
+    }
+    let bare = clamp(seen / max(light, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
+    return 0.52 / (1.0 - 0.47 * bare);
+}
+
 @fragment
 fn fs_water(in: WaterOut) -> LiquidOut {
     let layer = liquid.layers[0];
@@ -584,7 +599,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         }
         let path = length(to_camera);
         color = color * transmission(layer, path) + glow(layer, path) * light;
-        out.color = vec4<f32>(tonemap(color), 1.0);
+        out.color = vec4<f32>(tonemap(color), UNDER_WATER);
         return out;
     }
     if dot(n, v) < 0.0 {
@@ -657,20 +672,17 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let sharp = smoothstep(0.003, 0.012, thick / max(length(to_camera), 0.01));
             var through = mix(near, select(behind, hit.color, hit.found), sharp);
             if in.crest >= 0.0 {
-                // Un sol mouillé est plus sombre : une partie de la lumière qu'il renvoie reste
-                // prise sous le film et y est absorbée (Lekner et Dorf, 1988). 0,47 : part que la
-                // surface de l'eau renvoie vers le bas.
-                let bare = clamp(through / max(light, vec3<f32>(1e-4)), vec3<f32>(0.0), vec3<f32>(1.0));
                 let gap = drawn_at(to_uv(nature.view_proj * vec4<f32>(in.world, 1.0))) - here;
                 let near_ground = 5.0 * thick + 0.02;
                 let soaked = 1.0 - smoothstep(near_ground, 2.0 * near_ground, gap);
-                through *= mix(vec3<f32>(1.0), 0.52 / (1.0 - 0.47 * bare), soaked);
+                through *= mix(vec3<f32>(1.0), soaking(in.world, through, light), soaked);
             }
             body = through * transmission(layer, thick) + glow(layer, thick) * light;
         } else if hit.found {
             // La lumière descend jusqu'à l'objet, puis remonte vers l'œil.
             let under = hit.distance * -down.y;
-            body = hit.color * transmission(layer, hit.distance + under) + glow(layer, under) * light;
+            let ground = hit.color * select(vec3<f32>(1.0), soaking(in.world, hit.color, light), running);
+            body = ground * transmission(layer, hit.distance + under) + glow(layer, under) * light;
         } else if running {
             // Le rayon a manqué un fond pourtant proche (bord d'un mur, bord de l'image) : le
             // fond à cet endroit, vu tout droit.
@@ -682,7 +694,8 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             let ground = textureSampleLevel(background, linear_sampler, select(straight, slant, inside), 0.0).rgb;
             // Même chemin dans l'eau que si le rayon avait touché : sinon l'image se pointille.
             let path = thick / max(-down.y, 0.05) + thick;
-            body = ground * transmission(layer, path) + glow(layer, thick) * light;
+            body = ground * soaking(in.world, ground, light) * transmission(layer, path)
+                + glow(layer, thick) * light;
         } else {
             // Le rayon est sorti de l'image, ou passé derrière un objet : ce fond n'est dessiné nulle
             // part. Un fond de terre moyen, à la profondeur de l'étendue ; recopier un autre endroit
@@ -730,7 +743,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
         sheet = mix(sheet, white, snow * smoothstep(0.02, 0.06, ice));
         color = mix(color, sheet, taken);
     }
-    out.color = vec4<f32>(tonemap(color), 1.0);
+    out.color = vec4<f32>(tonemap(color), UNDER_WATER);
     return out;
 }
 

@@ -13,9 +13,11 @@
 
 use std::sync::Arc;
 
+use web_time::Instant;
+
 use glam::{DVec3, Mat4};
 use se_command::{EntityId, Noise, Noises, Signal, Signals};
-use se_core::{Engine, FixedStep, SimLod, Tick};
+use se_core::{Engine, FixedStep, SimLod, SimLodStats, Tick};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
 use se_ecs::query::{Or, With, Without};
@@ -33,7 +35,7 @@ use crate::allure::{self, Allure, AllureRoots, MotionDbCache, RootState, StepCon
 use crate::assets::AnimAssets;
 use crate::clip_store::next_clip_frame;
 use crate::emote::{Emote, EmoteClock};
-use crate::eval::base_pose;
+use crate::eval::{base_pose, strides};
 use crate::flesh::gauge::Measured;
 use crate::flesh::{BodyGauges, BodyStudy, Flesh};
 use crate::foot_ik::{
@@ -45,6 +47,7 @@ use crate::interaction::{Interaction, step_interactions, sync_interaction_clock}
 use crate::ragdoll::{self, Ragdoll};
 use crate::sitting::apply_sitting;
 use crate::skeleton::AnimationClip;
+use crate::stride::{GaitCache, Stride, StrideState, step_strides};
 
 /// Réglages de l'animation (ressource ECS).
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +65,7 @@ impl Default for AnimSettings {
 
 /// Enregistre les composants de l'animation avancée (scènes, MCP, réplication) :
 /// `AnimGraph`, `Emote`, `FootIk`, `Ragdoll`, `Interaction`, `ActiveRagdoll`, `Allure`,
-/// `CrowdGait`, `Stroll` (phase 81).
+/// `Stride` et `GaitProbe` (phase 190), `CrowdGait`, `Stroll` (phase 81).
 ///
 /// # Errors
 /// [`EcsError::DuplicateName`] si déjà enregistrés.
@@ -79,6 +82,8 @@ pub fn register_anim_components(registry: &mut ComponentRegistry) -> Result<(), 
     registry.register::<crate::flesh::Flesh>("Flesh")?;
     registry.register::<crate::flesh::BodyStudy>("BodyStudy")?;
     registry.register::<Allure>("Allure")?;
+    registry.register::<Stride>("Stride")?;
+    registry.register::<crate::gait::GaitProbe>("GaitProbe")?;
     registry.register::<crate::cohue::CrowdGait>("CrowdGait")?;
     registry.register::<crate::cohue::Stroll>("Stroll")
 }
@@ -100,10 +105,18 @@ pub fn install_anim(
         engine.world.insert_resource(AnimAssets::new(assets_root));
     }
     engine.world.insert_resource(AnimSettings { authority });
+    engine.world.init_resource::<GaitCache>();
     let mut hooks = engine
         .world
         .get_resource_or_insert_with(se_core::SessionHooks::default);
     hooks.reset("gestes", crate::body::reset_body);
+    hooks.reset("foulées", |world, _| {
+        let mut query = world.query_filtered::<Entity, With<StrideState>>();
+        let walking: Vec<Entity> = query.iter(world).collect();
+        for e in walking {
+            world.entity_mut(e).remove::<StrideState>();
+        }
+    });
     // Un corps en pleine chute renaît de ses os, à l'enregistrement comme à la relecture.
     hooks.reset("ragdolls", |world, _| {
         let sims = world.remove_resource::<RagdollSims>().unwrap_or_default();
@@ -137,6 +150,7 @@ type Animated = Or<(
     With<Interaction>,
     With<ActiveRagdoll>,
     With<Allure>,
+    With<Stride>,
 )>;
 
 /// Événements de clip qui posent un pied au sol.
@@ -172,6 +186,7 @@ pub fn anim_step(world: &mut World) {
     let Some(dt) = world.get_resource::<FixedStep>().map(|s| s.0) else {
         return;
     };
+    let start = Instant::now();
     let tick = world.get_resource::<Tick>().map_or(0, |t| t.0);
     let authority = world
         .get_resource::<AnimSettings>()
@@ -186,6 +201,12 @@ pub fn anim_step(world: &mut World) {
     // État à la fin de ce tick = tick réseau `tick + 1` (celui des instantanés).
     #[allow(clippy::cast_precision_loss)]
     step_world(world, dt, authority, Some((tick + 1) as f64));
+    let slowed = world
+        .get_resource::<SimLodStats>()
+        .map_or(0, |s| s.entities - s.by_period[0]);
+    let eased = (slowed > 0)
+        .then(|| format!("objets loin des joueurs, animés moins souvent ou figés : {slowed}"));
+    se_detail::announce(world, "animation", "animation", start.elapsed(), eased);
 }
 
 /// Un corps lancé par un choc ([`Thrown`]) tombe par la physique : il reçoit un ragdoll actif
@@ -232,6 +253,7 @@ fn throw_bodies(world: &mut World) {
 /// émotes, IK des pieds et ragdoll avancés de `dt` secondes. Rien n'est retiré (le serveur
 /// décide) ; les champs locaux ne sont jamais répliqués.
 pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
+    let start = Instant::now();
     if let Some(tick) = server_tick {
         sync_interaction_clock(world, tick);
         sync_allure_clock(world, tick);
@@ -239,6 +261,7 @@ pub fn advance_local(world: &mut World, dt: f32, server_tick: Option<f64>) {
     }
     if dt > 0.0 {
         step_world(world, dt, false, server_tick);
+        se_detail::announce(world, "animation", "animation", start.elapsed(), None);
     }
 }
 
@@ -855,6 +878,7 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
             .contains_resource::<Physics3d>()
             .then_some(GroundProvider(ground_height_3d))
     });
+    step_strides(world, provider, dt);
     let mut feet: Vec<(Entity, FootIk)> = Vec::new();
     let mut rags: Vec<(Entity, Ragdoll)> = Vec::new();
     if let Some(assets) = world.get_resource::<AnimAssets>() {
@@ -881,7 +905,9 @@ fn step_world(world: &mut World, dt: f32, authority: bool, tick: Option<f64>) {
 
     // 5. Mains, regard et objets tenus (phase 127), d'après la pose finale du tick.
     crate::body::step_body(world, dt, authority);
-    if !authority {
+    if authority {
+        crate::gait::watch_step(world, provider, dt);
+    } else {
         // Chez un client, rien d'autre ne fait avancer les animations de cette image.
         crate::body::step_sockets(world);
     }
@@ -926,7 +952,14 @@ fn step_feet(
         if next.active {
             if next.points.len() != skeleton.nodes.len() {
                 // Départ depuis la pose animée du moment (sans le ragdoll).
-                let pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+                let pose = base_pose(
+                    (world, assets),
+                    &model.model,
+                    &skeleton,
+                    &entity,
+                    0.0,
+                    (origin, root, 1.0),
+                );
                 next.origin = origin;
                 ragdoll::start(&mut next, &pose.globals(&skeleton, root), dt);
             }
@@ -952,8 +985,15 @@ fn step_feet(
     {
         return done;
     }
-    if let Some(fik) = entity.get::<FootIk>() {
-        let base = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
+    if let Some(fik) = entity.get::<FootIk>().filter(|_| !strides(&entity)) {
+        let base = base_pose(
+            (world, assets),
+            &model.model,
+            &skeleton,
+            &entity,
+            0.0,
+            (origin, root, 1.0),
+        );
         let mut next = fik.clone();
         let ground = GroundFrom { ground, origin };
         foot_ik::update(&mut next, &skeleton, &base, root, &ground, dt, origin);
@@ -975,13 +1015,21 @@ fn step_active_ragdolls(world: &mut World, entities: &[Entity], dt: f32) {
                 return None;
             }
             let skeleton = assets.skeleton(&model.model).ok()?;
-            let mut pose = base_pose(assets, &model.model, &skeleton, &entity, 0.0);
             let transform = entity.get::<Transform3d>().copied().unwrap_or_default();
             let mut rag = rag.clone();
             rag.follow(transform.position());
             let flesh = entity.get::<Flesh>().copied().unwrap_or_default();
             rag.build = flesh.build();
             let root = transform.seen_from(rag.origin).matrix();
+            let shown = (rag.origin, root, 1.0);
+            let mut pose = base_pose(
+                (shared, assets),
+                &model.model,
+                &skeleton,
+                &entity,
+                0.0,
+                shown,
+            );
             let sitting = entity.get::<Sitting>();
             if let Some(sitting) = sitting {
                 apply_sitting(sitting, &skeleton, &mut pose, (rag.origin, root), 0.0);

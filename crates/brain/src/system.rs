@@ -177,7 +177,12 @@ pub fn brain_step(world: &mut World) {
     stats.waiting = waiting;
     stats.lod_slowed = lod_slowed;
     stats.total_decisions += decided as u64;
-    stats.last_step_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let spent = start.elapsed();
+    stats.last_step_ms = spent.as_secs_f64() * 1000.0;
+    let eased = (lod_slowed > 0).then(|| {
+        format!("décisions moins fréquentes loin des joueurs (cerveaux ralentis : {lod_slowed})")
+    });
+    se_detail::announce(world, "brains", "mini IA", spent, eased);
 }
 
 /// Fait décider tout de suite les cerveaux de `ids` (tous si `None`), sans tenir compte de

@@ -633,7 +633,7 @@ fn repair(
             collider["density"] = json!(density);
             draft.set("Collider3d", collider);
         }
-        draft.drop(&["StructureWear", "Fallen", "RigidBody3d"]);
+        draft.drop(&["StructureWear", "Fissures", "Fallen", "RigidBody3d"]);
         let plan = draft.finish(format!("élément {id} remis en place"));
         commands.push(plan.command);
         parts.push((id, plan.summary));

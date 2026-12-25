@@ -15,11 +15,14 @@ use se_ecs::{EcsError, RealMaterial, Transform3d, root_of};
 use se_matter::Library;
 use se_physics::{
     BodyKind, Collider3d, ColliderShape3d, CollisionLayer, ContactKnocks, Physics3d, QueryFilter3d,
-    RigidBody3d,
+    RigidBody3d, Stance,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{Outline, RubKind, SoundBody, Substance, blast_level, scrape, shatter, strike};
+use super::steps::{BODY_SHARE, heel_speed};
+use super::{
+    Outline, RubKind, SoundBody, Substance, Support, blast_level, scrape, shatter, step, strike,
+};
 
 /// Niveau sous lequel un choc n'est pas retenu (dB à 1 m).
 const FAINTEST: f32 = 25.0;
@@ -49,6 +52,17 @@ pub struct ContactSound {
     /// Épaisseur des parois d'un objet creux (m). Défaut : déduite du poids.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wall: Option<f32>,
+    /// Part de la hauteur remplie d'eau (0 à 1) : un verre plein sonne plus grave.
+    #[serde(skip_serializing_if = "is_empty")]
+    pub fill: f32,
+    /// Poids d'un personnage (kg), pour le bruit de ses pas. Défaut : 75 kg.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight: Option<f32>,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_empty(fill: &f32) -> bool {
+    *fill == 0.0
 }
 
 impl Default for ContactSound {
@@ -57,6 +71,8 @@ impl Default for ContactSound {
             volume: 1.0,
             material: None,
             wall: None,
+            fill: 0.0,
+            weight: None,
         }
     }
 }
@@ -74,6 +90,12 @@ pub struct BodySpec {
     /// Épaisseur de paroi imposée (m).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wall: Option<f32>,
+    /// Ce qui le tient au moment du choc.
+    #[serde(default, skip_serializing_if = "Support::is_free")]
+    pub support: Support,
+    /// Part de la hauteur remplie d'eau (0 à 1).
+    #[serde(default, skip_serializing_if = "is_empty")]
+    pub fill: f32,
 }
 
 impl BodySpec {
@@ -81,12 +103,11 @@ impl BodySpec {
     #[must_use]
     pub fn body(&self, library: &Library) -> Option<SoundBody> {
         let substance = Substance::of(library.material(&self.material).ok()?)?;
-        Some(SoundBody::new(
-            substance,
-            self.outline,
-            self.mass,
-            self.wall,
-        ))
+        Some(
+            SoundBody::new(substance, self.outline, self.mass, self.wall)
+                .supported(self.support)
+                .filled(self.fill),
+        )
     }
 }
 
@@ -161,6 +182,7 @@ impl Explosion {
                 pieces: 0,
                 energy: self.energy,
             }),
+            facing: None,
         }
     }
 }
@@ -172,6 +194,8 @@ fn air() -> [BodySpec; 2] {
         outline: Outline::Ball(1.0),
         mass: None,
         wall: None,
+        support: Support::Free,
+        fill: 0.0,
     };
     [air.clone(), air]
 }
@@ -218,6 +242,10 @@ pub struct WorldSound {
     /// Éclats et énergie d'une casse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub burst: Option<Burst>,
+    /// Direction de la face d'un objet plat : de côté, on l'entend moins que de face. Absente
+    /// pour un objet épais, et chez un joueur en ligne (moyenne des directions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facing: Option<Vec3>,
 }
 
 /// Un frottement en cours.
@@ -417,6 +445,8 @@ pub fn sounding_part(world: &World, entity: Entity, part: u64) -> Option<(BodySp
                 outline: Outline::Box(Vec3::new(20.0, 1.0, 20.0)),
                 mass: None,
                 wall: None,
+                support: Support::Free,
+                fill: 0.0,
             },
             volume,
         ));
@@ -450,6 +480,8 @@ pub fn sounding_part(world: &World, entity: Entity, part: u64) -> Option<(BodySp
             outline,
             mass,
             wall,
+            support: Support::Free,
+            fill: choice.map_or(0.0, |c| c.fill.clamp(0.0, 1.0)),
         },
         volume,
     ))
@@ -472,7 +504,11 @@ pub fn hear_knock(
 ) -> Option<WorldSound> {
     let [(a, va), (b, vb)] = bodies;
     let volume = va * vb;
-    let level = strike(&a.body(library)?, &b.body(library)?, speed, seed).level + volume_db(volume);
+    let (one, two) = (a.body(library)?, b.body(library)?);
+    let level = match kind {
+        WorldSoundKind::Step => step(&one, &two, speed, seed).level,
+        _ => strike(&one, &two, speed, seed).level,
+    } + volume_db(volume);
     (level >= FAINTEST).then_some(WorldSound {
         kind,
         position,
@@ -483,6 +519,7 @@ pub fn hear_knock(
         seed,
         source: None,
         burst: None,
+        facing: None,
     })
 }
 
@@ -507,6 +544,7 @@ fn hear_break(world: &World, library: &Library, broken: Broken, seed: u32) -> Op
         seed,
         source: world.get::<EntityId>(broken.entity).copied(),
         burst: Some(broken.burst),
+        facing: None,
     })
 }
 
@@ -580,9 +618,14 @@ pub fn collect_world_sounds(world: &mut World) {
     let last = world.get_resource::<WorldSounds>().map(|s| &s.last);
     let mut found = Vec::new();
     for k in &knocks {
-        let Some(bodies) = pair(k.between, k.parts) else {
+        let Some(mut bodies) = pair(k.between, k.parts) else {
             continue;
         };
+        for i in 0..2 {
+            if bodies[i].0.mass.is_some() {
+                bodies[i].0.support = support(world, k.between[i], k.before[i]);
+            }
+        }
         let seed = (tick as u32).wrapping_mul(31)
             ^ k.between[1].index().index()
             ^ (k.parts[1] as u32).wrapping_mul(17);
@@ -605,6 +648,7 @@ pub fn collect_world_sounds(world: &mut World) {
             continue;
         }
         sound.source = mover(k.between);
+        sound.facing = facing(world, k.between, &sound.bodies);
         found.push(((k.between, k.parts), sound));
     }
     let broken: Vec<WorldSound> = broken
@@ -667,19 +711,53 @@ pub fn collect_world_sounds(world: &mut World) {
     sounds.set_rubs(rubbing);
 }
 
-/// Pied qui se pose : ce qui touche le sol à chaque pas, une fois le talon arrêté.
-fn foot() -> BodySpec {
-    BodySpec {
-        material: "rubber_floor".to_owned(),
-        outline: Outline::Ball(0.03),
-        mass: Some(1.5),
-        wall: None,
+/// Ce qui tient un objet touché, d'après ce qu'il faisait juste avant.
+fn support(world: &World, entity: Entity, before: Stance) -> Support {
+    let root = root_of(world, entity);
+    let carried = root != entity
+        && world
+            .get::<Collider3d>(root)
+            .is_some_and(|c| c.layer == CollisionLayer::Character);
+    match before {
+        _ if carried => Support::Held,
+        Stance::Flying => Support::Dropped,
+        Stance::Hanging => Support::Free,
+        Stance::Touching => Support::Resting,
     }
 }
 
-/// Vitesse du talon au contact, à la marche normale (m/s), et vitesse de cette marche.
-const HEEL_SPEED: f32 = 0.35;
-const WALK_SPEED: f32 = 1.4;
+/// Direction de la face de l'objet mobile, s'il est plat.
+fn facing(world: &World, between: [Entity; 2], bodies: &[BodySpec; 2]) -> Option<Vec3> {
+    let i = bodies.iter().position(|b| b.mass.is_some())?;
+    let Outline::Box(size) = bodies[i].outline else {
+        return None;
+    };
+    let thin = size.min_element();
+    let axis = [Vec3::X, Vec3::Y, Vec3::Z]
+        .into_iter()
+        .find(|a| (size.dot(*a) - thin).abs() < 1e-6)?;
+    let mut sides = size.to_array();
+    sides.sort_by(f32::total_cmp);
+    let place = world.get::<Transform3d>(between[i])?;
+    (thin < sides[1] / 4.0).then(|| place.quat() * axis)
+}
+
+/// Pied qui se pose : ce qui touche le sol à chaque pas, une fois le talon arrêté. Un
+/// cinquantième du corps, sous une semelle de `sole`.
+pub(crate) fn foot(sole: String, weight: f32) -> BodySpec {
+    BodySpec {
+        material: sole,
+        outline: Outline::Ball(0.03),
+        mass: Some(weight / BODY_SHARE),
+        wall: None,
+        support: Support::Free,
+        fill: 0.0,
+    }
+}
+
+/// Semelle et poids (kg) d'un personnage qui n'en dit rien.
+const SOLE: &str = "rubber_floor";
+const WEIGHT: f32 = 75.0;
 
 /// Pas d'un personnage en `position` (ses pieds), qui avance à `speed` m/s : le sol sous lui
 /// donne le son. Renvoie le niveau (dB à 1 m), ou `None` sans sol à portée.
@@ -699,15 +777,23 @@ pub fn step_on(
         &QueryFilter3d::solid_ground().excluding(walker),
     )?;
     let library = library(world)?;
-    let volume = world
-        .get::<ContactSound>(walker)
-        .map_or(1.0, |c| c.volume.clamp(0.0, 4.0));
+    let choice = world.get::<ContactSound>(walker);
+    let volume = choice.map_or(1.0, |c| c.volume.clamp(0.0, 4.0));
+    // Chez un personnage, la matière choisie est celle de ses semelles.
+    let sole = choice
+        .and_then(|c| c.material.clone())
+        .filter(|m| library.material(m).is_ok())
+        .unwrap_or_else(|| SOLE.to_owned());
+    let weight = choice
+        .and_then(|c| c.weight)
+        .filter(|w| w.is_finite())
+        .map_or(WEIGHT, |w| w.clamp(1.0, 5000.0));
     let floor = sounding_body(world, ground.entity)?;
-    let heel = HEEL_SPEED * (speed.max(0.2) / WALK_SPEED);
+    let heel = heel_speed(speed);
     let mut sound = hear_knock(
         library,
         WorldSoundKind::Step,
-        [(foot(), volume), floor],
+        [(foot(sole, weight), volume), floor],
         ground.point,
         heel,
         seed,

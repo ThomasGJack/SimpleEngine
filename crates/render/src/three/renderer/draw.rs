@@ -663,7 +663,7 @@ impl Renderer3d {
         if let Some(sky) = &frame.sky {
             self.nature.ensure_samples(&gpu.device, msaa);
             self.nature
-                .prepare(gpu, sky, &frame.camera, aspect, frame.grass);
+                .prepare(gpu, sky, &frame.camera, size, frame.grass);
         }
         self.timer.mark(encoder, "Maille et nature (préparation)");
         // Phase 106 : sans image précédente, le ciel est calculé en entier.

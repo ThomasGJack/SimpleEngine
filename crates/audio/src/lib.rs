@@ -36,11 +36,14 @@ pub mod motor;
 mod music;
 mod output;
 mod propagation;
+pub mod real;
 mod relief;
 mod reverb;
 mod room;
 mod settings;
+mod shot;
 mod spatial;
+mod spectrum;
 mod stream;
 mod strip;
 mod surface;
@@ -81,7 +84,7 @@ pub use mixer::{
 };
 pub use motor::{
     ENGINE_SOUND_PRESETS, EarGearbox, EngineDrive, EngineLayout, EngineSound, EngineSoundCheck,
-    TyreGround, check_engine_sound, demo_drive,
+    TyreGround, check_engine_sound, demo_drive, engine_orders,
 };
 pub use music::{
     MUSIC_CONFIG_FILE, MUSIC_CONFIG_VERSION, MusicChange, MusicConfig, MusicDirector, MusicState,

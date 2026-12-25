@@ -10,7 +10,7 @@
 
 use glam::{Mat4, Quat, Vec3};
 
-use crate::anatomy::{BodyPart, JointRange};
+use crate::anatomy::{BodyPart, CARRYING, JointRange};
 use crate::body::{position, rotation};
 use crate::pose::LocalPose;
 use crate::retarget::standard_name;
@@ -59,6 +59,18 @@ pub fn joint_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
             sided([-adduction, abduction]),
         ],
     })
+}
+
+/// Butées d'une pose à juger. Le squelette d'un clip peut mettre la torsion de l'avant-bras
+/// dans le coude plutôt que dans le poignet, et le coude a son angle de portage : la
+/// simulation, elle, garde une charnière.
+fn reading_limits(part: BodyPart, side: f32) -> Option<[[f32; 2]; 3]> {
+    let mut limits = joint_limits(part, side)?;
+    if part == BodyPart::Forearm {
+        limits[1] = joint_limits(BodyPart::Hand, side)?[1];
+        limits[2] = [-CARRYING, CARRYING];
+    }
+    Some(limits)
 }
 
 /// Couple maximal (N·m, corps de 75 kg) des muscles pour tourner dans le sens positif puis
@@ -127,6 +139,75 @@ impl JointReading {
     }
 }
 
+/// Passage du repos d'un modèle à la station debout du moteur.
+struct Upright {
+    /// Demi-tour d'un modèle qui regarde vers +Z.
+    facing: Quat,
+}
+
+/// Le modèle regarde vers +Z au repos, comme ceux de Mixamo : ses orteils le disent ; sans
+/// orteils, les noms de ses os. Les modèles du moteur regardent vers −Z.
+pub(crate) fn faces_back(skeleton: &Skeleton, rest: &[Mat4]) -> bool {
+    let ahead: f32 = skeleton
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| part_of(&n.name) == Some(BodyPart::Foot))
+        .filter_map(|(i, _)| {
+            let toe = skeleton
+                .nodes
+                .iter()
+                .position(|n| n.parent == Some(i) && n.name.to_ascii_lowercase().contains("toe"))?;
+            Some(position(&rest[toe]).z - position(&rest[i]).z)
+        })
+        .sum();
+    if ahead.abs() > 1e-3 {
+        ahead > 0.0
+    } else {
+        skeleton
+            .nodes
+            .iter()
+            .any(|n| standard_name(&n.name) == Some("bassin"))
+    }
+}
+
+fn upright(skeleton: &Skeleton, rest: &[Mat4]) -> Upright {
+    Upright {
+        facing: if faces_back(skeleton, rest) {
+            Quat::from_rotation_y(std::f32::consts::PI)
+        } else {
+            Quat::IDENTITY
+        },
+    }
+}
+
+impl Upright {
+    /// Un modèle au repos bras écartés (pose en T) : rotation des bras pendants à ce repos.
+    fn standing(&self, skeleton: &Skeleton, rest: &[Mat4], node: usize) -> Quat {
+        let part = part_of(&skeleton.nodes[node].name);
+        if !matches!(
+            part,
+            Some(BodyPart::UpperArm | BodyPart::Forearm | BodyPart::Hand)
+        ) {
+            return Quat::IDENTITY;
+        }
+        let along = match part {
+            Some(BodyPart::Hand) => skeleton.nodes[node]
+                .parent
+                .map(|p| position(&rest[node]) - position(&rest[p])),
+            _ => skeleton
+                .nodes
+                .iter()
+                .position(|n| n.parent == Some(node) && part_of(&n.name).is_some())
+                .map(|c| position(&rest[c]) - position(&rest[node])),
+        };
+        match along.and_then(Vec3::try_normalize) {
+            Some(d) if d.y > -0.8 => Quat::from_rotation_arc(Vec3::NEG_Y, d),
+            _ => Quat::IDENTITY,
+        }
+    }
+}
+
 /// Articulations de la pose `globals` (matrices monde par nœud).
 #[must_use]
 pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
@@ -134,7 +215,12 @@ pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
     if globals.len() != rest.len() {
         return Vec::new();
     }
-    let turned = |i: usize| rotation(&globals[i]) * rotation(&rest[i]).inverse();
+    let about = upright(skeleton, &rest);
+    // Rotation depuis la station debout, dans un repère où le personnage regarde vers −Z.
+    let turned = |i: usize| {
+        let q = rotation(&globals[i]) * rotation(&rest[i]).inverse();
+        about.facing.inverse() * q * about.standing(skeleton, &rest, i) * about.facing
+    };
     let mut out = Vec::new();
     for (i, node) in skeleton.nodes.iter().enumerate() {
         let Some(part) = part_of(&node.name) else {
@@ -144,8 +230,8 @@ pub fn read_joints(skeleton: &Skeleton, globals: &[Mat4]) -> Vec<JointReading> {
         while let Some(p) = above.filter(|&p| part_of(&skeleton.nodes[p].name).is_none()) {
             above = skeleton.nodes[p].parent;
         }
-        let side = position(&rest[i]).x.signum();
-        let (Some(p), Some(limits)) = (above, joint_limits(part, side)) else {
+        let side = (about.facing.inverse() * position(&rest[i])).x.signum();
+        let (Some(p), Some(limits)) = (above, reading_limits(part, side)) else {
             continue;
         };
         out.push(JointReading {
@@ -194,6 +280,58 @@ pub(crate) fn segment_axis(
     }
 }
 
+/// Masses des membres d'un squelette, préparées pour mesurer beaucoup de poses.
+#[derive(Debug, Clone)]
+pub struct MassModel {
+    rest: Vec<Mat4>,
+    /// Os, centre de masse du membre dans le repère de l'os, part de la masse.
+    parts: Vec<(usize, Vec3, f32)>,
+}
+
+impl MassModel {
+    /// Membres reconnus de `skeleton`.
+    #[must_use]
+    pub fn of(skeleton: &Skeleton) -> Self {
+        let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
+        let mut parts = Vec::new();
+        for (i, node) in skeleton.nodes.iter().enumerate() {
+            let Some(part) = part_of(&node.name) else {
+                continue;
+            };
+            let segment = part.segment();
+            let [a, b] = segment_axis(skeleton, &rest, i, part);
+            let local = rest[i]
+                .inverse()
+                .transform_point3(a.lerp(b, segment.center));
+            parts.push((i, local, segment.mass));
+        }
+        Self { rest, parts }
+    }
+
+    /// Centre de masse de la pose `globals` (l'origine sans membre reconnu).
+    #[must_use]
+    pub fn center(&self, globals: &[Mat4]) -> Vec3 {
+        let (mut sum, mut mass) = (Vec3::ZERO, 0.0);
+        for (i, local, m) in &self.parts {
+            if let Some(now) = globals.get(*i) {
+                sum += now.transform_point3(*local) * *m;
+                mass += m;
+            }
+        }
+        if mass > 0.0 { sum / mass } else { Vec3::ZERO }
+    }
+
+    /// Rotation d'un os depuis le repos.
+    pub(crate) fn turned(&self, node: usize, globals: &[Mat4]) -> Quat {
+        rotation(&globals[node]) * rotation(&self.rest[node]).inverse()
+    }
+
+    /// Vecteur d'un os à un autre au repos.
+    pub(crate) fn rest_direction(&self, from: usize, to: usize) -> Vec3 {
+        position(&self.rest[to]) - position(&self.rest[from])
+    }
+}
+
 /// Premier os reconnu en remontant depuis `node` (un squelette importé a plusieurs vertèbres
 /// entre le bassin et la tête) ; `usize::MAX` s'il n'y en a pas.
 fn carrier(skeleton: &Skeleton, mut node: Option<usize>) -> usize {
@@ -212,21 +350,8 @@ fn carrier(skeleton: &Skeleton, mut node: Option<usize>) -> usize {
 /// Centre de masse d'une pose (matrices monde par nœud) ; `None` sans bassin.
 #[must_use]
 pub fn mass_center(skeleton: &Skeleton, globals: &[Mat4]) -> Option<Vec3> {
-    let rest = LocalPose::rest(skeleton).globals(skeleton, Mat4::IDENTITY);
-    let (mut sum, mut mass) = (Vec3::ZERO, 0.0);
-    for (i, node) in skeleton.nodes.iter().enumerate() {
-        let (Some(part), Some(now)) = (part_of(&node.name), globals.get(i)) else {
-            continue;
-        };
-        let segment = part.segment();
-        let [a, b] = segment_axis(skeleton, &rest, i, part);
-        let local = rest[i]
-            .inverse()
-            .transform_point3(a.lerp(b, segment.center));
-        sum += now.transform_point3(local) * segment.mass;
-        mass += segment.mass;
-    }
-    (mass > 0.0).then(|| sum / mass)
+    let model = MassModel::of(skeleton);
+    (!model.parts.is_empty()).then(|| model.center(globals))
 }
 
 #[cfg(test)]
