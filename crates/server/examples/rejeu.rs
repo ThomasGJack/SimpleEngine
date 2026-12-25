@@ -18,6 +18,7 @@
 //!
 //! `vitesse CONFIG TICKS FILS` compare la durée du tick quand les systèmes tournent l'un après
 //! l'autre, en parallèle, et avec le réglage automatique, puis donne les étapes les plus longues.
+//! `octets CONFIG TICKS JOUEURS` écrit ce qui part à chaque tick vers des joueurs automatiques.
 
 use std::path::Path;
 use std::time::Instant;
@@ -170,6 +171,18 @@ fn fingerprints(config: &str, ticks: usize, threads: usize) -> anyhow::Result<()
     Ok(())
 }
 
+/// Octets préparés à chaque tick pour `bots` joueurs automatiques d'un serveur complet : un
+/// changement de l'envoi se compare tick par tick, sans dépendre de la vitesse de la machine.
+fn sent(config: &str, ticks: usize, bots: usize) -> anyhow::Result<()> {
+    let mut game = full_server(config)?;
+    game.net.spawn_bots(&mut game.engine.world, bots);
+    for tick in 0..ticks {
+        game.tick();
+        println!("{tick} {}", game.net.bytes_sent_last_tick());
+    }
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
@@ -189,9 +202,13 @@ fn main() -> anyhow::Result<()> {
         [mode, config, ticks, threads] if mode == "vitesse" => {
             speed(config, ticks.parse::<usize>()?.max(1), threads.parse()?)
         }
+        [mode, config, ticks, bots] if mode == "octets" => {
+            sent(config, ticks.parse()?, bots.parse()?)
+        }
         _ => bail!(
             "usage : rejeu enregistrer DOSSIER TICKS SCÈNE… | rejeu rejouer DOSSIER 1,4,16 | \
-             rejeu empreintes CONFIG TICKS FILS | rejeu vitesse CONFIG TICKS FILS"
+             rejeu empreintes CONFIG TICKS FILS | rejeu vitesse CONFIG TICKS FILS | \
+             rejeu octets CONFIG TICKS JOUEURS"
         ),
     }
 }
