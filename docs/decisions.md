@@ -2681,6 +2681,7 @@ Demande de Thomas : un installeur animé qui soit la première page au lancement
 | Coût de l'écran | Mesuré avec et sans dans la même séance : `SE_LOADING_HIDDEN=1` fait le même travail sans rien dessiner ; la console donne l'image la plus longue de chaque attente | Un écran ne doit pas retarder le jeu qu'il fait attendre |
 | Chargement de moins d'un quart de seconde | Pas d'écran | Il ne ferait que clignoter |
 | Jeu derrière l'écran | En pause, sauf le premier tick et les étapes annoncées par un script | Un personnage ne doit pas tomber ni être attaqué avant que le joueur voie |
+| Jeu lancé ou scène ouverte en pause | L'écran n'attend que ses propres étapes, pas celles des scripts ; les durées de ce chargement ne sont pas gardées | Le premier tick ne vient jamais tant que l'IA n'avance pas le jeu, et ses demandes attendent la fin de l'écran : tout restait bloqué |
 | Fichier absent | L'écran s'arrête et propose Réessayer ou Continuer ; `missing = "continue"` ou un essai borné (`--seconds`) passe outre | Le modèle rose de remplacement reste, mais le créateur le sait tout de suite |
 | Mods d'un serveur | Téléchargés sur un autre fil avant la connexion ; une archive coupée est reprise à son début, celles déjà reçues sont gardées | Le serveur vérifie les mods à l'entrée : il faut les avoir avant |
 | Navigateur | Même écran, sans musique ni `ui/loading.seui` du projet ; étapes : connexion, scène, modèles | Un navigateur refuse le son avant un clic, et la page ne connaît pas encore les écrans du projet à ce moment |
