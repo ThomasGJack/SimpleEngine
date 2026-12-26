@@ -58,7 +58,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(feature = "mcp")]
 use crate::capture::Capturer;
 use crate::console::Console;
 use crate::demo::spin_scene;
