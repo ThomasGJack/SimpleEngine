@@ -6,19 +6,26 @@
 // qu'il cache à moitié.
 
 const GOLDEN: f32 = 2.39996323;
+// Rayon rangé pour un point à peine flou (`fs_lens_setup`), sous celui de tout vrai flou.
 const SLIGHT: f32 = 0.3;
 
+// Ce qui ne dépend pas du point, à lire une seule fois par pixel : inverse de la distance nette (x),
+// rayon de flou (pixels de l'image) par écart à cet inverse (y).
+fn blur_law() -> vec2<f32> {
+    let focal = post.camera0.z;
+    let pupil = focal * exp2(-camera_settings().x);
+    let scale = 0.5 * pupil * focal * camera_extension() / post.camera0.y * post.size.x;
+    return vec2<f32>(camera_focus(), scale);
+}
+
 // Rayon de flou (pixels de l'image) : positif derrière la distance nette, négatif devant.
-fn blur_radius(uv: vec2<f32>) -> f32 {
+fn blur_radius(law: vec2<f32>, uv: vec2<f32>) -> f32 {
     let depth = depth_at(uv);
     var inverse = 0.0;
     if depth < 1.0 {
         inverse = 1.0 / max(-view_z(uv, depth), 0.01);
     }
-    let focal = post.camera0.z;
-    let pupil = focal * exp2(-camera_settings().x);
-    let scale = 0.5 * pupil * focal * camera_extension() / post.camera0.y * post.size.x;
-    return clamp(scale * (camera_focus() - inverse), -post.camera3.z, post.camera3.z);
+    return clamp(law.y * (law.x - inverse), -post.camera3.z, post.camera3.z);
 }
 
 @fragment
@@ -26,10 +33,11 @@ fn fs_lens_setup(in: FsIn) -> @location(0) vec4<f32> {
     var colors: array<vec3<f32>, 4>;
     var radii: array<f32, 4>;
     var front = 1e9;
+    let law = blur_law();
     for (var i = 0; i < 4; i++) {
         let uv = in.uv + (vec2<f32>(f32(i % 2), f32(i / 2)) - 0.5) * post.size.zw;
         colors[i] = textureSampleLevel(src_tex, point_sampler, uv, 0.0).rgb;
-        radii[i] = blur_radius(uv) * 0.5;
+        radii[i] = blur_radius(law, uv) * 0.5;
         front = min(front, radii[i]);
     }
     // Seulement les points de même profondeur que le plus proche : pas de liseré. Dans le fond, où
@@ -202,12 +210,13 @@ fn fs_lens(in: FsIn) -> @location(0) vec4<f32> {
     // Part floue moyennée sur les points voisins : la profondeur n'est pas lissée, l'image l'est.
     // Sans cela, un bord net devant un fond flou reprendrait ses marches d'escalier, et une mèche
     // de cheveux des petits carrés.
+    let law = blur_law();
     var blurred = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let at = in.uv + vec2<f32>(f32(x), f32(y)) * post.size.zw;
             let w = f32((2 - abs(x)) * (2 - abs(y))) / 16.0;
-            blurred += w * smoothstep(0.5, 2.0, abs(blur_radius(at)));
+            blurred += w * smoothstep(0.5, 2.0, abs(blur_radius(law, at)));
         }
     }
     let near = soft(aux2_tex, in.uv);
