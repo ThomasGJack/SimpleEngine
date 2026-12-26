@@ -281,9 +281,9 @@ fn propose_keys(assets: &Path) -> Vec<KeyLine> {
     let Ok(map) = InputMap::load(assets.join("input.toml")) else {
         return Vec::new();
     };
-    let mut lines = Vec::new();
-    // Clavier et flèches des déplacements : quatre actions, une ligne.
-    let (mut letters, mut arrows, mut others) = (false, false, Vec::new());
+    // Quatre directions, une ligne : à pied, puis au volant.
+    let (mut walk, mut drive) = (Directions::default(), Directions::default());
+    let (mut lines, mut comforts) = (Vec::new(), Vec::new());
     for action in map.actions() {
         let keys: Vec<String> = map
             .bindings(action)
@@ -301,38 +301,67 @@ fn propose_keys(assets: &Path) -> Vec<KeyLine> {
         }
         match action {
             "left" | "right" | "up" | "down" | "move_left" | "move_right" | "move_up"
-            | "move_down" | "forward" | "back" => {
-                for key in keys {
-                    match key.as_str() {
-                        "Z" | "Q" | "S" | "D" => letters = true,
-                        "←" | "→" | "↑" | "↓" => arrows = true,
-                        _ => others.push(key),
-                    }
+            | "move_down" | "forward" | "back" => walk.add(keys),
+            "race_throttle" | "race_brake" | "race_left" | "race_right" => drive.add(keys),
+            _ => {
+                let line = KeyLine {
+                    keys: keys.join(" ou "),
+                    action: action_name(action),
+                };
+                // On conduit très bien sans : à la fin de la liste.
+                if action.starts_with("race_indicator") || action == "race_aids" {
+                    comforts.push(line);
+                } else {
+                    lines.push(line);
                 }
             }
-            _ => lines.push(KeyLine {
-                keys: keys.join(" ou "),
-                action: action_name(action),
-            }),
         }
     }
-    let mut moves = Vec::new();
-    moves.extend(letters.then(|| "ZQSD".to_owned()));
-    moves.extend(arrows.then(|| "flèches".to_owned()));
-    moves.extend(others);
-    if !moves.is_empty() {
-        let line = KeyLine {
-            keys: moves.join(" ou "),
-            action: "Se déplacer".to_owned(),
-        };
-        lines.insert(0, line);
-    }
+    let moves = [walk.line("Se déplacer"), drive.line("Conduire")];
+    let mut lines: Vec<KeyLine> = moves
+        .into_iter()
+        .flatten()
+        .chain(lines)
+        .chain(comforts)
+        .collect();
     for line in &mut lines {
         truncate(&mut line.keys, 80);
         truncate(&mut line.action, 120);
     }
     lines.truncate(MAX_KEYS);
     lines
+}
+
+/// Touches des quatre directions.
+#[derive(Default)]
+struct Directions {
+    letters: bool,
+    arrows: bool,
+    others: Vec<String>,
+}
+
+impl Directions {
+    fn add(&mut self, keys: Vec<String>) {
+        for key in keys {
+            match key.as_str() {
+                "Z" | "Q" | "S" | "D" => self.letters = true,
+                "←" | "→" | "↑" | "↓" => self.arrows = true,
+                _ => self.others.push(key),
+            }
+        }
+    }
+
+    /// « ZQSD ou flèches : `action` », si le jeu a ces touches.
+    fn line(self, action: &str) -> Option<KeyLine> {
+        let mut keys = Vec::new();
+        keys.extend(self.letters.then(|| "ZQSD".to_owned()));
+        keys.extend(self.arrows.then(|| "flèches".to_owned()));
+        keys.extend(self.others);
+        (!keys.is_empty()).then(|| KeyLine {
+            keys: keys.join(" ou "),
+            action: action.to_owned(),
+        })
+    }
 }
 
 /// Touche telle qu'elle est gravée sur un clavier français : la page est en français, et une
