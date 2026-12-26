@@ -107,6 +107,8 @@ pub struct Team {
     /// Une sauvegarde ou une restauration à la fois.
     pub(crate) backup: Mutex<()>,
     shift: AtomicU64,
+    /// Un seul programme modifie ces données à la fois ; rendu à la fermeture.
+    _lock: Option<std::fs::File>,
 }
 
 /// Clé d'un compte : son nom en minuscules.
@@ -235,16 +237,34 @@ impl Team {
     /// Ouvre les données de `root` (créé s'il le faut).
     ///
     /// # Errors
-    /// Dossier inaccessible ou fichier illisible : rien n'est alors écrasé.
+    /// Dossier inaccessible, fichier illisible, ou serveur déjà lancé sur ce dossier : rien
+    /// n'est alors écrasé.
     pub fn open(root: &Path) -> Res<Self> {
-        std::fs::create_dir_all(root).map_err(|e| TeamError::file(root, e))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))
-                .map_err(|e| TeamError::file(root, e))?;
-        }
+        create_private(root)?;
+        let path = root.join("serveur.lock");
+        let lock = std::fs::File::create(&path).map_err(|e| TeamError::file(&path, e))?;
+        lock.try_lock().map_err(|_| {
+            TeamError::Invalid(format!(
+                "un serveur d'équipe utilise déjà {} : l'arrêter d'abord \
+                 (systemctl stop simpleengine-equipe)",
+                root.display()
+            ))
+        })?;
         crate::backup::finish_interrupted(root)?;
+        Self::read(root, Some(lock))
+    }
+
+    /// Lit les données pendant que le serveur tourne. Seuls [`Self::new_setup_code`] et la
+    /// lecture sont sûrs : le serveur garde sa propre copie du reste.
+    ///
+    /// # Errors
+    /// Dossier inaccessible ou fichier illisible.
+    pub fn peek(root: &Path) -> Res<Self> {
+        create_private(root)?;
+        Self::read(root, None)
+    }
+
+    fn read(root: &Path, lock: Option<std::fs::File>) -> Res<Self> {
         let path = root.join(DATA_FILE);
         let data: TeamData = read_json(&path)?.unwrap_or_default();
         if !data.accounts.is_empty() {
@@ -260,6 +280,7 @@ impl Team {
             }),
             backup: Mutex::new(()),
             shift: AtomicU64::new(0),
+            _lock: lock,
         })
     }
 
@@ -1507,6 +1528,17 @@ impl Team {
 
 /// Texte de l'erreur quand il manque le code du téléphone.
 pub const NEED_CODE: &str = "code de double authentification demandé";
+
+fn create_private(root: &Path) -> Res<()> {
+    std::fs::create_dir_all(root).map_err(|e| TeamError::file(root, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| TeamError::file(root, e))?;
+    }
+    Ok(())
+}
 
 fn new_account(name: &str, now: u64) -> Account {
     Account {

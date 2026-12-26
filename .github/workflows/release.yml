@@ -4,6 +4,7 @@
 #   - SimpleEngine-X.Y.Z-windows-x64.zip        la version portable (sert aussi aux mises à jour du hub)
 #   - SimpleEngine-X.Y.Z-linux-x64(.zip)         les mêmes pour Linux
 #   - SimpleEngine-X.Y.Z-sources.zip             le code source de la version
+#   - SimpleEngine-Equipe-X.Y.Z-linux-x64.tar.gz le serveur d'équipe (scripts/equipe.sh)
 #   - SHA256SUMS.txt                             les empreintes, vérifiées par l'installeur
 # Les notes viennent de `docs/versions/X.Y.Z.md` si ce fichier existe, sinon de la section
 # « [X.Y.Z] » de CHANGELOG.md (GitHub refuse des notes de plus de 125 000 caractères).
@@ -152,6 +153,10 @@ jobs:
           path: target/android-runtime
       - name: Installeur Linux
         run: ./scripts/package-installer.sh "${{ needs.meta.outputs.version }}" dist
+      - name: Serveur d'équipe
+        run: |
+          sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl
+          ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
       - name: Se lance sur les Linux courants
         run: |
           for f in target/release/{editor,client,server,simpleengine-setup} target/dist/client; do
@@ -169,6 +174,7 @@ jobs:
           path: |
             dist/SimpleEngine-Setup-*-linux-x64
             dist/SimpleEngine-*-linux-x64.zip
+            dist/SimpleEngine-Equipe-*-linux-x64.tar.gz
 
   publish:
     needs: [meta, sources, windows, linux]

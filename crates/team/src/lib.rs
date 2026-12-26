@@ -51,6 +51,8 @@ pub use team::{
     UPDATE_REQUEST,
 };
 #[cfg(feature = "server")]
+pub use tls::fingerprint;
+#[cfg(feature = "server")]
 pub use totp::code_at as totp_code_at;
 
 /// Port par défaut : celui du HTTPS, ouvert presque partout.

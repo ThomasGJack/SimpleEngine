@@ -17,8 +17,11 @@ se_team : serveur d'équipe SimpleEngine
      --sans-telephone       retire aussi la double authentification
   sauvegarder               crée une sauvegarde maintenant
   sauvegardes               liste les sauvegardes
-  restaurer FICHIER         remet le serveur dans l'état d'une sauvegarde (serveur arrêté)
+  restaurer FICHIER         remet le serveur dans l'état d'une sauvegarde 
   version
+
+reinitialiser, sauvegarder et restaurer demandent un serveur arrêté ; la commande `se_team`
+posée par l'installeur s'en occupe.
 
 Dossier des données : --donnees, sinon SE_TEAM_DONNEES, sinon /var/lib/simpleengine-equipe.";
 
@@ -52,20 +55,24 @@ fn run() -> Result<(), TeamError> {
     match args.as_slice() {
         ["servir"] => serve(&root, config()?),
         ["code"] => {
-            let code = Team::open(&root)?.new_setup_code()?;
+            let code = Team::peek(&root)?.new_setup_code()?;
             println!("Panneau : {}", config()?.url());
             println!("Code d'installation (30 minutes) : {code}");
+            println!("Lien direct : {}/#installation={code}", config()?.url());
             Ok(())
         }
         ["reinitialiser", name, rest @ ..] if rest.is_empty() || *rest == ["--sans-telephone"] => {
-            // Le serveur garde ses données en mémoire : il relit cette demande au démarrage.
             let code = Team::open(&root)?.reset(name, !rest.is_empty())?;
             println!(
                 "Lien pour {name}, valable {} heures :",
                 INVITATION_SECONDS / 3600
             );
-            println!("  {}/#invitation={code}", config()?.url());
-            println!("Redémarrer ensuite le serveur : systemctl restart simpleengine-equipe");
+            let config = config()?;
+            println!(
+                "  {}/#invitation={code}&empreinte={}",
+                config.url(),
+                se_team::fingerprint(&root, &config.address)?
+            );
             Ok(())
         }
         ["sauvegarder"] => {
@@ -74,7 +81,7 @@ fn run() -> Result<(), TeamError> {
             Ok(())
         }
         ["sauvegardes"] => {
-            for b in Team::open(&root)?.list_backups() {
+            for b in Team::peek(&root)?.list_backups() {
                 println!(
                     "{}  {} projets, {} comptes",
                     b.name,

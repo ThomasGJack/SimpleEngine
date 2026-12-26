@@ -97,6 +97,15 @@ impl Certificates {
     }
 }
 
+/// Empreinte du certificat du serveur dont les données sont dans `root` ; il est créé s'il
+/// n'existe pas.
+///
+/// # Errors
+/// Certificat illisible.
+pub fn fingerprint(root: &Path, address: &str) -> Result<String, TeamError> {
+    Certificates::load(root, address).map(|c| c.fingerprint)
+}
+
 fn create_internal(address: &str) -> Result<(String, String), TeamError> {
     let mut names = vec![
         INTERNAL_NAME.to_owned(),
@@ -127,7 +136,17 @@ pub(crate) fn challenge_certificate(
     params.custom_extensions = vec![rcgen::CustomExtension::new_acme_identifier(digest)];
     let key = KeyPair::generate().map_err(tls_error)?;
     let cert = params.self_signed(&key).map_err(tls_error)?;
-    certified(cert.pem().as_bytes(), key.serialize_pem().as_bytes())
+    let private =
+        PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).map_err(tls_error)?;
+    let signer = provider()
+        .key_provider
+        .load_private_key(private)
+        .map_err(tls_error)?;
+    // Pas `CertifiedKey::from_der` : il refuse l'extension critique que la norme impose ici.
+    Ok(Arc::new(CertifiedKey::new(
+        vec![cert.der().clone()],
+        signer,
+    )))
 }
 
 impl ResolvesServerCert for Certificates {
