@@ -9,9 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use se_command::{Command, CommandHistory, EntityId, IdAllocator, world_snapshot};
-use se_ecs::ComponentRegistry;
 use se_ecs::entity::Entity;
 use se_ecs::world::World;
+use se_ecs::{ComponentRegistry, SerializedComponents};
 
 use crate::wire::{
     IO_TIMEOUT, MAX_COMMANDS, MAX_HELLO, MAX_SCENE, Msg, PROTOCOL_VERSION, PeerInfo, PeerKind,
@@ -66,6 +66,15 @@ pub enum CollabEvent {
         /// Raison donnée par l'hôte.
         reason: String,
     },
+    /// (Salon) une de nos commandes a été refusée par le serveur, et défaite ici.
+    Undone {
+        /// Raison donnée par le serveur.
+        reason: String,
+        /// Son numéro dans l'historique ([`CommandHistory::forget`]).
+        serial: u64,
+        /// Elle venait d'une IA.
+        ai: bool,
+    },
     /// Connexion perdue.
     Disconnected(String),
     /// Message illisible ou refus.
@@ -88,6 +97,38 @@ struct Unacked {
     command: Command,
     /// De quoi la défaire ; `None` si elle n'a pas pu être appliquée ici.
     inverse: Option<Command>,
+    ai: bool,
+    serial: u64,
+}
+
+/// Objet d'une scène partagée : numéro, composants, rang dans la scène.
+pub type RoomEntity = (EntityId, SerializedComponents, Option<u64>);
+
+/// Commandes à envoyer au serveur d'équipe ([`CollabSession::take_unsent`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unsent {
+    /// Place de la première dans tout ce que cet éditeur a envoyé.
+    pub first: u64,
+    /// Chaque commande, et si elle vient d'une IA.
+    pub items: Vec<(bool, Command)>,
+}
+
+/// Scène à donner aux autres : objets identifiés, dans l'ordre de la scène. Ce que le moteur
+/// recalcule n'y est pas.
+#[must_use]
+pub fn room_scene(world: &mut World, registry: &ComponentRegistry) -> Vec<RoomEntity> {
+    se_core::scene_entities(world, registry)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(rank, e)| {
+            let order = world.get::<se_core::SceneOrder>(e).map(|o| o.0);
+            Some((
+                *world.get::<EntityId>(e)?,
+                registry.serialize_entity(world, e).ok()?,
+                order.or(Some(rank as u64)),
+            ))
+        })
+        .collect()
 }
 
 enum Role {
@@ -99,6 +140,13 @@ enum Role {
     Guest {
         stream: TcpStream,
         connected: bool,
+    },
+    /// Phase 223 : salon d'un serveur d'équipe. L'appelant porte les messages.
+    Room {
+        /// Nos commandes déjà revenues dans l'ordre du serveur.
+        acked: u64,
+        /// Celles de `unacked` déjà parties.
+        sent: usize,
     },
 }
 
@@ -116,7 +164,7 @@ pub struct CollabSession {
     own_next: Option<u64>,
     /// `before_local` a posé notre allocateur d'IDs (et `after_local` doit le relire).
     local_open: bool,
-    pending_snapshot: Option<Snapshot>,
+    pending_snapshot: Option<Vec<RoomEntity>>,
     /// (Invité) nos commandes que l'hôte n'a pas encore relayées, dans l'ordre d'envoi.
     unacked: VecDeque<Unacked>,
     /// (Invité) les commandes de `unacked` sont défaites : le monde est celui de l'hôte.
@@ -149,8 +197,12 @@ fn snapshot(world: &mut World, registry: &ComponentRegistry) -> Snapshot {
         .unwrap_or_default()
 }
 
+fn unranked(snap: Snapshot) -> Vec<RoomEntity> {
+    snap.into_iter().map(|(id, c)| (id, c, None)).collect()
+}
+
 /// Remplace toutes les entités identifiées du monde par la photographie.
-fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Snapshot) -> usize {
+fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Vec<RoomEntity>) -> usize {
     let mut q = world.query::<(Entity, &EntityId)>();
     let old: Vec<Entity> = q.iter(world).map(|(e, _)| e).collect();
     for e in old {
@@ -158,12 +210,12 @@ fn apply_snapshot(world: &mut World, registry: &ComponentRegistry, snap: Snapsho
     }
     let mut n = 0;
     // Objets attachés : chaque parent existe avant ses enfants.
-    let snap = se_ecs::parents_first(snap, |(id, c)| (Some(id.0), se_ecs::parent_id(c)));
-    for (id, components) in snap {
+    let snap = se_ecs::parents_first(snap, |(id, c, _)| (Some(id.0), se_ecs::parent_id(c)));
+    for (id, components, scene_order) in snap {
         let create = |components| Command::CreateEntity {
             id: Some(id),
             components,
-            scene_order: None,
+            scene_order,
         };
         let mut free = components.clone();
         // Parent absent de la scène reçue : l'objet est gardé, sans son lien.
@@ -286,7 +338,7 @@ impl CollabSession {
                         peers,
                         own_next: Some(u64::from(peer) * ID_RANGE + 1),
                         local_open: false,
-                        pending_snapshot: Some(snapshot),
+                        pending_snapshot: Some(unranked(snapshot)),
                         unacked: VecDeque::new(),
                         rolled_back: false,
                         stop: Arc::new(AtomicBool::new(false)),
@@ -304,6 +356,132 @@ impl CollabSession {
                 }
             }
         }
+    }
+
+    /// Entre dans un salon d'un serveur d'équipe sous le numéro `peer`. `scene` : ce que le
+    /// serveur a donné, appliqué au prochain [`Self::pump`] ; `None` : la scène d'ici est celle
+    /// du salon. L'appelant porte les messages : [`Self::take_unsent`] pour ce qui part,
+    /// [`Self::room_apply`], [`Self::room_refuse`] et [`Self::room_peers`] pour ce qui arrive.
+    ///
+    /// # Errors
+    /// [`CollabError::Refused`] : numéro impossible.
+    pub fn room(peer: u32, scene: Option<Vec<RoomEntity>>) -> Result<Self, CollabError> {
+        if !(1..=MAX_PEER).contains(&peer) {
+            return Err(CollabError::Refused(format!(
+                "numéro d'éditeur {peer} invalide"
+            )));
+        }
+        Ok(Self {
+            role: Role::Room { acked: 0, sent: 0 },
+            rx: channel().1,
+            addr: SocketAddr::from(([0, 0, 0, 0], 0)),
+            me: peer,
+            peers: Vec::new(),
+            own_next: Some(u64::from(peer) * ID_RANGE + 1),
+            local_open: false,
+            pending_snapshot: scene,
+            unacked: VecDeque::new(),
+            rolled_back: false,
+            stop: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    /// `true` dans un salon d'un serveur d'équipe.
+    #[must_use]
+    pub fn is_room(&self) -> bool {
+        matches!(self.role, Role::Room { .. })
+    }
+
+    /// `true` si tout ce qui a été fait ici est revenu dans l'ordre du serveur.
+    #[must_use]
+    pub fn settled(&self) -> bool {
+        self.unacked.is_empty() && self.pending_snapshot.is_none()
+    }
+
+    /// (Salon) commandes locales pas encore envoyées.
+    pub fn take_unsent(&mut self) -> Option<Unsent> {
+        let Role::Room { acked, sent } = &mut self.role else {
+            return None;
+        };
+        let items: Vec<(bool, Command)> = self
+            .unacked
+            .iter()
+            .skip(*sent)
+            .map(|u| (u.ai, u.command.clone()))
+            .collect();
+        if items.is_empty() {
+            return None;
+        }
+        let first = *acked + *sent as u64;
+        *sent = self.unacked.len();
+        Some(Unsent { first, items })
+    }
+
+    /// (Salon) connexion reprise : le serveur a déjà pris `taken` de nos commandes.
+    pub fn resumed(&mut self, taken: u64) {
+        if let Role::Room { acked, sent } = &mut self.role {
+            let known = usize::try_from(taken.saturating_sub(*acked)).unwrap_or(usize::MAX);
+            *sent = known.min(self.unacked.len());
+        }
+    }
+
+    fn acknowledged(&mut self) -> Option<Unacked> {
+        if let Role::Room { acked, sent } = &mut self.role {
+            *acked += 1;
+            *sent = sent.saturating_sub(1);
+        }
+        self.unacked.pop_front()
+    }
+
+    /// Pose la scène reçue à l'arrivée.
+    fn open_scene(
+        &mut self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        events: &mut Vec<CollabEvent>,
+    ) {
+        if let Some(snap) = self.pending_snapshot.take() {
+            let entities = apply_snapshot(world, registry, snap);
+            events.push(CollabEvent::Synced { entities });
+        }
+    }
+
+    /// (Salon) commande acceptée par le serveur, dans son ordre.
+    pub fn room_apply(
+        &mut self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        origin: u32,
+        command: Command,
+    ) -> Vec<CollabEvent> {
+        let mut events = Vec::new();
+        self.open_scene(world, registry, &mut events);
+        self.ordered(origin, command, world, registry, &mut events);
+        events
+    }
+
+    /// (Salon) notre plus ancienne commande en route a été refusée : elle est défaite ici, et
+    /// les suivantes remises.
+    pub fn room_refuse(
+        &mut self,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        reason: String,
+    ) -> Vec<CollabEvent> {
+        let mut events = Vec::new();
+        self.open_scene(world, registry, &mut events);
+        self.roll_back_unacked(world, registry);
+        events.extend(self.acknowledged().map(|own| CollabEvent::Undone {
+            reason,
+            serial: own.serial,
+            ai: own.ai,
+        }));
+        events
+    }
+
+    /// (Salon) personnes présentes.
+    pub fn room_peers(&mut self, peers: Vec<PeerInfo>) {
+        self.peers = peers;
     }
 
     /// Adresse d'écoute (hôte) ou de l'hôte (invité).
@@ -328,7 +506,7 @@ impl CollabSession {
     #[must_use]
     pub fn connected(&self) -> bool {
         match &self.role {
-            Role::Host { .. } => true,
+            Role::Host { .. } | Role::Room { .. } => true,
             Role::Guest { connected, .. } => *connected,
         }
     }
@@ -354,6 +532,8 @@ impl CollabSession {
             Role::Guest { stream, .. } => {
                 let _ = send(stream, &Msg::Presence { selected });
             }
+            // L'appelant la donne au serveur.
+            Role::Room { .. } => {}
         }
     }
 
@@ -396,33 +576,36 @@ impl CollabSession {
         {
             self.own_next = Some(alloc.peek());
         }
-        let (commands, inverses): (Vec<Command>, Vec<Option<Command>>) = history
+        let applied: Vec<Unacked> = history
             .take_applied()
             .into_iter()
-            .filter_map(|a| Some((shareable(a.command)?, shareable(a.inverse))))
-            .unzip();
-        if commands.is_empty() {
+            .filter_map(|a| {
+                Some(Unacked {
+                    command: shareable(a.command)?,
+                    inverse: shareable(a.inverse),
+                    ai: a.source.is_ai(),
+                    serial: a.serial,
+                })
+            })
+            .collect();
+        if applied.is_empty() {
             return;
         }
         let me = self.me;
         if let Some(info) = self.peers.iter_mut().find(|p| p.id == me) {
-            info.edits += commands.len() as u64;
+            info.edits += applied.len() as u64;
         }
         match &mut self.role {
             Role::Host { conns, .. } => {
-                for command in commands {
+                for Unacked { command, .. } in applied {
                     let msg = Msg::Apply { origin: 0, command };
                     broadcast(conns, &msg);
                 }
             }
+            Role::Room { .. } => self.unacked.extend(applied),
             Role::Guest { stream, connected } => {
-                self.unacked.extend(
-                    commands
-                        .iter()
-                        .cloned()
-                        .zip(inverses)
-                        .map(|(command, inverse)| Unacked { command, inverse }),
-                );
+                let commands = applied.iter().map(|a| a.command.clone()).collect();
+                self.unacked.extend(applied);
                 if send(stream, &Msg::Commands { commands }).is_err() {
                     *connected = false;
                 }
@@ -442,10 +625,7 @@ impl CollabSession {
     /// Traite les messages reçus : arrivées, commandes des autres, présence.
     pub fn pump(&mut self, world: &mut World, registry: &ComponentRegistry) -> Vec<CollabEvent> {
         let mut events = Vec::new();
-        if let Some(snap) = self.pending_snapshot.take() {
-            let entities = apply_snapshot(world, registry, snap);
-            events.push(CollabEvent::Synced { entities });
-        }
+        self.open_scene(world, registry, &mut events);
         while let Ok(incoming) = self.rx.try_recv() {
             if self.is_host() {
                 self.host_message(incoming, world, registry, &mut events);
@@ -654,6 +834,38 @@ impl CollabSession {
         }
     }
 
+    /// Applique une commande à sa place dans l'ordre qui fait foi.
+    fn ordered(
+        &mut self,
+        origin: u32,
+        command: Command,
+        world: &mut World,
+        registry: &ComponentRegistry,
+        events: &mut Vec<CollabEvent>,
+    ) {
+        let Some(command) = shareable(command) else {
+            events.push(CollabEvent::Error(
+                "l'hôte a demandé une écriture de fichier : refusée".into(),
+            ));
+            return;
+        };
+        if origin == self.me {
+            // Notre commande : déjà appliquée ici, sauf si une commande d'un autre vient de la
+            // faire défaire.
+            self.acknowledged();
+            if self.rolled_back {
+                let _ = command.apply(world, registry);
+            }
+        } else {
+            // L'autre est passé avant nos commandes encore en route : on les défait, et
+            // `replay_unacked` les remettra par-dessus.
+            self.roll_back_unacked(world, registry);
+            let kind = command.kind();
+            let _ = command.apply(world, registry);
+            events.push(CollabEvent::Applied { origin, kind });
+        }
+    }
+
     fn guest_message(
         &mut self,
         incoming: Incoming,
@@ -663,32 +875,12 @@ impl CollabSession {
     ) {
         match incoming {
             Incoming::Msg(_, Ok(Msg::Apply { origin, command })) => {
-                let Some(command) = shareable(command) else {
-                    events.push(CollabEvent::Error(
-                        "l'hôte a demandé une écriture de fichier : refusée".into(),
-                    ));
-                    return;
-                };
-                if origin == self.me {
-                    // Notre commande, à sa place dans l'ordre de l'hôte : déjà appliquée ici,
-                    // sauf si une commande d'un autre vient de la faire défaire.
-                    self.unacked.pop_front();
-                    if self.rolled_back {
-                        let _ = command.apply(world, registry);
-                    }
-                } else {
-                    // L'autre est passé avant nos commandes encore en route : on les défait,
-                    // et `replay_unacked` les remettra par-dessus.
-                    self.roll_back_unacked(world, registry);
-                    let kind = command.kind();
-                    let _ = command.apply(world, registry);
-                    events.push(CollabEvent::Applied { origin, kind });
-                }
+                self.ordered(origin, command, world, registry, events);
             }
             Incoming::Msg(_, Ok(Msg::Resync { reason, snapshot })) => {
                 // La scène reçue date du refus de notre plus ancienne commande en route ; les
                 // suivantes arriveront chez l'hôte après.
-                apply_snapshot(world, registry, snapshot);
+                apply_snapshot(world, registry, unranked(snapshot));
                 self.unacked.pop_front();
                 self.rolled_back = true;
                 events.push(CollabEvent::Resynced { reason });
@@ -768,6 +960,7 @@ impl Drop for CollabSession {
             Role::Guest { stream, .. } => {
                 let _ = stream.shutdown(Shutdown::Both);
             }
+            Role::Room { .. } => {}
         }
     }
 }

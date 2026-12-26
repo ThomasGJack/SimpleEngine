@@ -15,13 +15,19 @@
 //!   entière à son auteur.
 //! - Présence : nom, humain ou IA, entité sélectionnée.
 //!
+//! Phase 223 : la même session sert dans un **salon** d'un serveur d'équipe
+//! ([`CollabSession::room`]). Le serveur tient l'ordre à la place de l'hôte, et l'éditeur porte
+//! les messages.
+//!
 //! Transport : TCP, une ligne JSON par message, jeton de session obligatoire. Les écritures
 //! de fichiers (`WriteFile`) restent locales.
 
 mod session;
 mod wire;
 
-pub use session::{CollabEvent, CollabSession, DEFAULT_COLLAB_PORT, ID_RANGE};
+pub use session::{
+    CollabEvent, CollabSession, DEFAULT_COLLAB_PORT, ID_RANGE, RoomEntity, Unsent, room_scene,
+};
 pub use wire::{PROTOCOL_VERSION, PeerInfo, PeerKind};
 
 use se_command::Command;

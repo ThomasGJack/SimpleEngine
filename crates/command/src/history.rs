@@ -1,6 +1,7 @@
 //! Exécution des commandes avec historique undo/redo.
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use se_ecs::ComponentRegistry;
 use se_ecs::world::World;
@@ -33,6 +34,34 @@ pub struct AppliedCommand {
     pub command: Command,
     /// Son inverse.
     pub inverse: Command,
+    /// Qui l'a demandée.
+    pub source: CommandSource,
+    /// Numéro dans l'historique ([`CommandHistory::forget`]).
+    pub serial: u64,
+}
+
+type GuardFn = dyn Fn(&mut World, &CommandSource, &Command) -> Result<(), String> + Send + Sync;
+
+/// Décide si une commande peut passer ; `Err` : pourquoi elle est refusée.
+#[derive(Clone)]
+pub struct Guard(Arc<GuardFn>);
+
+impl Guard {
+    /// Garde qui appelle `check` avant chaque commande.
+    pub fn new(
+        check: impl Fn(&mut World, &CommandSource, &Command) -> Result<(), String>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self(Arc::new(check))
+    }
+}
+
+impl std::fmt::Debug for Guard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Guard")
+    }
 }
 
 /// Piles d'annulation et de rétablissement à un instant donné ([`CommandHistory::stacks`]).
@@ -64,6 +93,8 @@ pub struct CommandHistory {
     /// diffuser aux autres éditeurs (édition à plusieurs).
     record_applied: bool,
     applied: Vec<AppliedCommand>,
+    /// Phase 223 : refuse ce qu'un autre a réservé, avant de toucher au monde.
+    guard: Option<Guard>,
     /// Compteur de modifications du monde (exécution, annulation, rétablissement réussis,
     /// hors écriture de fichiers seule) :
     /// l'éditeur le compare à celui de la dernière sauvegarde pour savoir s'il reste des
@@ -135,6 +166,7 @@ impl CommandHistory {
             journal: Journal::default(),
             record_applied: false,
             applied: Vec::new(),
+            guard: None,
             revision: 0,
             state: 0,
             next_serial: 0,
@@ -157,12 +189,17 @@ impl CommandHistory {
             crate::command::resolve_ids(&mut command, world);
         }
         let touches_world = touches_world(&command);
-        match command.clone().apply(world, registry) {
+        let done = self
+            .check(world, &source, &command)
+            .and_then(|()| command.clone().apply(world, registry));
+        match done {
             Ok((output, inverse)) => {
                 if self.record_applied {
                     self.applied.push(AppliedCommand {
                         command: command.clone(),
                         inverse: inverse.clone(),
+                        source: source.clone(),
+                        serial: self.next_serial,
                     });
                 }
                 self.journal.push(
@@ -216,12 +253,18 @@ impl CommandHistory {
             .undo
             .pop_back()
             .ok_or(CommandError::NothingTo("rien à annuler"))?;
+        if let Err(e) = self.check(world, &source, &done.inverse) {
+            self.undo.push_back(done);
+            return Err(e);
+        }
         match without_done(done.inverse.clone(), world, registry).apply(world, registry) {
             Ok((output, inverse)) => {
                 if self.record_applied {
                     self.applied.push(AppliedCommand {
                         command: done.inverse.clone(),
                         inverse: inverse.clone(),
+                        source: source.clone(),
+                        serial: done.serial,
                     });
                 }
                 self.journal.push(
@@ -271,6 +314,10 @@ impl CommandHistory {
             .redo
             .pop()
             .ok_or(CommandError::NothingTo("rien à rétablir"))?;
+        if let Err(e) = self.check(world, &source, &done.inverse) {
+            self.redo.push(done);
+            return Err(e);
+        }
         // `done.inverse` est ici la commande d'origine, avec les IDs déjà attribués.
         match without_done(done.inverse.clone(), world, registry).apply(world, registry) {
             Ok((output, inverse)) => {
@@ -278,6 +325,8 @@ impl CommandHistory {
                     self.applied.push(AppliedCommand {
                         command: done.inverse.clone(),
                         inverse: inverse.clone(),
+                        source: source.clone(),
+                        serial: done.serial,
                     });
                 }
                 self.journal.push(
@@ -355,6 +404,30 @@ impl CommandHistory {
             }
         });
         output
+    }
+
+    /// Pose (ou retire) la garde consultée avant chaque commande, annulation et rétablissement.
+    pub fn set_guard(&mut self, guard: Option<Guard>) {
+        self.guard = guard;
+    }
+
+    fn check(
+        &self,
+        world: &mut World,
+        source: &CommandSource,
+        command: &Command,
+    ) -> Result<(), CommandError> {
+        match &self.guard {
+            Some(guard) => (guard.0)(world, source, command).map_err(CommandError::Refused),
+            None => Ok(()),
+        }
+    }
+
+    /// Oublie la commande `serial` ([`AppliedCommand::serial`]) : elle a été défaite ailleurs,
+    /// l'annuler n'aurait plus de sens.
+    pub fn forget(&mut self, serial: u64) {
+        self.undo.retain(|d| d.serial != serial);
+        self.redo.retain(|d| d.serial != serial);
     }
 
     /// Active (ou coupe) l'enregistrement des commandes appliquées ([`Self::take_applied`]).

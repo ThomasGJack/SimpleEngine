@@ -31,6 +31,17 @@ pub enum CommandSource {
     Engine,
 }
 
+impl CommandSource {
+    /// Client MCP par lequel l'éditeur appelle ses propres outils, pour la personne.
+    pub const EDITOR_CLIENT: &str = "editeur";
+
+    /// `true` pour une IA branchée par MCP.
+    #[must_use]
+    pub fn is_ai(&self) -> bool {
+        matches!(self, Self::Mcp { client, .. } if client != Self::EDITOR_CLIENT)
+    }
+}
+
 impl std::fmt::Display for CommandSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

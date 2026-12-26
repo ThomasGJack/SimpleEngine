@@ -1555,7 +1555,7 @@ impl EditorState {
         tool: &str,
         args: serde_json::Value,
     ) -> Result<Vec<se_mcp::ToolContent>, String> {
-        let (request, mut reply) = se_mcp::McpRequest::new("editeur", tool, args);
+        let (request, mut reply) = se_mcp::McpRequest::new(se_command::CommandSource::EDITOR_CLIENT, tool, args);
         // Outils propres à l'éditeur (sélection, collaboration…) d'abord.
         let Some(request) = self.handle_editor_tool(request) else {
             let mut left = if crate::team::ONLINE_TOOLS.contains(&tool) {

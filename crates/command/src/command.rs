@@ -1,5 +1,7 @@
 //! Les commandes : seule façon de modifier le monde depuis l'éditeur, le MCP ou les scripts.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use se_core::SceneOrder;
 use se_ecs::world::World;
 use se_ecs::{
@@ -188,17 +190,34 @@ impl Command {
     }
 }
 
+/// Rang d'un objet créé à plusieurs : après ceux du fichier, du plus ancien au plus récent.
+fn next_rank() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(0));
+    let last = LAST
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
+            Some(now.max(last + 1))
+        })
+        .unwrap_or_default();
+    now.max(last + 1)
+}
+
 /// Donne un ID à chaque création qui n'en a pas (y compris dans un lot), pris dans
-/// l'[`IdAllocator`] du monde : la commande devient rejouable telle quelle sur un autre
-/// monde (édition à plusieurs, phase 58).
+/// l'[`IdAllocator`] du monde, et un rang dans la scène : la commande devient rejouable telle
+/// quelle sur un autre monde (édition à plusieurs, phase 58).
 pub fn resolve_ids(command: &mut Command, world: &mut World) {
     match command {
-        Command::CreateEntity { id, .. } if id.is_none() => {
+        Command::CreateEntity {
+            id, scene_order, ..
+        } if id.is_none() => {
             *id = Some(
                 world
                     .get_resource_or_insert_with(IdAllocator::default)
                     .allocate(),
             );
+            scene_order.get_or_insert_with(next_rank);
         }
         Command::Batch { commands, .. } => {
             for c in commands {
