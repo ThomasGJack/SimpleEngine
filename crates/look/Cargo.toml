@@ -20,6 +20,11 @@ se_core.workspace = true
 se_ecs.workspace = true
 se_render.workspace = true
 se_sky.workspace = true
+se_tree.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+serde_json.workspace = true

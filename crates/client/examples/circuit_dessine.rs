@@ -96,6 +96,7 @@ fn main() -> Result<(), Failure> {
         weather: drawn.meteo,
         players: drawn.joueurs,
         notes: Vec::new(),
+        lods: Vec::new(),
         game: drawn.jeu,
     };
     let project = build_project_on(&brief, nodes)?;

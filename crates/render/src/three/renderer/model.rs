@@ -1534,6 +1534,7 @@ mod tests {
             images: vec![ImageData::from_rgba(1, 1, vec![255; 4]).unwrap()],
             skeleton: Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         };
         assert!(MapUses::new(&model).first.is_empty());
         model.materials[0].maps.fine = true;

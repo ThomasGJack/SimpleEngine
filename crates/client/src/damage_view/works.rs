@@ -269,6 +269,7 @@ fn model(name: &str, solid: &Solid) -> ModelData {
         materials,
         images: Vec::new(),
         notes: Vec::new(),
+        lods: Vec::new(),
         skeleton: Skeleton::default(),
     }
 }

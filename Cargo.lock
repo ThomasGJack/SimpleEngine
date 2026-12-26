@@ -6421,6 +6421,7 @@ dependencies = [
 name = "se_look"
 version = "0.2.3"
 dependencies = [
+ "anyhow",
  "glam 0.34.3",
  "se_astro",
  "se_core",
@@ -6429,6 +6430,8 @@ dependencies = [
  "se_physics",
  "se_render",
  "se_sky",
+ "se_tree",
+ "serde_json",
 ]
 
 [[package]]
@@ -7055,6 +7058,17 @@ dependencies = [
  "se_ecs",
  "se_net",
  "se_vehicle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "se_tree"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "libm",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

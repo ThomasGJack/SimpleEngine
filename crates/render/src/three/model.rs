@@ -119,6 +119,8 @@ pub struct ModelData {
     pub skeleton: Skeleton,
     /// Ce que le fichier contient et que le moteur ne montre pas, une phrase par point.
     pub notes: Vec<String>,
+    /// Niveaux de détail livrés avec le modèle (arbres, phase 178) ; vide : le moteur les calcule.
+    pub lods: Vec<super::simplify::LodLevel>,
 }
 
 impl ModelData {
@@ -404,6 +406,7 @@ impl ModelData {
             images,
             skeleton,
             notes,
+            lods: Vec::new(),
         })
     }
 
@@ -515,6 +518,7 @@ impl ModelData {
             images: Vec::new(),
             skeleton: Skeleton::default(),
             notes: Vec::new(),
+            lods: Vec::new(),
         }
     }
 
