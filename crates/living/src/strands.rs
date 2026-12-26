@@ -51,6 +51,45 @@ pub struct Style {
     pub seed: u64,
 }
 
+impl Style {
+    /// Mèches qu'un rayon croise par mètre dans cette chevelure, sans la faire pousser : ajusté sur
+    /// la mesure de [`crossings`]. Un chignon et une queue, bien plus serrés, sont opaques.
+    #[must_use]
+    pub fn crossings(&self) -> f32 {
+        let l = self.length;
+        let full = match self.cut {
+            Cut::Short => 60.0 + 1200.0 * l.min(0.05),
+            Cut::Long => 30.0 + 2150.0 * l,
+            Cut::Curly => 58.0 + 500.0 * l,
+            Cut::Afro => 45.0,
+            Cut::Spiky => 47.0 + 150.0 * l,
+            Cut::Bun | Cut::Ponytail => 60.0 + 4000.0 * l,
+            Cut::Beard | Cut::Moustache | Cut::Goatee => 40.0 + 1000.0 * l,
+        };
+        full * (0.7 + 0.5 * self.density.clamp(0.0, 1.0))
+    }
+}
+
+/// Largeur d'une mèche dessinée (m) : elle vaut quelques cheveux.
+pub const STRAND_WIDTH: f32 = 0.000_26;
+
+/// Mèches qu'un rayon croise par mètre de chevelure : longueur de mèche par volume, fois leur
+/// largeur vue de côté. Mesuré dans des cases d'un centimètre, pondéré par la longueur : c'est ce
+/// que rencontre la lumière entre une mèche et le dehors.
+#[must_use]
+pub fn crossings(strands: &[Strand], width: f32) -> f32 {
+    const CELL: f32 = 0.01;
+    let mut cells: std::collections::HashMap<glam::IVec3, f32> = std::collections::HashMap::new();
+    for pair in strands.iter().flat_map(|s| s.points.windows(2)) {
+        let cell = ((pair[0] + pair[1]) * (0.5 / CELL)).floor().as_ivec3();
+        *cells.entry(cell).or_default() += pair[0].distance(pair[1]);
+    }
+    let (sum, square) = cells
+        .values()
+        .fold((0.0f32, 0.0f32), |(a, b), l| (a + l, b + l * l));
+    square / sum.max(1e-9) / (CELL * CELL * CELL) * width * std::f32::consts::FRAC_PI_4
+}
+
 /// Une mèche, de la racine à la pointe.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Strand {
@@ -592,6 +631,34 @@ mod tests {
             density: 0.6,
             hat: false,
             seed: 4,
+        }
+    }
+
+    #[test]
+    fn la_densite_annoncee_est_celle_des_meches() {
+        let skull = ball();
+        for (cut, length, curl) in [
+            (Cut::Short, 0.05, 0.0),
+            (Cut::Long, 0.05, 0.0),
+            (Cut::Long, 0.3, 0.0),
+            (Cut::Curly, 0.05, 0.9),
+            (Cut::Curly, 0.3, 0.9),
+            (Cut::Afro, 0.05, 0.9),
+            (Cut::Spiky, 0.05, 0.0),
+            (Cut::Beard, 0.05, 0.0),
+        ] {
+            for density in [0.3, 0.6] {
+                let style = Style {
+                    density,
+                    ..style(cut, length, curl)
+                };
+                let real = crossings(&grow(&skull, &style), STRAND_WIDTH);
+                let said = style.crossings();
+                assert!(
+                    (said / real - 1.0).abs() < 0.3,
+                    "{cut:?} {length} m : {said:.0} annoncées, {real:.0} mesurées"
+                );
+            }
         }
     }
 

@@ -59,7 +59,12 @@ pub fn push_character(
     let scaled = transform * Mat4::from_scale(Vec3::new(p.largeur, p.taille, p.largeur));
     let first = instances.len();
     let look = looks.len() as u32;
-    looks.push(crate::people_view::look(character, figure));
+    let hairdo = crate::people_view::hairdo(catalog, character, figure, asset_root);
+    let mut own = crate::people_view::look(character, figure);
+    if let Some(style) = (hairdo.as_ref()).and_then(|h| h.hair.or(h.beard)) {
+        own.fibers = style.crossings();
+    }
+    looks.push(own);
     for part in &parts {
         let model = load(&part.model)?;
         instances.push(ModelInstance {
@@ -78,7 +83,7 @@ pub fn push_character(
         entity: None,
         cloth: None,
         flowing: Vec::new(),
-        hairdo: crate::people_view::hairdo(catalog, character, figure, asset_root),
+        hairdo,
         age: figure.map_or(30.0, |f| f.age as f32),
         pupil: figure.map_or(0.5, |f| f.eyes.pupille),
     })
@@ -320,11 +325,20 @@ pub fn portrait_camera(character: &Character, transform: Mat4, aspect: f32) -> s
     }
 }
 
-/// Range dans le monde l'aperçu des personnages utilisé par l'outil MCP `character_preview`.
+/// Range dans le monde l'aperçu et les portraits des personnages, utilisés par les outils MCP
+/// `character_preview` et `character_portrait`.
 pub fn install_preview(
     world: &mut se_ecs::world::World,
     asset_root: impl Into<std::path::PathBuf>,
 ) {
+    let asset_root = asset_root.into();
+    let mut studio = crate::portrait::PortraitStudio::new(asset_root.clone());
+    world.insert_non_send(se_character::CharacterPortraitist(Box::new(
+        move |character, figure, ask| {
+            (studio.take(character, figure, ask))
+                .map_err(|e| format!("portrait impossible : {e:#}"))
+        },
+    )));
     let mut renderer = CharacterRenderer::new(asset_root);
     world.insert_non_send(se_character::CharacterPreviewer(Box::new(
         move |character, figure, w, h| {

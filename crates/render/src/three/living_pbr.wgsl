@@ -230,14 +230,17 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     }
     var indirect = indirect_light(in.world_pos, s.normal, v, m, s.color, 0.0, s.roughness);
     indirect.diffuse *= s.open;
-    indirect.env *= mix(s.open, 1.0, 0.3);
+    // Une bouche fermée ou le coin d'une paupière ne reflète pas le ciel.
+    indirect.env *= s.open;
     var direct = diffuse + shine;
     let sunlight = min(brdf_eval(m, at.n, v, l).diffuse * shadow * scene.light_color.rgb + sun_shine, direct);
-    if s.film > 0.0 {
+    // Le film de salive entre les lèvres ne voit pas le ciel non plus.
+    let wet_part = s.film * select(1.0, s.open, at.nature == LIVING_SKIN);
+    if wet_part > 0.0 {
         let film = max(s.film_roughness, 0.04);
         living_parts = vec2<f32>(0.0, 1.0);
         let vertex = plain_vertex(in);
-        let wet = varnished(vertex, s.normal, v, l, 1.0, s.film, film, shadow, direct, sunlight, s.normal, m, indirect);
+        let wet = varnished(vertex, s.normal, v, l, 1.0, wet_part, film, shadow, direct, sunlight, s.normal, m, indirect);
         living_parts = vec2<f32>(1.0);
         return wet;
     }
@@ -247,20 +250,26 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
 
 // --- Cheveux ------------------------------------------------------------------------------------
 
+// Couleur d'une chevelure vue dans son ensemble : les reflets blancs de chaque cheveu la pâlissent.
+fn hair_pale() -> vec3<f32> {
+    let color = living_row(6u).rgb;
+    return mix(color, vec3<f32>(dot(color, LUMA)), 0.3);
+}
+
 // Lumière d'une direction `l` sur la mèche, à travers les `depth` mètres de chevelure devant elle.
 fn hair_from(f: Fiber, x: vec3<f32>, y: vec3<f32>, z: vec3<f32>, h: f32, v: vec3<f32>, l: vec3<f32>, depth: f32) -> vec3<f32> {
-    let color = living_row(6u).rgb;
-    // Les cheveux traversés : la lumière qui les passe prend leur couleur et s'étale.
+    let color = hair_pale();
+    // Les mèches traversées : la lumière qui les passe prend leur couleur et s'étale.
     let crossed = max(depth, 0.0) * living_row(11u).z;
-    let kept = exp(-0.35 * crossed);
-    let tinted = pow(clamp(color, vec3<f32>(0.004), vec3<f32>(0.96)), vec3<f32>(0.16)) * 0.93;
-    let forward = pow(tinted, vec3<f32>(min(crossed, 60.0))) * (1.0 - kept);
+    let kept = exp(-crossed);
+    let one = 0.05 + 0.92 * exp(-1.57 * f.absorption);
+    let forward = max(exp(-crossed * (1.0 - one)) - kept, vec3<f32>(0.0));
     let lobes = fiber_eval(f, x, y, z, h, v, l);
     // Lumière renvoyée de cheveu en cheveu : plus elle vient de cheveux clairs, plus elle compte.
     let sin_l = dot(l, x);
     let around = sqrt(max(1.0 - sin_l * sin_l, 0.0)) / (LIVING_PI * LIVING_PI);
     let bounced = color * around * (kept + forward);
-    return lobes * (kept + 0.5 * forward) + bounced * 1.6;
+    return lobes * (kept + forward) + bounced * 2.4;
 }
 
 fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> FragmentOut {
@@ -297,13 +306,13 @@ fn living_hair(in: DetailOut, n: vec3<f32>, v: vec3<f32>, l: vec3<f32>) -> Fragm
         sum += hair_from(f, x, y, z, h, v, to / sqrt(max(d2, 1e-8)), depth) * light.color_shadow.rgb * light_falloff(d2, light.pos_range.w);
     }
     // Lumière de partout : la chevelure renvoie sa couleur, par une normale entre la tête et l'œil.
-    let color = living_row(6u).rgb;
+    let color = hair_pale();
     let turned = normalize(n + y);
     let m = living_view(color, 0.046, 0.45, max(dot(turned, v), 1e-3));
     var indirect = indirect_light(in.world_pos, turned, v, m, color, 0.0, 0.45);
-    indirect.env *= 0.5;
+    indirect.env *= 0.8;
     let shown = clamp(in.uv.y, 0.0, 1.0);
-    indirect.diffuse *= 0.45 + 0.55 * shown;
+    indirect.diffuse *= 0.9 + 0.4 * shown;
     return scene_out_lit(sum, min(sunlight, sum), 1.0, turned, m, indirect, 1.0);
 }
 
@@ -338,7 +347,7 @@ fn fs_skin_light(in: DetailOut, @builtin(front_facing) front: bool) -> SkinLight
     let m = living_view(at.s.color, at.s.f0, at.s.roughness, max(dot(at.s.normal, v), 1e-4));
     var under = 1.0;
     if at.s.film > 0.0 {
-        under -= living_view(vec3<f32>(0.0), BRDF_DIELECTRIC_F0, at.s.film_roughness, max(dot(at.s.normal, v), 1e-4)).specular_albedo.x * at.s.film;
+        under -= living_view(vec3<f32>(0.0), BRDF_DIELECTRIC_F0, at.s.film_roughness, max(dot(at.s.normal, v), 1e-4)).specular_albedo.x * at.s.film * at.s.open;
     }
     return SkinLight(vec4<f32>(received, 1.0), vec4<f32>(at.s.color * (m.diffuse_scale * BRDF_PI * under), 1.0));
 }

@@ -126,6 +126,17 @@ fn main() -> Result<()> {
         let (melanin, blood) = TONES[tone.min(2)];
         let [red, green, blue] = se_living::skin::tone(melanin, blood);
         let looks = [LivingLook {
+            fibers: cut.map_or(100.0, |cut| {
+                Style {
+                    cut,
+                    length,
+                    curl,
+                    density: 0.6,
+                    hat,
+                    seed: 4,
+                }
+                .crossings()
+            }),
             rooted: if cut.is_some() { 1.0 } else { 0.0 },
             pores: if plain { 0.0 } else { 0.5 },
             wrinkles: if plain { -0.25 } else { 0.1 },

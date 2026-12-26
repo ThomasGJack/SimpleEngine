@@ -97,7 +97,7 @@ pub struct LivingLook {
     pub tilt: f32,
     /// Rugosité autour du cheveu (0 à 1).
     pub around: f32,
-    /// Cheveux traversés par mètre d'épaisseur de chevelure.
+    /// Mèches traversées par mètre d'épaisseur de chevelure (`se_living::strands::Style::crossings`).
     pub fibers: f32,
     /// Racines des cheveux vues entre les mèches (0 : crâne nu, 1 : chevelure).
     pub rooted: f32,
@@ -133,7 +133,7 @@ impl Default for LivingLook {
             highlight: fiber.width,
             tilt: fiber.tilt,
             around: fiber.around,
-            fibers: 400.0,
+            fibers: 120.0,
             rooted: 0.0,
         }
     }

@@ -13,8 +13,8 @@
 // 8 : humidité de l'œil, blancheur des dents, rougeur de l'œil, trait d'eye-liner ;
 // 9 : iris de l'œil droit ; w, fard à joues ;
 // 10 : absorption d'un cheveu (1 / rayon) ; w, largeur du premier reflet (radians) ;
-// 11 : inclinaison des écailles (radians), rugosité autour du cheveu, inverse de la distance (m)
-//   qui garde 1/e de la lumière blanche dans la chevelure, luminance vue par l'œil (cd/m²).
+// 11 : inclinaison des écailles (radians), rugosité autour du cheveu, mèches croisées par mètre de
+//   chevelure ; w, racines vues entre les mèches.
 
 const LIVING_SKIN: u32 = 1u;
 const LIVING_EYE: u32 = 2u;

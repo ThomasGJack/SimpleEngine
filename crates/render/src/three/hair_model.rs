@@ -6,7 +6,7 @@
 //! couleur quand on s'éloigne.
 
 use glam::{Mat4, Quat, Vec3};
-use se_living::strands::{Skull, Strand, Style, grow, spread};
+use se_living::strands::{STRAND_WIDTH, Skull, Strand, Style, grow, spread};
 
 use super::animation::{NodeData, Skeleton, SkinData};
 use super::living::Nature;
@@ -14,8 +14,6 @@ use super::maps::{DetailVertex, MaterialMaps};
 use super::model::{MaterialData, MeshData, ModelData, SkinVertex, Vertex3d};
 use super::simplify::LodLevel;
 
-/// Largeur d'un ruban du niveau complet, à la racine (m).
-const WIDTH: f32 = 0.000_26;
 /// Niveaux suivants : une mèche gardée sur tant, largeur multipliée, points gardés.
 const LEVELS: [(usize, f32, f32); 4] = [
     (3, 2.3, 0.7),
@@ -60,15 +58,15 @@ impl HairModel {
             .map(|(every, wide, points)| LodLevel {
                 meshes: vec![ribbons(
                     &strands[..strands.len().div_ceil(*every)],
-                    WIDTH * wide,
+                    STRAND_WIDTH * wide,
                     *points,
                     soft,
                 )],
-                error: WIDTH * wide / THIN,
+                error: STRAND_WIDTH * wide / THIN,
             })
             .collect();
         let first = if tier == 0 {
-            ribbons(strands, WIDTH, 1.0, soft)
+            ribbons(strands, STRAND_WIDTH, 1.0, soft)
         } else {
             levels.remove(0).meshes.pop()?
         };
