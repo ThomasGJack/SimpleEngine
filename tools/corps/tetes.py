@@ -1,0 +1,508 @@
+"""Têtes et yeux des personnages modulaires (phase 193) : assets/characters/tete et yeux.
+
+Même source que corps_reference.py, et mêmes étapes pour l'obtenir (maillage et cibles MPFB2 /
+MakeHuman, domaine public CC0 1.0 ; aucune photo) :
+
+    python tools/corps/tetes.py /tmp/anny/x/anny/data/mpfb2
+
+Chaque pièce garde le squelette, les clips et les noms de blend shapes d'avant : les personnages
+déjà créés prennent la nouvelle tête sans rien changer.
+
+Ce que lit le rendu (`living.wgsl`) :
+- matière « extras.se_nature » : peau, oeil, poils ou dents ;
+- peau : TEXCOORD_0 = (lèvres, sang), TEXCOORD_1 = (paupières, racines des cheveux ou de la barbe
+  si négatif) ;
+- œil : TEXCOORD_0 = position sur l'œil, en rayons, vue de face ; TEXCOORD_1.x = 1 à gauche ;
+- poils : TEXCOORD_0 = (place en travers de −1 à 1, place le long de 0 à 1), tangente = la fibre.
+
+Dépendance : numpy.
+"""
+
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from corps_reference import read_obj, read_target
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / "assets/characters"
+SCALE = 0.11
+EYE = np.array([0.0, 1.667, 0.095])
+RACES, SEXES = ("african", "asian", "caucasian"), ("male", "female")
+# Œil humain moyen (mm) : rayon du globe, de la cornée, du bord de l'iris.
+GLOBE, CORNEA, LIMBUS = 12.0, 7.8, 5.9
+
+
+class Glb:
+    """Fichier .glb qui reprend les nœuds, le squelette et les clips d'une ancienne pièce."""
+
+    KINDS = {5126: "f4", 5123: "u2", 5121: "u1", 5125: "u4"}
+    SIZES = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+    def __init__(self, path):
+        data = path.read_bytes()
+        size = struct.unpack("<I", data[12:16])[0]
+        old = json.loads(data[20 : 20 + size])
+        blob = data[28 + size :]
+        self.buffer, self.views, self.accessors = bytearray(), [], []
+
+        def copy(i):
+            a = old["accessors"][i]
+            v = old["bufferViews"][a["bufferView"]]
+            start = v.get("byteOffset", 0) + a.get("byteOffset", 0)
+            n = self.SIZES[a["type"]]
+            values = np.frombuffer(blob, "<" + self.KINDS[a["componentType"]], a["count"] * n, start)
+            return self.put(values.reshape(a["count"], n), a["componentType"], a["type"],
+                            bounds="min" in a)
+
+        kept = {}
+        def once(i):
+            if i not in kept:
+                kept[i] = copy(i)
+            return kept[i]
+
+        for clip in old["animations"]:
+            for s in clip["samplers"]:
+                s["input"], s["output"] = once(s["input"]), once(s["output"])
+        for skin in old["skins"]:
+            skin["inverseBindMatrices"] = once(skin["inverseBindMatrices"])
+        self.bones = [old["nodes"][j]["name"] for j in old["skins"][0]["joints"]]
+        self.out = {k: old[k] for k in ("nodes", "skins", "animations", "scenes", "scene")}
+
+    def put(self, values, kind, shape, target=None, bounds=False):
+        values = np.ascontiguousarray(values, dtype="<" + self.KINDS[kind])
+        entry = {"bufferView": self.view(values, target), "componentType": kind, "type": shape,
+                 "count": len(values)}
+        if bounds:
+            flat = values.reshape(len(values), -1)
+            entry["min"], entry["max"] = flat.min(0).tolist(), flat.max(0).tolist()
+        self.accessors.append(entry)
+        return len(self.accessors) - 1
+
+    def view(self, values, target=None):
+        while len(self.buffer) % 4:
+            self.buffer.append(0)
+        view = {"buffer": 0, "byteOffset": len(self.buffer), "byteLength": values.nbytes}
+        if target:
+            view["target"] = target
+        self.views.append(view)
+        self.buffer.extend(values.tobytes())
+        return len(self.views) - 1
+
+    def sparse(self, delta):
+        """Écart d'un blend shape : seuls les sommets qui bougent sont écrits."""
+        delta = delta.astype("<f4")
+        moved = np.nonzero(np.abs(delta).max(1) > 2e-6)[0]
+        entry = {"componentType": 5126, "type": "VEC3", "count": len(delta),
+                 "min": np.minimum(delta.min(0), 0).tolist(), "max": np.maximum(delta.max(0), 0).tolist()}
+        if len(moved):
+            entry["sparse"] = {
+                "count": len(moved),
+                "indices": {"bufferView": self.view(moved.astype("<u4")), "componentType": 5125},
+                "values": {"bufferView": self.view(delta[moved])},
+            }
+        self.accessors.append(entry)
+        return len(self.accessors) - 1
+
+    def primitive(self, part, names, material):
+        points, normals = part["points"], part["normals"]
+        joints = np.zeros((len(points), 4), "u1")
+        joints[:, 0], joints[:, 1] = self.bones.index("tete"), self.bones.index("torse")
+        weights = np.zeros((len(points), 4), "f4")
+        weights[:, 0] = part.get("head", np.ones(len(points)))
+        weights[:, 1] = 1 - weights[:, 0]
+        attributes = {
+            "POSITION": self.put(points, 5126, "VEC3", 34962, True),
+            "NORMAL": self.put(normals, 5126, "VEC3", 34962),
+            "TEXCOORD_0": self.put(part["uv0"], 5126, "VEC2", 34962),
+            "TEXCOORD_1": self.put(part["uv1"], 5126, "VEC2", 34962),
+            "JOINTS_0": self.put(joints, 5121, "VEC4", 34962),
+            "WEIGHTS_0": self.put(weights, 5126, "VEC4", 34962),
+        }
+        if "tangents" in part:
+            attributes["TANGENT"] = self.put(part["tangents"], 5126, "VEC4", 34962)
+        faces = part["faces"].reshape(-1, 1)
+        out = {"attributes": attributes, "material": material,
+               "indices": self.put(faces, 5125, "SCALAR", 34963)}
+        if names:
+            out["targets"] = [{"POSITION": self.sparse(part["morphs"][n][0]),
+                               "NORMAL": self.sparse(part["morphs"][n][1])} for n in names]
+        return out
+
+    def save(self, path, name, parts, names, materials):
+        mesh = {"name": name, "primitives": [self.primitive(p, names, i) for i, p in enumerate(parts)]}
+        if names:
+            mesh["extras"] = {"targetNames": names}
+            mesh["weights"] = [0.0] * len(names)
+        for node in self.out["nodes"]:
+            if "mesh" in node:
+                node["name"] = name
+        self.out["asset"] = {"version": "2.0", "generator": "SimpleEngine tools/corps",
+                             "copyright": "Visage : MakeHuman / MPFB2, CC0 1.0"}
+        self.out |= {"meshes": [mesh], "materials": materials, "accessors": self.accessors,
+                     "bufferViews": self.views, "buffers": [{"byteLength": len(self.buffer)}]}
+        text = json.dumps(self.out, separators=(",", ":"), ensure_ascii=False).encode()
+        text += b" " * (-len(text) % 4)
+        self.buffer += b"\0" * (-len(self.buffer) % 4)
+        total = 28 + len(text) + len(self.buffer)
+        path.write_bytes(struct.pack("<4sIIII", b"glTF", 2, total, len(text), 0x4E4F534A) + text
+                         + struct.pack("<II", len(self.buffer), 0x004E4942) + bytes(self.buffer))
+        print(f"{path.name} : {total / 1e6:.2f} Mo, {sum(len(p['faces']) for p in parts)} triangles")
+
+
+def nature(name, color, roughness):
+    return {"name": name, "extras": {"se_nature": name},
+            "pbrMetallicRoughness": {"baseColorFactor": [*color, 1.0], "metallicFactor": 0.0,
+                                     "roughnessFactor": roughness}}
+
+
+def normals_of(points, faces):
+    n = np.zeros_like(points)
+    a, b, c = (points[faces[:, i]] for i in range(3))
+    across = np.cross(b - a, c - a)
+    for i in range(3):
+        np.add.at(n, faces[:, i], across)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def fan(polygons):
+    return np.array([(p[0], p[i], p[i + 1]) for p in polygons for i in range(1, len(p) - 1)])
+
+
+def smooth(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+class Source:
+    def __init__(self, data):
+        self.data = data
+        self.base, _, self.groups = read_obj(data / "3dobjs/base.obj")
+        self.count = len(self.base)
+        macro = {}
+        for s in SEXES:
+            build = f"macrodetails/universal-{s}-{{}}-averagemuscle-averageweight"
+            for age in ("young", "old"):
+                body = self.target(build.format(age))
+                for r in RACES:
+                    macro[r, s, age] = body + self.target(f"macrodetails/{r}-{s}-{age}")
+        mean = lambda keep: np.mean([v for k, v in macro.items() if keep(*k)], 0)  # noqa: E731
+        young = mean(lambda r, s, a: a == "young")
+        self.base = self.base + young
+        self.morphs = {
+            "feminin": mean(lambda r, s, a: a == "young" and s == "female") - young,
+            "masculin": mean(lambda r, s, a: a == "young" and s == "male") - young,
+            "age": mean(lambda r, s, a: a == "old") - young,
+        }
+        for name, race in (("africain", "african"), ("asiatique", "asian"), ("europeen", "caucasian")):
+            self.morphs[name] = mean(lambda r, s, a: a == "young" and r == race) - young
+        unit = lambda n: np.mean(  # noqa: E731
+            [self.target(f"expression/units/{r}/{n}") for r in RACES], 0)
+        both = lambda n: self.target(n.format("l")) + self.target(n.format("r"))  # noqa: E731
+        t = self.target
+        self.morphs |= {
+            "nez": t("nose/nose-scale-depth-incr") + 0.5 * t("nose/nose-scale-vert-incr"),
+            "machoire": t("chin/chin-width-incr") + t("chin/chin-bones-incr") + 0.6 * t("head/head-square"),
+            "sourire": unit("mouth-corner-puller") + 0.35 * unit("eye-left-slit") + 0.35 * unit("eye-right-slit"),
+            "bouche_ouverte": unit("mouth-open"),
+            "levres_rondes": unit("mouth-pursing") + 0.5 * unit("mouth-protusion"),
+            "levres_etirees": unit("mouth-retraction"),
+            "levres_fermees": unit("mouth-compression"),
+            "levres_dents": 0.6 * unit("mouth-compression") + 0.5 * unit("mouth-upward-retraction"),
+            "paupieres": unit("eye-left-closure") + unit("eye-right-closure"),
+            "yeux_grands": both("eyes/{}-eye-height2-incr") + 0.5 * both("eyes/{}-eye-scale-incr"),
+            "yeux_amande": 0.6 * both("eyes/{}-eye-height2-decr") + 0.5 * both("eyes/{}-eye-corner1-up"),
+        }
+
+    def target(self, name):
+        return read_target(self.data / f"targets/{name}.target.gz", self.count)
+
+    def eyes(self, points):
+        out = []
+        for side in "lr":
+            ids = sorted({c[0] for f in self.groups[f"helper-{side}-eye"] for c in f})
+            out.append(points[ids].mean(0))
+        return np.array(out)
+
+    def eye_radius(self, points):
+        ids = sorted({c[0] for f in self.groups["helper-l-eye"] for c in f})
+        return np.ptp(points[ids], axis=0).max() / 2
+
+
+def head(src, shape):
+    """Points du maillage entier (m), blend shapes, triangles de la peau et masques."""
+    raw = src.base + shape
+    eyes = src.eyes(raw).mean(0)
+    place = lambda p: (p - eyes) * SCALE + EYE  # noqa: E731
+    polygons = [[c[0] for c in f] for f in src.groups["body"]]
+    low = raw[:, 1]
+    keep = [f for f in polygons if low[f].min() > 5.9]
+    skin = fan(keep)
+    points = place(raw)
+    trunk = points[(low > 5.9) & (low < 6.2)][:, 2].mean()
+    slim = points[:, [0, 2]] - [0, trunk]
+    most = (0.6 + np.maximum(low - 5.95, 0) * 1.6) * SCALE
+    slim *= np.minimum(1, most / np.maximum(np.linalg.norm(slim, axis=1), 1e-6))[:, None]
+    points[:, [0, 2]] = np.where((low < 6.2)[:, None], slim + [0, trunk], points[:, [0, 2]])
+    # Bord du bas : mis à plat, puis prolongé droit dans le torse. Les épaules sont au corps.
+    sides = {(p[i], p[(i + 1) % len(p)]) for p in keep for i in range(len(p))}
+    edge = [(p, q) for p, q in sides if (q, p) not in sides]
+    after = dict(edge)
+    loops = []
+    while after:
+        first = next(iter(after))
+        loop, at = [first], after.pop(first)
+        while at != first:
+            loop.append(at)
+            at = after.pop(at)
+        loops.append(loop)
+    # Les autres bords ouverts (fond des narines ou de la bouche) restent tels quels.
+    loop = max(loops, key=lambda v: -low[v].mean())
+    flat = (5.9 - 7.284) * SCALE + EYE[1]
+    axis = np.array([0.0, points[loop, 2].mean()])
+    out = points[loop][:, [0, 2]] - axis
+    out *= np.minimum(1, 0.066 / np.linalg.norm(out, axis=1))[:, None]
+    points[loop] = np.stack([out[:, 0] + axis[0], np.full(len(loop), flat), out[:, 1] + axis[1]], 1)
+    rings, previous = [], list(loop)
+    for step, y in enumerate((1.495, 1.47, 1.43), 1):
+        r = out * (1 - 0.05 * step)
+        ring = np.stack([r[:, 0], np.full(len(loop), y), r[:, 1] + axis[1] * (1 - step / 4)], 1)
+        ids = list(range(len(points) + len(rings) * len(loop), len(points) + (len(rings) + 1) * len(loop)))
+        n = len(loop)
+        skin = np.concatenate([skin, [(previous[i], ids[i], ids[(i + 1) % n]) for i in range(n)],
+                               [(previous[i], ids[(i + 1) % n], previous[(i + 1) % n]) for i in range(n)]])
+        rings.append(ring)
+        previous = ids
+    whole = len(points)
+    points = np.concatenate([points, *rings])
+    low = np.concatenate([low, np.zeros(len(points) - whole)])
+    full = lambda v: np.concatenate([v, np.zeros((len(points) - whole, *v.shape[1:]))])  # noqa: E731
+    near = np.linalg.norm
+    move = lambda name: full(near(src.morphs[name], axis=1))  # noqa: E731
+    amount = lambda v, k=1.0: np.clip((full(v) if len(v) == whole else v) / max(v.max(), 1e-9) * k, 0, 1)  # noqa: E731
+
+    # Masques.
+    lips = amount(near(src.target("mouth/mouth-upperlip-volume-incr"), axis=1), 2.2)
+    lips = np.maximum(lips, amount(near(src.target("mouth/mouth-lowerlip-volume-incr"), axis=1), 2.2))
+    center = points - EYE
+    front = center[:, 2]
+    # Muqueuse et gencives, derrière les lèvres.
+    cavity = points[sorted({c[0] for f in src.groups["helper-tongue"] for c in f})].mean(0) + [0, 0.004, 0.006]
+    normals = normals_of(points, skin)
+    toward = points - cavity
+    deep = (near(toward, axis=1) < 0.06) & ((normals * toward).sum(1) < 0) & (lips < 0.75)
+    lips = np.where(deep, 1 + smooth(near(toward - [0, 0, 0.045], axis=1), 0.008, 0.03), lips)
+    ears = sum(amount(near(src.target(f"ears/{s}-ear-scale-incr"), axis=1), 1.6) for s in "lr")
+    nose = amount(near(src.target("nose/nose-volume-incr"), axis=1), 1.2)
+    cheeks = sum(amount(near(src.target(f"cheek/{s}-cheek-volume-incr"), axis=1)) for s in "lr")
+    blood = np.clip(0.75 * ears + 0.7 * nose + 0.6 * cheeks, 0, 1)
+    lids = amount(move("paupieres"), 1.3)
+    # Racines : crâne, sans le visage, les oreilles ni la nuque.
+    x, y, z = center[:, 0], center[:, 1], front
+    line = 0.062 - 0.35 * np.maximum(np.abs(x) - 0.045, 0)
+    line = line * (1 - smooth(-z, 0.04, 0.07)) - 0.062 * smooth(-z, 0.115, 0.15)
+    scalp = smooth(y - line, 0.0, 0.012) * smooth(np.hypot((points[:, 1] - 1.641) / 0.036, (points[:, 2] + 0.012) / 0.024), 1.0, 1.25)
+    chin = EYE + np.array([0, -0.115, 0])
+    beard = smooth(-(y + 0.055 + 0.42 * np.maximum(0.07 - np.abs(x), 0) * (np.abs(x) > 0.03)), 0.0, 0.012)
+    beard *= smooth(points[:, 1], chin[1] - 0.035, chin[1] - 0.01) * (z > -0.085)
+    beard *= (1 - np.clip(lips, 0, 1)) * (1 - np.clip(ears * 2, 0, 1))
+    roots = np.where(scalp > 0.01, scalp, -np.clip(beard, 0, 1))
+    masks = np.stack([lips, blood, lids, roots], 1)
+    # Les yeux gardent leur hauteur : grandir ou vieillir ne déplace pas la tête.
+    still = lambda d: d - (src.eyes(raw + d) - src.eyes(raw)).mean(0)  # noqa: E731
+    hold = smooth(low, 5.95, 6.5)[:, None]
+    moved = {n: full(still(d)) * SCALE * hold for n, d in src.morphs.items()}
+    return points, moved, skin, masks
+
+
+def take(points, morphs, faces, masks):
+    ids, inverse = np.unique(faces, return_inverse=True)
+    faces = inverse.reshape(faces.shape)
+    p = points[ids]
+    n = normals_of(p, faces)
+    shapes = {k: (d[ids], normals_of(p + d[ids], faces) - n) for k, d in morphs.items()}
+    m = masks[ids]
+    return {"points": p, "normals": n, "faces": faces, "uv0": m[:, :2], "uv1": m[:, 2:],
+            "morphs": shapes, "ids": ids, "head": smooth(p[:, 1], 1.475, 1.55)}
+
+
+def teeth(src, points, morphs):
+    parts = []
+    for g in ("helper-upper-teeth", "helper-lower-teeth"):
+        parts += [[c[0] for c in f] for f in src.groups[g]]
+    part = take(points, morphs, fan(parts), np.zeros((len(points), 4)))
+    part["head"][:] = 1
+    return part
+
+
+def tongue(src, points, morphs):
+    faces = fan([[c[0] for c in f] for f in src.groups["helper-tongue"]])
+    masks = np.tile([1.6, 1.0, 0.0, 0.0], (len(points), 1))
+    return take(points, morphs, faces, masks)
+
+
+def merge(a, b):
+    out = {k: np.concatenate([a[k], b[k]]) for k in ("points", "normals", "uv0", "uv1", "head")}
+    out["faces"] = np.concatenate([a["faces"], b["faces"] + len(a["points"])])
+    out["morphs"] = {k: tuple(np.concatenate([x, y]) for x, y in zip(v, b["morphs"][k]))
+                     for k, v in a["morphs"].items()}
+    return out
+
+
+def ribbons(roots, follow, skin, steps, width):
+    """Poils en rubans : `steps` = points de chaque poil (n, k, 3), `follow` = sommet suivi."""
+    n, k, _ = steps.shape
+    along = np.gradient(steps, axis=1)
+    along /= np.maximum(np.linalg.norm(along, axis=2, keepdims=True), 1e-12)
+    out = roots["out"][:, None, :]
+    across = np.cross(along, np.broadcast_to(out, along.shape))
+    across /= np.maximum(np.linalg.norm(across, axis=2, keepdims=True), 1e-12)
+    facing = np.cross(across, along)
+    v = np.linspace(0, 1, k)[None, :, None]
+    half = width * (1 - 0.85 * v**2) / 2
+    points = np.stack([steps - across * half, steps + across * half], 2).reshape(-1, 3)
+    double = lambda a: np.repeat(a[:, :, None], 2, 2).reshape(-1, a.shape[-1])  # noqa: E731
+    uv0 = np.stack([np.tile([-1.0, 1.0], n * k), np.repeat(np.tile(v.ravel(), n), 2)], 1)
+    uv1 = np.stack([np.repeat(roots["random"], 2 * k), np.zeros(2 * n * k)], 1)
+    a = (np.arange(n)[:, None] * k + np.arange(k - 1)).ravel() * 2
+    faces = np.concatenate([np.stack([a, a + 1, a + 3], 1), np.stack([a, a + 3, a + 2], 1)])
+    each = np.repeat(follow, 2 * k)
+    morphs = {m: (d[0][each], np.zeros((len(each), 3))) for m, d in skin["morphs"].items()}
+    tangents = np.concatenate([double(along), np.ones((2 * n * k, 1))], 1)
+    return {"points": points, "normals": double(facing), "faces": faces, "uv0": uv0, "uv1": uv1,
+            "tangents": tangents, "morphs": morphs, "head": np.ones(2 * n * k)}
+
+
+def join(parts):
+    out = parts[0]
+    for p in parts[1:]:
+        tangents = np.concatenate([out["tangents"], p["tangents"]])
+        out = merge(out, p) | {"tangents": tangents}
+    return out
+
+
+def brows_and_lashes(src, skin, points, eyes, rng):
+    p, normal = skin["points"], skin["normals"]
+    parts = []
+    for eye, side in zip(eyes, "lr"):
+        sign = 1 if eye[0] > 0 else -1
+        # Sourcil : bande au-dessus de l'œil, plus dense près du nez.
+        n = 260
+        t = rng.random(n) ** 1.15
+        x = sign * (np.abs(eye[0]) - 0.0235 + 0.052 * t)
+        y = eye[1] + 0.0215 + 0.0075 * np.sin(np.pi * np.minimum(t * 0.8 + 0.05, 1)) - 0.004 * t
+        y = y + (rng.random(n) - 0.5) * 0.0085 * (1 - 0.65 * t)
+        target = np.stack([x, y], 1)
+        ahead = np.nonzero((normal[:, 2] > 0.05) & (p[:, 2] > 0.04))[0]
+        d = np.linalg.norm(p[ahead][None, :, :2] - target[:, None], axis=2)
+        close = np.argsort(d, axis=1)[:, :3]
+        w = 1 / np.maximum(np.take_along_axis(d, close, 1), 1e-5)
+        w /= w.sum(1, keepdims=True)
+        root = np.concatenate([target, (p[ahead[close], 2] * w).sum(1)[:, None]], 1)
+        out = (normal[ahead[close]] * w[..., None]).sum(1)
+        out /= np.linalg.norm(out, axis=1, keepdims=True)
+        up = 1.0 - 1.15 * t + (rng.random(n) - 0.5) * 0.5
+        way = np.stack([sign * np.ones(n), up, np.zeros(n)], 1)
+        way -= out * (way * out).sum(1, keepdims=True)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        length = (0.0085 + 0.003 * rng.random(n))[:, None, None]
+        v = np.linspace(0, 1, 4)[None, :, None]
+        steps = root[:, None] + way[:, None] * length * v + out[:, None] * length * (0.05 + 0.32 * v - 0.3 * v**2)
+        roots = {"out": out, "random": rng.random(n)}
+        parts.append(ribbons(roots, ahead[close[:, 0]], skin, steps, 0.00035))
+        # Cils : le long des bandes de la source.
+        for row, (count, long, lift) in {"1": (70, 0.0062, -0.35), "2": (120, 0.0095, 0.75)}.items():
+            ids = np.array(sorted({c[0] for f in src.groups[f"helper-{side}-eyelashes-{row}"] for c in f}))
+            q = points[ids]
+            far = np.linalg.norm(q - eye, axis=1)
+            inner = q[far < np.quantile(far, 0.5)]
+            u = np.linspace(0.03, 0.97, count) + (rng.random(count) - 0.5) * 0.012
+            x = np.interp(u, [0, 1], [inner[:, 0].min(), inner[:, 0].max()])
+            fit = lambda i: np.polyval(np.polyfit(inner[:, 0] - eye[0], inner[:, i], 3), x - eye[0])  # noqa: E731,B023
+            root = np.stack([x, fit(1), fit(2)], 1)
+            out = root - eye
+            out /= np.linalg.norm(out, axis=1, keepdims=True)
+            up = np.array([0, np.sign(lift), 0])
+            size = long * (0.7 + 0.5 * np.sin(np.pi * u) * rng.uniform(0.8, 1.1, count))
+            v = np.linspace(0, 1, 5)[None, :, None]
+            steps = root[:, None] - out[:, None] * 0.0006 + size[:, None, None] * (
+                out[:, None] * v * 0.85 + up[None, None] * abs(lift) * v**2)
+            follow = np.argmin(np.linalg.norm(p[None] - root[:, None], axis=2), axis=1)
+            across = np.tile([0.0, np.sign(lift), 0.35], (count, 1))
+            parts.append(ribbons({"out": across, "random": rng.random(count)}, follow, skin, steps, 0.00022))
+    return join(parts)
+
+
+def eyeballs(eyes, radius, moves):
+    """Deux globes avec leur cornée bombée ; ils suivent les blend shapes qui déplacent l'œil."""
+    rings, turns = 40, 48
+    limbus = LIMBUS / GLOBE
+    bulge = CORNEA / GLOBE
+    behind = np.sqrt(1 - limbus**2) - np.sqrt(bulge**2 - limbus**2)
+    angle = np.linspace(0, 1, rings) ** 1.4 * np.pi * 0.62
+    ring, turn = np.meshgrid(angle, np.arange(turns) / turns * 2 * np.pi, indexing="ij")
+    r = np.sin(ring)
+    z = np.cos(ring)
+    cap = r < limbus
+    lifted = behind + np.sqrt(np.maximum(bulge**2 - r**2, 0))
+    z = np.where(cap & (ring < np.pi / 2), lifted, z)
+    local = np.stack([r * np.cos(turn), r * np.sin(turn), z], 2).reshape(-1, 3)
+    i, j = np.meshgrid(np.arange(rings - 1), np.arange(turns), indexing="ij")
+    a, b = i * turns + j, i * turns + (j + 1) % turns
+    quads = np.stack([a, a + turns, b + turns, a, b + turns, b], 2).reshape(-1, 3)
+    parts = []
+    for k, eye in enumerate(eyes):
+        n = normals_of(local, quads)
+        n[:turns] = [0, 0, 1]
+        tangent = np.array([1.0, 0, 0]) - n * n[:, :1]
+        flat = np.linalg.norm(tangent, axis=1) < 1e-3
+        tangent[flat] = [0, 0, -1]
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        count = len(local)
+        parts.append({
+            "points": local * radius + eye, "normals": n, "faces": quads,
+            "uv0": local[:, :2], "uv1": np.stack([np.full(count, float(eye[0] > 0)), local[:, 2]], 1),
+            "tangents": np.concatenate([tangent, np.ones((count, 1))], 1), "head": np.ones(count),
+            "morphs": {m: (np.tile(d[k], (count, 1)), np.zeros((count, 3))) for m, d in moves.items()},
+        })
+    return join(parts)
+
+
+def main(data):
+    src = Source(data)
+    shapes = {
+        "tete_ovale": src.target("head/head-oval") * 0.5,
+        "tete_ronde": src.target("head/head-round") * 0.8 + src.target("head/head-fat-incr") * 0.35,
+        "tete_carree": src.target("head/head-square") * 0.8 + src.target("chin/chin-width-incr") * 0.4,
+    }
+    materials = [nature("peau", (1, 1, 1), 0.5), nature("dents", (0.8, 0.76, 0.66), 0.25),
+                 nature("poils", (1, 1, 1), 0.3)]
+    names = list(src.morphs)
+    for name, shape in shapes.items():
+        points, morphs, skin, masks = head(src, shape)
+        eyes = src.eyes(points)
+        face = merge(take(points, morphs, skin, masks), tongue(src, points, morphs))
+        hairs = brows_and_lashes(src, face, points, eyes, np.random.default_rng(193))
+        path = OUT / f"tete/{name}.glb"
+        Glb(path).save(path, name, [face, teeth(src, points, morphs), hairs], names, materials)
+        print("  yeux", eyes.round(4).tolist())
+    points, morphs, *_ = head(src, shapes["tete_ovale"])
+    eyes = src.eyes(points)
+    radius = src.eye_radius(points)
+    moves = {}
+    for m, d in morphs.items():
+        shift = src.eyes(points + d) - eyes
+        if np.abs(shift).max() > 2e-5:
+            moves[m] = shift
+    print("rayon de l'œil", radius, "blend shapes suivis", list(moves))
+    for name in ("yeux_amande", "yeux_grands", "yeux_ronds"):
+        path = OUT / f"yeux/{name}.glb"
+        Glb(path).save(path, name, [eyeballs(eyes, radius * 0.985, moves)], list(moves),
+                       [nature("oeil", (1, 1, 1), 0.08)])
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))
