@@ -11,6 +11,7 @@
 //! source ponctuelle à travers un verre en ligne droite (pas de caustique).
 
 pub(crate) mod cache;
+pub(crate) mod fitted;
 pub(crate) mod meter;
 mod sky;
 mod tree;
@@ -33,6 +34,7 @@ use super::raytrace::SceneTlas;
 use super::renderer::MaterialUniform;
 use crate::GpuContext;
 use cache::LightCache;
+use fitted::{Features, Fit, Fitted};
 pub(crate) use sky::{SKY_LOOKUP_WGSL, SkyTable};
 use tree::Source;
 
@@ -218,6 +220,8 @@ pub(crate) struct TraceRequest {
     pub reuse: Option<Reuse>,
     /// Phase 151 : sources proches et puissantes tirées en priorité (`cs_light` seulement).
     pub guided: bool,
+    /// Phase 186 : rebonds tirés aussi vers la lumière déjà trouvée (`cs_light`, avec `cached`).
+    pub aimed: bool,
     /// Phase 210 : objectif réel (`cs_trace` seulement).
     pub lens: Option<ThinLens>,
 }
@@ -361,12 +365,16 @@ struct Scene {
     params: ParamsRaw,
     /// Première ligne des arbres : objets lumineux, lampes (0 : pas d'arbre).
     trees: [f32; 2],
+    /// Parties de `trace.wgsl` dont elle a besoin.
+    features: Features,
     key: u64,
 }
 
 /// Path tracer de référence.
 pub(crate) struct ReferenceTracer {
     programs: TracePrograms,
+    /// Phase 173 : éclairage taillé pour la scène.
+    fitted: Fitted,
     params: wgpu::Buffer,
     pool: Option<Pool>,
     scene: Option<Scene>,
@@ -375,7 +383,7 @@ pub(crate) struct ReferenceTracer {
 }
 
 /// Source du path tracer avec les formules communes au rendu temps réel.
-fn trace_source(reuse: bool) -> String {
+fn trace_source(reuse: bool, features: Features) -> String {
     se_shader::compose(include_str!("trace.wgsl"), None)
         .replacen("//#override", brdf::OVERRIDE_WGSL, 1)
         .replacen("//#brdf", brdf::BRDF_WGSL, 1)
@@ -383,7 +391,11 @@ fn trace_source(reuse: bool) -> String {
         .replacen("//#lamp", LAMP_WGSL, 1)
         .replacen("//#pattern", brdf::PATTERN_WGSL, 1)
         .replacen("//#reuse", include_str!("reuse.wgsl"), 1)
-        .replacen("//#kept", &format!("const REUSE: bool = {reuse};"), 1)
+        .replacen(
+            "//#kept",
+            &format!("const REUSE: bool = {reuse};\n{}", features.wgsl()),
+            1,
+        )
         .replacen("//#sky_lookup", SKY_LOOKUP_WGSL, 1)
 }
 
@@ -406,7 +418,7 @@ const HASH_START: u64 = 0xcbf2_9ce4_8422_2325;
 pub fn reference_key(post: &PostSettings, settings: PathTraceSettings) -> u64 {
     let post = serde_json::to_vec(&reference_post(post, settings)).unwrap_or_default();
     [
-        trace_source(false).as_bytes(),
+        trace_source(false, Features::ALL).as_bytes(),
         SKY_LOOKUP_WGSL.as_bytes(),
         &post,
     ]
@@ -606,7 +618,17 @@ impl TracePrograms {
         let later =
             |label: &'static str, layout: &wgpu::BindGroupLayout, entry: &'static str, reuse| {
                 let (device, layout) = (device.clone(), layout.clone());
-                Later::new(move || pipeline(&device, label, &layout, trace_source(reuse), entry))
+                let light = entry == "cs_light" || entry == "cs_surface";
+                let features = if light { Features::GAME } else { Features::ALL };
+                Later::new(move || {
+                    pipeline(
+                        &device,
+                        label,
+                        &layout,
+                        trace_source(reuse, features),
+                        entry,
+                    )
+                })
             };
         Self {
             trace: later("se_render.reference_trace", &layout, "cs_trace", false),
@@ -658,7 +680,23 @@ impl TracePrograms {
 impl ReferenceTracer {
     pub(crate) fn new(gpu: &GpuContext, programs: TracePrograms) -> Self {
         let device = &gpu.device;
+        let fitted = {
+            let (device, layout) = (device.clone(), programs.light_layout.clone());
+            Fitted::new(move |features| {
+                let (device, layout) = (device.clone(), layout.clone());
+                Later::new(move || {
+                    pipeline(
+                        &device,
+                        "se_render.fitted_light",
+                        &layout,
+                        trace_source(false, features),
+                        "cs_light",
+                    )
+                })
+            })
+        };
         Self {
+            fitted,
             params: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("se_render.reference_params"),
                 size: std::mem::size_of::<ParamsRaw>() as u64,
@@ -828,6 +866,12 @@ impl ReferenceTracer {
             instances: storage("se_render.reference_instances", bytemuck::cast_slice(&raw)),
             lights: storage("se_render.reference_lights", bytemuck::cast_slice(&lights)),
             sky: sky.buffer.clone(),
+            features: scene_features(
+                instances,
+                &lights[..2 * point_count as usize],
+                &params,
+                trees,
+            ),
             params,
             trees,
             key,
@@ -871,16 +915,19 @@ impl ReferenceTracer {
     }
 
     /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `spread` : les échantillons
-    /// couvrent tout le pixel au lieu de viser son centre.
+    /// couvrent tout le pixel au lieu de viser son centre. `fit` : programme taillé
+    /// pour la scène (phase 173), et travaux où ajouter celui qui manque ; vrai s'il a servi.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch_light(
-        &self,
+        &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         tlas: SceneTlas<'_>,
         request: &TraceRequest,
         spread: bool,
         targets: &LightTargets<'_>,
-    ) {
+        (fit, jobs): (Fit, &mut Vec<Job>),
+    ) -> bool {
         let [diffuse, specular, direct, guide] = targets.outputs;
         let outputs = [
             bind_view(9, diffuse),
@@ -896,12 +943,28 @@ impl ReferenceTracer {
                 targets.list.map_or(targets.reservoirs[1], |l| &l.pixels),
             ),
         ];
+        let mut fitted = None;
+        if let (Some(scene), None) = (&self.scene, request.reuse) {
+            let mut needed = scene.features;
+            needed.note(Features::AIMS, request.cached && request.aimed);
+            needed.note(Features::MOVING, tlas.any_moving);
+            fitted = match fit {
+                Fit::No => None,
+                Fit::WhenReady => {
+                    self.fitted.follow(needed, jobs);
+                    self.fitted.pick(needed).cloned()
+                }
+                Fit::Now => Some(self.fitted.exact(needed).clone()),
+            };
+        }
+        let general = || self.programs.light[usize::from(request.reuse.is_some())].get();
         let pass = (
             &self.programs.light_layout,
-            self.programs.light[usize::from(request.reuse.is_some())].get(),
+            fitted.as_ref().unwrap_or_else(general),
             targets.list.map(|l| (self.programs.surface.get(), l)),
         );
         self.trace_scene(gpu, encoder, tlas, request, spread, pass, &outputs);
+        fitted.is_some()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -935,7 +998,7 @@ impl ReferenceTracer {
         params.misc[1] = f32::from(u8::from(request.stratified));
         params.misc[2] = f32::from(u8::from(spread));
         // Phase 186 : 2 si les rebonds visent aussi la lumière déjà trouvée.
-        let kept = u8::from(request.cached) * (1 + u8::from(request.guided));
+        let kept = u8::from(request.cached) * (1 + u8::from(request.aimed));
         params.cache = [f32::from(kept), CACHE_CELL, 0.0, 0.0];
         if request.guided {
             [params.cache[2], params.cache[3]] = scene.trees;
@@ -1212,6 +1275,45 @@ fn raw_instance(i: &SceneInstance<'_>, pool: &Pool) -> InstanceRaw {
     }
 }
 
+/// Parties de `trace.wgsl` qu'utilisent ces objets et ces lampes (`lamps` : deux lignes chacune). Au
+/// moindre doute, la partie est gardée : sans elle, l'image serait fausse.
+fn scene_features(
+    instances: &[SceneInstance<'_>],
+    lamps: &[[f32; 4]],
+    params: &ParamsRaw,
+    trees: [f32; 2],
+) -> Features {
+    let mut out = Features::default();
+    out.note(Features::SUN, params.sun_color[3] > 0.5);
+    out.note(Features::LAMPS, !lamps.is_empty());
+    out.note(
+        Features::LAMP_SHAPES,
+        lamps.iter().skip(1).step_by(2).any(|row| row[3] >= 0.5),
+    );
+    out.note(Features::GLOW, params.scene[2] > 0);
+    out.note(Features::TREES, trees != [0.0; 2]);
+    out.note(Features::CLEAR, params.scene[3] > 0);
+    out.note(Features::SNOW, params.misc[0] > 0.0);
+    let glows = |light: &[f32]| light.iter().any(|c| *c > 0.0);
+    for i in instances {
+        if let Some(maps) = &i.mesh.maps {
+            let u = &maps.maps.uniform;
+            out.note(Features::MAPS, true);
+            out.note(Features::COATS, u.finish[0] > 0.0);
+            out.note(Features::GLASS, u.finish[2] > 0.0);
+            // Sans éclairage, un objet montre sa couleur : il brille.
+            out.note(Features::GLOW, glows(&u.glow[..3]) || u.finish[3] < -1.5);
+        }
+        out.note(Features::GLOW, glows(&i.mesh.surface.emissive));
+        if let Some(m) = &i.material {
+            out.note(Features::GLASS, m.is_glass());
+            out.note(Features::PATTERNS, m.has_pattern());
+            out.note(Features::GLOW, glows(&m.emission()) || m.is_unlit());
+        }
+    }
+    out
+}
+
 /// Puissance émise estimée (0 = l'objet n'éclaire pas).
 fn emitted_power(i: &SceneInstance<'_>, raw: &InstanceRaw) -> f32 {
     if raw.mesh[2] == 0 {
@@ -1256,8 +1358,8 @@ mod tests {
 
     #[test]
     fn shaders_are_valid_wgsl() {
-        validate(&trace_source(false));
-        validate(&trace_source(true));
+        validate(&trace_source(false, Features::ALL));
+        validate(&trace_source(true, Features::GAME));
         validate(&sky::sky_source());
         validate(include_str!("texels.wgsl"));
         validate(include_str!("cache.wgsl"));

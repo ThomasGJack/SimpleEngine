@@ -29,6 +29,9 @@ struct Params {
     sun_dir: vec4<f32>,
     // rgb : lumière du soleil, dans l'unité des tirages ; w : cette unité (`daylight_scale`).
     sun_light: vec4<f32>,
+    // Direction vue en `uv`, à normaliser : `eye[0] + uv.x * eye[1] + uv.y * eye[2]`. Chaque voisin
+    // lu par les filtres en demande une : trois multiplications au lieu d'une matrice.
+    eye: array<vec4<f32>, 3>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -50,6 +53,7 @@ struct Params {
 @group(0) @binding(12) var diffuse_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(13) var specular_out: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(14) var state_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(15) var between: sampler;
 
 struct Guide {
     known: bool,
@@ -87,8 +91,7 @@ fn luminance(c: vec3<f32>) -> f32 {
 }
 
 fn view_dir(uv: vec2<f32>) -> vec3<f32> {
-    let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
-    return normalize(far.xyz / far.w - params.camera.xyz);
+    return normalize(params.eye[0].xyz + uv.x * params.eye[1].xyz + uv.y * params.eye[2].xyz);
 }
 
 fn pixel_uv(p: vec2<i32>) -> vec2<f32> {
@@ -183,8 +186,8 @@ fn recall_near(at: vec2<i32>, g: Guide, t: f32) -> Past {
     return out;
 }
 
-// Historique vu en `uv`, sur la même surface.
-fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
+// Historique vu en `uv`, sur la même surface. `mirror` : pour le reflet seul, le diffus n'est pas lu.
+fn recall(uv: vec2<f32>, g: Guide, t: f32, mirror: bool) -> Past {
     var out: Past;
     let size = vec2<i32>(params.size.xy);
     let at = uv * vec2<f32>(params.size.xy) - 0.5;
@@ -220,7 +223,9 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
     out.state /= out.weight;
     // Loin des bords et entre deux pixels.
     if out.weight > 0.999 && any(abs(f - 0.5) < vec2<f32>(0.45)) {
-        out.diffuse = sharp(past_diffuse, base, f);
+        if !mirror {
+            out.diffuse = sharp(past_diffuse, base, f);
+        }
         if out.specular_weight > 0.999 {
             out.specular = sharp(past_specular, base, f);
         }
@@ -372,13 +377,13 @@ fn recent(p: vec2<i32>, g: Guide, world: vec3<f32>) -> Recent {
     var m2 = vec2<f32>(0.0);
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
-            let q = neighbour(p, vec2<i32>(x, y), g, world);
-            if q.same <= 0.5 {
+            // Pixel laissé de côté par `cs_plan`, le plus souvent : écarté avant tout calcul.
+            let d = textureLoad(diffuse_tex, p + vec2<i32>(x, y), 0);
+            if d.a < 0.0 {
                 continue;
             }
-            let d = textureLoad(diffuse_tex, q.p, 0);
-            // Pixel laissé de côté par `cs_plan`.
-            if d.a < 0.0 {
+            let q = neighbour(p, vec2<i32>(x, y), g, world);
+            if q.same <= 0.5 {
                 continue;
             }
             let l = vec2<f32>(luminance(d.rgb), luminance(textureLoad(specular_tex, q.p, 0).rgb));
@@ -616,7 +621,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         if before.w > 0.0 {
             let past_uv = uv + shift(world) + moved;
             let t = distance(world, params.prev_camera.xyz);
-            var past = recall(past_uv, g, t);
+            var past = recall(past_uv, g, t, false);
             if past.weight > 0.0 {
                 let past_sun = sun_part(past.state);
                 past.diffuse = seen_from_here(past.diffuse, past_sun, g, world, dir);
@@ -660,7 +665,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                     let image = params.camera.xyz + dir * (g.t + depth_behind);
                     let back = uv + shift(image) + moved;
-                    seen = recall(back, g, t);
+                    seen = recall(back, g, t, true);
                     if ball && slides(slide) {
                         // Ce qu'elle montre se déplace à sa façon : une longue moyenne en gardait
                         // plusieurs copies, et l'objet vu dedans paraissait coupé en marches.
@@ -718,6 +723,10 @@ struct Neighbour {
     turn: f32,
 };
 
+// Cosinus sous lequel deux surfaces ne se mélangent pas : à la puissance 64, moins de 0,001, le plus
+// petit poids que lisent les filtres.
+const LEAST_ALIKE: f32 = 0.897;
+
 fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbour {
     var out: Neighbour;
     out.p = p + o;
@@ -728,12 +737,23 @@ fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbou
     if !h.known || h.glass != g.glass || abs(h.roughness - g.roughness) > 0.1 {
         return out;
     }
+    let alike = max(dot(g.normal, h.normal), 0.0);
+    if alike < LEAST_ALIKE {
+        return out;
+    }
     let to = params.camera.xyz + view_dir(pixel_uv(out.p)) * h.t - world;
     // Écart au plan de la surface.
     let off = abs(dot(to, g.normal));
     out.away = length(to);
-    out.turn = max(1.0 - dot(g.normal, h.normal), 0.0);
-    out.same = exp(-off / (0.004 * g.t + 0.002)) * pow(max(dot(g.normal, h.normal), 0.0), 64.0);
+    out.turn = max(1.0 - alike, 0.0);
+    // Cosinus à la puissance 64.
+    var a = alike * alike;
+    a *= a;
+    a *= a;
+    a *= a;
+    a *= a;
+    a *= a;
+    out.same = exp(-off / (0.004 * g.t + 0.002)) * a;
     return out;
 }
 
@@ -845,38 +865,37 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(specular_out, p, specular);
         return;
     }
-    let state = textureLoad(state_tex, p, 0);
-    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
-    // Variance lissée sur 3×3 : la mesure est elle-même bruitée.
+    // Variance lissée sur 3×3 : la mesure est elle-même bruitée. Quatre lectures aux coins du pixel,
+    // chacune moyenne de quatre voisins, donnent les poids 4, 2 et 1.
     var v = vec2<f32>(0.0);
-    var vw = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let q = clamp(p + vec2<i32>(x, y), vec2<i32>(0), vec2<i32>(params.size.xy) - 1);
-            let k = f32(4 >> u32(abs(x) + abs(y)));
-            v += k * vec2<f32>(textureLoad(diffuse_tex, q, 0).a, textureLoad(specular_tex, q, 0).a);
-            vw += k;
-        }
+    let pixel = 1.0 / vec2<f32>(params.size.xy);
+    for (var i = 0u; i < 4u; i++) {
+        let corner = vec2<f32>(id.xy + vec2<u32>(i & 1u, i >> 1u)) * pixel;
+        v += vec2<f32>(textureSampleLevel(diffuse_tex, between, corner, 0.0).a, textureSampleLevel(specular_tex, between, corner, 0.0).a);
     }
-    let grain = sqrt(v / vw);
+    let grain = sqrt(v * 0.25);
     let l = vec2<f32>(luminance(diffuse.rgb), luminance(specular.rgb));
     // Grain invisible : la moyenne des voisins n'enlèverait que du détail.
     let step = i32(params.size.z);
     if all(grain <= FINE_GRAIN * l + vec2<f32>(1e-4)) {
         var kept = specular;
         if step == 1 {
-            kept = soften_reflected_edge(p, g, state.z, specular, specular);
+            kept = soften_reflected_edge(p, g, textureLoad(state_tex, p, 0).z, specular, specular);
         }
         textureStore(diffuse_out, p, diffuse);
         textureStore(specular_out, p, kept);
         return;
     }
-    // 25 voisins au premier passage, puis 9 : les suivants ne lissent que le grain large.
+    let state = textureLoad(state_tex, p, 0);
+    let world = params.camera.xyz + view_dir(pixel_uv(p)) * g.t;
+    // Poids selon le nombre de pas jusqu'au voisin. Aux deux premiers passages, un losange de 13
+    // pixels presque égaux : même grain retiré et même largeur que le carré de 25 en cloche, pour
+    // moitié moins de lectures. Puis 9 : le dernier ne lisse que le grain large.
     let wide = step <= 3;
     let reach = select(1, 2, wide);
-    var kernel = array<f32, 3>(0.5, 0.25, 0.0);
+    var kernel = array<f32, 3>(0.25, 0.125, 0.0625);
     if wide {
-        kernel = array<f32, 3>(0.375, 0.25, 0.0625);
+        kernel = array<f32, 3>(0.16, 0.07, 0.07);
     }
     // Vue immobile : l'image finale est la moyenne de toutes, où le grain fin s'efface seul. Le
     // lissage s'y resserre donc peu à peu et rend les ombres de contact. Pas sur un pixel encore
@@ -885,14 +904,15 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
     let tolerance = 4.0 - 3.0 * calm * min(f32(params.pace.w) / 32.0, 1.0);
     let full_sun = sunlight(g.normal);
     let own_sun = sun_part(state);
-    let own = kernel[0] * kernel[0];
+    let own = kernel[0];
     var sum_d = diffuse * vec4<f32>(vec3<f32>(own), own * own);
     var sum_s = specular * vec4<f32>(vec3<f32>(own), own * own);
     var total = vec2<f32>(own);
     var plain = diffuse.a * own;
     for (var y = -reach; y <= reach; y++) {
         for (var x = -reach; x <= reach; x++) {
-            if x == 0 && y == 0 {
+            let far = abs(x) + abs(y);
+            if far == 0 || far > 2 {
                 continue;
             }
             let q = neighbour(p, vec2<i32>(x, y) * step, g, world);
@@ -902,7 +922,7 @@ fn cs_atrous(@builtin(global_invocation_id) id: vec3<u32>) {
             let dq = textureLoad(diffuse_tex, q.p, 0);
             let sq = textureLoad(specular_tex, q.p, 0);
             let lq = vec2<f32>(luminance(dq.rgb), luminance(sq.rgb));
-            let k = kernel[abs(x)] * kernel[abs(y)] * q.same;
+            let k = kernel[far] * q.same;
             // Le plus bruité des deux décide, dans les deux sens : un point clair rare donne à ses
             // voisins autant qu'il en reçoit, et la lumière totale est gardée.
             // Quatre fois le grain : à deux fois, le lissage s'arrêtait dès le deuxième passage et

@@ -71,6 +71,9 @@ pub struct LightTrial {
     pub game: bool,
     /// Puissance des lampes dans le rendu temps réel seul : autre chose que 1 simule un défaut.
     pub lamps: f32,
+    /// Mesure le programme taillé pour la scène (phase 173), compilé avant les images. Coupé, le
+    /// programme général donne la même image, plus lentement.
+    pub fitted: bool,
     /// Écrit chaque étape sur la sortie d'erreur.
     pub verbose: bool,
 }
@@ -88,6 +91,7 @@ impl Default for LightTrial {
             references: None,
             game: false,
             lamps: 1.0,
+            fitted: false,
             verbose: false,
         }
     }
@@ -277,6 +281,7 @@ fn measure(
     (name, content): (&str, u64),
 ) -> Result<LightMeasure, RenderError> {
     let compare = CompareSettings::default();
+    r.renderer_3d()?.fit_light_now = trial.fitted;
     let mut frame = scene.clone();
     frame.dt = 1.0 / 60.0;
     let start = std::time::Instant::now();

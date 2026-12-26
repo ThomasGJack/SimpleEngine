@@ -835,3 +835,90 @@ fn ultra_edges_have_no_bright_dots() {
     println!("ultra : {dots} points clairs isolés");
     assert!(dots < 3, "points clairs sur les arêtes : {dots}");
 }
+
+/// Phase 173 : le programme de l'éclairage ultra taillé pour une scène rend exactement l'image du
+/// programme général, avec chaque partie seule puis toutes ensemble.
+#[test]
+fn a_fitted_ultra_light_draws_the_same_image() {
+    let Some((mut r, cube)) = renderer() else {
+        return;
+    };
+    let mut post = settings(AntiAliasing::None);
+    post.ray_tracing.enabled = true;
+    post.ray_tracing.path_lighting = true;
+    // Les cases du cache dépendent de l'ordre des fils : deux passages identiques diffèrent déjà.
+    post.ray_tracing.path_cache = false;
+    let ground = block(
+        cube,
+        Vec3::new(0.0, -0.05, 0.0),
+        Vec3::new(20.0, 0.1, 20.0),
+        [0.5, 0.45, 0.4, 1.0],
+    );
+    let dressed = |x: f32, material: MaterialOverride| ModelInstance {
+        material: Some(material),
+        ..block(cube, Vec3::new(x, 0.5, 0.0), Vec3::ONE, [1.0; 4])
+    };
+    let box_ = dressed(0.0, MaterialOverride::default());
+    let glow = dressed(
+        -2.0,
+        MaterialOverride {
+            emissive: [4.0, 2.0, 1.0],
+            ..MaterialOverride::default()
+        },
+    );
+    let glass = dressed(
+        2.0,
+        MaterialOverride {
+            shading: ShadingModel::Glass,
+            ..MaterialOverride::default()
+        },
+    );
+    let lamp = [PointLight {
+        position: Vec3::new(1.0, 3.0, 2.0),
+        ..PointLight::default()
+    }];
+    let night = DirectionalLight {
+        intensity: 0.0,
+        ..DirectionalLight::default()
+    };
+    let scenes = [
+        ("soleil", vec![ground, box_], &lamp[..0], false),
+        ("lampe, la nuit", vec![ground, box_], &lamp[..], true),
+        ("objet lumineux", vec![ground, box_, glow], &lamp[..0], true),
+        ("verre", vec![ground, box_, glass], &lamp[..0], false),
+        ("tout", vec![ground, box_, glow, glass], &lamp[..], false),
+    ];
+    for (name, scene, lamps, dark) in &scenes {
+        let mut draw = |fitted: bool| {
+            r.renderer_3d().unwrap().fit_light_now = fitted;
+            let mut image = None;
+            for i in 0..6 {
+                let light = if *dark {
+                    night
+                } else {
+                    DirectionalLight::default()
+                };
+                let frame = Frame3d {
+                    post: post.clone(),
+                    continuous: i > 0,
+                    light,
+                    point_lights: lamps,
+                    ..Frame3d::new(camera(), scene)
+                };
+                image = Some(r.render_3d(&frame).unwrap());
+            }
+            let stats = r.renderer_3d().unwrap().ray_tracing_stats();
+            (image.unwrap(), stats.supported, stats.path_fitted)
+        };
+        let (general, supported, _) = draw(false);
+        if !supported {
+            eprintln!("pas de ray tracing, test ignoré");
+            return;
+        }
+        let (fitted, _, used) = draw(true);
+        assert!(used, "{name} : programme général");
+        assert!(general.rgba() == fitted.rgba(), "{name} : l'image a changé");
+        let lit = general.rgba().chunks(4).filter(|p| p[0] > 20).count();
+        assert!(lit > 1000, "{name} : image noire");
+    }
+}
