@@ -540,6 +540,8 @@ struct Pipelines {
     bloom_prefilter: RenderPipeline,
     bloom_down: RenderPipeline,
     bloom_up: RenderPipeline,
+    /// Phase 210 : reflets internes et traînée de l\'objectif.
+    flares: RenderPipeline,
     composite: RenderPipeline,
     fxaa: RenderPipeline,
     smaa_edges: RenderPipeline,
@@ -773,6 +775,7 @@ impl PostProcessor {
             bloom_prefilter: pipe(&bloom, "fs_prefilter", HDR_FORMAT, None),
             bloom_down: pipe(&bloom, "fs_down", HDR_FORMAT, None),
             bloom_up: pipe(&bloom, "fs_up", HDR_FORMAT, Some(additive)),
+            flares: pipe(&bloom, "fs_flares", HDR_FORMAT, Some(additive)),
             composite: pipe(&composite, "fs_composite", display_format, None),
             fxaa: pipe(&aa, "fs_fxaa", display_format, None),
             smaa_edges: pipe(&aa, "fs_smaa_edges", LDR_FORMAT, None),
@@ -1663,6 +1666,14 @@ impl PostProcessor {
             for i in (0..mips.len().saturating_sub(1)).rev() {
                 let g = self.group(device, &targets, u_after, &mips[i + 1], None, None, None);
                 Self::pass(encoder, &p.bloom_up, &mips[i], &g, true);
+            }
+            // Un niveau grossier : les reflets d'un objectif sont hors de sa mise au point.
+            let flares = settings
+                .camera
+                .is_some_and(|c| c.flare > 0.0 || c.streak > 0.0);
+            if flares && let Some(source) = mips[1..].iter().take(3).next_back() {
+                let g = self.group(device, &targets, u_after, source, None, None, None);
+                Self::pass(encoder, &p.flares, &mips[0], &g, true);
             }
         }
         if settings.exposure.auto || bloom_on {

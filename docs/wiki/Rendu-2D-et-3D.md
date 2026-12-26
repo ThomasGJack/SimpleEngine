@@ -196,7 +196,7 @@ Choisis une caméra 3D : la section **Appareil photo** de l'inspecteur propose q
 
 | Bouton | Ce qu'il donne |
 |---|---|
-| **Jeu** | Image nette partout, qui s'adapte à la lumière comme l'œil |
+| **Jeu** | Image nette partout, bien exposée de jour comme de nuit |
 | **Portrait** | 85 mm à f/1,8 : sujet net, fond flou |
 | **Paysage** | 24 mm à f/11 : grand-angle, net du premier plan à l'horizon |
 | **Cinéma** | Objectif anamorphique, pose de 1/48 s : flous étirés, mouvements filés |

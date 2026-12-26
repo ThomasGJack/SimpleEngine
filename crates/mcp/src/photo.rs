@@ -174,7 +174,7 @@ fn hour_of(env: &Environment, wanted: &Value) -> Result<f32, String> {
     let height = |hour: f32| {
         Environment {
             time_of_day: hour,
-            ..env.clone()
+            ..*env
         }
         .sun_height()
     };
@@ -249,7 +249,7 @@ impl ToolContext<'_> {
                 .query::<(Entity, &Environment)>()
                 .iter(world)
                 .next()
-                .map(|(e, env)| (e, env.clone()));
+                .map(|(e, env)| (e, *env));
             let Some((entity, env)) = found else {
                 world.remove_resource::<PhotoRequest>();
                 return Err(

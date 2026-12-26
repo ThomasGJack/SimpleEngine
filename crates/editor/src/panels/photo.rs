@@ -14,7 +14,7 @@ use crate::theme;
 /// Ce que donne chaque bouton.
 const fn hint(preset: PhotoPreset) -> &'static str {
     match preset {
-        PhotoPreset::Game => "Image nette partout, qui s'adapte à la lumière comme l'œil",
+        PhotoPreset::Game => "Image nette partout, bien exposée de jour comme de nuit",
         PhotoPreset::Portrait => "85 mm à f/1,8 : le sujet net, le fond flou",
         PhotoPreset::Landscape => "24 mm à f/11 : grand-angle, net du premier plan à l'horizon",
         PhotoPreset::Cinema => {

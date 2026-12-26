@@ -122,32 +122,6 @@ fn corner_light(uv: vec2<f32>) -> f32 {
     return mix(1.0, c * c, post.camera5.z);
 }
 
-// Reflets internes : images retournées des lumières vives, teintées par les traitements des
-// lentilles ; traînée bleue d'un objectif anamorphique.
-fn flares(uv: vec2<f32>, pixel: vec2<f32>) -> vec3<f32> {
-    var sum = vec3<f32>(0.0);
-    if post.camera6.x > 0.0 {
-        let back = 0.5 - uv;
-        let far = clamp(1.0 - length(back) * 1.1, 0.0, 1.0);
-        sum += textureSampleLevel(aux1_tex, lin_sampler, 0.5 + back * 0.45, 0.0).rgb * vec3<f32>(0.5, 0.9, 1.0);
-        sum += textureSampleLevel(aux1_tex, lin_sampler, 0.5 + back * 0.9, 0.0).rgb * vec3<f32>(1.0, 0.7, 0.4) * far;
-        sum += textureSampleLevel(aux1_tex, lin_sampler, 0.5 - back * 1.7, 0.0).rgb * vec3<f32>(0.6, 1.0, 0.6) * far;
-        sum *= 0.03 * post.camera6.x;
-    }
-    if post.camera6.y > 0.0 {
-        let shift = ign(pixel) - 0.5;
-        var streak = vec3<f32>(0.0);
-        for (var i = -8; i <= 8; i++) {
-            let x = (f32(i) + shift) / 8.0;
-            let at = vec2<f32>(uv.x + x * 0.3, uv.y);
-            let seen = step(0.0, at.x) * step(at.x, 1.0);
-            streak += textureSampleLevel(aux1_tex, lin_sampler, at, 0.0).rgb * exp(-4.0 * abs(x)) * seen;
-        }
-        sum += streak * vec3<f32>(0.25, 0.5, 1.0) * 0.04 * post.camera6.y;
-    }
-    return sum;
-}
-
 // Gain (log2) d'une zone sombre : moitié de son écart avec le reste de l'image. Les voisins de
 // lumière très différente ne comptent pas, donc pas de halo autour d'une fenêtre.
 fn zone_gain(uv: vec2<f32>, color: vec3<f32>, middle: f32) -> f32 {
@@ -218,9 +192,6 @@ fn composite(at: FsIn) -> vec4<f32> {
     let scene_color = color;
     if post.bloom.w > 0.5 {
         color += textureSampleLevel(aux1_tex, lin_sampler, in.uv, 0.0).rgb * post.bloom.x;
-        if camera && (post.camera6.x > 0.0 || post.camera6.y > 0.0) {
-            color += flares(in.uv, in.pos.xy);
-        }
     }
     // Exposition : EXPOSURE_KEY / luminance moyenne, corrigée par la compensation.
     var ev = post.exposure.y;

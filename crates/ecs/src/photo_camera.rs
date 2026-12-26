@@ -153,7 +153,10 @@ impl PhotoPreset {
     pub fn camera(self) -> PhotoCamera {
         let base = PhotoCamera::default();
         match self {
-            Self::Game => base,
+            Self::Game => PhotoCamera {
+                adaptation: CameraAdaptation::Camera,
+                ..base
+            },
             Self::Portrait => PhotoCamera {
                 lens: CameraLens::Portrait,
                 focal: Some(85.0),
@@ -189,8 +192,8 @@ impl PhotoPreset {
     }
 }
 
-/// Appareil photo réel de la caméra `Camera3d` de la même entité. `{}` : tout automatique et image
-/// nette.
+/// Appareil photo réel de la caméra `Camera3d` de la même entité. `{}` : tout automatique, image
+/// nette et exposition de l'œil, comme sans appareil.
 ///
 /// Un réglage absent est automatique. Ouverture, pose et sensibilité toutes données : l'exposition
 /// est fixe, comme en mode manuel.
@@ -389,7 +392,7 @@ mod tests {
         assert!(PhotoPreset::parse("sport").unwrap_err().contains("cinema"));
         let game = PhotoPreset::Game.camera();
         assert!(!game.depth_blur && !game.motion_blur && game.defects == 0.0);
-        assert_eq!(serde_json::from_str::<PhotoCamera>("{}").unwrap(), game);
+        assert!(game.focal.is_none() && game.noise == 0.0);
     }
 
     #[test]

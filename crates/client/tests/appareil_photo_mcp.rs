@@ -62,7 +62,7 @@ impl Session {
         let mut s = Self::new();
         s.ok(
             "load_scene",
-            json!({"path": format!("scenes/lumiere/{scene}.sescene"), "confirm": true}),
+            json!({"path": format!("scenes/lumiere/{scene}.sescene")}),
         );
         s
     }
@@ -219,7 +219,7 @@ fn a_portrait_at_sunset_by_mcp() {
         .query::<&se_ecs::Environment>()
         .iter(&s.engine.world)
         .next()
-        .cloned();
+        .copied();
     let Some(photo) = s.photo(
         "portrait-85mm",
         json!({"look": "portrait", "focal": 85, "aperture": "f/1.8", "subject": "Alice",
@@ -248,7 +248,7 @@ fn a_portrait_at_sunset_by_mcp() {
         .query::<&se_ecs::Environment>()
         .iter(&s.engine.world)
         .next()
-        .cloned();
+        .copied();
     assert_eq!(before, after);
     assert!(
         s.engine
@@ -266,6 +266,27 @@ fn a_portrait_at_sunset_by_mcp() {
         .map(|_| ())
         .unwrap_err();
     assert!(error.contains("Alice"), "{error}");
+}
+
+#[test]
+fn four_buttons_are_enough_by_day_and_by_night() {
+    for (scene, name) in [("exterieur_soleil", "jour"), ("rue_mouillee_nuit", "nuit")] {
+        let mut s = Session::load(scene);
+        s.real_light();
+        for look in ["game", "portrait", "landscape", "cinema"] {
+            let Some(photo) = s.photo(&format!("{look}-{name}"), json!({"look": look})) else {
+                return;
+            };
+            let mean = photo.mean();
+            eprintln!("clarté moyenne {mean:.0}");
+            let fair = if name == "jour" {
+                60.0..190.0
+            } else {
+                15.0..170.0
+            };
+            assert!(fair.contains(&mean), "{look}, {name} : {mean}");
+        }
+    }
 }
 
 #[test]
