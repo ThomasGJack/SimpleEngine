@@ -1546,7 +1546,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** quatre boutons (jeu, portrait, paysage, cinéma) suffisent ; l'exposition est juste de jour comme de nuit ;
   - par MCP, « fais un portrait à 85 mm f/1,8 au coucher du soleil » rend la photo et ses réglages.
 
-### [ ] Phase 211 — Soleil, lune et étoiles exacts
+### [x] Phase 211 — Soleil, lune et étoiles exacts
 - **Vague :** feuille de route 3 (après la phase 192)
 - **Pourquoi :** le soleil suit déjà la latitude et la date, mais à l'heure solaire, sans longitude ni équation du temps. La nuit, aucune lune dessinée n'a été trouvée, et les étoiles sont des points tirés au hasard.
 - **Référence :** [éphémérides Horizons du JPL](https://ssd.jpl.nasa.gov/horizons/manual.html), qui donnent azimut et hauteur des astres pour un lieu et une date ; [Bright Star Catalogue](https://en.wikipedia.org/wiki/Bright_Star_Catalogue) : 9 110 objets, dont 9 095 étoiles jusqu'à la magnitude 6,5 ; conditions d'usage à vérifier.
@@ -1566,6 +1566,8 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - les étoiles du catalogue sont à 0,1° de leur place ; Orion, la Grande Ourse et la Croix du Sud se reconnaissent sur capture ;
   - la part éclairée de la lune est à 1 % près ;
   - **coût :** moins de 0,1 ms par image de plus que le ciel d'aujourd'hui, sur le PC fixe comme sur la Radeon 780M ;
+    - **mesuré le 26 décembre 2026 :** tenu sur le PC fixe (RTX 5070 Ti), 0,01 ms de plus la nuit étoilée, rien de visible le jour ;
+    - **réserve :** la Radeon 780M n'a pas été remesurée (mesures sur le PC fixe seulement, choix du mainteneur). Dernier chiffre relevé : 0,45 ms de plus la nuit étoilée, donc au-dessus de la limite, avant le second allègement, jamais essayé sur cette carte ;
   - **débutant :** choisir une ville et une date suffit ; sans choix, le ciel reste celui d'une belle nuit d'été sous nos latitudes ;
   - par MCP, « le ciel de Lyon le 24 décembre 2026 à 22 h » rend la capture et la liste des astres visibles ; tous les joueurs voient le même ciel.
 

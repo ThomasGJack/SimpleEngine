@@ -306,17 +306,18 @@ fn sky_shown(in: Full, disk: bool) -> vec4<f32> {
     let rd = view_ray(in.ndc);
     let c = textureSampleLevel(layer, smooth_edge, vec2<f32>(in.ndc.x, -in.ndc.y) * 0.5 + 0.5, 0.0);
     let clouds = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
+    let stars = heavens_light(rd, SUN_DISK * nature.tint.w);
     var color: vec3<f32>;
     if LIVES {
         let air = (table_air(rd) + night_air()) * (1.0 - nature.origin.w);
-        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), disk);
+        let behind = behind_clouds(in_world(nature.camera.xyz), rd, air, vec4<f32>(0.0, 0.0, 0.0, 1.0), select(vec3<f32>(0.0), stars, disk));
         color = behind * clouds.a + clouds.rgb;
         // Comme `fs_living` : un vaisseau qui monte laisse les nuages sous lui.
         if nature.origin.w > 0.3 {
-            color = mix(color, sky_radiance(rd), smoothstep(0.3, 0.85, nature.origin.w));
+            color = mix(color, sky_with(rd, stars), smoothstep(0.3, 0.85, nature.origin.w));
         }
     } else {
-        color = sky_over(rd, SUN_DISK * nature.tint.w, table_air(rd), clouds);
+        color = sky_over(rd, stars, table_air(rd), clouds);
     }
     // Brouillard épais : le ciel disparaît aussi.
     let fog = 1.0 - exp(-nature.params.y * 400.0);

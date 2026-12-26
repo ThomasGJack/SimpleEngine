@@ -7,7 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
-- **Un ciel plus rapide, même image** : le calcul des nuages déjà vus et des étoiles est allégé, de jour comme de nuit.
+- **Un ciel plus rapide, même image** : le calcul des nuages déjà vus et des étoiles est allégé, de jour comme de nuit. L'eau, qui reflète les étoiles, se prépare aussi plus vite au lancement.
 - **Un vrai moteur sous chaque capot.** Toute voiture a son moteur, de 1 à 12 cylindres, en ligne, en V, à plat ou électrique, avec sa boîte, son différentiel, son échappement et ses roulements : il suffit d'ouvrir le capot. Chaque pièce bouge selon le calcul de la voiture, avec le bon nombre de dents et le bon ordre d'allumage. Capot fermé, rien n'est calculé.
 - **Voir à travers une voiture** : transparence, coupe, vue éclatée avec le nom de chaque pièce en 13 langues, chemin du couple allumé, ralenti. « Montre le moteur en vue éclatée, puis passe la troisième au ralenti » suffit (`vehicle_mechanics`, `vehicle.show_mechanics` en Luau, section **Mécanique** de l'atelier).
 - **Des pannes qu'on voit, qu'on entend et qu'on sent** : cylindre mort, courroie cassée, silentbloc mort, pignon abîmé, pièce démontée. En ligne, tout le monde voit la même. Un objet Blender remplace une pièce par son nom.
