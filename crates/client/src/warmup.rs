@@ -30,6 +30,9 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const ROUNDS: u32 = 3;
 /// Attente la plus longue des réglages de la scène avant de compiler les shaders sans eux.
 const SETTINGS_PATIENCE: Duration = Duration::from_secs(1);
+/// Shaders compilés à la fois sur un téléphone. Sur un Galaxy S22, tous les cœurs ensemble
+/// montaient à 2,8 Go, et le pilote fermait le jeu faute de mémoire.
+const PHONE_SHADERS: usize = 2;
 
 /// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
 /// une seule fenêtre, et rien de long sur le fil des événements.
@@ -115,6 +118,9 @@ impl Warmup {
         self.step = match std::mem::take(&mut self.step) {
             Step::Waiting => {
                 let (gpu, format) = (renderer.gpu().clone(), renderer.format());
+                if like_a_phone() {
+                    se_render::limit_shader_threads(PHONE_SHADERS);
+                }
                 let open = move || Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO));
                 Step::Opening(spawn(open)?, Instant::now())
             }
@@ -210,10 +216,9 @@ fn hidden_frame(
     let size = renderer.size();
     let gpu_taken = Arc::clone(gpu_taken);
     let draw = move || {
-        // Un téléphone a trop peu de cœurs pour compiler le reste pendant le jeu.
         let phone = like_a_phone();
         let ready = || *gpu_taken.lock().unwrap_or_else(PoisonError::into_inner) = phone;
-        let compiling = frame.warm_up(&gpu, &mut three, size, phone, ready)?;
+        let compiling = frame.warm_up(&gpu, &mut three, size, ready)?;
         Ok((three, compiling))
     };
     Ok(Step::Drawing(spawn(draw)?, Instant::now()))
