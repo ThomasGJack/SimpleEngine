@@ -134,6 +134,15 @@ impl GpuContext {
             .limits()
             .max_compute_workgroup_storage_size
             .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 16);
+        // Phase 193 : la peau proche écrit sa surface et sa lumière intérieure ensemble (six cibles).
+        base_limits.max_color_attachments = adapter
+            .limits()
+            .max_color_attachments
+            .clamp(base_limits.max_color_attachments, 8);
+        base_limits.max_color_attachment_bytes_per_sample = adapter
+            .limits()
+            .max_color_attachment_bytes_per_sample
+            .clamp(base_limits.max_color_attachment_bytes_per_sample, 64);
         // Navigateur sans WebGPU : assez pour la 2D.
         if cfg!(target_arch = "wasm32") && adapter.get_info().backend == wgpu::Backend::Gl {
             base_limits =

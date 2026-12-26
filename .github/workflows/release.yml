@@ -235,7 +235,7 @@ jobs:
       - name: Serveur d'équipe
         run: |
           sudo apt-get install -y musl-tools && rustup target add x86_64-unknown-linux-musl
-          ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
+          SE_SERVEUR_JEU=target/release/server ./scripts/package-equipe.sh "${{ needs.meta.outputs.version }}" dist
       - name: Se lance sur les Linux courants
         run: |
           for f in target/release/{editor,client,server,simpleengine-setup} target/dist/client; do

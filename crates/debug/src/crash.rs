@@ -56,6 +56,12 @@ pub struct CrashReport {
     /// Jeu lancé, si le programme en ouvre un (phase 164 : le rapport part à son créateur).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    /// Carte graphique.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
+    /// Dernières étapes notées avec [`step`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
 }
 
 /// Résumé d'un rapport (pour une liste).
@@ -80,6 +86,8 @@ struct Context {
     logs: VecDeque<String>,
     scene: Option<String>,
     game: Option<String>,
+    gpu: Option<String>,
+    steps: VecDeque<(u64, &'static str)>,
 }
 
 static CONTEXT: Mutex<Context> = Mutex::new(Context {
@@ -89,6 +97,8 @@ static CONTEXT: Mutex<Context> = Mutex::new(Context {
     logs: VecDeque::new(),
     scene: None,
     game: None,
+    gpu: None,
+    steps: VecDeque::new(),
 });
 
 fn context() -> std::sync::MutexGuard<'static, Context> {
@@ -142,6 +152,26 @@ pub fn note(line: impl Into<String>) {
     ctx.logs.push_back(line.into());
 }
 
+/// Note une étape de l'utilisation du moteur (« scène ouverte », nom d'un outil).
+///
+/// Le texte est écrit dans le code du moteur (`'static`) : il ne peut contenir ni nom, ni chemin,
+/// ni bout de projet. C'est le seul journal joint à un rapport envoyé à l'équipe (phase 226).
+pub fn step(what: &'static str) {
+    let mut ctx = context();
+    if ctx.steps.back().is_some_and(|(_, last)| *last == what) {
+        return;
+    }
+    if ctx.steps.len() == RECENT_LOG_LINES {
+        ctx.steps.pop_front();
+    }
+    ctx.steps.push_back((now_unix(), what));
+}
+
+/// Note la carte graphique.
+pub fn set_gpu(gpu: &str) {
+    context().gpu = Some(gpu.to_owned());
+}
+
 /// Note la scène ouverte (`None` : aucune).
 pub fn set_scene(scene: Option<&str>) {
     context().scene = scene.map(str::to_owned);
@@ -184,6 +214,7 @@ pub fn build_report(message: String, location: Option<String>) -> CrashReport {
         .name()
         .unwrap_or("sans nom")
         .to_owned();
+    let now = now_unix();
     let ctx = context();
     CrashReport {
         version: CRASH_VERSION,
@@ -193,7 +224,7 @@ pub fn build_report(message: String, location: Option<String>) -> CrashReport {
             ctx.app.clone()
         },
         app_version: ctx.app_version.clone(),
-        time_unix: now_unix(),
+        time_unix: now,
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
         thread,
@@ -203,6 +234,12 @@ pub fn build_report(message: String, location: Option<String>) -> CrashReport {
         recent_logs: ctx.logs.iter().cloned().collect(),
         scene: ctx.scene.clone(),
         game: ctx.game.clone(),
+        gpu: ctx.gpu.clone(),
+        steps: ctx
+            .steps
+            .iter()
+            .map(|(time, what)| format!("{} s avant : {what}", now.saturating_sub(*time)))
+            .collect(),
     }
 }
 

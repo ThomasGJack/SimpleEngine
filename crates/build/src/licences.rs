@@ -39,7 +39,7 @@ pub enum Program {
     Page,
     /// Page des démos du site.
     Demos,
-    /// Serveur d'équipe (Linux).
+    /// Serveur d'équipe (Linux), avec le serveur de jeu des parties d'essai.
     Team,
     /// Moteur installé : éditeur, client, serveur, installeur et runtimes des jeux.
     Editor(DistPlatform),
@@ -116,9 +116,12 @@ impl ThirdParty {
     /// Briques embarquées dans `program`.
     pub fn of(&self, program: Program) -> impl Iterator<Item = &Component> {
         let id = program.id();
-        self.components
-            .iter()
-            .filter(move |c| c.programs.split(' ').any(|p| p == id))
+        // Le serveur d'équipe est livré avec le serveur de jeu, pour les parties d'essai.
+        let game = (program == Program::Team).then(|| Program::Server(DistPlatform::Linux).id());
+        self.components.iter().filter(move |c| {
+            let mut all = c.programs.split(' ');
+            all.any(|p| p == id || Some(p) == game.as_deref())
+        })
     }
 }
 

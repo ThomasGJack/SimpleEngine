@@ -270,6 +270,61 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["search_assets"]),
     },
     EditorAction {
+        label: "Capture d'écran",
+        place: "vue de la scène et du jeu, Affichage, raccourci (F12)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Captures d'écran",
+        place: "barre d'outils (menu)",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Réglages des captures d'écran",
+        place: "Affichage",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Prendre la capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Changer le raccourci",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Garder l'ancien",
+        place: "menu Captures d'écran",
+        mcp: Mcp::UiOnly("disposition : raccourci choisi par la personne"),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier des captures",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier la dernière capture",
+        place: "menu Captures d'écran",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Ouvrir le dossier",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Copier l'image",
+        place: "aperçu d'une capture",
+        mcp: tools(&["capture_view"]),
+    },
+    EditorAction {
+        label: "Fermer l'aperçu",
+        place: "aperçu d'une capture",
+        mcp: Mcp::UiOnly("disposition : ferme un message"),
+    },
+    EditorAction {
         label: "Qualité de l'image",
         place: "barre d'outils et Affichage : vue de la scène, essai",
         mcp: tools(&["set_view_quality"]),
@@ -455,6 +510,31 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         ),
     },
     EditorAction {
+        label: "Rapports et statistiques…",
+        place: "Paramètres",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Actualiser l'aperçu",
+        place: "Rapports et statistiques",
+        mcp: tools(&["reports_status"]),
+    },
+    EditorAction {
+        label: "Effacer mes données",
+        place: "Rapports et statistiques",
+        mcp: Mcp::UiOnly("sécurité : seule la personne décide de ses données"),
+    },
+    EditorAction {
+        label: "Voir et choisir…",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne donne pas l'accord à la place de la personne"),
+    },
+    EditorAction {
+        label: "Non merci",
+        place: "Écran d'accueil",
+        mcp: Mcp::UiOnly("sécurité : une IA ne répond pas à la place de la personne"),
+    },
+    EditorAction {
         label: "+ Ajouter un client",
         place: "Paramètres > IA",
         mcp: Mcp::UiOnly("sécurité : seul l'utilisateur crée un jeton d'accès MCP"),
@@ -527,8 +607,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Arrêter",
-        place: "barre d'outils, Inspecteur (Chaleur et feu)",
-        mcp: tools(&["stop", "heat_object"]),
+        place: "barre d'outils, Inspecteur (Chaleur et feu), Serveurs de test",
+        mcp: tools(&["stop", "heat_object", "team_test_stop"]),
     },
     EditorAction {
         label: "Jeu pour ordinateur",
@@ -1339,8 +1419,8 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
     },
     EditorAction {
         label: "Rejoindre",
-        place: "Collaboration",
-        mcp: tools(&["collab_join"]),
+        place: "Collaboration, Serveurs de test",
+        mcp: tools(&["collab_join", "team_test_join"]),
     },
     EditorAction {
         label: "Quitter la session",
@@ -1480,6 +1560,105 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         label: "J'ai déjà un accès",
         place: "Serveur d'équipe",
         mcp: tools(&["team_connect"]),
+    },
+    // Qui fait quoi (phase 223)
+    EditorAction {
+        label: "Qui fait quoi…",
+        place: "Fichier",
+        mcp: tools(&["team_work"]),
+    },
+    EditorAction {
+        label: "Qui fait quoi",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_work"]),
+    },
+    EditorAction {
+        label: "Modifier la scène en direct avec l'équipe",
+        place: "Qui fait quoi",
+        mcp: Mcp::UiOnly(
+            "sécurité : seule la personne décide de ce qui part tout de suite chez les autres",
+        ),
+    },
+    EditorAction {
+        label: "Libérer",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_release"]),
+    },
+    EditorAction {
+        label: "Libérer quand même",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_release"]),
+    },
+    EditorAction {
+        label: "Demander la place",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_ask_place"]),
+    },
+    EditorAction {
+        label: "Répondre",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_answer"]),
+    },
+    EditorAction {
+        label: "Réserver l'objet choisi",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_reserve"]),
+    },
+    EditorAction {
+        label: "Réserver la scène",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_reserve"]),
+    },
+    EditorAction {
+        label: "Réserver ce fichier",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_reserve"]),
+    },
+    EditorAction {
+        label: "Dire ce que je fais",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_note"]),
+    },
+    EditorAction {
+        label: "Envoyer le message",
+        place: "Qui fait quoi",
+        mcp: tools(&["team_ask_place", "team_answer"]),
+    },
+    EditorAction {
+        label: "Ne rien envoyer",
+        place: "Qui fait quoi",
+        mcp: Mcp::UiOnly("disposition : referme le message"),
+    },
+    // Serveurs de test (phase 224)
+    EditorAction {
+        label: "Serveurs de test…",
+        place: "Fichier",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Serveurs de test",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Déployer un serveur de test",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_start"]),
+    },
+    EditorAction {
+        label: "Redémarrer",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_restart"]),
+    },
+    EditorAction {
+        label: "Journal",
+        place: "Serveurs de test",
+        mcp: tools(&["team_test_servers"]),
+    },
+    EditorAction {
+        label: "Cacher le journal",
+        place: "Serveurs de test",
+        mcp: Mcp::UiOnly("disposition : referme le journal"),
     },
     // Git (phase 58)
     EditorAction {
