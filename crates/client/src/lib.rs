@@ -103,6 +103,7 @@ mod rain_sound;
 mod rain_view;
 pub mod reader;
 pub mod render_thread;
+pub mod shader_cache;
 mod smoke_fire;
 pub mod space_view;
 pub mod split_view;

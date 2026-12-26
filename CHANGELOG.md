@@ -137,6 +137,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Un jeu 3D garde ses shaders sur le téléphone.** Chaque lancement les recompilait tous, soit 19 secondes sur 26 pour un Galaxy S22.
 - **Les jeux 3D se chargent sur téléphone.** Ils se fermaient après une minute, faute de mémoire : le moteur préparait d'avance tous ses shaders, sur tous les cœurs à la fois. Il ne prépare plus que ceux de la scène, deux à la fois. Au même essai sur PC, le chargement passe de 59 à 13 secondes et de 3,6 à 1,1 Go.
 - **Un jeu Android occupe tout l'écran.** Les boutons du système restaient affichés au bord ; un glissement depuis le bord les remontre un instant.
 - **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
