@@ -6,13 +6,13 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 
 ## [Non publié]
 
-## [0.2.3] - 2026-12-27
+## [0.2.3] - 2026-12-26
 
 Notes courtes, en français et en anglais : [`docs/versions/0.2.3.md`](docs/versions/0.2.3.md).
 
 ### Ajouté
 - **La souris va au jeu pendant l'essai dans l'éditeur.** Un jeu qui tourne sa caméra à la souris la prend dès « Jouer » : elle est cachée et ne sort plus de la vue. Maj + ² (la touche à gauche du 1) la rend, un clic dans le jeu la lui redonne.
-- **Lumière « ultra » 1,7 fois plus rapide.** Sur une RTX 5070 Ti en 1080p, elle passe de 10,5 à 6,3 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
+- **Lumière « ultra » 1,7 fois plus rapide.** Mesuré sur une RTX 5070 Ti en 1080p avec la version de développement, elle passe de 10,5 à 6,3 ms dans une rue mouillée de nuit et de 2,9 à 1,7 ms en plein soleil. Le moteur prépare à côté du jeu un programme de lumière qui ne contient que ce que montre la scène : sans verre s'il n'y en a pas, sans neige l'été. Rien à régler ; `path_fitted` le coupe, et `get_ray_tracing` dit s'il sert déjà.
 - **Se promener dans la scène de l'éditeur comme dans un jeu.** Clic droit maintenu et ZQSD (ou WASD) pour avancer, molette qui zoome vers la souris sans jamais bloquer, glisser dans le vide pour tourner autour de ce qu'on montre, double-clic pour aller à un objet, flèches et Espace + glisser, pincement au pavé tactile. Des boutons sur la vue font la même chose : main, + et −, tout voir, axes X, Y, Z. `focus_view` accepte `from` (de face, du dessus…), et les parcours savent se promener (`look`, `eye`).
 - **Des objets prêts à poser.** Un seul fichier relie un modèle 3D, ses scripts, ses sons, ses lampes, ses collisions et ses réglages ; il se pose d'un geste, autant de fois que voulu. « Fais une porte qui s'ouvre toute seule avec ces deux modèles, et poses-en trois » suffit (`prefab_assemble`, `prefab_instantiate`). Dans l'éditeur : **En faire un objet prêt à poser**.
 - **Changer le modèle met à jour tous les objets posés**, dans toutes les scènes du projet, sans toucher à ce qui a été réglé sur chacun (`prefab_edit`, `prefab_set`, `prefab_apply`, `prefab_revert`, `prefab_detach`).

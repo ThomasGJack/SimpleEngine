@@ -4,7 +4,7 @@ Cette page t'aide à choisir entre la version à télécharger et la version en 
 
 ## Quelle version choisir ?
 
-La version à télécharger est la **0.2.3**, sortie le 27 décembre 2026. Elle contient tout ce que ce wiki décrit, sauf ce qui a été ajouté depuis dans la branche `main` du dépôt.
+La version à télécharger est la **0.2.3**, sortie le 26 décembre 2026. Elle contient tout ce que ce wiki décrit, sauf ce qui a été ajouté depuis dans la branche `main` du dépôt.
 
 | | Version 0.2.3 | Branche `main` |
 |---|---|---|
