@@ -41,7 +41,7 @@ Demande « un ciel réaliste » et l'IA n'écrit pas un ciel à elle : sa recher
 - le coût mesuré et la machine de la mesure, ou ce qui n'a pas encore été mesuré ;
 - comment alléger et comment vérifier le résultat.
 
-Il y a dix-neuf fiches : ciel, pluie, eau, lumière, voiture, engins, foule, PNJ, personnage, nature, ville, feu, destruction, matière, tissu, son, caméra, 2D et performance.
+Il y a vingt fiches : ciel, pluie, eau, lumière, voiture, engins, foule, PNJ, personnage, nature, ville, feu, destruction, matière, tissu, son, caméra, objets prêts à poser, 2D et performance.
 
 C'est un conseil, pas une barrière : une IA peut l'ignorer. Si elle se met à écrire un shader de ciel ou une conduite de voiture, dis-lui « lis d'abord `tech_guide` ».
 
