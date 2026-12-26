@@ -217,17 +217,32 @@ def reduire(source, cible, cote):
     ecrire(cible, doc, bytes(sortie))
 
 
+# Le menu de l'ordinateur parle du clavier.
+CONSIGNES = {
+    "Flèches ou ZQSD : conduire · Espace : frein à main": "Pouce gauche : direction · Pouce droit : gaz et frein",
+    "R : se replacer · C : changer de vue · Échap : pause": "Sorti de la route ? Touche « Replacer »",
+}
+
+
 def principal():
     if SORTIE.exists():
         shutil.rmtree(SORTIE)
     shutil.copytree(SOURCE, SORTIE, ignore=shutil.ignore_patterns("models", "*.semeta"))
     voiture(SORTIE / "models/voitures/cevenne_course.glb")
-    for f in sorted((SOURCE / "models/race").glob("*.glb")):
+    # Les adversaires repeints depuis la voiture complète ne servent pas : le jeu repeint la légère.
+    for f in sorted(f for f in (SOURCE / "models/race").glob("*.glb") if not f.name.startswith("peinte_")):
         reduire(f, SORTIE / "models/race" / f.name, 512)
     for f in sorted((SOURCE / "models/decors").glob("*.glb")):
         reduire(f, SORTIE / "models/decors" / f.name, 256)
     shutil.copy(SOURCE / "models/race/herbe.png", SORTIE / "models/race/herbe.png")
     shutil.copy(ICI / "touch.toml", SORTIE / "touch.toml")
+
+    menu = SORTIE / "ui/course_menu.seui"
+    texte = menu.read_text(encoding="utf8")
+    for clavier, doigt in CONSIGNES.items():
+        assert clavier in texte, f"consigne absente du menu : {clavier}"
+        texte = texte.replace(clavier, doigt)
+    menu.write_text(texte, encoding="utf8")
 
     scene = SORTIE / "scenes/course.sescene"
     texte = scene.read_text().replace("models/voitures/cevenne.glb", "models/voitures/cevenne_course.glb")
