@@ -2,7 +2,7 @@
 
 Voici les outils qu'un assistant IA peut utiliser dans SimpleEngine. Tu n'as pas à les apprendre : décris ce que tu veux, il les trouve avec `find_tools`. Cette liste sert à vérifier qu'une action existe, ou à la demander par son nom.
 
-Elle est produite à partir du moteur : 792 outils, en 75 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
+Elle est produite à partir du moteur : 795 outils, en 75 groupes. La colonne « Permission » indique ce que l'assistant doit avoir le droit de faire, à régler dans **Paramètres > IA (MCP)…** ([explications](IA-et-MCP#les-permissions)).
 
 ## Sommaire
 
@@ -785,6 +785,7 @@ Elle est produite à partir du moteur : 792 outils, en 75 groupes. La colonne «
 |---|---|---|
 | `light_add` | scenes | Ajoute une lumière |
 | `light_list` | read | Liste les lumières de la scène : soleil (DirectionalLight), lampes 3D (PointLight : ampoules, projecteurs, panneaux, tubes) et lumières 2D (Light2d) |
+| `light_measure` | read | Luxmètre et luminancemètre de la scène 3D |
 | `light_set` | scenes | Modifie la lumière de l'entité `id` : seuls les champs de `values` changent, les autres sont gardés |
 | `material_set` | scenes | Modifie le matériau (Material3d) de l'entité `id` : seuls les champs de `values` changent (ex. {"roughness": 0.2, "metallic": 1}) |
 
