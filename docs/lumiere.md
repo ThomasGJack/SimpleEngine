@@ -443,7 +443,7 @@ RTX 5070 Ti, 1920 × 1080, scène de la branche `feat/demo-maison-electrique`.
 
 Une lampe placée dans une boule opaque éclaire maintenant la pièce en ultra et dans l'image de référence, comme elle le faisait déjà en haute qualité. Salon, 480 × 270, nouvelle référence de 256 rayons : lumière moyenne 0,128 en ultra pour 0,127, contre 0,025 avant.
 
-`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`).
+`get_ray_tracing` dit si l'éclairage ultra est posé (`path_lighting`) ou encore en préparation (`fallbacks`), et s'il utilise déjà le programme taillé pour la scène (`path_fitted`, phase 173).
 
 ### Fin des phases 121 et 151 (25 décembre 2026)
 

@@ -29,6 +29,9 @@ struct Params {
     sun_dir: vec4<f32>,
     // rgb : lumière du soleil, dans l'unité des tirages ; w : cette unité (`daylight_scale`).
     sun_light: vec4<f32>,
+    // Direction vue en `uv`, à normaliser : `eye[0] + uv.x * eye[1] + uv.y * eye[2]`. Chaque voisin
+    // lu par les filtres en demande une : trois multiplications au lieu d'une matrice.
+    eye: array<vec4<f32>, 3>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -87,8 +90,7 @@ fn luminance(c: vec3<f32>) -> f32 {
 }
 
 fn view_dir(uv: vec2<f32>) -> vec3<f32> {
-    let far = params.inv_view_proj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
-    return normalize(far.xyz / far.w - params.camera.xyz);
+    return normalize(params.eye[0].xyz + uv.x * params.eye[1].xyz + uv.y * params.eye[2].xyz);
 }
 
 fn pixel_uv(p: vec2<i32>) -> vec2<f32> {
@@ -183,8 +185,8 @@ fn recall_near(at: vec2<i32>, g: Guide, t: f32) -> Past {
     return out;
 }
 
-// Historique vu en `uv`, sur la même surface.
-fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
+// Historique vu en `uv`, sur la même surface. `mirror` : pour le reflet seul, le diffus n'est pas lu.
+fn recall(uv: vec2<f32>, g: Guide, t: f32, mirror: bool) -> Past {
     var out: Past;
     let size = vec2<i32>(params.size.xy);
     let at = uv * vec2<f32>(params.size.xy) - 0.5;
@@ -220,7 +222,9 @@ fn recall(uv: vec2<f32>, g: Guide, t: f32) -> Past {
     out.state /= out.weight;
     // Loin des bords et entre deux pixels.
     if out.weight > 0.999 && any(abs(f - 0.5) < vec2<f32>(0.45)) {
-        out.diffuse = sharp(past_diffuse, base, f);
+        if !mirror {
+            out.diffuse = sharp(past_diffuse, base, f);
+        }
         if out.specular_weight > 0.999 {
             out.specular = sharp(past_specular, base, f);
         }
@@ -610,7 +614,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
         if before.w > 0.0 {
             let past_uv = uv + shift(world) + moved;
             let t = distance(world, params.prev_camera.xyz);
-            var past = recall(past_uv, g, t);
+            var past = recall(past_uv, g, t, false);
             if past.weight > 0.0 {
                 let past_sun = sun_part(past.state);
                 past.diffuse = seen_from_here(past.diffuse, past_sun, g, world, dir);
@@ -654,7 +658,7 @@ fn cs_temporal(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                     let image = params.camera.xyz + dir * (g.t + depth_behind);
                     let back = uv + shift(image) + moved;
-                    seen = recall(back, g, t);
+                    seen = recall(back, g, t, true);
                     if ball && slides(slide) {
                         // Ce qu'elle montre se déplace à sa façon : une longue moyenne en gardait
                         // plusieurs copies, et l'objet vu dedans paraissait coupé en marches.
@@ -712,6 +716,10 @@ struct Neighbour {
     turn: f32,
 };
 
+// Cosinus sous lequel deux surfaces ne se mélangent pas : à la puissance 64, moins de 0,001, le plus
+// petit poids que lisent les filtres.
+const LEAST_ALIKE: f32 = 0.897;
+
 fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbour {
     var out: Neighbour;
     out.p = p + o;
@@ -722,12 +730,23 @@ fn neighbour(p: vec2<i32>, o: vec2<i32>, g: Guide, world: vec3<f32>) -> Neighbou
     if !h.known || h.glass != g.glass || abs(h.roughness - g.roughness) > 0.1 {
         return out;
     }
+    let alike = max(dot(g.normal, h.normal), 0.0);
+    if alike < LEAST_ALIKE {
+        return out;
+    }
     let to = params.camera.xyz + view_dir(pixel_uv(out.p)) * h.t - world;
     // Écart au plan de la surface.
     let off = abs(dot(to, g.normal));
     out.away = length(to);
-    out.turn = max(1.0 - dot(g.normal, h.normal), 0.0);
-    out.same = exp(-off / (0.004 * g.t + 0.002)) * pow(max(dot(g.normal, h.normal), 0.0), 64.0);
+    out.turn = max(1.0 - alike, 0.0);
+    // Cosinus à la puissance 64.
+    var a = alike * alike;
+    a *= a;
+    a *= a;
+    a *= a;
+    a *= a;
+    a *= a;
+    out.same = exp(-off / (0.004 * g.t + 0.002)) * a;
     return out;
 }
 

@@ -282,6 +282,10 @@ pub struct Renderer3d {
     /// Rendu hors écran : attend tout ce qui se prépare (pipelines, fusions du décor lointain),
     /// pour que les mêmes images donnent le même résultat. Une fenêtre n'attend rien.
     pub(crate) patient: bool,
+    /// Phase 173 : un rendu hors écran compile aussi l'éclairage ultra taillé pour la scène avant
+    /// de la dessiner (jusqu'à quelques minutes la première fois) ; sinon, il garde le programme
+    /// général, dont l'image est la même. Pour les bancs qui mesurent des temps.
+    pub fit_light_now: bool,
     /// Phase 92 : données HLOD par instance, mémoire gardée d'une image à l'autre.
     hlod_scratch: Vec<Option<HlodInfo>>,
     /// Phase 72 : géométrie virtualisée.

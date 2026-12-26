@@ -7,13 +7,14 @@
 //! herbe, foules) gardent leur éclairage ordinaire.
 
 use crate::three::brdf::RELIEF_WGSL;
-use crate::three::pipelines::{ComputePipeline, Later, RenderPipeline};
+use crate::three::pipelines::{ComputePipeline, Job, Later, RenderPipeline};
 use glam::{Mat4, Vec3};
 
 use super::hybrid::{RtFrame, storage, storage_texture, tex, uniform, view_entry};
 use crate::GpuContext;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::three::profile::GpuTimer;
+use crate::three::reference::fitted::Fit;
 use crate::three::reference::{
     LightTargets, LitList, RESERVOIR_BYTES, ReferenceTracer, Reuse, TraceRequest,
 };
@@ -51,6 +52,7 @@ struct Params {
     pace: [u32; 4],
     sun_dir: [f32; 4],
     sun_light: [f32; 4],
+    eye: [[f32; 4]; 3],
 }
 
 /// Ce que la passe doit faire à cette image.
@@ -70,6 +72,8 @@ pub(crate) struct LightRequest {
     pub reuse: bool,
     /// Sources tirées selon leur puissance et leur distance (`reference::tree`).
     pub guided: bool,
+    /// Programme taillé pour la scène.
+    pub fit: Fit,
     /// Image isolée : les tirages couvrent tout le pixel.
     pub still: bool,
     /// Vue sans la gigue de l'anticrénelage (repère d'une caméra immobile).
@@ -196,6 +200,18 @@ fn guide_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         },
         ..tex(binding)
     }
+}
+
+/// Direction vue en (0, 0), et ce qu'y ajoutent `uv.x` et `uv.y` (à normaliser après la somme) : un
+/// plan devant la caméra se parcourt en ligne droite.
+fn eye_axes(view_proj: Mat4, camera: Vec3) -> [[f32; 4]; 3] {
+    let back = view_proj.inverse();
+    let at = |x, y| back.project_point3(Vec3::new(x, y, 1.0)) - camera;
+    let corner = at(-1.0, 1.0);
+    // Distance ramenée à 1 : les directions gardent toute leur précision.
+    let scale = corner.length_recip();
+    let axes = [corner, at(1.0, 1.0) - corner, at(-1.0, -1.0) - corner];
+    axes.map(|a| (a * scale).extend(0.0).to_array())
 }
 
 /// Textures d'une passe du débruitage ; ce qu'elle ne lit pas est remplacé par un texel nul.
@@ -430,6 +446,7 @@ impl PathLight {
             scene: 0,
         });
         let forget = f.reset || self.past.is_none();
+        let eye = eye_axes(f.view_proj, f.camera);
         for (pass, &step) in (0u64..).zip(steps) {
             let params = Params {
                 inv_view_proj: f.view_proj.inverse().to_cols_array_2d(),
@@ -449,6 +466,7 @@ impl PathLight {
                     .extend(f32::from(u8::from(f.sun_on)))
                     .to_array(),
                 sun_light: (f.sun_color / f.daylight).extend(f.daylight).to_array(),
+                eye,
             };
             gpu.queue
                 .write_buffer(&self.params, pass * SLOT, bytemuck::bytes_of(&params));
@@ -509,7 +527,8 @@ impl PathLight {
         compute.dispatch_workgroups(t.size.0.div_ceil(8), t.size.1.div_ceil(8), 1);
     }
 
-    /// Calcule et débruite la lumière de l'image. `depth` : profondeur lisible de la scène
+    /// Calcule et débruite la lumière de l'image ; vrai si le programme taillé pour la scène a
+    /// servi, `jobs` reçoit celui qui reste à compiler. `depth` : profondeur lisible de la scène
     /// tramée ; `velocity` : vitesse des objets (phase 124).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run(
@@ -521,7 +540,8 @@ impl PathLight {
         velocity: Option<&wgpu::TextureView>,
         f: &RtFrame,
         req: &LightRequest,
-    ) {
+        jobs: &mut Vec<Job>,
+    ) -> bool {
         if self.targets.as_ref().is_none_or(|t| t.size != size) {
             self.targets = Some(Targets::new(&gpu.device, size));
             self.past = None;
@@ -546,7 +566,7 @@ impl PathLight {
         self.current = 1 - previous;
         let current = self.current;
         let Some(t) = self.targets.as_ref() else {
-            return;
+            return false;
         };
         let guide = &t.guide[current];
         // Sans débruitage, rien ne garde la lumière d'une image à l'autre.
@@ -574,7 +594,7 @@ impl PathLight {
         if self.past.is_none() {
             reference.cache.clear(encoder);
         }
-        reference.dispatch_light(
+        let fitted = reference.dispatch_light(
             gpu,
             encoder,
             tlas,
@@ -604,6 +624,7 @@ impl PathLight {
                 // s'en occupe.
                 list: (planned && reuse.is_none()).then_some(&t.list),
             },
+            (req.fit, jobs),
         );
         timer.mark(encoder, "éclairage ultra : rayons");
         if cached {
@@ -655,6 +676,7 @@ impl PathLight {
             camera: f.camera,
             scene,
         });
+        fitted
     }
 
     /// Écrit la lumière dans l'image de la scène (couleur, normale, indirect, reflet et
@@ -723,8 +745,30 @@ mod tests {
     }
 
     #[test]
+    fn a_direction_is_a_sum_of_three_axes() {
+        let camera = Vec3::new(120.0, 3.0, -45.0);
+        let look = camera + Vec3::new(0.3, -0.2, 1.0);
+        let view = glam::camera::rh::view::look_at_mat4(camera, look, Vec3::Y);
+        let proj = glam::camera::rh::proj::directx::perspective(1.1, 16.0 / 9.0, 0.1, 500.0);
+        let view_proj = proj * view;
+        let [a, x, y] = eye_axes(view_proj, camera).map(|v| Vec3::new(v[0], v[1], v[2]));
+        for uv in [[0.0, 0.0], [0.5, 0.5], [0.93, 0.21], [1.0, 1.0]] {
+            let sum = (a + x * uv[0] + y * uv[1]).normalize();
+            let right = (look - camera).cross(Vec3::Y).normalize();
+            let up = right.cross((look - camera).normalize());
+            let tall = (1.1f32 * 0.5).tan();
+            let (across, down) = (uv[0] * 2.0 - 1.0, 1.0 - uv[1] * 2.0);
+            let true_dir = (look - camera).normalize()
+                + right * (across * tall * 16.0 / 9.0)
+                + up * (down * tall);
+            let off = sum.distance(true_dir.normalize());
+            assert!(off < 1e-4, "{uv:?} : écart {off}");
+        }
+    }
+
+    #[test]
     fn params_fit_a_slot_and_the_shader() {
-        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 6 * 16);
+        assert_eq!(std::mem::size_of::<Params>(), 4 * 64 + 9 * 16);
         assert!(std::mem::size_of::<Params>() as u64 <= SLOT);
     }
 }

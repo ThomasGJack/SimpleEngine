@@ -3254,3 +3254,15 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
 
 **Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.
+
+## Lumière ultra moins chère (phase 173) — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Programme taillé pour la scène (`path_fitted`) | Actif d'office. Le programme général sert tout de suite ; celui qui ne contient que l'utile se compile à côté du jeu et le remplace | Du code jamais exécuté ralentit chaque rayon : le GPU réserve de quoi exécuter tout le programme. Même image |
+| Partie qui apparaît en jeu | Le programme général revient à l'image même ; un autre n'est demandé qu'après 120 images sans nouveauté, et une partie disparue compte encore 900 images. Quatre programmes gardés, un seul en compilation | Le pilote met de 1 min 40 à 4 min à en compiler un. L'image reste juste à chaque instant |
+| Règle pour `trace.wgsl` | Ce qu'une scène peut ne pas avoir passe derrière une constante `HAS_…` (`fitted.rs`), et un calcul lourd n'y est écrit qu'à un seul endroit | Mesuré : 0,6 à 0,9 ms de plus pour du code éteint par un réglage |
+| Un seul rayon d'ombre par rebond, partagé entre soleil, lampes et objets lumineux | Essayé, retiré | RTX, rue / verre / extérieur / salle des lampes : 11,8 / 9,4 / 3,5 / 9,5 ms contre 10,9 / 8,4 / 3,5 / 8,5 |
+| Globe de la lampe cherché d'abord ; roulette sur le reflet des vitres | Essayés en ultra, retirés | Aucun gain au-delà du bruit de mesure (0,25 ms). Le premier reste utile en « haute », dont le programme est différent |
+| Tirages partagés entre pixels voisins (réservoirs) | Pas poursuivi ; `path_reuse` reste coupé | Le gain vient d'ailleurs, et la méthode est proche d'un brevet américain (12 039 633). Lecture d'ingénieur, pas un avis juridique |
+| Images isolées et bancs | Une capture garde le programme général ; `Renderer3d::fit_light_now` compile le programme taillé avant l'image, pour mesurer | Une capture n'attend pas des minutes un gain de quelques millisecondes |
