@@ -21,7 +21,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 0 | 6 |
-| Créer en équipe | 2 | 0 | 3 |
+| Créer en équipe | 3 | 0 | 2 |
 
 **En cours**
 
@@ -1911,7 +1911,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - deux PC modifient le même fichier hors ligne et aucune des deux versions n'est perdue.
 - **Fait (26 décembre 2026) :** un projet de 6 Go (30 045 fichiers) envoyé puis ouvert dans un second dossier, avec trois coupures à l'aller et trois au retour, est identique fichier par fichier (essai `gros_projet`, serveur et les deux copies sur la même machine : 66 s et 53 s ; le réseau s'y ajoute). Même copie par le panneau et par l'éditeur, reprise, et deux versions gardées : `crates/team/tests/projets.rs`. Panneau essayé dans Chromium avec le serveur arrêté en plein envoi ; fenêtre et outils MCP avec deux éditeurs et un vrai serveur (`crates/editor/tests/equipe.rs`). Reste à voir : deux PC réels sur Internet, et Windows.
 
-### [ ] Phase 223 — Travail en direct, réservations et « Qui fait quoi »
+### [x] Phase 223 — Travail en direct, réservations et « Qui fait quoi »
 - **Vague :** feuille de route 3, version 0.3 (après la phase 222)
 - **Pourquoi :** deux personnes, ou leurs IA, peuvent faire le même travail sans le savoir, ou se gêner.
 - **Déjà là, à réutiliser :** scène en direct, présence et plages d'identifiants de `se_collab` (58), système de commandes, outils MCP `collab_*`.
@@ -1927,6 +1927,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une modification arrive chez les autres en moins de 200 ms avec 50 ms de réseau ;
   - par MCP, une IA qui vise une partie réservée est refusée, dit qui l'occupe et propose autre chose ;
   - une réservation oubliée se libère seule sans perdre de travail.
+- **Fait (26 décembre 2026) :** dix éditeurs, dont cinq pilotés par une IA, ont travaillé une heure sur le même projet, avec 156 528 gestes acceptés et 98 673 refusés par le serveur, et finissent avec la même scène. Une modification arrive chez les autres en 78 ms (médiane) et 104 ms au pire avec 50 ms de réseau. Essais : `crates/team/tests/direct.rs` et `crates/editor/tests/equipe.rs`. Dix éditeurs sans fenêtre sur une même machine : reste à voir sur de vrais PC, par Internet.
 
 ### [ ] Phase 224 — Serveurs de test de l'équipe
 - **Vague :** feuille de route 3, version 0.3 (après la phase 222)
