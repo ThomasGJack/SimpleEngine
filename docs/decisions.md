@@ -3466,3 +3466,49 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Enregistrements | Aucun dans le dépôt : seuls des nombres pourront y entrer, après la première mesure | Tout le son est simulé |
 
 **Limites.** Une voiture en conduite simplifiée prend le son et la pièce, pas la puissance : elle n'a pas de moteur dans son calcul. Le timbre n'est pas encore comparé aux enregistrements.
+
+## Travail en direct et réservations (phase 223) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Transport | Une réponse HTTPS qui ne finit pas (une ligne JSON par message) pour recevoir, des envois numérotés pour écrire | Aucune dépendance de plus, mêmes comptes, mêmes droits et même certificat que le reste. Mesuré : 78 ms en médiane, 104 ms au pire, avec 50 ms de réseau |
+| Ordre | Le serveur range toutes les commandes dans un seul ordre, refus compris ; chaque éditeur applique la sienne tout de suite et se remet d'accord | Tout le monde finit avec la même scène, sans attendre le réseau pour voir son propre geste |
+| Le serveur n'exécute rien | Il garde la scène de départ, les commandes, et qui porte quoi et où | Il ne connaît pas les composants des jeux ni des mods, et n'a pas besoin du moteur |
+| Enregistrement | Un seul éditeur, le « rédacteur » choisi par le serveur, enregistre pour tous : sur Ctrl+S de n'importe qui, sinon toutes les 2 minutes | Dix éditeurs qui enregistrent la même scène feraient dix versions et des conflits |
+| Travail non enregistré | Gardé par le serveur, même après le départ de tout le monde ou un redémarrage | Personne n'a à rester connecté pour que rien ne se perde |
+| Ce qui se modifie à plusieurs | Les scènes. Un script, un prefab, une image, un son ou un modèle : une personne à la fois | Fusionner deux versions d'un script au milieu d'une phrase le casse |
+| Réservation prise seule | Un fichier en cours d'écriture ou qui vient de changer reste 2 minutes à son auteur ; un objet, 5 secondes | Assez pour ne pas se marcher dessus, trop court pour gêner |
+| Réservation demandée | Libérée après 30 minutes sans activité, de 5 minutes à 24 heures selon le projet | Une réservation oubliée ne bloque pas l'équipe le lendemain |
+| « Demander la place » | Sans réponse ni activité pendant 5 minutes, la place se libère | Personne n'attend quelqu'un qui est parti |
+| Personne et IA | Une personne passe devant sa propre IA. Deux IA du même compte, sur deux appareils, se respectent | La personne garde la main ; deux IA ne savent rien l'une de l'autre |
+| Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
+| Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
+| Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.
+
+## Rapports de plantage et usage du moteur (phase 226) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Réception | Le serveur de `se_creator` (phase 164), où l'éditeur est un jeu nommé `simpleengine`. Pas de nouveau crate | Accord, file d'envoi, regroupement et effacement y sont déjà, avec leurs essais |
+| Adresse | `ENGINE_REPORTS_URL` est vide : tant que le serveur n'est pas installé, l'éditeur ne pose pas la question et n'envoie rien. `SE_RAPPORTS_URL` sert aux essais de l'équipe | Installer la réception sur le serveur du projet demande l'accord du mainteneur |
+| Accord | Deux cases, dans une seule fenêtre. Un accord vaut pour une seule adresse. Aucun outil MCP ne le change, et un éditeur sans fenêtre n'a pas de lien | Une IA ne répond pas à la place de la personne |
+| Journal joint | Une liste d'étapes dont chaque texte est écrit dans le code du moteur (`step(&'static str)`), et non la console | La console cite des noms, des chemins et ce qu'affichent les scripts. Un texte fixe ne peut rien contenir de privé, et le compilateur le garantit |
+| Message d'erreur | Textes cités, chemins, fichiers, adresses, clés et noms connus (session, ordinateur, projets récents) effacés ; dans le doute, on efface. La pile d'appels est récrite avec les seules lignes du moteur | Un message moins clair vaut mieux qu'un nom envoyé |
+| Ce qui n'est pas effacé | Un mot sans guillemets qui n'est ni un nom connu ni un chemin reste dans le message | Le reconnaître est impossible ; l'aperçu montre le texte exact avant l'envoi |
+| Conservation | 90 jours. Copie du serveur chaque jour, gardée 7 jours. Une demande efface aussitôt le serveur, ses copies et la part de la personne dans les totaux ; 14 jours au plus pour les sauvegardes de l'hébergeur | Le délai annoncé doit tenir même avec une sauvegarde faite hors de notre programme : à l'installation, elle ne doit pas garder plus de 14 jours |
+| Limites | 128 Ko par envoi, 30 par minute et par adresse, 60 par jour et par personne, 50 000 par jour en tout. Les adresses restent en mémoire | Un envoi en boucle ne remplit pas le disque |
+| GitHub | L'équipe ouvre une adresse déjà remplie et valide avec son compte. Le serveur n'a pas de clé GitHub | Aucune clé à protéger, et rien ne devient public sans qu'une personne l'ait relu |

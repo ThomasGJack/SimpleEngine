@@ -202,6 +202,17 @@ impl CreatorApi {
         let body = serde_json::json!({ "fixed": fixed }).to_string();
         self.json("POST", &format!("/plantages/{id}"), Some(body.as_bytes()))
     }
+
+    /// Adresse GitHub qui ouvre la tâche d'une fiche, déjà remplie, ou retrouve celle qui existe
+    /// (jeton du créateur). `again` : en refaire une.
+    ///
+    /// # Errors
+    /// Serveur injoignable, jeton refusé, fiche inconnue ou dépôt non réglé.
+    pub fn issue(&self, id: &str, again: bool) -> Result<Value, CreatorError> {
+        let body = serde_json::json!({ "again": again }).to_string();
+        let path = format!("/plantages/{id}/tache");
+        self.json("POST", &path, Some(body.as_bytes()))
+    }
 }
 
 #[cfg(test)]
