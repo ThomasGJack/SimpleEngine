@@ -45,10 +45,14 @@ class Plateau:
             entites = json.loads((ASSETS / "scenes/piste.sescene").read_text(encoding="utf8"))["entities"]
             self.ciel = next(e["id"] for e in entites if e["components"].get("Name") == "Ciel")
             self.depart = self.etat()
-            # Boîte automatique, puis P, R, N, D, comme au clavier : le compteur affiche le bon rapport.
-            for action in ("boite", "rapport_plus", "rapport_plus", "rapport_plus"):
-                self.outil("press_action", actions=[action], ticks=1)
-                self.outil("step", ticks=1)
+            # Boîte automatique sur D. Le script n'écoute le clavier que si un joueur conduit :
+            # son état est donc réglé ici, et le compteur affiche le bon rapport.
+            self.outil("vehicle_equip", id=self.voiture, gearbox="automatic")
+            self.outil("step", ticks=1)
+            jeu = next(e["id"] for e in entites if e["components"].get("Name") == "Jeu")
+            etat = json.loads(self.outil("get_component", id=jeu, component="Data"))
+            etat.update(manual=False, selector="D", box="Automatique P R N D")
+            self.outil("set_component", id=jeu, component="Data", value=etat)
             self.paquet = zipfile.ZipFile(self.out / "images.zip", "w")
         except BaseException:
             self.jeu.terminate()
