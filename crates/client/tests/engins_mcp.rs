@@ -677,3 +677,55 @@ fn a_bulldozer_pushes_and_a_loader_carries() {
     println!("reste {left} kg, bilan {balance:.3} m³");
     assert!(left < 60.0 && (balance + left / 1650.0).abs() < 0.02);
 }
+
+/// Phase 176 : « une pelle creuse un trou » dans un sol de sable, sans en créer ni en perdre.
+#[test]
+fn an_excavator_digs_in_loose_sand() {
+    let mut rig = Rig::new("engins_sable");
+    se_grains::install_loose_ground(&mut rig.engine);
+    rig.field();
+    rig.ok(
+        "loose_ground",
+        json!({ "position": [0, 0, 0], "size": [20, 20], "depth": 0.8, "soil": "sand" }),
+    );
+    rig.steps(2);
+    let id = rig.ok(
+        "vehicle_design",
+        json!({ "name": "pelle", "text": "une pelleteuse", "position": [0, 0.8, 0] }),
+    )["id"]
+        .clone();
+    rig.steps(40);
+    // Volume de sable : au sol, et dans le godet.
+    let sand = |rig: &mut Rig| {
+        let state = rig.ok("loose_state", json!({}));
+        let density = f64::from(se_grains::Soil::of(se_ecs::SoilKind::Sand).density);
+        let kg = num(&rig.status(&id)["arm"]["soil_kg"]);
+        let ground = state["grounds"][0]["mass_kg"].as_f64().unwrap() / density;
+        (ground, kg)
+    };
+    let (before, _) = sand(&mut rig);
+    aim(&mut rig, &id, &[0.0, 0.0, 25.0, 30.0]);
+    aim(&mut rig, &id, &[0.0, -26.0, 25.0, 10.0]);
+    aim(&mut rig, &id, &[0.0, -30.0, -8.0, 0.0]);
+    aim(&mut rig, &id, &[0.0, -24.0, -20.0, -50.0]);
+    let (dug, kg) = sand(&mut rig);
+    println!("godet : {kg:.0} kg, sol {before:.3} puis {dug:.3} m³");
+    assert!(kg > 500.0, "{kg}");
+    assert!((dug + kg / 1650.0 - before).abs() < 0.01);
+    assert!(
+        worn(&mut rig).2 < 0.05,
+        "le terrain dessous n'est pas entamé"
+    );
+    aim(&mut rig, &id, &[0.0, 20.0, -20.0, -50.0]);
+    aim(&mut rig, &id, &[-80.0, 20.0, -20.0, -50.0]);
+    aim(&mut rig, &id, &[-80.0, 20.0, -10.0, 60.0]);
+    rig.steps(40);
+    let (after, kg) = sand(&mut rig);
+    println!(
+        "vidé : {kg:.0} kg, sol {after:.3} m³, terrain {:?}",
+        worn(&mut rig)
+    );
+    assert!(kg < 60.0);
+    assert!((after + kg / 1650.0 - before).abs() < 0.01);
+    rig.shot("pelle-sable", [9.0, 5.0, -10.0], [2.0, 0.3, -2.5]);
+}

@@ -423,6 +423,7 @@ pub fn vehicle_step_system(world: &mut World) {
     world.insert_resource(Jobs(jobs));
     world.insert_resource(parked);
     dig::settle(world);
+    crate::soft::leave_ruts(world, dt);
     vehicle_collisions(world, dt);
     damage_system(world);
     eject_occupants(world, dt);

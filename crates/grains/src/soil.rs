@@ -155,6 +155,26 @@ impl Soil {
 }
 
 impl Footing {
+    /// Part de son allure que garde un marcheur dont le pied presse de `pressure` pascals.
+    ///
+    /// Marcher coûte plus sur un sol mou : fois 2,1 dans le sable sec, 1,8 dans un marais, et
+    /// 1,3 + 8,2 par mètre d'enfoncement dans la neige (Soule et Goldman, 1972 ; Pandolf et al.,
+    /// 1976). L'effort croît comme le carré de la vitesse : à effort égal, on va moins vite.
+    #[must_use]
+    pub fn pace(&self, pressure: f32, width: f32) -> f32 {
+        let soil = Soil::of(self.kind);
+        let bottom = soil.floor(self.deep + self.sunk);
+        let depth = (soil.sink(pressure, width).min(bottom) - self.sunk).max(0.0);
+        // Une couche mince ou déjà tassée ne coûte presque rien.
+        let share = (depth / 0.03).min(1.0);
+        let cost = match self.kind {
+            SoilKind::Sand => 1.0 + 1.1 * share,
+            SoilKind::Snow => 1.0 + 0.3 * share + 8.2 * depth,
+            SoilKind::Mud => 1.0 + 0.8 * share + 8.2 * (depth - 0.03).max(0.0),
+        };
+        cost.sqrt().recip()
+    }
+
     /// Enfoncement supplémentaire d'une roue sous `load` newtons, et ce qui la freine.
     #[must_use]
     pub fn roll(&self, load: f32, tread: &Tread) -> Sinking {
@@ -185,6 +205,39 @@ impl Footing {
         }
     }
 
+    /// Enfoncement supplémentaire d'une chenille ou d'un patin long de `length`, sous `load`
+    /// newtons : la pression est la même partout.
+    #[must_use]
+    pub fn slab(&self, load: f32, width: f32, length: f32) -> Sinking {
+        let soil = Soil::of(self.kind);
+        let (width, length) = (width.max(0.02), length.max(0.05));
+        if self.deep <= 0.0 || load <= 0.0 {
+            return Sinking::default();
+        }
+        let bottom = soil.floor(self.deep + self.sunk);
+        let total = soil.sink(load / (width * length), width).min(bottom);
+        let n = soil.exponent;
+        let work =
+            |z: f32| width * (soil.stiffness(width) * z.powf(n + 1.0) / (n + 1.0) + soil.hold * z);
+        Sinking {
+            depth: (total - self.sunk).max(0.0),
+            drag: (work(total) - work(self.sunk.min(total))).max(0.0),
+            contact: length,
+        }
+    }
+
+    /// Force (N) qui porte un ventre de `area` m² enfoncé de `depth` mètres sous la surface.
+    #[must_use]
+    pub fn belly(&self, area: f32, width: f32, depth: f32) -> f32 {
+        if depth <= 0.0 || self.deep <= 0.0 {
+            return 0.0;
+        }
+        let soil = Soil::of(self.kind);
+        let reached = soil.stiffness(width) * (self.sunk + depth).powf(soil.exponent) + soil.hold;
+        // Une matière déjà tassée reprend sa charge en un centimètre ou deux.
+        area * reached.min(5e5 * depth)
+    }
+
     /// Plus grande poussée (N) d'une roue qui glisse de la part `slip` (0 à 1).
     #[must_use]
     pub fn thrust(&self, load: f32, tread: &Tread, sinking: &Sinking, slip: f32) -> f32 {
@@ -199,9 +252,10 @@ impl Footing {
         most * (1.0 - (1.0 - (-k).exp()) / k)
     }
 
-    /// Force (N) qui retient une caisse large de `width` qui pousse `high` mètres de matière.
+    /// Force (N) qui retient une caisse large de `width` qui pousse `high` mètres de matière à
+    /// `speed` m/s : la butée de la matière (Rankine), et l'élan qu'il faut lui donner.
     #[must_use]
-    pub fn plow(&self, width: f32, high: f32) -> f32 {
+    pub fn plow(&self, width: f32, high: f32, speed: f32) -> f32 {
         let soil = Soil::of(self.kind);
         let high = high.clamp(0.0, self.deep);
         let push = {
@@ -210,7 +264,9 @@ impl Footing {
         };
         width
             * high
-            * (0.5 * soil.density * GRAVITY * high * push * push + 2.0 * soil.cohesion * push)
+            * (0.5 * soil.density * GRAVITY * high * push * push
+                + 2.0 * soil.cohesion * push
+                + soil.density * speed * speed)
     }
 }
 
@@ -252,7 +308,7 @@ mod tests {
         assert!((0.2..0.35).contains(&sinking.depth), "{sinking:?}");
         // Deux roues motrices contre quatre roues et une caisse qui pousse la neige.
         let push = 2.0 * deep.thrust(load, &CAR, &sinking, 0.3);
-        let held = 4.0 * sinking.drag + deep.plow(1.6, 0.45 - 0.15);
+        let held = 4.0 * sinking.drag + deep.plow(1.6, 0.45 - 0.15, 0.0);
         assert!(push < held, "{push} contre {held}");
 
         let thin = on(SoilKind::Snow, 0.08);

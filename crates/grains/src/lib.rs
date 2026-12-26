@@ -5,6 +5,7 @@
 //! le décor et les solides qui la touchent ; [`Heap::advance`] rend l'effort reçu par chacun.
 //! [`laws`] la compare aux lois et aux mesures connues.
 
+pub mod authoring;
 pub mod bed;
 mod field;
 mod heap;
@@ -12,8 +13,12 @@ pub mod laws;
 mod matter;
 pub mod soil;
 mod solid;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod stream;
 
+pub use bed::{Bed, Stack};
 pub use field::{GroundBed, install_loose_ground, is_bare, loose_ground_step};
 pub use heap::{Grain, Heap, PER_CELL};
 pub use matter::{Matter, Nature, Strain};
+pub use soil::{Footing, Sinking, Soil, Tread};
 pub use solid::{Ground, Push, Shape, Solid};

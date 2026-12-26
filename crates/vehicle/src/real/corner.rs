@@ -15,6 +15,7 @@ use super::state::{CarState, ENGINE_CUT, WHEELS};
 use super::tyre::{FLAT_DROP, Tyre, UnderWheel, flatness};
 use crate::ground::Ground;
 use crate::physics::GRAVITY;
+use crate::soft;
 use crate::state::VehicleState;
 
 /// Vitesse (m/s) sous laquelle le glissement est rapporté à cette vitesse, pour rester fini.
@@ -54,10 +55,12 @@ pub(super) struct Corner {
     pub(super) road: Road,
     /// Place au repos, au sol, par rapport au centre de gravité (repère du véhicule).
     place: Vec3,
+    /// Ce que le sable, la neige ou la boue retient (N à la charge au repos), nul sur sol dur.
+    pub(super) mire: f32,
     /// Hauteur perdue par un pneu dégonflé (m).
     drop: f32,
     /// Charge au repos (N), raideur (N/m) et amortissement critique (N·s/m).
-    rest: f32,
+    pub(super) rest: f32,
     stiff: f32,
     critical: f32,
     bar: f32,
@@ -116,9 +119,17 @@ pub(super) fn corners(
         let a = s.position + q * wheel;
         let b = s.position + travel + turn * (q * wheel);
         let way = b - a;
+        let rest = resting_load(p, i, p.mass);
+        let tread = soft::tread(p, car.tyre_air[i]);
+        let mire = soft::Mire::under(ground, (a, way), q * Vec3::NEG_Z, rest, &tread);
         let road = Road::read(way.length(), p.wheel_radius, (dt, stretch(dt)), |part| {
             let at = a + way * part;
-            ground.height(at.x, at.z)
+            if mire.is_some() {
+                // Du fond de l'ornière à la neige vierge, l'enfoncement change d'un coup.
+                soft::Mire::bearing(ground, at.x, at.z, rest, &tread)
+            } else {
+                ground.height(at.x, at.z)
+            }
         });
         at[i] = a;
         let surface = ground.surface(a.x, a.z);
@@ -132,7 +143,6 @@ pub(super) fn corners(
                 }
             },
         );
-        let rest = resting_load(p, i, p.mass);
         // Un pneu éclaté garde les réglages d'un pneu plein : `flat` dit déjà tout.
         let (air, flat) = if car.is_burst(i) {
             (1.0, 1.0)
@@ -172,9 +182,16 @@ pub(super) fn corners(
                     rest,
                 );
                 tyre.rolling += rubbing(car.damage[i / 2]);
+                if let Some(mire) = mire {
+                    // Le sol cède avant la gomme, et il faut patiner plus pour qu'il pousse.
+                    tyre.mu = tyre.mu.min(mire.grip);
+                    tyre.slide = 1.0;
+                    tyre.peak_ratio *= 2.5;
+                }
                 tyre
             },
             road,
+            mire: mire.map_or(0.0, |m| m.drag),
             place: wheel - cg,
             drop: FLAT_DROP * p.wheel_radius * flat,
             rest,

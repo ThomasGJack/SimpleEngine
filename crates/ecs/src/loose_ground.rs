@@ -1,5 +1,6 @@
 //! Sol meuble : sable, neige ou boue où tout laisse sa trace (phase 176).
 
+use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
 use crate::component::Component;
@@ -61,6 +62,20 @@ pub struct Mound {
     /// Rotation autour de la verticale (degrés).
     #[serde(default)]
     pub yaw: f32,
+}
+
+impl Mound {
+    /// Hauteur ajoutée à `d` mètres du centre : ronde au sommet, douce au pied.
+    #[must_use]
+    pub fn rise(&self, d: Vec2) -> f32 {
+        let (sin, cos) = self.yaw.to_radians().sin_cos();
+        let d = Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos);
+        let far = (d / Vec2::from(self.radius).max(Vec2::splat(0.01))).length();
+        if far >= 1.0 {
+            return 0.0;
+        }
+        self.height * 0.5 * (1.0 + (far * std::f32::consts::PI).cos())
+    }
 }
 
 /// Étendue de sable, de neige ou de boue, centrée sur le `Transform3d` de l'entité et posée sur

@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use glam::{IVec2, Vec2};
-use se_ecs::SoilKind;
+use se_ecs::{Mound, SoilKind};
 
 use crate::soil::{Footing, Soil};
 
@@ -51,6 +51,23 @@ impl Stack {
         sunk: 0,
     };
 
+    /// Matière jamais touchée, épaisse de `deep` mètres.
+    #[must_use]
+    pub fn fresh(deep: f32) -> Self {
+        Self::packed(deep, FRESH as u16, 0)
+    }
+
+    /// Matière épaisse de `deep` mètres, tassée à `tight` ‰ et enfoncée de `sunk` dixièmes de mm.
+    #[must_use]
+    pub fn packed(deep: f32, tight: u16, sunk: u16) -> Self {
+        let mass = deep.max(0.0) / GRAIN * f32::from(tight) / FRESH as f32;
+        Self {
+            mass: mass.round() as u32,
+            tight,
+            sunk,
+        }
+    }
+
     /// Épaisseur (m).
     #[must_use]
     pub fn deep(&self) -> f32 {
@@ -71,6 +88,9 @@ pub struct Bed {
     revision: u64,
     /// Carreaux où la matière peut encore glisser.
     awake: BTreeSet<(i32, i32)>,
+    /// Colonnes sous un pneu, une chenille ou un objet jusqu'au prochain éboulement : rien ne
+    /// peut y glisser.
+    covered: BTreeSet<(i32, i32)>,
 }
 
 impl Bed {
@@ -89,6 +109,7 @@ impl Bed {
             changed: vec![0; (tiles.x * tiles.y) as usize],
             revision: 0,
             awake: BTreeSet::new(),
+            covered: BTreeSet::new(),
         }
     }
 
@@ -304,6 +325,28 @@ impl Bed {
         self.deposit(&self.disc(at, radius.max(self.cell)), want) as f32 * GRAIN * area
     }
 
+    /// Ajoute une bosse de matière fraîche centrée sur `at`. Renvoie son volume (m³).
+    pub fn raise(&mut self, at: Vec2, mound: &Mound) -> f32 {
+        let area = self.cell * self.cell;
+        let wide = mound.radius[0].max(mound.radius[1]);
+        let mut volume = 0.0;
+        for (c, _) in self.disc(at, wide) {
+            let deep = mound.rise(c.as_vec2() * self.cell - at).max(0.0);
+            self.deposit(&[(c, 1.0)], (deep / GRAIN).round() as u64);
+            volume += deep * area;
+        }
+        volume
+    }
+
+    /// Plus forte pente (hauteur sur longueur) autour de la colonne `c`.
+    #[must_use]
+    pub fn slope(&self, c: IVec2) -> f32 {
+        let top = |d: IVec2| self.top(c + d).or_else(|| self.top(c)).unwrap_or(0.0);
+        let dx = top(IVec2::X) - top(-IVec2::X);
+        let dz = top(IVec2::Y) - top(-IVec2::Y);
+        dx.hypot(dz) / (2.0 * self.cell)
+    }
+
     /// Colonnes autour de `at` et leur poids, en cloche.
     fn disc(&self, at: Vec2, radius: f32) -> Vec<(IVec2, f32)> {
         let reach = (radius / self.cell).ceil() as i32;
@@ -357,7 +400,9 @@ impl Bed {
                 continue;
             }
             self.stacks[i].mass -= mass as u32;
-            self.stacks[i].sunk = 0;
+            // Plus bas, le sol a été moins pressé que la surface enlevée.
+            let removed = (s.deep() - self.stacks[i].deep()) * 1e4;
+            self.stacks[i].sunk = s.sunk.saturating_sub(removed as u16);
             self.touch(c);
             taken += mass;
             left -= mass;
@@ -368,12 +413,7 @@ impl Bed {
     /// Enfonce une forme dans le sol : `bottom` donne le dessous de la forme au-dessus d'un
     /// point, `None` à côté d'elle. La neige se tasse d'abord ; le reste est chassé sur les
     /// bords. Renvoie vrai si le sol a bougé.
-    pub fn press(
-        &mut self,
-        low: Vec2,
-        high: Vec2,
-        bottom: impl Fn(Vec2) -> Option<f32>,
-    ) -> bool {
+    pub fn press(&mut self, low: Vec2, high: Vec2, bottom: impl Fn(Vec2) -> Option<f32>) -> bool {
         let (from, to) = (
             self.column(low).max(IVec2::ZERO),
             self.column(high).min(self.size - 1),
@@ -412,6 +452,7 @@ impl Bed {
                 self.touch(c);
             }
         }
+        self.covered.extend(under.iter().map(|c| (c.x, c.y)));
         if chased > 0 {
             let rim = self.rim(&under);
             let put = self.deposit(&rim, chased);
@@ -420,6 +461,11 @@ impl Bed {
             self.deposit(&rest, chased - put);
         }
         chased > 0 || !under.is_empty()
+    }
+
+    /// Note que quelque chose est posé sur la colonne `c` sans s'enfoncer davantage.
+    pub fn cover(&mut self, c: IVec2) {
+        self.covered.insert((c.x, c.y));
     }
 
     /// Colonnes qui bordent `under`, les plus proches d'abord servies.
@@ -448,6 +494,7 @@ impl Bed {
     /// elle ne tient plus, la boue tant qu'elle coule.
     pub fn settle(&mut self, dt: f32) {
         if self.awake.is_empty() {
+            self.covered.clear();
             return;
         }
         // Une avalanche avance d'environ un mètre par seconde.
@@ -455,6 +502,7 @@ impl Bed {
         for _ in 0..rounds as u32 {
             self.slide(dt / rounds);
         }
+        self.covered.clear();
     }
 
     fn slide(&mut self, dt: f32) {
@@ -476,9 +524,13 @@ impl Bed {
                     let (top, deep) = (self.floor[i] + s.deep(), s.deep());
                     let mut out = [0.0f32; 8];
                     for (n, (step, far)) in NEIGHBORS.iter().enumerate() {
-                        let Some(low) = self.top(c + *step) else {
+                        let to = c + *step;
+                        let Some(low) = self.top(to) else {
                             continue;
                         };
+                        if self.covered.contains(&(to.x, to.y)) {
+                            continue;
+                        }
                         let run = far * self.cell;
                         let drop = top - low;
                         let over = if soil.thickness > 0.0 {
@@ -549,6 +601,26 @@ mod tests {
             }
         }
         panic!("le sol glisse encore");
+    }
+
+    #[test]
+    fn a_wheel_at_rest_does_not_dig() {
+        let mut bed = flat(SoilKind::Sand, 0.6);
+        let mass = bed.total();
+        let tyre = |p: Vec2| (p - MIDDLE).abs().cmple(Vec2::splat(0.2)).all();
+        bed.press(MIDDLE - 0.3, MIDDLE + 0.3, |p| tyre(p).then_some(0.5));
+        for _ in 0..400 {
+            // Le bourrelet glisse, mais rien ne repasse sous la roue.
+            let load = Soil::of(SoilKind::Sand).sink(40_000.0, 0.4);
+            let print = bed.footing(MIDDLE).map_or(0.0, |f| f.sunk);
+            let top = bed.height(MIDDLE).unwrap_or(0.0);
+            let bottom = top - (load - print).max(0.0);
+            bed.press(MIDDLE - 0.3, MIDDLE + 0.3, |p| tyre(p).then_some(bottom));
+            bed.settle(0.05);
+        }
+        let sunk = 0.6 - bed.height(MIDDLE).unwrap_or(0.0);
+        assert!((0.09..0.2).contains(&sunk), "{sunk} m");
+        assert_eq!(bed.total(), mass);
     }
 
     const MIDDLE: Vec2 = Vec2::splat(2.0);

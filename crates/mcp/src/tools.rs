@@ -430,6 +430,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
     defs.extend(crate::rain::defs());
     defs.extend(crate::heavens::defs());
     defs.extend(crate::liquid::defs());
+    defs.extend(crate::loose_ground::defs());
     defs.extend(crate::gas::defs());
     defs.extend(crate::heat::defs());
     defs.extend(crate::electric::defs());

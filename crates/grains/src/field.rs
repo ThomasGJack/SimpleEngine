@@ -1,19 +1,21 @@
 //! Sols meubles de la scène : relief posé sur le décor, objets et personnages qui s'y enfoncent.
 
+use std::sync::Arc;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use glam::{DVec3, IVec2, Vec2, Vec3};
+use glam::{DVec2, DVec3, IVec2, Vec2, Vec3};
 use se_core::{Engine, FixedStep};
 use se_ecs::component::Component;
 use se_ecs::entity::Entity;
-use se_ecs::query::{QueryState, With};
+use se_ecs::query::With;
 use se_ecs::resource::Resource;
 use se_ecs::schedule::IntoScheduleConfigs;
 use se_ecs::world::World;
 use se_ecs::{LooseGround, Transform3d};
 use se_physics::{
     CharacterController, CollisionLayer, CollisionMask, NearSolid, Physics3d, QueryFilter3d,
-    StaticCollider3d, StaticShape3d,
+    SOFT_PART, StaticCollider3d, StaticShape3d,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -36,6 +38,10 @@ const APART: f32 = 0.1;
 const STRIDE: f32 = 0.72;
 const WALKER: f32 = 80.0;
 const HEEL: f32 = 1.15;
+/// Surface d'une semelle (m²).
+const SOLE: f32 = 4.0 * SHOE.x * SHOE.y;
+/// Côté des carrés où l'allure des marcheurs est relevée (colonnes).
+const QUARTER: i32 = 4;
 /// Enfoncement à partir duquel la jambe entière fait son trou (m).
 const LEG: f32 = 0.06;
 
@@ -60,22 +66,26 @@ impl GroundBed {
         let mut bed = Bed::new(ground.soil, cell, count);
         let count = bed.size();
         let half = (count - 1).as_vec2() * bed.cell() * 0.5;
-        let talus = Soil::of(ground.soil).talus.max(0.05);
-        for z in 0..count.y {
-            for x in 0..count.x {
-                let c = IVec2::new(x, z);
-                let p = c.as_vec2() * bed.cell() - half;
-                let hills: f32 = ground.mounds.iter().map(|m| rise(m, p)).sum();
-                // Le bord finit en pente plutôt qu'en marche.
-                let edge = (half - p.abs()).min_element() * talus;
-                bed.lay(c, (ground.depth + hills).min(edge + 0.002).max(0.0));
-            }
+        for c in columns(count) {
+            bed.lay(c, laid(ground, bed.cell(), count, c));
         }
         Self {
             bed,
             corner: at - DVec3::new(half.x.into(), 0.0, half.y.into()),
             made_of: ground.clone(),
         }
+    }
+
+    /// Réglages dont ce sol est parti.
+    #[must_use]
+    pub fn made_of(&self) -> &LooseGround {
+        &self.made_of
+    }
+
+    /// Épaisseur de matière au départ, à la colonne `c`.
+    #[must_use]
+    pub fn first(&self, c: IVec2) -> f32 {
+        laid(&self.made_of, self.bed.cell(), self.bed.size(), c)
     }
 
     /// Point `p` du monde, dans le repère du relief.
@@ -102,27 +112,79 @@ impl GroundBed {
             .flatten()
     }
 
+    /// Pose ce sol sur le décor de `physics` : terrain, ou dalle juste dessous. `own` : l'entité
+    /// de ce sol, qui ne se porte pas elle-même.
+    pub fn lie_on(&mut self, physics: &Physics3d, own: Entity) {
+        let origin = se_ecs::local_origin(self.corner);
+        let corner = (self.corner - origin).as_vec3();
+        let filter = |layers| QueryFilter3d {
+            layers,
+            fixed_only: true,
+            exclude: Some(own),
+            origin,
+            hard_only: true,
+        };
+        let land = filter(CollisionMask::of(&[CollisionLayer::Terrain]));
+        let slab = filter(CollisionMask::of(&[
+            CollisionLayer::Object,
+            CollisionLayer::Building,
+        ]));
+        let deepest = self.made_of.depth + 0.5;
+        let size = self.bed.size();
+        let rows: Vec<i32> = (0..size.y).collect();
+        let cell = self.bed.cell();
+        let floors = se_core::par_map(&rows, 4, |_, z| {
+            (0..size.x)
+                .map(|x| {
+                    let p = corner + Vec3::new(x as f32, 0.0, *z as f32) * cell;
+                    let terrain = physics
+                        .ground_below(p + Vec3::Y * 200.0, 400.0, &land)
+                        .map(|h| h.point.y);
+                    let floor = terrain.or_else(|| {
+                        physics
+                            .ground_below(p + Vec3::Y * 0.5, 0.5 + deepest, &slab)
+                            .map(|h| h.point.y)
+                    });
+                    floor.map_or(0.0, |y| y - corner.y)
+                })
+                .collect::<Vec<f32>>()
+        });
+        let changed = columns(size).any(|c| {
+            (self.bed.floor(c).unwrap_or(0.0) - floors[c.y as usize][c.x as usize]).abs() > 1e-3
+        });
+        if changed {
+            self.bed.set_floor(|c| floors[c.y as usize][c.x as usize]);
+        }
+    }
+
+    /// Vrai si ce sol est parti de `ground`, posé en `at`.
+    #[must_use]
+    pub fn is_from(&self, ground: &LooseGround, at: DVec3) -> bool {
+        let half = (self.bed.size() - 1).as_vec2() * self.bed.cell() * 0.5;
+        let from = at - DVec3::new(half.x.into(), 0.0, half.y.into());
+        self.made_of == *ground && from.distance_squared(self.corner) < 1e-6
+    }
+
     /// Bas et haut de l'étendue dans le monde.
     fn bounds(&self) -> (Vec3, Vec3) {
         let size = (self.bed.size() - 1).as_vec2() * self.bed.cell();
         let low = self.corner.as_vec3();
-        (
-            low - Vec3::Y * 50.0,
-            low + Vec3::new(size.x, 50.0, size.y),
-        )
+        (low - Vec3::Y * 50.0, low + Vec3::new(size.x, 50.0, size.y))
     }
 }
 
-/// Hauteur ajoutée en `p` par une bosse : ronde au sommet, douce au pied.
-fn rise(m: &se_ecs::Mound, p: Vec2) -> f32 {
-    let (sin, cos) = m.yaw.to_radians().sin_cos();
-    let d = p - Vec2::from(m.at);
-    let d = Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos);
-    let far = (d / Vec2::from(m.radius).max(Vec2::splat(0.01))).length();
-    if far >= 1.0 {
-        return 0.0;
-    }
-    m.height * 0.5 * (1.0 + (far * std::f32::consts::PI).cos())
+/// Épaisseur de matière que `ground` pose à la colonne `c`.
+fn laid(ground: &LooseGround, cell: f32, count: IVec2, c: IVec2) -> f32 {
+    let half = (count - 1).as_vec2() * cell * 0.5;
+    let p = c.as_vec2() * cell - half;
+    let hills: f32 = ground
+        .mounds
+        .iter()
+        .map(|m| m.rise(p - Vec2::from(m.at)))
+        .sum();
+    // Le bord finit en pente plutôt qu'en marche.
+    let edge = (half - p.abs()).min_element() * Soil::of(ground.soil).talus.max(0.05);
+    (ground.depth + hills).min(edge + 0.002).max(0.0)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -190,8 +252,7 @@ impl<'de> Deserialize<'de> for GroundBed {
             out.bed.set(c, stack);
             floors.push(f32::from_le_bytes([b[8], b[9], b[10], b[11]]));
         }
-        out.bed
-            .set_floor(|c| floors[(c.x + c.y * size.x) as usize]);
+        out.bed.set_floor(|c| floors[(c.x + c.y * size.x) as usize]);
         Ok(out)
     }
 }
@@ -211,10 +272,69 @@ struct Upkeep {
 
 struct Kept {
     entity: Entity,
+    /// Allure laissée aux marcheurs, et la révision du relief où elle a été lue.
+    paces: (u64, Arc<Paces>),
     /// Révision du décor quand le fond a été lu, et la nôtre dedans.
     scenery: Option<u64>,
     /// Révision du relief dans chaque morceau solide.
     pieces: Vec<u64>,
+}
+
+/// Allure laissée aux marcheurs par petits carrés de `QUARTER` colonnes, en 255es.
+#[derive(Clone, Default)]
+struct Paces {
+    corner: DVec3,
+    step: f32,
+    across: IVec2,
+    shares: Vec<u8>,
+    /// Surface au même endroit : qui passe dessus sur un pont n'est pas ralenti.
+    tops: Vec<f32>,
+    /// Révision de chaque carreau du relief à la lecture.
+    read: Vec<u64>,
+}
+
+impl Paces {
+    fn update(&mut self, bed: &GroundBed) {
+        let relief = &bed.bed;
+        let (tiles, per) = (relief.tiles(), TILE / QUARTER);
+        self.corner = bed.corner;
+        self.step = relief.cell() * QUARTER as f32;
+        self.across = tiles * per;
+        let count = (self.across.x * self.across.y) as usize;
+        self.shares.resize(count, 255);
+        self.tops.resize(count, f32::MIN);
+        self.read.resize((tiles.x * tiles.y) as usize, u64::MAX);
+        for (tile, read) in columns(tiles).zip(&mut self.read) {
+            let now = relief.tile_revision(tile);
+            if std::mem::replace(read, now) == now {
+                continue;
+            }
+            for quarter in columns(IVec2::splat(per)) {
+                let q = tile * per + quarter;
+                let middle = (q * QUARTER + QUARTER / 2).as_vec2() * relief.cell();
+                let pace = relief.footing(middle).map_or(1.0, |f| {
+                    f.pace(WALKER * GRAVITY * HEEL / SOLE, 2.0 * SHOE.y)
+                });
+                let slot = (q.x + q.y * self.across.x) as usize;
+                self.shares[slot] = (pace * 255.0).round() as u8;
+                self.tops[slot] = relief.height(middle).unwrap_or(f32::MIN);
+            }
+        }
+    }
+
+    /// `None` hors du sol, ou loin au-dessus et au-dessous.
+    fn at(&self, p: DVec3) -> Option<f32> {
+        let d = p - self.corner;
+        let q = (DVec2::new(d.x, d.z) / f64::from(self.step)).floor();
+        let q = q.as_ivec2();
+        let inside = q.cmpge(IVec2::ZERO).all() && q.cmplt(self.across).all();
+        if !inside {
+            return None;
+        }
+        let slot = (q.x + q.y * self.across.x) as usize;
+        let (share, top) = (*self.shares.get(slot)?, *self.tops.get(slot)?);
+        ((d.y - f64::from(top)).abs() < 0.6).then(|| f32::from(share) / 255.0)
+    }
 }
 
 struct Feet {
@@ -234,14 +354,21 @@ pub fn install_loose_ground(engine: &mut Engine) {
 }
 
 /// Système exclusif : un pas de tous les sols meubles. Un monde sans sol meuble ne coûte rien.
-pub fn loose_ground_step(world: &mut World, any: &mut QueryState<(), With<LooseGround>>) {
-    let none = any.query(world).is_empty();
+pub fn loose_ground_step(world: &mut World) {
+    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
+    keep_beds(world, Some(dt));
+}
+
+/// Tient les reliefs à jour. `live` : durée du pas de la partie qui décide (le serveur) ; `None` :
+/// miroir d'un joueur, qui ne creuse rien de lui-même.
+pub(crate) fn keep_beds(world: &mut World, live: Option<f32>) {
+    let mut any = world.query_filtered::<(), With<LooseGround>>();
+    let none = any.iter(world).next().is_none();
     let mut upkeep = world.remove_resource::<Upkeep>().unwrap_or_default();
     if none && upkeep.beds.is_empty() {
         world.insert_resource(upkeep);
         return;
     }
-    let dt = world.get_resource::<FixedStep>().map_or(0.05, |s| s.0);
     let mut physics = world.remove_resource::<Physics3d>().unwrap_or_default();
     upkeep.tick += 1;
     let mut found = world.query::<(Entity, &LooseGround, &Transform3d)>();
@@ -260,15 +387,11 @@ pub fn loose_ground_step(world: &mut World, any: &mut QueryState<(), With<LooseG
             e.remove::<GroundBed>();
         }
     }
+    let mut paces_changed = grounds.len() != upkeep.beds.len();
     let walkers = walkers(world);
     for (entity, ground, at) in grounds {
         let known = world.entity_mut(entity).take::<GroundBed>();
-        let same = |b: &GroundBed| {
-            let fresh = b.made_of == ground;
-            let half = (b.bed.size() - 1).as_vec2() * b.bed.cell() * 0.5;
-            let from = at - DVec3::new(half.x.into(), 0.0, half.y.into());
-            fresh && from.distance_squared(b.corner) < 1e-6
-        };
+        let same = |b: &GroundBed| b.is_from(&ground, at);
         let mut bed = match known.filter(same) {
             Some(bed) => bed,
             None => {
@@ -281,6 +404,7 @@ pub fn loose_ground_step(world: &mut World, any: &mut QueryState<(), With<LooseG
         let at = at.unwrap_or_else(|| {
             upkeep.beds.push(Kept {
                 entity,
+                paces: (u64::MAX, Arc::default()),
                 scenery: None,
                 pieces: Vec::new(),
             });
@@ -288,11 +412,27 @@ pub fn loose_ground_step(world: &mut World, any: &mut QueryState<(), With<LooseG
         });
         let kept = &mut upkeep.beds[at];
         read_floor(&mut bed, kept, &physics, upkeep.tick);
-        press_bodies(&mut bed, kept.entity, &physics, dt);
-        press_feet(&mut bed, &walkers, &mut upkeep.feet);
-        bed.bed.settle(dt);
+        if let Some(dt) = live {
+            press_bodies(&mut bed, kept.entity, &physics, dt);
+            press_feet(&mut bed, &walkers, &mut upkeep.feet);
+            bed.bed.settle(dt);
+        }
         solidify(&bed, kept, &mut physics);
+        let now = bed.bed.revision();
+        if kept.paces.0 != now {
+            kept.paces.0 = now;
+            Arc::make_mut(&mut kept.paces.1).update(&bed);
+            paces_changed = true;
+        }
         world.entity_mut(entity).insert(bed);
+    }
+    if paces_changed {
+        let paces: Vec<_> = upkeep.beds.iter().map(|k| k.paces.1.clone()).collect();
+        physics.set_soils((!paces.is_empty()).then(|| {
+            // Un sol qui en recouvre un autre : le plus pénible compte.
+            Arc::new(move |p: DVec3| paces.iter().filter_map(|s| s.at(p)).fold(1.0, f32::min))
+                as se_physics::SoilMap
+        }));
     }
     upkeep
         .feet
@@ -308,45 +448,7 @@ fn read_floor(bed: &mut GroundBed, kept: &mut Kept, physics: &Physics3d, tick: u
         return;
     }
     kept.scenery = Some(now);
-    let origin = se_ecs::local_origin(bed.corner);
-    let corner = (bed.corner - origin).as_vec3();
-    let filter = |layers| QueryFilter3d {
-        layers,
-        fixed_only: true,
-        exclude: Some(kept.entity),
-        origin,
-    };
-    let land = filter(CollisionMask::of(&[CollisionLayer::Terrain]));
-    let slab = filter(CollisionMask::of(&[
-        CollisionLayer::Object,
-        CollisionLayer::Building,
-    ]));
-    let deepest = bed.made_of.depth + 0.5;
-    let size = bed.bed.size();
-    let rows: Vec<i32> = (0..size.y).collect();
-    let cell = bed.bed.cell();
-    let floors = se_core::par_map(&rows, 4, |_, z| {
-        (0..size.x)
-            .map(|x| {
-                let p = corner + Vec3::new(x as f32, 0.0, *z as f32) * cell;
-                let terrain = physics
-                    .ground_below(p + Vec3::Y * 200.0, 400.0, &land)
-                    .map(|h| h.point.y);
-                let floor = terrain.or_else(|| {
-                    physics
-                        .ground_below(p + Vec3::Y * 0.5, 0.5 + deepest, &slab)
-                        .map(|h| h.point.y)
-                });
-                floor.map_or(0.0, |y| y - corner.y)
-            })
-            .collect::<Vec<f32>>()
-    });
-    let changed = columns(size)
-        .any(|c| (bed.bed.floor(c).unwrap_or(0.0) - floors[c.y as usize][c.x as usize]).abs() > 1e-3);
-    if changed {
-        bed.bed
-            .set_floor(|c| floors[c.y as usize][c.x as usize]);
-    }
+    bed.lie_on(physics, kept.entity);
 }
 
 /// Refait les morceaux solides dont le relief a changé.
@@ -357,7 +459,7 @@ fn solidify(bed: &GroundBed, kept: &mut Kept, physics: &mut Physics3d) {
     kept.pieces.resize((pieces.x * pieces.y) as usize, u64::MAX);
     let mut left = REBUILT;
     let fresh = kept.pieces.contains(&u64::MAX);
-    let mut built = false;
+    let up_to_date = kept.scenery == Some(physics.scenery_revision());
     for piece in columns(pieces) {
         let slot = (piece.x + piece.y * pieces.x) as usize;
         let from = piece * PIECE;
@@ -372,7 +474,6 @@ fn solidify(bed: &GroundBed, kept: &mut Kept, physics: &mut Physics3d) {
         }
         left = left.saturating_sub(1);
         kept.pieces[slot] = newest;
-        built = true;
         let count = to - from + 1;
         let (mut heights, mut holes) = (Vec::new(), Vec::new());
         for c in columns(count) {
@@ -387,7 +488,7 @@ fn solidify(bed: &GroundBed, kept: &mut Kept, physics: &mut Physics3d) {
             holes.push(corners.iter().all(|s| is_bare(relief, c + *s)));
         }
         if holes.iter().all(|h| *h) {
-            physics.remove_static(kept.entity, slot as u64);
+            physics.remove_static(kept.entity, SOFT_PART | slot as u64);
             continue;
         }
         let span = (to - from).as_vec2() * relief.cell();
@@ -406,12 +507,13 @@ fn solidify(bed: &GroundBed, kept: &mut Kept, physics: &mut Physics3d) {
                 CollisionLayer::Terrain,
             )
         };
-        if let Err(e) = physics.insert_static(kept.entity, slot as u64, &collider) {
+        if let Err(e) = physics.reshape_static(kept.entity, SOFT_PART | slot as u64, &collider) {
             eprintln!("sol meuble : {e}");
         }
     }
-    if built && kept.scenery.is_some() {
-        // Nos propres morceaux ne changent pas le décor dessous.
+    if up_to_date {
+        // Nos propres morceaux ne changent pas le décor dessous ; un changement venu d'ailleurs et
+        // pas encore lu doit le rester.
         kept.scenery = Some(physics.scenery_revision());
     }
 }
@@ -456,8 +558,8 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
             continue;
         }
         // Dessous de l'objet, colonne par colonne.
-        let first = bed.bed.column(a).max(IVec2::ZERO);
-        let last = bed.bed.column(b).min(bed.bed.size() - 1);
+        let first = (bed.bed.column(a) - 1).max(IVec2::ZERO);
+        let last = (bed.bed.column(b) + 1).min(bed.bed.size() - 1);
         if last.cmplt(first).any() {
             continue;
         }
@@ -470,8 +572,8 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
                 continue;
             };
             let flat = at.as_vec2() * cell;
-            let world = (bed.corner + DVec3::new(flat.x.into(), height.into(), flat.y.into()))
-                .as_vec3();
+            let world =
+                (bed.corner + DVec3::new(flat.x.into(), height.into(), flat.y.into())).as_vec3();
             let Some(bottom) = underside(&solid, world, 1.0) else {
                 continue;
             };
@@ -491,12 +593,25 @@ fn press_bodies(bed: &mut GroundBed, own: Entity, physics: &Physics3d, dt: f32) 
         let want = soil.sink(load / area, area.sqrt());
         let deeper = (want - sunk / touched).min(PLUNGE.max(fall * dt));
         if deeper < 2e-3 {
+            for c in columns(count) {
+                let bottom = under[(c.x + c.y * count.x) as usize];
+                let top = bed.bed.top(first + c);
+                if bottom.zip(top).is_some_and(|(b, t)| b - t < 0.02) {
+                    bed.bed.cover(first + c);
+                }
+            }
             continue;
         }
-        bed.bed.press(a, b, |p| {
-            let c = (p / cell).round().as_ivec2() - first;
+        let below = |c: IVec2| {
             let inside = c.cmpge(IVec2::ZERO).all() && c.cmplt(count).all();
-            let bottom = inside.then(|| under[(c.x + c.y * count.x) as usize])??;
+            inside.then(|| under[(c.x + c.y * count.x) as usize])?
+        };
+        bed.bed.press(a - cell, b + cell, |p| {
+            let c = (p / cell).round().as_ivec2() - first;
+            // La colonne juste à côté descend aussi : la pente entre deux colonnes tiendrait
+            // sinon l'objet perché sur le bord de son trou.
+            let near = columns(IVec2::splat(3)).filter_map(|d| below(c + d - 1));
+            let bottom = below(c).or_else(|| near.reduce(f32::min))?;
             Some(bottom - deeper)
         });
     }
@@ -556,8 +671,7 @@ fn press_feet(bed: &mut GroundBed, walkers: &[Walker], feet: &mut Vec<Feet>) {
 /// Enfonce des pieds écartés de `prints` mètres autour de `at`, tournés vers `way`.
 fn tread(bed: &mut GroundBed, at: DVec3, way: Vec2, prints: &[f32]) {
     let soil = Soil::of(bed.bed.kind());
-    let area = 4.0 * SHOE.x * SHOE.y;
-    let sink = soil.sink(WALKER * GRAVITY * HEEL / area, 2.0 * SHOE.y);
+    let sink = soil.sink(WALKER * GRAVITY * HEEL / SOLE, 2.0 * SHOE.y);
     for side in prints {
         let middle = bed.local(at) + way.perp() * *side;
         let Some(ground) = bed.bed.footing(middle) else {

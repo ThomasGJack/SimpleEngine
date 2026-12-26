@@ -63,25 +63,24 @@ fn a_heavy_ball_sinks_and_a_light_one_does_not() {
     assert!(hole(&e, -1.5) < 0.44, "{}", hole(&e, -1.5));
     assert!(hole(&e, 1.5) > 0.47, "{}", hole(&e, 1.5));
     let y = |id| e.world.get::<Transform3d>(id).unwrap().translation.y;
-    assert!((f64::from(y(heavy)) - 0.3 - hole(&e, -1.5)).abs() < 0.06, "{}", y(heavy));
+    assert!(
+        (f64::from(y(heavy)) - 0.3 - hole(&e, -1.5)).abs() < 0.06,
+        "{}",
+        y(heavy)
+    );
     assert!(y(light) > 0.75);
     assert_eq!(bed(&e, sand).bed.total(), before);
 }
 
 #[test]
 fn a_walker_leaves_footprints() {
-    for (soil, low, high) in [
-        (SoilKind::Sand, 0.01, 0.05),
-        (SoilKind::Snow, 0.12, 0.26),
-    ] {
+    for (soil, low, high) in [(SoilKind::Sand, 0.01, 0.05), (SoilKind::Snow, 0.12, 0.26)] {
         let mut e = engine();
         let id = ground(&mut e, soil, 0.4);
         let mut who = CharacterController::default();
         who.input.wish = Vec3::X;
-        e.world.spawn((
-            Transform3d::at(Vec3::new(-2.0, 0.42, 0.0).as_dvec3()),
-            who,
-        ));
+        e.world
+            .spawn((Transform3d::at(Vec3::new(-2.0, 0.42, 0.0).as_dvec3()), who));
         ticks(&mut e, 40);
         let relief = &bed(&e, id).bed;
         let deepest = (0..61)
@@ -127,4 +126,43 @@ fn a_dune_lies_on_the_floor_and_survives_a_save() {
         e.world.resource::<se_physics::Physics3d>().static_count(),
         0
     );
+}
+
+#[test]
+fn deep_snow_slows_a_walker_and_a_trodden_path_does_not() {
+    let mut e = engine();
+    ground(&mut e, SoilKind::Snow, 0.4);
+    e.tick();
+    let pace = |e: &Engine, p: DVec3| {
+        let physics = e.world.get_resource::<se_physics::Physics3d>().unwrap();
+        physics.pace_at(p)
+    };
+    let fresh = pace(&e, DVec3::new(0.0, 0.4, 0.0));
+    // 40 cm de neige fraîche : un marcheur garde la moitié de son allure.
+    assert!((0.4..0.65).contains(&fresh), "{fresh}");
+    // Un pont au-dessus, ou le sol nu à côté, ne ralentit personne.
+    assert_eq!(pace(&e, DVec3::new(0.0, 3.0, 0.0)), 1.0);
+    assert_eq!(pace(&e, DVec3::new(9.0, 0.0, 0.0)), 1.0);
+    // Une dalle lourde passe : la trace tassée se marche mieux.
+    let slab = RigidBody3d::new(BodyKind::Dynamic);
+    let shape = ColliderShape3d::Box {
+        half_extents: Vec3::new(0.8, 0.2, 0.8),
+    };
+    let slab = (
+        Transform3d::at(DVec3::new(0.0, 0.7, 0.0)),
+        slab,
+        Collider3d {
+            density: 7800.0,
+            ..Collider3d::new(shape)
+        },
+    );
+    let slab = e.world.spawn(slab).id();
+    ticks(&mut e, 60);
+    e.world.despawn(slab);
+    ticks(&mut e, 5);
+    let on = e.world.query::<&GroundBed>().single(&e.world).unwrap();
+    let top = on.height(DVec3::ZERO).unwrap();
+    let trodden = pace(&e, DVec3::new(0.0, top, 0.0));
+    let f = on.footing(DVec3::new(0.0, top, 0.0));
+    assert!(trodden > fresh + 0.2, "{fresh} puis {trodden} : {f:?}");
 }

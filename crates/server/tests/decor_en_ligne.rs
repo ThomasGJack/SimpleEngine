@@ -551,6 +551,7 @@ const SERVER_ONLY: &[&str] = &[
     "LipSync",
     // Eau, gouttes et terrain creusé : envoyés par leur propre flux (`se_liquid::stream`).
     "FlowField",
+    "GroundBed",
     "LiquidDrops",
     "LiquidFlow",
     "LiquidGate",
