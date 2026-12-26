@@ -84,7 +84,7 @@ pub use joints::{
 pub use knocks::{ContactKnocks, Knock, Rub, Stance};
 pub use layers::{CollisionLayer, CollisionMask};
 pub use momentum::{CharacterMotion, turn_toward};
-pub use near::{NearPoint, NearSolid};
+pub use near::{NearForm, NearPoint, NearSolid};
 pub use physics3d::{
     Collider3d, DEFAULT_GRAVITY_3D, ExternalForce3d, Footing, KinematicMass, Physics3d,
     Physics3dConfig, Physics3dStats, PhysicsBudget, PhysicsDriver, Reaction, RigidBody3d,

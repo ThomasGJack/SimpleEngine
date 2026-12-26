@@ -38,7 +38,7 @@ fn collapse(gpu: &GpuContext, matter: Matter, seconds: f32) -> (Vec<Vec3>, Vec<G
         grains: 20_000,
         floor: [40, 40],
         floor_step: 0.1,
-        floor_friction: heap.ground_friction.unwrap(),
+        floor_friction: heap.ground_friction.unwrap_or(-1.0),
     };
     let mut pool = GrainPool::new(gpu, gpu_matter(&matter), room).unwrap();
     let mut births: Vec<[f32; 4]> = (heap.grains.iter())

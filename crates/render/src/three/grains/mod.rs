@@ -19,8 +19,6 @@ use crate::three::pipelines::ComputePipeline;
 pub(crate) use draw::GrainRenderer;
 pub use draw::GrainView;
 
-/// Cellules par côté d'un carreau.
-const TILE: u32 = 4;
 /// Grains par cellule au repos.
 pub const PER_CELL: f32 = 8.0;
 /// Solides qui touchent la matière, au plus.
@@ -39,6 +37,10 @@ const TILES: u32 = 12288;
 const NODES: u64 = 64 * 32;
 /// Octets d'un grain.
 const GRAIN: u64 = 112;
+/// Traction qu'une pâte supporte, en part de son seuil : voir `se_grains::Matter::pressure`.
+const STICKY: f32 = 3.0;
+/// Images entre deux déplacements de la grille d'une pâte.
+const WANDER: u32 = 6;
 /// Part de la durée limite prise pour un pas.
 const COURANT: f32 = 0.4;
 /// Écart entre deux numéros de pas dans leur tampon.
@@ -173,6 +175,7 @@ struct SimUniform {
     law_end: [f32; 4],
     shift: [f32; 4],
     floor: [f32; 4],
+    offset: [f32; 4],
 }
 
 #[repr(C)]
@@ -232,7 +235,8 @@ pub struct GrainPool {
     groups: [wgpu::BindGroup; 2],
     order_group: wgpu::BindGroup,
     current: usize,
-    tosses: u32,
+    /// Images calculées.
+    images: u32,
 }
 
 impl GrainPool {
@@ -253,8 +257,7 @@ impl GrainPool {
             && limits.max_compute_workgroup_storage_size >= 16384
             && limits.max_compute_invocations_per_workgroup >= 256
             && limits.max_storage_buffers_per_shader_stage >= 8
-            && u64::from(limits.max_storage_buffer_binding_size)
-                >= most.max(u64::from(BATCHES) * WINDOW)
+            && limits.max_storage_buffer_binding_size >= most.max(u64::from(BATCHES) * WINDOW)
             && room.grains.div_ceil(256) <= limits.max_compute_workgroups_per_dimension
             && room.tiles.iter().all(|t| *t >= 4)
             && points >= 4
@@ -345,7 +348,7 @@ impl GrainPool {
             groups,
             order_group,
             current: 0,
-            tosses: 0,
+            images: 0,
         }
     }
 
@@ -385,6 +388,7 @@ impl GrainPool {
         let steps = self.steps_for(frame.dt.min(0.05), speed);
         let step = frame.dt.min(0.05) / steps as f32;
         self.upload(gpu, frame, (solids, births), step, steps);
+        self.images = self.images.wrapping_add(1);
 
         if !births.is_empty() {
             let groups = (births.len() as u32).div_ceil(256);
@@ -424,7 +428,6 @@ impl GrainPool {
                 ],
             );
         }
-        self.tosses = self.tosses.wrapping_add(steps);
     }
 
     fn run(&self, encoder: &mut wgpu::CommandEncoder, at: u32, passes: &[(&ComputePipeline, Run)]) {
@@ -459,9 +462,9 @@ impl GrainPool {
         let points = room.floor[0] * room.floor[1];
         let toward = |time: f32| 1.0 - (-step / time).exp();
         // Mêmes réglages que `Tuning::of` de la référence.
-        let (kind, law, last, blend, crowd, join, stir) = match m.law {
+        let (kind, law, last, parting, blend, crowd, join) = match m.law {
             GrainLaw::Dry { slope, rush, size } => {
-                (0.0, [slope, rush, size, 0.0], 0.0, 0.02, 0.08, 0.01, 0.0)
+                (0.0, [slope, rush, size, 0.0], 0.0, 0.0, 0.02, 0.08, 0.01)
             }
             GrainLaw::Snow {
                 critical,
@@ -473,10 +476,10 @@ impl GrainPool {
                 1.0,
                 [critical, crush, harden, tension],
                 tear,
+                0.0,
                 0.02,
                 0.08,
                 0.01,
-                0.0,
             ),
             GrainLaw::Paste {
                 yield_stress,
@@ -485,11 +488,22 @@ impl GrainPool {
                 2.0,
                 [yield_stress, viscosity, 0.0, 0.0],
                 0.0,
+                STICKY * yield_stress / m.bulk,
                 0.1,
-                -0.02,
-                0.002,
-                3e-4,
+                0.0,
+                0.01,
             ),
+        };
+        // Comme `Heap::wander`, mais à intervalles réguliers.
+        let draw = |ratio: f64| (f64::from(self.images / WANDER) * ratio).fract() as f32;
+        let offset = match m.law {
+            GrainLaw::Paste { .. } => [
+                draw(0.754_877_666),
+                draw(0.569_840_29),
+                draw(0.438_579_02),
+                0.0,
+            ],
+            GrainLaw::Dry { .. } | GrainLaw::Snow { .. } => [0.0; 4],
         };
         let sim = SimUniform {
             tiles: [room.tiles[0], room.tiles[1], room.tiles[2], room.grains],
@@ -498,7 +512,7 @@ impl GrainPool {
             stiff: [m.bulk, m.shear, m.sound(), room.floor_friction],
             tuning: [1.0 - toward(blend), toward(0.001), crowd, toward(join)],
             law,
-            law_end: [last, stir, 0.0, 0.0],
+            law_end: [last, parting, 0.0, 0.0],
             shift: frame.shift.extend(kind).to_array(),
             floor: [
                 room.floor[0] as f32,
@@ -506,17 +520,21 @@ impl GrainPool {
                 room.floor_step,
                 points as f32,
             ],
+            offset,
         };
         let queue = &gpu.queue;
         queue.write_buffer(&self.sim, 0, bytemuck::bytes_of(&sim));
         let mut clocks = vec![0u8; (u64::from(steps) * STRIDE) as usize];
-        for (i, slot) in clocks.chunks_exact_mut(STRIDE as usize).enumerate() {
+        for (i, slot) in clocks
+            .as_chunks_mut::<{ STRIDE as usize }>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             let time = i as f32 * step;
             let index = i as u32;
             slot[..4].copy_from_slice(&time.to_le_bytes());
             slot[4..8].copy_from_slice(&index.to_le_bytes());
-            let toss = self.tosses.wrapping_add(index);
-            slot[8..12].copy_from_slice(&toss.to_le_bytes());
         }
         queue.write_buffer(&self.steps, 0, &clocks);
         let solids: Vec<SolidUniform> = solids.iter().map(solid).collect();

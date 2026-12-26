@@ -3114,6 +3114,11 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 - **Un marcheur ralentit à puissance égale**, d'après les coûts mesurés sur sable, neige et boue (Pandolf, Soule et Goldman) : lent dans la neige fraîche, normal sur un chemin tassé.
 - **Rien ne glisse sous ce qui est posé** jusqu'au tick suivant : sans cela, un engin à l'arrêt s'enterre en poussant sans fin le sable qui revient sous lui.
 - **La version carte graphique refait la référence**, grille creuse par carreaux de 4 nœuds et sommes en virgule fixe. Trois colonnes qui s'effondrent (`crates/client/tests/grains_gpu.rs`) finissent à moins d'un millimètre de la référence en hauteur et en étalement.
+- **Les grains habillent le relief, ils ne décident de rien.** Là où une roue, un pied ou un objet passe, la surface s'ouvre sur 9 cm et des grains prennent sa place ; après 0,6 s de calme elle remonte et les recouvre. La masse reste celle du relief : rien à rendre, rien à perdre, et deux joueurs gardent le même sol.
+- **Une seule zone de 12,8 m par sol**, autour de ce qui bouge le plus près de l'œil, et 200 000 grains au plus. Une colonne de plus de 21 cm n'en reçoit pas : ils ressembleraient à des cailloux.
+- **Sable et neige plus souples à l'image** (son à 10 et 15 m/s) : deux fois moins de pas de calcul. Les forces du jeu ne viennent pas de là, mais de la portance.
+- **Boue sur la carte graphique** : même loi que la phase 188, reflet pris à la verticale du fond, et grille déplacée toutes les six images. Écart avec la référence : moins de 4 mm en hauteur, 2 % en étalement.
+- **Un objet qui tombe s'enfonce jusqu'où le sol a pris son poids et son élan**, avec la surface qui touche vraiment à chaque profondeur.
 
 ## Sable, neige et boue face aux mesures (phase 188) — 2026-12-26
 
