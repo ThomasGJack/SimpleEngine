@@ -31,7 +31,7 @@ use crate::three::clouds::shade_source;
 use crate::three::cover;
 use crate::three::post::{SceneWrite, scene_targets};
 use crate::three::rain::RainRenderer;
-use crate::{Camera3d, DirectionalLight, GpuContext};
+use crate::{Camera3d, DirectionalLight, GpuContext, ImageData};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -427,7 +427,7 @@ pub struct FlowVertex {
 }
 
 /// Une zone d'herbe dense.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GrassPatch {
     /// Centre (la hauteur est celle du sol).
     pub center: Vec3,
@@ -441,6 +441,66 @@ pub struct GrassPatch {
     pub radius: f32,
     /// Couleur d'été.
     pub color: Vec3,
+    /// Relief et forme de la zone ; `None` : plate et pleine.
+    pub ground: Option<Arc<GrassMap>>,
+}
+
+/// Pixels par côté d'un bloc de [`GrassMap`].
+const GRASS_BLOCK: u32 = 8;
+
+/// Carte du sol d'une zone d'herbe, étirée sur toute sa surface.
+#[derive(Debug, PartialEq)]
+pub struct GrassMap {
+    image: ImageData,
+    low: f32,
+    high: f32,
+    /// Hauteurs extrêmes là où l'herbe pousse, par bloc de pixels ; `None` : aucune herbe.
+    blocks: Vec<Option<[f32; 2]>>,
+}
+
+impl GrassMap {
+    /// `image` : rouge et vert, hauteur sur 16 bits entre `low` et `high` (m, depuis le centre de
+    /// la zone) ; bleu, herbe de 0 à 255.
+    #[must_use]
+    pub fn new(image: ImageData, low: f32, high: f32) -> Self {
+        let (w, h) = (image.width(), image.height());
+        let wide = w.div_ceil(GRASS_BLOCK);
+        let mut blocks = vec![None; (wide * h.div_ceil(GRASS_BLOCK)) as usize];
+        for (i, p) in image.rgba().chunks_exact(4).enumerate() {
+            if p[2] == 0 {
+                continue;
+            }
+            let (x, y) = (i as u32 % w, i as u32 / w);
+            let part = f32::from(u16::from_be_bytes([p[0], p[1]])) / 65_535.0;
+            let height = low + (high - low) * part;
+            let block: &mut Option<[f32; 2]> =
+                &mut blocks[(x / GRASS_BLOCK + wide * (y / GRASS_BLOCK)) as usize];
+            let [a, b] = block.unwrap_or([height; 2]);
+            *block = Some([a.min(height), b.max(height)]);
+        }
+        Self {
+            image,
+            low,
+            high,
+            blocks,
+        }
+    }
+
+    /// Hauteurs extrêmes de l'herbe entre deux coins, en parts de la zone (0 à 1).
+    fn between(&self, lo: Vec2, hi: Vec2) -> Option<[f32; 2]> {
+        let (w, h) = (self.image.width(), self.image.height());
+        let size = Vec2::new(w as f32, h as f32);
+        // Un pixel de marge : le shader mélange les quatre pixels voisins.
+        let cell = |p: Vec2, more: f32| {
+            (p * size + more).clamp(Vec2::ZERO, size - 1.0).as_uvec2() / GRASS_BLOCK
+        };
+        let (from, to) = (cell(lo, -1.5), cell(hi, 1.5));
+        let wide = w.div_ceil(GRASS_BLOCK);
+        (from.y..=to.y)
+            .flat_map(|y| (from.x..=to.x).map(move |x| (x + wide * y) as usize))
+            .filter_map(|i| self.blocks.get(i).copied().flatten())
+            .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+    }
 }
 
 /// Brins par place de la grille (`BLADES` dans `grass.wgsl`).
@@ -503,9 +563,17 @@ impl GrassPatch {
             {
                 continue;
             }
+            let (mut floor, mut top) = (self.center.y, self.center.y);
+            if let Some(map) = &self.ground {
+                let part = |p: Vec2| (p - middle) / self.area.max(Vec2::splat(0.01)) + 0.5;
+                let Some([a, b]) = map.between(part(lo), part(hi)) else {
+                    continue;
+                };
+                (floor, top) = (floor + a, top + b);
+            }
             let (lo, hi) = (lo - margin, hi + margin);
-            let low = Vec3::new(lo.x, self.center.y - reach, lo.y);
-            let high = Vec3::new(hi.x, self.center.y + reach, hi.y);
+            let low = Vec3::new(lo.x, floor - reach, lo.y);
+            let high = Vec3::new(hi.x, top + reach, hi.y);
             // Le coin le plus avancé vers l'intérieur de chaque plan.
             let hidden = planes.iter().any(|p| {
                 let n = p.truncate();
@@ -558,6 +626,7 @@ struct GrassUniform {
     size: [f32; 4],
     color: [f32; 4],
     origin: [f32; 4],
+    relief: [f32; 4],
 }
 
 /// Astre vu de l'espace, calculé pixel par pixel : océans, terres, nuages et air (phase 170).
@@ -868,6 +937,38 @@ fn nature_pipeline(
     )
 }
 
+/// Zone d'herbe prête à dessiner, avec la carte du sol qu'elle montre.
+struct GrassItem {
+    buffer: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    map: Option<Arc<GrassMap>>,
+}
+
+/// Envoie une image lue pixel par pixel dans le shader de l'herbe.
+fn grass_texture(gpu: &GpuContext, (width, height): (u32, u32), rgba: &[u8]) -> wgpu::TextureView {
+    gpu.device
+        .create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("se_render.grass_map"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            rgba,
+        )
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 /// Dessine le ciel, l'herbe et les effets d'après-rendu.
 pub struct NatureRenderer {
     /// Ciel et herbe (passe HDR de la scène) par nombre d'échantillons MSAA.
@@ -889,7 +990,9 @@ pub struct NatureRenderer {
     shadow_sampler: wgpu::Sampler,
     depth_layout: wgpu::BindGroupLayout,
     cover_layout: wgpu::BindGroupLayout,
-    items: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
+    items: Vec<GrassItem>,
+    /// Image d'un pixel des zones sans carte.
+    no_map: Option<wgpu::TextureView>,
     /// Instances visibles de chaque zone d'herbe.
     grass_tiles: Vec<Vec<Range<u32>>>,
     /// Empreinte du ciel (image de référence, phase 149).
@@ -986,7 +1089,19 @@ impl NatureRenderer {
         });
         let item_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("se_render.nature_item_layout"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
         let seen_by_blades = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -1108,6 +1223,7 @@ impl NatureRenderer {
             depth_layout,
             cover_layout,
             items: Vec::new(),
+            no_map: None,
             grass_tiles: Vec::new(),
             sky_key: 0,
             origin: DVec3::ZERO,
@@ -1248,9 +1364,8 @@ impl NatureRenderer {
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         // Tout sauf les matrices : ce qui change le ciel vu dans une direction donnée.
         self.sky_key = super::reference::hash_words(1, &bytemuck::bytes_of(&uniform)[128..]);
-        let mut bytes: Vec<Vec<u8>> = Vec::new();
         self.grass_tiles.clear();
-        for g in grass {
+        for (i, g) in grass.iter().enumerate() {
             let (spacing, side) = g.grid();
             // Brins numérotés depuis le centre du monde : les mêmes quelle que soit l'origine.
             let cells = (self.origin / f64::from(spacing)).floor();
@@ -1260,50 +1375,71 @@ impl NatureRenderer {
                 Vec3::from_slice(&uniform.camera[..3]),
                 Vec2::new(rest.x as f32, rest.z as f32),
             ));
-            bytes.push(
-                bytemuck::bytes_of(&GrassUniform {
-                    center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
-                    size: [g.area.x, g.area.y, spacing, g.height],
-                    color: g.color.extend(side as f32).to_array(),
-                    origin: [cells.x as f32, cells.z as f32, rest.x as f32, rest.z as f32],
-                })
-                .to_vec(),
-            );
-        }
-        // Un petit tampon par objet (GrassUniform, 64 o) : recréé si la
-        // taille change.
-        for (i, data) in bytes.iter().enumerate() {
-            let fits = self
+            let data = GrassUniform {
+                center: g.center.extend(g.radius.clamp(1.0, 200.0)).to_array(),
+                size: [g.area.x, g.area.y, spacing, g.height],
+                color: g.color.extend(side as f32).to_array(),
+                origin: [cells.x as f32, cells.z as f32, rest.x as f32, rest.z as f32],
+                relief: (g.ground.as_ref()).map_or([0.0; 4], |m| [m.low, m.high - m.low, 1.0, 0.0]),
+            };
+            let kept = self
                 .items
                 .get(i)
-                .is_some_and(|(b, _)| b.size() == data.len() as u64);
-            if fits {
-                if let Some((buffer, _)) = self.items.get(i) {
-                    gpu.queue.write_buffer(buffer, 0, data);
-                }
-            } else {
-                let buffer = gpu
-                    .device
-                    .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("se_render.nature_item"),
-                        contents: data,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    });
-                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("se_render.nature_item_group"),
-                    layout: &self.item_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buffer.as_entire_binding(),
-                    }],
+                .filter(|item| match (&item.map, &g.ground) {
+                    (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
                 });
-                if i < self.items.len() {
-                    self.items[i] = (buffer, group);
-                } else {
-                    self.items.push((buffer, group));
-                }
+            if let Some(item) = kept {
+                gpu.queue
+                    .write_buffer(&item.buffer, 0, bytemuck::bytes_of(&data));
+                continue;
+            }
+            let item = self.grass_item(gpu, &data, g.ground.clone());
+            if i < self.items.len() {
+                self.items[i] = item;
+            } else {
+                self.items.push(item);
             }
         }
+        // Une zone disparue ne garde pas sa carte en mémoire.
+        self.items.truncate(grass.len());
+    }
+
+    fn grass_item(
+        &mut self,
+        gpu: &GpuContext,
+        data: &GrassUniform,
+        map: Option<Arc<GrassMap>>,
+    ) -> GrassItem {
+        let own = map
+            .as_ref()
+            .map(|m| grass_texture(gpu, (m.image.width(), m.image.height()), m.image.rgba()));
+        let view = own.as_ref().unwrap_or_else(|| {
+            (self.no_map).get_or_insert_with(|| grass_texture(gpu, (1, 1), &[0; 4]))
+        });
+        let buffer = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("se_render.nature_item"),
+                contents: bytemuck::bytes_of(data),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("se_render.nature_item_group"),
+            layout: &self.item_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+            ],
+        });
+        GrassItem { buffer, group, map }
     }
 
     /// Prépare les pipelines pour une passe à `samples` échantillons MSAA.
@@ -1363,8 +1499,8 @@ impl NatureRenderer {
         pass.set_bind_group(2, clouds, &[]);
         pass.set_bind_group(3, &lit, &[]);
         pass.set_pipeline(&pipelines.grass);
-        for ((_, group), tiles) in self.items.iter().zip(&self.grass_tiles) {
-            pass.set_bind_group(1, group, &[]);
+        for (item, tiles) in self.items.iter().zip(&self.grass_tiles) {
+            pass.set_bind_group(1, &item.group, &[]);
             for range in tiles {
                 pass.draw(0..15 * BLADES, range.clone());
             }
@@ -1412,7 +1548,7 @@ mod tests {
     #[test]
     fn uniform_sizes_are_16_byte_aligned() {
         assert_eq!(std::mem::size_of::<NatureUniform>(), 352);
-        assert_eq!(std::mem::size_of::<GrassUniform>(), 64);
+        assert_eq!(std::mem::size_of::<GrassUniform>(), 80);
     }
 
     #[test]
@@ -1473,6 +1609,7 @@ mod tests {
                 north: Vec3::Y,
                 to_sun: Vec3::X,
                 color: Vec3::ONE,
+                ground: None,
                 lux,
                 shadow: (Vec3::ZERO, [0.0; 2]),
             };
@@ -1589,6 +1726,7 @@ mod tests {
             height: 0.5,
             radius: 1000.0,
             color: Vec3::ONE,
+            ground: None,
         };
         let (_, side) = g.grid();
         assert!(side <= 1024);
@@ -1604,6 +1742,7 @@ mod tests {
             height: 0.3,
             radius: 20.0,
             color: Vec3::ONE,
+            ground: None,
         };
         let eye = Vec3::new(-2.0, 1.6, 4.0);
         let view_proj = Camera3d::look_at(eye, Vec3::new(4.0, 0.0, -7.0)).view_projection(1.6);
@@ -1632,6 +1771,42 @@ mod tests {
         assert!(
             seen > 500 && drawn < side * side / 3,
             "{seen} {drawn} {side}"
+        );
+    }
+
+    /// Avec une carte, les carrés sans herbe (la route) sont sautés, et le relief compte.
+    #[test]
+    fn grass_map_skips_bare_ground_and_follows_the_slope() {
+        // 64 x 64 pixels sur 64 m : rien à gauche, herbe à droite, sol à 30 m de haut.
+        let pixels: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| [128, 0, if i % 64 < 32 { 0 } else { 255 }, 255])
+            .collect();
+        let map = GrassMap::new(ImageData::from_rgba(64, 64, pixels).unwrap(), 0.0, 60.0);
+        assert_eq!(map.between(Vec2::ZERO, Vec2::new(0.4, 1.0)), None);
+        let [low, high] = map.between(Vec2::new(0.6, 0.0), Vec2::ONE).unwrap();
+        assert!((low - 30.0).abs() < 0.01 && (high - 30.0).abs() < 0.01);
+        let mut g = GrassPatch {
+            center: Vec3::ZERO,
+            area: Vec2::splat(64.0),
+            density: 60.0,
+            height: 0.3,
+            radius: 30.0,
+            color: Vec3::ONE,
+            ground: Some(Arc::new(map)),
+        };
+        let eye = Vec3::new(0.0, 32.0, 25.0);
+        let view = Camera3d::look_at(eye, Vec3::new(0.0, 30.0, 0.0)).view_projection(1.6);
+        let drawn = |g: &GrassPatch| -> u32 {
+            let tiles = g.visible_tiles(view, eye, Vec2::ZERO);
+            tiles.iter().map(|r| r.end - r.start).sum()
+        };
+        let with_map = drawn(&g);
+        g.ground = None;
+        g.center.y = 30.0;
+        let everywhere = drawn(&g);
+        assert!(
+            with_map > 0 && with_map * 3 < everywhere * 2,
+            "{with_map} {everywhere}"
         );
     }
 }

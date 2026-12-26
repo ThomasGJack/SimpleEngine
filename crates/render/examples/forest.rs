@@ -135,6 +135,7 @@ fn nature_grass(camera: &Camera3d) -> GrassPatch {
         height: 0.5,
         radius: 60.0,
         color: Vec3::new(0.3, 0.5, 0.15),
+        ground: None,
     }
 }
 

@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
+from PIL import Image
+from scipy.ndimage import distance_transform_edt, gaussian_filter1d
 from scipy.spatial import cKDTree
 
 ICI = Path(__file__).resolve().parent
@@ -156,19 +157,70 @@ def nuance(v):
     """Teinte de l'herbe : grandes nuances, plus sèche en hauteur, sous-bois sombre au loin."""
     x, z = v[:, 0], v[:, 2]
     k = .5 * ondes(x, z, 71, 1) + .3 * ondes(x, z, 27, 2) + .2 * ondes(x, z, 9, 3)
-    c = np.stack([.56 + .26 * k, .66 + .16 * k, .38 + .16 * k], 1)
+    c = np.stack([.54 + .24 * k, .70 + .16 * k, .44 + .16 * k], 1)
     loin = np.clip((arbre.query(v[:, [0, 2]])[0] - 60) / 160, 0, 1)[:, None]
     return c * (1 - loin) + np.array([.30, .42, .22]) * (.75 + .5 * k[:, None]) * loin
+
+
+def raide(v, n, t):
+    """Triangles de roche : trop en pente pour l'herbe."""
+    return n[t].mean(1)[:, 1] < .80 + .06 * (ondes(*v[t].mean(1)[:, [0, 2]].T, 13, 8) - .5)
 
 
 sol = Glb()
 for nom in ("sol", "horizon"):
     v, n, t, _ = terrain[nom]
-    raide = n[t].mean(1)[:, 1] < .80 + .06 * (ondes(*v[t].mean(1)[:, [0, 2]].T, 13, 8) - .5)
-    sol.ajouter(nom, M["herbe"], v, t[~raide], None, nuance(v), n)
-    if raide.any():
-        sol.ajouter(nom, M["roche"], v, t[raide], None, np.repeat((.62 + .4 * ondes(v[:, 0], v[:, 2], 37, 9))[:, None], 3, 1), n)
+    roche = raide(v, n, t)
+    sol.ajouter(nom, M["herbe"], v, t[~roche], None, nuance(v), n)
+    if roche.any():
+        sol.ajouter(nom, M["roche"], v, t[roche], None, np.repeat((.62 + .4 * ondes(v[:, 0], v[:, 2], 37, 9))[:, None], 3, 1), n)
 print("terrain", sol.ecrire(RACE / f"terrain_{empreinte}.glb"), "triangles")
+
+
+# --- Herbe -----------------------------------------------------------------------------------
+PAS, LOIN = .5, 62.                                            # mètres par pixel ; au-delà, jamais vue de près
+coin = np.floor(milieu[:, [0, 2]].min(0)) - LOIN
+taille = np.ceil((milieu[:, [0, 2]].max(0) + LOIN - coin) / PAS).astype(int)
+
+
+def etaler(v, t, *images):
+    """Remplit `images` (tableau, valeurs par sommet ou valeur seule) sous les triangles vus de dessus."""
+    q = (v[:, [0, 2]] - coin) / PAS - .5
+    for tri in t:
+        p = q[tri]
+        (x0, z0), (x1, z1) = np.maximum(np.ceil(p.min(0)), 0).astype(int), np.minimum(np.floor(p.max(0)), taille - 1).astype(int)
+        (ax, az), (bx, bz), (cx, cz) = p
+        aire = (bx - ax) * (cz - az) - (cx - ax) * (bz - az)
+        if x1 < x0 or z1 < z0 or abs(aire) < 1e-9:
+            continue
+        x, z = np.meshgrid(np.arange(x0, x1 + 1), np.arange(z0, z1 + 1))
+        b = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / aire
+        c = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / aire
+        dedans = (b >= -1e-6) & (c >= -1e-6) & (b + c <= 1 + 1e-6)
+        for image, valeur in images:
+            haut = valeur if np.isscalar(valeur) else (valeur[tri[0]] * (1 - b - c) + valeur[tri[1]] * b + valeur[tri[2]] * c)[dedans]
+            image[z0:z1 + 1, x0:x1 + 1][dedans] = haut
+
+
+v, n, t, _ = terrain["sol"]
+t = t[arbre.query(v[t].mean(1)[:, [0, 2]])[0] < LOIN + 12]
+altitude, nu = np.full(taille[::-1], np.nan), np.zeros(taille[::-1], bool)
+etaler(v, t, (altitude, v[:, 1]))
+etaler(v, t[raide(v, n, t)], (nu, True))
+for nom in ("chaussee", "bas_cote"):
+    etaler(route[nom][0], route[nom][2], (nu, True))
+z, x = np.mgrid[:taille[1], :taille[0]]
+x, z = coin[0] + (x + .5) * PAS, coin[1] + (z + .5) * PAS
+loin = arbre.query(np.stack([x, z], -1))[0]
+bord = distance_transform_edt(~nu) * PAS                       # l'herbe grignote le gravier par touffes
+pousse = np.clip((bord - .2 - .9 * ondes(x, z, 1.7, 31)) / .9, 0, 1) * (.72 + .28 * ondes(x, z, 7, 32)) * (loin < LOIN)
+pousse[np.isnan(altitude)] = 0
+altitude = np.where(np.isnan(altitude) | (loin > LOIN + 3), np.nanmin(altitude), altitude)
+bas, haut_max = float(altitude.min()), float(altitude.max())
+code = np.round((altitude - bas) / (haut_max - bas) * 65535).astype(int)
+Image.fromarray(np.stack([code >> 8, code & 255, np.round(pousse * 255).astype(int)], -1).astype(np.uint8)).save(RACE / "herbe.png")
+milieu_herbe, etendue = coin + taille * PAS / 2, taille * PAS
+print("herbe", taille, "pixels,", round(bas, 1), "à", round(haut_max, 1), "m")
 
 
 # --- Décor -----------------------------------------------------------------------------------
@@ -233,6 +285,9 @@ for e in doc["entities"]:
         c["Camera3d"]["near"] = .08
 depart = milieu[0]
 ajouter("Sonde de reflets", Transform3d={"translation": [round(float(q), 2) for q in depart + [0, 1.4, 0]]}, ReflectionProbe={})
+ajouter("Herbe", Transform3d={"translation": [round(float(milieu_herbe[0]), 2), 0, round(float(milieu_herbe[1]), 2)]},
+        GrassField={"area": [float(q) for q in etendue], "density": 88, "height": .27, "radius": 55, "color": [.080, .117, .024],
+                    "ground": {"map": "models/race/herbe.png", "low": round(bas, 4), "high": round(haut_max, 4)}})
 for nom in list(REMPLACE):
     (RACE / f"{nom}.glb").unlink(missing_ok=True)
 scene.write_text('{\n"version": ' + str(doc["version"]) + ',\n"entities": [\n' + ",\n".join(

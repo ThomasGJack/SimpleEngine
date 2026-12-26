@@ -10,9 +10,33 @@ struct Patch {
     color: vec4<f32>,
     // Origine de l'image (phase 113) : xy, brins entiers ; zw, reste en mètres.
     origin: vec4<f32>,
+    // Carte du sol : x, hauteur la plus basse ; y, dénivelé ; z, 1 si la zone en a une.
+    relief: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> grass: Patch;
+// Rouge et vert : hauteur sur 16 bits ; bleu : herbe.
+@group(1) @binding(1) var ground_map: texture_2d<f32>;
+
+// Sol sous `rel` (m, depuis le centre) : hauteur, et part d'herbe. Les quatre pixels sont lus un à
+// un, car une hauteur coupée en deux octets ne se mélange pas toute seule.
+fn ground_at(rel: vec2<f32>) -> vec2<f32> {
+    if grass.relief.z < 0.5 {
+        return vec2<f32>(0.0, 1.0);
+    }
+    let last = vec2<i32>(textureDimensions(ground_map)) - 1;
+    let at = (rel / grass.size.xy + 0.5) * vec2<f32>(last + 1) - 0.5;
+    let first = vec2<i32>(floor(at));
+    let part = fract(at);
+    var found = vec2<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let corner = vec2<i32>(i & 1, i >> 1u);
+        let p = textureLoad(ground_map, clamp(first + corner, vec2<i32>(0), last), 0);
+        let near = mix(1.0 - part, part, vec2<f32>(corner));
+        found += vec2<f32>((p.r * 65280.0 + p.g * 255.0) / 65535.0, p.b) * near.x * near.y;
+    }
+    return vec2<f32>(grass.relief.x + found.x * grass.relief.y, found.y);
+}
 
 // Phase 20 : soleil et lampes, avec leurs ombres (`lights.wgsl`).
 @group(3) @binding(0) var<uniform> lights: Lights;
@@ -67,9 +91,16 @@ fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32)
         out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
         return out;
     }
+    let ground = ground_at(rel);
+    // Au bord d'une route ou d'un rocher : moins de brins, plus courts.
+    if ground.y < 0.02 || hash21(cell * 2.3 + 5.1) > ground.y {
+        out.clip = vec4<f32>(0.0, 0.0, -1.0, 1.0);
+        return out;
+    }
+    let floor_y = grass.center.y + ground.x;
     // Beaucoup de brins courts, quelques-uns qui dépassent.
     let tall = hash21(cell * 7.7);
-    let height = grass.size.w * (0.45 + 0.6 * tall + 0.35 * tall * tall * tall);
+    let height = grass.size.w * (0.4 + 0.6 * ground.y) * (0.45 + 0.6 * tall + 0.35 * tall * tall * tall);
     // Demi-largeur vraie d'un brin (4 à 7 mm), jamais plus fine qu'un demi-pixel (image de
     // mille lignes) : au loin, les
     // brins gardés s'élargissent pour couvrir autant de sol.
@@ -97,7 +128,7 @@ fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32)
     // Un brin retombe sous son propre poids, plus ou moins selon sa raideur.
     let droop = (0.15 + 0.55 * h2) * t;
     let bend = (along * sin(lean) + dir * droop * cos(lean)) * t * height;
-    var p = vec3<f32>(base.x, grass.center.y, base.y);
+    var p = vec3<f32>(base.x, floor_y, base.y);
     p += vec3<f32>(dir.y, 0.0, -dir.x) * v.x * width;
     p += vec3<f32>(bend.x, t * height * cos(lean) * (1.0 - 0.3 * droop * droop), bend.y);
     out.clip = nature.view_proj * vec4<f32>(p, 1.0);
@@ -115,7 +146,7 @@ fn vs_grass(@builtin(vertex_index) index: u32, @builtin(instance_index) ii: u32)
     // Ombre des brins au-dessus, puis celle du décor et des nuages.
     let down = max(nature.sun.y, 0.15);
     let canopy = exp(-(1.0 - t) * 0.55 / down);
-    out.sun = vec3<f32>(medium_sun(p + nature.sun.xyz * 0.02)) * canopy * cloud_shadow(vec3<f32>(base.x, grass.center.y, base.y));
+    out.sun = vec3<f32>(medium_sun(p + nature.sun.xyz * 0.02)) * canopy * cloud_shadow(vec3<f32>(base.x, floor_y, base.y));
     out.lamps = vec3<f32>(0.0);
     for (var i = 0; i < i32(lights.shadow.z); i++) {
         out.lamps += medium_point(i, p);
