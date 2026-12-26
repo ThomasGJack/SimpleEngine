@@ -17,10 +17,22 @@ use super::super::model::ModelData;
 
 /// Voxels sur le plus grand axe du champ d'un modèle (bordure non comprise).
 pub const FIELD_MAX_RES: u32 = 32;
+/// Au-delà de cette taille de voxel (unités du modèle), un grand modèle a droit à plus de voxels :
+/// découpé en 32, un village de 80 m avait des murs épais de 2,6 m et un terrain de 500 m
+/// enterrait tout ce qu'il porte sous 8 m de matière, donc dans le noir.
+const COARSE_VOXEL: f32 = 0.5;
+/// Voxels d'un grand modèle (4 Mo).
+const LARGE_FIELD: f32 = 1024.0 * 1024.0;
 /// Voxels vides ajoutés de chaque côté de la boîte du modèle.
 const PAD: u32 = 1;
-/// Distance codée sur 8 bits : quarts de voxel (au plus 63,75 voxels).
+/// Distance codée sur 8 bits : quarts de voxel (au plus 47,75 voxels).
 const DIST_STEPS_PER_VOXEL: f32 = 4.0;
+/// À partir de cette valeur de l'octet, la distance est **signée** (positive du côté que regarde
+/// la surface) et vaut `(octet - SIGNED_ZERO) / SIGNED_STEPS` voxels. Même code que `field_dist`
+/// (lueur.wgsl).
+const SIGNED_FROM: u32 = 192;
+const SIGNED_ZERO: f32 = 224.0;
+const SIGNED_STEPS: f32 = 16.0;
 
 /// Champ de distance d'un modèle (repère du modèle).
 #[derive(Debug, Clone, PartialEq)]
@@ -153,7 +165,12 @@ impl MeshField {
         let outside = (g - c).length();
         let c = c.round().as_uvec3();
         let k = (c.x + self.dims[0] * (c.y + self.dims[1] * c.z)) as usize;
-        let d = (self.data[k] >> 24) as f32 / DIST_STEPS_PER_VOXEL;
+        let code = self.data[k] >> 24;
+        let d = if code < SIGNED_FROM {
+            code as f32 / DIST_STEPS_PER_VOXEL
+        } else {
+            ((code as f32 - SIGNED_ZERO) / SIGNED_STEPS).abs()
+        };
         outside.max(d - outside) * self.voxel
     }
 }
@@ -169,21 +186,45 @@ struct Voxels {
     emission: Vec<[f32; 4]>,
     /// Surface par voxel (en faces de voxel).
     area: Vec<f32>,
+    /// Surface qui traverse chaque voxel d'un grand modèle ; vide pour les autres.
+    sheets: Vec<Sheet>,
     /// Modèle bien plus mince qu'un voxel sur un axe (sol, dalle, panneau) : cet axe et la
     /// demi-épaisseur en voxels.
     thin: Option<(usize, f32)>,
 }
 
+/// Morceau de surface dans un voxel : sommes pondérées par l'aire.
+#[derive(Clone, Copy, Default)]
+struct Sheet {
+    point: Vec3,
+    normal: Vec3,
+    area: f32,
+}
+
 impl Voxels {
     fn new(min: Vec3, max: Vec3) -> Self {
         let extent = (max - min).max(Vec3::splat(1e-4));
-        let voxel = (extent.max_element() / FIELD_MAX_RES as f32).max(1e-4);
+        let mut voxel = (extent.max_element() / FIELD_MAX_RES as f32).max(1e-4);
+        let large = voxel > COARSE_VOXEL;
+        if large {
+            let fits = |v: f32| {
+                let n = (extent / v).ceil().max(Vec3::ONE) + Vec3::splat(2.0 * PAD as f32);
+                n.x * n.y * n.z <= LARGE_FIELD
+            };
+            let coarse = voxel;
+            voxel = COARSE_VOXEL;
+            while voxel < coarse && !fits(voxel) {
+                voxel *= 1.05;
+            }
+            voxel = voxel.min(coarse);
+        }
         let inner = (extent / voxel).ceil().as_uvec3().max(glam::UVec3::ONE);
-        let dims = [
-            inner.x.min(FIELD_MAX_RES) + 2 * PAD,
-            inner.y.min(FIELD_MAX_RES) + 2 * PAD,
-            inner.z.min(FIELD_MAX_RES) + 2 * PAD,
-        ];
+        let most = if large {
+            u32::MAX - 2 * PAD
+        } else {
+            FIELD_MAX_RES
+        };
+        let dims = inner.to_array().map(|n| n.min(most) + 2 * PAD);
         let count = (dims[0] * dims[1] * dims[2]) as usize;
         // Grille centrée sur le modèle : un grand sol plat n'occupe qu'un voxel en hauteur, et
         // ce voxel est vu comme une surface en son centre. Calée sur le bas de la boîte, la
@@ -200,6 +241,11 @@ impl Voxels {
             color: vec![[0.0; 4]; count],
             emission: Vec::new(),
             area: vec![0.0; count],
+            sheets: if large && thin.is_none() {
+                vec![Sheet::default(); count]
+            } else {
+                Vec::new()
+            },
             thin,
         }
     }
@@ -233,14 +279,15 @@ impl Voxels {
         // Échantillons tous les demi-voxels sur le triangle (barycentriques).
         let n = ((longest / (self.voxel * 0.5)).ceil() as u32).clamp(1, 512);
         let samples = ((n + 1) * (n + 2) / 2) as f32;
-        let area =
-            (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5 / (self.voxel * self.voxel * samples);
+        let normal = (p[1] - p[0]).cross(p[2] - p[0]) * 0.5 / (self.voxel * self.voxel * samples);
+        let area = normal.length();
         for i in 0..=n {
             for j in 0..=(n - i) {
                 let a = i as f32 / n as f32;
                 let b = j as f32 / n as f32;
                 let c = 1.0 - a - b;
-                let Some(k) = self.index(p[0] * c + p[1] * a + p[2] * b) else {
+                let at = p[0] * c + p[1] * a + p[2] * b;
+                let Some(k) = self.index(at) else {
                     continue;
                 };
                 let [rgb, emissive] = look([c, a, b]);
@@ -256,8 +303,63 @@ impl Voxels {
                     cell[3] += 1.0;
                 }
                 self.area[k] += area;
+                if let Some(sheet) = self.sheets.get_mut(k) {
+                    sheet.point += at * area;
+                    sheet.normal += normal;
+                    sheet.area += area;
+                }
             }
         }
+    }
+
+    /// Distance signée (voxels) du centre du voxel `k` à la surface, quand elle est presque plane
+    /// autour de lui : un terrain passe alors à sa vraie hauteur, au lieu d'épaissir d'un
+    /// demi-voxel de chaque côté. `None` : murs minces, angles, surface trop loin.
+    fn signed_distance(&self, k: usize) -> Option<f32> {
+        if self.sheets.is_empty() {
+            return None;
+        }
+        let [nx, ny, nz] = self.dims.map(|d| d as usize);
+        let (x, y, z) = (k % nx, (k / nx) % ny, k / (nx * ny));
+        let near = |v: usize, n: usize| v.saturating_sub(1)..(v + 2).min(n);
+        let around = || {
+            near(z, nz)
+                .flat_map(move |c| near(y, ny).map(move |b| (b, c)))
+                .flat_map(move |(b, c)| near(x, nx).map(move |a| a + nx * (b + ny * c)))
+                .map(|i| &self.sheets[i])
+                .filter(|s| s.area > 0.0)
+        };
+        let mut all = Sheet::default();
+        for s in around() {
+            all.point += s.point;
+            all.normal += s.normal;
+            all.area += s.area;
+        }
+        // Moins d'une face de voxel : un objet isolé. Normales qui se contredisent : un mur vu
+        // des deux côtés, un angle.
+        let normal = all.normal.length();
+        if all.area < 1.0 || normal < 0.9 * all.area {
+            return None;
+        }
+        let n = all.normal / normal;
+        let middle = all.point / all.area;
+        let uneven =
+            around().any(|s| ((s.point / s.area - middle).dot(n) / self.voxel).abs() > 0.5);
+        if uneven {
+            return None;
+        }
+        let center = self.origin
+            + (glam::UVec3::new(x as u32, y as u32, z as u32).as_vec3() + Vec3::splat(0.5))
+                * self.voxel;
+        // Les morceaux les plus proches comptent plus : la surface peut être un peu courbe.
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for s in around() {
+            let to = (center - s.point / s.area) / self.voxel;
+            let w = s.area / (0.05 + (to - n * to.dot(n)).length_squared());
+            sum += to.dot(n) * w;
+            weight += w;
+        }
+        Some(sum / weight)
     }
 
     /// Distances et couleurs ; `min_area` : voir [`MeshField::from_triangles`].
@@ -304,7 +406,19 @@ impl Voxels {
                     _ => 0.5,
                 };
                 let d = (d2.sqrt() - inset).max(0.0);
-                let q = (d * DIST_STEPS_PER_VOXEL).round().clamp(0.0, 255.0) as u32;
+                let near = if *d2 < 3.5 {
+                    self.signed_distance(k)
+                } else {
+                    None
+                };
+                let q = match near {
+                    Some(d) => (d * SIGNED_STEPS + SIGNED_ZERO)
+                        .round()
+                        .clamp(SIGNED_FROM as f32, 255.0),
+                    None => (d * DIST_STEPS_PER_VOXEL)
+                        .round()
+                        .clamp(0.0, (SIGNED_FROM - 1) as f32),
+                } as u32;
                 to_u8(rgb[0]) | (to_u8(rgb[1]) << 8) | (to_u8(rgb[2]) << 16) | (q << 24)
             })
             .collect();
@@ -519,6 +633,55 @@ mod tests {
         assert!((field.distance(h) - field.distance(-h)).abs() < 1e-3);
         // Un voxel au-dessus du sol : la vraie distance, à un quart de voxel près.
         assert!((field.distance(h) - field.voxel).abs() <= 0.25 * field.voxel);
+    }
+
+    /// Terrain de 512 m : un personnage debout dessus n'est pas dans le sol.
+    #[test]
+    fn large_ground_keeps_its_height() {
+        let height = |x: f32, z: f32| (x * 0.02).sin() * 6.0 + (z * 0.03).cos() * 4.0;
+        let corner = |i: u32, j: u32| {
+            let (x, z) = (i as f32 * 4.0 - 256.0, j as f32 * 4.0 - 256.0);
+            Vec3::new(x, height(x, z), z)
+        };
+        let white = |p: Vec3| (p, [1.0; 3]);
+        let quads = (0..128).flat_map(|i| (0..128).map(move |j| (i, j)));
+        let triangles: Vec<_> = quads
+            .flat_map(|(i, j)| {
+                let [a, b, c, d] = [
+                    corner(i, j),
+                    corner(i, j + 1),
+                    corner(i + 1, j),
+                    corner(i + 1, j + 1),
+                ];
+                [[a, b, c], [c, b, d]].map(|t| t.map(white))
+            })
+            .collect();
+        let field =
+            MeshField::from_triangles(triangles.into_iter(), 0.0).expect("champ du terrain");
+        assert!(field.data.len() <= LARGE_FIELD as usize);
+        assert!(field.voxel < 3.0, "voxel : {}", field.voxel);
+        let mut worst = 0.0f32;
+        for (k, word) in field.data.iter().enumerate() {
+            let code = word >> 24;
+            if code < SIGNED_FROM {
+                continue;
+            }
+            let [nx, ny, _] = field.dims.map(|d| d as usize);
+            let cell = glam::UVec3::new(
+                (k % nx) as u32,
+                ((k / nx) % ny) as u32,
+                (k / (nx * ny)) as u32,
+            );
+            let p = field.origin + (cell.as_vec3() + Vec3::splat(0.5)) * field.voxel;
+            if p.x.abs() > 250.0 || p.z.abs() > 250.0 {
+                continue;
+            }
+            let found = (code as f32 - SIGNED_ZERO) / SIGNED_STEPS * field.voxel;
+            worst = worst.max((found - (p.y - height(p.x, p.z))).abs());
+        }
+        assert!(worst < 0.25 * field.voxel, "écart : {worst} m");
+        // Aucun voxel du sol n'est resté dans l'ancien code, qui l'épaissit.
+        assert!(field.data.iter().filter(|w| *w >> 24 == 0).count() < 200);
     }
 
     #[test]

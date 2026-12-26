@@ -28,7 +28,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use renet2::RenetServer;
 use renet2_netcode::{
     BoxedSocket, NativeSocket, NetcodeServerTransport, ServerAuthentication, ServerSetupConfig,
@@ -538,6 +538,8 @@ struct Tracked {
     tilt: Option<(Vec3, Vec3)>,
     /// Penche ou change de taille : ticks depuis le dernier changement. `None` : jamais.
     tilting: Option<u8>,
+    /// Rotation au tick précédent, tant qu'il penche.
+    turned: Quat,
     /// Taille (1 en Z pour un objet 2D) et dernière taille envoyée : les instantanés ne la
     /// portent pas.
     scale: Vec3,
@@ -1477,7 +1479,11 @@ impl NetServer {
     /// de taille. À suivre de [`NetServer::flush`]. `skip` : objets dont un module envoie déjà
     /// la pose (véhicules).
     pub fn send_tilts(&mut self, world: &World, skip: impl Fn(&World, Entity) -> bool) {
-        let mut moving: Vec<(u32, Vec2, u32, Tilt)> = Vec::new();
+        /// Rotation (rad) par tick au-delà de laquelle un envoi sur deux tromperait l'œil : une
+        /// roue lancée semblerait tourner à l'envers.
+        const FAST: f32 = 0.7;
+        const NEAR: f32 = crate::interest::NEAR_RADIUS;
+        let mut moving: Vec<(u32, Vec2, u32, bool, Tilt)> = Vec::new();
         for (net_id, t) in &mut self.tracked {
             let Some(pose) = world.get::<Transform3d>(t.entity) else {
                 continue;
@@ -1503,7 +1509,10 @@ impl NetServer {
             }
             // Quelques envois de plus à l'arrêt : une perte ne laisse pas l'objet de travers.
             if t.tilting.is_some_and(|age| age < MOVING_HOLD_TICKS) {
-                moving.push((*net_id, t.position, t.layer, Tilt::of(pose)));
+                let tilt = Tilt::of(pose);
+                let fast = tilt.rotation.angle_between(t.turned) > FAST;
+                t.turned = tilt.rotation;
+                moving.push((*net_id, t.position, t.layer, fast, tilt));
             }
         }
         if moving.is_empty() {
@@ -1522,10 +1531,16 @@ impl NetServer {
                 .clamp(1, tilt::MAX_PER_FRAME);
             let mut seen: Vec<(f32, u32, Tilt)> = moving
                 .iter()
-                .filter(|(net_id, _, layer, _)| {
+                .filter(|(net_id, _, layer, ..)| {
                     *layer == me.layer && viewer.known.contains_key(net_id)
                 })
-                .map(|(net_id, at, _, tilt)| (at.distance_squared(me.position), *net_id, *tilt))
+                .map(|(net_id, at, _, fast, tilt)| {
+                    let far = at.distance_squared(me.position);
+                    (far, *net_id, *fast, *tilt)
+                })
+                // Pas tout près : un tick sur deux, le client dessine le tour entre les deux.
+                .filter(|(far, _, fast, _)| *fast || tick.is_multiple_of(2) || *far < NEAR * NEAR)
+                .map(|(far, net_id, _, tilt)| (far, net_id, tilt))
                 .collect();
             seen.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             if seen.len() > room {
@@ -3210,6 +3225,7 @@ impl NetServer {
                             still_ticks: MOVING_HOLD_TICKS,
                             tilt: None,
                             tilting: None,
+                            turned: Quat::IDENTITY,
                             scale,
                             sent_scale: scale,
                             turning: false,

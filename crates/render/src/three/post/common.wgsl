@@ -4,7 +4,8 @@
 // Liaisons partagées par toutes les passes (une seule disposition de groupe) :
 //   0 uniformes, 1 échantillonneur linéaire, 2 échantillonneur au plus proche,
 //   3 profondeur (non filtrable), 4 normales + rugosité, 5 source, 6..8 auxiliaires,
-//   9 lumière indirecte, 10 reflet.
+//   9 lumière indirecte, 10 reflet. Après l'éclairage écran, 11 porte l'état de l'appareil photo
+//   (`camera_state.wgsl`) et 12 la lumière des zones de l'image.
 
 struct Post {
     view_proj: mat4x4<f32>,
@@ -42,7 +43,7 @@ struct Post {
     fx: vec4<f32>,
     // x : distance nette, y : profondeur nette, z : flou max (px), w : actif.
     dof: vec4<f32>,
-    // x : intensité, y : échantillons, z : actif.
+    // x : intensité, y : échantillons, z : actif, w : plus long flou (part de la largeur).
     motion: vec4<f32>,
     // x : rayon, y : intensité, z : échantillons, w : actif.
     ssao: vec4<f32>,
@@ -61,6 +62,23 @@ struct Post {
     vision_r: vec4<f32>,
     vision_g: vec4<f32>,
     vision_b: vec4<f32>,
+    // Phase 210 — appareil photo réel (`lens.rs`, `PhysicalCamera::uniform`) :
+    // x : 0 coupé, 1 exposition ordinaire, 2 exposition de l'appareil ; y : largeur du capteur (m),
+    // z : focale (m), w : cellule d'un appareil (1) ou œil (0).
+    camera0: vec4<f32>,
+    // Ouverture, pose (s), ISO (0 = automatique) ; w : correction (EV).
+    camera1: vec4<f32>,
+    // x : distance nette (m, 0 = autofocus), yz : point visé, w : cd/m² par unité de lumière.
+    camera2: vec4<f32>,
+    // x : flou de profondeur, y : flou de mouvement, z : rayon le plus grand (px), w : bruit.
+    camera3: vec4<f32>,
+    // x : lamelles, y : largeur du flou, z : œil de chat, w : taps.
+    camera4: vec4<f32>,
+    // x : distorsion, y : respiration, z : coins sombres, w : franges.
+    camera5: vec4<f32>,
+    // x : reflets internes, y : traînée, z : zones sombres éclaircies, w : lumière rendue en gris
+    // moyen par la courbe de l'image.
+    camera6: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;

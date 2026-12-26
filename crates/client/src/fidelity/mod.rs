@@ -1,6 +1,7 @@
 //! Phase 192 : tableau de fidélité complet. Les sondes de `se_fidelity`, plus celles qui ont
 //! besoin du rendu : lumière, images gardées et vitesse.
 
+pub mod camera;
 pub mod images;
 pub mod keys;
 pub mod light;
@@ -422,6 +423,9 @@ pub fn board(assets: &Path, project: &Path, trial: LightTrial) -> Result<Board, 
         objects: 100_000,
     }));
     board.add_probe(Box::new(Pour));
+    board.add_probe(Box::new(camera::Photo {
+        assets: assets.to_path_buf(),
+    }));
     board.add_folder(&project.join("fidelity"))?;
     keys::add(&mut board, project)?;
     Ok(board)

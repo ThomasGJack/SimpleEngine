@@ -98,6 +98,8 @@ pub struct SceneModels {
     plants: crate::plants_view::PlantsView,
     /// Phase 144 : images des écrans posés dans la scène.
     pub(crate) panels: crate::world_panels::PanelImages,
+    /// Noms des pièces de mécanique (phase 183).
+    pub(crate) part_labels: crate::part_labels::LabelImages,
 }
 
 /// Modèle dessiné en plus de la scène (voir [`SceneModels::overlay`]).
@@ -124,11 +126,16 @@ pub struct PreloadReport {
     pub upload_ms: f64,
 }
 
+/// Modèle de la scène, dessiné d'un bloc : comme [`load_model_data`], ses petits maillages réunis.
+pub(crate) fn load_scene_model(path: &Path) -> Result<ModelData, se_render::RenderError> {
+    load_model_data(path).map(ModelData::joined)
+}
+
 /// Décode en parallèle (fils de [`se_core::par_map`]) les modèles `paths`, dans l'ordre.
 /// Les textures passent par le cache des assets préparés s'il est actif.
 #[must_use]
 pub fn decode_models_parallel(paths: &[PathBuf]) -> Vec<Result<ModelData, se_render::RenderError>> {
-    se_core::par_map(paths, 1, |_, path| load_model_data(path))
+    se_core::par_map(paths, 1, |_, path| load_scene_model(path))
 }
 
 /// Moteur de rendu qui accepte des champs d'occurrences (fenêtre ou hors écran).
@@ -632,6 +639,7 @@ impl SceneModels {
             rain: crate::rain_view::RainView::default(),
             plants: crate::plants_view::PlantsView::default(),
             panels: crate::world_panels::PanelImages::default(),
+            part_labels: crate::part_labels::LabelImages::default(),
         }
     }
 
@@ -1132,6 +1140,8 @@ pub struct Scene3d {
     pub camera: Option<Camera3d>,
     /// Phase 131 : vues des joueurs en écran partagé (vide : une seule vue, `camera`).
     pub views: Vec<(se_render::ViewRect, Camera3d)>,
+    /// Phase 210 : appareil photo réel porté par la caméra de la scène.
+    pub photo: Option<se_ecs::PhotoCamera>,
     /// Soleil (celui par défaut si la scène n'a pas de `DirectionalLight`).
     pub light: DirectionalLight,
     /// Modèles à dessiner, dans l'ordre de la scène.
@@ -1156,6 +1166,8 @@ pub struct Scene3d {
     pub flesh: crate::flesh_view::FleshFrame,
     /// Roues de `instances` qui tournent.
     pub(crate) wheels: Vec<crate::damage_view::Rolling>,
+    /// Noms des pièces de mécanique à écrire sur l'image (phase 183).
+    pub part_labels: Vec<crate::damage_view::PartLabel>,
     /// Lampes de `point_lights` portées par une voiture : place, voiture, rang sur elle.
     pub(crate) car_lamps: Vec<(usize, se_ecs::entity::Entity, u8)>,
     /// Poids de blend shapes (`Frame3d::morph_weights`).
@@ -1874,6 +1886,7 @@ where
     let origin = models.origin;
     let mut scene = Scene3d {
         camera: None,
+        photo: None,
         views: Vec::new(),
         light: DirectionalLight::default(),
         instances: Vec::new(),
@@ -1887,6 +1900,7 @@ where
         characters: Vec::new(),
         joint_palette: Vec::new(),
         wheels: Vec::new(),
+        part_labels: Vec::new(),
         car_lamps: Vec::new(),
         morph_weights: Vec::new(),
         flesh: crate::flesh_view::FleshFrame::default(),
@@ -2184,7 +2198,10 @@ where
         let transform = interpolated_transform3d(&entity, alpha).unwrap_or_default();
         if let Some(camera) = entity.get::<se_ecs::Camera3d>() {
             let camera = to_render_camera(&transform, camera, origin);
-            scene.camera.get_or_insert(camera);
+            if scene.camera.is_none() {
+                scene.camera = Some(camera);
+                scene.photo = entity.get().cloned();
+            }
             scene.views.push((view.rect, camera));
         }
     }
@@ -2289,6 +2306,7 @@ where
             && let Some(camera) = entity_ref.get::<se_ecs::Camera3d>()
         {
             scene.camera = Some(to_render_camera(&place, camera, origin));
+            scene.photo = entity_ref.get().cloned();
         }
         if scene.settings.is_none()
             && let Some(settings) = entity_ref.get::<RenderSettings>()
@@ -2798,7 +2816,7 @@ fn apply_ray_tracing_mode(post: &mut PostSettings, quality: Option<&se_ecs::Adva
 fn window_loader(
     renderer: &mut WindowRenderer,
 ) -> impl FnMut(&Path) -> Result<ModelId, se_render::RenderError> + '_ {
-    |path| load_model_data(path).and_then(|model| renderer.load_model(&model))
+    |path| load_scene_model(path).and_then(|model| renderer.load_model(&model))
 }
 
 /// Dessine la scène 3D du monde dans la fenêtre.
@@ -3151,7 +3169,7 @@ pub fn extract_window(
     let (w, h) = renderer.size();
     let aspect = w.max(1) as f32 / h.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
-    let camera = scene.camera_or_framing(three, aspect);
+    let mut camera = scene.camera_or_framing(three, aspect);
     scene.map_wind(world, camera.position);
     let mut post = prepare_post(
         world,
@@ -3160,6 +3178,13 @@ pub fn extract_window(
         &models.asset_root,
         (scene.settings.as_ref(), scene.quality.as_ref()),
     );
+    // En écran partagé, chaque joueur garde une image nette.
+    if scene.views.is_empty()
+        && let Some(photo) = crate::photo_camera::chosen(world, &scene, true)
+    {
+        let lens = (&mut camera, aspect);
+        crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
+    }
     crate::detail_budget::follow(world, &mut post, three.profile());
     let settings = FrameSettings {
         post,
@@ -3183,11 +3208,18 @@ pub fn extract_window(
         renderer.gpu_and_renderer_3d()?,
         (&cameras, (w, h), dt),
     )?;
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let movers = scene.movers();
     // Les images intermédiaires (phase 122) déplacent ces listes ; [`WindowFrame::recycle`]
@@ -3249,32 +3281,69 @@ pub fn render_offscreen(
     models: &mut SceneModels,
     view: (Option<Vec3>, Option<Vec3>),
 ) -> Result<se_render::ImageData> {
-    offscreen_frame(
-        renderer,
-        size,
-        engine,
-        models,
-        view,
-        (true, false),
-        |r, rects, f| match f {
-            [frame] if frame.post.anti_aliasing == se_render::AntiAliasing::Taa => {
-                r.draw_3d(frame)?;
-                // Seule, une image n'a qu'un point par pixel : un joint de tôle devenait une ligne
-                // de points. Le temps et les objets restent figés pendant la suite.
-                let mut next = frame.clone();
-                next.continuous = true;
-                next.dt = 0.0;
-                next.movers = &[];
-                for _ in 2..CAPTURE_FRAMES {
-                    r.draw_3d(&next)?;
-                    r.gpu().wait_idle()?;
-                }
-                r.render_3d(&next)
+    // Phase 210 : une pose dure. La photo d'un objet qui bouge a besoin de deux instants : la
+    // scène au tick d'avant, affinée, puis une image au tick en cours.
+    let blurred = {
+        let world = &mut engine.world;
+        let scene = world.query::<&se_ecs::PhotoCamera>().iter(world).next();
+        let scene = scene.filter(|_| view.0.is_none());
+        let asked = world
+            .get_resource::<se_ecs::PhotoRequest>()
+            .map(|r| &r.camera);
+        asked.or(scene).is_some_and(|c| c.enabled && c.motion_blur)
+    };
+    let shot = Shot {
+        moment: blurred.then_some(0.0),
+        ..Shot::ISOLATED
+    };
+    let mut image = offscreen_frame(renderer, size, engine, models, view, shot, settled)?;
+    if blurred {
+        let shot = Shot {
+            moment: Some(1.0),
+            ..Shot::GAME
+        };
+        image = offscreen_frame(
+            renderer,
+            size,
+            engine,
+            models,
+            view,
+            shot,
+            |r, rects, f| match f {
+                [frame] => r.render_3d(frame),
+                frames => r.render_split_3d(rects, frames),
+            },
+        )?;
+    }
+    let (gpu, three) = renderer.gpu_and_renderer_3d()?;
+    crate::photo_camera::publish(&mut engine.world, gpu, three);
+    Ok(image)
+}
+
+/// Image isolée ; avec l'anticrénelage temporel, affinée comme devant un joueur immobile.
+fn settled(
+    r: &mut OffscreenRenderer,
+    rects: &[se_render::ViewRect],
+    frames: &[se_render::Frame3d<'_>],
+) -> Result<se_render::ImageData, se_render::RenderError> {
+    match frames {
+        [frame] if frame.post.anti_aliasing == se_render::AntiAliasing::Taa => {
+            r.draw_3d(frame)?;
+            // Seule, une image n'a qu'un point par pixel : un joint de tôle devenait une ligne de
+            // points. Le temps et les objets restent figés pendant la suite.
+            let mut next = frame.clone();
+            next.continuous = true;
+            next.dt = 0.0;
+            next.movers = &[];
+            for _ in 2..CAPTURE_FRAMES {
+                r.draw_3d(&next)?;
+                r.gpu().wait_idle()?;
             }
-            [frame] => r.render_3d(frame),
-            frames => r.render_split_3d(rects, frames),
-        },
-    )
+            r.render_3d(&next)
+        }
+        [frame] => r.render_3d(frame),
+        frames => r.render_split_3d(rects, frames),
+    }
 }
 
 /// Comme [`render_offscreen`], en path tracing (phase 24 ; GPU à ray tracing matériel).
@@ -3295,7 +3364,7 @@ pub fn render_offscreen_path_traced(
         engine,
         models,
         view,
-        (true, false),
+        Shot::ISOLATED,
         |r, _, f| r.render_3d_path_traced(&f[0], settings),
     )
 }
@@ -3323,7 +3392,7 @@ pub fn compare_offscreen(
         engine,
         models,
         view,
-        (true, false),
+        Shot::ISOLATED,
         |r, _, f| r.compare_with_reference(&f[0], settings, compare),
     )
 }
@@ -3346,7 +3415,7 @@ pub fn draw_offscreen(
         engine,
         models,
         view,
-        (true, true),
+        Shot::GAME,
         |r, _, f| r.draw_3d(&f[0]),
     )
 }
@@ -3373,7 +3442,7 @@ pub fn with_offscreen_frame<T>(
         engine,
         models,
         view,
-        (true, true),
+        Shot::GAME,
         |r, _, f| run(r, &f[0]),
     )
 }
@@ -3449,7 +3518,10 @@ pub fn draw_stereo(
         engine,
         models,
         view,
-        (false, true),
+        Shot {
+            strict: false,
+            ..Shot::GAME
+        },
         |r, _, f| {
             let near = |c: Camera3d| c.moved((-f[0].origin).as_vec3());
             let (cameras, center) = (cameras.map(near), near(center));
@@ -3481,21 +3553,53 @@ pub fn draw_stereo(
     )
 }
 
-/// `strict` : une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
+/// Façon de dessiner une image hors écran.
+#[derive(Debug, Clone, Copy)]
+struct Shot {
+    /// Une animation ou un shader fautif arrête la capture au lieu d'être ignoré.
+    strict: bool,
+    /// Suite de l'image précédente.
+    continuous: bool,
+    /// Phase 210 : instant entre les deux derniers ticks (0 à 1), pour dessiner le mouvement
+    /// d'un tick entier. `None` : l'instant du moteur.
+    moment: Option<f32>,
+}
+
+impl Shot {
+    const ISOLATED: Self = Self {
+        strict: true,
+        continuous: false,
+        moment: None,
+    };
+    const GAME: Self = Self {
+        continuous: true,
+        ..Self::ISOLATED
+    };
+}
+
 fn offscreen_frame<T>(
     renderer: &mut OffscreenRenderer,
     size: (u32, u32),
     engine: &mut se_core::Engine,
     models: &mut SceneModels,
     (eye, look_at): (Option<Vec3>, Option<Vec3>),
-    (strict, continuous): (bool, bool),
+    shot: Shot,
     render: impl FnOnce(
         &mut OffscreenRenderer,
         &[se_render::ViewRect],
         &[se_render::Frame3d<'_>],
     ) -> Result<T, se_render::RenderError>,
 ) -> Result<T> {
-    let alpha = engine.alpha();
+    let Shot {
+        strict,
+        continuous,
+        moment,
+    } = shot;
+    let alpha = moment.unwrap_or_else(|| engine.alpha());
+    let dt = match moment {
+        None => 1.0 / 60.0,
+        Some(_) => (engine.world.get_resource::<se_core::FixedStep>()).map_or(0.05, |s| s.0),
+    };
     // Un point de vue à bord est vu depuis le vaisseau (phase 170).
     let mut seen = |p: Vec3| se_space::view::free_view(&mut engine.world, p.as_dvec3(), alpha);
     let (eye, look_at) = (eye.map(&mut seen), look_at.map(&mut seen));
@@ -3513,7 +3617,7 @@ fn offscreen_frame<T>(
         sync_maille(&mut engine.world, models, gpu, three)?;
     }
     let mut load =
-        |path: &Path| load_model_data(path).and_then(|model| renderer.load_model(&model));
+        |path: &Path| load_scene_model(path).and_then(|model| renderer.load_model(&model));
     models.watched_from = eye;
     let scene = collect_3d(
         &mut engine.world,
@@ -3569,7 +3673,7 @@ fn offscreen_frame<T>(
     }
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
-    let post = prepare_post(
+    let mut post = prepare_post(
         &mut engine.world,
         gpu,
         three,
@@ -3599,10 +3703,16 @@ fn offscreen_frame<T>(
         // Point de vue libre : une seule vue.
         scene.views.clear();
     }
+    if scene.views.is_empty()
+        && let Some(photo) = crate::photo_camera::chosen(&engine.world, &scene, eye.is_none())
+    {
+        let (world, lens) = (&mut engine.world, (&mut camera, aspect));
+        crate::photo_camera::apply(world, three, &scene, &photo, lens, &mut post);
+    }
     scene.map_wind(&mut engine.world, camera.position);
     let frame = FrameSettings {
         post,
-        dt: 1.0 / 60.0,
+        dt,
         continuous,
         ahead: 0.0,
         // Capture : échelle fixe (pas de résolution dynamique hors écran).
@@ -3639,11 +3749,18 @@ fn offscreen_frame<T>(
     if eye.is_none() {
         watch_liquids(&mut engine.world, &cameras, scene.origin, size);
     }
-    let panels = models.panels.prepare(
+    let mut panels = models.panels.prepare(
         &mut engine.world,
         &models.asset_root,
         renderer,
         (&cameras, scene.origin, alpha),
+    );
+    models.part_labels.add(
+        &scene.part_labels,
+        &engine.world,
+        &models.asset_root,
+        renderer,
+        (&cameras, &mut panels),
     );
     let frames = scene.frames(&views, &instances, (&agents, &movers), &panels, &frame);
     let rects: Vec<_> = views.iter().map(|(rect, _)| *rect).collect();

@@ -13,7 +13,7 @@ pub use check::{
     engine_orders, spectrum_peak,
 };
 pub use design::{ENGINE_SOUND_PRESETS, EngineLayout, EngineSound, MAX_CYLINDERS};
-pub use drive::{EarGearbox, EngineDrive, TyreGround};
+pub use drive::{EarGearbox, EngineDrive, MotorFaults, TyreGround};
 pub(crate) use live::{LiveData, LiveShared};
 pub use synth::{MotorState, Synth};
 pub use tyres::{TYRES, TyreNoise};
