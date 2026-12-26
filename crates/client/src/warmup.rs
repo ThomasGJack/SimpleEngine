@@ -10,7 +10,7 @@
 //! La barre et l'image hors écran passent dans la même file du GPU. Sur un téléphone lent, cette
 //! image dure plusieurs secondes : la barre s'arrête alors ([`GpuTaken`]), et la fenêtre répond.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,7 @@ use se_render::{
     Camera2d, FrameStatus, GpuContext, ImageData, Renderer3d, Sprite, TextureId, WindowRenderer,
 };
 
+use crate::shader_cache::ShaderCache;
 use crate::view3d::{self, SceneModels, WindowFrame};
 
 /// Attente la plus longue des modèles avant chaque image de préparation, et nombre d'images : un
@@ -33,6 +34,9 @@ const SETTINGS_PATIENCE: Duration = Duration::from_secs(1);
 /// Shaders compilés à la fois sur un téléphone. Sur un Galaxy S22, tous les cœurs ensemble
 /// montaient à 2,8 Go, et le pilote fermait le jeu faute de mémoire.
 const PHONE_SHADERS: usize = 2;
+
+/// Délai avant d'enregistrer aussi les shaders compilés pendant le début de la partie.
+const LATE_SHADERS: Duration = Duration::from_secs(40);
 
 /// Le jeu tourne sur un téléphone, ou doit s'y comporter comme (`SE_WARMUP=1`, pour essayer) :
 /// une seule fenêtre, et rien de long sur le fil des événements.
@@ -96,6 +100,8 @@ pub struct Warmup {
     /// La compilation des shaders est lancée.
     compiling: bool,
     gpu_taken: GpuTaken,
+    /// Shaders gardés d'un lancement à l'autre (téléphone).
+    kept: Arc<OnceLock<Option<ShaderCache>>>,
     spent: Spent,
 }
 
@@ -121,7 +127,11 @@ impl Warmup {
                 if like_a_phone() {
                     se_render::limit_shader_threads(PHONE_SHADERS);
                 }
-                let open = move || Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO));
+                let shaders = Arc::clone(&self.kept);
+                let open = move || {
+                    let _ = shaders.set(ShaderCache::open(&gpu));
+                    Ok((Renderer3d::new(&gpu, format)?, Duration::ZERO))
+                };
                 Step::Opening(spawn(open)?, Instant::now())
             }
             Step::Opening(job, since) if job.is_finished() => {
@@ -143,6 +153,7 @@ impl Warmup {
                     if self.rounds == ROUNDS || (self.rounds > 0 && content == self.drawn) {
                         let backend = format!("{:?}", renderer.gpu().adapter.get_info().backend);
                         println!("{}", self.spent.report(self.rounds, &backend));
+                        self.keep_shaders()?;
                         Step::Ready
                     } else {
                         self.rounds += 1;
@@ -173,6 +184,25 @@ impl Warmup {
         self.draw_waiting(renderer, dt.as_secs_f32())?;
         std::thread::sleep(Duration::from_millis(15));
         Ok(true)
+    }
+
+    /// Enregistre les shaders compilés sur un autre fil, puis ceux que la partie a encore demandés.
+    fn keep_shaders(&self) -> Result<()> {
+        if !matches!(self.kept.get(), Some(Some(_))) {
+            return Ok(());
+        }
+        let kept = Arc::clone(&self.kept);
+        std::thread::Builder::new()
+            .name("shaders gardés".to_owned())
+            .spawn(move || {
+                if let Some(Some(shaders)) = kept.get() {
+                    shaders.save();
+                    std::thread::sleep(LATE_SHADERS);
+                    shaders.save();
+                }
+            })
+            .context("fil d'enregistrement des shaders impossible à créer")?;
+        Ok(())
     }
 
     /// Le GPU a été perdu : tout est à refaire.

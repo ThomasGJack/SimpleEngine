@@ -132,7 +132,9 @@ impl GpuContext {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
             // Phase 63 : horodatages GPU (profileur) quand l'adaptateur les gère.
+            // Phase 147 : shaders gardés d'un lancement à l'autre sur téléphone.
             required_features: base_features
+                | (adapter.features() & wgpu::Features::PIPELINE_CACHE)
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY),
             required_limits: base_limits,
             ..Default::default()

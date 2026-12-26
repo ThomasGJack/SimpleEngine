@@ -32,6 +32,7 @@ Notes courtes, en français et en anglais : [`docs/versions/0.2.3.md`](docs/vers
 
 ### Corrigé
 - **Les jeux Android se lancent sur un vrai téléphone.** Ils se fermaient dès l'ouverture : une fonction du compilateur, propre aux processeurs arm64, manquait dans le moteur. L'émulateur, qui tourne sur un autre processeur, ne le montrait pas. Une fonction manquante arrête maintenant la fabrication du jeu.
+- **Un jeu 3D se relance en 1 seconde sur téléphone, au lieu de 20** (Galaxy S22). Chaque lancement recompilait tous ses shaders ; ils sont maintenant gardés après le premier.
 - **Les jeux 3D se chargent sur téléphone.** Ils se fermaient après une minute, faute de mémoire : le moteur préparait d'avance tous ses shaders, sur tous les cœurs à la fois. Il ne prépare plus que ceux de la scène, deux à la fois. Au même essai sur PC, le chargement passe de 59 à 13 secondes et de 3,6 à 1,1 Go.
 - **Un jeu Android occupe tout l'écran.** Les boutons du système restaient affichés au bord ; un glissement depuis le bord les remontre un instant.
 - **Jeux en ligne sur un serveur occupé.** Le chargement d'un script et son `on_start` ont maintenant 2 secondes au lieu de 0,25 : coupés trop tôt, ils laissaient une partie sans règles, où aucun point n'était compté.

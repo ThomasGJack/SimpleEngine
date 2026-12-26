@@ -1467,7 +1467,7 @@ pub const TECH_GUIDES: &[TechGuide] = &[
         recipe: &[
             step(
                 "write_script",
-                r#"{"path": "borne.luau", "content": "function on_enter(self: number, other: number)\n    local lampe = entity.part(self, \"lampe\")\n    if lampe ~= nil then\n        entity.patch(lampe, \"PointLight\", { intensity = 40 })\n    end\nend\n"}"#,
+                r#"{"path": "borne.luau", "source": "function on_enter(self: number, other: number)\n    local lampe = entity.part(self, \"lampe\")\n    if lampe ~= nil then\n        entity.patch(lampe, \"PointLight\", { intensity = 40 })\n    end\nend\n"}"#,
                 "Le script d'abord : il retrouve les parties de son objet par leur nom.",
             ),
             step(

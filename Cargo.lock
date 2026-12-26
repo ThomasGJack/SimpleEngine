@@ -5623,6 +5623,7 @@ dependencies = [
  "jni",
  "ndk-sys",
  "se_input",
+ "wgpu",
  "winit",
 ]
 

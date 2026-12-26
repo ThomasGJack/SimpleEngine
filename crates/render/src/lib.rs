@@ -74,8 +74,6 @@ pub use se_color::{
 pub use split::{MAX_SPLIT_VIEWS, SPLIT_GAP, SplitDraw, SplitView, ViewRect};
 pub use sprite::{Sprite, SpriteArc, SpriteRenderer};
 pub use texture::{ImageData, TextureId, Upload, decode_hdr_file};
-#[cfg(not(target_arch = "wasm32"))]
-pub use three::limit_shader_threads;
 pub use three::{
     AIR_HEAT_CAPACITY, ENGINE_PER_LUX, FUEL_HEAT, GROUND_PATCH_SIDE, GasState, GroundPatch,
     MAX_EFFECT_OBSTACLES, MAX_VOLUMES, Obstacle, ObstacleShape, ParticleReport, VOLUME_STEP,
@@ -141,6 +139,8 @@ pub use three::{
 };
 pub use three::{HLOD_CELL, LodBuild, LodLevel, build_lods, hlod_cell, simplify_mesh};
 pub use three::{MAX_PANEL_SIZE, Panel3d, PanelId};
+#[cfg(not(target_arch = "wasm32"))]
+pub use three::{limit_shader_threads, use_pipeline_cache};
 pub use window::{FrameStatus, WindowRecovery, WindowRenderer};
 
 /// Dessin fourni par un autre crate (ex. `se_render2d`) : reçoit le contexte GPU,

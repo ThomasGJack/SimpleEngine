@@ -16,6 +16,7 @@ client = { path = "../client", default-features = false }
 # Même version qu'android-activity : lire l'état de l'activité Java.
 jni = "0.22"
 se_input.workspace = true
+wgpu.workspace = true
 # Capteurs du téléphone : winit ne les donne pas. Déjà utilisé par android-activity.
 ndk-sys = "0.6"
 winit = { workspace = true, features = ["android-native-activity"] }

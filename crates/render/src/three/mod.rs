@@ -136,7 +136,7 @@ pub use nature::{
 pub(crate) use panels::PanelRenderer;
 pub use panels::{MAX_PANEL_SIZE, Panel3d, PanelId};
 #[cfg(not(target_arch = "wasm32"))]
-pub use pipelines::limit_shader_threads;
+pub use pipelines::{limit_shader_threads, use_pipeline_cache};
 pub use post::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
     EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
