@@ -41,7 +41,12 @@ impl Photo {
     /// Clarté moyenne (0 à 255).
     fn mean(&self) -> f64 {
         let data = self.image.rgba();
-        data.chunks_exact(4).map(|p| f64::from(p[1])).sum::<f64>() / (data.len() / 4) as f64
+        data.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| f64::from(p[1]))
+            .sum::<f64>()
+            / (data.len() / 4) as f64
     }
 }
 

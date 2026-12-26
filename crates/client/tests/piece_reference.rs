@@ -70,7 +70,12 @@ fn the_eye_reads_the_room_by_day_and_by_night() {
         };
         let image = with_room_set(&mut r, &assets(), room, (SIZE, &set), shot).unwrap();
         let data = image.rgba();
-        data.chunks_exact(4).map(|p| f64::from(p[1])).sum::<f64>() / (data.len() / 4) as f64
+        data.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| f64::from(p[1]))
+            .sum::<f64>()
+            / (data.len() / 4) as f64
     };
     let (day, night) = (shown(DAY), shown(NIGHT));
     assert!((60.0..200.0).contains(&day), "jour {day}");
