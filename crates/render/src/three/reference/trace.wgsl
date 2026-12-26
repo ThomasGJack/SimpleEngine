@@ -106,6 +106,8 @@ struct Instance {
 //#kept
 
 const PI: f32 = 3.14159265;
+const TRY_NOAIM: bool = false;
+const TRY_AIMONE: bool = false;
 const FAR: f32 = 100000.0;
 const MASK_OPAQUE: u32 = 1u;
 const MASK_TRANSPARENT: u32 = 2u;
@@ -1273,27 +1275,21 @@ fn lobe_find(s: Point, i: u32) -> Lobe {
     return lobe;
 }
 
-// Rebond dont la lumière dira d'où elle vient. Poids : lumière revenue, une fois la direction tirée.
-struct Aimed {
-    position: vec3<f32>,
-    normal: vec3<f32>,
-    dir: vec3<f32>,
-    gain: vec3<f32>,
-};
-
-fn lobe_add(a: Aimed, i: u32, light: vec3<f32>) {
+// Note que le rebond parti de `position` (normale `n`) vers `dir` a trouvé cette lumière. `gain` : part
+// que la surface en renvoie, une fois la direction tirée.
+fn lobe_add(position: vec3<f32>, n: vec3<f32>, dir: vec3<f32>, gain: f32, i: u32, light: vec3<f32>) {
     // Au carré : ce qui fait le grain, ce sont les tirages rares et très clairs.
-    let back = luminance(finite_or_zero(a.gain * light)) / daylight_scale();
+    let back = gain * luminance(finite_or_zero(light)) / daylight_scale();
     let weight = min(back * back * LOBE_WEIGHT, LOBE_HEAVIEST);
     let units = u32(max(weight, 0.0) + rand());
     if units == 0u {
         return;
     }
-    let at = cache_find(cache_place(a.position, a.normal, cache_size(a.position) * LOBE_CELL, 2u + i), true);
+    let at = cache_find(cache_place(position, n, cache_size(position) * LOBE_CELL, 2u + i), true);
     if at == CACHE_NONE || atomicLoad(&cache[at + 4u]) >= CACHE_FULL * 16u {
         return;
     }
-    let v = vec3<u32>((a.dir * 0.5 + 0.5) * CACHE_SCALE * f32(units) + 0.5);
+    let v = vec3<u32>((dir * 0.5 + 0.5) * CACHE_SCALE * f32(units) + 0.5);
     atomicAdd(&cache[at + 1u], v.x);
     atomicAdd(&cache[at + 2u], v.y);
     atomicAdd(&cache[at + 3u], v.z);
@@ -1363,11 +1359,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
     var answered = false;
     var answer = vec3<f32>(0.0);
     // Lumière du chemin en arrivant au premier rebond, et ce qu'il en revient à la caméra.
-    var aimed: Aimed;
-    // 1 : un rebond attend de savoir s'il finit dans le ciel ; 2 : il a touché une surface.
-    var aim_state = 0u;
-    var aim_through = vec3<f32>(1.0);
-    var aim_before = vec3<f32>(0.0);
+    // Rebond qui attend de savoir ce qu'il trouve : part renvoyée par la surface d'où il part (0 : aucun).
+    var aim_gain = 0.0;
     var bounce_before = vec3<f32>(0.0);
     var bounce_through = vec3<f32>(1.0);
     var awaiting = false;
@@ -1388,9 +1381,8 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 leaving = first.glass && hit.found;
             }
             if !hit.found {
-                if aim_state == 1u {
-                    lobe_add(aimed, 0u, sky(dir));
-                    aim_state = 0u;
+                if aim_gain > 0.0 {
+                    lobe_add(from_point, from_normal, dir, aim_gain, 0u, sky(dir));
                 }
                 if REUSE && awaiting {
                     found.usable = true;
@@ -1444,11 +1436,6 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                 }
             }
             let is_first = !first.seen;
-            if aim_state == 1u && !is_glass(s) {
-                aim_state = 2u;
-                aim_through = through;
-                aim_before = radiance;
-            }
             if is_first {
                 first.seen = true;
                 first.glass = is_glass(s);
@@ -1519,6 +1506,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                         first.reflected_t = 0.0;
                     }
                     dir = reflect(dir, h);
+                    aim_gain = 0.0;
                     if dot(dir, s.geometric) <= 0.0 {
                         break;
                     }
@@ -1534,6 +1522,9 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
                     }
                     if dot(refracted, s.geometric) >= 0.0 {
                         break;
+                    }
+                    if !s.thin {
+                        aim_gain = 0.0;
                     }
                     dir = normalize(refracted);
                     through *= sqrt(s.base);
@@ -1624,18 +1615,19 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             through_mirror = is_first && m.roughness < 0.15;
             lobes[0].part = 0.0;
             lobes[1].part = 0.0;
-            let aims = aiming && bounce < LOBE_BOUNCES && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
+            let aims = !TRY_NOAIM && aiming && bounce < select(LOBE_BOUNCES, 1u, TRY_AIMONE) && m.roughness >= LOBE_ROUGHNESS && s.metallic < 0.5;
             if aims {
                 lobes[0] = lobe_find(s, 0u);
                 lobes[1] = lobe_find(s, 1u);
             }
             splitting = split_here;
-            radiance += through * (direct_ideal(s, v, ideal) + direct_emitters(s, v, m));
+            let struck = direct_ideal(s, v, ideal) + direct_emitters(s, v, m);
+            radiance += through * struck;
             splitting = false;
-            if aim_state == 2u {
+            if aim_gain > 0.0 {
                 // Lumière que la surface touchée renvoie du premier coup.
-                lobe_add(aimed, 1u, (radiance - aim_before) / max(aim_through, vec3<f32>(1e-6)));
-                aim_state = 0u;
+                lobe_add(from_point, from_normal, dir, aim_gain, 1u, struck);
+                aim_gain = 0.0;
             }
             if cached && mirrored && !is_glass(s) && s.roughness >= WIDE_ROUGHNESS && s.metallic < 0.5 {
                 // Une boule de chrome montre en quelques pixels toute une pièce, dont des murs que rien
@@ -1721,8 +1713,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
             }
             let gain = material_eval(m, s, v, l) / pdf;
             if aims {
-                aimed = Aimed(s.position, s.geometric, l, gain);
-                aim_state = 1u;
+                aim_gain = luminance(gain);
             }
             through *= gain;
             let strongest = max(through.r, max(through.g, through.b));
@@ -1767,7 +1758,7 @@ fn path(origin_in: vec3<f32>, dir_in: vec3<f32>) -> vec3<f32> {
         awaiting = false;
         deposit_count = 0u;
         answered = false;
-        aim_state = 0u;
+        aim_gain = 0.0;
         // Tirages sans lien avec ceux de l'autre chemin.
         spread_seed = hash_u(spread_seed);
         spread_bounce = 0u;

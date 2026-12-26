@@ -370,13 +370,13 @@ fn recent(p: vec2<i32>, g: Guide, world: vec3<f32>) -> Recent {
     var m2 = vec2<f32>(0.0);
     for (var y = -2; y <= 2; y++) {
         for (var x = -2; x <= 2; x++) {
-            let q = neighbour(p, vec2<i32>(x, y), g, world);
-            if q.same <= 0.5 {
+            // Pixel laissé de côté par `cs_plan`, le plus souvent : écarté avant tout calcul.
+            let d = textureLoad(diffuse_tex, p + vec2<i32>(x, y), 0);
+            if d.a < 0.0 {
                 continue;
             }
-            let d = textureLoad(diffuse_tex, q.p, 0);
-            // Pixel laissé de côté par `cs_plan`.
-            if d.a < 0.0 {
+            let q = neighbour(p, vec2<i32>(x, y), g, world);
+            if q.same <= 0.5 {
                 continue;
             }
             let l = vec2<f32>(luminance(d.rgb), luminance(textureLoad(specular_tex, q.p, 0).rgb));

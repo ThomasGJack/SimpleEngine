@@ -648,6 +648,7 @@ impl PathLight {
                 output: [diffuse, specular, state],
             },
         );
+        timer.mark(encoder, "éclairage ultra : débruitage, mémoire");
         if req.denoise {
             let mut read = [diffuse, specular];
             for pass in 0..=steps.len() as u32 {
@@ -667,6 +668,9 @@ impl PathLight {
                 };
                 self.filter((gpu, encoder), pipeline, t, slot, &filter);
                 read = [a, b];
+                if pass < 2 {
+                    timer.mark(encoder, ["éclairage ultra : débruitage, variance", "éclairage ultra : débruitage, passage 1"][pass as usize]);
+                }
             }
         }
         timer.mark(encoder, "éclairage ultra : débruitage");
