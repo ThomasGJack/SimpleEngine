@@ -5,6 +5,7 @@
 //! même type ne sont envoyés qu'une fois au GPU. Capot fermé et sans vue, rien n'est calculé.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -19,7 +20,9 @@ use se_render::{
 };
 use se_vehicle::mechanism::motion::Blur;
 use se_vehicle::mechanism::names::label;
-use se_vehicle::mechanism::works::{EnginePlan, GearPlan, Group, Place, Solid, Stroke, Works};
+use se_vehicle::mechanism::works::{
+    EnginePlan, Finish, GearPlan, Group, Place, Solid, Stroke, Works,
+};
 use se_vehicle::mechanism::{Around, Mechanism, Part};
 use se_vehicle::{Vehicle, VehicleEquipment, VehicleMechanics, mechanics};
 
@@ -39,8 +42,16 @@ const PIXEL: f32 = 0.0011;
 const GHOST: [f32; 4] = [0.16, 0.165, 0.175, 0.16];
 /// Tubes d'échappement quand rien ne demande à voir dedans.
 const PIPE: [f32; 4] = [0.2, 0.175, 0.155, 1.0];
+const CLEAR_PIPE: [f32; 4] = [0.2, 0.175, 0.155, 0.28];
 /// Pièces traversées par le couple.
 const FLOW: ([f32; 4], [f32; 3]) = ([0.9, 0.17, 0.012, 1.0], [0.1, 0.016, 0.0]);
+/// Images où une pièce ne bouge pas dans son moteur avant d'être réunie à ses voisines, et où leur
+/// liste reste la même.
+const CALM: u32 = 20;
+/// Une pièce qui repart à chaque fois attend de plus en plus, jusqu'à ce nombre d'images.
+const RESTLESS: u32 = 2_000;
+/// Images sans servir avant qu'un groupe de pièces réunies rende sa place.
+const IDLE: u64 = 300;
 /// Noms affichés au plus.
 const LABELS: usize = 40;
 
@@ -64,10 +75,102 @@ struct Pending {
     job: Receiver<Arc<Works>>,
 }
 
+/// Place d'une pièce dans son moteur, tant qu'elle n'en bouge pas.
+#[derive(Clone, Copy, Default)]
+struct Calm {
+    at: Mat4,
+    swept: bool,
+    since: u32,
+    wait: u32,
+}
+
+impl Calm {
+    /// La pièce est en `at` à cette image ; vrai si elle n'a pas bougé depuis assez longtemps.
+    fn follow(&mut self, at: Mat4, swept: bool) -> bool {
+        if self.swept == swept && self.at.abs_diff_eq(at, 2e-4) {
+            self.since += 1;
+        } else {
+            // Arrondie : deux voitures au même réglage partagent leurs pièces réunies.
+            let round = |v: f32| (v * 1e4).round() * 1e-4 + 0.0;
+            self.at = Mat4::from_cols_array(&at.to_cols_array().map(round));
+            self.swept = swept;
+            self.since = 0;
+            self.wait = (self.wait * 2).clamp(CALM, RESTLESS);
+        }
+        self.since >= self.wait
+    }
+}
+
+/// Pièces d'une voiture qui se suivent d'un bloc : celles qui basculent avec le moteur ou non, d'un
+/// groupe, d'une matière.
+struct Bundle {
+    rocks: bool,
+    group: Group,
+    material: Option<MaterialOverride>,
+    /// Rang de la pièce, et son dessin seule ; `None` : trop petite pour se voir.
+    parts: Vec<(usize, Option<ModelInstance>)>,
+}
+
+/// Ce qu'on retient d'une voiture ouverte.
+#[derive(Default)]
+struct Still {
+    key: String,
+    calm: Vec<Calm>,
+    /// Listes de pièces réunies à l'image d'avant, et depuis combien d'images.
+    lists: Vec<(u64, u32)>,
+    used: u64,
+}
+
+/// Pièces réunies en un modèle.
+struct Joined {
+    model: Option<ModelId>,
+    job: Option<Receiver<ModelData>>,
+    used: u64,
+}
+
+/// Réunit des pièces : un maillage par matière.
+fn join(works: &Works, parts: &[(usize, bool, Mat4)]) -> ModelData {
+    let mut groups: Vec<(se_vehicle::models::Mesh, Finish)> = Vec::new();
+    for (index, swept, at) in parts {
+        let Some(piece) = works.pieces.get(*index) else {
+            continue;
+        };
+        let shape = &works.models[piece.shape];
+        let solid = shape.swept.as_ref().filter(|_| *swept);
+        let again = swept
+            .then(|| Mechanism::half_step(&works.rig, *index))
+            .flatten();
+        let places = [Some(*at), again.map(|half| *at * half)];
+        let groups_of = &solid.unwrap_or(&shape.sharp).groups;
+        for (place, (mesh, finish)) in (places.into_iter().flatten())
+            .flat_map(|at| groups_of.iter().map(move |g| (at * piece.rest, g)))
+        {
+            let k = groups.iter().position(|g| g.1 == *finish);
+            let k = k.unwrap_or_else(|| {
+                groups.push((se_vehicle::models::Mesh::default(), *finish));
+                groups.len() - 1
+            });
+            let into = &mut groups[k].0;
+            let first = into.positions.len() as u32;
+            into.positions.extend(
+                (mesh.positions.iter()).map(|p| place.transform_point3((*p).into()).to_array()),
+            );
+            into.normals.extend((mesh.normals.iter()).map(|n| {
+                let turned = place.transform_vector3((*n).into());
+                turned.normalize_or(Vec3::Y).to_array()
+            }));
+            into.indices.extend(mesh.indices.iter().map(|i| i + first));
+        }
+    }
+    model("pièces", &Solid { groups })
+}
+
 /// Mécaniques calculées, partagées par les voitures.
 #[derive(Default)]
 pub(super) struct WorksViews {
     known: HashMap<String, Loaded>,
+    still: HashMap<Entity, Still>,
+    joined: HashMap<u64, Joined>,
     pending: Vec<Pending>,
     /// Pièces de rechange, par chemin ; `None` : fichier illisible.
     spares: HashMap<String, Option<ModelId>>,
@@ -240,6 +343,14 @@ impl WorksViews {
     pub(super) fn begin(&mut self) {
         self.clock += 1;
         self.left = UPLOADS;
+        let now = self.clock;
+        self.still.retain(|_, s| s.used + 2 > now);
+        let free = &mut self.free;
+        self.joined.retain(|_, j| {
+            let keep = j.used + IDLE > now;
+            free.extend(j.model.filter(|_| !keep));
+            keep
+        });
     }
 
     /// Mécanique que montre cette voiture maintenant ; `None` : capot fermé et sans vue, celle de
@@ -374,6 +485,66 @@ impl WorksViews {
         id
     }
 
+    /// Modèle des pièces de `bundle` réunies ; `None` tant que leur liste change ou qu'il n'est pas
+    /// prêt.
+    fn join(
+        &mut self,
+        key: &str,
+        works: &Arc<Works>,
+        still: &Still,
+        bundle: &Bundle,
+        lists: &mut Vec<(u64, u32)>,
+        (gpu, three): &mut (&GpuContext, &mut Renderer3d),
+    ) -> Option<ModelId> {
+        if bundle.parts.len() < 2 {
+            return None;
+        }
+        let mut hash = DefaultHasher::new();
+        key.hash(&mut hash);
+        for (index, _) in &bundle.parts {
+            let calm = &still.calm[*index];
+            (index, calm.swept).hash(&mut hash);
+            calm.at.to_cols_array().map(f32::to_bits).hash(&mut hash);
+        }
+        let hash = hash.finish();
+        let before = still.lists.iter().find(|l| l.0 == hash);
+        let since = before.map_or(0, |l| l.1.saturating_add(1));
+        lists.push((hash, since));
+        let now = self.clock;
+        if let Some(joined) = self.joined.get_mut(&hash) {
+            joined.used = now;
+            if joined.model.is_none()
+                && self.left > 0
+                && let Some(job) = &joined.job
+            {
+                match ready(job, false) {
+                    Ok(None) => {}
+                    Ok(Some(data)) => {
+                        self.left -= 1;
+                        joined.job = None;
+                        joined.model = three.load_dynamic_model(gpu, &data, self.free.pop()).ok();
+                    }
+                    Err(()) => joined.job = None,
+                }
+            }
+            return joined.model;
+        }
+        if since >= CALM {
+            let parts: Vec<_> = (bundle.parts.iter())
+                .map(|(i, _)| (*i, still.calm[*i].swept, still.calm[*i].at))
+                .collect();
+            let works = works.clone();
+            let job = later(move || join(&works, &parts));
+            let joined = Joined {
+                model: None,
+                job,
+                used: now,
+            };
+            self.joined.insert(hash, joined);
+        }
+        None
+    }
+
     /// Dessine les pièces. `body_at` : place de la caisse.
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub(super) fn draw(
@@ -405,6 +576,17 @@ impl WorksViews {
                 spares.insert(name, id);
             }
         }
+        let mut still = self.still.remove(&entity).unwrap_or_default();
+        if still.key != shown.key {
+            still = Still {
+                key: shown.key.clone(),
+                calm: vec![Calm::default(); works.pieces.len()],
+                ..Still::default()
+            };
+        }
+        let rocked = body_at * mechanism.rocked(rig);
+        let frames = [body_at, rocked].map(|f| (f, f.inverse()));
+        let mut bundles: Vec<Bundle> = Vec::new();
         let Some(loaded) = self.known.get(&shown.key) else {
             return;
         };
@@ -444,12 +626,10 @@ impl WorksViews {
             }
             let apart = body_at * Mat4::from_translation(piece.apart * m.exploded);
             let middle = apart.transform_point3(item.pivot);
-            if let Some(eye) = eye {
+            let tiny = eye.is_some_and(|eye| {
                 let far = eye.distance(body_at.inverse().transform_point3(middle));
-                if loaded.reach[piece.shape] < far * PIXEL {
-                    continue;
-                }
-            }
+                loaded.reach[piece.shape] < far * PIXEL
+            });
             let place = apart * mechanism.pose(rig, i, around);
             let dead = item.part.cylinder().is_some_and(|c| m.is_dead(c));
             let mut material = None;
@@ -493,14 +673,22 @@ impl WorksViews {
             };
             // En transparence, les carters ne gardent que leurs reflets.
             if piece.group == Group::Exhaust {
-                if !clear && !m.section {
-                    material = Some(MaterialOverride {
+                // Les gaz se voient à travers les tubes ; sans vue à travers, ils sont pleins.
+                material = Some(if clear || m.section {
+                    MaterialOverride {
+                        shading: ShadingModel::Veil,
+                        base_color: CLEAR_PIPE,
+                        roughness: 0.3,
+                        ..MaterialOverride::default()
+                    }
+                } else {
+                    MaterialOverride {
                         base_color: PIPE,
                         metallic: 0.7,
                         roughness: 0.3,
                         ..MaterialOverride::default()
-                    });
-                }
+                    }
+                });
             } else if piece.half.is_some() && clear && !m.section && m.exploded < 0.02 {
                 material = Some(MaterialOverride {
                     shading: ShadingModel::Veil,
@@ -520,11 +708,44 @@ impl WorksViews {
                 }
                 None => (sharp, piece.rest),
             };
+            // Une pièce qui tourne sur place, floue, ne bouge pas à l'image.
+            let (frame, back) = frames[usize::from(item.rocks)];
+            let mut inside = back * place;
+            let swept = blur == Blur::Swept;
+            if swept && loaded.swept[piece.shape].is_some() {
+                let kept = inside.transform_point3(item.pivot);
+                if inside.transform_vector3(item.axis).dot(item.axis) > 0.999_999 {
+                    inside = Mat4::from_translation(kept - item.pivot);
+                }
+            }
+            let whole = blur != Blur::Ghost
+                && tint == [1.0; 4]
+                && m.exploded == 0.0
+                && !spares.contains_key(item.name.as_str());
+            let place = frame * inside;
+            let bundled = still.calm[i].follow(inside, swept) && whole;
+            if bundled {
+                let alone = (!tiny).then(|| instance(id, place * rest, tint, material));
+                let same = |b: &&mut Bundle| {
+                    (b.rocks, b.group) == (item.rocks, piece.group) && b.material == material
+                };
+                match bundles.iter_mut().find(same) {
+                    Some(bundle) => bundle.parts.push((i, alone)),
+                    None => bundles.push(Bundle {
+                        rocks: item.rocks,
+                        group: piece.group,
+                        material,
+                        parts: vec![(i, alone)],
+                    }),
+                }
+            }
             let mut push = |model| {
                 scene.instances.push(model);
                 scene.entities.push(entity);
             };
-            if blur == Blur::Ghost {
+            if bundled || tiny {
+                // Dessinée plus bas avec ses voisines, ou trop petite.
+            } else if blur == Blur::Ghost {
                 let earlier = ghosts
                     .get_or_insert_with(|| [0.33, 0.66].map(|share| mechanism.earlier(share)));
                 let mut tint = tint;
@@ -538,6 +759,7 @@ impl WorksViews {
                 push(instance(id, place * rest, tint, material));
             }
             if m.labels
+                && !tiny
                 && let Some(text) = label(&item.name)
             {
                 let at = (place * rest).transform_point3(loaded.heart[piece.shape]);
@@ -553,6 +775,25 @@ impl WorksViews {
                 }
             }
         }
+        let mut lists = Vec::with_capacity(bundles.len());
+        for bundle in bundles {
+            let (frame, _) = frames[usize::from(bundle.rocks)];
+            let joined = self.join(&shown.key, &works, &still, &bundle, &mut lists, gpu);
+            if let Some(model) = joined {
+                scene
+                    .instances
+                    .push(instance(model, frame, [1.0; 4], bundle.material));
+                scene.entities.push(entity);
+                continue;
+            }
+            for part in bundle.parts.into_iter().filter_map(|p| p.1) {
+                scene.instances.push(part);
+                scene.entities.push(entity);
+            }
+        }
+        still.lists = lists;
+        still.used = self.clock;
+        self.still.insert(entity, still);
         let labels = named.into_values().map(|(_, l)| l);
         scene.part_labels.extend(labels.take(LABELS));
         let shown = m.focus.is_none_or(|f| f == Group::Exhaust);
@@ -632,5 +873,41 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_part_joins_its_neighbours_once_it_stops_moving() {
+        let mut calm = Calm::default();
+        let at = Mat4::from_translation(Vec3::new(0.1, 0.2, 0.3));
+        let rest = |calm: &mut Calm, at| (0..100).position(|_| calm.follow(at, false));
+        assert_eq!(rest(&mut calm, at), Some(CALM as usize));
+        // Un tremblement invisible ne compte pas, un vrai mouvement repart de zéro, plus patient.
+        assert!(calm.follow(Mat4::from_translation(Vec3::X * 1e-4) * at, false));
+        let moved = Mat4::from_translation(Vec3::X * 0.01) * at;
+        assert_eq!(rest(&mut calm, moved), Some(2 * CALM as usize));
+    }
+
+    /// Réunies, les pièces gardent leurs triangles et leur place ; une chaîne lancée en a deux fois
+    /// plus, pour paraître continue.
+    #[test]
+    fn joined_parts_keep_their_shape_and_place() {
+        let p = se_vehicle::RealCarParams::default();
+        let place = mechanics::place(&p, [None; 4], None);
+        let engine = EnginePlan::of_sound(&se_audio::EngineSound::default());
+        let works = Works::build(engine.as_ref(), &GearPlan::of(&p), &place);
+        let count = |swept| {
+            let chain = |(i, _): &(usize, _)| matches!(works.rig.items[*i].part, Part::Chain(..));
+            let links = works.rig.items.iter().enumerate().filter(chain);
+            let parts: Vec<_> = links.map(|(i, _)| (i, swept, Mat4::IDENTITY)).collect();
+            assert!(parts.len() > 10);
+            let data = join(&works, &parts);
+            data.meshes.iter().map(|m| m.indices.len()).sum::<usize>()
+        };
+        assert_eq!(count(true), 2 * count(false));
+        let head = works.rig.items.iter().position(|i| i.rocks).unwrap();
+        let shift = Vec3::new(0.0, 1.0, 0.0);
+        let bounds = |at| join(&works, &[(head, false, at)]).bounds().unwrap();
+        let (low, _) = bounds(Mat4::IDENTITY);
+        assert!((bounds(Mat4::from_translation(shift)).0 - low).abs_diff_eq(shift, 1e-4));
     }
 }

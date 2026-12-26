@@ -12,7 +12,7 @@ use super::names::{Cams, Link, Part, Pedal};
 use super::rig::{Item, Rig};
 use super::works::GearPlan;
 use super::works::build::LINKS;
-use super::works::plan::{SATELLITE_TEETH, SIDE_TEETH, ball_ratio, cage_ratio};
+use super::works::plan::{BALLS, SATELLITE_TEETH, SIDE_TEETH, ball_ratio, cage_ratio};
 use crate::damage::details::STEERING_RATIO;
 use crate::equipment::{Gearbox, VehicleEquipment, Wipers, share};
 use crate::lights::Turn;
@@ -639,7 +639,13 @@ impl Mechanism {
             Part::Differential => (s.wheel, toothed(&|g| g.last.high, 40.0)),
             Part::SideGear(_) => (s.wheel, f64::from(SIDE_TEETH)),
             Part::Driveshaft(_) | Part::InnerRace(_) => (s.wheel, 1.0),
-            Part::Cage(_) => (s.wheel * cage_ratio(), 11.0),
+            Part::Cage(_) | Part::Ball(..) => (s.wheel * cage_ratio(), BALLS as f64),
+            Part::Chain(chain, _) => {
+                let pitch = rig.chains.get(usize::from(chain)).map_or(1.0, |c| {
+                    f64::from(c.radius) * TAU / f64::from(c.length.max(1e-3))
+                });
+                (s.crank, pitch * LINKS as f64)
+            }
             _ => (0.0, 1.0),
         }
     }
@@ -657,6 +663,33 @@ impl Mechanism {
             Blur::Ghost
         } else {
             Blur::Swept
+        }
+    }
+
+    /// La pièce se confond avec ses voisines, toutes pareilles : maillon ou bille lancés.
+    fn is_lost(&self, rig: &Rig, item: &Item) -> bool {
+        let (turn, same) = self.swing(rig, item);
+        matches!(item.part, Part::Chain(..) | Part::Ball(..)) && turn.abs() * same >= BLURRED * TAU
+    }
+
+    /// Maillon ou bille lancés : de sa place à mi-chemin de la suivante. Dessiné aux deux, le train
+    /// paraît continu.
+    #[must_use]
+    pub fn half_step(rig: &Rig, index: usize) -> Option<Mat4> {
+        let item = rig.items.get(index)?;
+        match item.part {
+            Part::Chain(chain, link) => {
+                let chain = rig.chains.get(usize::from(chain))?;
+                let at = |link: f64| {
+                    chain.link(f64::from(chain.length) * link / LINKS as f64, item.pivot)
+                };
+                Some(at(f64::from(link)).inverse() * at(f64::from(link) + 0.5))
+            }
+            Part::Ball(wheel, _) => {
+                let center = rig.find(Part::Cage(wheel))?.pivot;
+                Some(spin(center, Vec3::X, std::f32::consts::PI / BALLS as f32))
+            }
+            _ => None,
         }
     }
 
@@ -864,6 +897,9 @@ impl Mechanism {
             }
             Part::Ball(wheel, _) => {
                 let w = usize::from(wheel) % 4;
+                if self.is_lost(rig, item) {
+                    return around.hubs[w];
+                }
                 let center = rig.find(Part::Cage(wheel)).map_or(at, |c| c.pivot);
                 around.hubs[w]
                     * spin(center, Vec3::X, wrapped(-self.wheels[w] * cage_ratio()))
@@ -873,7 +909,9 @@ impl Mechanism {
                 rig.chains
                     .get(usize::from(chain))
                     .map_or(Mat4::IDENTITY, |c| {
-                        let along = self.crank * f64::from(c.radius)
+                        let lost = self.is_lost(rig, item);
+                        let crank = if lost { 0.0 } else { self.crank };
+                        let along = crank * f64::from(c.radius)
                             + f64::from(c.length) * f64::from(link) / LINKS as f64;
                         c.link(along, at)
                     })

@@ -3044,6 +3044,8 @@ Lancer 100 systèmes vides prend 0,05 ms sur un fil et 1,44 ms sur quatre fils o
 | Carrosserie transparente | Un voile (`ShadingModel::Veil`) éclairé par le ciel et le soleil seulement, avec son propre dessin ; il ne lance pas les reflets tracés des vitres | Chaque couche était éclairée en entier, pour une part invisible de l'image |
 | Un voile ne dessine que ses faces avant | Chacune compte pour deux ; pistons lancés, gaz et ventilateur sont des voiles aussi | Deux fois moins de couches à trier pour la même image, et plus aucun reflet tracé dans cette vue |
 | Voiture simple au repos | À plus de 8 m, droite et posée depuis 0,5 s, elle redevient un seul modèle : ses roues toutes rondes ne montrent pas leur tour | Les roues à part faisaient refaire les ombres à chaque image : +5,6 % sur cent voitures |
+| Pièces regroupées | Celles qui ne bougent pas depuis 20 images dans leur moteur sont réunies en un modèle par groupe et par matière, calculé hors de l'image ; une pièce lancée qui tourne sur place compte comme immobile, une chaîne ou un roulement lancés sont dessinés deux fois, à mi-pas | 198 objets dans la vue transparente, 79 ensuite : le GPU attendait 0,6 ms que le processeur les envoie |
+| Tubes d'échappement en vue transparente | Un voile, comme les carters | Leur ancien mélange dépendait de l'ordre de dessin, et cachait les gaz |
 | Petits maillages de même matière | Réunis à l'envoi au GPU (`ModelData::joined`), jusqu'à 8 000 sommets et 12 m | Un dessin par matière au lieu d'un par objet |
 | Deux colonnes de noms | Un nom par sorte de pièce, sur la plus proche de l'œil, quarante au plus | Deux cents noms se recouvriraient |
 

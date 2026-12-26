@@ -527,16 +527,15 @@ fn wheel_width(p: &RealCarParams) -> f32 {
 
 /// Roue ronde de la place et de la taille d'un pavé : pneu, flancs et jante en creux.
 fn round_wheel(place: &Part) -> Vec<(Mesh, [f32; 4])> {
-    const SIDES: u32 = 32;
+    const SIDES: u32 = 24;
     let (half, radius) = (place.size.x * 0.5, place.size.y * 0.5);
     let (rim, deep) = (radius * 0.66, half * 0.75);
-    // Contours, d'un bord à l'autre du pneu. Vers la voiture, le flanc et la jante sont plats :
-    // personne ne voit leur creux.
+    // Contours, d'un bord à l'autre du pneu. Vers la voiture, tout est plat : personne ne
+    // voit ce côté de près.
     let out = place.center.x.signum();
     let tyre = [
         (-half, rim),
-        (-half, radius * 0.94),
-        (-half * 0.8, radius),
+        (-half, radius),
         (half * 0.8, radius),
         (half, radius * 0.94),
         (half, rim),
