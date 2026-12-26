@@ -9,7 +9,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Ajouté
 - **Une peau, des yeux et des cheveux calculés.** La lumière entre dans la peau et ressort plus loin, surtout dans le rouge : les oreilles rougissent à contre-jour, le bord d'une ombre reste doux. La cornée est bombée, la pupille suit la lumière, et chaque chevelure est faite de mèches qui brillent, laissent passer le jour et font de l'ombre sur le front. Tous les personnages en profitent sans réglage, ceux déjà créés compris, et toutes les couleurs de peau sont jugées avec la même mesure.
 - **« Fais son portrait à contre-jour et compare-le à la référence ».** L'outil `character_portrait` rend l'image du jeu, l'image de référence et l'écart zone par zone, sous quatre lumières.
-- **Teint par la mélanine et le sang**, peau grasse, sueur, rousseurs, barbe rasée : un mot dans la phrase ou un curseur suffit. « Sans chapeau » et « sans barbe » sont compris.
+- **Teint par la mélanine et le sang**, peau grasse, sueur, rousseurs, barbe rasée : un mot dans la phrase ou un curseur suffit. « Sans chapeau », « sans barbe » et « aux longs cheveux » sont compris.
 - **Lancer de rayons plus rapide, même image.** Un village fait d'un seul modèle n'est plus fouillé morceau par morceau, et l'ombre d'une lampe dans son globe ne se calcule plus deux fois.
 - **Des chocs de voiture comme en vrai (phase 187).** Contre un mur à 50 km/h, une voiture du catalogue freine, rebondit et se plie comme de vraies voitures d'essai, sans réglage : l'avant s'écrase, l'habitacle tient, l'arrière reste droit. Citadine, berline et utilitaire réagissent selon leur masse et la longueur de leur avant (`front_length`). La tôle se plie peu à peu à l'écran, même entre deux pas du jeu.
 - **Une boîte noire dans chaque voiture** : décélération, vitesse, force, enfoncement et énergie de ses quatre derniers chocs, avec leurs courbes. Outil MCP `vehicle_black_box`, `vehicle.black_box` en Luau, atelier de l'éditeur.
@@ -108,6 +108,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **Photos au flou d'objectif : bords propres.** Devant un fond flou, le contour d'un personnage ne montre plus de marches d'escalier, et les mèches de cheveux plus de petits carrés.
 - **La pluie assombrit vraiment le jour.** À l'échelle réelle de lumière, un ciel de pluie laissait passer presque la moitié du soleil ; il en laisse 16 %, comme mesuré.
 - **Des foules qui se laissent passer.** Une personne arrêtée au milieu d'une rue s'écarte dès qu'elle voit arriver quelqu'un de bloqué, et ses voisins avec elle. Sur mille piétons qui se croisent et restent à leur arrivée, tous arrivent, avec 4 longs blocages en moyenne au lieu de 126.
 - En ligne, pousser une voiture déjà froissée ne fait plus sauter celle du conducteur : il tient compte de la tôle qu'elle a perdue, et son écart avec le serveur passe de 24 à 3 cm (phase 187).
