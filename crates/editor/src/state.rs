@@ -319,6 +319,7 @@ impl EditorState {
         // Après les scripts, comme dans le client (phase 15).
         se_physics::add_physics_systems(&mut engine, se_physics::PhysicsConfig::default());
         se_liquid::install_liquids(&mut engine);
+        se_grains::install_loose_ground(&mut engine);
         se_gas::install_gas(&mut engine);
         // Phase 179 : scènes des essais de référence.
         se_trials::install(&mut engine);

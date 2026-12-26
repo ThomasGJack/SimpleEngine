@@ -128,6 +128,9 @@ impl GpuContext {
             .limits()
             .max_storage_buffers_per_shader_stage
             .clamp(base_limits.max_storage_buffers_per_shader_stage, 10);
+        // Phase 176 : une fenêtre de grains occupe 16 Ko de mémoire de groupe.
+        let shared = &mut base_limits.max_compute_workgroup_storage_size;
+        *shared = (adapter.limits().max_compute_workgroup_storage_size).clamp(*shared, 32768);
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.

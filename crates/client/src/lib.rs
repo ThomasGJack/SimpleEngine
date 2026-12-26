@@ -55,6 +55,7 @@ pub mod key_labels;
 pub mod keys;
 pub mod lamp_view;
 mod liquid_view;
+pub mod loose_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;
 pub mod plants_view;

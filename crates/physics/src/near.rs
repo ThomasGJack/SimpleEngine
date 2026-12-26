@@ -129,6 +129,12 @@ impl NearSolid {
         (normal.dot(to - from) < 0.0).then_some((single(hit.time_of_impact), normal))
     }
 
+    /// Boîte englobante, à la fin du tick.
+    #[must_use]
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        (self.low, self.high)
+    }
+
     /// Dit si le solide a bougé depuis un autre relevé.
     #[must_use]
     pub fn same_place(&self, other: &Self) -> bool {

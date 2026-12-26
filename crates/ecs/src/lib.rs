@@ -60,6 +60,7 @@ mod links;
 mod liquid;
 mod liquid_flow;
 mod living_sky;
+mod loose_ground;
 mod maille;
 mod material;
 mod material_text;
@@ -135,6 +136,7 @@ pub use living_sky::{
     CloudCover, DRIFT_ALTITUDES, Fall, LivingSky, WET_MEMORY, WeatherSystem, WeatherSystemKind,
     evaporation, saturation_pressure, wind_aloft,
 };
+pub use loose_ground::{LooseGround, Mound, SoilKind};
 pub use maille::Maille;
 pub use material::{
     AdvancedRendering, Decal3d, DecalShape, EmitterShape, GpuCapabilities, GpuLossRequest,

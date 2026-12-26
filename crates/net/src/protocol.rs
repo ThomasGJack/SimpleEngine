@@ -82,8 +82,9 @@ pub struct AccountProof {
 /// 28 = phase 194 : pluie et séchage des dernières heures dans le ciel (`LivingSky.falls`), essuie-
 /// glaces automatiques ; 29 = phase 205 : forme des cordes, câbles et ponts suspendus (composant
 /// `RopeLine`) ;
-/// 30 = phase 187 : boîte noire des voitures (composant `BlackBox`).
-pub const PROTOCOL_VERSION: u32 = 30;
+/// 30 = phase 187 : boîte noire des voitures (composant `BlackBox`) ; 31 et 32 : phases 183 et 189 ;
+/// 33 = phase 176 : sols meubles (composant `LooseGround`, trames 176).
+pub const PROTOCOL_VERSION: u32 = 33;
 
 /// Phase 88 : un mod chargé par le client, annoncé dans `hello` et vérifié par le serveur.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

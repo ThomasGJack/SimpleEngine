@@ -604,6 +604,11 @@ impl Renderer3d {
         if !empty {
             self.draw_groups(&mut pass, (groups, indirect), false, rt_group, msaa);
         }
+        if let Some(grains) = &self.grains {
+            let material = |look: ModelId| self.models.get(look.0 as usize)?.materials.first();
+            let scene = (&self.groups.scene, slot_offset(MAIN_VIEW));
+            grains.draw(&mut pass, scene, material, msaa);
+        }
         if frame.sky.is_some() {
             self.nature.draw_grass(&mut pass, clouds, frame.grass, msaa);
         }

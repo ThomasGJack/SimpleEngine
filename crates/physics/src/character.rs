@@ -472,6 +472,10 @@ pub(crate) trait Space {
     fn water(&self, _feet: Vec3) -> Option<CharacterWater> {
         None
     }
+    /// Part de l'allure que le sol laisse aux pieds (sable, neige, boue).
+    fn pace(&self, _feet: Vec3) -> f32 {
+        1.0
+    }
 }
 
 struct Mover<'a, S: Space> {
@@ -861,6 +865,11 @@ pub(crate) fn step<S: Space>(
             .map_or(1.0, |(a, b)| momentum::on_slope(slope(a, b)))
     } else {
         1.0
+    };
+    let pace = if s.grounded {
+        pace * space.pace(p)
+    } else {
+        pace
     };
     let mut wish = flat(config.gait(&mut s, input, pace, dt));
 

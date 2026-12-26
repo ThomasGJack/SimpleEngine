@@ -399,6 +399,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("pluie et orages", crate::rain::TOOLS),
     ("ciel exact", crate::heavens::TOOLS),
     ("liquides réels", crate::liquid::TOOLS),
+    ("sable, neige et boue", crate::loose_ground::TOOLS),
     ("gaz, pression et vérins", crate::gas::TOOLS),
     ("chaleur et feu", crate::heat::TOOLS),
     ("électricité", crate::electric::TOOLS),

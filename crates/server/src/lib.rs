@@ -226,6 +226,7 @@ impl GameServer {
         // Les liquides (phase 153) poussent les corps juste avant le pas de physique.
         se_physics::register_physics3d_components(&mut engine.registry)?;
         se_liquid::install_liquids(&mut engine);
+        se_grains::install_loose_ground(&mut engine);
         // Gaz, pression et vérins (phase 156).
         se_gas::install_gas(&mut engine);
         // Phase 179 : scènes des essais de référence.
@@ -701,6 +702,8 @@ impl GameServer {
         se_destruction::stream::send(&mut self.net, &mut self.engine.world);
         // Phase 161 : lacs, cuves et eau qui coule.
         se_liquid::stream::send(&mut self.net, &mut self.engine.world);
+        // Phase 176 : ornières, trous et dunes.
+        se_grains::stream::send(&mut self.net, &mut self.engine.world);
         let step = self.engine.step().as_secs_f32();
         self.net.sync_environment(&mut self.engine.world, step);
         // Positions du tick qui vient de partir : base de la compensation de lag.

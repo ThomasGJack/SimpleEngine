@@ -3106,6 +3106,14 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 - **Les modules de compression sont plus bas que les vrais** (son à 20 m/s dans le sable, 6 m/s dans la boue) : ils fixent la durée d'un pas, pas l'écoulement.
 - **Deux corrections numériques, sans effet sur la matière** : la dilatation est partagée entre grains voisins (sinon la moitié ne porte rien), et la densité mesurée sur la grille l'emporte sur celle que le grain croit avoir quand elles se contredisent. Leurs réglages sont calés sur les solutions exactes de coulée. Le très léger brassage des pâtes, prévu au départ, est remplacé en phase 188 par une grille qui se déplace.
 - **Résolution** : une couche doit avoir au moins huit à dix cellules d'épaisseur pour les écarts annoncés.
+- **Le serveur garde un relief par colonnes, pas des grains.** Les quantités sont des entiers : la matière déplacée d'une colonne à l'autre est exactement la même, la masse ne dérive jamais et deux machines trouvent le même sol.
+- **Portance de Bekker et poussée de Janosi-Hanamoto**, avec des valeurs publiées par sol. Une roue s'enfonce, freine et patine selon son poids, sa largeur et sa pression, sans réglage par véhicule. Une propulsion à pneus route reste donc prise dans 30 cm de sable sec : la résistance dépasse la poussée possible.
+- **Le relief voyage par carreaux de 16 colonnes**, arrondi au millimètre, à 6 Ko/s au plus par joueur. Un sol intact n'est jamais envoyé : chacun le refait depuis `LooseGround`. Le protocole réseau passe à 33 (31 et 32 sont pris par les phases 183 et 189).
+- **Une ornière ne fait pas relire tout le décor** : le morceau solide est remplacé sans changer la version du décor, sinon le vent, les liquides et les voitures garées repartiraient à chaque image.
+- **Le sable, la neige et la boue n'arrêtent pas une caisse comme un mur** (`QueryFilter3d::hard`) : leur résistance est une force. Le ventre porte tant qu'il s'enfonce et ne rebondit pas ; ce qu'une caisse pousse coûte sa butée (Rankine) et l'élan donné à la matière. À 50 km/h dans 45 cm de neige, une voiture s'arrête en 34 m pied levé, 48 m pied au plancher, où elle reste prise.
+- **Un marcheur ralentit à puissance égale**, d'après les coûts mesurés sur sable, neige et boue (Pandolf, Soule et Goldman) : lent dans la neige fraîche, normal sur un chemin tassé.
+- **Rien ne glisse sous ce qui est posé** jusqu'au tick suivant : sans cela, un engin à l'arrêt s'enterre en poussant sans fin le sable qui revient sous lui.
+- **La version carte graphique refait la référence**, grille creuse par carreaux de 4 nœuds et sommes en virgule fixe. Trois colonnes qui s'effondrent (`crates/client/tests/grains_gpu.rs`) finissent à moins d'un millimètre de la référence en hauteur et en étalement.
 
 ## Sable, neige et boue face aux mesures (phase 188) — 2026-12-26
 
