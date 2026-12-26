@@ -1581,6 +1581,7 @@ fn base(w: &str) -> String {
         "vieille" | "vieilles" => Some("vieux"),
         "blanche" | "blanches" => Some("blanc"),
         "grosse" | "grosses" => Some("gros"),
+        "grasse" | "grasses" => Some("gras"),
         "courte" | "courtes" | "courts" => Some("court"),
         "epaisse" | "epaisses" => Some("epais"),
         "chatains" | "chatin" => Some("chatain"),

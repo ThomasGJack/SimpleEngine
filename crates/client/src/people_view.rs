@@ -478,7 +478,7 @@ impl PeopleSystem {
             let Some(body) = instances.get(slot.first) else {
                 continue;
             };
-            let (body, head_joint) = (body.clone(), head_index(renderer, body.model));
+            let (body, head_joint) = (*body, head_index(renderer, body.model));
             let head = (body.joints)
                 .zip(head_joint)
                 .and_then(|([start, count], j)| {

@@ -150,7 +150,7 @@ impl PortraitStudio {
                         let id = renderer.load_hair(&strands)?;
                         instances.push(ModelInstance {
                             model: id,
-                            ..placed.clone()
+                            ..placed
                         });
                     }
                 }

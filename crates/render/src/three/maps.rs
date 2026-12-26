@@ -251,7 +251,7 @@ fn bends(vertices: &[Vertex3d], indices: &[u32]) -> Vec<f32> {
         })
         .collect();
     let mut sums = vec![(0.0f32, 0.0f32); places.len()];
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0 {
         for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
             let (a, b) = (a as usize, b as usize);
             let (Some(p), Some(q)) = (vertices.get(a), vertices.get(b)) else {
