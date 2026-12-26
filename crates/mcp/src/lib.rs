@@ -46,6 +46,7 @@ mod editing;
 mod electric;
 mod engine_sound;
 mod environment;
+mod evacuation;
 mod fidelity;
 mod figure;
 mod fingers;

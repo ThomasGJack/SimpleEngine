@@ -12,7 +12,8 @@
 //! - `mind` : quelle sortie, quand partir, qui aider ;
 //! - `balance` : perdre l'équilibre, tomber, se relever ;
 //! - `map` : densité et pression par mètre carré ;
-//! - `step` : le système à pas fixe.
+//! - `step` : le système à pas fixe ;
+//! - `trial` : l'essai de la porte, comparé à l'expérience.
 
 mod balance;
 mod body;
@@ -24,9 +25,11 @@ mod person;
 mod place;
 mod steer;
 mod step;
+mod trial;
 mod walls;
 
 pub use map::{PressLevel, PressMap, PressSpot, press_walls};
 pub use person::{ExitState, NavAlarm, NavExit, NavPress, PressStance, PressState};
 pub use place::PressWorld;
 pub use step::{nav_step_press, press_overlap};
+pub use trial::{PressDoor, press_door};

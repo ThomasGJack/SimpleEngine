@@ -9,6 +9,7 @@ use glam::Vec2;
 use se_ecs::prelude::{Resource, World};
 use serde::{Deserialize, Serialize};
 
+use super::person::PressState;
 use super::place::PressWorld;
 use super::step::Row;
 
@@ -139,7 +140,8 @@ impl PressMap {
             return;
         }
         self.tally.clear();
-        for r in rows {
+        // Dehors, on se rassemble : ce n'est plus un danger du lieu.
+        for r in rows.iter().filter(|r| r.press.state != PressState::Out) {
             let at = place.world(r.pos).floor();
             let floor = (r.y / FLOOR_M).floor() as i32;
             let cell = self

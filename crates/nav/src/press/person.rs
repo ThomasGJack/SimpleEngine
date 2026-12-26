@@ -1,10 +1,11 @@
 //! Composants de la foule serrée : la personne, la sortie, l'alarme.
 
-use glam::{Vec2, Vec3};
+use glam::{DVec3, Vec2, Vec3};
 use se_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
-use super::body::{HALF, RADIUS};
+use super::balance::{FALL_S, RISE_S};
+use super::body::{HALF, LYING_HALF, LYING_RADIUS, RADIUS, front};
 
 /// Debout, en train de tomber, au sol ou en train de se relever.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -124,6 +125,40 @@ impl Default for NavPress {
         }
     }
 }
+
+impl NavPress {
+    /// Part de la chute, de 0 (debout) à 1 (allongée).
+    fn fallen(&self) -> f32 {
+        let part = |s: f32| (self.since / s).clamp(0.0, 1.0);
+        match self.stance {
+            PressStance::Standing => 0.0,
+            PressStance::Falling => part(FALL_S).powi(2),
+            PressStance::Down => 1.0,
+            PressStance::Rising => {
+                let up = part(RISE_S);
+                1.0 - up * up * (3.0 - 2.0 * up)
+            }
+        }
+    }
+
+    /// Pose de l'entité d'une personne qui tombe : tangage (degrés), et décalage de ses pieds
+    /// par rapport au milieu du corps allongé (m). Le modèle bascule d'un bloc vers l'avant.
+    pub(super) fn pose(&self) -> (f32, Vec3) {
+        let fallen = self.fallen();
+        let back = -front(self.yaw) * (LYING_HALF + LYING_RADIUS) * fallen;
+        // Allongée, l'entité remonte de la demi-épaisseur du corps, qui sinon entre dans le sol.
+        (-90.0 * fallen, Vec3::new(back.x, CHEST_M * fallen, back.y))
+    }
+
+    /// Milieu du corps au sol, quand son entité est en `at` : allongée, l'entité est à ses pieds.
+    #[must_use]
+    pub fn center(&self, at: DVec3) -> DVec3 {
+        at - self.pose().1.as_dvec3()
+    }
+}
+
+/// Demi-épaisseur du corps (m).
+const CHEST_M: f32 = 0.12;
 
 /// État d'une sortie.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

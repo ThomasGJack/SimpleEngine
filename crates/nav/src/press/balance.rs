@@ -17,7 +17,7 @@ const CATCH: (f32, f32) = (11.0, 3.0);
 /// Avance (m) au-delà de laquelle on tombe : le poids est passé devant les orteils.
 const TIP_M: f32 = 0.35;
 /// Durée d'une chute, temps minimal au sol, temps pour se relever (s).
-const FALL_S: f32 = 0.8;
+pub(super) const FALL_S: f32 = 0.8;
 const DOWN_S: f32 = 1.2;
 pub(super) const RISE_S: f32 = 1.6;
 /// Appuis (N) sous lesquels on arrive à se relever.

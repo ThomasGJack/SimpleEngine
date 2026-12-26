@@ -46,6 +46,8 @@ const SMOKE_M: f32 = 3.0;
 const BLIND: f32 = 0.2;
 /// Arrivé à son but (m).
 const ARRIVED_M: f32 = 0.6;
+/// Rayon du rassemblement dehors (m).
+const GATHER_M: f32 = 9.0;
 
 /// Une sortie pendant le tick.
 pub(super) struct Gate {
@@ -166,12 +168,20 @@ fn stroll(place: &mut PressWorld, r: &mut Row, origin: DVec2) {
     );
     r.way = Some(way);
     let outside = p.state == PressState::Out;
-    if at.distance(r.pos) < ARRIVED_M {
+    // Dehors, chacun a sa place autour du point de rassemblement au lieu de s'y empiler.
+    let own = Vec2::from_angle(chance(r.id.rotate_left(29)) * std::f32::consts::TAU)
+        * GATHER_M
+        * chance(r.id).sqrt();
+    let to = if outside { at + own } else { at };
+    if to.distance(r.pos) < ARRIVED_M {
         if !outside {
             p.goal = None;
             p.state = PressState::Still;
         }
         return;
+    }
+    if outside && at.distance(r.pos) < GATHER_M + 1.0 {
+        r.aim = Some(to);
     }
     r.pace = p.speed;
     if !outside {
@@ -383,7 +393,9 @@ fn help(place: &PressWorld, rows: &mut [Row], tick: u64) {
     }
     let ids: Vec<u64> = down.iter().map(|i| rows[*i].id).collect();
     for r in rows.iter_mut() {
-        let busy = r.press.force > PRESSED_N || r.press.squeeze > HARM_N_M * 0.5;
+        let busy = r.press.state == PressState::Out
+            || r.press.force > PRESSED_N
+            || r.press.squeeze > HARM_N_M * 0.5;
         if busy || ids.binary_search(&r.press.helping).is_err() {
             r.press.helping = 0;
         }
@@ -405,6 +417,8 @@ fn help(place: &PressWorld, rows: &mut [Row], tick: u64) {
                 let p = &o.press;
                 let far = o.pos.distance(at);
                 if p.stance == PressStance::Standing
+                    // Dehors, on ne retourne pas à l'intérieur.
+                    && p.state != PressState::Out
                     && p.helpful
                     && !p.guide
                     && p.helping == 0

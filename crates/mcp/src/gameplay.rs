@@ -17,6 +17,8 @@ const WRITES: &[(ToolHints, &[&str])] = &[
     (
         ToolHints::SET,
         &[
+            "crowd_alarm",
+            "crowd_exit",
             "crowd_join",
             "crowd_leave",
             "crowd_style",
@@ -68,9 +70,11 @@ const WRITES: &[(ToolHints, &[&str])] = &[
             "auction_buy",
             "auction_list",
             "craft_start",
+            "crowd_fill",
             "crowd_group",
             "crowd_queue",
             "crowd_serve",
+            "crowd_venue",
             "dialogue_choose",
             "director_trigger",
             "dungeon_enter",
@@ -202,8 +206,13 @@ impl ToolContext<'_> {
                 run_for_command(&mut self.engine.world, &def, &args).map_err(|e| e.to_string())?;
             let summary = match command {
                 Some(mut command) => {
-                    if tool == "lives_town" {
-                        self.add_town_models(&mut command);
+                    match tool {
+                        "lives_town" => self.add_town_models(&mut command),
+                        "crowd_venue" => self.add_cube(&mut command),
+                        "crowd_fill" => {
+                            crate::crowd::bring_model(self.assets_root, se_gameplay::CROWD_MODEL)?;
+                        }
+                        _ => {}
                     }
                     let out = self.execute(client, tool, command)?;
                     out["summary"].as_str().unwrap_or_default().to_owned()
@@ -214,6 +223,13 @@ impl ToolContext<'_> {
             let shown = json!({ "result": value });
             Ok((vec![json_text(&shown)], summary))
         })())
+    }
+
+    /// Un lieu se construit avec un cube, écrit dans le projet s'il manque.
+    fn add_cube(&self, command: &mut Command) {
+        if let Command::Batch { commands, .. } = command {
+            commands.splice(0..0, crate::nav_levels::cube_if_missing(self.assets_root));
+        }
     }
 
     /// Une ville demande un cube et une silhouette : écrits dans le projet s'ils manquent,

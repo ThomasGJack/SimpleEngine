@@ -147,6 +147,15 @@ impl Walls {
             .map(|i| &self.walls[*i as usize])
     }
 
+    /// Hauteur des pieds : `y` est lissé d'une marche à l'autre, donc jusqu'à une demi-marche trop
+    /// bas ; la marche sous les pieds, elle, est exacte.
+    fn foot(&self, p: Vec2, y: f32) -> f32 {
+        let under = self.near(p).filter(|w| w.slanted.is_none());
+        under
+            .filter(|w| w.high > y && w.high <= y + self.step && w.distance(p).0 <= 0.0)
+            .fold(y, |a, w| a.max(w.high))
+    }
+
     /// Ce mur gêne-t-il quelqu'un debout à la hauteur `y`, au point `at` de son bord ?
     fn stands(&self, w: &Wall, at: Vec2, y: f32) -> bool {
         let (low, high) = match &w.slanted {
@@ -162,10 +171,11 @@ impl Walls {
 
     /// Appelle `f` pour chaque appui d'un mur sur `body`.
     pub(crate) fn touch(&self, body: &Shape, mut f: impl FnMut(Touch)) {
+        let y = self.foot(body.pos, body.y);
         for w in self.near(body.pos) {
             for t in w.against(body) {
                 if let Some((t, at)) = t
-                    && self.stands(w, at, body.y)
+                    && self.stands(w, at, y)
                 {
                     f(t);
                 }
@@ -175,6 +185,7 @@ impl Walls {
 
     /// Distance au mur le plus proche et direction pour s'en éloigner, à moins de `reach`.
     pub(crate) fn nearest(&self, p: Vec2, y: f32, reach: f32) -> Option<(f32, Vec2)> {
+        let y = self.foot(p, y);
         let mut best: Option<(f32, Vec2)> = None;
         for w in self.near(p) {
             let (d, n) = w.distance(p);

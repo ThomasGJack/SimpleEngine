@@ -47,8 +47,8 @@ pub use links::{
 };
 pub use mesh::{CLIMB_COST, CellRect, NavConfig, NavMesh, NavRoute, NavStats, PolyId, RouteLink};
 pub use press::{
-    ExitState, NavAlarm, NavExit, NavPress, PressLevel, PressMap, PressSpot, PressStance,
-    PressState, PressWorld, nav_step_press, press_overlap, press_walls,
+    ExitState, NavAlarm, NavExit, NavPress, PressDoor, PressLevel, PressMap, PressSpot,
+    PressStance, PressState, PressWorld, nav_step_press, press_door, press_overlap, press_walls,
 };
 pub use rng::Rng;
 pub use shape::{Footprint, ObstacleShape};

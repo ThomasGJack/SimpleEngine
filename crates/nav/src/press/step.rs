@@ -16,6 +16,7 @@ use super::mind::{self, Gate};
 use super::person::{NavAlarm, NavExit, NavPress, PressStance, PressState};
 use super::place::{Haze, PressWorld, Spot, Way};
 use super::steer::{Mood, Nearest, Seen, steer};
+use crate::mesh::CLIMB_COST;
 use crate::{CrowdBodies, NavAgent, NavDoor, NavWorld};
 
 /// Personnes traitées d'un bloc par un fil.
@@ -56,13 +57,15 @@ pub fn nav_step_press(world: &mut World) {
     let mut rows: Vec<Row> = Vec::new();
     let mut spots: Vec<DVec3> = Vec::new();
     for (entity, id, mut press, t, lod) in people.iter_mut(world) {
-        spots.push(t.position());
+        let press = std::mem::take(&mut *press);
+        let at = press.center(t.position());
+        spots.push(at);
         rows.push(Row {
             entity,
             id: id.0,
-            press: std::mem::take(&mut *press),
+            press,
             pos: Vec2::ZERO,
-            y: t.translation.y,
+            y: at.y as f32,
             cell: None,
             way: None,
             aim: None,
@@ -150,6 +153,18 @@ fn guests(world: &mut World, origin: DVec3) -> Vec<Body> {
 }
 
 impl PressWorld {
+    /// Part de l'allure gardée sur la pente ou les marches devant `r` : un mètre de dénivelé
+    /// prend le temps de [`CLIMB_COST`] mètres à plat, comme pour les autres PNJ.
+    fn slope(&self, r: &Row, dir: Vec2) -> f32 {
+        const AHEAD: f32 = 0.8;
+        let Some(mesh) = self.mesh.as_ref().filter(|m| m.has_levels()) else {
+            return 1.0;
+        };
+        let y = mesh.walk(r.y, self.world(r.pos + dir * AHEAD));
+        let climb = y.map_or(0.0, |y| (y - r.y).abs() / AHEAD);
+        1.0 / (1.0 + climb * CLIMB_COST)
+    }
+
     /// Personne à moins de `reach` mètres de `rows[i]`.
     fn alone(&self, rows: &[Row], i: usize, reach: f32) -> bool {
         let mut alone = true;
@@ -327,17 +342,21 @@ fn advance(world: &mut World, place: &mut PressWorld, rows: &mut [Row], origin: 
 
 /// Pose l'entité où est la personne, tournée comme elle.
 fn place_on(t: &mut Transform3d, r: &Row, origin: DVec3) {
+    let (pitch, feet) = r.press.pose();
     let at = DVec3::new(
         origin.x + f64::from(r.pos.x),
         f64::from(r.y),
         origin.z + f64::from(r.pos.y),
-    );
+    ) + feet.as_dvec3();
     if t.position().distance_squared(at) > 1e-8 {
         t.set_position(at);
     }
     let yaw = r.press.yaw.to_degrees();
     if (t.rotation.y - yaw).abs() > 0.05 {
         t.rotation.y = yaw;
+    }
+    if t.rotation.x != pitch {
+        t.rotation.x = pitch;
     }
 }
 
@@ -369,8 +388,9 @@ fn walk(place: &mut PressWorld, rows: &mut [Row], guests: &[Body]) {
             b.velocity = b.want;
             return b;
         }
+        let pace = r.pace * here.slope(r, dir);
         let mood = Mood {
-            speed: r.pace,
+            speed: pace,
             hurry: r.press.hurry,
         };
         let view = mood.view();
@@ -507,7 +527,7 @@ pub fn press_overlap(world: &mut World) -> (f32, f32) {
     let mut people = world.query::<(&EntityId, &NavPress, &Transform3d)>();
     let mut all: Vec<(u64, NavPress, DVec3)> = people
         .iter(world)
-        .map(|(id, p, t)| (id.0, p.clone(), t.position()))
+        .map(|(id, p, t)| (id.0, p.clone(), p.center(t.position())))
         .collect();
     all.sort_by_key(|a| a.0);
     let Some(place) = world.get_resource::<PressWorld>() else {

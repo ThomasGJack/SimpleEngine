@@ -3449,3 +3449,19 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Foule en mouvement réel (phase 203) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Deux façons de marcher | `NavAgent` garde l'évitement à distance ; `NavPress` active le contact | Les foules des jeux existants ne changent pas, et seul un lieu serré paie le contact |
+| Allure | Loi mesurée en file (Seyfried, 2005) : la place qu'il faut grandit avec la vitesse | Elle vient de mesures, et la porte retrouve les débits publiés sans réglage par largeur |
+| Contact | Un corps vu de dessus est une capsule (les épaules) ; dix sous-pas par tick, raideur de Helbing, Farkas et Vicsek (2000) | Une poussée se transmet de rang en rang ; un disque rond ne passerait pas une porte de profil |
+| Tomber | Le corps part avant les pieds ; il tombe à 35 cm d'avance si personne ne le retient | Une foule dense retient les gens debout, comme en vrai |
+| Se blesser | 1 600 N par mètre de tour de corps pendant une seconde | Seuil de Helbing, Farkas et Vicsek (2000) |
+| Couleurs du plan | Jaune dès 2,5 personnes par m², orange dès 5, rouge quand la pression blesse | Seuils usuels de l'encadrement des foules (Fruin, Still) |
+| Fumée | Visibilité = 3 / extinction. Marche ralentie sous 3 m de visibilité, jusqu'à 0,2 m/s | La visibilité est publiée. **La pente du ralentissement est estimée** : la courbe d'origine n'a pas pu être relue |
+| Valeurs estimées | Temps de réaction, part des gens qui aident, durée d'une chute et d'un relevé, écart gardé derrière soi | Aucune mesure sûre trouvée ; elles se lisent en haut de `crates/nav/src/press/` |
+| Foule lointaine | Loin des joueurs, au large et loin d'un mur, une personne suit le courant (loi de Weidmann, 1993) ; près d'une porte, le calcul reste complet | Une porte se joue au centimètre : c'est elle qui fait le temps de sortie |
+| Personne tombée | L'entité bascule d'un bloc vers l'avant | Le modèle de foule n'a que deux clips, marche et repos. Une vraie chute articulée reste possible pour un personnage proche, avec `body_fall` |
+| Sécurité | Chaque mesure rappelle que c'est un repère de jeu | Personne ne doit s'en servir pour un vrai bâtiment |

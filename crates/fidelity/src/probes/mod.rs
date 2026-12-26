@@ -9,6 +9,7 @@ mod grains;
 mod lab;
 mod liquid;
 mod physics;
+mod press;
 mod rain;
 mod rope;
 mod scene;
@@ -27,6 +28,7 @@ pub use grains::Grains;
 pub use lab::Lab;
 pub use liquid::Liquids;
 pub use physics::Physics;
+pub use press::Press;
 pub use rain::Rain;
 pub use rope::Ropes;
 pub use scene::{Install, Scenes};
@@ -58,6 +60,7 @@ pub fn all() -> Vec<Box<dyn Probe>> {
         Box::new(Sounds),
         Box::new(Rain),
         Box::new(Gait),
+        Box::new(Press),
         Box::new(Scenes::default()),
     ]
 }

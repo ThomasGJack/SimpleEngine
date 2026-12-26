@@ -3,12 +3,12 @@
 #![allow(clippy::unwrap_used)]
 
 use glam::{Vec2, Vec3};
-use se_command::{EntityId, assign_ids};
+use se_command::assign_ids;
 use se_core::{Engine, SimLod, SimLodConfig, SimViewer};
 use se_ecs::{SmokeFire, Transform3d};
 use se_nav::{
     CrowdSettings, ExitState, NavAlarm, NavConfig, NavExit, NavObstacle, NavPress, ObstacleShape,
-    PressWorld, Rng, build_nav_world, install_nav, press_overlap,
+    PressDoor, PressWorld, Rng, build_nav_world, install_nav, press_door, press_overlap,
 };
 
 fn at(x: f32, z: f32) -> Transform3d {
@@ -40,117 +40,6 @@ fn engine(half: Vec2) -> Engine {
     engine
 }
 
-/// Mesure d'un passage : débit par mètre, densités devant et dedans, pires enfoncements.
-#[derive(Debug)]
-struct Passage {
-    flow: f32,
-    front: f32,
-    inside: f32,
-    bodies: f32,
-    walls: f32,
-    falls: u32,
-}
-
-/// L'expérience de Seyfried et al. (2007) : 60 personnes, un passage de 2,8 m de long, le
-/// groupe d'attente à 3 m, 3,3 personnes par m², sans se presser ni pousser.
-fn passage(width: f32, people: usize, hurry: f32, seed: u64) -> Passage {
-    let mut engine = engine(Vec2::new(12.0, 14.0));
-    let half = width / 2.0;
-    // La salle est du côté −Z, le passage va de z = 0 à 2,8.
-    wall(&mut engine, Vec2::new(-10.0, 0.0), Vec2::new(-half, 2.8));
-    wall(&mut engine, Vec2::new(half, 0.0), Vec2::new(10.0, 2.8));
-    let exit = NavExit {
-        width: 6.0,
-        main: true,
-        rally: None,
-        ..NavExit::default()
-    };
-    engine.world.spawn((at(0.0, 7.0), exit));
-    engine.world.spawn(NavAlarm {
-        active: true,
-        hurry,
-        reaction: 0.0,
-        ..NavAlarm::default()
-    });
-    // 3,3 personnes par m² : une grille de 55 cm, un peu dérangée.
-    let mut rng = Rng::new(seed);
-    let across = 8;
-    for i in 0..people {
-        let (x, z) = ((i % across) as f32, (i / across) as f32);
-        let spot = Vec2::new(
-            (x - (across - 1) as f32 / 2.0) * 0.55 + rng.range(-0.04, 0.04),
-            -1.0 - z * 0.55 + rng.range(-0.04, 0.04),
-        );
-        let press = NavPress {
-            speed: (1.34 + 0.2 * (rng.range(-1.0, 1.0) + rng.range(-1.0, 1.0))).max(0.8),
-            yaw: std::f32::consts::PI,
-            ..NavPress::default()
-        };
-        engine.world.spawn((at(spot.x, spot.y), press));
-    }
-    assign_ids(&mut engine.world, &engine.registry);
-
-    let (mut first, mut last, mut crossed) = (0.0, 0.0, 0);
-    let (mut bodies, mut walls) = (0.0_f32, 0.0_f32);
-    let (mut inside, mut front, mut ticks) = (0.0, 0.0, 0.0);
-    let mut before: Vec<(u64, f32)> = Vec::new();
-    for t in 0..2400 {
-        engine.tick();
-        let mut q = engine.world.query::<(&EntityId, &Transform3d, &NavPress)>();
-        let mut now: Vec<(u64, f32, f32)> = q
-            .iter(&engine.world)
-            .map(|(id, t, _)| (id.0, t.translation.x, t.translation.z))
-            .collect();
-        now.sort_by_key(|n| n.0);
-        let time = t as f32 * 0.05;
-        for &(id, _, z) in &now {
-            if let Ok(k) = before.binary_search_by_key(&id, |b| b.0)
-                && before[k].1 < 0.4
-                && z >= 0.4
-            {
-                if crossed == 0 {
-                    first = time;
-                }
-                crossed += 1;
-                last = time;
-            }
-        }
-        // Régime établi : entre le dixième et le quarantième passage.
-        if (people / 6..people * 2 / 3).contains(&crossed) {
-            let count = |z0: f32, z1: f32, w: f32| {
-                now.iter()
-                    .filter(|(_, x, z)| x.abs() < w && *z > z0 && *z < z1)
-                    .count() as f32
-            };
-            inside += count(0.0, 2.8, half) / (2.8 * width);
-            front += count(-1.0, 0.0, 0.5);
-            ticks += 1.0;
-        }
-        before = now.into_iter().map(|(id, _, z)| (id, z)).collect();
-        let (b, w) = press_overlap(&mut engine.world);
-        bodies = bodies.max(b);
-        walls = walls.max(w);
-        if crossed == people {
-            break;
-        }
-    }
-    assert_eq!(crossed, people, "tout le monde passe");
-    let alarm = engine
-        .world
-        .query::<&NavAlarm>()
-        .single(&engine.world)
-        .unwrap()
-        .clone();
-    Passage {
-        flow: (crossed - 1) as f32 / (last - first) / width,
-        front: front / ticks,
-        inside: inside / ticks,
-        bodies,
-        walls,
-        falls: alarm.falls,
-    }
-}
-
 /// Débits par mètre de Seyfried et al. (2007), pour 60 personnes.
 const MEASURED: [(f32, f32); 3] = [(0.8, 1.61), (1.0, 1.90), (1.2, 1.97)];
 
@@ -158,9 +47,9 @@ const MEASURED: [(f32, f32); 3] = [(0.8, 1.61), (1.0, 1.90), (1.2, 1.97)];
 fn sixty_people_pass_like_the_experiment() {
     let mut wrong = Vec::new();
     for (width, expected) in MEASURED {
-        let runs: Vec<Passage> = std::thread::scope(|s| {
+        let runs: Vec<PressDoor> = std::thread::scope(|s| {
             let all: Vec<_> = (0..4)
-                .map(|seed| s.spawn(move || passage(width, 60, 0.0, seed)))
+                .map(|seed| s.spawn(move || press_door(width, 60, seed).unwrap()))
                 .collect();
             all.into_iter().map(|h| h.join().unwrap()).collect()
         });
