@@ -493,10 +493,7 @@ mod tests {
                     name: car.name.clone(),
                     traffic: false,
                 },
-                Model3d {
-                    model: car.model.clone().unwrap(),
-                    ..Model3d::default()
-                },
+                Model3d::new(car.model.clone().unwrap()),
             ));
         }
         let shown = |world: &mut World| -> Vec<bool> {

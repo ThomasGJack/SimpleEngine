@@ -466,7 +466,7 @@ impl GrassMap {
         let (w, h) = (image.width(), image.height());
         let wide = w.div_ceil(GRASS_BLOCK);
         let mut blocks = vec![None; (wide * h.div_ceil(GRASS_BLOCK)) as usize];
-        for (i, p) in image.rgba().chunks_exact(4).enumerate() {
+        for (i, p) in image.rgba().as_chunks::<4>().0.iter().enumerate() {
             if p[2] == 0 {
                 continue;
             }
@@ -1609,7 +1609,6 @@ mod tests {
                 north: Vec3::Y,
                 to_sun: Vec3::X,
                 color: Vec3::ONE,
-                ground: None,
                 lux,
                 shadow: (Vec3::ZERO, [0.0; 2]),
             };
@@ -1777,13 +1776,13 @@ mod tests {
     /// Avec une carte, les carrés sans herbe (la route) sont sautés, et le relief compte.
     #[test]
     fn grass_map_skips_bare_ground_and_follows_the_slope() {
-        // 64 x 64 pixels sur 64 m : rien à gauche, herbe à droite, sol à 30 m de haut.
+        // 64 x 64 pixels sur 64 m : rien à gauche, herbe à droite (24 m), sol à 30 m de haut.
         let pixels: Vec<u8> = (0..64 * 64)
-            .flat_map(|i| [128, 0, if i % 64 < 32 { 0 } else { 255 }, 255])
+            .flat_map(|i| [128, 0, if i % 64 < 40 { 0 } else { 255 }, 255])
             .collect();
         let map = GrassMap::new(ImageData::from_rgba(64, 64, pixels).unwrap(), 0.0, 60.0);
         assert_eq!(map.between(Vec2::ZERO, Vec2::new(0.4, 1.0)), None);
-        let [low, high] = map.between(Vec2::new(0.6, 0.0), Vec2::ONE).unwrap();
+        let [low, high] = map.between(Vec2::new(0.7, 0.0), Vec2::ONE).unwrap();
         assert!((low - 30.0).abs() < 0.01 && (high - 30.0).abs() < 0.01);
         let mut g = GrassPatch {
             center: Vec3::ZERO,
