@@ -1,5 +1,6 @@
 //! Enregistrement des passes : ombres, sondes, environnement, scène et transparence.
 
+use super::skin_pass::skin_of;
 use super::strands_pass::strands_of;
 use super::*;
 use crate::three::pipelines::RenderPipeline;
@@ -556,8 +557,8 @@ impl Renderer3d {
         (device, encoder): (&wgpu::Device, &mut wgpu::CommandEncoder),
         frame: &Frame3d<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        empty: bool,
-        (msaa, keep, depth_first, strands): (u32, bool, bool, bool),
+        (empty, strands, skin): (bool, bool, bool),
+        (msaa, keep, depth_first): (u32, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
         let depth_first = depth_first
@@ -611,7 +612,7 @@ impl Renderer3d {
             self.draw_groups(
                 &mut pass,
                 (groups, indirect),
-                (false, strands),
+                (false, strands, skin),
                 rt_group,
                 msaa,
             );
@@ -676,7 +677,13 @@ impl Renderer3d {
             pass.set_bind_group(2, group, &[]);
             if transparent > 0 {
                 let groups = (culled.main.as_slice(), None);
-                self.draw_groups(&mut pass, groups, (true, false), rt_group.as_ref(), msaa);
+                self.draw_groups(
+                    &mut pass,
+                    groups,
+                    (true, false, false),
+                    rt_group.as_ref(),
+                    msaa,
+                );
             }
             if smoke {
                 pass.set_bind_group(2, group, &[]);
@@ -938,14 +945,15 @@ impl Renderer3d {
 
     /// Dessine les groupes opaques (`transparent == false`) ou transparents, et les coques
     /// de contour des groupes opaques.
-    /// `strands` : les mèches sont déjà rangées par `store_strands`.
+    /// `strands` : les mèches sont déjà rangées par `store_strands`. `skin` : la peau proche est
+    /// laissée à `spread_skin`.
     /// `rt_group` : groupe 0 avec la TLAS ; les groupes du shader du moteur utilisent alors
     /// les pipelines à ombres ray tracées (phase 24).
     pub(super) fn draw_groups(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        (transparent, strands): (bool, bool),
+        (transparent, strands, skin): (bool, bool, bool),
         rt_group: Option<&wgpu::BindGroup>,
         msaa: u32,
     ) {
@@ -1055,7 +1063,7 @@ impl Renderer3d {
                 } else {
                     set.get(transparent, skinned, morph.is_some())
                 });
-                if !(strands && strands_of(g, mesh)) {
+                if !(strands && strands_of(g, mesh) || skin && skin_of(g, mesh)) {
                     self.draw_mesh(pass, g, draw, (mesh_index, mesh.index_count));
                 }
                 if g.outline && !transparent {

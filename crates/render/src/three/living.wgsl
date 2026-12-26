@@ -370,10 +370,10 @@ fn living_bent(bend: f32, spread: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
 }
 
 // Part de la lumière reçue au dos d'une lame d'épaisseur `depth` (m) qui ressort devant.
-fn living_through(depth: f32, spread: vec3<f32>, albedo: vec3<f32>) -> vec3<f32> {
-    let q = living_free_path(living_single_albedo(albedo));
+// `free` : `living_free_path(living_single_albedo(albedo))`, le même à toutes les épaisseurs.
+fn living_through(depth: f32, spread: vec3<f32>, albedo: vec3<f32>, free: vec3<f32>) -> vec3<f32> {
     let t = min(depth / spread, vec3<f32>(30.0));
-    return sinh(1.3333333 * q) / sinh(t + 1.4208 * q) * exp(-0.36 * t * exp(-albedo / 0.095));
+    return sinh(1.3333333 * free) / sinh(t + 1.4208 * free) * exp(-0.36 * t * exp(-albedo / 0.095));
 }
 
 // --- Cheveu ----------------------------------------------------------------------------------

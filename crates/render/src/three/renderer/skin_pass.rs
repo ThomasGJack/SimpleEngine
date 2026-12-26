@@ -7,12 +7,33 @@ use super::*;
 const LIGHT_FORMAT: wgpu::TextureFormat = HDR_FORMAT;
 const SHARE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 
-/// Pipelines de `fs_skin_light` : statique, avec os, blend shapes, os et blend shapes.
+/// Coût des six cibles de [`SkinWay::Together`], en octets par pixel.
+const TOGETHER_BYTES: u32 = 48;
+
+/// Façon de noter la lumière entrée dans la peau proche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SkinWay {
+    /// En même temps que la surface : la passe de scène laisse cette peau de côté.
+    Together,
+    /// La peau est redessinée après la passe de scène.
+    After,
+}
+
+/// Peau que [`SkinWay::Together`] sait dessiner.
+pub(super) fn skin_of(g: &DrawGroup, mesh: &GpuMesh) -> bool {
+    mesh.skin_deep
+        && mesh.detail.is_some()
+        && !mesh.see_through
+        && g.opaque
+        && !(g.transparent || g.veil || g.outline || g.layers_and_style || g.shader.is_some())
+}
+
+/// Pipelines de `fs_skin` ou `fs_skin_light` : statique, avec os, blend shapes, os et blend shapes.
 type LightSet = [Later<RenderPipeline>; 4];
 
 pub(super) struct SkinPass {
-    /// Ombres par cartes, puis par rayons.
-    light: [Option<LightSet>; 2],
+    /// Par [`SkinWay`], puis ombres par cartes et par rayons.
+    light: [[Option<LightSet>; 2]; 2],
     spread: Later<RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
@@ -31,6 +52,7 @@ fn light_set(
     device: &wgpu::Device,
     (layout, morph_layout): (&wgpu::PipelineLayout, &wgpu::PipelineLayout),
     module: &wgpu::ShaderModule,
+    way: SkinWay,
 ) -> LightSet {
     [
         ("vs_detail", false, false),
@@ -43,13 +65,14 @@ fn light_set(
         let (device, module) = (device.clone(), module.clone());
         Later::new(move || {
             let constants = [("LAYERS_AND_STYLE", 0.0), ("DETAIL", 1.0), ("LIVING", 1.0)];
-            let targets = [LIGHT_FORMAT, SHARE_FORMAT].map(|format| {
-                Some(wgpu::ColorTargetState {
-                    format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })
-            });
+            let own = [LIGHT_FORMAT, SHARE_FORMAT].map(|format| Some(format.into()));
+            let (entry, targets) = match way {
+                SkinWay::Together => (
+                    "fs_skin",
+                    [&scene_targets(None, SceneWrite::Surface)[..], &own].concat(),
+                ),
+                SkinWay::After => ("fs_skin_light", own.to_vec()),
+            };
             make_pipeline(
                 &device,
                 "se_render.skin_light",
@@ -58,14 +81,18 @@ fn light_set(
                 (skinned, 1),
                 Some(wgpu::FragmentState {
                     module: &module,
-                    entry_point: Some("fs_skin_light"),
+                    entry_point: Some(entry),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &constants,
                         ..Default::default()
                     },
                     targets: &targets,
                 }),
-                (wgpu::DepthBiasState::default(), false, None),
+                (
+                    wgpu::DepthBiasState::default(),
+                    way == SkinWay::Together,
+                    None,
+                ),
             )
         })
     })
@@ -97,7 +124,7 @@ impl SkinPass {
         });
         let (own, own_layout) = (device.clone(), layout.clone());
         Self {
-            light: [None, None],
+            light: [[None, None], [None, None]],
             spread: Later::new(move || {
                 let shader = own.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("se_render.skin_spread"),
@@ -178,45 +205,55 @@ impl Renderer3d {
         (pixel < spread[0]).then_some(spread)
     }
 
-    /// Étale la lumière directe entrée dans la peau proche, après la passe de scène.
-    pub(super) fn spread_skin(
+    /// Prépare l'étalement avant la passe de scène ; `None` : rien à étaler, ou shaders pas prêts.
+    pub(super) fn prepare_skin(
         &mut self,
-        gpu: &GpuContext,
-        encoder: &mut wgpu::CommandEncoder,
+        device: &wgpu::Device,
         frame: &Frame3d<'_>,
-        (view_proj, size, msaa): (Mat4, (u32, u32), u32),
-        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
-        rt_group: Option<&wgpu::BindGroup>,
-    ) {
+        groups: &[DrawGroup],
+        (size, msaa, depth_first): ((u32, u32), u32, bool),
+        rays: bool,
+    ) -> Option<SkinWay> {
         // Avec plusieurs échantillons par pixel, la peau garde son calcul local.
-        if msaa > 1 {
-            return;
+        if msaa > 1 || !self.living_used {
+            return None;
         }
-        let Some(spread) = self.close_skin(frame, size.1) else {
-            return;
-        };
-        let device = &gpu.device;
-        let rays = rt_group.is_some() && self.rt.is_some();
-        let pass = self.skin.get_or_insert_with(|| SkinPass::new(device));
-        let light = pass.light[usize::from(rays)].get_or_insert_with(|| match &self.rt {
-            Some(rt) if rays => light_set(device, (&rt.layouts.0, &rt.layouts.1), &rt.module),
-            _ => light_set(
-                device,
-                (&self.pbr_layout, &self.pbr_morph_layout),
-                &self.base_module,
-            ),
-        });
-        // Pas d'à-coup quand un visage approche : l'étalement attend que ses shaders soient prêts.
-        if !self.patient && !self.loading_frame {
-            let mut wanted = [false; 4];
-            for mesh in groups.iter().flat_map(|g| {
-                let model = self.models.get(g.model.0 as usize);
-                model.map_or(&[][..], |m| m.level(g.lod))
-            }) {
+        self.close_skin(frame, size.1)?;
+        let mut wanted = [false; 4];
+        let mut simple = true;
+        for g in groups {
+            let model = self.models.get(g.model.0 as usize);
+            for mesh in model.map_or(&[][..], |m| m.level(g.lod)) {
                 if mesh.skin_deep {
                     wanted[skin_slot(mesh)] = true;
+                    simple &= skin_of(g, mesh);
                 }
             }
+        }
+        let limits = device.limits();
+        let room = limits.max_color_attachments >= 6
+            && limits.max_color_attachment_bytes_per_sample >= TOGETHER_BYTES;
+        let way = if depth_first && simple && room {
+            SkinWay::Together
+        } else {
+            SkinWay::After
+        };
+        let rays = rays && self.rt.is_some();
+        let pass = self.skin.get_or_insert_with(|| SkinPass::new(device));
+        let light =
+            pass.light[way as usize][usize::from(rays)].get_or_insert_with(|| match &self.rt {
+                Some(rt) if rays => {
+                    light_set(device, (&rt.layouts.0, &rt.layouts.1), &rt.module, way)
+                }
+                _ => light_set(
+                    device,
+                    (&self.pbr_layout, &self.pbr_morph_layout),
+                    &self.base_module,
+                    way,
+                ),
+            });
+        // Pas d'à-coup quand un visage approche : l'étalement attend que ses shaders soient prêts.
+        if !self.patient && !self.loading_frame {
             let mut jobs = Vec::new();
             for (slot, _) in light.iter().zip(wanted).filter(|(s, w)| *w && !s.ready()) {
                 slot.plan(&mut jobs);
@@ -226,12 +263,30 @@ impl Renderer3d {
             }
             if !jobs.is_empty() {
                 self.spare.first(jobs);
-                return;
+                return None;
             }
         }
         pass.ensure_targets(device, size);
+        Some(way)
+    }
+
+    /// Dessine la peau proche, ou seulement sa lumière selon `way`, puis étale cette lumière.
+    pub(super) fn spread_skin(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: &Frame3d<'_>,
+        (view_proj, size, way): (Mat4, (u32, u32), SkinWay),
+        (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
+        rt_group: Option<&wgpu::BindGroup>,
+    ) {
+        let device = &gpu.device;
+        let (Some(spread), Some(skin)) = (self.close_skin(frame, size.1), &self.skin) else {
+            return;
+        };
+        let rays = self.rt.is_some();
         gpu.queue.write_buffer(
-            &pass.params,
+            &skin.params,
             0,
             bytemuck::bytes_of(&ParamsRaw {
                 view_proj: view_proj.to_cols_array_2d(),
@@ -244,15 +299,12 @@ impl Renderer3d {
                 ],
             }),
         );
-        let Some(skin) = &self.skin else {
-            return;
-        };
         let (Some(targets), Some((_, [light, share]))) = (&self.post.targets, &skin.targets) else {
             return;
         };
         self.draw_skin_light(
             encoder,
-            [light, share],
+            ([light, share], way),
             &targets.depth,
             (groups, indirect),
             rt_group.filter(|_| rays),
@@ -303,14 +355,17 @@ impl Renderer3d {
     fn draw_skin_light(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        views: [&wgpu::TextureView; 2],
+        (views, way): ([&wgpu::TextureView; 2], SkinWay),
         depth: &wgpu::TextureView,
         (groups, indirect): (&[DrawGroup], Option<&MainOcclusion>),
         rt_group: Option<&wgpu::BindGroup>,
     ) {
-        let Some(set) =
-            (self.skin.as_ref()).and_then(|s| s.light[usize::from(rt_group.is_some())].as_ref())
+        let rays = usize::from(rt_group.is_some());
+        let Some(set) = (self.skin.as_ref()).and_then(|s| s.light[way as usize][rays].as_ref())
         else {
+            return;
+        };
+        let Some(scene) = self.scene_attachments(None, true) else {
             return;
         };
         let attachments = views.map(|view| {
@@ -324,6 +379,10 @@ impl Renderer3d {
                 },
             })
         });
+        let attachments = match way {
+            SkinWay::Together => scene.into_iter().chain(attachments).collect(),
+            SkinWay::After => Vec::from(attachments),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("se_render.skin_light"),
             color_attachments: &attachments,

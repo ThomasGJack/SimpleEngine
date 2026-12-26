@@ -98,10 +98,11 @@ fn skin_through(p: vec3<f32>, n: vec3<f32>, color: vec3<f32>, pixel: vec2<f32>) 
         let t = sun_depths(p - n * inset, spread.r, pixel);
         // Au-delà de 25 mm, plus rien ne passe.
         if t.x >= 0.0 && min(min(t.x, t.y), min(t.z, t.w)) * behind < 0.025 {
+            let free = living_free_path(living_single_albedo(color));
             // Épaisseur de face, et non le long du rayon : c'est elle qui compte dans une lame.
             let d = t * behind + inset;
-            let through = living_through(d.x, spread, color) + living_through(d.y, spread, color)
-                + living_through(d.z, spread, color) + living_through(d.w, spread, color);
+            let through = living_through(d.x, spread, color, free) + living_through(d.y, spread, color, free)
+                + living_through(d.z, spread, color, free) + living_through(d.w, spread, color, free);
             sum += through * (0.25 * behind) * scene.light_color.rgb * cloud_shadow(p);
         }
     }
@@ -119,7 +120,8 @@ fn skin_through(p: vec3<f32>, n: vec3<f32>, color: vec3<f32>, pixel: vec2<f32>) 
         let inset = skin_inset(facing);
         let depth = lamp_depth(i, p - n * inset) * facing + inset;
         if depth < 0.025 {
-            sum += living_through(depth, spread, color) * light.color_shadow.rgb * (facing * light_falloff(d2, light.pos_range.w));
+            let free = living_free_path(living_single_albedo(color));
+            sum += living_through(depth, spread, color, free) * light.color_shadow.rgb * (facing * light_falloff(d2, light.pos_range.w));
         }
     }
     return sum;
@@ -200,6 +202,9 @@ fn living_received(in: DetailOut, n: vec3<f32>, v: vec3<f32>, roughness: f32, sh
     return sum;
 }
 
+// Ce que `living_shade` laisse à l'étalement sous la peau.
+var<private> skin_light: SkinLight;
+
 fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
     let v = normalize(scene.camera_pos.xyz - in.world_pos);
@@ -222,6 +227,9 @@ fn living_shade(in: DetailOut, front: bool) -> FragmentOut {
     if at.nature == LIVING_SKIN && s.deep > 0.0 {
         received *= skin_bent(in, s.color);
         received += skin_through(in.world_pos, at.n, s.color, in.clip.xy) / BRDF_PI * s.deep;
+        if s.deep >= 0.5 {
+            skin_light = skin_kept(s, received, m, v);
+        }
     }
     let diffuse = received * out_share;
     // Reflet du soleil et des lampes.
@@ -431,7 +439,33 @@ struct SkinLight {
     @location(1) share: vec4<f32>,
 };
 
-// Ne garde que ce que `fs_skin_spread` redistribue : la lumière directe de la peau proche.
+// `under` : part de la lumière qui repasse le film gras ou la sueur.
+fn skin_kept(s: Living, received: vec3<f32>, m: BrdfView, v: vec3<f32>) -> SkinLight {
+    var under = 1.0;
+    if s.film > 0.0 {
+        under -= living_view(vec3<f32>(0.0), BRDF_DIELECTRIC_F0, s.film_roughness, max(dot(s.normal, v), 1e-4)).specular_albedo.x * s.film * s.open;
+    }
+    return SkinLight(vec4<f32>(received, 1.0), vec4<f32>(s.color * (m.diffuse_scale * BRDF_PI * under), 1.0));
+}
+
+struct SkinOut {
+    @location(0) color: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) indirect: vec4<f32>,
+    @location(3) specular: vec4<f32>,
+    @location(4) light: vec4<f32>,
+    @location(5) share: vec4<f32>,
+};
+
+// Peau proche : la surface, comme dans la passe de scène, et la lumière à étaler, en un seul dessin.
+@fragment
+fn fs_skin(in: DetailOut, @builtin(front_facing) front: bool) -> SkinOut {
+    let lit = living_shade(in, front);
+    return SkinOut(lit.color, lit.normal, lit.indirect, lit.specular, skin_light.light, skin_light.share);
+}
+
+// La lumière à étaler seule, quand la carte graphique n'écrit pas six cibles à la fois ou que la
+// profondeur n'est pas dessinée d'abord.
 @fragment
 fn fs_skin_light(in: DetailOut, @builtin(front_facing) front: bool) -> SkinLight {
     let footprint = mat2x3<f32>(dpdx(in.world_pos), dpdy(in.world_pos));
@@ -449,11 +483,7 @@ fn fs_skin_light(in: DetailOut, @builtin(front_facing) front: bool) -> SkinLight
         discard;
     }
     received *= skin_bent(in, at.s.color);
-    received += skin_through(in.world_pos, at.n, at.s.color, in.clip.xy) / BRDF_PI;
+    received += skin_through(in.world_pos, at.n, at.s.color, in.clip.xy) / BRDF_PI * at.s.deep;
     let m = living_view(at.s.color, at.s.f0, at.s.roughness, max(dot(at.s.normal, v), 1e-4));
-    var under = 1.0;
-    if at.s.film > 0.0 {
-        under -= living_view(vec3<f32>(0.0), BRDF_DIELECTRIC_F0, at.s.film_roughness, max(dot(at.s.normal, v), 1e-4)).specular_albedo.x * at.s.film * at.s.open;
-    }
-    return SkinLight(vec4<f32>(received, 1.0), vec4<f32>(at.s.color * (m.diffuse_scale * BRDF_PI * under), 1.0));
+    return skin_kept(at.s, received, m, v);
 }

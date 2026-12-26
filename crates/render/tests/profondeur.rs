@@ -138,6 +138,35 @@ fn strands_lit_once_look_the_same() {
     );
 }
 
+/// Peau proche dessinée une fois, surface et lumière à étaler ensemble, ou redessinée pour cette
+/// lumière : même image.
+#[test]
+fn close_skin_drawn_once_looks_the_same() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/characters/tete/tete_ovale.glb"
+    );
+    let head = ModelData::from_glb_file(path).unwrap();
+    let mut renderer = OffscreenRenderer::new(480, 320).unwrap();
+    let head = renderer.load_model(&head).unwrap();
+    let instances = [ModelInstance::new(head, Mat4::IDENTITY)];
+    let camera = Camera3d::look_at(Vec3::new(0.1, 1.66, 0.45), Vec3::new(0.0, 1.64, 0.0));
+    let [twice, once] = [false, true].map(|depth_first| {
+        let mut post = PostSettings::preset(Quality::High);
+        post.culling.depth_first = depth_first;
+        post.budget.enabled = false;
+        let frame = Frame3d {
+            post,
+            ..Frame3d::new(camera, &instances)
+        };
+        renderer.render_3d(&frame).unwrap()
+    });
+    let far = (twice.rgba().iter().zip(once.rgba()))
+        .filter(|(a, b)| a.abs_diff(**b) > 4)
+        .count();
+    assert!(far < 60, "{far} valeurs changent de plus de 4");
+}
+
 /// L'ombre d'un maillage déformé est celle de sa forme, pas celle de sa forme de départ.
 #[test]
 fn a_blend_shape_casts_its_own_shadow() {

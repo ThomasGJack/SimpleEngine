@@ -133,6 +133,7 @@ fn main() -> Result<()> {
         let mut engine = scene(close, (phrase.as_deref(), hair), &assets)?;
         let mut models = SceneModels::new(assets.clone());
         let (mut cpu, mut gpu) = (Vec::new(), Vec::new());
+        let mut passes: Vec<(String, Vec<f64>)> = Vec::new();
         for frame in 0..warmup + frames {
             let start = Instant::now();
             with_offscreen_frame(&mut renderer, size, &mut engine, &mut models, |r, f| {
@@ -146,7 +147,15 @@ fn main() -> Result<()> {
             renderer.gpu().wait_idle()?;
             if frame >= warmup {
                 cpu.push(spent);
-                gpu.push(f64::from(renderer.renderer_3d()?.profile().gpu_ms));
+                let profile = renderer.renderer_3d()?.profile();
+                gpu.push(f64::from(profile.gpu_ms));
+                for pass in &profile.passes {
+                    let ms = f64::from(pass.ms);
+                    match passes.iter_mut().find(|(name, _)| *name == pass.name) {
+                        Some((_, all)) => all.push(ms),
+                        None => passes.push((pass.name.to_string(), vec![ms])),
+                    }
+                }
             }
         }
         println!(
@@ -154,6 +163,10 @@ fn main() -> Result<()> {
             median(&mut gpu),
             median(&mut cpu)
         );
+        // Une image seule varie trop : la médiane de chaque passe se compare d'une version à l'autre.
+        for (name, all) in &mut passes {
+            println!("  {name} : {:.3} ms", median(all));
+        }
         let profile = renderer.renderer_3d()?.profile();
         println!("{profile:?}");
         if let Some(dir) = &png {

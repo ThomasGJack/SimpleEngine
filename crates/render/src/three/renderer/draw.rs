@@ -1,5 +1,6 @@
 //! Déroulé d'une image, de la mise à jour des tampons au post-traitement.
 
+use super::skin_pass::SkinWay;
 use super::*;
 use crate::three::lamp::lueur_rows;
 use crate::three::lueur::LueurLamp;
@@ -936,26 +937,28 @@ impl Renderer3d {
             (size, msaa, settings.culling.depth_first),
             rt_group.is_some(),
         );
+        let skin = self.prepare_skin(
+            &gpu.device,
+            frame,
+            &culled.main,
+            (size, msaa, settings.culling.depth_first),
+            rt_group.is_some(),
+        );
         self.draw_scene(
             (&gpu.device, &mut *encoder),
             frame,
             (&culled.main, culled.occlusion.as_ref()),
-            order.is_empty(),
-            (
-                msaa,
-                late || has_liquid,
-                settings.culling.depth_first,
-                strands,
-            ),
+            (order.is_empty(), strands, skin == Some(SkinWay::Together)),
+            (msaa, late || has_liquid, settings.culling.depth_first),
             rt_group.as_ref(),
         );
         self.mark_pass(gpu, encoder, "scène (opaques, ciel, foules)");
-        if self.living_used && !order.is_empty() {
+        if let Some(way) = skin {
             self.spread_skin(
                 gpu,
                 encoder,
                 frame,
-                (proj * view, size, msaa),
+                (proj * view, size, way),
                 (&culled.main, culled.occlusion.as_ref()),
                 rt_group.as_ref(),
             );
