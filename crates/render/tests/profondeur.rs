@@ -4,8 +4,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    Camera3d, Frame3d, HairModel, ImageData, ModelData, ModelInstance, OffscreenRenderer,
-    PostSettings, Quality,
+    Camera3d, Frame3d, HairModel, ImageData, ModelData, ModelInstance, MorphTarget,
+    OffscreenRenderer, PostSettings, Quality,
 };
 
 /// Une texture à moitié percée.
@@ -136,4 +136,46 @@ fn strands_lit_once_look_the_same() {
         far * 500 < gaps.len(),
         "{far} valeurs changent de plus de 8"
     );
+}
+
+/// L'ombre d'un maillage déformé est celle de sa forme, pas celle de sa forme de départ.
+#[test]
+fn a_blend_shape_casts_its_own_shadow() {
+    let cube = ModelData::builtin("@cube").unwrap();
+    let mut shaped = cube.clone();
+    for mesh in &mut shaped.meshes {
+        let count = mesh.vertices.len();
+        mesh.morph_targets.push(MorphTarget {
+            name: "pousse".to_owned(),
+            positions: vec![[1.5, 0.0, 0.0]; count],
+            normals: vec![[0.0; 3]; count],
+        });
+    }
+    let mut renderer = OffscreenRenderer::new(320, 200).unwrap();
+    let plain = renderer.load_model(&cube).unwrap();
+    let shaped = renderer.load_model(&shaped).unwrap();
+    let floor = ModelInstance::new(
+        plain,
+        Mat4::from_translation(Vec3::NEG_Y * 0.55) * Mat4::from_scale(Vec3::new(14.0, 0.1, 14.0)),
+    );
+    let moved = ModelInstance::new(plain, Mat4::from_translation(Vec3::X * 1.5));
+    let grown = ModelInstance {
+        morph_weights: Some([0, 1]),
+        ..ModelInstance::new(shaped, Mat4::IDENTITY)
+    };
+    let camera = Camera3d::look_at(Vec3::new(4.0, 5.0, 6.0), Vec3::ZERO);
+    let [expected, seen] = [moved, grown].map(|object| {
+        let instances = [floor, object];
+        // Préréglage bas : l'éclairage suit les cartes d'ombre seules.
+        let frame = Frame3d {
+            post: PostSettings::preset(Quality::Low),
+            morph_weights: &[1.0],
+            ..Frame3d::new(camera, &instances)
+        };
+        renderer.render_3d(&frame).unwrap()
+    });
+    let wrong = (expected.rgba().iter().zip(seen.rgba()))
+        .filter(|(a, b)| a.abs_diff(**b) > 6)
+        .count();
+    assert!(wrong < 200, "{wrong} valeurs sur {}", expected.rgba().len());
 }

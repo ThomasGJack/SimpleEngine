@@ -59,7 +59,7 @@ pub fn push_character(
     let scaled = transform * Mat4::from_scale(Vec3::new(p.largeur, p.taille, p.largeur));
     let first = instances.len();
     let look = looks.len() as u32;
-    let hairdo = crate::people_view::hairdo(catalog, character, figure, asset_root);
+    let hairdo = crate::people_view::hairdo(&parts, character, figure, asset_root);
     let mut own = crate::people_view::look(character, figure);
     if let Some(style) = (hairdo.as_ref()).and_then(|h| h.hair.or(h.beard)) {
         own.fibers = style.crossings();

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 
 use glam::{DVec3, Mat4, Quat, Vec3};
-use se_character::{Catalog, Character, Figure, MOUTH_MORPHS, parse_hex, srgb_to_linear};
+use se_character::{Character, Figure, MOUTH_MORPHS, PartDraw, parse_hex, srgb_to_linear};
 use se_ecs::entity::Entity;
 use se_living::strands::{Cut, Style};
 use se_living::{eye, skin};
@@ -41,8 +41,11 @@ const REACH: f32 = 0.11;
 /// Coiffure et barbe d'un personnage, et la tête où elles poussent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hairdo {
-    /// Fichier de la tête.
-    pub head: PathBuf,
+    /// Tête, et dossier des assets où la chercher. Le fichier n'est cherché sur le disque que
+    /// lorsqu'une chevelure pousse, pas à chaque image.
+    pub head: String,
+    /// Voir [`Self::head`].
+    pub root: PathBuf,
     /// Traits du visage : la peau du crâne suit.
     pub morphs: BTreeMap<String, f32>,
     /// Cheveux.
@@ -122,15 +125,15 @@ pub fn look(character: &Character, figure: Option<&Figure>) -> LivingLook {
     out
 }
 
-/// Coiffure du personnage ; `None` : sa tête n'est pas une pièce connue du catalogue.
+/// Coiffure du personnage fait des pièces `parts` ; `None` : sa tête n'est pas une pièce connue du
+/// catalogue.
 #[must_use]
 pub fn hairdo(
-    catalog: &Catalog,
+    parts: &[PartDraw],
     character: &Character,
     figure: Option<&Figure>,
     asset_root: &Path,
 ) -> Option<Hairdo> {
-    let parts = character.draw_parts(catalog);
     let head = parts.iter().find(|p| p.slot == "tete")?;
     let base = Style {
         cut: Cut::Short,
@@ -160,7 +163,8 @@ pub fn hairdo(
         }
     };
     (hair.is_some() || beard.is_some()).then(|| Hairdo {
-        head: se_core::asset_path(asset_root, &head.model),
+        head: head.model.clone(),
+        root: asset_root.to_path_buf(),
         // La bouche bouge en parlant : la barbe pousse sur le visage au repos.
         morphs: (head.morphs.iter())
             .filter(|(name, w)| **w != 0.0 && !se_character::MOUTH_MORPHS.contains(&name.as_str()))
@@ -249,7 +253,7 @@ fn key_of(hairdo: &Hairdo, style: &Style, tier: u8) -> Key {
             name.hash(&mut h);
         }
     }
-    (hairdo.head.clone(), h.finish(), tier)
+    (hairdo.root.join(&hairdo.head), h.finish(), tier)
 }
 
 enum Made {
@@ -312,12 +316,15 @@ struct Jobs {
 }
 
 fn grow(heads: &Heads, hairdo: &Hairdo, style: &Style, tier: u8) -> Option<HairModel> {
-    let known = heads.lock().ok()?.get(&hairdo.head).cloned();
+    let place = hairdo.root.join(&hairdo.head);
+    let known = heads.lock().ok()?.get(&place).cloned();
     let head = match known {
         Some(head) => head,
         None => {
-            let head = ModelData::from_glb_file(&hairdo.head).ok().map(Arc::new);
-            (heads.lock().ok()?).insert(hairdo.head.clone(), head.clone());
+            let head = ModelData::from_glb_file(se_core::asset_path(&hairdo.root, &hairdo.head))
+                .ok()
+                .map(Arc::new);
+            (heads.lock().ok()?).insert(place, head.clone());
             head
         }
     }?;

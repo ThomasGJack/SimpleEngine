@@ -3273,6 +3273,9 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Points des mèches | Courbe lisse par les points tracés, réduite aux endroits où la mèche tourne | Des segments égaux cassaient les boucles et gaspillaient des triangles sur les parties droites |
 | Mèches éclairées une fois par pixel | Rangées d'abord (direction, distance, place sur le cheveu), puis éclairées par un triangle plein écran | Une mèche est plus fine qu'un carré de quatre pixels : dessinée directement, elle faisait éclairer le même pixel plusieurs fois. Avec MSAA ou sans profondeur d'abord, l'ancien dessin direct reste |
 | Mèches cachées sous les autres | Remplacées par une mèche sur trois, plus large ; seulement hors du niveau le plus fin | Un cinquième de triangles en moins. Les retirer tout à fait laissait voir le jour à travers les longueurs |
+| Peau et vêtements en profondeur d'abord | Tout le corps d'un personnage passe d'abord en profondeur seule, visage à expressions compris | Les faces arrière de la tête et la peau sous les vêtements étaient éclairées, puis recouvertes |
+| Ombre d'un visage | Dessinée avec les mêmes blend shapes que le visage | L'ombre d'un autre visage tombait sur la bouche et le menton |
+| Dents | Lumière du ciel selon l'ouverture de la bouche (`LivingLook::mouth`) | Une fente claire se voyait entre des lèvres fermées |
 | Distance d'un personnage | Mesurée jusqu'à sa boîte, sans la marge gardée pour ses mouvements | Sa sphère arrivait à 27 cm de la caméra quand il était à 50 : un gros plan dessinait un million de triangles de cheveux au lieu de 170 000, pour la même image |
 | Longueur près de la mâchoire | La forme simplifiée de la tête est corrigée à la racine de chaque mèche | Une barbe de 6 mm était étirée jusqu'à 3 cm |
 | Sourcils et cils | Même teinte que les cheveux, avec plus de pigment | Des cils blonds comme les cheveux donnaient un regard sans contour |
