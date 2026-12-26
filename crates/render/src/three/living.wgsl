@@ -66,6 +66,24 @@ fn living_noise(p: vec3<f32>) -> f32 {
     return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
 }
 
+// Pente du même bruit, par la dérivée exacte : huit tirages au lieu de trente-deux.
+fn living_noise_slope(p: vec3<f32>) -> vec3<f32> {
+    let i = vec3<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let du = 6.0 * f * (1.0 - f);
+    let near = vec4<f32>(living_hash(i).x, living_hash(i + vec3<i32>(1, 0, 0)).x,
+        living_hash(i + vec3<i32>(0, 1, 0)).x, living_hash(i + vec3<i32>(1, 1, 0)).x);
+    let far = vec4<f32>(living_hash(i + vec3<i32>(0, 0, 1)).x, living_hash(i + vec3<i32>(1, 0, 1)).x,
+        living_hash(i + vec3<i32>(0, 1, 1)).x, living_hash(i + vec3<i32>(1, 1, 1)).x);
+    let flat = mix(near, far, u.z);
+    let deep = far - near;
+    let along = mix(flat.xy, flat.zw, u.y);
+    let up = mix(flat.xz, flat.yw, u.x);
+    let in_z = mix(mix(deep.x, deep.y, u.x), mix(deep.z, deep.w, u.x), u.y);
+    return du * vec3<f32>(along.y - along.x, up.y - up.x, in_z);
+}
+
 // Pastilles rondes posées au hasard, une par case de côté 1 : écart au centre de la plus proche
 // (xyz) et son rayon (w), entre `small` et `large`. Les huit cases voisines suffisent.
 fn living_dots(p: vec3<f32>, small: f32, large: f32, chance: f32) -> vec4<f32> {
@@ -75,13 +93,18 @@ fn living_dots(p: vec3<f32>, small: f32, large: f32, chance: f32) -> vec4<f32> {
     for (var k = 0; k < 8; k++) {
         let cell = base + vec3<i32>(k & 1, (k >> 1u) & 1, k >> 2u);
         let h = living_hash(cell);
+        let d = p - (vec3<f32>(cell) + 0.5 + (h - 0.5) * (1.0 - 2.0 * min(large, 0.45)));
+        let d2 = dot(d, d);
+        // Trop loin même pour la plus grande : le second tirage est inutile.
+        if d2 >= large * large {
+            continue;
+        }
         let pick = living_hash(cell + 7919);
         if pick.x > chance {
             continue;
         }
         let r = mix(small, large, pick.y);
-        let d = p - (vec3<f32>(cell) + 0.5 + (h - 0.5) * (1.0 - 2.0 * min(large, 0.45)));
-        let q = dot(d, d) / (r * r);
+        let q = d2 / (r * r);
         if q < near {
             near = q;
             best = vec4<f32>(d, r);
@@ -172,11 +195,7 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     let folds = (0.25 + grain.z) * rough_part + 0.9 * lips * (1.0 - mouth);
     let plain = 1.0 - smoothstep(0.35, 1.1, fine * 420.0);
     if plain > 0.0 {
-        let e = 0.35;
-        let q = p * 420.0;
-        let h = living_noise(q);
-        bump += (vec3<f32>(living_noise(q + vec3<f32>(e, 0.0, 0.0)), living_noise(q + vec3<f32>(0.0, e, 0.0)),
-            living_noise(q + vec3<f32>(0.0, 0.0, e))) - h) / e * (0.16 * folds * plain);
+        bump += living_noise_slope(p * 420.0) * (0.16 * folds * plain);
     }
     lost += 0.005 * folds * folds * (1.0 - plain);
 
