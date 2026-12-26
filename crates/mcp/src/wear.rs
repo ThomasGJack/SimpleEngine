@@ -64,7 +64,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "wear_scratch",
-            description: "Raye un objet avec un `tool` (key, coin, nail, knife, stone, diamond) ou une `hardness_mpa`, appuyé de `force` newtons (20 par défaut). Où : un `side` de l'objet (left, right, front, rear, top, bottom ; l'avant est vers −Z), à `height` (0 en bas, 1 en haut) sur `length` mètres, ou `from` et `to` [x, y, z] dans le monde. La dureté décide : une clé raye la peinture et l'aluminium, pas le verre ; `mark` vaut null si rien ne marque. Une rayure qui traverse la peinture rouille ensuite. En jeu, les chocs et les frottements rayent tout seuls. Tous les joueurs voient la même rayure. Annulable.",
+            description: "Raye un objet avec un `tool` (key, coin, nail, knife, stone, diamond) ou une `hardness_mpa`, appuyé de `force` newtons (20 par défaut). Où : un `side` de l'objet (left, right, front, rear, top, bottom ; l'avant est vers −Z), à `height` (0 en bas, 1 en haut ; au milieu si rien n'est dit, sur la portière d'une voiture) sur `length` mètres, ou `from` et `to` [x, y, z] dans le monde. La dureté décide : une clé raye la peinture et l'aluminium, pas le verre ; `mark` vaut null si rien ne marque. Une rayure qui traverse la peinture rouille ensuite. En jeu, les chocs et les frottements rayent tout seuls. Tous les joueurs voient la même rayure. Annulable.",
             schema: object(
                 json!({
                     "id": id, "ids": ids,
@@ -232,11 +232,12 @@ impl ToolContext<'_> {
     }
 }
 
-/// Mesure la boîte d'un modèle : coins bas et haut, dans son repère.
-type Measure<'a> = dyn Fn(&World, Entity) -> Option<(Vec3, Vec3)> + 'a;
-
 /// Point de vue qui cadre tout ce que `plan` change, de trois quarts et un peu d'en haut.
-fn view_of(world: &mut World, plan: &Plan, measure: &Measure<'_>) -> Option<Map<String, Value>> {
+fn view_of(
+    world: &mut World,
+    plan: &Plan,
+    measure: se_wear::authoring::Measure<'_>,
+) -> Option<Map<String, Value>> {
     let show = |eye: Vec3, center: Vec3| {
         let mut view = Map::new();
         view.insert("eye".into(), json!(eye.to_array()));

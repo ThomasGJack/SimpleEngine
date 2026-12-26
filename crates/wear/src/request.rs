@@ -216,8 +216,18 @@ pub fn plan(
     measure: Measure<'_>,
 ) -> Result<Plan, String> {
     let (targets, rest) = split(args)?;
-    let act = act(name, rest)?;
+    let tall = rest.get("height").is_some();
     let targets = entities(world, &targets)?;
+    let mut act = act(name, rest)?;
+    // À mi-hauteur d'une voiture passe le bas des vitres : sans précision, on raye la portière.
+    if let Act::Scratch(_, _, Path::Side { height, .. }) = &mut act
+        && !tall
+        && targets
+            .iter()
+            .any(|e| world.get::<se_vehicle::Vehicle>(*e).is_some())
+    {
+        *height = 0.36;
+    }
     let library = se_command::MatterLibrary::of(world).map_err(|e| e.to_string())?;
     authoring::plan(world, &library, &targets, &act, measure)
 }

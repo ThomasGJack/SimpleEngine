@@ -1706,7 +1706,12 @@ fn apply_wear(s: ptr<function, Surface>, slot: u32, p: vec3<f32>, face: vec3<f32
         // La main tremble : quelques millimètres d'écart le long du trait.
         let along = t * sqrt(long) * inverse.w;
         let shake = 0.004 * (se_noise(vec3<f32>(along * 9.0, f32(i) * 7.3, 0.5)) - 0.5);
-        let d = abs(length(to - line * t) * inverse.w + shake);
+        // Écart signé en travers du trait, pour que le tremblement le déplace sans le dédoubler.
+        var normal = vec3<f32>(0.0);
+        normal[min(axis, 2u)] = 1.0;
+        let across = dot(cross(normal, line), to) / sqrt(long) * inverse.w;
+        let past = (dot(to, line) / long - t) * sqrt(long) * inverse.w;
+        let d = length(vec2<f32>(across + shake, past));
         let width = a.w * (0.55 + 0.9 * se_noise(vec3<f32>(along * 60.0, f32(i), 2.5)));
         let share = min(width / max(grain, 1e-6), 1.0);
         let k = clamp((0.5 * (width + grain) - d) / max(grain, 1e-6), 0.0, share)
