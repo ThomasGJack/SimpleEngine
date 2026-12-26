@@ -586,6 +586,17 @@ impl Viewport {
         !self.last_sprites.is_empty() || self.lit_bounds.is_some()
     }
 
+    /// Cadre la caméra sur les sprites que `wanted` choisit, avec de l'air autour.
+    pub fn frame_sprites(&mut self, wanted: impl Fn(EntityId) -> bool, aspect: f32) {
+        let chosen = self.last_sprites.iter().filter(|(id, _)| wanted(*id));
+        let sprites: Vec<_> = chosen.map(|(_, s)| *s).collect();
+        if let Some((min, max)) = client::view::sprite_bounds(&sprites) {
+            let extent = max - min;
+            let height = (extent.y.max(extent.x / aspect) * 3.0).max(4.0);
+            self.camera = Camera2d::new((min + max) * 0.5, height);
+        }
+    }
+
     /// Cadre la caméra sur toute la scène.
     pub fn frame_all(&mut self, aspect: f32) {
         let sprites = client::view::sprite_bounds(

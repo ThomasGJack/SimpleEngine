@@ -310,7 +310,11 @@ impl EditorUi {
 
     fn view_menu(&mut self, ui: &mut Ui, state: &mut EditorState) {
         ui.menu_button("Affichage", |ui| {
-            if ui.button("Cadrer la scène        F").clicked() {
+            if ui.button("Aller à l'objet choisi   F").clicked() {
+                self.run(PaletteAction::FrameSelection, state);
+                ui.close();
+            }
+            if ui.button("Cadrer la scène        Maj+F").clicked() {
                 self.want_frame_all = true;
                 ui.close();
             }

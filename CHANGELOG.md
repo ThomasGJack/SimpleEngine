@@ -7,6 +7,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Se promener dans la scène de l'éditeur comme dans un jeu.** Clic droit maintenu et ZQSD (ou WASD) pour avancer, molette qui zoome vers la souris sans jamais bloquer, glisser dans le vide pour tourner autour de ce qu'on montre, double-clic pour aller à un objet, flèches et Espace + glisser, pincement au pavé tactile. Des boutons sur la vue font la même chose : main, + et −, tout voir, axes X, Y, Z. `focus_view` accepte `from` (de face, du dessus…), et les parcours savent se promener (`look`, `eye`).
 - **Un vrai moteur sous chaque capot.** Toute voiture a son moteur, de 1 à 12 cylindres, en ligne, en V, à plat ou électrique, avec sa boîte, son différentiel, son échappement et ses roulements : il suffit d'ouvrir le capot. Chaque pièce bouge selon le calcul de la voiture, avec le bon nombre de dents et le bon ordre d'allumage. Capot fermé, rien n'est calculé.
 - **Voir à travers une voiture** : transparence, coupe, vue éclatée avec le nom de chaque pièce en 13 langues, chemin du couple allumé, ralenti. « Montre le moteur en vue éclatée, puis passe la troisième au ralenti » suffit (`vehicle_mechanics`, `vehicle.show_mechanics` en Luau, section **Mécanique** de l'atelier).
 - **Des pannes qu'on voit, qu'on entend et qu'on sent** : cylindre mort, courroie cassée, silentbloc mort, pignon abîmé, pièce démontée. En ligne, tout le monde voit la même. Un objet Blender remplace une pièce par son nom.

@@ -163,6 +163,8 @@ pub struct EditorState {
     pub(crate) shapes: crate::placing::Shapes,
     /// Cadrage demandé par l'IA (`focus_view`) : `Some(None)` = toute la scène.
     pub focus_request: Option<Option<EntityId>>,
+    /// Côté d'où regarder la scène 3D, demandé par l'IA (`focus_view`).
+    pub side_request: Option<crate::orbit::Side>,
     /// Console (moteur + scripts).
     pub console: VecDeque<ConsoleLine>,
     /// Messages écrits depuis l'ouverture (la console, elle, oublie les plus anciens).
@@ -376,6 +378,7 @@ impl EditorState {
             snap: crate::placing::Snap::default(),
             shapes: crate::placing::Shapes::default(),
             focus_request: None,
+            side_request: None,
             console: VecDeque::new(),
             said: 0,
             script_log_seq: 0,
@@ -506,7 +509,7 @@ impl EditorState {
     }
 
     /// Place de l'objet `id` dans la scène 3D.
-    pub(crate) fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
+    pub fn point_of(&mut self, id: EntityId) -> Option<glam::DVec3> {
         let entity = self.entity(id)?;
         let place = self.engine.world.get::<se_ecs::Transform3d>(entity)?;
         Some(place.position())

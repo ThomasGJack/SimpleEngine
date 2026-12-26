@@ -52,6 +52,7 @@ mod sky;
 mod smoke_fire;
 mod structure;
 mod talk;
+mod travel;
 mod wind;
 pub use blind::BlindPanel;
 pub use brain::BrainPanel;
@@ -421,7 +422,7 @@ pub struct EditorUi {
     assets_filter: String,
     /// Recherche du menu « Ajouter un composant ».
     component_filter: String,
-    panning: bool,
+    travel: travel::Travel,
     assets_cache: Vec<PathBuf>,
     /// Révision de la liste des entités et nombre d'assets repris par la palette.
     palette_source: Option<(u64, usize)>,
@@ -593,7 +594,7 @@ impl Default for EditorUi {
             place_turn: 0.0,
             assets_filter: String::new(),
             component_filter: String::new(),
-            panning: false,
+            travel: travel::Travel::default(),
             assets_cache: Vec::new(),
             palette_source: None,
             hierarchy_shown: 0..0,
@@ -1140,8 +1141,8 @@ impl EditorUi {
             push(cmd && shift && k(egui::Key::G), PaletteAction::Ungroup);
             push(k(egui::Key::End), PaletteAction::DropDown);
             push(k(egui::Key::Insert), PaletteAction::NewEntity);
-            push(!cmd && !shift && k(egui::Key::F), PaletteAction::Frame);
-            push(!cmd && shift && k(egui::Key::F), PaletteAction::FrameSelection);
+            push(!cmd && !shift && k(egui::Key::F), PaletteAction::FrameSelection);
+            push(!cmd && shift && k(egui::Key::F), PaletteAction::Frame);
             push(k(egui::Key::F1), PaletteAction::Shortcuts);
             push(k(egui::Key::F9), PaletteAction::Collisions);
             push(!cmd && k(egui::Key::F4), PaletteAction::WheelLoads);
@@ -1160,7 +1161,12 @@ impl EditorUi {
             let cycle = i32::from(k(egui::Key::PageDown)) - i32::from(k(egui::Key::PageUp));
             (actions, nudge, shift, k(egui::Key::Escape), cycle)
         });
-        let (actions, nudge, fine, escape, cycle) = keys;
+        let (mut actions, mut nudge, fine, escape, cycle) = keys;
+        if self.travel.busy() {
+            // Pendant que la souris déplace la vue, ces touches font avancer.
+            actions.retain(|a| !matches!(a, PaletteAction::Tool(_)));
+            nudge = (0, 0);
+        }
         if state.mode() == PlayMode::Playing && self.game_focus {
             // Les touches vont au jeu, sauf F5 / Maj+F5 (arrêt).
             if actions
@@ -1525,6 +1531,14 @@ impl TabViewer for Viewer<'_> {
     }
 }
 
+impl EditorUi {
+    /// La vue de la scène glisse encore vers un cadrage.
+    #[must_use]
+    pub fn view_gliding(&self) -> bool {
+        self.travel.gliding()
+    }
+}
+
 impl Viewer<'_> {
     fn viewport_ui(&mut self, ui: &mut Ui) {
         let rect = ui.available_rect_before_wrap();
@@ -1573,44 +1587,29 @@ impl Viewer<'_> {
                 None => self.ui_state.want_frame_all = true,
             }
         }
+        let aspect = rect.width() / rect.height().max(1.0);
         if std::mem::take(&mut self.ui_state.want_frame_selection) {
-            self.state.focus_request = Some(self.state.selected);
-        }
-        if self.ui_state.want_frame_all && self.viewport.has_content_2d() {
-            self.viewport
-                .frame_all(rect.width() / rect.height().max(1.0));
-            self.ui_state.want_frame_all = false;
-            self.ui_state.want_scene_view = false;
-        }
-
-        // Zoom (molette) autour du curseur, déplacement (clic droit / milieu).
-        // La molette va au jeu en lecture, s'il s'en sert (phase 131).
-        let wheel_to_game = playing && self.state.game_io.uses_wheel();
-        if response.hovered() && !wheel_to_game {
-            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let factor = (-scroll * 0.002).exp();
-                if let Some(pos) = response.hover_pos() {
-                    let before = self.viewport.screen_to_world(rect, pos);
-                    self.viewport.camera.view_height =
-                        (self.viewport.camera.view_height * factor).clamp(0.5, 2000.0);
-                    let after = self.viewport.screen_to_world(rect, pos);
-                    self.viewport.camera.position += before - after;
-                }
+            if self.state.selected.is_some() {
+                self.glide(ui, |v| {
+                    let state = &*v.state;
+                    v.viewport.frame_sprites(|id| state.is_selected(id), aspect);
+                });
+            } else {
+                self.ui_state.want_frame_all = true;
             }
         }
-        let pan = ui.input(|i| {
-            i.pointer.button_down(egui::PointerButton::Secondary)
-                || i.pointer.button_down(egui::PointerButton::Middle)
-        });
-        if pan && (response.hovered() || self.ui_state.panning) {
-            self.ui_state.panning = true;
-            let delta = ui.input(|i| i.pointer.delta());
-            let scale = self.viewport.camera.view_height / rect.height().max(1.0);
-            self.viewport.camera.position += glam::Vec2::new(-delta.x * scale, delta.y * scale);
-        } else {
-            self.ui_state.panning = false;
+        if self.ui_state.want_frame_all && self.viewport.has_content_2d() {
+            // À l'ouverture d'une scène, la vue est tout de suite en place.
+            if std::mem::take(&mut self.ui_state.want_scene_view) {
+                self.viewport.frame_all(aspect);
+            } else {
+                self.glide(ui, |v| v.viewport.frame_all(aspect));
+            }
+            self.ui_state.want_frame_all = false;
         }
+        let travelling = self.begin_travel(ui, &response, rect);
+        self.travel_2d(ui, &response, rect);
+        self.follow_glide(ui);
 
         // Le point visé, pour les scripts (`input.mouse_position`).
         if playing && let Some(pos) = response.hover_pos() {
@@ -1633,8 +1632,11 @@ impl Viewer<'_> {
             }
         }
         if !playing {
-            self.edit_2d(ui, &response, rect);
+            if !travelling {
+                self.edit_2d(ui, &response, rect);
+            }
             self.draw_selection_2d(&painter, rect);
+            self.view_controls(ui, rect);
         }
 
         if self.ui_state.prefs.simple {
@@ -1692,16 +1694,17 @@ impl Viewer<'_> {
         let empty = self.state.known_outline().rows().is_empty();
         let text = if empty {
             "La scène est vide : glisse un modèle depuis Fichiers, ou clique sur « Ajouter »"
-        } else if self.viewport.is_3d {
-            "Clic droit : tourner autour · Clic milieu : déplacer · Molette : zoomer · F : tout voir"
         } else {
-            "Clic : choisir · Clic droit : déplacer la vue · Molette : zoomer · F : tout voir"
+            &self.travel_hint()
         };
         let galley = painter.layout_no_wrap(
             text.to_owned(),
             egui::FontId::proportional(12.0),
             color::muted(),
         );
+        if galley.size().x > rect.width() - 40.0 {
+            return;
+        }
         let place = if empty {
             rect.center()
         } else {

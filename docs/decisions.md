@@ -3254,3 +3254,15 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 **Mesuré** (rendu logiciel). Plein soleil : EV 14,9. Ciel d'orage, couvert de bout en bout : 12,4 ; ciel de pluie : 12,7. Maison le soir : 5,4. Flou d'un point à 3,3 % au pire de la loi, flou de mouvement à 2,2 %, flou d'une scène à 2,9 % du calcul rayon par rayon.
 
 **Limites.** Un ciel vivant entièrement gris reste mesuré à 13,8 : sa part de ciel est plus claire que ce que reçoit le sol. L'objet qui masque l'arrière-plan flou cache ce qu'un vrai objectif verrait un peu autour de lui.
+
+## Se déplacer dans la vue de l'éditeur — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Clic droit en 3D | Tourne la tête, et ZQSD avancent (touches de position : WASD en QWERTY) | C'est le geste des jeux et des autres moteurs ; tourner autour d'un point reste sur le glisser dans le vide |
+| Lettres d'outils | Q, W, E et R changent d'outil, sauf pendant que la souris tient la vue | Les deux habitudes cohabitent, comme ailleurs |
+| Molette | Va vers le point sous la souris et continue une fois arrivée | L'ancien zoom visait un point invisible et se bloquait à 20 cm de lui |
+| F et Maj+F | F va à l'objet choisi (toute la scène si rien n'est choisi), Maj+F montre toute la scène : l'inverse d'avant | F cadre la sélection dans les autres moteurs |
+| Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
+| Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
+| Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |

@@ -345,6 +345,44 @@ impl HeadlessEditor {
         self.frame()
     }
 
+    /// Appuie ou relâche une touche, sans l'autre moitié du geste.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn press(&mut self, key: Key, pressed: bool) -> Result<(), String> {
+        self.events.push(Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: self.modifiers,
+        });
+        self.frame()
+    }
+
+    /// Clic droit maintenu de `from` à `to`, puis `keys` enfoncées pendant `count` images : se
+    /// promener dans la vue 3D.
+    ///
+    /// # Errors
+    /// Voir [`Self::frame`].
+    pub fn look(&mut self, from: Pos2, to: Pos2, keys: &[Key], count: u32) -> Result<(), String> {
+        self.move_to(from)?;
+        self.button(PointerButton::Secondary, true)?;
+        for i in 1..=8 {
+            self.move_to(from + (to - from) * (i as f32 / 8.0))?;
+        }
+        for key in keys {
+            self.press(*key, true)?;
+        }
+        self.frames(count)?;
+        for key in keys {
+            self.press(*key, false)?;
+        }
+        self.button(PointerButton::Secondary, false)?;
+        self.time += 0.4;
+        self.frame()
+    }
+
     /// Molette, en points (positif : vers le haut).
     ///
     /// # Errors
