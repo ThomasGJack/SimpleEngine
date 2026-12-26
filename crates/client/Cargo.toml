@@ -98,6 +98,8 @@ wasm-bindgen-futures = "0.4"
 # `se_mcp` (avec ses outils, axum, rmcp, la génération…) n'est pas compilé du tout (phase 103).
 default = ["mcp"]
 mcp = ["dep:se_mcp", "dep:se_fidelity"]
+# Jeu dans une page web (`crates/page`) : WebGL2 en secours de WebGPU, pour les jeux 2D.
+page = ["wgpu/webgl"]
 # Steamworks (succès, Steam Cloud, overlay) ; nécessite steam_api64.dll à côté de l'exe.
 steam = ["se_platform/steam"]
 

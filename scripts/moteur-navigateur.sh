@@ -18,11 +18,11 @@ cp Cargo.lock "$page/Cargo.lock"
 cargo fetch --locked --quiet
 registry="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/ | head -1)"
 version() { grep -A1 "^name = \"$1\"$" Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | head -1; }
-stamp="$(for c in wasm-bindgen js-sys winit cpal renet2_netcode; do version "$c"; done | tr '\n' ' ')3"
+stamp="$(for c in wasm-bindgen js-sys winit cpal renet2_netcode wgpu-hal; do version "$c"; done | tr '\n' ' ')4"
 if [ "$(cat "$page/patched/version" 2>/dev/null)" != "$stamp" ]; then
   rm -rf "$page/patched"
   mkdir -p "$page/patched"
-  for c in wasm-bindgen wasm-bindgen-macro-support js-sys winit cpal renet2_netcode; do
+  for c in wasm-bindgen wasm-bindgen-macro-support js-sys winit cpal renet2_netcode wgpu-hal; do
     cp -r "$registry$c-$(version "$c")" "$page/patched/$c"
   done
   cd "$page/patched"
@@ -33,6 +33,8 @@ if [ "$(cat "$page/patched/version" 2>/dev/null)" != "$stamp" ]; then
   grep -rl 'target_os = "unknown"' cpal/src cpal/Cargo.toml | xargs sed -i 's/target_os = "unknown"/target_os = "wasi"/g'
   # Les types du réseau UDP existent, même si une page ne peut pas ouvrir de connexion UDP.
   sed -i 's/all(feature = "native_transport", not(target_family = "wasm"))/feature = "native_transport"/' renet2_netcode/src/lib.rs
+  # WebGL2, pour les jeux 2D dans un navigateur sans WebGPU.
+  sed -i 's/target_vendor = "unknown", target_os = "unknown"/target_vendor = "unknown", target_os = "wasi"/' wgpu-hal/build.rs
   echo "$stamp" >version
   cd "$root"
 fi

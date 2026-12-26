@@ -1732,6 +1732,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **coût :** du clic au lien, moins de 3 minutes pour un petit jeu avec 10 Mbit/s d'envoi ; chez le joueur, première image en moins de 10 s à 50 Mbit/s ; aucun coût dans le jeu ;
   - **débutant :** une personne sans connaissance publie et envoie son lien sans aide ni compte technique à créer ;
   - par MCP, « publie mon jeu en lien privé » prépare tout, attend le « oui », puis rend le lien et la vérification.
+- **État (2026-12-26) :** fait, avec un service d'essai sur le PC de la personne ; rien n'est en ligne. Vérifié : jeu cassé arrêté avec sa cause, jeu signalé puis retiré qui n'est plus servi, publication complète par MCP et dans l'éditeur, modèles 2D et 3D joués dans Chromium, commandes au doigt, parties retrouvées. **Reste :** les durées sur une vraie carte graphique, puis, une fois l'hébergement choisi par le mainteneur (`docs/decisions.md`), l'ouverture depuis un autre réseau et sur un vrai téléphone, et l'essai d'une personne qui débute.
 
 ### [ ] Phase 215 — Jouer entre amis par un code
 - **Vague :** feuille de route 3 (peut avancer à part du réalisme ; utile avec la phase 214)

@@ -144,7 +144,14 @@ impl WindowRenderer {
     }
 
     async fn new_async(window: Arc<Window>, hdr: HdrRequest) -> Result<Self, RenderError> {
+        #[cfg(not(target_arch = "wasm32"))]
         let instance = GpuContext::create_instance();
+        // Un canevas ne change plus de mode : WebGPU ou WebGL2 se choisit avant de l'ouvrir.
+        #[cfg(target_arch = "wasm32")]
+        let instance = wgpu::util::new_instance_with_webgpu_detection(
+            wgpu::InstanceDescriptor::new_without_display_handle(),
+        )
+        .await;
         let surface = instance
             .create_surface(window.clone())
             .map_err(|e| RenderError::CreateSurface(e.to_string()))?;

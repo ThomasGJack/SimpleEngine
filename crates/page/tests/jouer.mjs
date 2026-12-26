@@ -2,7 +2,7 @@
 //   node crates/page/tests/jouer.mjs <dossier exporté | adresse> [touches] [captures]
 // `touches` : codes séparés par des virgules, tenus une seconde chacun (« KeyD,Space »), ou un doigt
 // posé à x % de la largeur du jeu et y % de sa hauteur (« @15-80 »).
-// SE_TELEPHONE=1 : écran et doigts d'un téléphone. SE_REVENIR=1 : une deuxième
+// SE_WEBGL=1 : un navigateur sans WebGPU (jeux 2D). SE_TELEPHONE=1 : écran et doigts d'un téléphone. SE_REVENIR=1 : une deuxième
 // visite, pour retrouver ses parties. SE_PATIENCE : secondes d'attente (60).
 import { createServer } from "node:http";
 import { readFile, writeFile } from "node:fs/promises";
@@ -38,6 +38,7 @@ const browser = await chromium.launch({
 // Le cadre du jeu a son propre processus, que Chromium n'agrandit pas comme la page quand il imite
 // un téléphone : à l'échelle 1, les doigts tombent au bon endroit dans les deux.
 const context = await browser.newContext(process.env.SE_TELEPHONE ? { ...devices["Pixel 7 landscape"], deviceScaleFactor: 1 } : { viewport: { width: 1280, height: 900 } });
+if (process.env.SE_WEBGL) await context.addInitScript(() => delete Navigator.prototype.gpu);
 // Relit le canevas WebGPU juste après l'image que le jeu vient de dessiner.
 await context.addInitScript(() => {
   const proto = globalThis.GPUCanvasContext?.prototype;
@@ -98,6 +99,7 @@ const shot = async (name) => {
   if (!shots) return;
   await page.screenshot({ path: join(shots, `${name}.png`) }).catch(() => console.log(`capture « ${name} » impossible`));
   // Sans carte graphique, la capture de page ne montre pas le jeu : son image est relue à part.
+  if (process.env.SE_WEBGL) return;
   const image = await page.frames()[1]?.evaluate(() => globalThis.lireImage?.()).catch(() => null);
   if (image) await writeFile(join(shots, `${name}-jeu.png`), Buffer.from(image.split(",")[1], "base64"));
 };

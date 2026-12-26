@@ -67,7 +67,11 @@ impl App {
         if let Some(renderer) = answer
             && let Some((window, _)) = self.page.opening.take()
         {
-            self.show_window(window, renderer?);
+            let mut renderer = renderer?;
+            // Le navigateur a pu donner sa taille au canevas pendant l'ouverture.
+            let size = window.inner_size();
+            renderer.resize(size.width, size.height);
+            self.show_window(window, renderer);
         }
         if self.total_frames > 0 && !self.page.told {
             self.page.told = true;

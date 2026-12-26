@@ -1,6 +1,6 @@
 # Le jeu entier dans une page (phase 214) : le client du PC, compilé pour le navigateur.
 #
-# Espace de travail à part : la page se compile pour `wasm32-wasip1` avec cinq dépendances
+# Espace de travail à part : la page se compile pour `wasm32-wasip1` avec sept dépendances
 # légèrement ajustées (voir `scripts/moteur-navigateur.sh`), sans rien changer aux autres
 # programmes du moteur.
 [workspace]
@@ -17,7 +17,7 @@ description = "Jeu solo SimpleEngine dans une page web, sans serveur ni installa
 crate-type = ["cdylib"]
 
 [dependencies]
-client = { path = "../client", default-features = false }
+client = { path = "../client", default-features = false, features = ["page"] }
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 # Le son de la page : cpal ne parle au navigateur qu'avec cette option.
@@ -53,4 +53,5 @@ wasm-bindgen-macro-support = { path = "patched/wasm-bindgen-macro-support" }
 js-sys = { path = "patched/js-sys" }
 winit = { path = "patched/winit" }
 cpal = { path = "patched/cpal" }
+wgpu-hal = { path = "patched/wgpu-hal" }
 renet2_netcode = { path = "patched/renet2_netcode" }

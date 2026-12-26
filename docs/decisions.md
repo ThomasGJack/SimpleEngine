@@ -3456,7 +3456,7 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 |---|---|---|
 | Le jeu dans la page | Le programme du PC (`crates/client`), compilé en `wasm32-wasip1` par `crates/page`, et non le client en ligne `se_web` | Le même jeu, avec ses scripts Luau, ses menus, son son et ses parties. Un second lecteur de jeux aurait toujours eu des fonctions en retard |
 | WASI | Fourni par la page (`crates/page/web/wasi.js`) : fichiers en mémoire, dossier du joueur gardé | Luau est du C++ : il lui faut une bibliothèque C, que `wasm32-unknown-unknown` n'a pas |
-| Dépendances corrigées | `scripts/moteur-navigateur.sh` copie six paquets de `Cargo.lock` et y remplace la condition « WASI » | Ils supposent qu'un programme WASI n'est jamais dans un navigateur. Rien n'est recopié dans le dépôt |
+| Dépendances corrigées | `scripts/moteur-navigateur.sh` copie sept paquets de `Cargo.lock` et y remplace la condition « WASI » | Ils supposent qu'un programme WASI n'est jamais dans un navigateur. Rien n'est recopié dans le dépôt |
 | Publier ne compile rien | Un moteur unique, livré avec l'installation, sert à tous les jeux | Moins de 3 minutes du clic au lien, sans Rust ni terminal |
 | Isolement | Le jeu tourne dans un cadre sans origine (`sandbox`, sans `allow-same-origin`) et sans réseau. La page lui donne ses fichiers et range ses parties, une armoire par jeu | Un jeu ne voit ni le site ni les parties d'un autre, même servi à la même adresse |
 | Ce que reçoit le service | Archive, image et fiche. La page et le programme viennent du service | Un auteur ne peut pas y déposer une page ou un programme à lui |
