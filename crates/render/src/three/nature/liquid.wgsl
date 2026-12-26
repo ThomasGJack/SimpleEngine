@@ -414,13 +414,13 @@ struct WaterOut {
 
 // Somme de 4 vagues de Gerstner orientées autour du vent ; renvoie le déplacement (xyz) et
 // remplit la normale.
-fn gerstner(p: vec2<f32>, time: f32, normal: ptr<function, vec3<f32>>) -> vec3<f32> {
-    var wind = nature.wind.xy;
+fn gerstner(p: vec2<f32>, time: f32, air: vec2<f32>, origin: vec2<f32>, height: f32, normal: ptr<function, vec3<f32>>) -> vec3<f32> {
+    var wind = air;
     if dot(wind, wind) < 0.01 {
         wind = vec2<f32>(1.0, 0.0);
     }
     let base = atan2(wind.y, wind.x);
-    let strength = clamp(length(nature.wind.xy) / 6.0, 0.3, 2.0);
+    let strength = clamp(length(air) / 6.0, 0.3, 2.0);
     var offset = vec3<f32>(0.0);
     var n = vec3<f32>(0.0, 1.0, 0.0);
     let angles = array<f32, 4>(0.0, 0.6, -0.45, 1.2);
@@ -431,10 +431,10 @@ fn gerstner(p: vec2<f32>, time: f32, normal: ptr<function, vec3<f32>>) -> vec3<f
         let wavelength = lengths[i];
         let k = 2.0 * PI / wavelength;
         let speed = sqrt(9.81 / k);
-        let amp = liquid.flow.z * strength * wavelength / 38.0 * 0.5;
+        let amp = height * strength * wavelength / 38.0 * 0.5;
         let steep = 0.55 / (k * amp * 4.0 + 0.001);
         // Loin du centre du monde : place de l'origine de l'image dans la vague (phase 113).
-        let far = fract(dot(d, nature.origin.xz) / wavelength) * wavelength;
+        let far = fract(dot(d, origin) / wavelength) * wavelength;
         let phase = k * (dot(d, p) + far - speed * time);
         let c = cos(phase);
         let s = sin(phase);
@@ -444,6 +444,21 @@ fn gerstner(p: vec2<f32>, time: f32, normal: ptr<function, vec3<f32>>) -> vec3<f
     }
     *normal = normalize(n);
     return offset;
+}
+
+// Rides d'une étendue : la normale de la vague `n`, penchée par un bruit qui suit le courant. Les
+// photons des caustiques (phase 212) lisent la même.
+fn rippled(n: vec3<f32>, at: vec2<f32>, time: f32, current: vec2<f32>, air: vec2<f32>, origin: vec3<f32>, calm: f32) -> vec3<f32> {
+    let flow = current * time;
+    let far = origin * 0.9;
+    let base = floor(far);
+    let q = vec3<f32>(at.x - flow.x, time * 0.6, at.y - flow.y) * 0.9 + (far - base);
+    let e = 0.15;
+    let h0 = fbm_from(q, base);
+    let hx = fbm_from(q + vec3<f32>(e, 0.0, 0.0), base);
+    let hz = fbm_from(q + vec3<f32>(0.0, 0.0, e), base);
+    let ripple = 0.35 + 0.25 * clamp(length(air) / 8.0, 0.0, 1.0);
+    return normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * ripple * 1.3 * calm);
 }
 
 struct WakeAt {
@@ -548,7 +563,7 @@ fn vs_water(@builtin(vertex_index) vi: u32) -> WaterOut {
     var normal = vec3<f32>(0.0, 1.0, 0.0);
     var crest = 0.0;
     if liquid.center.w < 0.5 && liquid.flow.z > 0.0 {
-        let off = gerstner(p.xz, nature.camera.w, &normal);
+        let off = gerstner(p.xz, nature.camera.w, nature.wind.xy, nature.origin.xz, liquid.flow.z, &normal);
         p += off;
         crest = off.y / max(liquid.flow.z, 0.01);
     }
@@ -671,16 +686,7 @@ fn fs_water(in: WaterOut) -> LiquidOut {
             n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * 0.8 * calm);
         }
     } else if calm > 0.0 {
-        let flow = liquid.flow.xy * time;
-        let far = nature.origin.xyz * 0.9;
-        let base = floor(far);
-        let q = vec3<f32>(in.world.x - flow.x, time * 0.6, in.world.z - flow.y) * 0.9 + (far - base);
-        let e = 0.15;
-        let h0 = fbm_from(q, base);
-        let hx = fbm_from(q + vec3<f32>(e, 0.0, 0.0), base);
-        let hz = fbm_from(q + vec3<f32>(0.0, 0.0, e), base);
-        let ripple = 0.35 + 0.25 * clamp(length(nature.wind.xy) / 8.0, 0.0, 1.0);
-        n = normalize(n + vec3<f32>(h0 - hx, 0.0, h0 - hz) * ripple * 1.3 * calm);
+        n = rippled(n, in.world.xz, time, liquid.flow.xy, nature.wind.xy, nature.origin.xyz, calm);
     }
     var churned = 0.0;
     if !running && liquid.count.y > 0.5 {

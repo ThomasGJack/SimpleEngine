@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::three::brdf::FLESH_WGSL;
+use crate::three::caustics::WATER_ROWS;
 use crate::three::pipelines::both;
 
 /// Biais des cartes d'ombre.
@@ -350,11 +351,12 @@ impl Renderer3d {
                     sky: SkyTable::new(device),
                     hybrid: HybridTracer::new(gpu, support.vertex_return, HDR_FORMAT),
                     light: None,
+                    caustics: None,
                     glass: crate::three::raytrace::GlassMirror::new(device),
                     glass_front: rays::glass_front_pipelines(device, &pipeline_layout, &shader),
                     shadow_params: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("se_render.rt_shadow_params"),
-                        size: 64,
+                        size: (4 + WATER_ROWS as u64) * 16,
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }),

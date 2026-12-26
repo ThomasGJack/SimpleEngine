@@ -154,6 +154,23 @@ impl LiquidLook {
         self
     }
 
+    pub(crate) fn ior(&self) -> f32 {
+        self.ior
+    }
+
+    /// La lumière le traverse : ni métal, ni liquide qui luit.
+    pub(crate) fn is_clear(&self) -> bool {
+        !self.metal && self.radiance().is_none()
+    }
+
+    /// Absorption par mètre (Beer-Lambert), lue à l'épaisseur la plus proche d'un mètre.
+    pub(crate) fn absorption(&self) -> [f32; 3] {
+        const ENTRY: usize = 33;
+        let [r, g, b, _] = self.rows[0][ENTRY.min(LUT_SIZE - 1)];
+        let thickness = 1e-5 * (ENTRY.min(LUT_SIZE - 1) as f32 * 0.5).exp2();
+        [r, g, b].map(|depth| depth / thickness)
+    }
+
     /// Lumière moyenne qu'il émet par sa surface (RVB linéaire, unités du moteur) ; `None` s'il
     /// ne luit pas.
     #[must_use]

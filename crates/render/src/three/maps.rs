@@ -12,6 +12,24 @@ use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 use super::model::{MeshData, ModelData, Vertex3d};
 use crate::ImageData;
 
+/// Maillage qui peut concentrer la lumière ([`MeshData::bend`]), dans son repère.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Bend {
+    /// Faces arrondies ; sinon à facettes, comme un prisme : le métal n'y concentre rien.
+    pub curved: bool,
+    pub center: Vec3,
+    pub radius: f32,
+}
+
+/// Part de la surface qui doit être arrondie.
+const CURVED_SHARE: f32 = 0.05;
+/// Au-dessus de cette part, deux grandes faces parallèles font une vitre.
+const PANE_SHARE: f32 = 0.7;
+/// Épaisseur moyenne, en rayons, sous laquelle une coque ne dévie presque rien (pare-brise).
+const THIN_SHELL: f32 = 0.01;
+/// Directions de faces comptées au plus.
+const MOST_FACES: usize = 64;
+
 /// Écart à une surface fermée (part de son aire) à partir duquel un maillage est ouvert.
 const OPEN_SHARE: f64 = 0.02;
 
@@ -458,6 +476,53 @@ impl MeshData {
         sum.length() > OPEN_SHARE * area || rest > OPEN_SHARE * area * size
     }
 
+    /// Phase 212 : comment la surface dévierait la lumière si elle était de verre ou de métal poli ;
+    /// `None` : pas du tout, ou trop peu pour que cela se voie (vitre plate, pare-brise).
+    pub(crate) fn bend(&self) -> Option<Bend> {
+        let (mut lo, mut hi) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+        for v in &self.vertices {
+            let p = Vec3::from(v.position);
+            (lo, hi) = (lo.min(p), hi.max(p));
+        }
+        let center = (lo + hi) * 0.5;
+        let (mut area, mut curved, mut volume) = (0.0_f32, 0.0_f32, 0.0_f32);
+        let mut radius = 0.0_f32;
+        // Direction la plus fréquente des faces, à l'orientation près.
+        let mut faces: Vec<(Vec3, f32)> = Vec::new();
+        for t in self.indices.as_chunks::<3>().0 {
+            let [Some(a), Some(b), Some(c)] = t.map(|i| self.vertices.get(i as usize)) else {
+                continue;
+            };
+            let [p, q, r] = [a, b, c].map(|v| Vec3::from(v.position) - center);
+            let side = (q - p).cross(r - p) * 0.5;
+            let own = side.length();
+            area += own;
+            volume += p.dot(side) / 3.0;
+            radius = radius.max(p.length()).max(q.length()).max(r.length());
+            let [k, l, m] = [a, b, c].map(|v| Vec3::from(v.normal).normalize_or_zero());
+            if k.dot(l).min(l.dot(m)).min(m.dot(k)) < 0.9998 {
+                curved += own;
+            } else if faces.len() < MOST_FACES {
+                let n = side.normalize_or_zero();
+                match faces.iter_mut().find(|(f, _)| f.dot(n).abs() > 0.9998) {
+                    Some((_, sum)) => *sum += own,
+                    None => faces.push((n, own)),
+                }
+            }
+        }
+        let largest = faces.iter().map(|(_, a)| *a).fold(0.0, f32::max);
+        let thick = 2.0 * volume.abs() / area.max(1e-12);
+        let bends = area > 0.0
+            && radius.is_finite()
+            && largest < PANE_SHARE * area
+            && thick > THIN_SHELL * radius;
+        bends.then_some(Bend {
+            curved: curved > CURVED_SHARE * area,
+            center,
+            radius,
+        })
+    }
+
     /// Couleur moyenne des sommets (linéaire), sans l'alpha ; blanc si le maillage n'en a pas.
     pub(crate) fn mean_color(&self) -> [f32; 4] {
         let mut sum = [0.0_f32; 3];
@@ -625,6 +690,21 @@ mod tests {
         assert_eq!(keep.len(), 12);
         pair.indices = keep;
         assert!(pair.is_open());
+    }
+
+    #[test]
+    fn only_shapes_that_bend_light_are_kept() {
+        let mesh = |m: &ModelData| m.meshes[0].clone();
+        let ball = mesh(&ModelData::sphere(0.3, [1.0; 4])).bend().unwrap();
+        assert!(ball.curved && (ball.radius - 0.15).abs() < 0.01);
+        let cube = mesh(&ModelData::cube(2.0, [1.0; 4]));
+        assert!(!cube.bend().unwrap().curved);
+        let mut pane = cube;
+        for v in &mut pane.vertices {
+            v.position[2] *= 0.002;
+        }
+        assert_eq!(pane.bend(), None);
+        assert_eq!(mesh(&ModelData::plane(1.0, [1.0; 4])).bend(), None);
     }
 
     fn relief() -> MaterialMaps {

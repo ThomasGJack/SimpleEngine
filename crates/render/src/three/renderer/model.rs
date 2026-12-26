@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError, Weak};
 use super::*;
 use crate::texture::{ImageKey, MapRole};
 use crate::three::floors::Floors;
+use crate::three::maps::Bend;
 use crate::three::{
     AverageMaterial, MaterialData, MaterialMaps, MaterialOverride, MeshData, ShadingModel,
     TextureMap,
@@ -170,6 +171,8 @@ pub(super) struct GpuMesh {
     pub(super) cut: bool,
     /// Feuille sans épaisseur ([`MeshData::is_open`]) : le verre n'y a pas de dedans.
     pub(super) open: bool,
+    /// Phase 212 : forme qui peut concentrer la lumière.
+    pub(super) bend: Option<Bend>,
     /// Rien ne se voit à travers la matière.
     pub(super) opaque: bool,
     /// Pareil sans les pipelines des cartes, où l'alpha de la texture compte toujours.
@@ -208,6 +211,8 @@ pub(super) struct GpuModel {
     /// Sommets changés depuis son chargement : sa boîte peut ne plus le contenir.
     pub(super) reshaped: bool,
     pub(super) meshes: Vec<GpuMesh>,
+    /// Phase 212 : un de ses maillages peut concentrer la lumière.
+    pub(super) bends: bool,
     /// Niveaux de détail simplifiés, du plus fin au plus grossier (phase 92).
     pub(super) lods: Vec<GpuLod>,
     /// Demi-diagonale de la boîte du modèle (passage du rayon d'une instance à son échelle).
@@ -790,6 +795,7 @@ impl RaySurfaces {
             see_through,
             cut,
             open: mesh.is_open(),
+            bend: mesh.bend(),
             opaque: m.base_color[3] >= 1.0 && !see_through && !cut,
             opaque_texture: self.opaque.get(mesh.material).copied().unwrap_or(true),
             morph: None,
@@ -1286,6 +1292,7 @@ impl Renderer3d {
             } else {
                 String::new()
             },
+            bends: merged.is_none() && meshes.iter().any(|m| m.bend.is_some()),
             meshes,
             lods,
             live: false,

@@ -1,6 +1,7 @@
 //! Moteur de rendu 3D : modèles sur le GPU, passe d'ombre, passe PBR en HDR, post-traitement.
 
 mod bindings;
+mod caustics_pass;
 mod draw;
 mod feeds;
 mod flesh_cache;
