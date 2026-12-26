@@ -20,7 +20,7 @@ mod light;
 
 use std::collections::{HashMap, HashSet};
 
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 
 use crate::GpuContext;
 
@@ -146,6 +146,7 @@ pub(crate) struct RayTracer {
     /// Nombre d'instances des deux TLAS.
     pub instance_count: u32,
     sides: Sides,
+    moving_box: (Vec3, Vec3),
     /// Maillages ajoutés ou remplacés depuis le début.
     meshes_added: u64,
 }
@@ -169,6 +170,25 @@ pub(crate) struct SceneTlas<'a> {
     pub moving: &'a wgpu::Tlas,
     /// Faux si la deuxième est vide : un rayon n'a pas à l'interroger.
     pub any_moving: bool,
+    /// Boîte de ce qui bouge : un rayon qui la manque n'a pas à fouiller la deuxième.
+    pub moving_box: (Vec3, Vec3),
+}
+
+/// Boîte sans limite : aucun rayon ne la manque.
+const EVERYWHERE: (Vec3, Vec3) = (Vec3::splat(-1e9), Vec3::splat(1e9));
+
+/// Boîte qui contient toutes les autres, un peu élargie pour les arrondis ; sans limite si l'une est
+/// inconnue.
+fn box_of(mut boxes: impl Iterator<Item = Option<(Vec3, Vec3)>>) -> (Vec3, Vec3) {
+    let none = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    let whole = boxes.try_fold(none, |(lo, hi), b| b.map(|(a, c)| (lo.min(a), hi.max(c))));
+    match whole {
+        Some((lo, hi)) if lo.is_finite() && hi.is_finite() => {
+            let margin = Vec3::splat(0.01) + lo.abs().max(hi.abs()) * 1e-5;
+            (lo - margin, hi + margin)
+        }
+        _ => EVERYWHERE,
+    }
 }
 
 /// Images sans mouvement avant qu'un objet rejoigne le décor.
@@ -393,6 +413,7 @@ impl RayTracer {
             placed: Vec::new(),
             instance_count: 0,
             sides: Sides::default(),
+            moving_box: EVERYWHERE,
             meshes_added: 0,
         }
     }
@@ -514,14 +535,16 @@ impl RayTracer {
     /// Construit les BLAS en attente et la TLAS des `instances`.
     /// `buffers(model, mesh)` donne (sommets, indices) d'un maillage ; `stride` = taille
     /// d'un sommet (la position est en tête). `full` : l'instance complète d'un maillage d'une clé.
+    /// `bounds` : sa boîte dans le monde, `None` si elle est inconnue.
     /// `keep_placed` : remplit [`Self::placed`].
     pub fn build<'a>(
         &mut self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         instances: &[TraceKey],
-        (full, buffers): (
+        (full, bounds, buffers): (
             impl Fn(&TraceKey, usize) -> Option<TraceInstance>,
+            impl Fn(&TraceKey) -> Option<(Vec3, Vec3)>,
             impl Fn(u32, usize) -> Option<(&'a wgpu::Buffer, &'a wgpu::Buffer)>,
         ),
         stride: u64,
@@ -532,6 +555,8 @@ impl RayTracer {
         // Phase 65 : le décor et les objets mobiles ont chacun la leur ; une voiture qui roule
         // ne fait plus refaire celle des dizaines de milliers d'objets immobiles.
         let (keys, sides) = self.sides.split(instances);
+        let moving = instances.iter().zip(&sides).filter(|(_, side)| **side);
+        self.moving_box = box_of(moving.map(|(key, _)| bounds(key)));
         // Phase 149 : relevé même si les TLAS sont gardées (le rang des objets peut changer).
         self.placed.clear();
         if keep_placed {
@@ -710,6 +735,7 @@ impl RayTracer {
             still: &self.still.tlas.as_ref()?.0,
             moving: &self.moving.tlas.as_ref()?.0,
             any_moving: self.moving.count > 0,
+            moving_box: self.moving_box,
         })
     }
 
@@ -727,7 +753,20 @@ impl RayTracer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::Vec3;
+
+    #[test]
+    fn a_ray_searches_the_box_of_what_moves() {
+        let (a, b) = (
+            (Vec3::ZERO, Vec3::ONE),
+            (Vec3::splat(3.0), Vec3::splat(4.0)),
+        );
+        let (lo, hi) = box_of([Some(a), Some(b)].into_iter());
+        assert!(lo.cmplt(Vec3::ZERO).all() && lo.cmpgt(Vec3::splat(-0.1)).all());
+        assert!(hi.cmpgt(Vec3::splat(4.0)).all() && hi.cmplt(Vec3::splat(4.1)).all());
+        // Une forme de taille inconnue peut être partout.
+        assert_eq!(box_of([Some(a), None].into_iter()), EVERYWHERE);
+        assert_eq!(box_of(std::iter::empty()), EVERYWHERE);
+    }
 
     #[test]
     fn rows_are_row_major() {

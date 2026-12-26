@@ -857,6 +857,10 @@ impl Renderer3d {
             let mut sig = Signature::default();
             for &i in &lists[v].0 {
                 let instance = order[i as usize];
+                // Un voile ne fait pas d'ombre : elle se garde quand il bouge.
+                if (instance.material.as_ref()).is_some_and(MaterialOverride::is_veil) {
+                    continue;
+                }
                 let model = models.get(instance.model.0 as usize);
                 let animated =
                     instance.morph_weights.is_some() || model.is_some_and(|m| m.is_animated());

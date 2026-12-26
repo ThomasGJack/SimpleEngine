@@ -5,7 +5,7 @@ fn material_of(hit: RayIntersection) -> u32 {
 
 // Phase 121 : part de chaque couleur laissée par les objets transparents entre un point et une
 // lampe : le verre teinte la lumière. Demande `mask_blocked(origin, dir, t_max, mask) -> bool`,
-// `anything_moves() -> bool` (`tlas_moving` n'est pas vide), `tlas`, `tlas_moving` et `materials`.
+// `meets_moving(origin, dir, t_max) -> bool` (le rayon peut toucher `tlas_moving`), `tlas`, `tlas_moving` et `materials`.
 //
 // Ici, un objet transparent est déjà connu sur le chemin. Le parcours s'arrête quand il ne reste
 // plus un millième de la lumière.
@@ -17,7 +17,7 @@ fn light_filtered(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     for (var i = 0u; i < 32u && any(through > vec3<f32>(0.001)) && rayQueryProceed(&rq); i++) {
         through *= materials[material_of(rayQueryGetCandidateIntersection(&rq))].through;
     }
-    if !anything_moves() {
+    if !meets_moving(origin, dir, t_max) {
         return through;
     }
     var moving: ray_query;
@@ -41,7 +41,7 @@ fn light_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     if found && all(materials[material_of(hit)].through <= vec3<f32>(0.0)) {
         return vec3<f32>(0.0);
     }
-    if !found && anything_moves() {
+    if !found && meets_moving(origin, dir, t_max) {
         var moving: ray_query;
         rayQueryInitialize(&moving, tlas_moving, RayDesc(5u, 0x03u, 0.001, t_max, origin, dir));
         rayQueryProceed(&moving);
@@ -76,7 +76,7 @@ fn lamp_past(origin: vec3<f32>, dir: vec3<f32>, t_max: f32) -> vec3<f32> {
     rayQueryInitialize(&still, tlas, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
     rayQueryProceed(&still);
     var hit = rayQueryGetCommittedIntersection(&still);
-    if anything_moves() {
+    if meets_moving(lamp, -dir, reach) {
         var moving: ray_query;
         rayQueryInitialize(&moving, tlas_moving, RayDesc(1u, 0x01u, 0.0, reach, lamp, -dir));
         rayQueryProceed(&moving);

@@ -127,7 +127,10 @@ impl Renderer3d {
             pass.set_bind_group(0, &self.groups.shadow, &[slot_offset(slot)]);
             pass.set_vertex_buffer(1, self.instances.slice(..));
             let [plain, skinned] = &self.sun_tint_pipelines;
-            for g in culled.shadow(slot).iter().filter(|g| g.transparent) {
+            for g in culled.shadow(slot).iter() {
+                if !g.transparent || g.veil {
+                    continue;
+                }
                 let Some(model) = self.models.get(g.model.0 as usize) else {
                     continue;
                 };
