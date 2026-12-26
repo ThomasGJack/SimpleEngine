@@ -165,7 +165,11 @@ def terre(u, z):
     boue = lisse(BOUE[0] + 5, BOUE[0] - 3, z) * lisse(BOUE[1] - 5, BOUE[1] + 3, z)
     sillon = ornieres(u, z)
     h = .030 * (_bruit(u, z, 1.6, 1) - .5) + .014 * (_bruit(u, z, .55, 2) - .5)
-    h = h - (.035 + .065 * boue * (.55 + .9 * _bruit(u, z, 5, 3))) * sillon - .075 * boue
+    # L'eau ne reste que par endroits : des creux inégaux, dans les sillons et entre eux.
+    fond = lisse(.48, .74, .75 * _bruit(u, z, 2.7, 6) + .25 * _bruit(u, z, .7, 8))
+    mare = lisse(.60, .86, .8 * _bruit(u, z, 3.6, 7) + .2 * _bruit(u, z, .6, 9))
+    h = h - (.035 + boue * (.022 + .085 * fond)) * sillon - boue * (.066 + .075 * mare)
+    h = h + boue * (.050 * (_bruit(u, z, .42, 11) - .5) + .026 * (_bruit(u, z, .21, 12) - .5))
     # La boue chassée fait un bourrelet de chaque côté des sillons.
     h = h + .050 * boue * np.exp(-((np.abs(u) - ORNIERE - .52) / .20) ** 2) * (.5 + _bruit(u, z, .8, 4))
     h = h + .17 * (.5 - .5 * np.cos(2 * np.pi * (z + 34) / 6.0)) * plateau(z, -28, 2, 3)
@@ -188,7 +192,7 @@ ZONES = [
     ("pente", 80, 8, 8., .5, "beton", pente),
     ("gue", 68, 22, 7.6, .5, "gravier", gue),
     ("terre", 96, 58, .20, .22, "terre", terre),
-    ("terre", 58, 14, .14, .16, "boue", terre),
+    ("terre", 58, 14, .09, .10, "boue", terre),
     ("terre", 14, -81, .20, .22, "terre", terre),
 ]
 GRAVIER = ("gue", 6, -70)                                      # voie en gravier, après le gué

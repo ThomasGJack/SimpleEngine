@@ -1070,6 +1070,7 @@ fn pane(
             roughness: 0.04,
             opacity: 0.02,
             ior: 1.52,
+            layers: base.material.map(|m| m.layers).unwrap_or_default(),
             ..MaterialOverride::default()
         });
     let tint = if glass.is_some() { [1.0; 4] } else { base.tint };

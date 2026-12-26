@@ -1355,10 +1355,13 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
         case 6u: {
             let fall = clamp(1.0 - p.y / scale, 0.0, 1.0);
             // Un voile sale en bas, puis des gouttes : les grosses restent près du sol.
-            let film = smoothstep(0.34, 0.92 + 0.3 * s, fall + 0.7 * (se_fbm(p * 7.0) - 0.5));
+            let film = smoothstep(0.52, 1.0 + 0.3 * s, fall + 0.7 * (se_fbm(p * 7.0) - 0.5));
             var mud = 0.96 * film;
             // Tout à fait douce, la couche n'est qu'un voile (poussière) : pas de gouttes.
             if s < 0.95 {
+                // Le bord du voile est court et grenu : une boue à demi transparente n'existe pas.
+                let grit = 0.5 * (se_noise(p * 47.0) + se_noise(p * 113.0));
+                mud = 0.97 * smoothstep(0.22, 0.52, mud + 0.4 * (grit - 0.5));
                 // Les projections viennent par gerbes, pas en semis régulier.
                 let gust = smoothstep(0.25, 0.7, se_fbm(p * 3.1 + vec3<f32>(2.0))) * 1.3;
                 let big = splash_drops(p, 17.0, fall * fall * 0.8 * gust);
@@ -1368,7 +1371,7 @@ fn layer_mask(mask: u32, p: vec3<f32>, n: vec3<f32>, curv: f32, scale: f32, soft
             }
             // Le dedans de l'objet reste propre : seul ce qui approche de ses bords est touché.
             let near = abs(p.xz) / max(extent.zw, vec2<f32>(1e-3));
-            let skin = smoothstep(0.70, 0.78, max(near.x, near.y));
+            let skin = smoothstep(0.62, 0.68, max(near.x, near.y));
             return outward * skin * mud * smoothstep(0.0, 0.05, fall);
         }
         default: {
@@ -1405,6 +1408,23 @@ fn apply_heat(s: ptr<function, Surface>, index: u32, p: vec3<f32>) {
     let a = override_extra(index, 12u + i / 4u)[i % 4u];
     let b = override_extra(index, 12u + (i + 1u) / 4u)[(i + 1u) % 4u];
     (*s).emissive += heat_glow(mix(a, b, at - f32(i)));
+}
+
+// Pose une matière mate sur la part `k` d'une surface. Le reflet coloré d'un métal et la couleur
+// mate de la couche s'ajoutent, chacun selon sa part : mélanger couleur et métal séparément
+// donnerait à une boue mince sur une peinture métallisée la couleur de la rouille.
+// Un verre propre n'a pas de couleur mate : seule compte sa part déjà opaque.
+fn cover_matte(s: ptr<function, Surface>, color: vec3<f32>, roughness: f32, k: f32) {
+    let old = (*s).base_color.rgb;
+    let shiny = old * (*s).metallic * (1.0 - k);
+    let solid = clamp((*s).opacity, 0.0, 1.0) * (1.0 - k);
+    let matte = (old * (1.0 - (*s).metallic) * solid + color * k) / max(solid + k, 1e-4);
+    let sum = shiny + matte;
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    (*s).base_color = vec4<f32>(sum, (*s).base_color.a);
+    (*s).metallic = clamp(dot(shiny, luma) / max(dot(sum, luma), 1e-5), 0.0, 1.0);
+    (*s).roughness = mix((*s).roughness, roughness, k);
+    (*s).opacity = solid + k;
 }
 
 // Couches empilées (phase 74) : chacune couvre celles d'en dessous selon son masque et sa
@@ -1447,9 +1467,7 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
                 let up = 0.4 + 0.6 * clamp(n.y, 0.0, 1.0);
                 let k = m * amount * up * 0.7 * (0.75 + 0.5 * se_fbm(p * 9.0));
                 let dust = color * (0.85 + 0.3 * fine);
-                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, dust, clamp(k, 0.0, 1.0)), (*s).base_color.a);
-                (*s).roughness = mix((*s).roughness, 0.95, k);
-                (*s).metallic = mix((*s).metallic, 0.0, k);
+                cover_matte(s, dust, 0.95, clamp(k, 0.0, 1.0));
                 coat = coat * (1.0 - clamp(k * 1.3, 0.0, 1.0));
             }
             // Neige : blanche, mate, quelques paillettes.
@@ -1482,9 +1500,7 @@ fn apply_layers(s: ptr<function, Surface>, index: u32, count: u32, p: vec3<f32>,
                 // Les éclaboussures ont déjà leur dessin de gouttes.
                 let spots = select(smoothstep(0.3, 0.6, se_fbm(p * 5.0) + 0.3 * m), 1.0, u32(info.y + 0.5) == 6u);
                 let k = m * amount * spots;
-                (*s).base_color = vec4<f32>(mix((*s).base_color.rgb, color * (0.8 + 0.4 * fine), k), (*s).base_color.a);
-                (*s).roughness = mix((*s).roughness, 0.9, k);
-                (*s).metallic = mix((*s).metallic, 0.0, k);
+                cover_matte(s, color * (0.8 + 0.4 * fine), 0.9, k);
                 coat = coat * (1.0 - k);
             }
             // Peinture.
@@ -1895,11 +1911,18 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         }
         apply_pattern(&s, o, in.local_pos);
         if LAYERS_AND_STYLE && extras % 8u > 1u {
+            // Boue et poussière bouchent le verre ; ailleurs, l'opacité ne change pas.
+            let clear = s.opacity;
+            let polish = s.roughness;
+            s.opacity = select(1.0, clear, shading == 4u);
             let top = apply_layers(&s, in.material_index, extras % 8u - 1u, in.local_pos, n, curv, outward, coat);
             if !DETAIL || top > coat {
                 coat_roughness = 0.06;
             }
             coat = top;
+            s.opacity = select(clear, s.opacity, shading == 4u);
+            // Entre les gouttes, le verre reste poli.
+            s.roughness = select(s.roughness, polish, shading == 4u);
         }
         if (extras & 16u) != 0u {
             apply_heat(&s, in.material_index, in.local_pos);

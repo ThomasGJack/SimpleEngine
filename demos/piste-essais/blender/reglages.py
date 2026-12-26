@@ -11,7 +11,7 @@ from habitacle import STYLES
 ORANGE = (.80, .20, .035)
 _matieres.AMBIANCES[NOM] = {
     "interior": (.098, .090, .081), "insert": (.125, .115, .103), "surpiqure": ORANGE,
-    "tableau": (.078, .072, .066), "bas": (.108, .099, .089), "ciel": (.52, .51, .49), "moquette": (.090, .088, .086),
+    "tableau": (.078, .072, .066), "bas": (.108, .099, .089), "ciel": (.52, .51, .49), "moquette": (.150, .145, .138),
     "ceinture": (.026, .026, .027), "deco": "alu", "accent": (1.0, .32, .05), "chiffres": (.92, .96, 1.0),
     "insert_carte": "tissu", "etrier": (.62, .10, .015), "jante": (.050, .052, .056),
 }
