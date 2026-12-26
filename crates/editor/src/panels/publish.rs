@@ -172,12 +172,30 @@ impl PublishWindow {
             .pivot(egui::Align2::CENTER_TOP)
             .default_pos(ctx.content_rect().center_top() + egui::vec2(0.0, 70.0))
             .default_width(520.0)
+            .default_height(620.0)
+            .max_height((ctx.content_rect().height() - 110.0).max(240.0))
             .show(ctx, |ui| {
+                let page = self.shows_page(&step);
+                // Le bouton qui fait avancer reste visible sous la page, même longue.
+                let actions = if page { 44.0 } else { 0.0 };
                 egui::ScrollArea::vertical()
-                    .max_height((ctx.content_rect().height() - 190.0).max(240.0))
+                    .auto_shrink([false, true])
+                    .max_height((ui.available_height() - actions).max(160.0))
                     .show(ui, |ui| self.ui(ui, state, &desk, step));
+                if page && self.sheet.is_some() {
+                    self.actions_ui(ui, state, &desk);
+                }
             });
         self.open = open;
+    }
+
+    /// La page du jeu est affichée, plutôt que l'avancement ou le bilan d'une demande.
+    fn shows_page(&self, step: &State) -> bool {
+        match step {
+            State::Checking | State::Sending { .. } => false,
+            State::Waiting { .. } | State::Done { .. } | State::Failed { .. } => self.editing,
+            _ => true,
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, state: &mut EditorState, desk: &Desk, step: State) {
@@ -340,8 +358,13 @@ impl PublishWindow {
                 "L'essai sur ce PC donne un lien qui ne marche que depuis cet ordinateur.",
             );
         });
-        ui.add_space(8.0);
-        let mut export = false;
+        if capture {
+            self.capture(state);
+        }
+    }
+
+    fn actions_ui(&mut self, ui: &mut Ui, state: &mut EditorState, desk: &Desk) {
+        ui.separator();
         ui.horizontal(|ui| {
             if theme::accent_button(ui, "Vérifier le jeu")
                 .on_hover_text("Rien ne part : la question vient après la vérification")
@@ -349,20 +372,14 @@ impl PublishWindow {
             {
                 self.prepare(state, desk);
             }
-            export = ui
-                .button("Exporter la page")
-                .on_hover_text(
-                    "Un dossier à déposer chez n'importe quel hébergeur de pages, sans service \
-                     ni compte",
-                )
-                .clicked();
+            let export = ui.button("Exporter la page").on_hover_text(
+                "Un dossier à déposer chez n'importe quel hébergeur de pages, sans service ni \
+                 compte",
+            );
+            if export.clicked() {
+                self.export(state, desk);
+            }
         });
-        if capture {
-            self.capture(state);
-        }
-        if export {
-            self.export(state, desk);
-        }
     }
 
     fn online_ui(&mut self, ui: &mut Ui, desk: &Desk) {

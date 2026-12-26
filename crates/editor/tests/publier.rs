@@ -85,6 +85,10 @@ fn a_beginner_gets_a_link_in_four_clicks() {
     click(&mut e, "Publier…");
     assert!(sees(&e, "La forêt des pièces") && sees(&e, "Qui peut y jouer"));
     capture(&mut e, "page");
+    // La page est longue : la suite est plus bas, les boutons restent en vue.
+    assert!(sees(&e, "Vérifier le jeu"));
+    let middle = egui::pos2(640.0, 400.0);
+    e.scroll(middle, -2000.0).unwrap();
     click(&mut e, "Prendre l'image du jeu");
     assert!(!PageSheet::open(&created.file).unwrap().image.is_empty());
 
