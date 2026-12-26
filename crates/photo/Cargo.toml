@@ -1,0 +1,28 @@
+[package]
+name = "se_photo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+image.workspace = true
+# Déjà dans l'arbre par Rapier : produits de matrices rapides et résolutions linéaires.
+nalgebra = "0.35"
+pollster.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+ureq = { workspace = true, features = ["rustls"] }
+wgpu.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+
+[lints]
+workspace = true

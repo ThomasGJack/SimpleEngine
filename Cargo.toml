@@ -101,6 +101,7 @@ members = [
     "crates/compat",
     "crates/zstd",
     "crates/android",
+    "crates/photo",
 ]
 
 [workspace.package]
@@ -187,6 +188,7 @@ se_team = { path = "crates/team" }
 se_walk = { path = "crates/walk" }
 se_starter = { path = "crates/starter" }
 se_matter = { path = "crates/matter" }
+se_photo = { path = "crates/photo" }
 se_heat = { path = "crates/heat" }
 se_electric = { path = "crates/electric" }
 se_destruction = { path = "crates/destruction" }
@@ -418,6 +420,10 @@ opt-level = 2
 
 [profile.dev.package.se_brain]
 opt-level = 2
+
+# Phase 216 : réseaux de neurones et mesure par photos, calcul pur.
+[profile.dev.package.se_photo]
+opt-level = 3
 
 # Phase 115 : 200 joueurs simulés dans un test ; la prédiction rejoue une dizaine d'entrées par
 # instantané et par client.

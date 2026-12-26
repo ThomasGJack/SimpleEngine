@@ -6644,6 +6644,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "se_photo"
+version = "0.2.3"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "glam 0.34.3",
+ "image 0.25.9",
+ "nalgebra",
+ "pollster",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "ureq",
+ "wgpu",
+]
+
+[[package]]
 name = "se_physics"
 version = "0.2.3"
 dependencies = [
