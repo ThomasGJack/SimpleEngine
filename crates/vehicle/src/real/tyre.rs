@@ -6,7 +6,8 @@
 //! au-delà, elle redescend vers l'adhérence de glissement du revêtement.
 
 use super::params::RealCarParams;
-use super::state::AIR_TEMPERATURE;
+use super::rubber::{capacity, cornering_stiffness, rolling_warmth, warmth};
+use super::state::{AIR_TEMPERATURE, CarState};
 use crate::surface::SurfaceGrip;
 
 /// Rayon des pneus de voiture sur lesquels la chaleur est calée (m) ; un plus petit garde leurs
@@ -35,7 +36,31 @@ pub struct Tyre {
     pub rolling: f32,
     /// Charge nominale (N).
     pub nominal: f32,
+    /// Part de [`Self::rolling`] perdue à déformer le pneu, sans l'eau qu'il pousse.
+    pub flex: f32,
+    /// Raideur de dérive mesurée ([`Self::angle_at`]).
+    pub(crate) stiff: Option<Stiff>,
 }
+
+/// Raideur de dérive d'un pneu mesuré.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stiff {
+    /// Charge maximale du pneu (N).
+    capacity: f32,
+    /// Raideurs restantes en travers et en long : réglage de la voiture, sol, pneu à plat.
+    left: [f32; 2],
+}
+
+/// Raideur en long d'un pneu, par newton de charge : 26 à 28 pour un 215/55 R16 sous 4 000 N, mesures
+/// de la route d'essai suédoise ajustées par le même modèle à brosse, presque sans effet du sol.
+const SLIP_STIFFNESS: f32 = 27.0;
+
+/// Raideur de dérive gardée par un pneu à plat, et résistance au roulement qu'il ajoute : les
+/// valeurs des reconstitutions d'accident (EDC, SAE 970954).
+const BURST_STIFFNESS: f32 = 0.1;
+const BURST_ROLLING: f32 = 0.3;
+/// Adhérence d'une jante nue sur la route. Choix, sans mesure en face.
+const RIM_GRIP: f32 = 0.3;
 
 /// Effort calculé par [`Tyre::force`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,6 +80,12 @@ const BURST_RATIO: f32 = 4.0;
 /// Raideur verticale d'un pneu (N/m) par bar de gonflage, et celle de la gomme seule.
 const AIR_STIFFNESS: f32 = 80_000.0;
 const CARCASS_STIFFNESS: f32 = 15_000.0;
+
+/// Raideur verticale (N/m) d'un pneu gonflé à `pressure` bars.
+#[must_use]
+pub fn vertical_stiffness(pressure: f32) -> f32 {
+    AIR_STIFFNESS * pressure + CARCASS_STIFFNESS
+}
 
 /// Pression à chaud (bar, au manomètre) : gaz parfait à volume constant. `cold` : pression à
 /// froid ; `air` : part de l'air de départ encore dans le pneu.
@@ -96,7 +127,7 @@ pub fn leak(p: &RealCarParams, air: f32, hole: f32, temperature: f32, dt: f32) -
 /// Écrasement d'un pneu sous-gonflé : 0 au réglage de la voiture, 1 sur la jante.
 #[must_use]
 pub fn flatness(p: &RealCarParams, air: f32, temperature: f32, load: f32) -> f32 {
-    let sink = |pressure: f32| load / (AIR_STIFFNESS * pressure + CARCASS_STIFFNESS);
+    let sink = |pressure: f32| load / vertical_stiffness(pressure);
     let normal = sink(hot_pressure(p.tyre_pressure, 1.0, temperature));
     let sunk = sink(hot_pressure(p.tyre_pressure, air, temperature)) - normal;
     (sunk / (FLAT_DROP * p.wheel_radius - normal).max(0.01)).clamp(0.0, 1.0)
@@ -189,8 +220,57 @@ impl Tyre {
         (air, flat): (f32, f32),
         nominal: f32,
     ) -> Self {
-        let UnderWheel { wet, depth } = water.into();
+        let warmth = heat_factor(temperature, p.tyre_best_temp, p.tyre_temp_range);
         let pressure = hot_pressure(p.tyre_pressure, air, temperature);
+        let state = (warmth, pressure, wear, flat);
+        Self::build(p, on, water.into(), speed, state, nominal)
+    }
+
+    /// Pneu mesuré de la roue `wheel` ([`super::rubber`]). `flat` : voir [`flatness`].
+    #[must_use]
+    pub fn measured(
+        p: &RealCarParams,
+        on: SurfaceGrip,
+        water: impl Into<UnderWheel>,
+        speed: f32,
+        (car, wheel): (&CarState, usize),
+        (air, flat): (f32, f32),
+        nominal: f32,
+    ) -> Self {
+        let r = &car.rubber;
+        let pressure = hot_pressure(p.tyre_pressure, air, r.air[wheel]);
+        let state = (warmth(car.tyre_temp[wheel]), pressure, r.wear(wheel), flat);
+        let mut tyre = Self::build(p, on, water.into(), speed, state, nominal);
+        let pushed = tyre.rolling - tyre.flex;
+        tyre.flex =
+            (tyre.flex - 0.12 * flat) * rolling_warmth(r.core[wheel]) + BURST_ROLLING * flat;
+        if r.on_rim(wheel) {
+            tyre.mu = tyre.mu.min(RIM_GRIP * on.grip);
+            tyre.flex = 0.1;
+        }
+        tyre.rolling = tyre.flex + pushed;
+        let usual = RealCarParams::default();
+        let left = (1.0 + (BURST_STIFFNESS - 1.0) * flat) / on.softness.max(0.1);
+        tyre.stiff = Some(Stiff {
+            capacity: capacity(p),
+            left: [
+                left * usual.tyre_peak_angle / p.tyre_peak_angle,
+                left * usual.tyre_peak_ratio / p.tyre_peak_ratio,
+            ],
+        });
+        tyre.peak_angle = tyre.angle_at(tyre.nominal);
+        tyre.peak_ratio = tyre.ratio_at(tyre.nominal);
+        tyre
+    }
+
+    fn build(
+        p: &RealCarParams,
+        on: SurfaceGrip,
+        UnderWheel { wet, depth }: UnderWheel,
+        speed: f32,
+        (warmth, pressure, wear, flat): (f32, f32, f32, f32),
+        nominal: f32,
+    ) -> Self {
         // Trop ou trop peu gonflé : moins de gomme au sol.
         let inflated = pressure / (p.tyre_best_pressure * 1.1).max(0.1);
         let gap = inflated - 1.0;
@@ -209,26 +289,40 @@ impl Tyre {
             water_drag(TYRE_WIDTH, mm, speed) / nominal.max(1.0)
         });
         let blend = |full: f32, empty: f32| full + (empty - full) * flat;
-        let mu = p.tyre_grip
-            * on.grip
-            * heat_factor(temperature, p.tyre_best_temp, p.tyre_temp_range)
-            * blend(inflation, 0.45)
-            * worn
-            * water;
+        let mu = p.tyre_grip * on.grip * warmth * blend(inflation, 0.45) * worn * water;
         let soft = on.softness * (1.0 / inflated.max(0.01)).clamp(0.3, 3.0).powf(0.3);
-        let rolling =
-            p.rolling_resistance * on.rolling * (1.0 / inflated.max(0.01)).clamp(0.3, 4.0)
-                + 0.12 * flat
-                + pushed;
+        let flex = p.rolling_resistance * on.rolling * (1.0 / inflated.max(0.01)).clamp(0.3, 4.0)
+            + 0.12 * flat;
         let peak_angle = p.tyre_peak_angle * soft * blend(1.0, 2.5);
         Self {
             mu: mu.max(0.01),
             slide: on.slide,
             peak_ratio: p.tyre_peak_ratio * soft,
             peak_angle,
-            rolling,
+            rolling: flex + pushed,
             nominal: nominal.max(1.0),
+            flex,
+            stiff: None,
         }
+    }
+
+    /// Tangente de la dérive qui donne le plus d'effort sous `load` newtons. Un pneu mesuré garde
+    /// sa raideur quand le sol glisse : il arrive à son maximum d'autant plus tôt.
+    #[must_use]
+    pub fn angle_at(&self, load: f32) -> f32 {
+        self.stiff.map_or(self.peak_angle, |s| {
+            let load = load.max(1.0);
+            let stiffness = cornering_stiffness(load, s.capacity) * s.left[0];
+            (1.5 * self.grip_at(load) * load / stiffness).clamp(5e-3, 1.5)
+        })
+    }
+
+    /// Glissement en long qui donne le plus d'effort sous `load` newtons ([`Self::angle_at`]).
+    #[must_use]
+    pub fn ratio_at(&self, load: f32) -> f32 {
+        self.stiff.map_or(self.peak_ratio, |s| {
+            (1.5 * self.grip_at(load) / (SLIP_STIFFNESS * s.left[1])).clamp(5e-3, 1.0)
+        })
     }
 
     /// Adhérence sous une charge (N) : un pneu surchargé adhère un peu moins par newton.
@@ -249,8 +343,9 @@ impl Tyre {
                 stiffness: 0.0,
             };
         }
-        let x = ratio / self.peak_ratio;
-        let y = angle / self.peak_angle;
+        let peak = self.ratio_at(load);
+        let x = ratio / peak;
+        let y = angle / self.angle_at(load);
         let sigma = (x * x + y * y).sqrt();
         // Effort divisé par σ : se calcule aussi à glissement nul.
         let secant = if sigma < 1.0 {
@@ -263,7 +358,7 @@ impl Tyre {
         TyreForce {
             long: max * secant * x,
             lat: -max * secant * y * (1.0 - 2.5 * lean * lean).max(0.5),
-            stiffness: max * secant / self.peak_ratio,
+            stiffness: max * secant / peak,
         }
     }
 }

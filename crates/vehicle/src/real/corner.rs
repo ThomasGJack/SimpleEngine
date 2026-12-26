@@ -155,7 +155,12 @@ pub(super) fn corners(
             (1.0, 1.0)
         } else {
             let air = car.tyre_air[i];
-            (air, flatness(p, air, car.tyre_temp[i], rest))
+            let inside = if p.has_measured_tyres() {
+                car.rubber.air[i]
+            } else {
+                car.tyre_temp[i]
+            };
+            (air, flatness(p, air, inside, rest))
         };
         let front = i < 2;
         let hertz = if front { p.spring_front } else { p.spring_rear };
@@ -178,22 +183,20 @@ pub(super) fn corners(
         };
         Corner {
             tyre: {
-                let mut tyre = Tyre::new(
-                    p,
-                    surface.grip(water.wet, car.snow, p.tyre_winter),
-                    water,
-                    speed,
-                    car.tyre_temp[i],
-                    car.tyre_wear[i],
-                    (air, flat),
-                    rest,
-                );
+                let on = surface.grip(water.wet, car.snow, p.tyre_winter);
+                let mut tyre = if p.has_measured_tyres() {
+                    Tyre::measured(p, on, water, speed, (car, i), (air, flat), rest)
+                } else {
+                    let worn = (car.tyre_temp[i], car.tyre_wear[i]);
+                    Tyre::new(p, on, water, speed, worn.0, worn.1, (air, flat), rest)
+                };
                 tyre.rolling += rubbing(car.damage[i / 2]);
                 if let Some(mire) = mire {
                     // Le sol cède avant la gomme, et il faut patiner plus pour qu'il pousse.
                     tyre.mu = tyre.mu.min(mire.grip);
                     tyre.slide = 1.0;
                     tyre.peak_ratio *= 2.5;
+                    tyre.stiff = None;
                 }
                 tyre
             },
@@ -630,9 +633,10 @@ pub(super) fn paces(
             let slide = body.velocity + omega.cross(hang.arm[i] + up * hang.squash[i].max(0.0));
             let g = Grip::read(p, c, body, normal, slide, car.wheel_speed[i]);
             // Temps que met le pneu à redresser la voiture : plus court, le calcul oscille.
-            let settle = c.tyre.peak_angle * g.base / (1.5 * c.tyre.mu * GRAVITY);
+            let settle = c.tyre.angle_at(hang.load[i]) * g.base / (1.5 * c.tyre.mu * GRAVITY);
             step = step.min(0.5 * settle * far.sqrt());
-            let (x, y) = (g.ratio / c.tyre.peak_ratio, g.angle / c.tyre.peak_angle);
+            let angle = c.tyre.angle_at(hang.load[i]);
+            let (x, y) = (g.ratio / c.tyre.ratio_at(hang.load[i]), g.angle / angle);
             if x * x + y * y > 1.0 {
                 step = step.min(SLIDING * far);
             }
@@ -712,7 +716,8 @@ pub fn readings(
         let slide = body.velocity + (q * spin).cross(arm);
         let wheel = s.car.wheel_speed[i];
         let g = Grip::read(p, c, &body, normal, slide, wheel);
-        let used = (g.ratio / c.tyre.peak_ratio).hypot(g.angle / c.tyre.peak_angle);
+        let load = hang.load[i];
+        let used = (g.ratio / c.tyre.ratio_at(load)).hypot(g.angle / c.tyre.angle_at(load));
         let touches = hang.load[i] > 0.0;
         WheelReading {
             load: hang.load[i],
