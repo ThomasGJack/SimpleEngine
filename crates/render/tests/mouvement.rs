@@ -744,7 +744,7 @@ fn ultra_sunlit_ground_keeps_its_brightness_when_walking() {
 }
 
 /// Phase 173 : une vue immobile en « ultra » garde sa luminosité. L'anticrénelage y fait la moyenne
-/// des images, et la carte graphique arrondissait chacune vers le bas : la pièce perdait 1,7 % de sa
+/// des images, et la carte graphique arrondissait chacune vers le bas : la pièce perdait 1,3 % de sa
 /// lumière en une seconde.
 #[test]
 fn ultra_still_view_does_not_darken() {
