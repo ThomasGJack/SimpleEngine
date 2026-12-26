@@ -267,13 +267,14 @@ impl Patch {
         let seen = self.look(fine);
         let (mut work, mut scaled) = (MlpWork::default(), Vec::new());
         let mut x = Vec::with_capacity(seen.x.len());
-        for row in seen.x.chunks_exact(INPUTS) {
+        for row in seen.x.as_chunks::<INPUTS>().0 {
             learned.scaling.apply(row, &mut scaled);
             x.extend_from_slice(&scaled);
         }
         let y = learned.net.run(&x, seen.rough.len(), &mut work);
         let mut known = 0;
-        let rows = x.chunks_exact(INPUTS).zip(y.chunks_exact(OUTPUTS));
+        let results = y.as_chunks::<OUTPUTS>().0;
+        let rows = x.as_chunks::<INPUTS>().0.iter().zip(results);
         let cells = rows.zip(&seen.frames).zip(&seen.rough);
         let out = cells
             .map(|(((x, y), frame), rough)| {

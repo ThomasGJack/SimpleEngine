@@ -215,7 +215,7 @@ fn main() -> Result<()> {
 
     let scaling = Scaling::of(&seen);
     let mut scaled = Vec::new();
-    for row in seen.x.chunks_exact_mut(INPUTS) {
+    for row in seen.x.as_chunks_mut::<INPUTS>().0 {
         scaling.apply(row, &mut scaled);
         row.copy_from_slice(&scaled);
     }

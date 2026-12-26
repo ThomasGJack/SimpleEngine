@@ -3449,3 +3449,14 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Petite IA à la place d'un calcul lourd (phase 213) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme du réseau | Le calcul exact continue, sur une grille légère ; le réseau ne garde aucun état et rend, point par point, ce que la grille fine aurait ajouté | Rien ne dérive avec le temps, le calcul exact reprend en une image, et le même petit réseau sert à tous les corps. Un réseau qui remplace aussi le mouvement (Holden 2019) s'apprend pour un seul personnage |
+| Taille | 51 entrées, deux couches de 32 : 11 Ko | Un réseau convolutif et 119 entrées ne faisaient pas mieux sur un corps jamais vu |
+| « Est-ce connu ? » | Bornes de chaque entrée, lues avec le réseau : au-delà, sa part s'éteint en continu jusqu'au double de la borne. En plus, sept mesures par membre sur le processeur rendent la nappe au calcul exact pendant deux secondes | La carte graphique ne peut pas relancer le calcul exact elle-même ; le processeur le fait à l'image même. Le passage déplace la peau de moins d'un millimètre |
+| Données | Chutes de référence du moteur sur sept de ses personnages, remodelés au hasard ; jugement sur deux autres | Aucune donnée extérieure |
+| Choix du calcul | `Flesh::calc` : `auto` (défaut), `exact`, `learned`. En `auto`, le réseau sert à partir de `LEARNED_FROM` personnages en mouvement, et s'arrête à la moitié | Un seul corps coûte moins cher sans envoyer de travail à la carte graphique ; l'écart entre les deux seuils évite de changer d'avis à chaque image |
+| Visages animés, vues d'étude | Calcul exact | Leur dessin ne passe pas par la peau calculée une fois par image |
