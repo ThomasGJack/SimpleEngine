@@ -146,6 +146,7 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ### Corrigé
 - **Lumière ultra : un métal mat n'est plus trop clair.** Une partie de sa lumière directe était comptée deux fois (6 % de trop sur une boule d'acier brossé).
 - **Lumière ultra : une pièce qu'on regarde sans bouger ne s'assombrit plus.** L'image perdait un peu plus de 1 % de sa lumière en quelques secondes, à cause d'un arrondi répété.
+- **L'annonce d'une nouvelle version se lit normalement.** L'accueil affichait la première ligne des notes telle quelle, avec ses signes de mise en forme. Il montre maintenant la première vraie phrase, sans Markdown.
 - **La 3D demande moins de travail aux téléphones.** Sur un Galaxy S22, Circuit passe de 42 à 58 images par seconde et Arène de 53 à 58. Elle se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. Si le téléphone ralentit ou chauffe, la qualité baisse toute seule, puis remonte. `render_scale` et `budget` dans les `RenderSettings` de la scène changent ces choix.
 - **Exemple Circuit :** la voiture qui sort du terrain revient au départ, et la consigne parle du manche quand on joue au doigt.
 - **Le compteur d'images ne cache plus le haut du jeu.** Il s'affiche en bas, au centre, et le journal du téléphone donne le temps de chaque étape de la 3D.
