@@ -603,6 +603,21 @@ fn walk(
     (best.1, best.2, best.3)
 }
 
+/// Point le plus proche de `p` : sur les voisins de `face` si `around`, sinon sur `face` seule.
+fn follow(
+    p: Vec3,
+    face: u32,
+    around: bool,
+    rings: &super::Links,
+    corners: impl Fn(u32) -> [Vec3; 3],
+) -> (u32, Vec3, Vec3) {
+    if around {
+        return walk(p, face, rings, corners);
+    }
+    let (close, bary) = nearest(p, corners(face));
+    (face, close, bary)
+}
+
 /// Points rangés par cases.
 struct Grid {
     head: Vec<u32>,
@@ -768,7 +783,7 @@ impl Loom {
                 }
             }
             for k in 0..self.pieces.len() {
-                let next = self.hold_apart(k, from, to);
+                let next = self.hold_apart(k, (from, to), n % SEARCH == 0);
                 self.pieces[k].next = next;
             }
             for piece in &mut self.pieces {
@@ -880,7 +895,7 @@ impl Loom {
     }
 
     /// Positions de la pièce `k` hors du corps, des couches voisines et d'elle-même.
-    fn hold_apart(&mut self, k: usize, from: f32, to: f32) -> Vec<Vec3> {
+    fn hold_apart(&mut self, k: usize, (from, to): (f32, f32), around: bool) -> Vec<Vec3> {
         let mut next = std::mem::take(&mut self.pieces[k].next);
         let mut skin = std::mem::take(&mut self.pieces[k].skin);
         let mut layer = std::mem::take(&mut self.pieces[k].layer);
@@ -904,7 +919,7 @@ impl Loom {
             lifts[i] = Vec3::ZERO;
             if own[i] != NONE {
                 let side = if own[i] & BEHIND == 0 { 1.0 } else { -1.0 };
-                let (face, d) = against(p, own[i] & !BEHIND, piece, |c| {
+                let (face, d) = against(p, (own[i] & !BEHIND, around), piece, |c| {
                     shape.rest[c as usize].distance(shape.rest[i]) < 1.5 * mesh.edge
                 });
                 own[i] = face | (own[i] & BEHIND);
@@ -925,7 +940,7 @@ impl Loom {
                 if layer[i][slot] == NONE {
                     continue;
                 }
-                let (face, d) = against(p, layer[i][slot], other, |_| false);
+                let (face, d) = against(p, (layer[i][slot], around), other, |_| false);
                 layer[i][slot] = face;
                 // Plus loin dessous, les deux couches ne se touchent pas : c'est un autre pli.
                 if let Some(near) = d
@@ -942,7 +957,7 @@ impl Loom {
                     body.faces[f as usize].map(|c| skin0[c as usize].lerp(skin1[c as usize], t))
                 };
                 let feel = |face: &mut u32| {
-                    let (f, close, bary) = walk(p, *face, &body.rings, |f| at(f, to));
+                    let (f, close, bary) = follow(p, *face, around, &body.rings, |f| at(f, to));
                     *face = f;
                     let normal: Vec3 = (0..3)
                         .map(|c| {
@@ -1001,6 +1016,10 @@ impl Loom {
 
 /// Vitesse (m/s) à laquelle un tissu trop près de la peau s'en écarte, au plus.
 pub(super) const PART: f32 = 0.3;
+
+/// Un sommet cherche s'il a changé de triangle voisin tous les tant de pas (3,3 ms) ; entre deux,
+/// il glisse d'une fraction de triangle seulement.
+pub(super) const SEARCH: u32 = 3;
 
 /// Même chose pour deux couches.
 pub(super) const SPREAD: f32 = 0.1;
@@ -1069,13 +1088,13 @@ pub(super) fn neighbours(
 /// bord du tissu, ni sur un triangle que `skip` écarte.
 fn against(
     p: Vec3,
-    face: u32,
+    (face, around): (u32, bool),
     other: &Piece,
     skip: impl Fn(u32) -> bool,
 ) -> (u32, Option<Neighbour>) {
     let mesh = other.mesh();
     let corners = |f: u32| mesh.panels[f as usize].corners.map(|c| other.x[c as usize]);
-    let (face, close, bary) = walk(p, face, &mesh.rings, corners);
+    let (face, close, bary) = follow(p, face, around, &mesh.rings, corners);
     let [a, b, c] = corners(face);
     let normal = (b - a).cross(c - a).normalize_or_zero();
     let outside = mesh.border[face as usize] && bary.min_element() <= 0.0;

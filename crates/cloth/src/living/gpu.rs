@@ -9,8 +9,8 @@ use glam::{Mat4, Vec3};
 use se_render::{GpuContext, GpuTimer};
 
 use super::cpu::{
-    APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SHORTEST, SLACK, SPREAD, WAKE,
-    WAKE_REACH, bend_limit, neighbours,
+    APART, CELL, DEEPEST, FACING, HALF_AIR, NONE, PART, PLATE, SEARCH, SHORTEST, SLACK, SPREAD,
+    WAKE, WAKE_REACH, bend_limit, neighbours,
 };
 use super::{BUCKLED, Body, Breeze, STEP, Shape, Wear};
 use crate::ClothError;
@@ -470,6 +470,7 @@ fn constants() -> String {
         let _ = writeln!(out, "const {name}: f32 = {value:?};");
     }
     let _ = writeln!(out, "const GROUPS_WIDE: u32 = {GROUPS_WIDE}u;");
+    let _ = writeln!(out, "const SEARCH: u32 = {SEARCH}u;");
     out
 }
 

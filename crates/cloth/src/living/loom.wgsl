@@ -547,13 +547,20 @@ fn skin_at(body: u32, i: u32, t: f32) -> vec3<f32> {
     return mix(state[at].xyz, state[at + cap].xyz, t);
 }
 
-/// Avance d'un cran vers le triangle de peau le plus proche de `p`.
-fn walk_skin(p: vec3<f32>, face: u32, body: u32, t: f32) -> Close {
+/// Avance d'un cran vers le triangle de peau le plus proche de `p`, ou reste sur `face`.
+fn walk_skin(p: vec3<f32>, face: u32, body: u32, t: f32, around: bool) -> Close {
     var best = 1e30;
     var out: Close;
     out.face = face;
     let starts = recs[body + B_RING_START] + face;
     let faces = recs[body + B_FACES];
+    if !around {
+        let at = faces + face * 3u;
+        let c = nearest(
+            p, skin_at(body, data[at], t), skin_at(body, data[at + 1u], t), skin_at(body, data[at + 2u], t),
+        );
+        return Close(face, c.at, c.bary);
+    }
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let f = data[recs[body + B_RINGS] + k];
         let at = faces + f * 3u;
@@ -576,11 +583,16 @@ fn panel_ids(mesh: u32, f: u32) -> vec3<u32> {
 }
 
 /// Même chose sur un tissu, lu dans la région qui commence à `base`.
-fn walk_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32) -> Close {
+fn walk_cloth(p: vec3<f32>, face: u32, mesh: u32, base: u32, around: bool) -> Close {
     var best = 1e30;
     var out: Close;
     out.face = face;
     let starts = data[mesh + M_RING_START] + face;
+    if !around {
+        let ids = panel_ids(mesh, face);
+        let c = nearest(p, state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
+        return Close(face, c.at, c.bary);
+    }
     for (var k = data[starts]; k < data[starts + 1u]; k++) {
         let f = data[data[mesh + M_RINGS] + k];
         let ids = panel_ids(mesh, f);
@@ -614,7 +626,7 @@ struct Neighbour {
 fn against(p: vec3<f32>, face: u32, other: u32, own: u32) -> Neighbour {
     let mesh = mesh_now(other);
     let base = slot(other, S_P, 0u);
-    let c = walk_cloth(p, face, mesh, base);
+    let c = walk_cloth(p, face, mesh, base, pass_.step % SEARCH == 0u);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
     let n = cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);
@@ -667,7 +679,7 @@ struct Touch {
 };
 
 fn feel(p: vec3<f32>, face: u32, body: u32, thickness: f32) -> Touch {
-    let c = walk_skin(p, face, body, pass_.to_t);
+    let c = walk_skin(p, face, body, pass_.to_t, pass_.step % SEARCH == 0u);
     let at = recs[body + B_FACES] + c.face * 3u;
     let ids = vec3(data[at], data[at + 1u], data[at + 2u]);
     let cap = recs[body + B_CAP];
@@ -859,7 +871,7 @@ fn seek_skin(p: vec3<f32>, body: u32, other: bool, far_from: vec3<f32>) -> Found
     if found == NONE { return Found(NONE, 0.0); }
     var c2: Close;
     c2.face = data[seeds + found * 2u + 1u];
-    for (var k = 0; k < 3; k++) { c2 = walk_skin(p, c2.face, body, 0.0); }
+    for (var k = 0; k < 3; k++) { c2 = walk_skin(p, c2.face, body, 0.0, true); }
     return Found(c2.face, distance(c2.at, p));
 }
 
@@ -924,7 +936,7 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
         if found == NONE { continue; }
         let theirs = mesh_now(other);
         let base = at_x(other, 0u);
-        let c = walk_cloth(p, first_panel(theirs, found), theirs, base);
+        let c = walk_cloth(p, first_panel(theirs, found), theirs, base, true);
         let layer = track(rec, T_LAYER + k, u.i);
         let known = tracks[layer];
         if known != NONE {
@@ -950,7 +962,7 @@ fn look_around(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_in
         }
     }
     let base = at_x(rec, 0u);
-    let c = walk_cloth(p, first_panel(mesh, found), mesh, base);
+    let c = walk_cloth(p, first_panel(mesh, found), mesh, base, true);
     let ids = panel_ids(mesh, c.face);
     let a = state[base + ids.x].xyz;
     let n = cross(state[base + ids.y].xyz - a, state[base + ids.z].xyz - a);
