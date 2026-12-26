@@ -4,8 +4,8 @@
 
 use glam::{Mat4, Vec3};
 use se_render::{
-    Camera3d, Frame3d, ImageData, ModelData, ModelInstance, OffscreenRenderer, PostSettings,
-    Quality,
+    Camera3d, Frame3d, HairModel, ImageData, ModelData, ModelInstance, MorphTarget,
+    OffscreenRenderer, PostSettings, Quality,
 };
 
 /// Une texture à moitié percée.
@@ -85,4 +85,126 @@ fn depth_first_gives_the_same_image() {
             .unwrap();
         assert!(worst <= 2, "{quality:?} : écart de {worst} sur 255");
     }
+}
+
+/// Cheveux éclairés une fois par pixel ou directement : même image, derrière un cube compris.
+#[test]
+fn strands_lit_once_look_the_same() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/characters/tete/tete_ovale.glb"
+    );
+    let head = ModelData::from_glb_file(path).unwrap().frozen(&[], &[]);
+    let style = se_living::strands::Style {
+        cut: se_living::strands::Cut::Long,
+        length: 0.3,
+        curl: 0.0,
+        density: 0.6,
+        hat: false,
+        seed: 3,
+    };
+    let hair = HairModel::new(&head, &style, 1, true).unwrap();
+    let mut renderer = OffscreenRenderer::new(480, 320).unwrap();
+    let hair = renderer.load_hair(&hair).unwrap();
+    let cube = renderer
+        .load_model(&ModelData::builtin("@cube").unwrap())
+        .unwrap();
+    let (at, size) = (Vec3::new(0.04, 1.66, 0.25), Vec3::new(0.06, 0.5, 0.02));
+    let instances = [
+        ModelInstance::new(hair, Mat4::IDENTITY),
+        ModelInstance::new(cube, Mat4::from_translation(at) * Mat4::from_scale(size)),
+    ];
+    let camera = Camera3d::look_at(Vec3::new(0.3, 1.7, 0.9), Vec3::new(0.0, 1.62, 0.0));
+    let [before, after] = [false, true].map(|depth_first| {
+        let mut post = PostSettings::preset(Quality::High);
+        post.culling.depth_first = depth_first;
+        post.budget.enabled = false;
+        let frame = Frame3d {
+            post,
+            ..Frame3d::new(camera, &instances)
+        };
+        renderer.render_3d(&frame).unwrap()
+    });
+    let gaps: Vec<u8> = (before.rgba().iter().zip(after.rgba()))
+        .map(|(a, b)| a.abs_diff(*b))
+        .collect();
+    let mean = gaps.iter().map(|g| f64::from(*g)).sum::<f64>() / gaps.len() as f64;
+    let far = gaps.iter().filter(|g| **g > 8).count();
+    // Deux mèches au même endroit à un arrondi près peuvent s'échanger.
+    assert!(mean < 0.05, "écart moyen de {mean} sur 255");
+    assert!(
+        far * 500 < gaps.len(),
+        "{far} valeurs changent de plus de 8"
+    );
+}
+
+/// Peau proche dessinée une fois, surface et lumière à étaler ensemble, ou redessinée pour cette
+/// lumière : même image.
+#[test]
+fn close_skin_drawn_once_looks_the_same() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/characters/tete/tete_ovale.glb"
+    );
+    let head = ModelData::from_glb_file(path).unwrap();
+    let mut renderer = OffscreenRenderer::new(480, 320).unwrap();
+    let head = renderer.load_model(&head).unwrap();
+    let instances = [ModelInstance::new(head, Mat4::IDENTITY)];
+    let camera = Camera3d::look_at(Vec3::new(0.1, 1.66, 0.45), Vec3::new(0.0, 1.64, 0.0));
+    let [twice, once] = [false, true].map(|depth_first| {
+        let mut post = PostSettings::preset(Quality::High);
+        post.culling.depth_first = depth_first;
+        post.budget.enabled = false;
+        let frame = Frame3d {
+            post,
+            ..Frame3d::new(camera, &instances)
+        };
+        renderer.render_3d(&frame).unwrap()
+    });
+    let far = (twice.rgba().iter().zip(once.rgba()))
+        .filter(|(a, b)| a.abs_diff(**b) > 4)
+        .count();
+    assert!(far < 60, "{far} valeurs changent de plus de 4");
+}
+
+/// L'ombre d'un maillage déformé est celle de sa forme, pas celle de sa forme de départ.
+#[test]
+fn a_blend_shape_casts_its_own_shadow() {
+    let cube = ModelData::builtin("@cube").unwrap();
+    let mut shaped = cube.clone();
+    for mesh in &mut shaped.meshes {
+        let count = mesh.vertices.len();
+        mesh.morph_targets.push(MorphTarget {
+            name: "pousse".to_owned(),
+            positions: vec![[1.5, 0.0, 0.0]; count],
+            normals: vec![[0.0; 3]; count],
+        });
+    }
+    let mut renderer = OffscreenRenderer::new(320, 200).unwrap();
+    let plain = renderer.load_model(&cube).unwrap();
+    let shaped = renderer.load_model(&shaped).unwrap();
+    let floor = ModelInstance::new(
+        plain,
+        Mat4::from_translation(Vec3::NEG_Y * 0.55) * Mat4::from_scale(Vec3::new(14.0, 0.1, 14.0)),
+    );
+    let moved = ModelInstance::new(plain, Mat4::from_translation(Vec3::X * 1.5));
+    let grown = ModelInstance {
+        morph_weights: Some([0, 1]),
+        ..ModelInstance::new(shaped, Mat4::IDENTITY)
+    };
+    let camera = Camera3d::look_at(Vec3::new(4.0, 5.0, 6.0), Vec3::ZERO);
+    let [expected, seen] = [moved, grown].map(|object| {
+        let instances = [floor, object];
+        // Préréglage bas : l'éclairage suit les cartes d'ombre seules.
+        let frame = Frame3d {
+            post: PostSettings::preset(Quality::Low),
+            morph_weights: &[1.0],
+            ..Frame3d::new(camera, &instances)
+        };
+        renderer.render_3d(&frame).unwrap()
+    });
+    let wrong = (expected.rgba().iter().zip(seen.rgba()))
+        .filter(|(a, b)| a.abs_diff(**b) > 6)
+        .count();
+    assert!(wrong < 200, "{wrong} valeurs sur {}", expected.rgba().len());
 }

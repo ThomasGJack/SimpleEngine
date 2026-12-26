@@ -648,6 +648,9 @@ fn sun_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<f32>
     return sun_shadow_over(world_pos, n, n_dot_l, pixel, mat2x3<f32>(dpdx(world_pos), dpdy(world_pos)));
 }
 
+// Départ des rayons d'ombre, en part du décalage habituel : un visage garde l'ombre de ses paupières.
+var<private> ray_start: f32 = 1.0;
+
 // `footprint` : dérivées de `world_pos` à l'écran, à calculer avant toute condition.
 fn sun_shadow_over(
     world_pos: vec3<f32>,
@@ -758,7 +761,8 @@ fn cascade_shadow(world_pos: vec3<f32>, n: vec3<f32>, n_dot_l: f32, pixel: vec2<
     // monde). En fraction de profondeur, l'ombre d'un personnage disparaissait dans une ville.
     let m = lights.cascade_vp[index];
     let range = 1.0 / max(length(vec3<f32>(m[0].z, m[1].z, m[2].z)), 1e-6);
-    let depth = ndc.z - 0.01 / range;
+    // Une carte serrée sur un visage est assez fine pour l'ombre d'une paupière (phase 193).
+    let depth = ndc.z - min(0.01, 0.0012 + 6.0 * texel) / range;
     // Plan de la surface vu du soleil : profondeur gagnée par texel vers la droite et vers le
     // bas de la carte.
     let right = normalize(vec3<f32>(m[0].x, m[1].x, m[2].x));
@@ -787,7 +791,10 @@ fn point_shadow(slot: i32, light_pos: vec3<f32>, world_pos: vec3<f32>, n: vec3<f
         face = select(5, 4, d.z > 0.0);
     }
     let layer = slot * 6 + face;
-    let offset = world_pos + n * 0.03 * max(length(d), 1.0);
+    // Sur un visage, trois centimètres effaceraient l'ombre du nez : un texel et demi suffit.
+    let far = max(length(d), 1.0);
+    let away = select(0.03 * far, 0.001 + 3.0 * length(d) * lights.shadow.w, ray_start < 1.0);
+    let offset = world_pos + n * away;
     let p = lights.point_vp[layer] * vec4<f32>(offset, 1.0);
     let ndc = p.xyz / p.w;
     let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -898,6 +905,9 @@ struct FragmentOut {
     @location(3) specular: vec4<f32>,
 };
 
+// Matières vivantes : part du diffus et du reflet que comptent les lampes (`living_pbr.wgsl`).
+var<private> living_parts: vec2<f32> = vec2<f32>(1.0);
+
 // Lampe (phases 20 et 121) : matériau × couleur × éclairement en 1/d² (phase 149), selon sa forme.
 fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32>, n: vec3<f32>, v: vec3<f32>, m: BrdfView) -> vec3<f32> {
     let to_light = pos_range.xyz - p;
@@ -913,6 +923,9 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
         if lamp.kind >= LAMP_PANEL {
             let area = lamp_area_light(lamp, pos_range.xyz, color, p, n, v, m);
             let shown = select(1.0, 1.0 - lamp_seen_share(m.roughness), lamp.seen);
+            if LIVING {
+                return (area.diffuse * living_parts.x + area.specular * (shown * living_parts.y)) * lamp_window(dist2, range);
+            }
             return (area.diffuse + area.specular * shown) * lamp_window(dist2, range);
         }
         beam = lamp_beam(lamp, -pl);
@@ -921,6 +934,9 @@ fn point_contrib(pos_range: vec4<f32>, color: vec3<f32>, shape: u32, p: vec3<f32
         return vec3<f32>(0.0);
     }
     let parts = brdf_eval(m, n, v, pl);
+    if LIVING {
+        return (parts.diffuse * living_parts.x + parts.specular * living_parts.y) * color * (light_falloff(dist2, range) * beam);
+    }
     return (parts.diffuse + parts.specular) * color * (light_falloff(dist2, range) * beam);
 }
 
@@ -1251,7 +1267,8 @@ fn glass_mirror(in: VertexOut, env: vec3<f32>, roughness: f32) -> vec3<f32> {
 fn fs_glass_front(in: VertexOut) -> @location(0) vec4<f32> {
     var roughness = material.params.y;
     var glass = material.finish.w > -1.5 && material.finish.z > 0.0;
-    if in.material_index > 0u {
+    // 32 : l'entrée porte un aspect vivant (`living.rs`), le matériau du modèle reste.
+    if in.material_index > 0u && overrides[7u * in.material_index + 6u].w < 31.5 {
         let o = load_override(in.material_index);
         roughness = o.params.y;
         glass = u32(o.emissive.w + 0.5) == 4u;
@@ -1638,6 +1655,9 @@ fn fs_main(in: VertexOut, @builtin(front_facing) front: bool) -> FragmentOut {
 
 @fragment
 fn fs_detail(in: DetailOut, @builtin(front_facing) front: bool) -> FragmentOut {
+    if LIVING {
+        return living_shade(in, front);
+    }
     let hollow = relief_hollow(in, front);
     return shade(plain_vertex(in), front, detail_color(in, hollow), read_detail(in, front, hollow));
 }
@@ -1654,6 +1674,7 @@ fn fs_cut(in: DetailOut) {
         discard;
     }
 }
+//#living
 
 // Phase 75 (Vitrail) : transparence sans tri. Les objets transparents passent par
 // `fs_oit` : profondeur opaque testée à la main (pas d'attache de profondeur), puis le
@@ -1792,6 +1813,9 @@ override LAYERS_AND_STYLE: bool = true;
 /// Cartes des modèles glTF : relief, surface, émission, couleurs de sommets, vernis, verre.
 /// À `false`, ce code disparaît aussi du shader.
 override DETAIL: bool = false;
+
+/// Peau, yeux, dents et cheveux (phase 193). À `false`, ce code disparaît aussi du shader.
+override LIVING: bool = false;
 
 // Ce que les cartes disent du pixel.
 struct Detail {

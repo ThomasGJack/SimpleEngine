@@ -102,6 +102,9 @@ pub const FACE_PRESETS: [(&str, [f32; 13]); 6] = [
     ),
 ];
 
+/// Origines des traits du visage (`face.origines`).
+pub const ORIGINS: [&str; 3] = ["africain", "asiatique", "europeen"];
+
 /// Coiffures.
 pub const HAIR_STYLES: [&str; 10] = [
     "chauve", "rase", "court", "mi_long", "long", "boucle", "afro", "chignon", "queue", "herisse",
@@ -117,13 +120,15 @@ const SKIN_TONES: [&str; 10] = [
     "#f7dccb", "#efc8ae", "#e0b08f", "#d09a74", "#bb8158", "#a06a45", "#855434", "#6a4029",
     "#4f2e1d", "#3a2115",
 ];
+/// Clarté moyenne (0 à 255) sous laquelle une peau est foncée.
+const DARK_SKIN: f32 = 125.0;
 const HAIR_COLORS: [(&str, &str); 9] = [
     ("noir", "#17110d"),
     ("brun", "#3d2617"),
     ("chatain", "#6b4529"),
     ("blond", "#c9a35f"),
     ("platine", "#e6d8b0"),
-    ("roux", "#9a3d1d"),
+    ("roux", "#a4552f"),
     ("gris", "#8f8c88"),
     ("blanc", "#e4e1dc"),
     ("bleu", "#3a55a8"),
@@ -152,6 +157,17 @@ fn version() -> u32 {
 fn half() -> f32 {
     0.5
 }
+fn oily() -> f32 {
+    0.4
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_oily(v: &f32) -> bool {
+    *v == oily()
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_dry(v: &f32) -> bool {
+    *v == 0.0
+}
 fn default_age() -> u32 {
     30
 }
@@ -166,6 +182,9 @@ pub struct Face {
     /// Poids des visages types (voir [`FACE_PRESETS`]), normalisés à l'usage.
     #[serde(default)]
     pub blend: BTreeMap<String, f32>,
+    /// Origines des traits ([`ORIGINS`], 0 à 1) ; vide : tirées de la graine et de la teinte.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub origines: BTreeMap<String, f32>,
 }
 
 /// Maquillage.
@@ -192,6 +211,12 @@ pub struct Makeup {
 pub struct Skin {
     /// Teinte « #rrggbb ».
     pub teinte: String,
+    /// Film gras qui fait briller (0 à 1).
+    #[serde(default = "oily", skip_serializing_if = "is_oily")]
+    pub gras: f32,
+    /// Sueur (0 à 1).
+    #[serde(default, skip_serializing_if = "is_dry")]
+    pub sueur: f32,
     /// Pores (0 à 1).
     #[serde(default = "half")]
     pub pores: f32,
@@ -232,6 +257,48 @@ pub struct Hair {
     /// Pilosité du visage (voir [`BEARD_STYLES`]).
     #[serde(default = "no_beard")]
     pub barbe: String,
+}
+
+/// Partie du corps que ce mot désigne : les adjectifs voisins s'y rapportent.
+fn subject_of(w: &str) -> Option<&'static str> {
+    const SUBJECTS: [&str; 13] = [
+        "cheveux",
+        "yeux",
+        "barbe",
+        "peau",
+        "visage",
+        "nez",
+        "levres",
+        "bouche",
+        "machoire",
+        "pommettes",
+        "teint",
+        "regard",
+        "tete",
+    ];
+    if w == "chevelure" {
+        return Some("cheveux");
+    }
+    SUBJECTS.into_iter().find(|s| *s == w)
+}
+
+/// Mot qui désigne une personne.
+fn is_person(w: &str) -> bool {
+    matches!(
+        w,
+        "homme"
+            | "femme"
+            | "garcon"
+            | "fille"
+            | "monsieur"
+            | "madame"
+            | "dame"
+            | "enfant"
+            | "ado"
+            | "adolescent"
+            | "adulte"
+            | "personne"
+    )
 }
 
 fn no_beard() -> String {
@@ -476,6 +543,8 @@ impl Figure {
         let old = age.saturating_sub(25) as f32 / 60.0;
         let skin = Skin {
             teinte: shade(&tone, &mut rng, 0.04),
+            gras: oily(),
+            sueur: 0.0,
             pores: round2(rng.range(0.2, 0.8)),
             rides: round2((old + rng.range(-0.1, 0.1)).clamp(0.0, 1.0)),
             rousseur: if rng.unit() < 0.15 {
@@ -574,7 +643,11 @@ impl Figure {
             age,
             feminite: round2(feminite),
             body,
-            face: Face { sliders, blend },
+            face: Face {
+                sliders,
+                blend,
+                origines: BTreeMap::new(),
+            },
             skin,
             hair,
             eyes,
@@ -630,6 +703,9 @@ impl Figure {
             fig.name = n;
         }
         let mut rng = Rng::new(seed ^ 0xde5c);
+        let drawn_tone = fig.skin.teinte.clone();
+        let drawn_colors = (fig.hair.couleur.clone(), fig.eyes.iris.clone());
+        let mut red = false;
         let mut ctx: &'static str = "";
         let mut i = 0;
         while i < words.len() {
@@ -641,6 +717,35 @@ impl Figure {
             }
             let b = base(w);
             let next = words.get(i + 1).map(|n| base(n)).unwrap_or_default();
+            if w == "sans"
+                && let Some(effect) = fig.go_without(&next)
+            {
+                report.understood.push(effect);
+                i += 2;
+                continue;
+            }
+            // « longs cheveux », « grands yeux » : l'adjectif se rapporte au nom qui le suit.
+            if ctx.is_empty()
+                && matches!(
+                    b.as_str(),
+                    "long" | "court" | "grand" | "petit" | "gros" | "fin"
+                )
+                && let Some(subject) = subject_of(&next)
+            {
+                ctx = subject;
+            }
+            // « femme noire », « homme blanc » : la couleur dite d'une personne est celle de sa peau.
+            let person = i > 0 && is_person(&base(&words[i - 1]));
+            if person && matches!(b.as_str(), "noir" | "blanc") {
+                let mut skin = "peau";
+                let word = if b == "blanc" { "clair" } else { "noir" };
+                if let Some(effect) = fig.apply_word(word, &next, &mut skin, &mut rng, catalog) {
+                    report.understood.push(format!("{w} : {effect}"));
+                }
+                i += 1;
+                continue;
+            }
+            red |= matches!(b.as_str(), "roux" | "rousseur");
             if let Some(effect) = fig.apply_word(&b, &next, &mut ctx, &mut rng, catalog) {
                 report.understood.push(format!("{w} : {effect}"));
             } else if !is_stopword(&b) && w.parse::<u32>().is_err() {
@@ -648,7 +753,42 @@ impl Figure {
             }
             i += 1;
         }
+        // Cheveux roux et taches de rousseur vont avec une peau claire, sauf si la phrase dit la peau.
+        if red && fig.skin.teinte == drawn_tone {
+            fig.skin.teinte = shade(SKIN_TONES[rng_index(&mut rng, 0, 2)], &mut rng, 0.03);
+        }
+        // Une peau foncée ou des traits d'Asie vont avec des cheveux et des yeux sombres, sauf si la
+        // phrase les dit autrement. Passé soixante ans, les cheveux gris du tirage restent.
+        let dark = tone_luma(&fig.skin.teinte) < DARK_SKIN;
+        if dark || fig.face.origines.contains_key("asiatique") {
+            if fig.hair.couleur == drawn_colors.0 && fig.age <= 60 {
+                fig.hair.couleur = shade(HAIR_COLORS[rng_index(&mut rng, 0, 2)].1, &mut rng, 0.08);
+            }
+            if fig.eyes.iris == drawn_colors.1 {
+                let (_, brown) = EYE_COLORS[[0, 5][rng_index(&mut rng, 0, 2)]];
+                fig.eyes.iris = shade(brown, &mut rng, 0.08);
+            }
+        }
         (fig, report)
+    }
+
+    /// « sans chapeau », « sans barbe » : retire ce que le tirage avait pu mettre.
+    fn go_without(&mut self, w: &str) -> Option<String> {
+        match w {
+            "chapeau" | "bonnet" | "casquette" => {
+                self.outfit.remove("chapeau");
+                self.outfit_colors.remove("chapeau");
+            }
+            "cape" => {
+                self.outfit.remove("cape");
+                self.outfit_colors.remove("cape");
+            }
+            "barbe" | "moustache" | "bouc" => self.hair.barbe = no_beard(),
+            "maquillage" => self.skin.maquillage = Makeup::default(),
+            "cheveu" | "cheveux" => self.hair.style = "chauve".to_owned(),
+            _ => return None,
+        }
+        Some(format!("sans {w}"))
     }
 
     #[allow(clippy::too_many_lines)]
@@ -667,25 +807,9 @@ impl Figure {
             fig.face.sliders.insert(k.to_owned(), v);
         };
         // Sujets : les adjectifs suivants s'y rapportent.
-        for subject in [
-            "cheveux",
-            "yeux",
-            "barbe",
-            "peau",
-            "visage",
-            "nez",
-            "levres",
-            "bouche",
-            "machoire",
-            "pommettes",
-            "teint",
-            "regard",
-            "tete",
-        ] {
-            if w == subject || (subject == "cheveux" && w == "chevelure") {
-                *ctx = subject;
-                return Some(format!("sujet {subject}"));
-            }
+        if let Some(subject) = subject_of(w) {
+            *ctx = subject;
+            return Some(format!("sujet {subject}"));
         }
         let out = match w {
             "homme" | "garcon" | "monsieur" | "pere" => "traits masculins".to_owned(),
@@ -812,6 +936,18 @@ impl Figure {
             "noir" if matches!(*ctx, "peau" | "teint") => {
                 self.skin.teinte = shade(SKIN_TONES[rng_index(rng, 8, 10)], rng, 0.03);
                 "peau noire".to_owned()
+            }
+            "africain" | "asiatique" | "europeen" => {
+                self.face.origines = BTreeMap::from([(w.to_owned(), 1.0)]);
+                format!("traits {w}s")
+            }
+            "sueur" | "transpirant" | "sueurs" => {
+                self.skin.sueur = 0.8;
+                "sueur".to_owned()
+            }
+            "luisant" | "gras" | "brillant" if matches!(*ctx, "peau" | "teint" | "visage") => {
+                self.skin.gras = 0.85;
+                "peau grasse".to_owned()
             }
             "heterochrome" | "heterochromie" => {
                 let other = EYE_COLORS[rng_index(rng, 0, EYE_COLORS.len())].1;
@@ -996,8 +1132,11 @@ impl Figure {
         check("curseur du visage", &self.face.sliders, &FACE_SLIDERS, -1.0)?;
         let presets: Vec<&str> = FACE_PRESETS.iter().map(|(n, _)| *n).collect();
         check("visage type", &self.face.blend, &presets, 0.0)?;
+        check("origine", &self.face.origines, &ORIGINS, 0.0)?;
         let unit = [
             ("feminite", self.feminite),
+            ("skin.gras", self.skin.gras),
+            ("skin.sueur", self.skin.sueur),
             ("skin.pores", self.skin.pores),
             ("skin.rides", self.skin.rides),
             ("skin.rousseur", self.skin.rousseur),
@@ -1070,11 +1209,62 @@ impl Figure {
     pub fn patched(&self, patch: &Value, catalog: &Catalog) -> Result<Self, CharacterError> {
         let mut value = serde_json::to_value(self)
             .map_err(|e| CharacterError::Invalid(format!("Figure : {e}")))?;
-        merge(&mut value, patch);
+        let mut patch = patch.clone();
+        self.mix_tone(&mut patch)?;
+        merge(&mut value, &patch);
         let next: Self = serde_json::from_value(value)
             .map_err(|e| CharacterError::Invalid(format!("modification invalide : {e}")))?;
         next.validate(catalog)?;
         Ok(next)
+    }
+
+    /// `skin.melanine` et `skin.sang` d'une modification : remplacés par la teinte que cette
+    /// mélanine et ce sang donnent à la peau.
+    fn mix_tone(&self, patch: &mut Value) -> Result<(), CharacterError> {
+        let Some(skin) = patch.get_mut("skin").and_then(Value::as_object_mut) else {
+            return Ok(());
+        };
+        let mut take = |key: &str, most: f32| match skin.remove(key) {
+            None => Ok(None),
+            Some(v) => match v.as_f64().map(|v| v as f32) {
+                Some(v) if (0.0..=most).contains(&v) => Ok(Some(v)),
+                _ => Err(CharacterError::Invalid(format!(
+                    "« skin.{key} » = {v} hors de 0 à {most}"
+                ))),
+            },
+        };
+        let (melanine, sang) = (take("melanine", 0.5)?, take("sang", 0.12)?);
+        if melanine.is_none() && sang.is_none() {
+            return Ok(());
+        }
+        let now = parse_hex(&self.skin.teinte).map_err(CharacterError::Invalid)?;
+        let (m, b) = se_living::skin::composition(now.map(crate::srgb_to_linear));
+        let tint = se_living::skin::tone(melanine.unwrap_or(m), sang.unwrap_or(b));
+        skin.insert("teinte".to_owned(), Value::String(crate::to_hex(tint)));
+        Ok(())
+    }
+
+    /// Blend shapes des traits de la tête : sexe, âge, origines.
+    #[must_use]
+    pub fn traits(&self) -> BTreeMap<String, f32> {
+        // Avant seize ans, les traits du sexe s'effacent.
+        let grown = ((self.age as f32 - 8.0) / 10.0).clamp(0.0, 1.0);
+        let mut out = crate::character::gender(0.5 + (self.feminite - 0.5) * grown);
+        out.insert(
+            "age".to_owned(),
+            ((self.age as f32 - 30.0) / 55.0).clamp(0.0, 0.9),
+        );
+        if self.face.origines.is_empty() {
+            let mut rng = Rng::new(self.seed ^ 0x0719);
+            out.extend(crate::character::origins(&self.skin.teinte, &mut rng));
+        } else {
+            let sum: f32 = self.face.origines.values().sum();
+            for (name, w) in &self.face.origines {
+                out.insert(name.clone(), w / sum.max(1.0));
+            }
+        }
+        out.values_mut().for_each(|w| *w = round2(*w));
+        out
     }
 
     /// Personnage modulaire équivalent (phase 32) pour le rendu : pièces choisies d'après la
@@ -1145,6 +1335,7 @@ impl Figure {
         morphs.insert("nez".to_owned(), unit(fv("nez_longueur")));
         morphs.insert("machoire".to_owned(), unit(fv("machoire")));
         morphs.insert("sourire".to_owned(), 0.15);
+        morphs.extend(self.traits());
         let mut character = Character {
             version: CHARACTER_VERSION,
             name: self.name.clone(),
@@ -1459,6 +1650,7 @@ fn base(w: &str) -> String {
         "vieille" | "vieilles" => Some("vieux"),
         "blanche" | "blanches" => Some("blanc"),
         "grosse" | "grosses" => Some("gros"),
+        "grasse" | "grasses" => Some("gras"),
         "courte" | "courtes" | "courts" => Some("court"),
         "epaisse" | "epaisses" => Some("epais"),
         "chatains" | "chatin" => Some("chatain"),
@@ -1546,4 +1738,13 @@ fn capitalize(w: &str) -> String {
     c.next()
         .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
         .unwrap_or_default()
+}
+
+/// Clarté moyenne d'une couleur `#rrggbb` (0 à 255).
+fn tone_luma(hex: &str) -> f32 {
+    let part = |i: usize| {
+        let digits = hex.get(i..i + 2).unwrap_or("80");
+        f32::from(u8::from_str_radix(digits, 16).unwrap_or(128))
+    };
+    0.3 * part(1) + 0.59 * part(3) + 0.11 * part(5)
 }

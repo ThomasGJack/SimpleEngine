@@ -287,6 +287,18 @@ impl OffscreenRenderer {
         }
     }
 
+    /// Charge une chevelure ou une barbe (phase 193).
+    ///
+    /// # Errors
+    /// Voir [`Renderer3d::load_hair`].
+    pub fn load_hair(&mut self, hair: &crate::HairModel) -> Result<ModelId, RenderError> {
+        self.renderer_3d()?;
+        let Some(three) = self.three.as_mut() else {
+            return Err(RenderError::Readback("moteur 3D indisponible".to_owned()));
+        };
+        three.load_hair(&self.gpu, hair, None)
+    }
+
     /// Dessine le contenu d'un panneau placé dans la scène (phase 144).
     ///
     /// # Errors

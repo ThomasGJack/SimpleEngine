@@ -450,6 +450,32 @@ impl Renderer3d {
         };
     }
 
+    /// Distance, devant la caméra, de la tête la plus proche qu'elle voit (phase 193).
+    fn nearest_face(&self, frame: &Frame3d<'_>) -> Option<f32> {
+        if !self.living_used {
+            return None;
+        }
+        let camera = frame.shared_camera();
+        let forward = (camera.target - camera.position).normalize_or(Vec3::NEG_Z);
+        let cone = (camera.fov_y * 0.5).cos() * 0.7;
+        (frame.instances.iter())
+            .filter_map(|i| {
+                let model = self.models.get(i.model.0 as usize)?;
+                // Une tête ou des yeux, pas un corps entier.
+                let size = i.transform.x_axis.truncate().length() * model.radius;
+                if !model.living || size > 0.5 {
+                    return None;
+                }
+                let to = i
+                    .transform
+                    .transform_point3((model.bounds.0 + model.bounds.1) * 0.5)
+                    - camera.position;
+                let ahead = to.dot(forward);
+                (ahead > 0.0 && ahead + size > to.length() * cone).then_some(ahead)
+            })
+            .min_by(f32::total_cmp)
+    }
+
     /// Prépare l'éclairage de l'image : cascades, lumières ponctuelles, textures d'ombre,
     /// sondes à mettre à jour, uniforme des lumières.
     pub(super) fn plan_lighting(
@@ -486,6 +512,7 @@ impl Renderer3d {
             self.cascade_anchors = CascadeAnchors::default();
         }
         self.cascade_anchors.origin = self.origin;
+        self.cascade_anchors.face = self.nearest_face(frame);
         let cascades = if sun_on {
             lighting::cascades_anchored(
                 frame.shared_camera(),

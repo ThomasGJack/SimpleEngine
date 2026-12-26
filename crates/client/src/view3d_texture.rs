@@ -218,6 +218,7 @@ pub fn render_texture(
     }
     // Clip inconnu : pose de repos, comme dans la fenêtre du jeu.
     let _ = scene.apply_animations(three);
+    scene.dress_people(world, gpu, three, false);
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let mut camera = choose(&|| scene.camera_or_framing(three, aspect), origin);
     let look = crate::view3d::Look {

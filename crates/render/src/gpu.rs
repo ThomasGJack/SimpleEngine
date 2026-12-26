@@ -134,6 +134,15 @@ impl GpuContext {
             .limits()
             .max_compute_workgroup_storage_size
             .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 16);
+        // Phase 193 : la peau proche écrit sa surface et sa lumière intérieure ensemble (six cibles).
+        base_limits.max_color_attachments = adapter
+            .limits()
+            .max_color_attachments
+            .clamp(base_limits.max_color_attachments, 8);
+        base_limits.max_color_attachment_bytes_per_sample = adapter
+            .limits()
+            .max_color_attachment_bytes_per_sample
+            .clamp(base_limits.max_color_attachment_bytes_per_sample, 64);
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.

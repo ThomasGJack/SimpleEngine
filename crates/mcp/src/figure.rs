@@ -23,10 +23,11 @@ pub(crate) const TOOLS: &[&str] = &["figure_create", "figure_set", "figure_save"
 fn help() -> String {
     let presets: Vec<&str> = FACE_PRESETS.iter().map(|(n, _)| *n).collect();
     format!(
-        "Curseurs du corps (-1..1) : {}. Curseurs du visage (-1..1) : {}. Visages types (blend, 0..1) : {}. Coiffures : {}. Barbes : {}. Tenue : {}.",
+        "Curseurs du corps (-1..1) : {}. Curseurs du visage (-1..1) : {}. Visages types (blend, 0..1) : {}. Peau (`skin`) : teinte #rrggbb, ou melanine (0..0.5) et sang (0..0.12) dont la couleur est calculée ; gras, sueur, pores, rides, rousseur, rougeurs (0..1), maquillage. Origines des traits (`face.origines`, parts 0..1) : {}. Coiffures : {}, avec longueur (m), boucles et densite (0..1). Barbes : {}. Yeux : iris #rrggbb, pupille (0..1 ; 0.5 suit seule la lumière), humidite. Tenue : {}.",
         BODY_SLIDERS.join(", "),
         FACE_SLIDERS.join(", "),
         presets.join(", "),
+        se_character::ORIGINS.join(", "),
         HAIR_STYLES.join(", "),
         BEARD_STYLES.join(", "),
         OUTFIT_SLOTS.join(", ")

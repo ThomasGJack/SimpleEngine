@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 
+use super::living::Nature;
 use super::model::{MeshData, ModelData, Vertex3d};
 use crate::ImageData;
 
@@ -116,6 +117,8 @@ pub struct MaterialMaps {
     /// Sol vu de près : grain fin calculé sans image (0 = aucun, 1 = terre ou herbe). Fichier
     /// glTF : nombre `se_ground` dans les `extras` de la matière.
     pub ground: f32,
+    /// Peau, œil, poils ou dents (phase 193). Fichier glTF : `extras.se_nature` de la matière.
+    pub nature: Nature,
     /// Feuille mince : part de la lumière reçue par une face qui ressort par l'autre (0 = aucune,
     /// 1 = feuille ordinaire). Fichier glTF : nombre `se_leaf` dans les `extras` de la matière.
     pub leaf: f32,
@@ -145,6 +148,7 @@ impl Default for MaterialMaps {
             alpha: AlphaMode::Plain,
             unlit: false,
             ground: 0.0,
+            nature: Nature::None,
             leaf: 0.0,
             relief: 0.0,
             fine: false,
@@ -258,6 +262,45 @@ fn pack_tangent(t: Vec3, sign: f32) -> u32 {
     };
     let part = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 16383.0).round() as u32;
     part(x) | (part(y) << 15) | (u32::from(sign < 0.0) << 30)
+}
+
+/// Étendue des courbures gardées dans l'opacité des sommets de peau (1/m) ; `BEND_RANGE` de
+/// `living_pbr.wgsl`.
+const BEND_RANGE: f32 = 400.0;
+
+/// Courbure moyenne en chaque sommet (1/m) : positive sur une bosse, inverse du rayon sur une
+/// boule. La peau d'un nez ou d'une paupière laisse mieux ressortir la lumière qu'une peau plate.
+fn bends(vertices: &[Vertex3d], indices: &[u32]) -> Vec<f32> {
+    let mut places: HashMap<[u32; 3], usize> = HashMap::new();
+    let same: Vec<usize> = vertices
+        .iter()
+        .map(|v| {
+            let next = places.len();
+            *places.entry(v.position.map(f32::to_bits)).or_insert(next)
+        })
+        .collect();
+    let mut sums = vec![(0.0f32, 0.0f32); places.len()];
+    for t in indices.as_chunks::<3>().0 {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (a as usize, b as usize);
+            let (Some(p), Some(q)) = (vertices.get(a), vertices.get(b)) else {
+                continue;
+            };
+            let along = Vec3::from(p.position) - Vec3::from(q.position);
+            let turn = Vec3::from(p.normal) - Vec3::from(q.normal);
+            let far = along.length_squared();
+            if far < 1e-12 {
+                continue;
+            }
+            for i in [same[a], same[b]] {
+                sums[i].0 += turn.dot(along) / far;
+                sums[i].1 += 1.0;
+            }
+        }
+    }
+    same.iter()
+        .map(|&i| sums[i].0 / sums[i].1.max(1.0))
+        .collect()
 }
 
 /// Attributs facultatifs d'un maillage lus dans le fichier.
@@ -420,6 +463,17 @@ impl MeshData {
         for t in &mut self.morph_targets {
             repeat(&mut t.positions, &copies);
             repeat(&mut t.normals, &copies);
+        }
+        if maps.nature == Nature::Skin {
+            for (d, bend) in self
+                .detail
+                .iter_mut()
+                .zip(bends(&self.vertices, &self.indices))
+            {
+                let kept = ((0.5 + bend / BEND_RANGE).clamp(0.0, 1.0) * 255.0).round() as u8;
+                let [r, g, b, _] = d.color.to_le_bytes();
+                d.color = u32::from_le_bytes([r, g, b, kept]);
+            }
         }
     }
 

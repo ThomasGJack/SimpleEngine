@@ -12,7 +12,8 @@ use std::collections::{BinaryHeap, HashMap};
 
 use glam::{DVec3, Vec3};
 
-use super::model::{MeshData, ModelData};
+use super::living::Nature;
+use super::model::{MeshData, ModelData, MorphTarget};
 
 /// Un niveau de détail d'un modèle : ses maillages simplifiés et l'erreur géométrique
 /// (en mètres, dans le repère du modèle) commise par rapport au modèle complet.
@@ -45,8 +46,8 @@ impl Default for LodBuild {
     }
 }
 
-/// Génère les niveaux de détail de `model` (vide si le modèle est animé, a des blend shapes
-/// ou est déjà très simple). Chaque niveau part du précédent ; la génération s'arrête quand
+/// Génère les niveaux de détail de `model` (vide si le modèle est animé ou a des blend shapes,
+/// sauf les têtes et les yeux de la phase 193, ou s'il est déjà très simple). Chaque niveau part du précédent ; la génération s'arrête quand
 /// un niveau ne retire presque plus rien.
 #[must_use]
 pub fn build_lods(model: &ModelData, build: LodBuild) -> Vec<LodLevel> {
@@ -54,6 +55,9 @@ pub fn build_lods(model: &ModelData, build: LodBuild) -> Vec<LodLevel> {
         .meshes
         .iter()
         .any(|m| !m.skin.is_empty() || !m.morph_targets.is_empty());
+    if animated && is_face(model) {
+        return face_lods(model);
+    }
     if animated || model.triangle_count() < build.min_triangles {
         return Vec::new();
     }
@@ -91,6 +95,116 @@ pub fn build_lods(model: &ModelData, build: LodBuild) -> Vec<LodLevel> {
     levels
 }
 
+/// Niveaux d'une tête ou d'un œil : une foule en montre des dizaines, à quelques pixels chacun.
+const FACE_LEVELS: u32 = 5;
+/// Un ruban de poil élargi se remarque quand il dépasse tant de pixels (comme les cheveux).
+const HAIR_THIN: f32 = 1.7;
+
+/// Tête ou yeux d'un personnage.
+fn is_face(model: &ModelData) -> bool {
+    let alive = |m: &MeshData| {
+        let nature = model.materials.get(m.material).map(|m| m.maps.nature);
+        nature.is_some_and(|n| n != Nature::None) && !m.morph_targets.is_empty()
+    };
+    model.meshes.iter().any(alive)
+}
+
+/// Niveaux d'une tête : chaque sommet gardé conserve ses os et ses expressions.
+fn face_lods(model: &ModelData) -> Vec<LodLevel> {
+    let mut levels: Vec<LodLevel> = Vec::new();
+    let mut error = 0.0_f32;
+    for level in 1..=FACE_LEVELS {
+        let mut meshes = Vec::with_capacity(model.meshes.len());
+        for mesh in &model.meshes {
+            let nature = model.materials.get(mesh.material).map(|m| m.maps.nature);
+            let (simpler, gap) = match nature {
+                Some(Nature::Hair) => {
+                    let (fewer, width) = fewer_ribbons(mesh, 1 << level.min(4));
+                    (fewer, width / HAIR_THIN)
+                }
+                // Quelques triangles, puis plus rien à voir dans une bouche de deux pixels.
+                Some(Nature::Teeth) if level < FACE_LEVELS - 1 => (mesh.clone(), 0.0),
+                Some(Nature::Teeth) => continue,
+                _ => {
+                    let target = (mesh.indices.len() / 3) >> level;
+                    let (simpler, e) = collapse(mesh, target, f32::INFINITY, true);
+                    // Les reflets et les expressions trahissent un écart plus tôt que le contour :
+                    // un niveau attend de faire un tiers de pixel.
+                    (simpler, e * 3.0)
+                }
+            };
+            error = error.max(gap);
+            meshes.push(simpler);
+        }
+        levels.push(LodLevel { meshes, error });
+    }
+    levels
+}
+
+/// Garde un poil sur `every`, élargi pour couvrir à peu près autant ; renvoie aussi sa largeur.
+/// Un ruban va par paires de sommets, à −1 et 1 en travers.
+fn fewer_ribbons(mesh: &MeshData, every: usize) -> (MeshData, f32) {
+    let pairs = mesh.vertices.len() / 2;
+    // Un ruban commence là où la place le long du poil revient à zéro.
+    let mut ribbon = vec![0_usize; pairs];
+    let mut count = 0_usize;
+    for (k, slot) in ribbon.iter_mut().enumerate() {
+        if k > 0 && mesh.vertices[2 * k].uv[1] <= mesh.vertices[2 * k - 1].uv[1] {
+            count += 1;
+        }
+        *slot = count;
+    }
+    let kept = |v: usize| ribbon.get(v / 2).is_some_and(|r| r.is_multiple_of(every));
+    let grow = (every as f32).powf(0.75);
+    let mut wider = mesh.clone();
+    let mut width = 0.0_f32;
+    for pair in wider.vertices.as_chunks_mut::<2>().0 {
+        let (a, b) = (Vec3::from(pair[0].position), Vec3::from(pair[1].position));
+        let (middle, half) = ((a + b) * 0.5, (b - a) * 0.5 * grow);
+        pair[0].position = (middle - half).into();
+        pair[1].position = (middle + half).into();
+        width = width.max(half.length() * 2.0);
+    }
+    let tris = mesh.indices.as_chunks::<3>().0;
+    let tris = tris.iter().filter(|t| t.iter().all(|&i| kept(i as usize)));
+    (compact(&wider, tris.copied()), width)
+}
+
+/// `mesh` réduit aux triangles `tris` et à leurs sommets, avec leurs os et leurs expressions.
+fn compact(mesh: &MeshData, tris: impl Iterator<Item = [u32; 3]>) -> MeshData {
+    let mut remap = vec![u32::MAX; mesh.vertices.len()];
+    let mut kept: Vec<usize> = Vec::new();
+    let mut indices = Vec::new();
+    for t in tris {
+        for i in t {
+            let r = &mut remap[i as usize];
+            if *r == u32::MAX {
+                *r = kept.len() as u32;
+                kept.push(i as usize);
+            }
+            indices.push(*r);
+        }
+    }
+    fn only<T: Copy>(all: &[T], kept: &[usize]) -> Vec<T> {
+        kept.iter().filter_map(|&i| all.get(i).copied()).collect()
+    }
+    MeshData {
+        name: mesh.name.clone(),
+        vertices: only(&mesh.vertices, &kept),
+        indices,
+        material: mesh.material,
+        skin: only(&mesh.skin, &kept),
+        morph_targets: (mesh.morph_targets.iter())
+            .map(|t| MorphTarget {
+                name: t.name.clone(),
+                positions: only(&t.positions, &kept),
+                normals: only(&t.normals, &kept),
+            })
+            .collect(),
+        detail: only(&mesh.detail, &kept),
+    }
+}
+
 /// Quadrique symétrique 4×4 (10 coefficients) : somme de plans `ax + by + cz + d = 0`.
 #[derive(Debug, Clone, Copy, Default)]
 struct Quadric([f64; 10]);
@@ -122,6 +236,11 @@ impl Quadric {
         let mut s = *self;
         s.add(o);
         s
+    }
+
+    /// Nombre de plans.
+    fn planes(&self) -> f64 {
+        self.0[0] + self.0[4] + self.0[7]
     }
 
     /// Somme des distances au carré de `p` aux plans.
@@ -176,8 +295,18 @@ impl Ord for Candidate {
 /// d'écart. Renvoie le maillage et l'écart estimé (racine du plus grand coût accepté).
 #[must_use]
 pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshData, f32) {
+    if !mesh.skin.is_empty() || !mesh.morph_targets.is_empty() {
+        return (mesh.clone(), 0.0);
+    }
+    collapse(mesh, target, max_error, false)
+}
+
+/// Contraction de [`simplify_mesh`], os et blend shapes compris. `loose` : une couture ne bloque
+/// plus (la peau et l'œil n'ont pas d'image), et l'écart est la distance moyenne aux plans
+/// d'origine au lieu de leur somme.
+fn collapse(mesh: &MeshData, target: usize, max_error: f32, loose: bool) -> (MeshData, f32) {
     let tri_count = mesh.indices.len() / 3;
-    if tri_count <= target.max(1) || !mesh.skin.is_empty() || !mesh.morph_targets.is_empty() {
+    if tri_count <= target.max(1) {
         return (mesh.clone(), 0.0);
     }
     // Sommets soudés par position : les attributs (normale, UV) restent par « coin ».
@@ -203,7 +332,7 @@ pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshDat
         let c = &mut corner[p as usize];
         if *c == u32::MAX {
             *c = attr as u32;
-        } else if mesh.vertices[*c as usize] != mesh.vertices[attr] {
+        } else if !loose && mesh.vertices[*c as usize] != mesh.vertices[attr] {
             locked[p as usize] = true;
         }
     }
@@ -322,7 +451,9 @@ pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshDat
                 adjacent = true;
                 match shared_corner {
                     None => shared_corner = Some(cv),
-                    Some(prev) if mesh.vertices[prev as usize] != mesh.vertices[cv as usize] => {
+                    Some(prev)
+                        if !loose && mesh.vertices[prev as usize] != mesh.vertices[cv as usize] =>
+                    {
                         ambiguous = true;
                     }
                     Some(_) => {}
@@ -413,39 +544,20 @@ pub fn simplify_mesh(mesh: &MeshData, target: usize, max_error: f32) -> (MeshDat
         let qu = quadrics[u];
         quadrics[v].add(&qu);
         stamp[v] = stamp[v].wrapping_add(1);
-        worst = worst.max(c.cost);
+        let planes = if loose {
+            quadrics[v].planes().max(1.0)
+        } else {
+            1.0
+        };
+        worst = worst.max(c.cost / planes);
         around[v].retain(|&ti| alive[ti as usize]);
         push_edges(
             v as u32, &mut heap, &tris, &alive, &around, &quadrics, &locked, &stamp,
         );
     }
     // Maillage compacté : seuls les coins encore utilisés.
-    let mut remap = vec![u32::MAX; mesh.vertices.len()];
-    let mut out = MeshData {
-        name: mesh.name.clone(),
-        vertices: Vec::new(),
-        indices: Vec::with_capacity(live * 3),
-        material: mesh.material,
-        skin: Vec::new(),
-        morph_targets: Vec::new(),
-        detail: Vec::new(),
-    };
-    for (ti, t) in tris.iter().enumerate() {
-        if !alive[ti] {
-            continue;
-        }
-        for &i in t {
-            let r = &mut remap[i as usize];
-            if *r == u32::MAX {
-                *r = out.vertices.len() as u32;
-                out.vertices.push(mesh.vertices[i as usize]);
-                if let Some(d) = mesh.detail.get(i as usize) {
-                    out.detail.push(*d);
-                }
-            }
-            out.indices.push(*r);
-        }
-    }
+    let kept = tris.iter().zip(&alive).filter(|(_, alive)| **alive);
+    let out = compact(mesh, kept.map(|(t, _)| *t));
     (out, worst.sqrt() as f32)
 }
 
@@ -495,6 +607,51 @@ mod tests {
             skin: Vec::new(),
             morph_targets: Vec::new(),
             detail: Vec::new(),
+        }
+    }
+
+    /// Une tête garde ses os et ses expressions en se simplifiant, et ne sort pas de sa forme.
+    #[test]
+    fn faces_get_simpler_with_their_bones_and_expressions() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/characters/");
+        for part in ["tete/tete_ovale.glb", "yeux/yeux_ronds.glb"] {
+            let model = ModelData::from_glb_file(format!("{folder}{part}")).unwrap();
+            let levels = build_lods(&model, LodBuild::default());
+            assert_eq!(levels.len(), 5, "{part}");
+            let count = |m: &[MeshData]| m.iter().map(|m| m.indices.len() / 3).sum::<usize>();
+            let all = count(&model.meshes);
+            let (lo, hi) = model.bounds().unwrap();
+            let mut last = (all, 0.0);
+            for level in &levels {
+                let now = (count(&level.meshes), level.error);
+                println!("{part} : {} triangles, {:.2} mm", now.0, now.1 * 1e3);
+                assert!(
+                    now.0 < last.0 && now.1 >= last.1,
+                    "{part} : {now:?}, {last:?}"
+                );
+                last = now;
+                for mesh in &level.meshes {
+                    let full = model
+                        .meshes
+                        .iter()
+                        .find(|m| m.name == mesh.name && m.material == mesh.material)
+                        .unwrap();
+                    assert_eq!(mesh.skin.len(), full.skin.len().min(mesh.vertices.len()));
+                    assert_eq!(mesh.detail.len(), mesh.vertices.len());
+                    assert_eq!(mesh.morph_targets.len(), full.morph_targets.len());
+                    for t in &mesh.morph_targets {
+                        assert_eq!(t.positions.len(), mesh.vertices.len());
+                    }
+                    let edge = Vec3::splat(level.error + 1e-5);
+                    assert!(mesh.vertices.iter().all(|v| {
+                        let p = Vec3::from(v.position);
+                        p.cmpge(lo - edge).all() && p.cmple(hi + edge).all()
+                    }));
+                }
+            }
+            // À dix mètres, une tête fait une soixantaine de pixels.
+            assert!(last.0 * 8 < all, "{part} : {} sur {all}", last.0);
+            assert!(last.1 < 0.03, "{part} : {} m", last.1);
         }
     }
 
