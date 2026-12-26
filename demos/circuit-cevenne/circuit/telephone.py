@@ -39,10 +39,10 @@ LISSE = ("plastic_laque", "optique")
 LAMPES = ("light_rear", "light_front", "light_front_lentille", "light_indicator")
 OUBLIE = ("hub_", "body.floor", "chassis.", "body.seams")
 JETE = ("glass_optique", "glass_rouge", "passage_de_roue", "interior_moquette", "etrier_nom", "metal_usine")
-# Les adversaires, vus de plus loin, en gardent `RIVALE` fois moins.
 GARDE = {"paint.001": 4400, "vitre": 500, "lisse": 1900, "mat": 1200, "metal": 400}
 ROUE = {"mat": 260, "metal": 480}
-RIVALE = 2.4
+# Écart entre deux panneaux de carrosserie, refermé : à cette taille il ferait des pointillés.
+JOINT = .009
 # Une image du sol couvre 3 m.
 PAS = 3
 
@@ -85,6 +85,16 @@ def simplifier(v, t, but, force=3):
     return np.asarray(v, float), np.asarray(t, int)
 
 
+def refermer(v, ecart):
+    """Rapproche les sommets de part et d'autre d'un joint."""
+    proches, sortie, vu = cKDTree(v).query_ball_point(v, ecart), v.copy(), np.zeros(len(v), bool)
+    for i, autour in enumerate(proches):
+        if not vu[i]:
+            autour = [k for k in autour if not vu[k]]
+            sortie[autour], vu[autour] = v[autour].mean(0), True
+    return sortie
+
+
 def aretes(v, t, angle=38):
     """Normales douces sur une courbe, nettes sur un pli : un sommet par triangle, puis réunis."""
     f = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
@@ -105,7 +115,7 @@ def aretes(v, t, angle=38):
     return uniques[:, :3], uniques[:, 3:], inverse.reshape(-1, 3)
 
 
-def voiture(cible, moins=1):
+def voiture(cible):
     doc, blob = lire(SOURCE / "models/voitures/cevenne_course.glb")
     tas = collections.defaultdict(list)
     for n in doc["nodes"]:
@@ -155,7 +165,7 @@ def voiture(cible, moins=1):
             if o != objet:
                 continue
             nombre = sum(len(t) for _, t, _ in morceaux)
-            but = (GARDE if objet == "body" else ROUE).get(g, 260) / moins
+            but = (GARDE if objet == "body" else ROUE).get(g, 260)
             for couleur in sorted({tuple(c) for _, _, c in morceaux}) if g in ("mat", "metal") else [None]:
                 choix = [(v, t) for v, t, c in morceaux if couleur is None or tuple(c) == couleur]
                 base, vs, ts = 0, [], []
@@ -163,8 +173,10 @@ def voiture(cible, moins=1):
                     vs.append(v)
                     ts.append(t + base)
                     base += len(v)
-                t = np.concatenate(ts)
-                v, t = simplifier(np.concatenate(vs), t, max(24, but * len(t) / nombre), 3 if moins == 1 else 6)
+                v, t = np.concatenate(vs), np.concatenate(ts)
+                if g == "paint.001":
+                    v = refermer(v, JOINT)
+                v, t = simplifier(v, t, max(24, but * len(t) / nombre))
                 if len(t):
                     v, n, t = aretes(v, t)
                     parts.append((g, couleur or (1, 1, 1), v, n, t))
@@ -233,6 +245,10 @@ def reduire(source, cible, cote, moitie=1.0, sol=None):
             if max(image.size) > cote:
                 k = cote / max(image.size)
                 image = image.resize([max(4, round(q * k / 4) * 4) for q in image.size], Image.LANCZOS)
+            if sol is not None:
+                # Un sol moins contrasté : au loin, sa trame faisait du grain.
+                moyenne = tuple(round(q) for q in np.asarray(image.convert("RGB")).mean((0, 1)))
+                image = Image.blend(image.convert("RGB"), Image.new("RGB", image.size, moyenne), .5)
             tampon = io.BytesIO()
             image.save(tampon, "PNG")
         images.append({"bufferView": ranger(tampon.getvalue()), "mimeType": "image/png"})
@@ -324,7 +340,6 @@ def principal():
         shutil.rmtree(SORTIE)
     shutil.copytree(SOURCE, SORTIE, ignore=shutil.ignore_patterns("models", "*.semeta"))
     voiture(SORTIE / "models/voitures/cevenne_course.glb")
-    voiture(SORTIE / "models/voitures/cevenne_rivale.glb", RIVALE)
     entites = json.loads((SOURCE / "scenes/course.sescene").read_text(encoding="utf8"))["entities"]
     route = np.array([e["components"]["Transform3d"]["translation"] for e in entites if "TrackPoint" in e["components"]])
     # Les adversaires repeints depuis la voiture complète ne servent pas : le jeu repeint la légère.
@@ -369,15 +384,11 @@ def principal():
             # Au bord de la route on voit chaque arbre ; plus loin, le relief et les bosquets suffisent.
             if rnd.random() < (.3 if loin < 25 else .62 if loin < 70 else .78):
                 continue
-        if c.get("RaceCar", {}).get("slot"):
-            c["Model3d"]["model"] = "models/voitures/cevenne_rivale.glb"
         if "ReflectionProbe" in c:
             continue
         if "GrassField" in c:
             c["GrassField"] |= {"density": 9, "radius": 20, "height": .32}
-        for i, voiture_jeu in enumerate(c.get("RaceGame", {}).get("cars", [])):
-            if i:
-                voiture_jeu["model"] = "models/voitures/cevenne_rivale.glb"
+        for voiture_jeu in c.get("RaceGame", {}).get("cars", []):
             voiture_jeu["paint"] = True
         garde.append(e)
     doc["entities"] = garde
