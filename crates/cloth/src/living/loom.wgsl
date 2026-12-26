@@ -1055,6 +1055,11 @@ fn hold_apart(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_ind
 
 fn cell_of(p: vec3<f32>) -> vec3<i32> { return vec3<i32>(floor(p / CELL)); }
 
+/// Mots d'un point rangé : sa place, puis le suivant de sa case.
+const NODE: u32 = 4u;
+/// Mots d'un repère de la peau : son sommet, un de ses triangles, sa place au repos.
+const SEED: u32 = 5u;
+
 fn bucket(c: vec3<i32>, mask: u32) -> u32 {
     let k = bitcast<vec3<u32>>(c);
     return ((k.x * 73856093u) ^ (k.y * 19349663u) ^ (k.z * 83492791u)) & mask;
@@ -1072,14 +1077,18 @@ fn clear(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l
 
 fn insert(base: u32, mask: u32, p: vec3<f32>, i: u32) {
     let head = atomicExchange(&grid[base + bucket(cell_of(p), mask)], i);
-    atomicStore(&grid[base + mask + 1u + i], head);
+    let at = base + mask + 1u + i * NODE;
+    atomicStore(&grid[at], bitcast<u32>(p.x));
+    atomicStore(&grid[at + 1u], bitcast<u32>(p.y));
+    atomicStore(&grid[at + 2u], bitcast<u32>(p.z));
+    atomicStore(&grid[at + 3u], head);
 }
 
 @compute @workgroup_size(64)
 fn insert_seeds(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let u = unit(g, l);
     if !u.on { return; }
-    let v = data[recs[u.rec + B_SEEDS] + u.i * 2u];
+    let v = data[recs[u.rec + B_SEEDS] + u.i * SEED];
     insert(recs[u.rec + B_GRID], recs[u.rec + B_GRID_MASK], state[recs[u.rec + B_STATE] + v].xyz, u.i);
 }
 
@@ -1095,7 +1104,6 @@ struct Found {
     away: f32,
 };
 
-/// Repère de peau le plus proche ; `far_from` : seulement d'un autre membre que ce point.
 /// La `k`-ième des 27 cases autour de `p`, les plus proches d'abord.
 fn cell_around(p: vec3<f32>, k: i32) -> vec3<i32> {
     let c = cell_of(p);
@@ -1110,62 +1118,126 @@ fn cell_away(p: vec3<f32>, c: vec3<i32>) -> f32 {
     return length(max(max(low - p, p - low - CELL), vec3(0.0))) - 1e-5;
 }
 
-fn seek_skin(p: vec3<f32>, body: u32, other: bool, far_from: vec3<f32>) -> Found {
-    let base = recs[body + B_GRID];
-    let mask = recs[body + B_GRID_MASK];
-    let seeds = recs[body + B_SEEDS];
-    let positions = recs[body + B_STATE];
-    let rest = recs[body + B_REST];
-    var best = CELL;
-    var found = NONE;
-    for (var k = 0; k < 27; k++) {
-        let c = cell_around(p, k);
-        if cell_away(p, c) > best { continue; }
-        var i = atomicLoad(&grid[base + bucket(c, mask)]);
-        for (var turns = 0; i != NONE && turns < 256; turns++) {
-            let v = data[seeds + i * 2u];
-            let d = distance(state[positions + v].xyz, p);
-            if d < best || (d <= best && i < found) {
-                if !other || distance(vec(rest + v * 6u), far_from) > APART {
-                    best = d;
-                    found = i;
-                }
-            }
-            i = atomicLoad(&grid[base + mask + 1u + i]);
-        }
+/// Où chercher : la grille, et pour écarter les points voisins au repos, leurs places de repos
+/// (premier mot, écart d'un point au suivant) et jusqu'où ils sont voisins de `here`.
+struct Search {
+    base: u32,
+    mask: u32,
+    rest: u32,
+    stride: u32,
+    here: vec3<f32>,
+    apart: f32,
+};
+
+struct Nodes {
+    away: vec4<f32>,
+    after: vec4<u32>,
+};
+
+/// Distance à `p` des quatre points `at`, et le suivant de chacun ; `NONE` reste `NONE`.
+fn visit(points: u32, at: vec4<u32>, p: vec3<f32>) -> Nodes {
+    let none = at == vec4(NONE);
+    let to = points + select(at, vec4(0u), none) * NODE;
+    let x = vec4(atomicLoad(&grid[to.x]), atomicLoad(&grid[to.y]), atomicLoad(&grid[to.z]), atomicLoad(&grid[to.w]));
+    let y = vec4(
+        atomicLoad(&grid[to.x + 1u]), atomicLoad(&grid[to.y + 1u]),
+        atomicLoad(&grid[to.z + 1u]), atomicLoad(&grid[to.w + 1u]),
+    );
+    let z = vec4(
+        atomicLoad(&grid[to.x + 2u]), atomicLoad(&grid[to.y + 2u]),
+        atomicLoad(&grid[to.z + 2u]), atomicLoad(&grid[to.w + 2u]),
+    );
+    let after = vec4(
+        atomicLoad(&grid[to.x + 3u]), atomicLoad(&grid[to.y + 3u]),
+        atomicLoad(&grid[to.z + 3u]), atomicLoad(&grid[to.w + 3u]),
+    );
+    let dx = bitcast<vec4<f32>>(x) - p.x;
+    let dy = bitcast<vec4<f32>>(y) - p.y;
+    let dz = bitcast<vec4<f32>>(z) - p.z;
+    return Nodes(sqrt(dx * dx + dy * dy + dz * dz), select(after, vec4(NONE), none));
+}
+
+/// Tête de la prochaine case utile autour de `p`, à partir de la `k`-ième ; `NONE` : plus aucune.
+fn door(s: Search, p: vec3<f32>, k: ptr<function, i32>, best: f32) -> u32 {
+    while *k < 27 {
+        let c = cell_around(p, *k);
+        *k += 1;
+        if cell_away(p, c) <= best { return s.base + bucket(c, s.mask); }
     }
+    return NONE;
+}
+
+/// Le point rangé `i` n'est pas un voisin au repos.
+fn stranger(s: Search, i: u32) -> bool {
+    return distance(vec(s.rest + select(i, 0u, i == NONE) * s.stride), s.here) > s.apart;
+}
+
+/// Point rangé le plus proche de `p`, à moins de `reach` (au plus `CELL`) ; à égalité, le premier.
+/// Quatre cases se lisent à la fois : la carte attend une lecture bien plus qu'elle ne calcule.
+fn closest(s: Search, p: vec3<f32>, reach: f32) -> u32 {
+    let points = s.base + s.mask + 1u;
+    var best = reach;
+    var found = NONE;
+    var at = vec4(NONE);
+    var k = 0;
+    // Aucune chaîne ne boucle : la borne ne sert qu'à ne jamais figer la carte.
+    for (var turns = 0; turns < 4096; turns++) {
+        var doors = vec4(NONE);
+        if at.x == NONE { doors.x = door(s, p, &k, best); }
+        if at.y == NONE { doors.y = door(s, p, &k, best); }
+        if at.z == NONE { doors.z = door(s, p, &k, best); }
+        if at.w == NONE { doors.w = door(s, p, &k, best); }
+        let opened = doors != vec4(NONE);
+        if any(opened) {
+            let to = select(vec4(s.base), doors, opened);
+            let heads = vec4(
+                atomicLoad(&grid[to.x]), atomicLoad(&grid[to.y]), atomicLoad(&grid[to.z]), atomicLoad(&grid[to.w]),
+            );
+            at = select(at, heads, opened);
+        }
+        let live = at != vec4(NONE);
+        if !any(live) {
+            if k >= 27 { break; }
+            continue;
+        }
+        let nodes = visit(points, at, p);
+        var fit = live & (nodes.away <= vec4(best));
+        if s.apart > 0.0 && any(fit) {
+            fit &= vec4(stranger(s, at.x), stranger(s, at.y), stranger(s, at.z), stranger(s, at.w));
+        }
+        for (var lane = 0; lane < 4; lane++) {
+            let d = nodes.away[lane];
+            if fit[lane] && (d < best || (d <= best && at[lane] < found)) {
+                best = d;
+                found = at[lane];
+            }
+        }
+        at = nodes.after;
+    }
+    return found;
+}
+
+/// Repère de peau le plus proche ; `other` : seulement d'un autre membre que `far_from`, au repos.
+fn seek_skin(p: vec3<f32>, body: u32, other: bool, far_from: vec3<f32>) -> Found {
+    let seeds = recs[body + B_SEEDS];
+    let apart = select(0.0, APART, other);
+    let found = closest(
+        Search(recs[body + B_GRID], recs[body + B_GRID_MASK], seeds + 2u, SEED, far_from, apart), p, CELL,
+    );
     if found == NONE { return Found(NONE, 0.0); }
-    var c2: Close;
-    c2.face = data[seeds + found * 2u + 1u];
-    for (var k = 0; k < 3; k++) { c2 = walk_skin(p, c2.face, body, 0.0); }
-    return Found(c2.face, distance(c2.at, p));
+    var c: Close;
+    c.face = data[seeds + found * SEED + 1u];
+    for (var k = 0; k < 3; k++) { c = walk_skin(p, c.face, body, 0.0); }
+    return Found(c.face, distance(c.at, p));
 }
 
 /// Sommet de tissu le plus proche ; `own` : celui qui cherche, dont les voisins sont écartés.
 fn seek_cloth(p: vec3<f32>, other: u32, own: u32, reach: f32, apart: f32) -> u32 {
-    let base = recs[other + R_GRID];
-    let mask = recs[other + R_GRID_MASK];
-    let positions = at_x(other, 0u);
     var here = vec3(0.0);
     if own != NONE { here = rest_of(other, own).xyz; }
-    var best = reach;
-    var found = NONE;
-    for (var k = 0; k < 27; k++) {
-        let c = cell_around(p, k);
-        if cell_away(p, c) > best { continue; }
-        var i = atomicLoad(&grid[base + bucket(c, mask)]);
-        for (var turns = 0; i != NONE && turns < 256; turns++) {
-            let d = distance(state[positions + i].xyz, p);
-            if d < best || (d <= best && i < found) {
-                if own == NONE || distance(rest_of(other, i).xyz, here) > apart {
-                    best = d;
-                    found = i;
-                }
-            }
-            i = atomicLoad(&grid[base + mask + 1u + i]);
-        }
-    }
-    return found;
+    return closest(
+        Search(recs[other + R_GRID], recs[other + R_GRID_MASK], recs[other + R_REST], 4u, here, apart), p, reach,
+    );
 }
 
 fn first_panel(mesh: u32, i: u32) -> u32 {

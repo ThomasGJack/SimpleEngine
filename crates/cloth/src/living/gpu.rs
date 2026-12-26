@@ -308,7 +308,11 @@ impl Fixed {
             ring_start: self.push(body.rings.start.iter().copied()),
             rings: self.push(ring_corners(&body.rings, |f| body.faces[f as usize])),
             open: self.push(body.open.iter().map(|o| u32::from(*o))),
-            seeds: self.push(body.seeds.iter().flatten().copied()),
+            // Leur place au repos est à côté : la recherche les écarte sans détour.
+            seeds: self.push(body.seeds.iter().flat_map(|[v, face]| {
+                let at = body.rest[*v as usize].to_array().map(f32::to_bits);
+                [*v, *face].into_iter().chain(at)
+            })),
             rest: self.floats(
                 (body.rest.iter().zip(&body.rest_normals))
                     .flat_map(|(p, n)| [p.x, p.y, p.z, n.x, n.y, n.z]),
@@ -516,6 +520,11 @@ pub struct GpuLoom {
     costs: Option<Vec<StageCost>>,
     /// Étapes sautées, pour savoir ce qu'elles coûtent.
     left_out: Vec<String>,
+}
+
+/// Mots d'une grille : ses cases, puis quatre par point (sa place et le suivant de sa case).
+const fn room(cases: u32, points: u32) -> u32 {
+    cases + points * 4
 }
 
 /// Sommets que tient la mémoire d'un groupe : une part ordinaire, dont la carte mène beaucoup de
@@ -748,7 +757,7 @@ impl GpuLoom {
                 grid: NONE,
                 mask: count - 1,
             });
-            let grid = self.grid.take(gpu, count + body.seeds.len() as u32)?;
+            let grid = self.grid.take(gpu, room(count, body.seeds.len() as u32))?;
             if let Some(worn) = &mut outfit.body {
                 worn.grid = grid;
             }
@@ -777,7 +786,7 @@ impl GpuLoom {
                 }),
             };
             let tracks = self.tracks.take(gpu, cap * TRACKS);
-            let grid = tracks.and_then(|_| self.grid.take(gpu, count + cap));
+            let grid = tracks.and_then(|_| self.grid.take(gpu, room(count, cap)));
             piece.tracks = tracks.unwrap_or(NONE);
             piece.grid = grid.unwrap_or(NONE);
             outfit.pieces.push(piece);
@@ -794,7 +803,7 @@ impl GpuLoom {
             self.state.give(worn.state, count);
             if worn.grid != NONE {
                 let seeds = worn.body.seeds.len() as u32;
-                self.grid.give(worn.grid, worn.mask + 1 + seeds);
+                self.grid.give(worn.grid, room(worn.mask + 1, seeds));
             }
         }
         for piece in &outfit.pieces {
@@ -803,7 +812,7 @@ impl GpuLoom {
                 self.tracks.give(piece.tracks, piece.cap * TRACKS);
             }
             if piece.grid != NONE {
-                self.grid.give(piece.grid, piece.mask + 1 + piece.cap);
+                self.grid.give(piece.grid, room(piece.mask + 1, piece.cap));
             }
         }
     }
