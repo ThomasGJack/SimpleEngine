@@ -31,6 +31,7 @@ Fuzzing : `fuzz/` (hors workspace ; cibles `net_server`, `net_client`, `sescene`
 | `trials` (paquet `se_trials`) | Dix essais de physique de référence rejoués par le moteur et comparés image par image | 179 | Phase 179 |
 | `wind` (paquet `se_wind`) | Vent réel : champ de vent identique pour tous, abris, rafales, sources locales, poussée des objets, son | 158 | Phase 158 |
 | `seasons` (paquet `se_seasons`) | Saisons et cycle de vie : climat, plantes, animaux, neige et glace, calculés par jours et par zones, avec rattrapage au retour d'un joueur | 162 | Phase 162 |
+| `tree` (paquet `se_tree`) | Arbres d'une phrase : croissance, espèces mesurées, neige, niveaux de détail, morceaux coupés ; liste unique des arbres pour la coupe, les saisons et l'affichage | 178 | Phase 178 |
 | `fidelity` (paquet `se_fidelity`) | Tableau de fidélité : le moteur comparé à ses références, écart et coût | 192 | Phase 192 terminée ; résultats dans `docs/fidelite.md` |
 | `command` (paquet `se_command`) | Commandes, undo/redo, journal | 3 | Phase 3 faite (`Command`, `CommandHistory`, `Journal`, `EntityId`) |
 | `render` (paquet `se_render`) | wgpu, sprites, caméra, capture, 3D | 1, 17, 19 | Phase 1 faite (fenêtre, sprites, caméra 2D, filtrage, rendu hors écran) ; phase 17 : `.glb`, caméra perspective, PBR, ombres ; phase 19 : pipeline HDR, post-traitement, préréglages |
@@ -1745,6 +1746,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `city_generate`, `vegetation_scatter`, `vegetation_brush` | `crates/mcp/src/populate.rs` | 28 |
 | `proc_terrain`, `proc_forest`, `proc_maze`, `proc_dungeon`, `proc_caves`, `proc_rivers_roads`, `proc_village`, `proc_level_2d`, `proc_graph_run` (groupe « génération procédurale » ; graphe de zone `semis/<zone>.seproc` rejoué à chaque appel, un undo, aperçu PNG, points de vue suggérés) | `crates/mcp/src/proc.rs` | 82 |
 | `patine_from_text`, `patine_import`, `patine_nodes`, `patine_read`, `patine_edit`, `patine_apply`, `patine_preview`, `patine_export` (groupe « matières (Patine) ») | `crates/mcp/src/patine.rs` | Phase 172 : créer, poser, régler et modifier une matière ; un seul undo par appel, aperçu PNG |
+| `trees_grow`, `trees_change`, `trees_state`, `trees_species`, `trees_strike`, `trees_fell`, `trees_saw`, `trees_shake`, `trees_forest`, `tree_export` (groupe « arbres ») | `crates/gameplay/src/trees/services.rs`, `crates/mcp/src/tree.rs` | Phase 178 : faire pousser, changer, couper, débiter, secouer, planter en forêt, enregistrer en `.setree` ou `.glb` |
 | `mod_create`, `mod_check`, `mod_test`, `mod_translate`, `mod_publish` (groupe « Greffe : création de mods » ; mods dans `<projet>/mods/`, dépôt `<projet>/depot/`, clé de l'auteur `<projet>/.simpleengine/cle_mods.txt`) | `crates/mcp/src/mod_tools.rs` | 89 |
 | `mod_moddable_list`, `mod_set_moddable` (groupe « Greffe (mods) » ; case « moddable » du `.seproj`, seule la section `[mods]` est réécrite ; aussi panneau « Mods » de l'éditeur) | `crates/mcp/src/mods.rs` | 86 |
 | `nav_build`, `nav_path`, `nav_add_obstacle`, `crowd_spawn`, `crowd_status` | `crates/mcp/src/nav.rs` | 28 |
@@ -1856,6 +1858,7 @@ Test de validation : `crates/editor/tests/pong.rs` — la scène `examples/pong`
 | `modkit.toml` (kit de mod exporté au build, TOML `version`) | `se_build::ModKitManifest::load` | `se_build::export_modkit` | `crates/build/src/mods.rs` |
 | `.seproc` (graphe Semis, JSON, `version`) | `se_proc::ProcGraph::from_json` | `ProcGraph::to_json` (outils `proc_*`, panneau Semis) | `crates/proc/src/graph.rs` |
 | `.sepatine` (matière Patine, JSON, `version`) | `se_patine::document::Document::read` (lit aussi `.ptex`) | `Document::write` (outils `patine_*`, panneau Patine) | `crates/patine/src/document.rs` |
+| `.setree` (arbre, JSON, `version`) | `se_tree::Recipe::from_json` | `Recipe::to_json` (outil `tree_export`, panneau Arbres) | `crates/tree/src/recipe.rs` |
 | `.seinstances` (instances de végétation, JSON, `version`) | `se_populate::InstancesFile::from_json` | `InstancesFile::to_json` | `crates/populate/src/vegetation.rs` |
 
 ### starter (`se_starter`) — phase 108
@@ -2182,6 +2185,7 @@ Installé par le client, le serveur et l'éditeur (`se_gameplay::install(&mut en
 | `events` | `crates/gameplay/src/events.rs` | `GameEvents` (`push`, `since`, `last_seq`), `GameEvent`, `EVENT_CAPACITY` | Évènements de gameplay (fabrication, échange, achat…) |
 | `lives` | `crates/gameplay/src/lives/` (`mod.rs`, `memory.rs`, `system.rs`, `town.rs`, `services.rs`, `habitant.json`) | `Resident`, `Kin`, `LifeNeeds`, `Doing`, `LifePlace`, `PlaceKind`, `PlaceState`, `Town`, `Alert`, `AlertKind`, `AlertDef`, `raise_alert`, `clear_alert`, `Fact`, `Known`, `Via`, `LifeMemory`, `Sighting`, `Happening`, `report`, `Reported`, `recollections`, `conversation`, `lives_system`, `LivesStats`, `TownOptions`, `TownPlan`, `plan_town`, `at_place`, `RESIDENT_BRAIN`, `PLACE_RADIUS` | Phase 163 : vies reliées ; services `lives.town/place/settle/tie/report/tell/alert/end_alert/repair/status/overview/facts/who_knows/reputation/recall` ; cerveau intégré `habitant` ; **validation** `crates/gameplay/tests/lives.rs` et, par IA, `crates/mcp/tests/lives_tools.rs` |
 | `seasons` | `crates/gameplay/src/seasons/` (`mod.rs`, `plants.rs`, `animals.rs`, `ice.rs`) | `season_viewers_system`, `herd_members_system`, `ice_system`, `ice_collider` | Phase 162 : services `season.*`, `plants.*`, `animals.*` ; animaux visibles, glace où l'on marche |
+| `trees` | `crates/gameplay/src/trees/` (`mod.rs`, `life.rs`, `services.rs`) | `GrownTree`, `TreeStage`, `FallingSnow`, `TreeStore`, `strike_tree`, `Blow`, `Struck`, `trees_system` | Phase 178 : coupe, chute, débit, neige et repousse décidés par le serveur ; services `trees.*` |
 | `api_docs` | `crates/gameplay/src/api_docs.rs` | (interne) `describe` | Phase 136 : type de retour et exemple Luau de chaque service ; un service ajouté doit y figurer (test) |
 | `rng` | `crates/gameplay/src/rng.rs` | `Rng` (`new`, `next_u64`, `below`, `unit`, `chance`) | Hasard déterministe sérialisable |
 
@@ -2406,6 +2410,20 @@ Tests : `crates/camera/tests/solo.rs` (vrai mur, première personne, voiture cac
 Tests : `crates/race/tests/race.rs` (course à 8, déterminisme, tous les modes, motos et bateaux), `crates/client/tests/race_mcp.rs` (**validation phase 171** : la phrase et cinq retouches par MCP), `crates/server/tests/course.rs` (quatre joueurs et l'IA sur le vrai serveur, en voiture, à moto et en bateau), `crates/editor/tests/course.rs` (modèle, menu à la souris, route qui suit les points). Captures : `cargo run -p client --example course -- DOSSIER "course de nuit en ville"`.
 
 Test `crates/race/tests/hostile.rs` : tracés et réglages absurdes, construits vite ou refusés (`SE_COURSE_GRAINE` change le tirage). Bornes du tracé en tête de `track.rs`.
+
+### tree (`se_tree`) — phase 178
+
+| Module | Fichier | Éléments publics | Rôle |
+|---|---|---|---|
+| `species` | `crates/tree/src/species.rs` | `TREES`, `TreeKind` (`size_at`, `maturity`), `Size`, `Habit`, `Bark`, `Leaf`, `tree`, `names` | Liste unique des arbres : tailles publiées avec leur source, port, écorce, feuille, bois, repousse |
+| `recipe` | `crates/tree/src/recipe.rs` | `Recipe` (`new`, `kind`, `validate`, `from_json`, `to_json`, `variant`, `stature`), `Season`, `TreeError`, `EXTENSION` | Un arbre en quelques lignes (`.setree`) |
+| `phrase` | `crates/tree/src/phrase.rs` | `Recipe::from_phrase` | Phrase FR/EN vers recette |
+| `grow` | `crates/tree/src/grow.rs` | `Recipe::grow`, `Growth`, `Node` | Colonisation de l'espace, épaisseurs, poids et neige |
+| `mesh` | `crates/tree/src/mesh.rs` | `Growth::mesh`, `Growth::step_error`, `Detail`, `STEPS`, `TreeMesh`, `Part`, `Picture`, `Sway`, `Vertex` | Triangles, versions simplifiées, balancement |
+| `cut` | `crates/tree/src/cut.rs` | `Shape` (`model`, `from_model`, `grow`), `Piece`, `MODEL_PREFIX`, `Bone`, `Growth::{bones, piece, trunk_at, mass}` | Entaille, souche, partie qui tombe, bûche ; modèle `@pousse:` |
+| `math` | `crates/tree/src/math.rs` | `pick` | Calculs identiques sur toutes les machines (`libm`) |
+
+Dessin : `tree_model`, `tree_shape` (`crates/look/src/tree.rs`), `tree_glb` (`crates/look/src/tree_glb.rs`), `ModelData::lods`. Mouvement au vent et morceaux préparés : `crates/client/src/tree_view.rs`. Forêts des saisons : `crates/client/src/plants_view.rs`. Semis : `forest_species`, `tree_kind` (`crates/proc/src/forest.rs`). Panneau : `crates/editor/src/panels/trees.rs`. Tests : `crates/tree/tests/`, `crates/gameplay/tests/arbres.rs`, `crates/server/tests/arbre_a_deux.rs`, `crates/editor/tests/arbres.rs`. Mesure : `cargo run --release -p se_render --example forest -- --arbres 8`.
 
 ### patine (`se_patine`) — phase 172 (Patine)
 

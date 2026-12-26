@@ -1291,6 +1291,7 @@ impl ToolContext<'_> {
             other if let Some(out) = self.call_render(client, other, args) => out,
             other if let Some(out) = crate::crowd::call(self, client, other, args) => out,
             other if let Some(out) = crate::pantin::call(self, client, other, args) => out,
+            other if let Some(out) = crate::tree::call(self, client, other, args) => out,
             other if let Some(out) = self.call_character(client, other, args) => out,
             other if let Some(out) = self.call_anim(client, other, args) => out,
             other if let Some(out) = self.call_body(client, other, args) => out,

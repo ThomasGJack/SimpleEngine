@@ -28,7 +28,7 @@ pub(crate) fn services() -> Vec<ServiceDef> {
             "trees",
             "grow",
             Write,
-            "Fait pousser un arbre à partir d'une phrase, en français ou en anglais : « un vieux sapin enneigé », « a windswept young oak in autumn ». Espèce, âge, saison, santé, neige et vent se lisent dans la phrase ; tout ce qui manque a une valeur crédible. Même phrase et même graine : même arbre. Il bouge au vent, se coupe, tombe et repousse sans autre réglage. Avec `entity`, change l'arbre existant.",
+            "Fait pousser un arbre à partir d'une phrase, en français ou en anglais : « un vieux sapin enneigé », « a windswept young oak in autumn ». Espèce, âge, saison, santé, neige et vent se lisent dans la phrase ; tout ce qui manque a une valeur crédible. Même phrase et même graine : même arbre. Il bouge au vent, se coupe, tombe et repousse sans autre réglage.",
             [
                 opt("phrase", "string", "ce qu'on veut, en mots"),
                 opt("x", "number", "place X"),
@@ -56,14 +56,41 @@ pub(crate) fn services() -> Vec<ServiceDef> {
                     "hauteur imposée (m) ; défaut : celle de l'espèce à cet âge"
                 ),
                 opt("regrows", "boolean", "la souche repousse (défaut vrai)"),
-                opt("name", "string", "nom de l'entité"),
-                opt(
-                    "entity",
-                    "integer",
-                    "ID d'un arbre à changer au lieu d'en poser un"
-                )
+                opt("name", "string", "nom de l'entité")
             ],
             s_grow
+        ),
+        service!(
+            "trees",
+            "change",
+            Write,
+            "Change un arbre déjà posé : une nouvelle phrase, ou seulement ce qui est donné (saison, neige, âge…). Il redevient entier et debout.",
+            [
+                req("entity", "integer", "ID de l'arbre"),
+                opt("phrase", "string", "ce qu'on veut, en mots"),
+                opt(
+                    "seed",
+                    "integer",
+                    "graine : une autre donne un autre arbre de la même famille"
+                ),
+                opt(
+                    "species",
+                    "string",
+                    "espèce, à la place de celle de la phrase (liste : trees.species)"
+                ),
+                opt("age", "number", "âge (années)"),
+                opt("season", "string", "spring, summer, autumn ou winter"),
+                opt("health", "number", "santé, de 0 (mort) à 1"),
+                opt("snow", "number", "neige sur les branches (cm, 0 à 100)"),
+                opt("wind", "number", "force du vent qui l'a penché, de 0 à 1"),
+                opt(
+                    "height",
+                    "number",
+                    "hauteur imposée (m) ; défaut : celle de l'espèce à cet âge"
+                ),
+                opt("regrows", "boolean", "la souche repousse (défaut vrai)"),
+            ],
+            s_change
         ),
         service!(
             "trees",
@@ -203,11 +230,20 @@ fn adjust(recipe: &mut Recipe, a: &Args<'_>) -> GameResult<()> {
 }
 
 fn s_grow(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+    raise(tx, a, None)
+}
+
+fn s_change(tx: &mut Tx<'_>, a: &Args<'_>) -> GameResult<Value> {
+    let id = a.id("entity")?;
+    raise(tx, a, Some(id))
+}
+
+/// Pose un arbre, ou change celui de l'entité `changed`.
+fn raise(tx: &mut Tx<'_>, a: &Args<'_>, changed: Option<EntityId>) -> GameResult<Value> {
     let seed = match a.value("seed") {
         Some(_) => Some(a.u64_or("seed", 0)?),
         None => None,
     };
-    let changed = a.opt_id("entity")?;
     let old = match changed {
         Some(id) => Some(tree_of(tx, id)?),
         None => None,

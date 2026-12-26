@@ -40,6 +40,7 @@ Une **scène** est un niveau ou une carte. Elle contient des **entités** : un p
 | **Particules** | Créer un effet, un feu ou une explosion, puis le régler |
 | **Alliage** | Empiler vernis, rouille, poussière ou neige sur un matériau |
 | **Semis** | Générer une île, un donjon ou un village |
+| **Arbres** | Créer un arbre d'une phrase, le régler, le poser ou l'exporter |
 | **Pantin** | Animer un personnage |
 | **Cinématique** | Placer des caméras, filmer une vidéo, prendre une photo |
 | **Instinct** | Entraîner les mini IA des personnages |

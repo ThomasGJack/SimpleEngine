@@ -111,6 +111,8 @@ fn cushions(
     let (rows, sides) = if near { (4, 4) } else { (2, 3) };
     // Sans bombé, la neige reste juste au-dessus des feuilles.
     let (droop, flat) = if near { (0.13, 0.0) } else { (0.05, 0.5) };
+    // De loin, les coussins se touchent : sinon chaque joint laisse un point sombre.
+    let spread = if near { 1.0 } else { 1.22 };
     let mut part = Part::new("neige", [1.0; 3], 0.72);
     part.cut = true;
     part.thin = 0.25;
@@ -127,7 +129,7 @@ fn cushions(
         let start = part.vertices.len() as u32;
         for row in 0..rows {
             let t = row as f32 / (rows - 1) as f32;
-            let at = card.base + card.along * (card.length * t)
+            let at = card.base + card.along * (card.length * ((t - 0.5) * spread + 0.5))
                 - card.up * (card.length * droop * t * t);
             for k in 0..sides {
                 let s = k as f32 / (sides - 1) as f32 - 0.5;
@@ -136,7 +138,9 @@ fn cushions(
                 let bump = (edge(t).max(if row == 0 { 0.5 } else { 0.0 }) * edge(s + 0.5)).sqrt();
                 let lean = side * (s * 0.8) + card.along * (t - 0.5) * 0.6;
                 part.vertices.push(Vertex {
-                    at: at + side * (card.length * s) + Vec3::Y * (0.006 + thick * bump.max(flat)),
+                    at: at
+                        + side * (card.length * s * spread)
+                        + Vec3::Y * (0.006 + thick * bump.max(flat)),
                     normal: unit(Vec3::Y + lean * (1.0 - bump * 0.5), Vec3::Y),
                     tangent: side,
                     uv: corner + Vec2::new(s + 0.5, 1.0 - t) * 0.5,

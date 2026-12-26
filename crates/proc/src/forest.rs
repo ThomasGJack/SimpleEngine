@@ -1,4 +1,5 @@
-//! Forêts : essences (feuillus, conifères, mixte), densité, clairières et lisières.
+//! Forêts : essences (feuillus, conifères, mixte) ou arbres décrits d'une phrase, densité,
+//! clairières et lisières. Les arbres sont ceux de `se_tree`.
 //!
 //! S'appuie sur le placement Poisson de `se_populate::scatter` (pente, altitude, distances
 //! aux exclusions), puis : les clairières sont des disques vides, et sur la lisière (bande de
@@ -8,6 +9,7 @@
 use glam::Vec2;
 use se_nav::{Footprint, Ground, ObstacleShape};
 use se_populate::{Instance, Kit, PieceKind, ScatterRules, Species, scatter};
+use se_tree::{Recipe, Shape};
 use serde::{Deserialize, Serialize};
 
 use crate::ProcError;
@@ -51,6 +53,9 @@ pub struct ForestParams {
     /// Essences.
     #[serde(default = "d_essence")]
     pub essence: Essence,
+    /// Arbres voulus, en mots (« un vieux chêne en automne ») ; vide = ceux de `essence`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trees: Vec<String>,
     /// Densité 0-1.
     #[serde(default = "d_density")]
     pub density: f32,
@@ -81,6 +86,7 @@ impl Default for ForestParams {
             min: None,
             max: None,
             essence: d_essence(),
+            trees: Vec::new(),
             density: d_density(),
             clearings: 0,
             clearing_radius: d_clearing_radius(),
@@ -102,13 +108,75 @@ pub struct Forest {
     pub clearings: Vec<(Vec2, f32)>,
 }
 
-/// Espèces du kit pour une essence.
-#[must_use]
-pub fn forest_species(kit: &Kit, essence: Essence, altitude: [f32; 2]) -> Vec<Species> {
-    let mut out = Vec::new();
+/// Arbres du kit fourni avec le moteur, remplacés par ceux de `se_tree`.
+const SIMPLE: [&str; 2] = ["arbre", "sapin"];
+
+fn phrases(essence: Essence) -> &'static [&'static str] {
+    match essence {
+        Essence::Broadleaf => &["un chêne", "un hêtre", "un bouleau"],
+        Essence::Conifer => &["un sapin", "un épicéa", "un pin"],
+        Essence::Mixed => &["un sapin", "un épicéa", "un chêne", "un bouleau"],
+    }
+}
+
+/// Un arbre d'une phrase, à sa vraie taille.
+fn grown(phrase: &str, rank: usize, altitude: [f32; 2]) -> Result<Species, ProcError> {
+    let wrong = |e: se_tree::TreeError| ProcError::Invalid(format!("forêt, « {phrase} » : {e}"));
+    let recipe = Recipe::from_phrase(phrase, None).map_err(wrong)?;
+    let kind = recipe.kind().map_err(wrong)?;
+    let (height, trunk) = recipe.stature().map_err(wrong)?;
+    let crown = height * (kind.crown_radius[0] + kind.crown_radius[1]) * 0.5;
+    let name = match rank {
+        0 => kind.name.to_owned(),
+        n => format!("{}_{}", kind.name, n + 1),
+    };
+    Ok(Species {
+        name,
+        model: Shape::from(recipe).model(),
+        weight: 1.0,
+        // En forêt, les couronnes se touchent.
+        spacing: (crown * 1.4).max(2.0),
+        scale: [1.0, 1.0],
+        max_slope: 35.0,
+        altitude,
+        obstacle_radius: Some(trunk * 0.5 + 0.1),
+    })
+}
+
+/// Espèces d'une forêt : les arbres demandés, puis les buissons et rochers du kit. Un kit qui a
+/// ses propres arbres les garde.
+///
+/// # Errors
+/// Phrase qui ne nomme aucun arbre connu.
+pub fn forest_species(
+    kit: &Kit,
+    params: &ForestParams,
+    altitude: [f32; 2],
+) -> Result<Vec<Species>, ProcError> {
+    let essence = params.essence;
+    let own = |id: &str| params.trees.is_empty() && !SIMPLE.contains(&id);
+    let mut out: Vec<Species> = Vec::new();
+    if !(kit.pieces.iter()).any(|p| p.kind == PieceKind::Tree && own(&p.id)) {
+        let asked: Vec<&str> = if params.trees.is_empty() {
+            phrases(essence).to_vec()
+        } else {
+            params.trees.iter().map(String::as_str).collect()
+        };
+        for phrase in asked {
+            let mut species = grown(phrase, 0, altitude)?;
+            let twins = out
+                .iter()
+                .filter(|s| tree_kind(&s.name) == tree_kind(&species.name));
+            let rank = twins.count();
+            if rank > 0 {
+                species = grown(phrase, rank, altitude)?;
+            }
+            out.push(species);
+        }
+    }
     for piece in &kit.pieces {
         let (weight, spacing, max_slope, obstacle) = match piece.kind {
-            PieceKind::Tree => {
+            PieceKind::Tree if own(&piece.id) => {
                 let conifer = piece.id.contains("sapin");
                 let w = match (essence, conifer) {
                     (Essence::Broadleaf, true) | (Essence::Conifer, false) => 0.05,
@@ -132,7 +200,15 @@ pub fn forest_species(kit: &Kit, essence: Essence, altitude: [f32; 2]) -> Vec<Sp
             obstacle_radius: obstacle,
         });
     }
-    out
+    Ok(out)
+}
+
+/// Arbre de `se_tree` que désigne le nom d'une plante ; `None` pour un buisson, un rocher ou un
+/// arbre du kit.
+#[must_use]
+pub fn tree_kind(species: &str) -> Option<&'static str> {
+    let name = species.trim_end_matches(|c: char| c.is_ascii_digit());
+    se_tree::tree(name.strip_suffix('_').unwrap_or(species)).map(|k| k.name)
 }
 
 fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
@@ -170,7 +246,7 @@ pub fn generate_forest(
         water_level + p.shore,
         p.max_altitude.unwrap_or(snow_line - 5.0),
     ];
-    let species = forest_species(kit, p.essence, alt);
+    let species = forest_species(kit, p, alt)?;
     // Clairières : sur la terre ferme, hors exclusions.
     let mut clearings: Vec<(Vec2, f32)> = Vec::new();
     for _ in 0..p.clearings * 50 {
@@ -217,7 +293,7 @@ pub fn generate_forest(
         plants.retain(|pl| {
             let pos = Vec2::new(pl.position.x, pl.position.z);
             let roll = keep_rng.f32();
-            if !tree_ids.contains(&pl.species.as_str()) {
+            if !tree_ids.contains(&pl.species.as_str()) && tree_kind(&pl.species).is_none() {
                 return true;
             }
             let border = (pos - min).min_element().min((max - pos).min_element());

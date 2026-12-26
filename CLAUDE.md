@@ -99,6 +99,7 @@ Extension préfixée par **`.se`**, contenu toujours lisible (sauf `.sepak`).
 | `.sesession` | Partie rejouable : état de départ, entrées et empreinte de l'état à chaque tick (reproduire un bug) | JSON |
 | `.seproc` | Graphe de génération procédurale Semis (nœuds, graine) | JSON |
 | `.sepatine` | Matière Patine : graphe de nœuds, réglages simples, taille réelle (+ dossier `.patine` : images PNG et `patine.json`) | JSON |
+| `.setree` | Arbre d'une phrase : espèce, âge, saison, santé, neige, vent, graine | JSON |
 | `.seface` | Clip de capture faciale Miroir (canaux du visage par image) | JSON |
 | `.sefigure` | Personnage réaliste Figure (corps, visage, peau, cheveux, yeux, dents, tenue) | JSON |
 | `.seclip` | Clip d'animation créé dans l'éditeur Pantin (clés sur les os, courbes, couches, IK, poses) | JSON |

@@ -123,10 +123,11 @@ fn drawable(asset: &str) -> bool {
 fn draw(asset: &str, path: &Path) -> Option<ColorImage> {
     if let Some(shape) = se_look::tree_shape(asset, || std::fs::read_to_string(path)) {
         // Les couleurs par sommet suffisent à une vignette.
-        return draw_model(&se_look::tree_model(&shape.ok()?, se_tree::Detail::Mass, asset).ok()?);
+        let model = se_look::tree_model(&shape.ok()?, se_tree::Detail::Mass, asset).ok()?;
+        return draw_model(&model, SIDE);
     }
     if asset.starts_with('@') {
-        return draw_model(&ModelData::builtin(asset)?);
+        return draw_model(&ModelData::builtin(asset)?, SIDE);
     }
     if path.metadata().ok()?.len() > HEAVIEST {
         return None;
@@ -134,7 +135,7 @@ fn draw(asset: &str, path: &Path) -> Option<ColorImage> {
     if asset.to_lowercase().ends_with(".png") {
         return draw_picture(path);
     }
-    draw_model(&ModelData::from_glb_file(path).ok()?)
+    draw_model(&ModelData::from_glb_file(path).ok()?, SIDE)
 }
 
 fn draw_picture(path: &Path) -> Option<ColorImage> {
@@ -159,11 +160,12 @@ fn srgb(linear: f32) -> f32 {
     }
 }
 
-/// Modèle vu de trois quarts, éclairé d'en haut à gauche, sur fond transparent.
+/// Modèle vu de trois quarts, éclairé d'en haut à gauche, sur fond transparent. `side` : pixels par
+/// côté.
 #[must_use]
-pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
+pub fn draw_model(model: &ModelData, side: usize) -> Option<ColorImage> {
     // Deux fois plus fin, puis réduit : des bords doux.
-    const FINE: usize = SIDE * 2;
+    let fine = side * 2;
     let (min, max) = model.bounds()?;
     let center = (min + max) * 0.5;
     let radius = ((max - min).length() * 0.5).max(1e-4);
@@ -174,15 +176,15 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
     let toward = vec3(0.72, 0.52, 1.0).normalize();
     let right = Vec3::Y.cross(toward).normalize();
     let up = toward.cross(right);
-    let scale = FINE as f32 * 0.5 / (radius * 0.95);
+    let scale = fine as f32 * 0.5 / (radius * 0.95);
     let light = vec3(-0.4, 0.85, 0.55).normalize();
 
-    let mut depth = vec![f32::INFINITY; FINE * FINE];
-    let mut ink = vec![[0.0f32; 3]; FINE * FINE];
+    let mut depth = vec![f32::INFINITY; fine * fine];
+    let mut ink = vec![[0.0f32; 3]; fine * fine];
     // Couleur moyenne de chaque image de matière : une vignette n'a pas besoin de plus.
     let averages: Vec<[f32; 3]> = model.images.iter().map(|i| average(i.rgba())).collect();
     let total: usize = model.meshes.iter().map(|m| m.indices.len() / 3).sum();
-    let step = total.div_ceil(TRIANGLES).max(1);
+    let step = total.div_ceil(TRIANGLES * (side / SIDE).max(1)).max(1);
     for mesh in &model.meshes {
         let material = model.materials.get(mesh.material);
         let mut base = material.map_or([0.8; 3], |m| {
@@ -206,7 +208,7 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
             let flat = (b.0 - a.0).cross(c.0 - a.0).normalize_or_zero();
             let screen = [a, b, c].map(|(p, _)| {
                 let q = p - center;
-                let middle = FINE as f32 * 0.5;
+                let middle = fine as f32 * 0.5;
                 vec3(
                     middle + q.dot(right) * scale,
                     middle - q.dot(up) * scale,
@@ -223,16 +225,16 @@ pub fn draw_model(model: &ModelData) -> Option<ColorImage> {
                 let n = if n.dot(toward) < 0.0 { -n } else { n };
                 0.32 + 0.12 * n.y.max(0.0) + 0.75 * n.dot(light).max(0.0)
             });
-            fill(&screen, &shades, base, glow, FINE, &mut depth, &mut ink);
+            fill(&screen, &shades, base, glow, fine, &mut depth, &mut ink);
         }
     }
-    let mut out = ColorImage::filled([SIDE, SIDE], egui::Color32::TRANSPARENT);
+    let mut out = ColorImage::filled([side, side], egui::Color32::TRANSPARENT);
     let mut seen = false;
-    for y in 0..SIDE {
-        for x in 0..SIDE {
+    for y in 0..side {
+        for x in 0..side {
             let (mut sum, mut hits) = ([0.0f32; 3], 0u32);
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let i = (y * 2 + dy) * FINE + x * 2 + dx;
+                let i = (y * 2 + dy) * fine + x * 2 + dx;
                 if depth[i].is_finite() {
                     hits += 1;
                     for (s, c) in sum.iter_mut().zip(ink[i]) {
@@ -319,7 +321,7 @@ mod tests {
     fn every_builtin_model_has_a_picture() {
         for (id, label, _) in crate::placing::library() {
             let model = ModelData::builtin(id);
-            let image = model.as_ref().and_then(draw_model);
+            let image = model.as_ref().and_then(|m| draw_model(m, SIDE));
             let Some(image) = image else {
                 panic!("{label} ({id}) sans vignette");
             };

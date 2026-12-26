@@ -3449,3 +3449,21 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
 | Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
 | Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |
+
+## Créateur d'arbres (phase 178)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme | Colonisation de l'espace, écrite en Rust dans `se_tree` ; épaisseurs déduites de ce que chaque branche porte | Les branches se disputent la place comme dans la nature : la silhouette d'une espèce sort de quelques nombres, sans modèle à dessiner |
+| Tailles | Fourchettes publiées par espèce et par âge, avec leur source ; la graine place l'arbre dans la fourchette | Une taille juste sans réglage, et vérifiable par un test |
+| `libm` | Dépendance ajoutée pour sinus, cosinus, puissances | Ceux de la bibliothèque standard changent d'un système à l'autre ; un même arbre doit donner le même fichier sous Windows et sous Linux |
+| Modèle sans fichier | `@pousse:` suivi de la recette, dans `Model3d` | Un arbre coupé voyage par le réseau en quelques centaines d'octets, et chaque machine le redessine |
+| Versions lointaines | `ModelData::lods`, calculées à la pousse, puis une image au loin | Pas de simplification à lancer à la main, et pas de saut visible |
+| Liste des espèces | Une seule, `se_tree::TREES`, lue par la coupe, les saisons et l'affichage ; les anciens noms (`chene`, `pin`) restent lus | Une espèce de plus s'ajoute à un seul endroit |
+| Solidité | Un coup de hache ordinaire (25 points) par tranche de 6 cm de tronc, un peu plus dans un bois dense | Un jeune arbre cède en deux coups, un vieux chêne en demande vingt |
+| Chute | Une charnière tient l'arbre à la souche jusqu'à ce qu'il soit couché, puis un corps libre ; il part du côté frappé | Il tombe comme un vrai, sans glisser de sa souche, et jamais au hasard |
+| Branches fines | Sans collision sous 3,5 cm de rayon | Elles s'écrasent sous le tronc ; solides, elles le tenaient debout |
+| Souche pendant la chute | Traversable, puis solide 10 s plus tard | Le tronc et la souche se touchent à la coupe : leurs chocs feraient sauter l'arbre |
+| Forêts de Semis | Les arbres du kit fourni (`arbre`, `sapin`) sont remplacés par ceux de `se_tree` ; un kit qui a ses propres arbres les garde. Les villes gardent ceux du kit | Un vieux projet régénéré change d'arbres, pas de sol. Les rues, elles, sont dessinées pour de petits arbres |
+| Arbres d'un semis | Huit par phrase, tirés du rang de chaque plante | Assez pour ne pas voir de répétition, assez peu pour la mémoire de la carte graphique |
+| Navigateur | Une version simplifiée, sans balancement | La page reste légère |

@@ -15,7 +15,7 @@ use se_tree::{
 
 /// Teinte la plus vive d'un sommet : au-dessus de 1, elle perdrait sa nuance ; la matière porte
 /// donc le surplus, le même à tous les niveaux de détail.
-const BRIGHTEST: f32 = 1.6;
+pub(crate) const BRIGHTEST: f32 = 1.6;
 
 /// Arbres différents d'une même famille dans une forêt, si rien n'est demandé.
 pub const TREE_VARIANTS: u32 = 8;
@@ -48,7 +48,7 @@ pub fn is_tree(path: &str) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
 }
 
-fn wrong(origin: &str, error: &TreeError) -> RenderError {
+pub(crate) fn wrong(origin: &str, error: &TreeError) -> RenderError {
     RenderError::Model {
         origin: origin.to_owned(),
         message: error.to_string(),

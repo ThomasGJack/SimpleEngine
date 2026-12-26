@@ -189,6 +189,9 @@ impl Recipe {
             } else {
                 20.0
             };
+            if let Some(cm) = measure(&words, &["cm", "centimetre", "centimeter"]) {
+                recipe.snow = cm.clamp(0.0, 100.0);
+            }
         }
 
         if says(&words, &["mort", "morte", "dead"]) {
@@ -248,6 +251,7 @@ mod tests {
         let fir = read("un vieux sapin enneigé");
         assert_eq!((fir.species.as_str(), fir.season), ("fir", Season::Winter));
         assert!(fir.age >= 140.0 && fir.snow > 10.0 && fir.wind == 0.0);
+        assert_eq!(read("un sapin sous 35 cm de neige").snow, 35.0);
         let birch = read("un jeune bouleau penché par le vent");
         assert_eq!(birch.species, "birch");
         assert!(birch.age <= 15.0 && birch.wind > 0.5 && birch.snow == 0.0);

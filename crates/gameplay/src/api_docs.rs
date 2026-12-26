@@ -1272,6 +1272,65 @@ log.info("viande :", animals.hunt({ entity = cerfs.entity }).meat_kg, "kg")"#,
     log.info(espece.name, espece.label)
 end"#,
     ),
+    (
+        "trees_grow",
+        "{entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}",
+        r#"local arbre = trees.grow({ phrase = "un vieux sapin enneigé", x = 4, z = 2 })
+log.info(arbre.label, arbre.height, "m")"#,
+    ),
+    (
+        "trees_change",
+        "{entity: EntityId, species: string, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}",
+        r#"local arbre = trees.grow({ phrase = "un chêne" })
+trees.change({ entity = arbre.entity, season = "autumn" })"#,
+    ),
+    (
+        "trees_state",
+        "{entity: EntityId?, count: number?, trees: {{entity: EntityId, species: string, stage: string, position: {number}}}?, species: string?, label: string, age: number, season: string, health: number, snow_cm: number, seed: number, height: number, trunk_cm: number, published: {height: {number}, trunk_cm: {number}, source: string}, stage: string, stage_label: string, cut: number, blows_left: number, wood: number, regrows_in_s: number?}",
+        r#"local arbre = trees.grow({ phrase = "un bouleau" })
+log.info(trees.state({ entity = arbre.entity }).stage_label)"#,
+    ),
+    (
+        "trees_species",
+        "{species: {{name: string, label: string, evergreen: boolean, sizes: {{age: number, height: {number}, trunk_cm: {number}}}, source: string}}}",
+        r#"for _, espece in trees.species().species do
+    log.info(espece.name, espece.label)
+end"#,
+    ),
+    (
+        "trees_strike",
+        "{entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}",
+        r#"local arbre = trees.grow({ phrase = "un pin" })
+local coup = trees.strike({ entity = arbre.entity, x = 3, z = 0 })
+log.info(coup.summary)"#,
+    ),
+    (
+        "trees_fell",
+        "{entity: EntityId, summary: string, cut: number, piece: EntityId?, wood: number}",
+        r#"local arbre = trees.grow({ phrase = "un sapin" })
+local tronc = trees.fell({ entity = arbre.entity, side = 90 }).piece"#,
+    ),
+    (
+        "trees_saw",
+        "{logs: {EntityId}, left: boolean}",
+        r#"-- « tree_landed » arrive quand l'arbre abattu est au sol.
+for _, arbre in trees.state().trees do
+    if arbre.stage == "lying" then
+        trees.saw({ entity = arbre.entity, length = 2, all = true })
+    end
+end"#,
+    ),
+    (
+        "trees_shake",
+        "{entity: EntityId, fallen_cm: number}",
+        r#"local arbre = trees.grow({ phrase = "un sapin enneigé" })
+trees.shake({ entity = arbre.entity })"#,
+    ),
+    (
+        "trees_forest",
+        "{fields: {{entity: EntityId, phrase: string, species: string}}, count: number}",
+        r#"trees.forest({ phrases = { "un vieux sapin", "un bouleau" }, count = 20000, width = 800, length = 800 })"#,
+    ),
 ];
 
 #[cfg(test)]

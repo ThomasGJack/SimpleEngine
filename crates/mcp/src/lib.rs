@@ -114,6 +114,7 @@ mod tech;
 mod terrain;
 mod tools;
 mod trail;
+mod tree;
 mod twod;
 mod tyres;
 mod ui;
