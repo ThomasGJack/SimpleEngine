@@ -165,6 +165,7 @@ pub fn table(name: &str) -> Table {
         app: "jeu 1".to_owned(),
         name: name.to_owned(),
         hide_address: false,
+        can_host: true,
     }
 }
 

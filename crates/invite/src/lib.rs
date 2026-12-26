@@ -16,9 +16,12 @@
 
 pub mod address;
 pub mod arq;
+mod bulk;
 #[cfg(feature = "native")]
 mod carrier;
 pub mod code;
+#[cfg(feature = "native")]
+mod copy;
 pub mod crypto;
 mod error;
 #[cfg(feature = "native")]

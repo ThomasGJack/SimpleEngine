@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::LinkSecret;
 use crate::arq::Reliable;
+use crate::bulk;
 use crate::crypto::Channel;
 use crate::wire::{DIRECT, Ticket, json};
 
@@ -25,6 +26,8 @@ const DATA: u8 = 0;
 const CONTROL: u8 = 1;
 const PING: u8 = 2;
 const PONG: u8 = 3;
+const BULK: u8 = 4;
+const BULK_ACK: u8 = 5;
 
 /// Entre deux essais directs.
 const PROBE_EVERY: Duration = Duration::from_millis(200);
@@ -40,6 +43,9 @@ const RELAY_ALIVE: Duration = Duration::from_secs(1);
 const DIRECT_DOUBT: Duration = Duration::from_millis(700);
 /// Direct abandonné.
 const DIRECT_LOST: Duration = Duration::from_secs(5);
+/// Débit des gros envois, en octets par seconde.
+const DIRECT_RATE: f64 = 2_000_000.0;
+const RELAY_RATE: f64 = 100_000.0;
 /// Adresses essayées, au plus.
 const PLACES: usize = 8;
 
@@ -65,6 +71,8 @@ pub(crate) enum Between {
     Places { places: Vec<SocketAddr> },
     /// Rang de cet invité pour reprendre la partie, 0 le premier.
     Heir { rank: u8 },
+    /// L'hôte s'en va, un successeur va reprendre.
+    Leaving,
     /// La partie s'arrête, ou l'invité s'en va.
     Bye,
 }
@@ -81,6 +89,7 @@ pub(crate) enum Road {
 pub(crate) enum Read {
     Data(u16, Vec<u8>),
     Messages(Vec<Between>),
+    Bulk(Vec<u8>),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -100,6 +109,9 @@ pub(crate) struct Tunnel {
     probed: Option<Duration>,
     pinged: Option<Duration>,
     pub(crate) ping: Option<Duration>,
+    giving: Option<bulk::Sender>,
+    taking: bulk::Receiver,
+    given: u32,
     /// Relais seulement : le joueur ne veut pas que ses amis puissent voir son adresse.
     relay_only: bool,
 }
@@ -118,6 +130,9 @@ impl Tunnel {
             probed: None,
             pinged: None,
             ping: None,
+            giving: None,
+            taking: bulk::Receiver::default(),
+            given: 0,
             relay_only,
         }
     }
@@ -170,6 +185,51 @@ impl Tunnel {
         self.reliable.send(json(message));
     }
 
+    /// Commence un gros envoi. Refusé tant que le précédent n'est pas arrivé.
+    pub(crate) fn give(&mut self, bytes: Vec<u8>) -> bool {
+        let free = self.giving.is_none();
+        if free {
+            let rate = if self.is_direct() {
+                DIRECT_RATE
+            } else {
+                RELAY_RATE
+            };
+            self.given = self.given.wrapping_add(1);
+            self.giving = Some(bulk::Sender::new(self.given, bytes, rate));
+        }
+        free
+    }
+
+    /// Un gros envoi est en route.
+    pub(crate) fn is_giving(&self) -> bool {
+        self.giving.is_some()
+    }
+
+    fn post_kind(&mut self, kind: u8, body: &[u8], now: Duration, out: &mut Wires) {
+        let mut plain = Vec::with_capacity(body.len() + 1);
+        plain.push(kind);
+        plain.extend_from_slice(body);
+        self.post(&plain, now, out);
+    }
+
+    fn bulk(&mut self, now: Duration, out: &mut Wires) {
+        let ping = self.ping.unwrap_or(Duration::from_millis(100));
+        let pieces = match &mut self.giving {
+            Some(sender) if sender.is_done() => {
+                self.giving = None;
+                Vec::new()
+            }
+            Some(sender) => sender.poll(ping, now),
+            None => Vec::new(),
+        };
+        for piece in pieces {
+            self.post_kind(BULK, &piece, now, out);
+        }
+        if let Some(ack) = self.taking.ack(now) {
+            self.post_kind(BULK_ACK, &ack, now, out);
+        }
+    }
+
     fn time(kind: u8, now: Duration) -> [u8; 5] {
         let t = (now.as_millis() as u32).to_le_bytes();
         [kind, t[0], t[1], t[2], t[3]]
@@ -198,6 +258,7 @@ impl Tunnel {
 
     pub(crate) fn tick(&mut self, now: Duration, out: &mut Wires) {
         self.control(now, out);
+        self.bulk(now, out);
         if let Some(direct) = self.direct
             && now.saturating_sub(direct.heard) >= DIRECT_LOST
         {
@@ -272,6 +333,19 @@ impl Tunnel {
                     .collect();
                 self.control(now, out);
                 Some(Read::Messages(messages))
+            }
+            BULK => {
+                let whole = self.taking.take(body, now);
+                if let Some(ack) = self.taking.ack(now) {
+                    self.post_kind(BULK_ACK, &ack, now, out);
+                }
+                whole.map(Read::Bulk)
+            }
+            BULK_ACK => {
+                if let Some(sender) = &mut self.giving {
+                    sender.acked(body);
+                }
+                None
             }
             PING => {
                 let mut pong = plain;

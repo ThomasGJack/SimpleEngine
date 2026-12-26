@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::net::{SocketAddr, UdpSocket};
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -62,14 +63,25 @@ fn game() -> SocketAddr {
 }
 
 fn settings(name: &str, relay: Option<&RelayAddress>, hide_address: bool) -> Settings {
+    with_copy(name, relay, hide_address, None)
+}
+
+fn with_copy(
+    name: &str,
+    relay: Option<&RelayAddress>,
+    hide_address: bool,
+    copy: Option<PathBuf>,
+) -> Settings {
     Settings {
         table: Table {
             kind: RoomKind::Game,
             app: "essai 1".to_owned(),
             name: name.to_owned(),
             hide_address,
+            can_host: copy.is_some(),
         },
         relay: relay.cloned(),
+        copy,
     }
 }
 
@@ -182,29 +194,76 @@ fn a_home_without_internet_plays_with_the_same_code() {
     let took = until(5, "pas entré", || is_open(&guest));
     println!("entrée sans internet en {took:?}");
     play(&guest);
+}
 
-    // L'hôte et son relais disparaissent : l'ami rouvre la partie avec le même code.
-    host.set_heirs(vec![1]);
-    std::thread::sleep(Duration::from_millis(500));
-    let third = GuestService::join(settings("Bob", None, false), invitation).unwrap();
-    until(5, "troisième", || is_open(&third));
-    host.leave();
+/// L'hôte s'en va (`polite`) ou disparaît ; Ali, qui a la copie, reprend ; Bob suit.
+fn handed_over(relay: Option<&RelayAddress>, polite: bool) {
+    let dir = std::env::temp_dir().join(format!("se-reprise-{}-{polite}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (kept, copy) = (dir.join("hote.partie"), dir.join("ali.partie"));
+    let world = |tick: u32, last: bool| {
+        let text = format!("H\t{{\"tick\":{tick},\"last\":{last}}}\nE1\t{{\"x\":{tick}}}\n");
+        std::fs::write(&kept, &text).unwrap();
+        text
+    };
+    world(1, false);
+    let settings_host = with_copy("Zoé", relay, false, Some(kept.clone()));
+    let host = HostService::open(settings_host, 4, game(), None).unwrap();
+    until(8, "pas de code", || host.status().invitation.is_some());
+    let invitation = host.status().invitation.unwrap();
+    let ali = with_copy("Ali", relay, false, Some(copy.clone()));
+    let bob = GuestService::join(settings("Bob", relay, false), invitation).unwrap();
+    until(5, "Bob", || is_open(&bob));
+    let ali = GuestService::join(ali, invitation).unwrap();
+    until(5, "Ali n'a pas la copie", || host.status().heir.is_some());
+    let mut text = world(2, false);
+    until(3, "copie en retard", || {
+        std::fs::read_to_string(&copy).is_ok_and(|t| t == text)
+    });
+    let start = Instant::now();
+    if polite {
+        host.freeze();
+        text = world(3, true);
+        host.leave();
+    } else {
+        host.vanish();
+    }
     let mut offer = None;
-    let took = until(12, "personne ne reprend", || {
-        if let GuestState::TakeOver(handover) = guest.status().state {
+    until(12, "personne ne reprend", || {
+        if let GuestState::TakeOver(handover) = ali.status().state {
             offer = Some(handover);
         }
         offer.is_some()
     });
-    println!("reprise proposée après {took:?}");
-    drop(guest);
-    let handover = offer.unwrap();
-    let new = HostService::open(settings("Ali", None, false), 4, game(), Some(handover)).unwrap();
-    until(10, "le troisième n'est pas revenu", || {
-        is_open(&third) && third.status().host == "Ali"
+    println!("reprise proposée après {:?}", start.elapsed());
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), text);
+    drop(ali);
+    let settings_ali = with_copy("Ali", relay, false, Some(copy));
+    let new = HostService::open(settings_ali, 4, game(), offer).unwrap();
+    until(10, "Bob n'est pas revenu", || {
+        is_open(&bob) && bob.status().host == "Ali"
     });
+    println!("partie reprise après {:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(10));
     assert_eq!(new.status().invitation, Some(invitation));
-    play(&third);
+    play(&bob);
+    drop((bob, new));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_game_survives_its_host_through_the_relay() {
+    let _alone = alone();
+    let relay = relay(true);
+    handed_over(Some(&relay), false);
+    handed_over(Some(&relay), true);
+}
+
+#[test]
+fn the_game_survives_its_host_without_internet() {
+    let _alone = alone();
+    handed_over(None, false);
+    handed_over(None, true);
 }
 
 #[test]

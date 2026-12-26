@@ -5,7 +5,8 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::address::RelayAddress;
 use crate::carrier::{Carrier, Parcel, listen};
+use crate::copy::{Incoming, Outgoing};
 use crate::crypto::KeyPair;
 use crate::lan;
 use crate::peer::{Guest, GuestInfo, GuestState, Handover, Host, HostEvent, Table};
@@ -34,6 +36,13 @@ const OWN_AGAIN: Duration = Duration::from_secs(10);
 /// Temps laissé aux derniers messages.
 const GOODBYE: Duration = Duration::from_millis(400);
 
+/// L'hôte qui s'en va attend ce délai que son successeur ait la dernière copie.
+const LAST_COPY: Duration = Duration::from_secs(6);
+/// Débit moyen de la copie (octets par seconde), pour rester discret par le relais.
+const COPY_RATE: f64 = 10_000.0;
+/// Entre deux regards sur le fichier de la copie.
+const COPY_LOOK: Duration = Duration::from_millis(100);
+
 /// Réglages communs.
 #[derive(Debug, Clone)]
 pub struct Settings {
@@ -41,6 +50,9 @@ pub struct Settings {
     pub table: Table,
     /// Relais d'internet. Sans lui, l'invitation ne marche que dans la maison.
     pub relay: Option<RelayAddress>,
+    /// Copie de la partie : le fichier que tient le serveur de jeu (`--keep`) chez l'hôte, celui
+    /// où la garder chez un invité qui peut reprendre la partie (`Table::can_host`).
+    pub copy: Option<PathBuf>,
 }
 
 /// Ce que voit l'hôte.
@@ -56,6 +68,8 @@ pub struct HostStatus {
     pub guests: Vec<GuestInfo>,
     /// La partie a été reprise par un ami pendant une coupure.
     pub replaced: bool,
+    /// Ami qui a la copie de la partie et la reprendrait.
+    pub heir: Option<u32>,
     /// Dernier problème.
     pub problem: Option<InviteError>,
 }
@@ -83,9 +97,10 @@ enum Order {
     Revoke,
     Accept(u32),
     Dismiss(u32),
-    Heirs(Vec<u32>),
+    Freeze,
     Leave,
     Close,
+    Vanish,
 }
 
 fn read<T: Clone>(status: &Mutex<T>) -> T {
@@ -162,6 +177,34 @@ impl HostService {
             }
             None => None,
         };
+        let copying = match settings.copy {
+            Some(path) => {
+                let (ask, asked) = channel();
+                let parcels = parcels.clone();
+                crate::carrier::spawn("invitation : copie", move || {
+                    let mut copy = Outgoing::new(&path);
+                    while let Ok(whole) = asked.recv() {
+                        if whole {
+                            copy = Outgoing::new(&path);
+                        }
+                        let found = Parcel::Local(HostLocal::Copy(copy.next()));
+                        if parcels.send(found).is_err() {
+                            return;
+                        }
+                    }
+                })?;
+                Some(Copying {
+                    ask,
+                    waits: false,
+                    heir: None,
+                    fresh: true,
+                    ready: false,
+                    last: false,
+                    next: Duration::ZERO,
+                })
+            }
+            None => None,
+        };
         let (orders, orders_in) = channel();
         let (events, events_out) = channel();
         let status = Arc::new(Mutex::new(HostStatus::default()));
@@ -176,6 +219,10 @@ impl HostService {
             status: Arc::clone(&status),
             events,
             orders: orders_in,
+            copying,
+            frozen: false,
+            vanished: false,
+            leaving: None,
         };
         Ok(Self {
             orders,
@@ -223,12 +270,14 @@ impl HostService {
         self.order(Order::Dismiss(guest));
     }
 
-    /// Qui peut reprendre la partie, le meilleur d'abord.
-    pub fn set_heirs(&self, guests: Vec<u32>) {
-        self.order(Order::Heirs(guests));
+    /// Arrête d'échanger avec le serveur de jeu : les amis attendent. À appeler avant d'arrêter
+    /// le serveur, puis [`Self::leave`].
+    pub fn freeze(&self) {
+        self.order(Order::Freeze);
     }
 
-    /// L'hôte s'en va : un successeur reprend, sinon la partie attend.
+    /// L'hôte s'en va. L'ami désigné reçoit la dernière copie du serveur (quelques secondes au
+    /// plus) et reprend ; sans ami capable de le faire, la partie attend.
     pub fn leave(mut self) {
         self.order(Order::Leave);
         self.wait();
@@ -237,6 +286,12 @@ impl HostService {
     /// Ferme la partie pour tout le monde.
     pub fn close(mut self) {
         self.order(Order::Close);
+        self.wait();
+    }
+
+    /// Arrêt net, sans prévenir personne : une panne, pour les essais.
+    pub fn vanish(mut self) {
+        self.order(Order::Vanish);
         self.wait();
     }
 
@@ -261,6 +316,8 @@ enum HostLocal {
     Near(SocketAddr, Vec<u8>),
     /// Paquet du serveur de jeu pour la liaison (invité, port).
     Game(u32, u16, Vec<u8>),
+    /// Copie de la partie à envoyer, si elle a changé ; `true` : la dernière.
+    Copy(Option<(Vec<u8>, bool)>),
 }
 
 #[derive(Debug)]
@@ -268,6 +325,21 @@ struct Stream {
     socket: UdpSocket,
     used: Duration,
     open: Arc<AtomicBool>,
+}
+
+/// Suivi de la copie de la partie.
+struct Copying {
+    /// Demandes au fil qui lit le fichier ; `true` : repartir d'une copie entière.
+    ask: Sender<bool>,
+    waits: bool,
+    /// Successeur : invité, liaison.
+    heir: Option<(u32, u32)>,
+    fresh: bool,
+    /// Le successeur a une copie entière.
+    ready: bool,
+    /// La copie en route, ou arrivée, est la dernière.
+    last: bool,
+    next: Duration,
 }
 
 struct HostRun {
@@ -281,6 +353,11 @@ struct HostRun {
     status: Arc<Mutex<HostStatus>>,
     events: Sender<HostEvent>,
     orders: Receiver<Order>,
+    copying: Option<Copying>,
+    frozen: bool,
+    vanished: bool,
+    /// L'hôte s'en va : date limite.
+    leaving: Option<Duration>,
 }
 
 impl HostRun {
@@ -309,6 +386,9 @@ impl HostRun {
             if ends.is_none() && self.obey(now) {
                 ends = Some(now + GOODBYE);
             }
+            if self.vanished {
+                return;
+            }
             self.tick(now);
             if ends.is_some_and(|at| now >= at) {
                 return;
@@ -319,9 +399,12 @@ impl HostRun {
     fn take(&mut self, parcel: Parcel<HostLocal>, now: Duration) {
         match parcel {
             Parcel::Local(HostLocal::Near(from, packet)) => self.near(from, &packet, now),
+            Parcel::Local(HostLocal::Copy(found)) => self.copied(found, now),
             Parcel::Local(HostLocal::Game(guest, port, packet)) => {
                 let mut out = Vec::new();
-                if let Some(stream) = self.streams.get_mut(&(guest, port)) {
+                if !self.frozen
+                    && let Some(stream) = self.streams.get_mut(&(guest, port))
+                {
                     stream.used = now;
                     self.host.send(guest, port, &packet, now, &mut out);
                 }
@@ -358,6 +441,9 @@ impl HostRun {
     /// Donne au serveur de jeu les paquets arrivés.
     fn deliver(&mut self, now: Duration) {
         while let Some((guest, port, packet)) = self.host.next_packet() {
+            if self.frozen {
+                continue;
+            }
             if !self.streams.contains_key(&(guest, port)) {
                 let used = self.streams.keys().filter(|(g, _)| *g == guest).count();
                 if used >= STREAMS || self.add_stream(guest, port, now).is_err() {
@@ -405,11 +491,11 @@ impl HostRun {
                 Order::Dismiss(guest) => {
                     self.host.dismiss(guest, now, &mut out);
                 }
-                Order::Heirs(guests) => self.host.set_heirs(&guests),
+                Order::Freeze => self.frozen = true,
                 Order::Leave => {
-                    self.host.leave();
-                    ends = true;
+                    self.leaving.get_or_insert(now + LAST_COPY);
                 }
+                Order::Vanish => self.vanished = true,
                 Order::Close => {
                     self.host.close();
                     ends = true;
@@ -417,12 +503,104 @@ impl HostRun {
             }
         }
         self.carrier.send(out);
+        if self.leaving.is_some_and(|until| now >= until) || self.may_leave() {
+            self.leaving = None;
+            self.host.leave();
+            ends = true;
+        }
         ends
+    }
+
+    /// L'hôte veut partir, et rien ne le retient : personne à servir, ou dernière copie arrivée.
+    fn may_leave(&self) -> bool {
+        self.leaving.is_some()
+            && match &self.copying {
+                Some(copying) if self.frozen => match copying.heir {
+                    Some((guest, _)) => {
+                        let giving = self.host.copy_state(guest).is_some_and(|(_, g)| g);
+                        copying.last && !giving
+                    }
+                    None => true,
+                },
+                _ => true,
+            }
+    }
+
+    /// Le fil de la copie a répondu.
+    fn copied(&mut self, found: Option<(Vec<u8>, bool)>, now: Duration) {
+        let Some(copying) = &mut self.copying else {
+            return;
+        };
+        copying.waits = false;
+        copying.next = now + COPY_LOOK;
+        let (Some((bytes, last)), Some((guest, _))) = (found, copying.heir) else {
+            return;
+        };
+        if copying.fresh {
+            // Lue pour le successeur précédent : le nouveau attend une copie entière.
+            return;
+        }
+        let pause = Duration::from_secs_f64(bytes.len() as f64 / COPY_RATE);
+        if self.leaving.is_none() {
+            copying.next = now + pause.clamp(COPY_LOOK, Duration::from_secs(30));
+        }
+        copying.last = last;
+        self.host.give_copy(guest, bytes);
+    }
+
+    /// Choisit le successeur et tient sa copie à jour.
+    fn keep_copy(&mut self, now: Duration) {
+        let Some(copying) = &mut self.copying else {
+            return;
+        };
+        let state = |guest| self.host.copy_state(guest);
+        let same = copying
+            .heir
+            .filter(|(guest, link)| state(*guest).is_some_and(|(id, _)| id == *link));
+        if same.is_none() {
+            if copying.heir.take().is_some() {
+                self.host.set_heirs(&[]);
+            }
+            let best = self
+                .host
+                .guests()
+                .into_iter()
+                .filter(|g| g.can_host && !g.asking)
+                .min_by_key(|g| (!g.direct, g.ping_ms.unwrap_or(u32::MAX)));
+            let Some(guest) = best.map(|g| g.guest) else {
+                return;
+            };
+            copying.heir = self.host.copy_state(guest).map(|(link, _)| (guest, link));
+            (copying.fresh, copying.ready, copying.last) = (true, false, false);
+            copying.next = now;
+        }
+        let Some((guest, _)) = copying.heir else {
+            return;
+        };
+        let giving = self
+            .host
+            .copy_state(guest)
+            .is_some_and(|(_, giving)| giving);
+        if giving {
+            return;
+        }
+        if !copying.ready && !copying.fresh && !copying.waits && copying.next > now {
+            copying.ready = true;
+            self.host.set_heirs(&[guest]);
+        }
+        let hurry = self.leaving.is_some() && !copying.last;
+        if !copying.waits && (now >= copying.next || hurry) {
+            copying.waits = true;
+            // Fil arrêté : la partie continue sans successeur.
+            let _ = copying.ask.send(copying.fresh);
+            copying.fresh = false;
+        }
     }
 
     fn tick(&mut self, now: Duration) {
         let mut out = Vec::new();
         self.carrier.tick(now);
+        self.keep_copy(now);
         self.host.tick(now, &mut out);
         self.carrier.send(out);
         if let Some((socket, relay)) = &mut self.near {
@@ -456,6 +634,12 @@ impl HostRun {
         status.invitation = self.host.invitation();
         status.handover = self.host.handover();
         status.online = self.host.is_online();
+        status.heir = self
+            .copying
+            .as_ref()
+            .filter(|c| c.ready)
+            .and_then(|c| c.heir)
+            .map(|(guest, _)| guest);
         status.guests = self.host.guests();
         write(&self.status, status);
     }
@@ -517,7 +701,27 @@ impl GuestService {
             direct: false,
             ping_ms: None,
         }));
+        let copies = Arc::new(AtomicUsize::new(0));
+        let keep = match settings.copy {
+            Some(path) => {
+                let (keep, parcels) = channel::<Vec<u8>>();
+                let copies = Arc::clone(&copies);
+                crate::carrier::spawn("invitation : copie", move || {
+                    let mut copy = Incoming::new(&path);
+                    while let Ok(parcel) = parcels.recv() {
+                        if let Err(e) = copy.apply(&parcel) {
+                            eprintln!("copie de la partie : {e}");
+                        }
+                        copies.fetch_sub(1, Ordering::Release);
+                    }
+                })?;
+                Some(keep)
+            }
+            None => None,
+        };
         let run = GuestRun {
+            keep,
+            copies,
             guest,
             carrier,
             game,
@@ -577,6 +781,9 @@ impl Drop for GuestService {
 }
 
 struct GuestRun {
+    /// Fil qui écrit la copie de la partie, et ce qu'il lui reste à écrire.
+    keep: Option<Sender<Vec<u8>>>,
+    copies: Arc<AtomicUsize>,
     guest: Guest,
     carrier: Carrier<(SocketAddr, Vec<u8>)>,
     game: UdpSocket,
@@ -689,7 +896,19 @@ impl GuestRun {
                 self.carrier.send_to(to, &question);
             }
         }
-        let state = self.guest.state().clone();
+        while let Some(copy) = self.guest.next_copy() {
+            if let Some(keep) = &self.keep {
+                self.copies.fetch_add(1, Ordering::Release);
+                let _ = keep.send(copy);
+            }
+        }
+        let state = match self.guest.state() {
+            // La partie se reprend avec une copie entièrement écrite.
+            GuestState::TakeOver(_) if self.copies.load(Ordering::Acquire) > 0 => {
+                GuestState::Paused
+            }
+            state => state.clone(),
+        };
         write(
             &self.status,
             GuestStatus {

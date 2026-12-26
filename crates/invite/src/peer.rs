@@ -54,6 +54,9 @@ struct Request {
     name: String,
     /// Arrive par un lien : le secret est mêlé à la clé.
     link: bool,
+    /// Peut reprendre la partie si l'hôte s'en va.
+    #[serde(default)]
+    can_host: bool,
     /// Revient après une coupure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pass: Option<Ticket>,
@@ -71,6 +74,9 @@ pub struct Table {
     /// Passe toujours par le relais : les amis ne peuvent pas voir l'adresse de ce joueur, même
     /// avec un outil d'analyse réseau.
     pub hide_address: bool,
+    /// Ce joueur peut reprendre la partie si l'hôte s'en va : un ordinateur avec le serveur du
+    /// jeu, ni un téléphone ni un navigateur.
+    pub can_host: bool,
 }
 
 /// De quoi reprendre une partie.
@@ -124,6 +130,8 @@ pub struct GuestInfo {
     pub asking: bool,
     /// Connexion directe, sinon par le relais.
     pub direct: bool,
+    /// Peut reprendre la partie.
+    pub can_host: bool,
     /// Aller-retour (ms).
     pub ping_ms: Option<u32>,
 }
@@ -135,6 +143,7 @@ struct Pending {
     tunnel: Tunnel,
     name: String,
     link: bool,
+    can_host: bool,
     pass: Option<Ticket>,
 }
 
@@ -144,6 +153,7 @@ struct Seat {
     channel: u16,
     name: String,
     asking: bool,
+    can_host: bool,
     pass: Ticket,
     tunnel: Tunnel,
 }
@@ -270,6 +280,7 @@ impl Host {
                 name: seat.name.clone(),
                 asking: seat.asking,
                 direct: seat.tunnel.is_direct(),
+                can_host: seat.can_host,
                 ping_ms: seat.tunnel.ping.map(|p| p.as_millis() as u32),
             })
             .collect()
@@ -352,8 +363,26 @@ impl Host {
         }
     }
 
+    /// Envoie un morceau de la copie de la partie à un successeur. `false` : absent, ou l'envoi
+    /// précédent n'est pas fini.
+    pub fn give_copy(&mut self, guest: u32, copy: Vec<u8>) -> bool {
+        self.seats
+            .get_mut(&guest)
+            .is_some_and(|seat| seat.tunnel.give(copy))
+    }
+
+    /// Liaison avec cet invité et envoi en route : une liaison neuve n'a rien reçu.
+    #[must_use]
+    pub fn copy_state(&self, guest: u32) -> Option<(u32, bool)> {
+        let tunnel = &self.seats.get(&guest)?.tunnel;
+        Some((tunnel.id(), tunnel.is_giving()))
+    }
+
     /// L'hôte s'en va, un successeur reprend.
     pub fn leave(&mut self) {
+        for seat in self.seats.values_mut() {
+            seat.tunnel.say(&Between::Leaving);
+        }
         for link in &mut self.links {
             link.send(&ToRelay::Leaving);
         }
@@ -608,6 +637,7 @@ impl Host {
             tunnel: Tunnel::new(session, self.table.hide_address, now),
             name: clean_name(&request.name),
             link: request.link,
+            can_host: request.can_host,
             pass: request.pass,
         });
         Some(answer)
@@ -655,6 +685,7 @@ impl Host {
             channel,
             name: pending.name.clone(),
             asking,
+            can_host: pending.can_host,
             pass: Ticket::random(),
             tunnel: pending.tunnel,
         };
@@ -696,7 +727,7 @@ impl Host {
             Read::Data(port, payload) if !seat.asking => {
                 self.received.push_back((guest, port, payload));
             }
-            Read::Data(..) => {}
+            Read::Data(..) | Read::Bulk(_) => {}
             Read::Messages(messages) => {
                 let mut left = false;
                 for message in messages {
@@ -772,7 +803,10 @@ pub struct Guest {
     my_places: Vec<SocketAddr>,
     started: Option<Duration>,
     lost_since: Option<Duration>,
+    /// L'hôte a dit qu'il partait : inutile de l'attendre.
+    host_left: bool,
     received: VecDeque<(u16, Vec<u8>)>,
+    copies: VecDeque<Vec<u8>>,
 }
 
 impl Guest {
@@ -799,7 +833,9 @@ impl Guest {
             my_places: Vec::new(),
             started: None,
             lost_since: None,
+            host_left: false,
             received: VecDeque::new(),
+            copies: VecDeque::new(),
         }
     }
 
@@ -867,6 +903,11 @@ impl Guest {
         self.received.pop_front()
     }
 
+    /// Prochain morceau de la copie de la partie tenue pour l'hôte.
+    pub fn next_copy(&mut self) -> Option<Vec<u8>> {
+        self.copies.pop_front()
+    }
+
     /// Envoie un paquet du jeu.
     pub fn send(&mut self, port: u16, payload: &[u8], now: Duration, out: &mut Posts) {
         if let (Some((tunnel, ..)), Some(relay)) = (&mut self.tunnel, self.chosen) {
@@ -928,9 +969,8 @@ impl Guest {
 
     /// Hôte vivant : on l'entend encore.
     fn hears_host(&self, now: Duration) -> bool {
-        self.tunnel
-            .as_ref()
-            .is_some_and(|(t, ..)| now.saturating_sub(t.heard) < HOST_QUIET)
+        let heard = |t: &Tunnel| now.saturating_sub(t.heard) < HOST_QUIET;
+        !self.host_left && self.tunnel.as_ref().is_some_and(|(t, ..)| heard(t))
     }
 
     fn watch(&mut self, started: Duration, now: Duration) {
@@ -1096,7 +1136,7 @@ impl Guest {
             FromRelay::TakeOver { ticket } if mine => {
                 self.offer = Some(Handover {
                     // Le relais de la maison s'arrête avec l'hôte : son droit ne vaut plus rien.
-                    ticket: Some(ticket).filter(|_| !self.local[index]),
+                    ticket: (!self.local[index]).then_some(ticket),
                     invitation: self.invitation,
                 });
             }
@@ -1154,6 +1194,7 @@ impl Guest {
         let request = Request {
             name: self.table.name.clone(),
             link: self.invitation.secret.is_some(),
+            can_host: self.table.can_host,
             pass: self.pass.clone(),
         };
         let Some(sealed) = seal_first(&mine, &host, &json(&request)) else {
@@ -1194,6 +1235,7 @@ impl Guest {
         let mut tunnel = Tunnel::new(channel, self.table.hide_address, now);
         tunnel.say(&Between::Here);
         self.tunnel = Some((tunnel, dial.host, dial.epoch));
+        self.host_left = false;
         self.dial = None;
     }
 
@@ -1205,6 +1247,7 @@ impl Guest {
         let mut wires = Wires::new();
         match tunnel.open(road, packet, now, &mut wires) {
             Some(Read::Data(port, payload)) => self.received.push_back((port, payload)),
+            Some(Read::Bulk(copy)) => self.copies.push_back(copy),
             Some(Read::Messages(messages)) => {
                 for message in messages {
                     match message {
@@ -1228,6 +1271,7 @@ impl Guest {
                         Between::Places { places } => tunnel.try_places(&places, now),
                         Between::Bye => self.state = GuestState::Failed(InviteError::Closed),
                         Between::Heir { rank } => self.rank = Some(rank),
+                        Between::Leaving => self.host_left = true,
                         Between::Here => {}
                     }
                 }
