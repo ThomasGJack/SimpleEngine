@@ -26,6 +26,7 @@ use tokio::sync::{Semaphore, oneshot};
 
 use crate::config::TeamConfig;
 use crate::roles::{Permission, Role};
+use crate::share::{CHUNK, Commit};
 use crate::store::{AiAccess, Member};
 use crate::team::{Caller, NEED_CODE, NewProject, SettingsChange, SignIn, SignedIn, Team};
 use crate::tls::{ACME_ALPN, Certificates, server_config};
@@ -33,6 +34,8 @@ use crate::{ACTOR_HEADER, API_VERSION, TeamError};
 
 /// Taille maximale d'une demande, hors envoi d'une sauvegarde.
 const SMALL_BODY: usize = 256 << 10;
+/// Liste des fichiers d'un gros projet.
+const BIG_LIST: usize = 64 << 20;
 
 /// Le préfixe `__Host-` interdit au navigateur de l'accepter d'un autre site ou en clair.
 const COOKIE: &str = "__Host-se-equipe";
@@ -73,6 +76,7 @@ impl IntoResponse for Failure {
             TeamError::SignedOut(_) => StatusCode::UNAUTHORIZED,
             TeamError::Forbidden(_) => StatusCode::FORBIDDEN,
             TeamError::NotFound(_) => StatusCode::NOT_FOUND,
+            TeamError::Conflict(_) => StatusCode::CONFLICT,
             TeamError::TooMany { .. } => StatusCode::TOO_MANY_REQUESTS,
             TeamError::File { .. } => StatusCode::INTERNAL_SERVER_ERROR,
             TeamError::Network(_) | TeamError::WrongServer { .. } => StatusCode::BAD_GATEWAY,
@@ -179,9 +183,11 @@ async fn whole_body(request: Request, next: Next) -> Response {
         };
     }
     let mut response = next.run(Request::from_parts(parts, body)).await;
-    response
-        .headers_mut()
-        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    if !response.status().is_success() {
+        response
+            .headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
     response
 }
 
@@ -260,6 +266,35 @@ fn router(app: App) -> Router {
         )
         .route("/projects/{id}/can", get(can))
         .route("/projects/{id}/journal", get(project_journal))
+        .route("/projects/{id}/state", get(project_state))
+        .route("/projects/{id}/files", get(project_files))
+        .route(
+            "/projects/{id}/versions",
+            get(versions)
+                .post(commit)
+                .layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route("/projects/{id}/versions/{n}/label", post(name_version))
+        .route("/projects/{id}/restore", post(restore_version))
+        .route("/projects/{id}/objects/{hash}", get(object))
+        .route("/projects/{id}/objects", post(objects))
+        .route(
+            "/projects/{id}/uploads",
+            post(uploads).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
+        .route(
+            "/projects/{id}/uploads/{key}",
+            put(receive).layer(DefaultBodyLimit::max(CHUNK)),
+        )
+        .route(
+            "/projects/{id}/lot",
+            post(receive_lot).layer(DefaultBodyLimit::max(CHUNK + (64 << 10))),
+        )
+        .route("/projects/{id}/archive", post(archive))
+        .route(
+            "/projects/{id}/check",
+            post(check_names).layer(DefaultBodyLimit::max(BIG_LIST)),
+        )
         .route(
             "/projects/{id}/members/{account}",
             put(set_member).delete(remove_member),
@@ -313,6 +348,15 @@ fn router(app: App) -> Router {
                 page(
                     "text/javascript; charset=utf-8",
                     include_bytes!("panel/panneau.js"),
+                )
+            }),
+        )
+        .route(
+            "/fichiers.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/fichiers.js"),
                 )
             }),
         )
@@ -773,6 +817,205 @@ async fn journal(State(app): State<App>, Extension(who): Who) -> Reply {
     reply(run(&app, move |t| t.journal(&who, None, 500)).await?)
 }
 
+// ----- Fichiers d'un projet ------------------------------------------------------------
+
+async fn project_state(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+) -> Reply {
+    reply(run(&app, move |t| t.project_state(&who, &id)).await?)
+}
+
+#[derive(Deserialize)]
+struct FilesAt {
+    version: Option<u64>,
+    since: Option<u64>,
+    #[serde(default)]
+    seal: String,
+}
+
+async fn project_files(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<FilesAt>,
+) -> Reply {
+    reply(
+        run(&app, move |t| {
+            t.project_files(&who, &id, q.version, q.since.map(|n| (n, q.seal)))
+        })
+        .await?,
+    )
+}
+
+#[derive(Deserialize)]
+struct Which {
+    before: Option<u64>,
+    path: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn versions(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<Which>,
+) -> Reply {
+    let list = run(&app, move |t| {
+        t.project_versions(
+            &who,
+            &id,
+            q.before,
+            q.path.as_deref(),
+            q.limit.unwrap_or(50),
+        )
+    });
+    reply(list.await?)
+}
+
+async fn commit(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(c): Json<Commit>,
+) -> Reply {
+    reply(run(&app, move |t| t.commit(&who, &id, &c)).await?)
+}
+
+#[derive(Deserialize)]
+struct Label {
+    label: String,
+}
+
+async fn name_version(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+    Json(l): Json<Label>,
+) -> Reply {
+    run(&app, move |t| t.name_version(&who, &id, n, &l.label)).await?;
+    done()
+}
+
+#[derive(Deserialize)]
+struct Back {
+    version: u64,
+    #[serde(default)]
+    paths: Vec<String>,
+}
+
+async fn restore_version(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<Back>,
+) -> Reply {
+    reply(
+        run(&app, move |t| {
+            t.restore_version(&who, &id, b.version, &b.paths)
+        })
+        .await?,
+    )
+}
+
+#[derive(Deserialize)]
+struct Start {
+    #[serde(default)]
+    offset: u64,
+}
+
+async fn object(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, hash)): UrlPath<(String, String)>,
+    Query(from): Query<Start>,
+) -> Reply {
+    let (file, left) = run(&app, move |t| {
+        let (path, size) = t.object(&who, &id, &hash)?;
+        let offset = from.offset.min(size);
+        Ok((crate::repo::open_at(&path, offset)?, size - offset))
+    })
+    .await?;
+    let file = tokio::fs::File::from_std(file);
+    Ok((
+        [
+            // Jamais affiché par le navigateur : un fichier du projet n'est pas une page.
+            (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
+            (header::CONTENT_LENGTH, left.to_string()),
+            (header::CONTENT_DISPOSITION, "attachment".to_owned()),
+        ],
+        Body::new(FileBody { file, left }),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct Names {
+    names: Vec<String>,
+}
+
+async fn objects(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(n): Json<Names>,
+) -> Reply {
+    let lot = run(&app, move |t| t.objects(&who, &id, &n.names)).await?;
+    Ok(([(header::CONTENT_TYPE, "application/octet-stream")], lot).into_response())
+}
+
+async fn check_names(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(n): Json<Names>,
+) -> Reply {
+    reply(run(&app, move |t| t.check_names(&who, &id, &n.names)).await?)
+}
+
+async fn uploads(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(n): Json<Names>,
+) -> Reply {
+    reply(run(&app, move |t| t.uploads(&who, &id, &n.names)).await?)
+}
+
+async fn receive(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, key)): UrlPath<(String, String)>,
+    Query(piece): Query<crate::repo::Piece>,
+    bytes: axum::body::Bytes,
+) -> Reply {
+    reply(run(&app, move |t| t.receive(&who, &id, &key, piece, &bytes)).await?)
+}
+
+async fn receive_lot(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    bytes: axum::body::Bytes,
+) -> Reply {
+    reply(run(&app, move |t| t.receive_lot(&who, &id, &bytes)).await?)
+}
+
+#[derive(Deserialize)]
+struct Sent {
+    hash: String,
+}
+
+async fn archive(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(s): Json<Sent>,
+) -> Reply {
+    reply(run(&app, move |t| t.unpack_archive(&who, &id, &s.hash)).await?)
+}
+
 // ----- Serveur -------------------------------------------------------------------------
 
 async fn server_info(State(app): State<App>, Extension(who): Who) -> Reply {
@@ -863,23 +1106,66 @@ async fn download_backup(
     Extension(who): Who,
     UrlPath(name): UrlPath<String>,
 ) -> Reply {
-    let shown = name.clone();
+    let shown = name.trim_end_matches(".zip").to_owned();
     let path = run(&app, move |t| t.backup_file(&who, &name)).await?;
-    let file_error = |e: std::io::Error| Failure(TeamError::file(&path, e));
-    let file = tokio::fs::File::open(&path).await.map_err(file_error)?;
-    let size = file.metadata().await.map_err(file_error)?.len();
+    // Écrite pendant l'envoi : une sauvegarde complète peut dépasser la place du disque.
+    let (send, receive) = tokio::sync::mpsc::channel(4);
+    let team = app.team.clone();
+    tokio::task::spawn_blocking(move || {
+        let out = std::io::BufWriter::with_capacity(256 << 10, Pipe(send.clone()));
+        if let Err(e) = team.write_full_backup(&path, out) {
+            eprintln!("sauvegarde non envoyée en entier : {e}");
+            // La coupure se voit : sans elle, le navigateur croirait le fichier complet.
+            let _ = send.blocking_send(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
+    });
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip".to_owned()),
-            (header::CONTENT_LENGTH, size.to_string()),
             (
                 header::CONTENT_DISPOSITION,
-                format!("attachment; filename=\"{shown}\""),
+                format!("attachment; filename=\"{shown}-complete.zip\""),
             ),
         ],
-        Body::new(FileBody { file, left: size }),
+        Body::new(PipeBody(receive)),
     )
         .into_response())
+}
+
+type Part = std::io::Result<axum::body::Bytes>;
+
+/// Écriture bloquante vers une réponse en cours d'envoi.
+struct Pipe(tokio::sync::mpsc::Sender<Part>);
+
+impl std::io::Write for Pipe {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let piece = Ok(axum::body::Bytes::copy_from_slice(bytes));
+        self.0
+            .blocking_send(piece)
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct PipeBody(tokio::sync::mpsc::Receiver<Part>);
+
+impl axum::body::HttpBody for PipeBody {
+    type Data = axum::body::Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        self.get_mut()
+            .0
+            .poll_recv(cx)
+            .map(|piece| piece.map(|p| p.map(hyper::body::Frame::data)))
+    }
 }
 
 /// Fichier envoyé par morceaux, sans le charger en mémoire.
@@ -1054,7 +1340,10 @@ async fn daily_backups(team: Arc<Team>) {
             if !t.daily_backup_due() {
                 return;
             }
-            let done = t.backup_now("quotidienne").and_then(|b| t.copy_to_s3(&b));
+            let done = t
+                .backup_now("quotidienne")
+                .and_then(|b| t.copy_to_s3(&b))
+                .and_then(|_| t.clean_objects());
             if let Err(e) = done {
                 t.note(None, None, format!("sauvegarde quotidienne ratée : {e}"));
                 eprintln!("sauvegarde quotidienne ratée : {e}");

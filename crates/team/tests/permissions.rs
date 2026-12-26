@@ -149,6 +149,59 @@ fn chaque_route_verifie_les_droits() {
         assert_eq!(allowed(&client.get("/projects/ar-ne")), sees, "{name}");
         let journal = client.get("/projects/ar-ne/journal");
         assert_eq!(allowed(&journal), sees && *name != "testeur", "{name}");
+        // Fichiers : qui lit, qui écrit, qui revient en arrière.
+        let nothing = json!({ "names": [] });
+        let hash = "0".repeat(64);
+        let reads = matches!(*name, "Thomas" | "chef" | "dev" | "lecteur");
+        let writes = matches!(*name, "Thomas" | "chef" | "dev");
+        for (method, path, body, expected) in [
+            ("GET", "state".to_owned(), None, reads),
+            ("GET", "files".to_owned(), None, reads),
+            ("GET", "versions".to_owned(), None, reads),
+            ("POST", "objects".to_owned(), Some(nothing.clone()), reads),
+            ("POST", "check".to_owned(), Some(nothing.clone()), writes),
+            ("POST", "uploads".to_owned(), Some(nothing), writes),
+            ("POST", "versions".to_owned(), Some(json!({})), writes),
+        ] {
+            let r = client.call(method, &format!("/projects/ar-ne/{path}"), body.as_ref());
+            assert_eq!(allowed(&r), expected, "{name} : {method} {path} : {r:?}");
+        }
+        for (method, path, body, may) in [
+            ("GET", format!("objects/{hash}"), None, reads),
+            (
+                "PUT",
+                format!("uploads/{hash}?offset=0&size=0"),
+                None,
+                writes,
+            ),
+            (
+                "POST",
+                "archive".to_owned(),
+                Some(json!({ "hash": hash })),
+                writes,
+            ),
+            (
+                "POST",
+                "versions/9/label".to_owned(),
+                Some(json!({ "label": "x" })),
+                writes,
+            ),
+            (
+                "POST",
+                "restore".to_owned(),
+                Some(json!({ "version": 9 })),
+                manages,
+            ),
+        ] {
+            let path = format!("/projects/ar-ne/{path}");
+            let r = client.call(method, &path, body.as_ref());
+            // Permis, l'appel échoue plus loin : rien de tel n'existe.
+            let refused = matches!(&r, Err(TeamError::Forbidden(_)))
+                || (*name == "autre" && matches!(&r, Err(TeamError::NotFound(_))));
+            assert_eq!(refused, !may, "{name} : {method} {path} : {r:?}");
+            let r = c.lab.client().call(method, &path, body.as_ref());
+            assert!(matches!(r, Err(TeamError::SignedOut(_))), "{path} : {r:?}");
+        }
         // Un projet non partagé répond comme un projet qui n'existe pas.
         if *name != "Thomas" {
             let hidden = client.get("/projects/secret").unwrap_err().to_string();

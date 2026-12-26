@@ -112,7 +112,7 @@ Le but de la feuille de route en cours : le réalisme à la portée d'un débuta
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 0 | 6 |
-| Créer en équipe | 1 | 0 | 4 |
+| Créer en équipe | 2 | 0 | 3 |
 <!-- /avancement -->
 
 « En cours » compte aussi ce qui est codé et attend une mesure ou un essai. Chaque phase a sa carte, avec ce qui reste à faire, dans le [tableau de la feuille de route](https://github.com/users/ThomasGJack/projects/2). Le détail est dans [`ROADMAP.md`](ROADMAP.md), et les nouveautés dans le [journal des versions](CHANGELOG.md).

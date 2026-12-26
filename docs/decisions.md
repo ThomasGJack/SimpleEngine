@@ -3433,3 +3433,19 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `argon2` (mots de passe), `instant-acme` (certificat public), `x509-parser` (date d'expiration), `qrcodegen` (code à scanner avec le téléphone), `sha1` (imposé par les applications de double authentification). Toutes en Rust.
 
 **Limites.** Le certificat public a été essayé avec un serveur d'essai de l'autorité (Pebble), pas encore avec Let's Encrypt. Un certificat pour une adresse IP dure six jours et se renouvelle seul : le port 443 doit rester ouvert.
+
+## Projet partagé (phase 222) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Rangement | Chaque contenu une seule fois, sous son empreinte ; une ligne d'historique par version | Un fichier déjà reçu ne repart jamais, une version tient en quelques octets, et une écriture coupée ne touche rien de ce qui existe |
+| Pas de `se_assets` ici | Le manifeste de la phase 12 reste celui du jeu en ligne ; `se_team::share` a le sien | Le premier distribue des assets, dans un sens. Ici tout le projet voyage, dans les deux sens, avec un auteur et des conflits |
+| Conflits | La première version reçue reste en place ; l'autre va dans `conflits/<date> <nom>/`, partagée elle aussi | Rien à choisir dans l'urgence, rien de perdu. Hors de `assets/` et `resources/` : le jeu ne charge pas un script en double |
+| Suppression contre modification | La modification l'emporte | Un fichier de trop se retire en un geste, un travail perdu non |
+| Versions | Tout l'envoi passe, ou rien ; revenir en arrière ajoute une version | Personne ne reçoit une moitié de changement, et l'on peut toujours revenir du retour |
+| Historique jamais effacé | Aucune purge automatique. Seuls les contenus que plus aucun projet ni aucune sauvegarde gardée ne cite partent, après 7 jours | Un projet sans son passé ne permet plus de revenir en arrière. Le prix : la place prise sur le disque du serveur |
+| Ce qui n'est pas partagé | Fichiers cachés (sauf `.gitignore` et `.gitattributes`), `dist/`, `target/`, fichiers temporaires, raccourcis | Propres à un PC ou refaits tout seuls ; certains réglages d'outils lancent des programmes à l'ouverture |
+| Secrets | Repérés au nom et au contenu, signalés avant l'envoi. Un `.zip` est ouvert par le serveur : ses secrets sont signalés avant d'entrer dans le projet, mais l'archive a déjà fait le trajet | Le navigateur ne sait pas ouvrir un `.zip` sans une bibliothèque de plus. Le dossier, lui, est vérifié sur place |
+| IA et secrets | Une IA ne peut pas accepter l'envoi d'un tel fichier | C'est à la personne de décider |
+| Sauvegarde du jour | Comptes et historiques seulement ; le contenu des fichiers reste dans `objets/`, à l'abri du ménage. La sauvegarde **téléchargée** contient tout, la copie S3 envoie chaque contenu une fois | Recopier 5 Go chaque jour pendant 14 jours remplirait le disque |
+| Version du moteur | Comparée sur ses deux premiers nombres (0.3). Un chef de projet la fait monter depuis le panneau | Une correction ne change pas les fichiers ; une version, parfois |

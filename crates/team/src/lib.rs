@@ -5,16 +5,21 @@
 //!
 //! - [`roles`] : ce qu'un compte peut faire, projet par projet.
 //! - [`client`] : accès au serveur depuis l'éditeur, certificat vérifié par empreinte.
+//! - [`share`] : fichiers partagés d'un projet, règles communes au serveur et à l'éditeur.
+//! - [`sync`] : copie d'un projet sur ce PC et ses échanges avec le serveur.
 //! - [`Team`] (feature `server`) : comptes, projets, rôles, journal. **Toutes les permissions
 //!   sont vérifiées ici**, jamais dans le panneau ni dans l'éditeur.
 //! - [`TeamServer`] (feature `server`) : HTTPS, routes `/v1/…` et panneau web.
 //!
 //! Tout est rangé dans des fichiers lisibles : `equipe.json` (comptes, rôles, projets),
-//! `sessions.json`, `journal.jsonl`, `projets/<id>/` et `sauvegardes/`. Aucun mot de passe,
+//! `sessions.json`, `journal.jsonl`, `projets/<id>/` (historique), `objets/` (contenu des
+//! fichiers) et `sauvegardes/`. Aucun mot de passe,
 //! jeton ou code n'y est écrit en clair.
 
 pub mod client;
 pub mod roles;
+pub mod share;
+pub mod sync;
 
 #[cfg(feature = "server")]
 mod acme;
@@ -24,6 +29,8 @@ mod backup;
 mod config;
 #[cfg(feature = "server")]
 mod guard;
+#[cfg(feature = "server")]
+mod repo;
 #[cfg(feature = "server")]
 mod secret;
 #[cfg(feature = "server")]
@@ -41,6 +48,8 @@ mod totp;
 pub use backup::{BackupInfo, KEEP_DAYS};
 #[cfg(feature = "server")]
 pub use config::{CONFIG_FILE, TeamConfig, TlsMode};
+#[cfg(feature = "server")]
+pub use repo::{Piece, Version};
 #[cfg(feature = "server")]
 pub use server::TeamServer;
 #[cfg(feature = "server")]
@@ -84,6 +93,9 @@ pub enum TeamError {
     /// Compte, projet, rôle ou sauvegarde inconnu.
     #[error("{0}")]
     NotFound(String),
+    /// Quelqu'un d'autre est passé avant : relire, puis recommencer.
+    #[error("{0}")]
+    Conflict(String),
     /// Trop d'essais : attendre.
     #[error("trop d'essais ratés : réessayer dans {seconds} s")]
     TooMany {
@@ -124,7 +136,7 @@ impl TeamError {
 }
 
 /// SHA-256 en hexadécimal.
-pub(crate) fn sha256_hex(data: &[u8]) -> String {
+pub fn sha256_hex(data: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     hex(&Sha256::digest(data))
 }

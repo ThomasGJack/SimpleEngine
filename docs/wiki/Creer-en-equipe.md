@@ -1,9 +1,9 @@
 # Créer en équipe
 
-À la fin de cette page, ton équipe aura son propre serveur : un panneau web, un compte par personne, et des droits réglés projet par projet.
+À la fin de cette page, ton équipe aura son propre serveur : un panneau web, un compte par personne, des droits réglés projet par projet, et les mêmes fichiers chez tout le monde.
 
 > [!NOTE]
-> Prévu pour la version 0.3. Le serveur gère aujourd'hui les comptes, les rôles, les projets et les sauvegardes. Le partage des fichiers et la modification en direct arrivent dans les étapes suivantes. D'ici là, la fenêtre **Collaboration** permet déjà de modifier une scène à plusieurs.
+> Prévu pour la version 0.3. Le serveur gère aujourd'hui les comptes, les rôles, les sauvegardes, les fichiers des projets et leur historique. Voir les autres modifier la même scène en direct arrive dans l'étape suivante. D'ici là, la fenêtre **Collaboration** permet déjà de modifier une scène à plusieurs.
 
 ## Installer le serveur
 
@@ -47,15 +47,44 @@ Avec un compte existant, l'adresse, le port, le nom et le mot de passe suffisent
 
 La page **Rôles** en ajoute d'autres. Un rôle « Graphiste » peut par exemple modifier seulement `models/` et les images. Une personne ne voit que les projets partagés avec elle.
 
+## Partager un projet
+
+**Un projet qui est déjà sur ton PC** part de deux façons, pour le même résultat :
+
+- dans l'éditeur, **Fichier > Serveur d'équipe… > Envoyer ce projet…** ;
+- dans le panneau, **Importer un projet**, puis le dossier du projet ou une archive `.zip`.
+
+Avant l'envoi, tu vois ce qui part et ce qui reste : les fichiers cachés (dont `.git`), `dist/` et les fichiers temporaires ne sont jamais partagés. Un fichier qui ressemble à un secret (clé, mot de passe, jeton) est signalé et ne part que si tu le coches. Le dossier d'origine reste à sa place. Un projet du serveur qui a déjà des fichiers n'est jamais écrasé. Si la connexion coupe, l'envoi reprend où il en était.
+
+**Un projet de l'équipe** s'ouvre depuis la même fenêtre, avec **Ouvrir ce projet**. Ses fichiers arrivent dans ton dossier de projets.
+
+Ensuite, tu travailles comme d'habitude. À chaque enregistrement, et toutes les 15 secondes, seuls les fichiers changés s'échangent. Une scène ou un script ouvert avec des changements pas encore enregistrés n'est jamais remplacé sous tes yeux.
+
+| Situation | Ce qui se passe |
+|---|---|
+| Hors ligne | Tu continues sur ta copie. Tout part au retour du serveur |
+| Le même fichier a changé chez deux personnes | La version arrivée la première reste en place. L'autre est rangée dans `conflits/`, avec la date et le nom de son auteur, et tout le monde la reçoit |
+| Supprimé d'un côté, modifié de l'autre | La version modifiée reste |
+| Ton rôle ne permet pas de modifier un fichier | Ton changement reste sur ton PC, et la fenêtre le dit |
+| Ton éditeur n'a pas la version du projet | Le projet ne s'ouvre pas, et le message dit lequel mettre à jour. Un chef de projet passe le projet à la nouvelle version depuis le panneau |
+
+**Revenir en arrière :** **Historique du projet**, dans l'éditeur ou le panneau, dit qui a changé quoi. Une version peut recevoir un nom (« Démo du lundi »). Revenir à l'une d'elles crée une nouvelle version : rien n'est perdu. Le panneau remet aussi un seul fichier.
+
 ## Et les IA ?
 
 L'IA de chacun a au plus les droits de sa personne. Dans **Mon compte**, tu peux la limiter à la lecture ou lui couper l'accès. Elle ne gère jamais les comptes ni le serveur. Ne lui donne pas ton mot de passe : elle n'en a pas besoin, et la fenêtre de l'éditeur suffit.
 
-« Quels projets partage mon équipe ? » marche dès que tu es connecté (outil `team_status`).
+Quelques phrases qui marchent dès que tu es connecté :
+
+- « Quels projets partage mon équipe ? » (`team_status`)
+- « Envoie ce projet à l'équipe. » (`team_project_send`) Elle te montre d'abord ce qui partirait. Un fichier qui ressemble à un secret, c'est toi qui décides, dans la fenêtre.
+- « Ouvre La forêt perdue. » (`team_project_open`)
+- « Envoie mon travail en disant que le pont est fini. » (`team_sync`)
+- « Qui a changé la scène du village ? Reviens à la version d'hier. » (`team_history`, `team_restore`, `team_version_name`)
 
 ## Sauvegarder et restaurer
 
-Le serveur se sauvegarde chaque jour et garde 14 sauvegardes. La page **Serveur** en fait une de plus, en télécharge une, ou restaure tout ou un seul projet. Garde de temps en temps une copie ailleurs que sur ce serveur.
+Le serveur se sauvegarde chaque jour et garde 14 sauvegardes. La page **Serveur** en fait une de plus, en télécharge une, ou restaure tout ou un seul projet. Garde de temps en temps une copie téléchargée ailleurs que sur ce serveur : elle contient aussi tous les fichiers des projets et suffit à repartir sur une autre machine.
 
 Sur le serveur, en ligne de commande :
 

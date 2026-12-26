@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use editor::headless::HeadlessEditor;
 use editor::state::EditorState;
-use editor::team::TeamLink;
+use editor::team::{Entry, TeamLink};
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton, Pos2};
 use se_mcp::ToolContent;
@@ -244,5 +244,217 @@ fn the_assistant_opens_filled_but_launches_nothing() {
     assert!(place(&e, "Installer par ssh").is_some());
     capture(&mut e, "editeur-05-assistant");
     drop(e);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let to = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), to).unwrap();
+        }
+    }
+}
+
+/// Éditeur d'une personne, sur son propre PC (son propre dossier), déjà connectée.
+fn at_home(dir: &Path, server: &TeamServer, project: Option<&Path>, name: &str) -> HeadlessEditor {
+    let mut e = editor(dir);
+    e.state.projects_dir = dir.join("projets");
+    if let Some(project) = project {
+        e.state.open_project(project).unwrap();
+    }
+    let address = se_team::client::ServerAddress::parse(&server.addr().to_string()).unwrap();
+    e.state.team.enter(
+        address,
+        server.fingerprint().to_owned(),
+        Entry::Account(name.into(), PASSWORD.into(), String::new()),
+    );
+    until(&mut e, "connexion", |e| e.state.team.view().is_some());
+    e
+}
+
+fn json_of(s: &mut EditorState, name: &str, args: Value) -> Value {
+    serde_json::from_str(&tool(s, name, args).unwrap()).unwrap()
+}
+
+/// Échange tout de suite, et attend que l'éditeur ait pris le résultat en compte.
+fn exchange(e: &mut HeadlessEditor) -> Value {
+    let (send, receive) = std::sync::mpsc::channel();
+    let reply = Box::new(move |r| send.send(r).unwrap());
+    e.state.team_sync("", true, true, Some(reply)).unwrap();
+    let start = Instant::now();
+    let out: Result<String, String> = loop {
+        e.frame().unwrap();
+        if let Ok(out) = receive.try_recv() {
+            break out;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "échange trop long"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    until(e, "échange", |e| e.state.team.files.progress().is_none());
+    serde_json::from_str(&out.unwrap()).unwrap()
+}
+
+/// Validation phase 222 dans l'éditeur : un projet de ce PC part à l'équipe, s'ouvre sur un autre
+/// PC, et les changements passent tout seuls, sans jamais remplacer un travail non enregistré.
+#[test]
+fn a_project_goes_to_the_team_and_opens_elsewhere() {
+    let dir = std::env::temp_dir().join(format!("se_equipe_partage_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (server, admin) = server(&dir.join("serveur"));
+    let made = post(&admin, "/accounts", json!({ "name": "Léa" }));
+    TeamClient::connect(admin.address(), server.fingerprint())
+        .unwrap()
+        .accept(made["code"].as_str().unwrap(), PASSWORD, "essai")
+        .unwrap();
+
+    let game = dir.join("pc-thomas/Attrape étoiles");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/attrape-etoiles");
+    copy_dir(&example, &game);
+    std::fs::write(game.join("prod.env"), "MOT_DE_PASSE=1").unwrap();
+    let mut a = at_home(&dir.join("pc-thomas"), &server, Some(&game), "Thomas");
+    // L'IA de Thomas lit ce qui partirait, mais ne décide pas pour un secret.
+    let early = tool(&mut a.state, "team_project_send", json!({ "send": true }));
+    assert!(early.unwrap_err().contains("lire d'abord"));
+    let report = json_of(&mut a.state, "team_project_send", json!({}));
+    assert_eq!(report["suspects"][0]["path"], "prod.env", "{report}");
+    until(&mut a, "liste", |e| e.state.team.files.report.is_some());
+    let refused = tool(&mut a.state, "team_project_send", json!({ "send": true })).unwrap_err();
+    assert!(refused.contains("seule la personne"), "{refused}");
+
+    a.state.team.files.report = None;
+    a.ui.team.open = true;
+    a.frames(4).unwrap();
+    click(&mut a, "Envoyer ce projet…");
+    until(&mut a, "liste", |e| {
+        place(e, "Envoyer à l'équipe").is_some()
+    });
+    capture(&mut a, "editeur-06-envoyer");
+    click(&mut a, "Envoyer à l'équipe");
+    until(&mut a, "premier envoi", |e| {
+        e.state.team.files.last.is_some() && e.state.team.files.progress().is_none()
+    });
+    capture(&mut a, "editeur-07-partage");
+    let last = a.state.team.files.last.clone().unwrap();
+    assert_eq!(last.version, 1);
+    assert_eq!(last.kept_here[0].path, "prod.env");
+
+    let projects = admin.get("/projects").unwrap();
+    let id = projects["projects"][0]["id"].as_str().unwrap().to_owned();
+    admin
+        .call(
+            "PUT",
+            &format!("/projects/{id}/members/l%C3%A9a"),
+            Some(&json!({ "role": "developpeur" })),
+        )
+        .unwrap();
+    let mut b = at_home(&dir.join("pc-lea"), &server, None, "Léa");
+    b.ui.team.open = true;
+    b.frames(4).unwrap();
+    click(&mut b, "Ouvrir ce projet");
+    until(&mut b, "projet ouvert", |e| e.state.project.is_some());
+    let theirs = b.state.team_dir().unwrap();
+    assert!(theirs.starts_with(dir.join("pc-lea/projets")));
+    assert!(!theirs.join("prod.env").exists());
+    let scene_a = a.state.scene_path.clone().unwrap();
+    let scene_b = b.state.scene_path.clone().unwrap();
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap();
+    assert_eq!(read(&scene_a), read(&scene_b));
+
+    // Thomas ajoute un objet et enregistre : il apparaît chez Léa, scène ouverte.
+    let add = |e: &mut HeadlessEditor, name: &str| {
+        tool(&mut e.state, "create_entity", json!({ "name": name })).unwrap();
+        e.frames(2).unwrap();
+    };
+    let shows = |e: &mut HeadlessEditor, name: &str| {
+        tool(&mut e.state, "query_entities", json!({}))
+            .unwrap()
+            .contains(name)
+    };
+    add(&mut a, "Phare de Thomas");
+    a.state.save_scene();
+    until(&mut a, "envoi après Ctrl+S", |e| {
+        e.state
+            .team
+            .files
+            .last
+            .as_ref()
+            .is_some_and(|o| o.version == 2)
+    });
+    exchange(&mut b);
+    assert!(shows(&mut b, "Phare de Thomas"));
+
+    // Léa a un travail pas encore enregistré : rien ne bouge sous ses yeux.
+    add(&mut b, "Barque de Léa");
+    add(&mut a, "Pont de Thomas");
+    a.state.save_scene();
+    exchange(&mut a);
+    let out = exchange(&mut b);
+    assert_eq!(out["waiting"].as_array().unwrap().len(), 1, "{out}");
+    assert!(shows(&mut b, "Barque de Léa") && !shows(&mut b, "Pont de Thomas"));
+    // Elle enregistre : les deux versions sont gardées.
+    b.state.save_scene();
+    let out = exchange(&mut b);
+    let copy = theirs.join(out["conflicts"][0]["my_version"].as_str().unwrap());
+    assert!(read(&copy).contains("Barque de Léa"));
+    assert!(read(&scene_b).contains("Pont de Thomas"));
+    assert!(shows(&mut b, "Pont de Thomas") && !shows(&mut b, "Barque de Léa"));
+    exchange(&mut a);
+    assert!(
+        a.state
+            .team_dir()
+            .unwrap()
+            .join(out["conflicts"][0]["my_version"].as_str().unwrap())
+            .exists()
+    );
+
+    // Historique : nommer, revenir en arrière. Léa n'en a pas le droit, l'administrateur si.
+    let named = json!({ "version": 2, "name": "Avec le phare" });
+    tool(&mut b.state, "team_version_name", named).unwrap();
+    let list = json_of(&mut a.state, "team_history", json!({}));
+    assert_eq!(list["versions"][2]["label"], "Avec le phare", "{list}");
+    let back = json!({ "version": 2 });
+    let refused = tool(&mut b.state, "team_restore", back.clone()).unwrap_err();
+    assert!(refused.contains("ne permet pas"), "{refused}");
+    a.frames(3).unwrap();
+    click(&mut a, "Historique du projet");
+    until(&mut a, "historique", |e| {
+        e.state.team.files.history.is_some()
+    });
+    capture(&mut a, "editeur-08-historique");
+    tool(&mut a.state, "team_restore", back).unwrap();
+    until(&mut a, "retour reçu", |e| {
+        e.state
+            .team
+            .files
+            .last
+            .as_ref()
+            .is_some_and(|o| o.version == 5)
+    });
+    assert!(shows(&mut a, "Phare de Thomas") && !shows(&mut a, "Pont de Thomas"));
+
+    // Hors ligne : l'éditeur continue, et le dit une fois.
+    let status = json_of(&mut a.state, "team_status", json!({}));
+    assert_eq!(
+        status["files"]["shared"]["project"],
+        id.as_str(),
+        "{status}"
+    );
+    drop(server);
+    until(&mut a, "éditeur libre", |e| {
+        e.state.team.files.progress().is_none()
+    });
+    add(&mut a, "Hors ligne");
+    a.state.save_scene();
+    until(&mut a, "hors ligne", |e| e.state.team.files.error.is_some());
+    assert!(!a.state.has_unsaved_changes());
+    drop((a, b));
     std::fs::remove_dir_all(&dir).unwrap();
 }

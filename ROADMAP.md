@@ -21,7 +21,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 0 | 6 |
-| Créer en équipe | 1 | 0 | 4 |
+| Créer en équipe | 2 | 0 | 3 |
 
 **En cours**
 
@@ -1892,7 +1892,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - un serveur effacé puis restauré depuis une sauvegarde retrouve ses comptes et ses projets.
 - **Fait (26 décembre 2026) :** Ubuntu 24.04 neuf avec systemd, dans un conteneur et avec l'archive sur le réseau local : 1,5 s de la commande au panneau ouvert ; sur Internet s'ajoute le téléchargement (environ 7 Mo). Chaque case du tableau est testée par des demandes directes (`crates/team/tests/permissions.rs`), la restauration sur un serveur effacé aussi (`serveur.rs`, puis avec le vrai script d'installation). Fenêtre et outils MCP essayés avec un vrai serveur (`crates/editor/tests/equipe.rs`). Certificat public obtenu d'une autorité d'essai ; reste à le voir délivré par Let's Encrypt sur un serveur en ligne.
 
-### [ ] Phase 222 — Projet partagé
+### [x] Phase 222 — Projet partagé
 - **Vague :** feuille de route 3, version 0.3 (après la phase 221)
 - **Pourquoi :** `se_collab` ne partage pas les fichiers : scripts, images, sons et modèles restent sur chaque PC.
 - **Déjà là, à réutiliser :** manifeste par empreinte, différences et cache de `se_assets` (12), fiches `.semeta` (133).
@@ -1909,6 +1909,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - un projet de 5 Go s'ouvre sur un second PC, identique fichier par fichier ;
   - une coupure pendant l'envoi reprend sans recommencer ni abîmer un fichier ;
   - deux PC modifient le même fichier hors ligne et aucune des deux versions n'est perdue.
+- **Fait (26 décembre 2026) :** un projet de 6 Go (30 045 fichiers) envoyé puis ouvert dans un second dossier, avec trois coupures à l'aller et trois au retour, est identique fichier par fichier (essai `gros_projet`, serveur et les deux copies sur la même machine : 66 s et 53 s ; le réseau s'y ajoute). Même copie par le panneau et par l'éditeur, reprise, et deux versions gardées : `crates/team/tests/projets.rs`. Panneau essayé dans Chromium avec le serveur arrêté en plein envoi ; fenêtre et outils MCP avec deux éditeurs et un vrai serveur (`crates/editor/tests/equipe.rs`). Reste à voir : deux PC réels sur Internet, et Windows.
 
 ### [ ] Phase 223 — Travail en direct, réservations et « Qui fait quoi »
 - **Vague :** feuille de route 3, version 0.3 (après la phase 222)

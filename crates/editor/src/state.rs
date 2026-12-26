@@ -856,7 +856,7 @@ impl EditorState {
     }
 
     /// La scène affichée n'est dans aucun fichier : elle reste « non enregistrée ».
-    fn mark_unsaved(&mut self) {
+    pub(crate) fn mark_unsaved(&mut self) {
         // Valeurs que la révision n'atteint jamais.
         self.saved_state = u64::MAX;
         self.autosaved_revision = u64::MAX;
@@ -973,6 +973,8 @@ impl EditorState {
         self.saved_state = self.history.state();
         self.autosaved_revision = self.history.revision();
         self.last_autosave = Instant::now();
+        // Phase 222 : ce qui vient d'être enregistré part chez l'équipe sans attendre.
+        self.team.files.soon();
     }
 
     /// Fichier de sauvegarde automatique de la scène ouverte (ou de la scène sans titre).

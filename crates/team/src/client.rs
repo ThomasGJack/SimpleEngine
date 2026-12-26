@@ -21,6 +21,8 @@ use crate::{ACTOR_HEADER, API_VERSION, DEFAULT_PORT, INTERNAL_NAME, TeamError, s
 type Res<T> = Result<T, TeamError>;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Réponse gardée en mémoire au plus (liste des fichiers d'un gros projet).
+const MAX_REPLY: u64 = 64 << 20;
 
 fn network(e: impl std::fmt::Display) -> TeamError {
     TeamError::Network(e.to_string())
@@ -327,7 +329,11 @@ impl TeamClient {
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_connect(Some(TIMEOUT))
-            .timeout_global(Some(Duration::from_secs(60)))
+            // Un morceau de 8 Mo doit passer sur une connexion lente ; un serveur muet, lui, est
+            // abandonné plus tôt.
+            .timeout_global(Some(Duration::from_secs(3600)))
+            .timeout_send_body(Some(Duration::from_secs(600)))
+            .timeout_recv_response(Some(Duration::from_secs(120)))
             .build();
         let client = Self {
             agent: ureq::Agent::with_parts(
@@ -349,6 +355,12 @@ impl TeamClient {
             )));
         }
         Ok(client)
+    }
+
+    /// Adresse du serveur.
+    #[must_use]
+    pub fn address(&self) -> &ServerAddress {
+        &self.address
     }
 
     /// Reprend une connexion enregistrée.
@@ -433,6 +445,56 @@ impl TeamClient {
     /// # Errors
     /// Le message du serveur, tel quel, ou une erreur de réseau.
     pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Res<Value> {
+        let text = body.map(Value::to_string);
+        let body = text.as_ref().map(|t| ("application/json", t.as_bytes()));
+        let bytes = self.read(self.request(method, path, body)?)?;
+        Ok(serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// Envoie des octets (morceau ou lot de fichiers).
+    ///
+    /// # Errors
+    /// Voir [`Self::call`].
+    pub fn send_bytes(&self, method: &str, path: &str, bytes: &[u8]) -> Res<Value> {
+        let body = Some(("application/octet-stream", bytes));
+        let reply = self.read(self.request(method, path, body)?)?;
+        Ok(serde_json::from_slice(&reply).unwrap_or(Value::Null))
+    }
+
+    /// Demande un lot de petits fichiers.
+    ///
+    /// # Errors
+    /// Voir [`Self::call`].
+    pub fn fetch_lot(&self, path: &str, body: &Value) -> Res<Vec<u8>> {
+        let text = body.to_string();
+        self.read(self.request("POST", path, Some(("application/json", text.as_bytes())))?)
+    }
+
+    /// Ouvre un gros fichier, à lire au fur et à mesure.
+    ///
+    /// # Errors
+    /// Voir [`Self::call`].
+    pub fn open_stream(&self, path: &str) -> Res<impl Read + use<>> {
+        Ok(self.request("GET", path, None)?.into_body().into_reader())
+    }
+
+    fn read(&self, mut response: ureq::http::Response<ureq::Body>) -> Res<Vec<u8>> {
+        let mut bytes = Vec::new();
+        response
+            .body_mut()
+            .as_reader()
+            .take(MAX_REPLY)
+            .read_to_end(&mut bytes)
+            .map_err(|e| network(format!("serveur {} : {e}", self.address)))?;
+        Ok(bytes)
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<(&str, &[u8])>,
+    ) -> Res<ureq::http::Response<ureq::Body>> {
         let mut request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.base));
@@ -443,11 +505,11 @@ impl TeamClient {
             request = request.header(ACTOR_HEADER, "ia");
         }
         let lost = |e: ureq::Error| network(format!("serveur {} : {e}", self.address));
-        let mut response = match body {
-            Some(b) => {
+        let response = match body {
+            Some((kind, bytes)) => {
                 let request = request
-                    .header("Content-Type", "application/json")
-                    .body(b.to_string())
+                    .header("Content-Type", kind)
+                    .body(bytes)
                     .map_err(network)?;
                 self.agent.run(request)
             }
@@ -455,17 +517,10 @@ impl TeamClient {
         }
         .map_err(lost)?;
         let status = response.status().as_u16();
-        let mut text = String::new();
-        response
-            .body_mut()
-            .as_reader()
-            .take(16 << 20)
-            .read_to_string(&mut text)
-            .map_err(|e| network(format!("serveur {} : {e}", self.address)))?;
-        let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if status < 300 {
-            return Ok(value);
+            return Ok(response);
         }
+        let value: Value = serde_json::from_slice(&self.read(response)?).unwrap_or(Value::Null);
         let message = value["error"]
             .as_str()
             .map_or_else(|| format!("réponse {status} du serveur"), str::to_owned);
@@ -473,6 +528,7 @@ impl TeamClient {
             401 => TeamError::SignedOut(message),
             403 => TeamError::Forbidden(message),
             404 => TeamError::NotFound(message),
+            409 => TeamError::Conflict(message),
             429 => TeamError::TooMany {
                 seconds: value["seconds"].as_u64().unwrap_or(60),
             },

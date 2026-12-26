@@ -783,6 +783,7 @@ impl EditorUi {
         self.ai_link_window(ui.ctx(), state);
         self.deploy.show(ui.ctx(), state);
         self.players.show(ui.ctx(), state);
+        state.team.files.editing = self.code.unsaved_file(state);
         self.team.show(ui.ctx(), state);
         self.collab.show(ui.ctx(), state);
         if self.show_shortcuts {

@@ -13,8 +13,19 @@ use se_team::TeamError;
 use se_team::client::{Invitation, SavedConnection, ServerAddress, TeamClient, probe};
 use serde_json::{Map, Value, json};
 
+use crate::team_files::{Access, TeamFiles};
+
 /// Outils MCP dont la réponse vient du serveur d'équipe.
-pub const ONLINE_TOOLS: [&str; 2] = ["team_status", "team_project_create"];
+pub const ONLINE_TOOLS: [&str; 8] = [
+    "team_status",
+    "team_project_create",
+    "team_project_open",
+    "team_project_send",
+    "team_sync",
+    "team_history",
+    "team_restore",
+    "team_version_name",
+];
 /// Script d'installation, joint à chaque version publiée.
 pub const INSTALL_URL: &str =
     "https://github.com/ThomasGJack/SimpleEngine/releases/latest/download/equipe.sh";
@@ -76,6 +87,8 @@ pub struct TeamLink {
     pub ask: Ask,
     /// Ouverture demandée par un outil MCP.
     pub open: Option<OpenTeam>,
+    /// Fichiers du projet ouvert (phase 222).
+    pub files: TeamFiles,
 }
 
 fn this_device() -> String {
@@ -160,7 +173,20 @@ impl TeamLink {
             error,
             ask: Ask::Nothing,
             open: None,
+            files: TeamFiles::default(),
         }
+    }
+
+    /// De quoi parler au serveur depuis un autre fil.
+    pub(crate) fn access(&self, ai: bool) -> Option<Access> {
+        Some(Access::new(self.client.clone(), self.saved.clone()?, ai))
+    }
+
+    /// La connexion ne répond plus : la prochaine demande en ouvre une autre, et dit si le jeton
+    /// ne vaut plus rien.
+    pub(crate) fn lost_connection(&mut self) {
+        self.client = None;
+        self.read_at = None;
     }
 
     /// Serveur et compte gardés.
@@ -356,10 +382,12 @@ impl TeamLink {
 
     /// Répond à un outil de [`ONLINE_TOOLS`] sur un autre fil. Les demandes sont signalées au
     /// serveur comme venant d'une IA, qui a au plus les droits que la personne lui laisse.
+    /// `files` : partage du projet ouvert, joint à `team_status`.
     pub fn answer(
         &self,
         tool: &str,
         args: &Map<String, Value>,
+        files: Value,
         reply: impl FnOnce(Result<String, String>) + Send + 'static,
     ) {
         let Some(saved) = self.saved.clone() else {
@@ -386,6 +414,7 @@ impl TeamLink {
             }
             let mut view = read(&client)?;
             view["server"] = json!(saved.address.to_string());
+            view["files"] = files;
             view["panel"] = json!(format!("https://{}/", saved.address));
             Ok(view)
         };

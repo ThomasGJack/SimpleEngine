@@ -90,7 +90,7 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "team_status",
-            description: "Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun. Erreur si la personne n'est pas connectée.",
+            description: "Serveur d'équipe auquel cet éditeur est relié : adresse et panneau web, compte, droits laissés à l'IA, et projets visibles avec le rôle, les permissions et les fichiers permis dans chacun. `files` : partage du projet ouvert, échange en cours et son avancement, dernier résultat (envoyés, reçus, conflits, gardés ici). Erreur si la personne n'est pas connectée.",
             schema: object(json!({})),
             permission: Permission::Read,
             hints: ToolHints::READ.online(),
@@ -111,6 +111,67 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             }, "required": ["name"] }),
             permission: Permission::Scenes,
             hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_project_send",
+            description: "Partage le projet ouvert avec l'équipe, en deux temps. Sans `send` : dit ce qui partirait (fichiers, taille, laissés de côté, ressemblant à un secret), sans rien envoyer. Avec `send: true` : l'envoie dans le projet `name` du serveur (défaut : nom du projet), créé s'il n'existe pas, refusé s'il a déjà des fichiers. Un fichier qui ressemble à un secret bloque l'envoi : seule la personne peut décider, dans la fenêtre. Ensuite les changements s'échangent tout seuls.",
+            schema: object(json!({
+                "name": { "type": "string" },
+                "send": { "type": "boolean" }
+            })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_project_open",
+            description: "Ouvre dans l'éditeur le projet `project` (identifiant ou nom, voir team_status) du serveur d'équipe. Ses fichiers arrivent dans un nouveau dossier de `parent` (défaut : dossier des projets) ; s'il est déjà sur ce PC, il se met à jour. Un gros projet continue après la réponse : suivre avec team_status.",
+            schema: json!({ "type": "object", "properties": {
+                "project": { "type": "string" },
+                "parent": { "type": "string" }
+            }, "required": ["project"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::SET.online(),
+        },
+        ToolDef {
+            name: "team_sync",
+            description: "Échange tout de suite les changements enregistrés du projet ouvert avec l'équipe (sinon : toutes les 15 s). `message` : phrase qui décrit le travail, gardée dans l'historique. Renvoie ce qui est parti, arrivé, ce qui reste ici et pourquoi, et les conflits : si un fichier a changé des deux côtés, celui de l'équipe est en place et le nôtre est gardé dans `my_version`.",
+            schema: object(json!({ "message": { "type": "string" } })),
+            permission: Permission::Scenes,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_history",
+            description: "Versions du projet partagé, la plus récente d'abord : numéro, date (secondes Unix), auteur, IA ou non, message, nom, fichiers changés. `project` (défaut : projet ouvert), `path` pour un seul fichier, `limit` (défaut 20), `before` pour continuer plus loin.",
+            schema: object(json!({
+                "project": { "type": "string" },
+                "path": { "type": "string" },
+                "limit": { "type": "integer" },
+                "before": { "type": "integer" }
+            })),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_restore",
+            description: "Remet le projet partagé, ou seulement les fichiers `paths`, comme à la version `version`, pour toute l'équipe. C'est une nouvelle version : rien n'est perdu, et l'on peut revenir en avant. Demande la permission « revenir en arrière ».",
+            schema: json!({ "type": "object", "properties": {
+                "version": { "type": "integer" },
+                "paths": { "type": "array", "items": { "type": "string" } },
+                "project": { "type": "string" }
+            }, "required": ["version"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::OVERWRITE.online(),
+        },
+        ToolDef {
+            name: "team_version_name",
+            description: "Donne le nom `name` à la version `version` du projet partagé, pour la retrouver (ex. « Démo du lundi »). Nom vide : le retire.",
+            schema: json!({ "type": "object", "properties": {
+                "version": { "type": "integer" },
+                "name": { "type": "string" },
+                "project": { "type": "string" }
+            }, "required": ["version", "name"] }),
+            permission: Permission::Scenes,
+            hints: ToolHints::SET.online(),
         },
         ToolDef {
             name: "team_install_command",
@@ -1368,9 +1429,15 @@ impl EditorState {
             // La réponse arrive du serveur : l'éditeur ne l'attend pas.
             let asked = match understood {
                 Ok(()) => {
-                    self.team.answer(&tool, &args, move |result| {
+                    let send = move |result: Result<String, String>| {
                         let _ = reply.send(result.map(|s| vec![se_mcp::ToolContent::Text(s)]));
-                    });
+                    };
+                    if crate::team_files::FILE_TOOLS.contains(&tool.as_str()) {
+                        self.team_files_tool(&tool, &args, Box::new(send));
+                    } else {
+                        let files = self.team_files_json();
+                        self.team.answer(&tool, &args, files, send);
+                    }
                     Ok("demandé au serveur d'équipe".to_owned())
                 }
                 Err(e) => {
