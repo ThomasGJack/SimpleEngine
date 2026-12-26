@@ -21,14 +21,15 @@ fn down13(uv: vec2<f32>) -> vec3<f32> {
 // Première réduction : ne garde que ce qui dépasse le seuil (genou doux), sans « lucioles ».
 @fragment
 fn fs_prefilter(in: FsIn) -> @location(0) vec4<f32> {
-    let c = min(down13(in.uv), vec3<f32>(64.0));
+    let white = post.grading_highlights.w;
+    let c = min(down13(in.uv) / white, vec3<f32>(64.0));
     let l = max(max(c.r, c.g), c.b);
     let threshold = post.bloom.y;
     let knee = threshold * 0.5;
     let soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
     let contrib = max(soft * soft / (4.0 * knee + 1e-4), l - threshold) / max(l, 1e-4);
     let weighted = c * max(contrib, 0.0);
-    return vec4<f32>(weighted / (1.0 + luma(weighted) * 0.1), 1.0);
+    return vec4<f32>(weighted * white / (1.0 + luma(weighted) * 0.1), 1.0);
 }
 
 @fragment

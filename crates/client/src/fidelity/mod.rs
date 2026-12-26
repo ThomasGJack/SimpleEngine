@@ -5,6 +5,7 @@ pub mod images;
 pub mod keys;
 pub mod light;
 pub mod pour;
+pub mod room;
 pub mod speed;
 
 use std::path::{Path, PathBuf};

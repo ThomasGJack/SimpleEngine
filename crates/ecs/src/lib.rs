@@ -69,6 +69,7 @@ mod player_view;
 mod real_material;
 mod registry;
 mod removals;
+mod light_meter;
 mod render_settings;
 mod rope;
 mod scatter;
@@ -151,8 +152,9 @@ pub use player_view::PlayerView;
 pub use real_material::RealMaterial;
 pub use registry::{ComponentRegistry, ComponentWatch, DecodedComponent, SerializedComponents};
 pub use removals::{RemovalsForgotten, forget_removals};
+pub use light_meter::{LightMeter, LightProbeRequest, LightReading};
 pub use render_settings::{
-    AntiAliasingMode, BloomOverride, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
+    AntiAliasingMode, BloomOverride, LightScaleMode, ProjectRender, RENDER_FILE, CadenceOverride, ColorGradingOverride, ContactShadowsOverride,
     CullingOverride, DepthOfFieldOverride, ExposureOverride, FrameBudgetOverride, GiOverride,
     LueurModeOption, LueurOverride, MotionBlurOverride, MyriadeOverride, RayTracingOverride,
     ReflectionsOverride, RenderInfo, RenderQuality, RenderSettings, ShadowFilterMode,

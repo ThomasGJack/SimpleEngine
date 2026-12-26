@@ -186,7 +186,7 @@ impl RainRenderer {
         self.counts[0] = total as u32;
         let bright = sky.diffuse_light().dot(Vec3::new(0.2126, 0.7152, 0.0722));
         // De jour une caméra pose un 125e de seconde, de nuit un 60e.
-        let day = (bright / 0.15).clamp(0.0, 1.0);
+        let day = (bright / sky.scale() / 0.15).clamp(0.0, 1.0);
         out.field[0] = slope;
         out.field[1] = 1.0 / (60.0 + 65.0 * day);
         out.field[2] = sky.time.rem_euclid(LOOP);

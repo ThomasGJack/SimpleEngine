@@ -75,6 +75,9 @@ pub struct Sky {
     pub glow: f32,
     /// Astres (phase 211) ; `None` : une belle nuit d'été sans lune, et le clair de lune constant.
     pub heavens: Option<Heavens>,
+    /// Phase 186 : lumière du jour rapportée à celle des lampes. 1 : échelle d'origine, où une
+    /// lampe éclaire [`crate::REAL_DAYLIGHT`] fois trop à côté du soleil. Voir [`Self::scale`].
+    pub daylight: f32,
 }
 
 impl Default for Sky {
@@ -98,11 +101,23 @@ impl Default for Sky {
             living: false,
             glow: 0.0,
             heavens: None,
+            daylight: 1.0,
         }
     }
 }
 
 impl Sky {
+    /// Ce qui multiplie toute la lumière du ciel. La nuit de SE montre déjà ce que voit un œil
+    /// habitué au noir : la vraie échelle du jour la rejoint au crépuscule, pendant que le soleil
+    /// passe de l'horizon à 6° dessous.
+    #[must_use]
+    pub fn scale(&self) -> f32 {
+        let set = ((self.to_sun().y + 0.105) / 0.105).clamp(0.0, 1.0);
+        self.daylight
+            .max(1e-3)
+            .powf(set.max(self.vacuum.clamp(0.0, 1.0)))
+    }
+
     /// Direction vers le soleil (unitaire).
     #[must_use]
     pub fn to_sun(&self) -> Vec3 {
@@ -136,7 +151,7 @@ impl Sky {
 
     /// Lumière de la nuit.
     fn night_light(&self) -> heavens::Night {
-        self.heavens.unwrap_or_default().night()
+        self.heavens.unwrap_or_default().night(self.scale())
     }
 
     /// Lueur du ciel de nuit, déjà fondue au crépuscule, avec celle des villes à l'horizon.
@@ -151,7 +166,7 @@ impl Sky {
             return glow;
         }
         // Les lampes et la lune ne comptent qu'une fois le jour parti.
-        glow * heavens::dusk(self) + heavens::blue_hour(self)
+        glow * heavens::dusk(self) + heavens::blue_hour(self) * self.scale()
     }
 
     /// Intensité de l'éclair à cet instant (0 à 1).
@@ -183,7 +198,7 @@ impl Sky {
         let sun = if self.eclipsed {
             0.0
         } else {
-            atmosphere::SUN_INTENSITY
+            atmosphere::SUN_INTENSITY * self.scale()
         };
         DirectionalLight {
             direction: if v > 0.5 {
@@ -193,7 +208,7 @@ impl Sky {
             },
             color: ground.color.lerp(hue(tint), v),
             intensity: ground.intensity + (sun * tint.max_element() - ground.intensity) * v,
-            ambient: ground.ambient.lerp(Vec3::splat(0.035), v),
+            ambient: ground.ambient.lerp(Vec3::splat(0.035 * self.scale()), v),
             shadows: ground.shadows || v > 0.5 && !self.eclipsed,
         }
     }
@@ -226,7 +241,7 @@ impl Sky {
         let ambient = self.diffuse_light();
         // Un éclair éclaire autant la nuit que le jour.
         let ambient = if self.living {
-            ambient + Vec3::new(0.72, 0.8, 1.0) * self.glow
+            ambient + Vec3::new(0.72, 0.8, 1.0) * (self.glow * self.scale())
         } else {
             ambient
         };
@@ -253,7 +268,12 @@ impl Sky {
         DirectionalLight {
             direction: self.sun_direction,
             color: hue(transmit),
-            intensity: atmosphere::SUN_INTENSITY * day * clouds * gloom * transmit.max_element(),
+            intensity: atmosphere::SUN_INTENSITY
+                * self.scale()
+                * day
+                * clouds
+                * gloom
+                * transmit.max_element(),
             ambient,
             shadows: (self.living || self.cloud_cover < 0.8) && day > 0.05,
         }
@@ -265,7 +285,10 @@ impl Sky {
     #[must_use]
     pub fn diffuse_light(&self) -> Vec3 {
         self.ground_diffuse()
-            .lerp(Vec3::splat(0.01), self.vacuum.clamp(0.0, 1.0))
+            .lerp(
+                Vec3::splat(0.01 * self.scale()),
+                self.vacuum.clamp(0.0, 1.0),
+            )
     }
 
     fn ground_diffuse(&self) -> Vec3 {
@@ -281,7 +304,7 @@ impl Sky {
                 sum += sky_radiance_cpu(dir, to_sun);
             }
         }
-        let sky = sum / 24.0 * self.sun_tint();
+        let sky = sum / 24.0 * self.sun_tint() * self.scale();
         let flash = if self.living { 0.0 } else { self.flash() };
         // Un ciel couvert éclaire presque autant, mais sans couleur.
         let gray = Vec3::splat(sky.dot(Vec3::new(0.3, 0.5, 0.2)));
@@ -297,7 +320,7 @@ impl Sky {
     pub fn fog_color(&self) -> Vec3 {
         let to_sun = self.to_sun();
         let horizon_dir = Vec3::new(-to_sun.x, 0.05, -to_sun.z).normalize_or(Vec3::X);
-        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint();
+        let horizon = sky_radiance_cpu(horizon_dir, to_sun) * self.sun_tint() * self.scale();
         let gray = Vec3::splat(horizon.dot(Vec3::new(0.3, 0.5, 0.2)));
         let base = horizon.lerp(
             gray,
@@ -990,7 +1013,7 @@ impl NatureRenderer {
             sun_color: light.color.extend(light.intensity.max(0.0)).to_array(),
             params: [0.0; 4],
             wind: [0.0; 4],
-            tint: [1.0, 1.0, 1.0, 0.0],
+            tint: [1.0, 1.0, 1.0, 1.0],
             fog_color: background.extend(1.0).to_array(),
             ambient: light.ambient.extend(0.0).to_array(),
             origin: self.origin.as_vec3().extend(0.0).to_array(),
@@ -1068,7 +1091,7 @@ impl NatureRenderer {
                 // l'image : il est compté en négatif.
                 if sky.living { -sky.glow } else { sky.flash() },
             ],
-            tint: sky.foliage_tint.extend(0.0).to_array(),
+            tint: sky.foliage_tint.extend(sky.scale()).to_array(),
             fog_color: fog.extend(sky.fog_height.max(1.0)).to_array(),
             ambient: light.ambient.extend(1.0).to_array(),
             origin: (self.origin.as_vec3())
@@ -1083,7 +1106,7 @@ impl NatureRenderer {
             night: (sky.night_dome())
                 .extend(heavens::squash(to_sun.y))
                 .to_array(),
-            sun_look: (sky.sun_tint())
+            sun_look: (sky.sun_tint() * sky.scale())
                 .extend(sky.heavens.map_or(OLD_SUN_RADIUS, |h| h.sun_radius))
                 .to_array(),
         };

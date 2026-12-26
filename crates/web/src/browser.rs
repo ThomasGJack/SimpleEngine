@@ -545,6 +545,9 @@ impl App {
         for message in loading.messages.drain(..) {
             log(&format!("Toile : {message}"));
         }
+        if std::mem::take(&mut loading.real_light) {
+            self.renderer.post = self.renderer.post.for_real_light();
+        }
         if answer == Some(se_loading::Answer::Retry) {
             // Fichiers absents redemandés ; serveur muet : nouvel essai tout de suite.
             self.renderer.retry_failed();

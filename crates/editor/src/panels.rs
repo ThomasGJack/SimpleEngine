@@ -38,6 +38,7 @@ mod gas;
 mod heat;
 mod heavens;
 mod layers;
+mod light_meter;
 mod liquid;
 mod lives;
 mod matter;
@@ -390,6 +391,8 @@ pub struct EditorUi {
     learn: learn::LearnPanel,
     ai_link: ai_link::AiLinkWindow,
     hierarchy_filter: String,
+    /// Luxmètre de la vue 3D.
+    light_meter: light_meter::LightMeterTool,
     /// Recherche de la section « Matière réelle » de l'inspecteur.
     matter: matter::MatterPicker,
     /// Recherche de la section « Liquide réel ».
@@ -569,6 +572,7 @@ impl Default for EditorUi {
             learn: learn::LearnPanel::default(),
             ai_link: ai_link::AiLinkWindow::default(),
             hierarchy_filter: String::new(),
+            light_meter: light_meter::LightMeterTool::default(),
             matter: matter::MatterPicker::default(),
             liquid: liquid::LiquidPicker::default(),
             sky: sky::SkySection::default(),
@@ -942,6 +946,7 @@ impl EditorUi {
             PaletteAction::DetailZones => {
                 se_detail::DetailView::toggle(&mut state.engine.world);
             }
+            PaletteAction::LightMeter => self.light_meter.toggle(),
             PaletteAction::WheelLoads => {
                 se_vehicle::WheelView::toggle(&mut state.engine.world);
             }

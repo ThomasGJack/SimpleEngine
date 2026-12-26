@@ -322,6 +322,11 @@ impl EditorUi {
                 self.run(PaletteAction::DetailZones, state);
                 ui.close();
             }
+            let hint = "Un clic dans la vue 3D donne la lumière reçue à cet endroit, en lux";
+            if ui.button("Luxmètre").on_hover_text(hint).clicked() {
+                self.run(PaletteAction::LightMeter, state);
+                ui.close();
+            }
             if ui.button("Montrer la charge des roues   F4").clicked() {
                 self.run(PaletteAction::WheelLoads, state);
                 ui.close();

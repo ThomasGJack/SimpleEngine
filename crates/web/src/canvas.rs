@@ -1235,7 +1235,8 @@ impl Renderer {
             continuous: true,
             origin,
             ..Frame3d::new(camera, &instances)
-        };
+        }
+        .in_light_scale();
         let result = three
             .draw(&self.gpu, encoder, target, size, &frame)
             .map_err(|e| e.to_string());

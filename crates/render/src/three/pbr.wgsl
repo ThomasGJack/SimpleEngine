@@ -1907,7 +1907,7 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
         if styled {
             flat_color = trait_style(flat_color * 1.5, base.rgb, in.material_index, in.clip.xy, in.local_pos, 1.0) / 1.5;
         }
-        return scene_out(flat_color, base.a, n, roughness);
+        return scene_out(flat_color * scene.light_color.w, base.a, n, roughness);
     }
 
     // Neige accumulée (phase 22) : les surfaces tournées vers le ciel blanchissent.
@@ -2053,7 +2053,9 @@ fn shade(in: VertexOut, front: bool, base_tex: vec4<f32>, d: Detail) -> Fragment
             + brdf_eval(varnish, n, v, l).specular * coat * shadow * scene.light_color.rgb;
     }
     if LAYERS_AND_STYLE && styled {
-        color = trait_style(color, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v);
+        // Le trait se règle sur un blanc de 1.
+        color = trait_style(color / scene.light_color.w, base.rgb, in.material_index, in.clip.xy, in.local_pos, n_dot_v)
+            * scene.light_color.w;
         return scene_out(color, base.a, n, roughness);
     }
     let sunlight = (diffuse + specular * shadow) * scene.light_color.rgb * under;

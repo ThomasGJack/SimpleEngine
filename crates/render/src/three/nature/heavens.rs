@@ -139,12 +139,13 @@ fn through_air(up: f32) -> f32 {
 }
 
 impl Heavens {
-    pub(super) fn night(&self) -> Night {
-        let unit = FULL_MOON_LIGHT / FULL_MOON;
+    /// `scale` : voir [`super::Sky::scale`].
+    pub(super) fn night(&self, scale: f32) -> Night {
+        let unit = FULL_MOON_LIGHT / FULL_MOON * scale;
         if !self.measured {
             return Night {
-                moon: Some((Vec3::new(-0.3, 1.0, -0.2), Vec3::new(0.6, 0.7, 1.0), 0.08)),
-                air: MOONLIT_AIR,
+                moon: Some((Vec3::new(-0.3, 1.0, -0.2), Vec3::new(0.6, 0.7, 1.0), 0.08 * scale)),
+                air: MOONLIT_AIR * scale,
                 town: Vec3::ZERO,
                 gain: unit * 3.0,
             };
@@ -174,7 +175,7 @@ impl Heavens {
         let lamps = Vec3::new(1.15, 0.97, 0.8) * (town / std::f32::consts::PI * unit);
         Night {
             moon: best.map(|(d, c, lux)| (d, c, lux * unit * open)),
-            air: (MOONLIT_AIR * (ground / FULL_MOON) + dark + lamps * 0.6) * open,
+            air: (MOONLIT_AIR * (ground / FULL_MOON * scale) + dark + lamps * 0.6) * open,
             town: lamps * 2.5 * open,
             gain: unit * open,
         }
@@ -216,8 +217,8 @@ pub(super) fn star_light(sky: &super::Sky) -> f32 {
     if dusk <= 0.0 {
         return 0.0;
     }
-    let night = sky.heavens.unwrap_or_default().night().gain;
-    PER_LUX_BY_DAY * (night / PER_LUX_BY_DAY).powf(dusk.powf(0.7))
+    let by_day = PER_LUX_BY_DAY * sky.scale();
+    by_day * (sky.night_light().gain / by_day).powf(dusk.powf(0.7))
 }
 
 #[repr(C)]
@@ -259,11 +260,12 @@ impl HeavensUniform {
     /// `pixel` : angle d'un pixel (radians) ; `space` : 1 hors de l'air.
     pub(super) fn new(sky: &super::Sky, pixel: f32) -> Self {
         let look = sky.heavens.unwrap_or_default();
-        let night = look.night();
+        let night = sky.night_light();
+        let scale = sky.scale();
         let dusk = dusk(sky);
         let light = star_light(sky);
         // L'œil ouvert dans le noir profite surtout aux étoiles faibles.
-        let gain = light * POINTS / (night.gain / (FULL_MOON_LIGHT / FULL_MOON)).max(1.0).sqrt();
+        let gain = light * POINTS / (night.gain / (FULL_MOON_LIGHT / FULL_MOON * scale)).max(1.0).sqrt();
         // Un ciel simple couvert cache ses étoiles : ses nuages ne sont pas tous dessinés.
         let clear = if sky.living {
             1.0
@@ -280,7 +282,7 @@ impl HeavensUniform {
                 .normalize_or(m.direction.any_orthonormal_vector());
             // De jour, la lune a sa vraie luminance (2500 cd/m²). De nuit, elle éblouirait : elle
             // garde juste assez d'éclat pour montrer ses mers.
-            let shine = 0.085 * (0.5_f32 / 0.085).powf(dusk);
+            let shine = scale * 0.085 * (0.5_f32 / 0.085).powf(dusk);
             let lit = 0.5 * (1.0 - m.direction.dot(m.to_sun));
             MoonUniform {
                 at: m.direction.extend(m.radius).to_array(),

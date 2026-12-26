@@ -558,8 +558,9 @@ impl Renderer3d {
             // w : 0 pour la caméra principale, 1 pendant la capture d'une sonde.
             camera_pos: frame.camera.position.extend(0.0).to_array(),
             light_dir: plan.uniform.sun_dir,
+            // w : lumière des couleurs dessinées telles quelles.
             light_color: (light.color * light.intensity.max(0.0))
-                .extend(1.0)
+                .extend(frame.drawn_light)
                 .to_array(),
             // w : éclair en cours (ciel vivant).
             ambient: light
@@ -567,7 +568,7 @@ impl Renderer3d {
                 .extend(
                     frame
                         .sky
-                        .map_or(0.0, |s| if s.living { s.glow } else { 0.0 }),
+                        .map_or(0.0, |s| if s.living { s.glow * s.scale() } else { 0.0 }),
                 )
                 .to_array(),
             shadow: [
@@ -830,6 +831,7 @@ impl Renderer3d {
                 view_proj: main_view_proj,
                 size,
                 time: frame.time,
+                drawn_light: frame.drawn_light,
                 continuous: frame.continuous,
                 particles: frame.particles,
                 decals: frame.decals,
@@ -1081,6 +1083,7 @@ impl Renderer3d {
             reset: !frame.continuous,
             jitter_uv: [jitter_px[0] / size.0 as f32, jitter_px[1] / size.1 as f32],
             light_dir: light.direction,
+            drawn_light: frame.drawn_light,
             // Avec les ombres par rayons, un objet posé touche déjà son ombre : l'écran ne
             // complète que les objets animés, que les rayons ne voient pas.
             contact_shadows: (settings.contact_shadows.enabled

@@ -25,7 +25,7 @@ struct Post {
     jitter: vec4<f32>,
     // x : auto (0/1), y : compensation EV, z : EV min, w : EV max.
     exposure: vec4<f32>,
-    // x : vitesse d'adaptation ; phase 96 — y : SSR à part (aux2), z : AO en demi-résolution.
+    // x : vitesse d'adaptation, négative pour celle d'un œil ; phase 96 — y : SSR à part (aux2), z : AO en demi-résolution.
     exposure2: vec4<f32>,
     // x : intensité, y : seuil, z : rayon, w : actif.
     bloom: vec4<f32>,
@@ -34,7 +34,7 @@ struct Post {
     // x : étalonnage actif, y : LUT active, z : force de la LUT, w : tone mapping (0..3).
     grading2: vec4<f32>,
     // Phase 124 — rgb : teinte des ombres, tons moyens, hautes lumières (−1..1) ;
-    // w : vibrance, rotation de teinte (rad), libre.
+    // w : vibrance, rotation de teinte (rad), blanc de la scène (phase 186 : `Frame3d::drawn_light`).
     grading_shadows: vec4<f32>,
     grading_midtones: vec4<f32>,
     grading_highlights: vec4<f32>,

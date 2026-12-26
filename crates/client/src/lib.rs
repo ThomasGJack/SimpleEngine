@@ -54,6 +54,7 @@ pub mod hud;
 pub mod key_labels;
 pub mod keys;
 pub mod lamp_view;
+pub mod light_meter;
 mod liquid_view;
 #[cfg(feature = "mcp")]
 pub mod mcp_runtime;

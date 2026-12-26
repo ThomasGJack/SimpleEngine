@@ -12,7 +12,7 @@ mod settings;
 
 pub use settings::{
     AntiAliasing, Bloom, Cadence, ColorGrading, ContactShadows, Culling, DepthOfField,
-    EFFECT_NAMES, Exposure, FrameBudget, Gi, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
+    EFFECT_NAMES, Exposure, FrameBudget, Gi, LightScale, Lueur, LueurMode, MotionBlur, Myriade, PostSettings,
     Quality, RayTracingSettings, Reflections, ShadowFilter, Shadows, SimpleEffect, SkyVault, Ssao,
     Ssr, Streaming, Tonemap, Transparency, TransparencyMode, Vignette,
 };
@@ -161,6 +161,8 @@ pub(crate) struct PostFrame {
     pub jitter_uv: [f32; 2],
     /// Phase 20 : direction de la lumière (monde) et ombres de contact.
     pub light_dir: Vec3,
+    /// Voir [`crate::Frame3d::drawn_light`].
+    pub drawn_light: f32,
     /// Ombres de contact : (longueur du rayon en mètres, intensité).
     pub contact_shadows: Option<(f32, f32)>,
     pub gi_strength: f32,
@@ -1044,7 +1046,10 @@ impl PostProcessor {
                 s.exposure.max_ev,
             ],
             exposure2: [
-                s.exposure.speed,
+                match s.light_scale {
+                    LightScale::Classic => s.exposure.speed,
+                    LightScale::Real => -s.exposure.speed,
+                },
                 0.0,
                 0.0,
                 // Vue immobile par rayons : poids de cette image dans la moyenne (`taa.wgsl`).
@@ -1080,7 +1085,7 @@ impl PostProcessor {
             ],
             grading_shadows: tone(s.color_grading.shadows, s.color_grading.vibrance),
             grading_midtones: tone(s.color_grading.midtones, s.color_grading.hue.to_radians()),
-            grading_highlights: tone(s.color_grading.highlights, 0.0),
+            grading_highlights: tone(s.color_grading.highlights, f.drawn_light),
             fx: [
                 if s.vignette.enabled {
                     s.vignette.intensity.clamp(0.0, 1.0)

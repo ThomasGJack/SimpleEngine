@@ -59,6 +59,50 @@ pub enum AntiAliasingMode {
     Taa,
 }
 
+/// Phase 186 : rapport entre la lumière du jour et celle des lampes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightScaleMode {
+    /// Échelle d'origine : une lampe se voit aussi bien en plein soleil que la nuit.
+    Classic,
+    /// Vraie échelle : lux et candelas justes entre eux, et l'œil s'habitue.
+    Real,
+}
+
+/// Réglages de rendu de tout un projet, dans ses assets (phase 186).
+pub const RENDER_FILE: &str = "render.toml";
+
+/// Contenu de [`RENDER_FILE`]. Une scène garde le dernier mot par ses [`RenderSettings`].
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRender {
+    /// Version du format.
+    #[serde(default)]
+    pub version: u32,
+    /// Échelle de lumière des scènes. Absente : celle d'origine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_scale: Option<LightScaleMode>,
+}
+
+impl ProjectRender {
+    /// Lit un [`RENDER_FILE`].
+    ///
+    /// # Errors
+    /// TOML invalide, champ ou valeur inconnus, version trop récente.
+    pub fn from_toml(text: &str) -> Result<Self, String> {
+        let read: Self = toml::from_str(text).map_err(|e| {
+            format!("{RENDER_FILE} : {e}. Exemple : light_scale = \"real\" (ou \"classic\")")
+        })?;
+        if read.version > 1 {
+            return Err(format!(
+                "{RENDER_FILE} : version {} non prise en charge (attendue : 1)",
+                read.version
+            ));
+        }
+        Ok(read)
+    }
+}
+
 /// Courbe de tone mapping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -530,6 +574,11 @@ overrides!(
         sharpen: f32,
         /// Tone mapping.
         tonemap: TonemapMode,
+        /// Échelle de la lumière (absent = `classic`, pour ne rien changer aux jeux existants).
+        light_scale: LightScaleMode,
+        /// `false` coupe d'un coup tous les effets d'image (halo, vignettage, étalonnage, grain,
+        /// aberration, flous, netteté) : pour comparer une lumière.
+        display_effects: bool,
         /// Exposition.
         exposure: ExposureOverride,
         /// Bloom.

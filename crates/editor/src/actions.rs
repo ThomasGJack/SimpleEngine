@@ -392,6 +392,11 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         mcp: tools(&["detail_show"]),
     },
     EditorAction {
+        label: "Luxmètre",
+        place: "Affichage",
+        mcp: tools(&["light_measure"]),
+    },
+    EditorAction {
         label: "Tout calculer",
         place: "Profileur",
         mcp: tools(&["detail_settings", "detail_state"]),

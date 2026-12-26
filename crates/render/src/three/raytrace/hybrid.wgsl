@@ -26,6 +26,12 @@ struct Params {
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
+
+// Phase 186 : plafonds des rayons relevés quand le jour garde sa vraie force à côté des lampes.
+fn bright_day() -> f32 {
+    let light = max(params.sun_color.rgb, params.sky.rgb);
+    return max(max(light.r, max(light.g, light.b)) / 10.0, 1.0);
+}
 //#tlas_binding
 struct HitMaterial {
     color: vec3<f32>,
@@ -386,7 +392,7 @@ fn bounced(p: vec3<f32>, origin: vec3<f32>, n: vec3<f32>, v: vec3<f32>, rays: u3
     if read.a > 0.0 {
         out.probes = read.rgb * lueur.settings.w / PI;
     }
-    out.light = min(sum / f32(rays), vec3<f32>(1000.0));
+    out.light = min(sum / f32(rays), vec3<f32>(1000.0 * bright_day()));
     return out;
 }
 
@@ -487,7 +493,7 @@ fn cs_hybrid(@builtin(global_invocation_id) id: vec3<u32>) {
                 } else {
                     radiance = sky(d);
                 }
-                out += vec4<f32>(min(radiance, vec3<f32>(64.0)) * fade, fade);
+                out += vec4<f32>(min(radiance, vec3<f32>(64.0 * bright_day())) * fade, fade);
             }
             out /= f32(rays);
         }
@@ -542,7 +548,7 @@ fn cs_glass(@builtin(global_invocation_id) id: vec3<u32>) {
             radiance += seen_or_shaded(origin + d * hit.t, d, hit, full, GLASS_SHINE) / f32(rays);
         }
     }
-    textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0)), dist));
+    textureStore(refl_out, at, vec4<f32>(min(radiance, vec3<f32>(64.0 * bright_day())), dist));
 }
 
 // L'image contient des rebonds approchés (`lueur_ambient`) : ce qu'il faut leur ajouter pour un

@@ -11,6 +11,7 @@
 //! source ponctuelle à travers un verre en ligne droite (pas de caustique).
 
 pub(crate) mod cache;
+pub(crate) mod meter;
 mod sky;
 mod tree;
 
@@ -192,6 +193,8 @@ pub(crate) struct SceneLight<'a> {
     pub profiles: &'a [LightProfile],
     pub background: Background<'a>,
     pub snow: f32,
+    /// Voir [`crate::Frame3d::drawn_light`].
+    pub drawn_light: f32,
 }
 
 /// Point de vue et tirages d'un calcul.
@@ -506,6 +509,8 @@ fn texel_copy(device: &wgpu::Device) -> Small {
 pub(crate) struct TracePrograms {
     layout: wgpu::BindGroupLayout,
     trace: Later<ComputePipeline>,
+    /// Phase 186 : luxmètre, compilé à la première mesure.
+    meter: Later<ComputePipeline>,
     /// Phase 121 : même calcul, séparé en diffus et reflet (préréglage « ultra »).
     light_layout: wgpu::BindGroupLayout,
     /// Sans et avec le réemploi des tirages : ce qui ne sert pas n'est pas compilé.
@@ -602,6 +607,7 @@ impl TracePrograms {
             };
         Self {
             trace: later("se_render.reference_trace", &layout, "cs_trace", false),
+            meter: later("se_render.reference_meter", &layout, "cs_meter", false),
             light: [false, true].map(|reuse| {
                 later(
                     "se_render.reference_light",
@@ -790,7 +796,7 @@ impl ReferenceTracer {
             steady_view_proj: [[0.0; 4]; 4],
             prev_view_proj: [[0.0; 4]; 4],
             prev_camera: [0.0; 4],
-            rays: [0; 4],
+            rays: [0, 0, light.drawn_light.to_bits(), 0],
             brdf_table: brdf::table_rows(),
         };
         let mut key = hash_words(HASH_START ^ pool.key, bytemuck::cast_slice(&raw));
@@ -837,6 +843,27 @@ impl ReferenceTracer {
         let outputs = [bind_view(7, accum_in), bind_view(8, accum_out)];
         let pass = (&self.programs.layout, self.programs.trace.get(), None);
         self.trace_scene(gpu, encoder, tlas, request, false, pass, &outputs);
+    }
+
+    /// Phase 186 : mesures rangées dans `probes` (voir `cs_meter`), `request.samples` tirages par
+    /// texel de `out`.
+    pub(crate) fn dispatch_meter(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        tlas: SceneTlas<'_>,
+        request: &TraceRequest,
+        (probes, count): (&wgpu::TextureView, u32),
+        out: &wgpu::TextureView,
+    ) {
+        let outputs = [bind_view(7, probes), bind_view(8, out)];
+        let pass = (&self.programs.layout, self.programs.meter.get(), None);
+        // Seules les rangées utiles de `out` sont calculées.
+        let request = TraceRequest {
+            size: meter::target_size(count),
+            ..*request
+        };
+        self.trace_scene(gpu, encoder, tlas, &request, false, pass, &outputs);
     }
 
     /// Phase 121 : lumière de chaque pixel, séparée pour le débruitage. `spread` : les échantillons

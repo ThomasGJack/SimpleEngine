@@ -896,6 +896,17 @@ impl RayTracingSettings {
     }
 }
 
+/// Phase 186 : rapport entre la lumière du jour et celle des lampes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LightScale {
+    /// Échelle d'origine : une lampe se voit aussi bien en plein soleil que la nuit.
+    #[default]
+    Classic,
+    /// Vraie échelle : une unité vaut [`crate::CANDELA_PER_UNIT`] cd/m² pour toutes les sources.
+    Real,
+}
+
 /// Tous les réglages effectifs du pipeline HDR.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
@@ -912,6 +923,11 @@ pub struct PostSettings {
     pub sharpen: f32,
     /// Courbe HDR → écran.
     pub tonemap: Tonemap,
+    /// Échelle de la lumière ; `real` donne aussi à l'exposition automatique les habitudes de
+    /// l'œil.
+    pub light_scale: LightScale,
+    /// `false` : aucun effet d'image, voir [`Self::without_display_effects`].
+    pub display_effects: bool,
     /// Exposition.
     pub exposure: Exposure,
     /// Halo lumineux.
@@ -1012,6 +1028,8 @@ impl PostSettings {
             anti_aliasing: AntiAliasing::Fxaa,
             msaa: 1,
             sharpen: 0.0,
+            light_scale: LightScale::Classic,
+            display_effects: true,
             tonemap: Tonemap::Aces,
             exposure: Exposure::default(),
             bloom: Bloom::default(),
@@ -1299,6 +1317,33 @@ impl PostSettings {
         s
     }
 
+    /// Phase 186 : ces réglages à la vraie échelle de lumière. L'exposition automatique suit la
+    /// scène du plein soleil à une pièce éclairée par une seule lampe.
+    #[must_use]
+    pub fn for_real_light(&self) -> Self {
+        let mut s = self.clone();
+        s.light_scale = LightScale::Real;
+        (s.exposure.min_ev, s.exposure.max_ev) = (-4.0, 16.0);
+        s
+    }
+
+    /// Phase 186 : coupe tout ce qui change l'image sans être de la lumière (halo, vignettage,
+    /// étalonnage, grain, aberration, flous, netteté). L'exposition et la courbe d'écran restent.
+    #[must_use]
+    pub fn without_display_effects(&self) -> Self {
+        let mut s = self.clone();
+        s.display_effects = false;
+        s.bloom.enabled = false;
+        s.vignette.enabled = false;
+        s.color_grading.enabled = false;
+        s.grain.enabled = false;
+        s.chromatic_aberration.enabled = false;
+        s.depth_of_field.enabled = false;
+        s.motion_blur.enabled = false;
+        s.sharpen = 0.0;
+        s
+    }
+
     /// Phase 84 : ces réglages adaptés à un casque VR. Les deux yeux partagent le même
     /// moteur de rendu : tout ce qui s'appuie sur l'image précédente (TAA, flou de
     /// mouvement, occlusion, ray tracing hybride) est coupé, comme les effets d'objectif
@@ -1326,7 +1371,11 @@ impl PostSettings {
     /// Réglages bornés à des valeurs sûres (l'IA peut envoyer n'importe quoi).
     #[must_use]
     pub fn sanitized(&self) -> Self {
-        let mut s = self.clone();
+        let mut s = if self.display_effects {
+            self.clone()
+        } else {
+            self.without_display_effects()
+        };
         s.render_scale = finite_or(s.render_scale, 1.0).clamp(0.25, 2.0);
         s.msaa = match s.msaa {
             0 | 1 => 1,

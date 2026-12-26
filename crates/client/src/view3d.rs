@@ -1,7 +1,7 @@
 //! Passage du monde ECS à une image 3D (phase 17), réglages HDR et post-traitement (phase 19),
 //! lumières ponctuelles et sonde de réflexion (phase 20).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -45,6 +45,8 @@ pub struct SceneModels {
     ropes: crate::rope_view::RopeViews,
     /// Œil (depuis l'origine de l'image) imposé par une capture, à la place de la caméra de la scène.
     watched_from: Option<Vec3>,
+    /// Boîtes à relever dans la prochaine image isolée, par entité (phase 186, luxmètre).
+    pub(crate) boxes: BTreeMap<Entity, Option<(Vec3, Vec3)>>,
     /// Voitures : roues qui tournent, tôle pliée, pièces tombées.
     cars: crate::damage_view::CarViews,
     /// Morceaux de terrain usés par l'eau (phase 161).
@@ -601,6 +603,7 @@ impl SceneModels {
             cars: crate::damage_view::CarViews::default(),
             ropes: crate::rope_view::RopeViews::default(),
             watched_from: None,
+            boxes: BTreeMap::new(),
             ground: crate::ground_view::GroundViews::default(),
             shaders: crate::effects3d::ShaderCache::new(asset_root.clone()),
             asset_root,
@@ -1756,7 +1759,8 @@ impl Scene3d {
                     origin: self.origin,
                     panels: panels.get(i).map_or(&[], Vec::as_slice),
                     ..se_render::Frame3d::new(*camera, instances)
-                })
+                }
+                .in_light_scale())
             })
             .collect()
     }
@@ -2567,6 +2571,22 @@ fn liquid_detail(quality: Quality) -> se_liquid::LiquidDetail {
     se_liquid::LiquidDetail::Full { cells, live: true }
 }
 
+/// Échelle de lumière du projet (phase 186), lue une fois dans ses assets.
+fn project_light(world: &mut World, asset_root: &Path) -> Option<se_ecs::LightScaleMode> {
+    if world.get_resource::<se_ecs::ProjectRender>().is_none() {
+        let path = se_core::asset_path(asset_root, se_ecs::RENDER_FILE);
+        let read = std::fs::read_to_string(&path)
+            .map_or_else(|_| Ok(se_ecs::ProjectRender::default()), |text| {
+                se_ecs::ProjectRender::from_toml(&text)
+            });
+        world.insert_resource(read.unwrap_or_else(|e| {
+            eprintln!("[rendu] {e}");
+            se_ecs::ProjectRender::default()
+        }));
+    }
+    world.get_resource::<se_ecs::ProjectRender>()?.light_scale
+}
+
 /// Réglages effectifs : préréglage (`auto` → `detected`) puis surcharges du composant.
 ///
 /// # Errors
@@ -2579,6 +2599,11 @@ pub fn resolve_post(
     let preset = PostSettings::preset(quality_of(settings, detected));
     let Some(settings) = settings else {
         return Ok(preset);
+    };
+    let preset = if settings.light_scale == Some(se_ecs::LightScaleMode::Real) {
+        preset.for_real_light()
+    } else {
+        preset
     };
     let mut base = serde_json::to_value(&preset).map_err(|e| e.to_string())?;
     let mut over = serde_json::to_value(settings).map_err(|e| e.to_string())?;
@@ -2644,6 +2669,13 @@ pub(crate) fn prepare_post(
             ..settings.cloned().unwrap_or_default()
         });
     let settings = chosen.as_ref().or(settings);
+    let scaled = project_light(world, asset_root)
+        .filter(|_| settings.is_none_or(|s| s.light_scale.is_none()))
+        .map(|scale| RenderSettings {
+            light_scale: Some(scale),
+            ..settings.cloned().unwrap_or_default()
+        });
+    let settings = scaled.as_ref().or(settings);
     let detail = liquid_detail(quality_of(settings, detected));
     if let Some(mut own) = world.get_resource_mut::<se_liquid::LiquidDetail>() {
         own.set_if_neq(detail);
@@ -3521,6 +3553,15 @@ fn offscreen_frame<T>(
     }
     let (gpu, three) = renderer.gpu_and_3d()?;
     scene.simulate_cloth(&mut engine.world, gpu, three, strict);
+    for (entity, found) in &mut models.boxes {
+        let parts = se_ecs::descendants_of(&engine.world, *entity);
+        let mine = |e: &Entity| e == entity || parts.contains(e);
+        let drawn: Vec<_> = (scene.instances.iter().zip(&scene.entities))
+            .filter(|(_, e)| mine(e))
+            .map(|(i, _)| i.clone())
+            .collect();
+        *found = three.scene_bounds(&drawn);
+    }
     let aspect = size.0.max(1) as f32 / size.1.max(1) as f32;
     let (gpu, three) = renderer.gpu_and_renderer_3d()?;
     let post = prepare_post(

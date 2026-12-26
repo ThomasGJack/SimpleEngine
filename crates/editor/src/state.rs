@@ -1454,6 +1454,27 @@ impl EditorState {
         }
     }
 
+    /// Mesure la lumière tout de suite (phase 186).
+    ///
+    /// # Errors
+    /// Raison lisible : pas de surface visée, carte graphique sans ray tracing…
+    pub fn measure_light(
+        &mut self,
+        request: se_ecs::LightProbeRequest,
+    ) -> Result<se_ecs::LightReading, String> {
+        const NAME: &str = "éditeur";
+        let world = &mut self.engine.world;
+        world
+            .get_resource_or_insert_with(se_ecs::LightMeter::default)
+            .ask(NAME, request)?;
+        self.capturer.measure_light(&mut self.engine);
+        self.engine
+            .world
+            .get_resource_mut::<se_ecs::LightMeter>()
+            .and_then(|mut m| m.read.remove(NAME))
+            .unwrap_or_else(|| Err("le luxmètre n'a rien répondu".to_owned()))
+    }
+
     /// Exécute un outil générique de `se_mcp`, puis fait suivre l'éditeur : fichier ouvert,
     /// scène enregistrée ou non.
     pub(crate) fn dispatch_tool(&mut self, request: se_mcp::McpRequest) {

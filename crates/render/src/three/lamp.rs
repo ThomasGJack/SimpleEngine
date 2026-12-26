@@ -36,6 +36,11 @@ pub const CANDELA_PER_UNIT: f32 = 100.0;
 /// Lux pour une intensité de 1 du soleil : le plein soleil (100 000 lux) vaut 3,4, comme le ciel
 /// physique.
 pub const LUX_PER_UNIT: f32 = 100_000.0 / 3.4;
+/// Phase 186 : lumière du jour quand elle est rapportée à celle des lampes ([`LightScale::Real`]).
+/// À l'échelle d'origine, une lampe éclaire autant de fois trop à côté du soleil.
+///
+/// [`LightScale::Real`]: crate::LightScale::Real
+pub const REAL_DAYLIGHT: f32 = LUX_PER_UNIT / CANDELA_PER_UNIT;
 
 /// Sorte de lampe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
