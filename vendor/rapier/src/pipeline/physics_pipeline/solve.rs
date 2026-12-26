@@ -408,6 +408,33 @@ impl PhysicsPipeline {
             #[cfg(not(feature = "parallel"))]
             let num_threads = 1;
 
+            // SimpleEngine: the engine's own solver.
+            #[cfg(all(feature = "grouped-solver", feature = "dim3"))]
+            if integration_parameters.grouped_solver
+                && self.joint_constraint_indices.is_empty()
+                && narrow_phase.solver_graph().generic().is_empty()
+                && multibody_joints.iter().next().is_none()
+                && soft_bodies.is_empty()
+            {
+                let fast = self.grouped_solver.solve(
+                    integration_parameters,
+                    islands,
+                    island_id,
+                    bodies,
+                    narrow_phase.solver_graph(),
+                    &manifold_store,
+                );
+                self.staged_solver.post_solve_ccd_active = Some(fast);
+                self.counters.stages.solver_time.pause();
+                narrow_phase.emit_contact_force_events(
+                    integration_parameters.dt,
+                    bodies,
+                    colliders,
+                    events,
+                );
+                return;
+            }
+
             let joint_assembly_epoch = impulse_joints.assembly_epoch;
             self.staged_solver.init_and_solve(
                 num_threads,

@@ -22,7 +22,7 @@ rapier3d.workspace = true
 # Calcul sur plusieurs cœurs (phase 117) ; le navigateur n'a qu'un fil.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rapier2d = { workspace = true, features = ["parallel"] }
-rapier3d = { workspace = true, features = ["parallel"] }
+rapier3d = { workspace = true, features = ["parallel", "grouped-solver"] }
 rayon.workspace = true
 
 [dev-dependencies]

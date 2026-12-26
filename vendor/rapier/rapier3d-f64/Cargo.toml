@@ -66,6 +66,8 @@ enhanced-determinism = [
 ]
 f64 = []
 fem = []
+# SimpleEngine: the engine's own solver (phase 174).
+grouped-solver = ["dep:se_solver", "parallel", "enhanced-determinism"]
 parallel = [
     "dep:rayon",
     "std",
@@ -144,6 +146,10 @@ version = "1"
 features = ["derive"]
 optional = true
 default-features = false
+
+[dependencies.se_solver]
+path = "../../../crates/solver"
+optional = true
 
 [dependencies.simba]
 version = "0.10.2"

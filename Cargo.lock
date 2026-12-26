@@ -5134,6 +5134,7 @@ dependencies = [
  "parry3d-f64",
  "profiling",
  "rayon",
+ "se_solver",
  "serde",
  "simba",
  "static_assertions",
@@ -6945,6 +6946,14 @@ dependencies = [
  "se_ecs",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "se_solver"
+version = "0.2.3"
+dependencies = [
+ "glam 0.34.3",
+ "wide",
 ]
 
 [[package]]

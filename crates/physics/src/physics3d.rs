@@ -255,6 +255,8 @@ pub struct Physics3dConfig {
     pub sleep_angular_threshold: f32,
     /// Temps (s) passé sous les seuils avant de s'endormir.
     pub time_until_sleep: f32,
+    /// Solveur qui sépare les objets et tient les articulations (phase 174).
+    pub solver: SolverKind,
     /// Itérations du solveur par sous-pas (précision des piles contre coût).
     pub solver_iterations: usize,
     /// Fréquence minimale des sous-pas (Hz) : un tick de 50 ms à 60 Hz fait trois pas de
@@ -275,6 +277,21 @@ pub struct Physics3dConfig {
     /// rejoue à l'identique sur une autre machine. [`PhysicsBudget`] le règle par scène.
     pub full_detail_bodies: usize,
 }
+
+/// Solveur d'un monde 3D.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SolverKind {
+    /// Celui de Rapier : contacts recherchés à chaque sous-pas, une couleur à la fois.
+    #[default]
+    Rapier,
+    /// Celui de SimpleEngine (`se_solver`) : contacts recherchés une fois par tick, un groupe
+    /// d'objets à la fois.
+    Simple,
+}
+
+/// Recherches de contacts par seconde du solveur maison : une par tick de 50 ms.
+const DETECTION_RATE: f32 = 20.0;
 
 /// Corps éveillés simulés en pleine finesse, par défaut.
 const FULL_DETAIL_BODIES: usize = 10_000;
@@ -322,6 +339,7 @@ impl Default for Physics3dConfig {
             sleep_angular_threshold: single(rp::RigidBodyActivation::default_angular_threshold()),
             // Une demi-seconde figeait un objet qui commence à glisser doucement.
             time_until_sleep: 1.0,
+            solver: SolverKind::default(),
             solver_iterations: 4,
             substep_rate: 60.0,
             // Choisis d'après le banc de référence (phase 150, `docs/decisions.md`).
@@ -1705,12 +1723,23 @@ impl Physics3d {
         let needed = self.drivers.values().map(|d| d.rate()).fold(0.0, f32::max);
         let count = kept.max(steps(needed));
         self.stats.reduced = count < full;
+        let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
+        let iterations = config.solver_iterations.max(1);
+        // Le solveur maison garde la même cadence de calcul avec moins de recherches de contacts.
+        let own = config.solver == SolverKind::Simple;
+        let (count, iterations) = if own {
+            let searches = steps(DETECTION_RATE).max(steps(needed)).min(count);
+            (searches, (count * iterations).div_ceil(searches))
+        } else {
+            (count, iterations)
+        };
         let h = dt / count as f32;
         let p = &mut self.world.integration_parameters;
         p.dt = h.into();
         // Des contacts trop fermes pour des sous-pas longs font trembler les piles : elles ne
         // s'endormiraient jamais et la scène resterait au-dessus de son budget.
-        let firmness = config.contact_frequency * (count as f32 / full as f32).min(1.0);
+        p.grouped_solver = own;
+        p.num_solver_iterations = iterations;
         p.contact_softness.natural_frequency = firmness.into();
         // Contre un support fixe, deux fois plus ferme (rapport d'origine de `rapier3d`).
         p.static_contact_softness.natural_frequency = 2.0 * rp::Real::from(firmness);
