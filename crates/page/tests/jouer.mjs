@@ -2,7 +2,8 @@
 //   node crates/page/tests/jouer.mjs <dossier exporté | adresse> [touches] [captures]
 // `touches` : codes séparés par des virgules, tenus une seconde chacun (« KeyD,Space »), ou un doigt
 // posé à x % de la largeur du jeu et y % de sa hauteur (« @15-80 »).
-// SE_TELEPHONE=1 : écran et doigts d'un téléphone. SE_PATIENCE : secondes d'attente (60).
+// SE_TELEPHONE=1 : écran et doigts d'un téléphone. SE_REVENIR=1 : une deuxième
+// visite, pour retrouver ses parties. SE_PATIENCE : secondes d'attente (60).
 import { createServer } from "node:http";
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -34,7 +35,9 @@ const browser = await chromium.launch({
   headless: !process.env.DISPLAY,
   args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-angle=swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-watchdog"],
 });
-const context = await browser.newContext(process.env.SE_TELEPHONE ? devices["Pixel 7 landscape"] : { viewport: { width: 1280, height: 900 } });
+// Le cadre du jeu a son propre processus, que Chromium n'agrandit pas comme la page quand il imite
+// un téléphone : à l'échelle 1, les doigts tombent au bon endroit dans les deux.
+const context = await browser.newContext(process.env.SE_TELEPHONE ? { ...devices["Pixel 7 landscape"], deviceScaleFactor: 1 } : { viewport: { width: 1280, height: 900 } });
 // Relit le canevas WebGPU juste après l'image que le jeu vient de dessiner.
 await context.addInitScript(() => {
   const proto = globalThis.GPUCanvasContext?.prototype;
@@ -99,10 +102,11 @@ const shot = async (name) => {
   if (image) await writeFile(join(shots, `${name}-jeu.png`), Buffer.from(image.split(",")[1], "base64"));
 };
 // Un doigt posé à `x` % de la largeur du jeu et `y` % de sa hauteur.
+const fingers = await context.newCDPSession(page);
 const touch = async (type, at) => {
   const box = await page.locator("iframe").boundingBox();
   const point = at && { x: box.x + (box.width * at[0]) / 100, y: box.y + (box.height * at[1]) / 100 };
-  (await context.newCDPSession(page)).send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
+  await fingers.send("Input.dispatchTouchEvent", { type, touchPoints: point ? [point] : [] });
 };
 let failed = null;
 try {
@@ -123,6 +127,14 @@ try {
     await shot(key);
     if (finger) await touch("touchEnd");
     else await page.keyboard.up(key);
+  }
+  // Une deuxième visite : les parties gardées par le navigateur doivent revenir.
+  if (process.env.SE_REVENIR) {
+    console.log("— deuxième visite —");
+    await page.reload();
+    await page.click("#jouer");
+    await page.waitForFunction(() => document.documentElement.dataset.image, null, { timeout: patience });
+    await page.waitForTimeout(6000);
   }
   const end = await page.locator("#probleme").textContent();
   if (end) throw new Error(end);
