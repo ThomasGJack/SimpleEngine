@@ -581,7 +581,7 @@ fn load_at(node: vec3<i32>) -> Load {
     var sum: Load;
     // Par axe, seuls deux paquets voisins écrivent sur un nœud.
     for (var n = 0; n < 8; n++) {
-        let side = vec3<i32>(n & 1, n >> 1 & 1, n >> 2);
+        let side = vec3<i32>(n & 1, (n >> 1) & 1, n >> 2);
         let away = side * select(vec3<i32>(-1), vec3<i32>(1), l == vec3<i32>(3));
         let block = block_of(key + away);
         if block == NONE {
