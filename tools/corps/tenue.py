@@ -103,6 +103,19 @@ def shell(arrays):
     return [points]
 
 
+def neck(arrays):
+    """Cou du corps, un tube de 12 côtés : rentré dans celui de la tête, qu'il perçait par endroits."""
+    out = [a.copy() for a in arrays]
+    for points in out:
+        top = points[:, 1] > 1.51
+        if not top.any() or np.hypot(points[top, 0], points[top, 2]).max() < 0.04:
+            continue
+        tube = np.isclose(points[:, 1], 1.44, atol=2e-3) & (np.hypot(points[:, 0], points[:, 2]) < 0.09)
+        points[top | tube, 0] *= 0.72
+        points[top | tube, 2] *= 0.72
+    return out
+
+
 def skin(name):
     path = ROOT / name
     doc, blob = read(path)
@@ -122,6 +135,7 @@ def main():
         fit(f"cheveux/cheveux_{name}.glb", shell)
     for name in ("mince", "moyen", "costaud"):
         skin(f"corps/corps_{name}.glb")
+        fit(f"corps/corps_{name}.glb", neck)
 
 
 if __name__ == "__main__":

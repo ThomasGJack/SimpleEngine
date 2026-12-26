@@ -123,15 +123,18 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     let joues = living_row(9u).w * smoothstep(0.25, 0.8, masks.y);
     // Le sang : plus dense aux oreilles, au nez, aux joues et surtout aux lèvres.
     color *= pow(flush.rgb, vec3<f32>(masks.y * (0.45 + 1.4 * flush.w) + 1.3 * lips + 1.6 * joues));
-    // Taches de rousseur : de la mélanine en plus, par petites pastilles sur le nez et les joues.
+    // Taches de rousseur : de la mélanine en plus, par petites pastilles sur le nez et les joues (0,6 à
+    // 2,4 mm de large).
     let freckle = living_row(2u);
     if freckle.w > 0.0 && fine < 0.02 {
-        let d = living_dots(p * 210.0 + grain.w, 0.16, 0.42, 0.25 + 0.6 * freckle.w);
+        let d = living_dots(p * 210.0 + grain.w, 0.07, 0.3, 0.35 + 0.6 * freckle.w);
         if d.w > 0.0 {
             let soft = clamp(fine * 210.0 / d.w, 0.0, 1.0);
             let spot = 1.0 - smoothstep(0.45 - 0.45 * soft, 1.0 + 0.4 * soft, length(d.xyz) / d.w);
             let where_ = (0.25 + 0.75 * smoothstep(0.05, 0.5, masks.y)) * (1.0 - lips);
-            color *= pow(freckle.rgb, vec3<f32>(spot * where_ * freckle.w));
+            // Les plus petites sont aussi les plus pâles.
+            let dark = 0.45 + 0.55 * smoothstep(0.07, 0.3, d.w);
+            color *= pow(freckle.rgb, vec3<f32>(spot * where_ * dark * freckle.w));
         }
     }
     // Teint jamais uni.
@@ -147,7 +150,7 @@ fn living_skin(tint: vec3<f32>, masks: vec4<f32>, p: vec3<f32>, fine: f32, slope
     color = mix(color, beard.rgb * 0.5 + 0.02, 0.45 * shaved);
     // Entre les mèches, on voit leurs racines plus que la peau du crâne.
     let covered = living_row(11u).w * smoothstep(0.0, 1.0, masks.w);
-    color = mix(color, sqrt(color * beard.rgb) * 0.55, 0.6 * covered);
+    color = mix(color, sqrt(color * beard.rgb) * 0.55, 0.85 * covered);
     // Dans la bouche : muqueuse rouge et mouillée.
     color = mix(color, tint * pow(flush.rgb, vec3<f32>(3.0)) * 0.6, mouth);
 

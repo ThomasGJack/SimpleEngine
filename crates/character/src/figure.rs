@@ -257,6 +257,29 @@ pub struct Hair {
     pub barbe: String,
 }
 
+/// Partie du corps que ce mot désigne : les adjectifs voisins s'y rapportent.
+fn subject_of(w: &str) -> Option<&'static str> {
+    const SUBJECTS: [&str; 13] = [
+        "cheveux",
+        "yeux",
+        "barbe",
+        "peau",
+        "visage",
+        "nez",
+        "levres",
+        "bouche",
+        "machoire",
+        "pommettes",
+        "teint",
+        "regard",
+        "tete",
+    ];
+    if w == "chevelure" {
+        return Some("cheveux");
+    }
+    SUBJECTS.into_iter().find(|s| *s == w)
+}
+
 fn no_beard() -> String {
     "aucune".to_owned()
 }
@@ -659,6 +682,8 @@ impl Figure {
             fig.name = n;
         }
         let mut rng = Rng::new(seed ^ 0xde5c);
+        let drawn_tone = fig.skin.teinte.clone();
+        let mut red = false;
         let mut ctx: &'static str = "";
         let mut i = 0;
         while i < words.len() {
@@ -677,12 +702,27 @@ impl Figure {
                 i += 2;
                 continue;
             }
+            // « longs cheveux », « grands yeux » : l'adjectif se rapporte au nom qui le suit.
+            if ctx.is_empty()
+                && matches!(
+                    b.as_str(),
+                    "long" | "court" | "grand" | "petit" | "gros" | "fin"
+                )
+                && let Some(subject) = subject_of(&next)
+            {
+                ctx = subject;
+            }
+            red |= matches!(b.as_str(), "roux" | "rousseur");
             if let Some(effect) = fig.apply_word(&b, &next, &mut ctx, &mut rng, catalog) {
                 report.understood.push(format!("{w} : {effect}"));
             } else if !is_stopword(&b) && w.parse::<u32>().is_err() {
                 report.ignored.push(w.to_owned());
             }
             i += 1;
+        }
+        // Cheveux roux et taches de rousseur vont avec une peau claire, sauf si la phrase dit la peau.
+        if red && fig.skin.teinte == drawn_tone {
+            fig.skin.teinte = shade(SKIN_TONES[rng_index(&mut rng, 0, 2)], &mut rng, 0.03);
         }
         (fig, report)
     }
@@ -722,25 +762,9 @@ impl Figure {
             fig.face.sliders.insert(k.to_owned(), v);
         };
         // Sujets : les adjectifs suivants s'y rapportent.
-        for subject in [
-            "cheveux",
-            "yeux",
-            "barbe",
-            "peau",
-            "visage",
-            "nez",
-            "levres",
-            "bouche",
-            "machoire",
-            "pommettes",
-            "teint",
-            "regard",
-            "tete",
-        ] {
-            if w == subject || (subject == "cheveux" && w == "chevelure") {
-                *ctx = subject;
-                return Some(format!("sujet {subject}"));
-            }
+        if let Some(subject) = subject_of(w) {
+            *ctx = subject;
+            return Some(format!("sujet {subject}"));
         }
         let out = match w {
             "homme" | "garcon" | "monsieur" | "pere" => "traits masculins".to_owned(),

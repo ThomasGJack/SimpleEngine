@@ -173,6 +173,28 @@ fn visage_curseurs_et_melanges() {
 }
 
 #[test]
+fn an_adjective_before_its_noun_is_understood() {
+    let c = catalog();
+    for seed in 0..12 {
+        let say = |t: &str| Figure::from_description(t, seed, &c).0;
+        assert_eq!(say("femme rousse aux longs cheveux").hair.style, "long");
+        // Une peau claire va avec des cheveux roux ; ce que dit la phrase passe avant.
+        let luma = |f: &Figure| {
+            let hex = u32::from_str_radix(&f.skin.teinte[1..], 16).unwrap();
+            (hex >> 16) + ((hex >> 8) & 255) + (hex & 255)
+        };
+        let red = luma(&say("femme rousse"));
+        let dark = luma(&say("femme rousse à la peau noire"));
+        assert!(red > 480 && dark < 380, "{red} {dark}");
+        assert_eq!(say("homme aux cheveux longs").hair.style, "long");
+        assert_eq!(say("femme aux courts cheveux noirs").hair.style, "court");
+        // « grands » parle des yeux, pas de la taille.
+        let eyes = say("femme aux grands yeux verts");
+        assert!((eyes.face.sliders["yeux_taille"] - 0.8).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn what_a_sentence_refuses_is_taken_off() {
     let catalog = catalog();
     let text = "homme de 40 ans, sans chapeau, sans barbe, sans cape";

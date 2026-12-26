@@ -402,7 +402,21 @@ pub fn grow(skull: &Skull, style: &Style) -> Vec<Strand> {
     } else {
         -0.022
     };
-    let roots = skull.pick(count, style, &mut dice);
+    let mut roots = skull.pick(count, style, &mut dice);
+    if style.cut == Cut::Long {
+        // Au bord de la raie, rien ne vient d'à côté couvrir le crâne : les racines y sont plus
+        // serrées, sinon la raie serait large de deux doigts.
+        let close: Vec<_> = skull
+            .pick(count, style, &mut dice)
+            .into_iter()
+            .filter(|(root, _)| (root.x - part).abs() < 0.014 && root.y > 1.70)
+            .collect();
+        // Mêlées aux autres : une chevelure allégée de loin les garde en proportion.
+        let every = (count / close.len().max(1)).max(2);
+        for (place, extra) in roots.iter_mut().step_by(every).zip(close) {
+            *place = extra;
+        }
+    }
     let mut strands: Vec<Strand> = roots
         .iter()
         .map(|(root, normal)| {

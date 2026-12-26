@@ -6,6 +6,7 @@
 // qu'il cache à moitié.
 
 const GOLDEN: f32 = 2.39996323;
+const SLIGHT: f32 = 0.3;
 
 // Rayon de flou (pixels de l'image) : positif derrière la distance nette, négatif devant.
 fn blur_radius(uv: vec2<f32>) -> f32 {
@@ -44,7 +45,10 @@ fn fs_lens_setup(in: FsIn) -> @location(0) vec4<f32> {
     // La demi-résolution et le filtre final (`soft`) étalent déjà un peu chaque point : cette part
     // est retirée du rayon, sinon les petits flous seraient trop grands.
     let radius = sign(front) * sqrt(max(front * front - 3.0, 0.0));
-    return vec4<f32>(sum / weight, radius);
+    // Trop peu flou pour s'étaler : on garde en réserve (0 à SLIGHT) la part de flou, pour que ce
+    // point donne sa propre couleur au résultat, et non celle du fond qui l'entoure.
+    let slight = SLIGHT * smoothstep(0.25, 1.0, abs(front));
+    return vec4<f32>(sum / weight, select(radius, slight, abs(radius) < slight));
 }
 
 // Plus grand rayon du premier plan (x) et du fond (y) dans chaque carré.
@@ -131,7 +135,7 @@ fn fs_lens_gather(in: FsIn) -> Layers {
     let count = i32(post.camera4.w);
     let turn = ign(in.pos.xy) * 6.2831853;
     let field = (in.uv - 0.5) * 2.0;
-    out.far = vec4<f32>(own.rgb, 1.0) * 0.001;
+    out.far = vec4<f32>(own.rgb, 1.0) * clamp(own.a / SLIGHT, 0.001, 1.0);
     out.near = vec4<f32>(0.0);
     let near_here = own.a < -0.5;
     if own.a > 0.35 || near_here {
@@ -146,9 +150,10 @@ fn fs_lens_gather(in: FsIn) -> Layers {
             if near_here {
                 w *= clamp(s.a + 1.5, 0.0, 1.0);
             } else {
-                let r = min(max(s.a, 0.0), radius);
+                let far = select(0.0, s.a, s.a > SLIGHT);
+                let r = min(far, radius);
                 let spread = radius / max(r, 0.5);
-                w *= clamp(r - tap.z * radius + 0.5, 0.0, 1.0) * clamp(s.a * 2.0, 0.0, 1.0)
+                w *= clamp(r - tap.z * radius + 0.5, 0.0, 1.0) * clamp(far * 2.0, 0.0, 1.0)
                     * min(spread * spread, 8.0);
             }
             sum += s.rgb * w;
@@ -194,12 +199,22 @@ fn soft(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
 @fragment
 fn fs_lens(in: FsIn) -> @location(0) vec4<f32> {
     let center = textureSampleLevel(src_tex, point_sampler, in.uv, 0.0);
-    let r = abs(blur_radius(in.uv));
+    // Part floue moyennée sur les points voisins : la profondeur n'est pas lissée, l'image l'est.
+    // Sans cela, un bord net devant un fond flou reprendrait ses marches d'escalier, et une mèche
+    // de cheveux des petits carrés.
+    var blurred = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let at = in.uv + vec2<f32>(f32(x), f32(y)) * post.size.zw;
+            let w = f32((2 - abs(x)) * (2 - abs(y))) / 16.0;
+            blurred += w * smoothstep(0.5, 2.0, abs(blur_radius(at)));
+        }
+    }
     let near = soft(aux2_tex, in.uv);
     var color = center.rgb;
-    if r > 0.5 {
+    if blurred > 0.0 {
         let far = soft(aux1_tex, in.uv);
-        color = mix(color, far.rgb / max(far.a, 1e-5), smoothstep(0.5, 2.0, r));
+        color = mix(color, far.rgb / max(far.a, 1e-5), blurred);
     }
     if near.a > 0.002 {
         color = mix(color, near.rgb / near.a, clamp(near.a, 0.0, 1.0));
