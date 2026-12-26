@@ -715,9 +715,18 @@ impl Shared {
         // Les suppressions d'abord : un fichier renommé peut ne changer que de majuscules.
         wanted.sort_by_key(|(_, to)| to.is_some());
         let mut folder: Option<String> = None;
+        let mut uses: HashMap<String, usize> = HashMap::new();
+        for f in wanted.iter().filter_map(|(_, to)| to.as_ref()) {
+            *uses.entry(f.hash.clone()).or_default() += 1;
+        }
         for (path, to) in wanted {
             stopped(options.stop)?;
-            match self.place(&path, to.as_ref(), local, options, &mut folder) {
+            let left = to.as_ref().and_then(|f| uses.get_mut(&f.hash));
+            let last_use = left.is_none_or(|n| {
+                *n -= 1;
+                *n == 0
+            });
+            match self.place(&path, to.as_ref(), last_use, local, options, &mut folder) {
                 Ok(copies) => {
                     match &to {
                         Some(f) => local.insert(path.clone(), f.clone()),
@@ -737,11 +746,13 @@ impl Shared {
     }
 
     /// Met un fichier reçu à sa place, après avoir rangé ce qui s'y trouvait et que le serveur
-    /// n'a pas.
+    /// n'a pas. `last_use` : aucun autre fichier n'attend le même contenu, qui se déplace alors
+    /// sans être recopié.
     fn place(
         &mut self,
         path: &str,
         to: Option<&FileRef>,
+        last_use: bool,
         local: &mut Files,
         options: &Options<'_>,
         folder: &mut Option<String>,
@@ -788,10 +799,13 @@ impl Shared {
             fs::create_dir_all(dir).map_err(err)?;
         }
         let ready = self.received(to.map_or("", |f| &f.hash));
-        // Le même contenu peut servir à plusieurs fichiers : l'original reste jusqu'à la fin.
-        let work = ready.with_extension("pose");
-        fs::copy(&ready, &work).map_err(|e| TeamError::file(&ready, e))?;
-        fs::rename(&work, &target).map_err(err)?;
+        if last_use {
+            fs::rename(&ready, &target).map_err(err)?;
+        } else {
+            let work = ready.with_extension("pose");
+            fs::copy(&ready, &work).map_err(|e| TeamError::file(&ready, e))?;
+            fs::rename(&work, &target).map_err(err)?;
+        }
         self.link.seen.remove(path);
         Ok(copies)
     }

@@ -755,3 +755,69 @@ fn zip_hostile_et_menage() {
         .get(&format!("/projects/{id}/objects/{hash}"))
         .unwrap();
 }
+
+/// Critère de la phase : un projet de 5 Go s'ouvre sur un second PC, identique fichier par
+/// fichier. Long et gourmand : `SE_ESSAI_GO=5 cargo test --release -p se_team --features server
+/// --test projets gros_projet -- --ignored --nocapture`.
+#[test]
+#[ignore = "écrit trois fois SE_ESSAI_GO gigaoctets sur le disque"]
+fn gros_projet() {
+    use std::time::Instant;
+    let gb: usize = std::env::var("SE_ESSAI_GO").map_or(1, |v| v.parse().unwrap());
+    let (lab, admin) = Lab::new("gros");
+    let id = new_project(&admin, "Gros");
+    let a = Dir::new("a");
+    // Un quart en petits fichiers (50 Ko), le reste en gros (100 Mo).
+    let small = gb * 5_000;
+    for i in 0..small {
+        a.write(
+            &format!("assets/petits/{}/{i}.png", i % 100),
+            noise(50_000, i as u64 * 7 + 3),
+        );
+    }
+    for i in 0..gb * 15 / 2 {
+        a.write(
+            &format!("assets/gros/{i}.glb"),
+            noise(100_000_000, i as u64 * 11 + 5),
+        );
+    }
+    let time =
+        |what: &str, start: Instant| println!("{what} : {:.1} s", start.elapsed().as_secs_f32());
+    let start = Instant::now();
+    let mut shared = Shared::send(&a.0, &admin, &id, "Gros").unwrap();
+    // Trois coupures en route, à l'aller comme au retour.
+    let cuts = |shared: &mut Shared, step: Step| {
+        for part in 1..=3u64 {
+            let stop = AtomicBool::new(false);
+            let r = run_with(shared, &admin, "x", &BTreeSet::new(), &stop, &|p| {
+                if p.step == step && p.done * 4 >= p.total * part {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            });
+            assert!(r.is_err(), "{r:?}");
+        }
+    };
+    cuts(&mut shared, Step::Sending);
+    let o = run(&mut shared, &admin, "x").unwrap();
+    time("envoi avec trois coupures", start);
+    let start = Instant::now();
+    run(&mut shared, &admin, "x").unwrap();
+    time("échange sans changement", start);
+    let b = Dir::new("b");
+    let start = Instant::now();
+    let mut there = Shared::receive(&b.0, &admin, &id, "Gros").unwrap();
+    cuts(&mut there, Step::Receiving);
+    run(&mut there, &admin, "x").unwrap();
+    time("réception avec trois coupures", start);
+    let all = a.all();
+    assert_eq!(all.len(), o.sent.len());
+    assert!(all == b.all(), "les deux copies diffèrent");
+    let bytes = files(&admin, &id)
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|f| f["size"].as_u64().unwrap())
+        .sum::<u64>();
+    println!("{} fichiers, {bytes} octets, identiques", all.len());
+    drop(lab);
+}

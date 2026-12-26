@@ -1,16 +1,22 @@
 //! Fenêtre « Serveur d'équipe » (phase 221) : entrer sur le serveur avec le lien reçu ou avec
 //! l'adresse, le port, le nom et le mot de passe ; voir ses projets ; créer un serveur.
 //!
+//! Phase 222 : envoyer le projet ouvert à l'équipe, ouvrir un projet du serveur, suivre les
+//! échanges et revenir à une version précédente.
+//!
 //! Le mot de passe se tape ici et nulle part ailleurs : aucun outil MCP ne le reçoit.
 
-use std::time::Duration;
+use std::collections::BTreeSet;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use egui::{RichText, Ui};
 use se_team::client::{Invitation, ServerAddress, readable_fingerprint};
+use se_team::sync::{Report, Step};
 use serde_json::Value;
 
 use crate::state::{EditorState, Severity};
 use crate::team::{Ask, Entry, InstallTarget, OpenTeam, install_command};
+use crate::team_files::{Work, size_text};
 use crate::theme::{self, color};
 
 /// État de la fenêtre.
@@ -30,6 +36,16 @@ pub struct TeamWindow {
     host: String,
     /// Erreur de saisie, avant toute demande au serveur.
     problem: Option<String>,
+    /// Nom du projet à créer sur le serveur.
+    share_name: String,
+    /// Fichiers ressemblant à un secret que la personne accepte d'envoyer.
+    accepted: BTreeSet<String>,
+    /// Historique affiché, version choisie et son nom.
+    history: bool,
+    version: Option<u64>,
+    version_name: String,
+    /// Retour en arrière à confirmer.
+    confirm: bool,
 }
 
 impl Default for TeamWindow {
@@ -47,6 +63,12 @@ impl Default for TeamWindow {
             user: "root".to_owned(),
             host: String::new(),
             problem: None,
+            share_name: String::new(),
+            accepted: BTreeSet::new(),
+            history: false,
+            version: None,
+            version_name: String::new(),
+            confirm: false,
         }
     }
 }
@@ -95,6 +117,13 @@ impl TeamWindow {
             self.name.clone_from(&saved.name);
             self.address.clone_from(&saved.address.host);
             self.port = saved.address.port.to_string();
+        }
+        // Fenêtre fermée ou non, les fichiers partagés suivent.
+        state.team_tick();
+        if state.team.files.progress().is_some() || state.team.files.calling() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        } else if state.team.files.last.is_some() {
+            ctx.request_repaint_after(Duration::from_secs(5));
         }
         if !self.open {
             return;
@@ -153,7 +182,11 @@ impl TeamWindow {
             return;
         }
         if state.team.saved().is_some() {
-            Self::projects_ui(ui, state);
+            if self.history {
+                self.history_ui(ui, state);
+            } else {
+                self.projects_ui(ui, state);
+            }
         } else if let Ask::Fingerprint(address, found) = state.team.ask.clone() {
             self.fingerprint_ui(ui, state, &address, &found);
         } else {
@@ -165,7 +198,8 @@ impl TeamWindow {
                 note(ui, "Demande au serveur…");
             });
         }
-        if let Some(e) = self.problem.as_ref().or(state.team.error.as_ref()) {
+        let error = self.problem.as_ref().or(state.team.error.as_ref());
+        if let Some(e) = error.or(state.team.files.error.as_ref()) {
             ui.add_space(4.0);
             ui.label(RichText::new(e).color(color::error()));
         }
@@ -314,7 +348,7 @@ impl TeamWindow {
         });
     }
 
-    fn projects_ui(ui: &mut Ui, state: &mut EditorState) {
+    fn projects_ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
         let Some(saved) = state.team.saved() else {
             return;
         };
@@ -333,7 +367,16 @@ impl TeamWindow {
             },
         );
         ui.add_space(8.0);
+        self.open_project_ui(ui, state);
+        ui.add_space(8.0);
         theme::section(ui, "Mes projets");
+        let idle = state.team.files.progress().is_none();
+        let here = state
+            .team_dir()
+            .ok()
+            .and_then(|d| state.team.files.linked(&d))
+            .map(|l| l.project);
+        let mut asked = None;
         let projects = view["projects"].as_array().map_or(&[][..], Vec::as_slice);
         if projects.is_empty() && state.team.view().is_some() {
             note(
@@ -343,12 +386,22 @@ impl TeamWindow {
             );
         }
         egui::ScrollArea::vertical()
-            .max_height(260.0)
+            .max_height(200.0)
             .show(ui, |ui| {
                 for p in projects {
-                    project_row(ui, p);
+                    if project_row(ui, p, idle, here.as_deref()) {
+                        asked = p["id"].as_str().map(str::to_owned);
+                    }
                 }
             });
+        if let Some(id) = asked {
+            let parent = state.projects_dir.clone();
+            self.problem = if state.has_unsaved_changes() {
+                Some("enregistre d'abord la scène ouverte (Ctrl+S)".to_owned())
+            } else {
+                state.team_open(&id, &parent, false, None).err()
+            };
+        }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button("Ouvrir le panneau web").clicked() {
@@ -419,7 +472,9 @@ impl TeamWindow {
     }
 }
 
-fn project_row(ui: &mut Ui, p: &Value) {
+/// Ligne d'un projet du serveur ; `true` si la personne veut l'ouvrir. `here` : projet déjà ouvert.
+fn project_row(ui: &mut Ui, p: &Value, idle: bool, here: Option<&str>) -> bool {
+    let mut open = false;
     ui.horizontal(|ui| {
         ui.label(p["name"].as_str().unwrap_or("?"));
         ui.label(
@@ -432,9 +487,339 @@ fn project_row(ui: &mut Ui, p: &Value) {
             ui,
             &format!("{members} membre{}", if members > 1 { "s" } else { "" }),
         );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if here.is_some() && p["id"].as_str() == here {
+                note(ui, "ouvert ici");
+            } else {
+                open = ui
+                    .add_enabled(idle, egui::Button::new("Ouvrir ce projet"))
+                    .on_hover_text("Ses fichiers arrivent dans ton dossier de projets")
+                    .clicked();
+            }
+        });
     });
     if let Some(text) = p["description"].as_str().filter(|d| !d.is_empty()) {
         note(ui, text);
     }
     ui.add_space(4.0);
+    open
+}
+
+/// « il y a 5 min » : pas de fuseau horaire à connaître.
+fn ago(time: u64) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    match now.saturating_sub(time) {
+        0..=59 => "à l'instant".to_owned(),
+        s @ 60..=3_599 => format!("il y a {} min", s / 60),
+        s @ 3_600..=86_399 => format!("il y a {} h", s / 3_600),
+        s => format!("il y a {} j", s / 86_400),
+    }
+}
+
+fn author(v: &Value) -> String {
+    let who = v["who"].as_str().unwrap_or("?");
+    if v["ai"] == true {
+        format!("IA de {who}")
+    } else {
+        who.to_owned()
+    }
+}
+
+fn what(v: &Value) -> String {
+    let count = v["count"].as_u64().unwrap_or(0);
+    let one = || v["changes"].as_object()?.iter().next();
+    match (v["message"].as_str(), one()) {
+        (Some(m), _) if !m.is_empty() => m.to_owned(),
+        (_, Some((path, to))) if count == 1 && to.is_null() => format!("Suppression de {path}"),
+        (_, Some((path, _))) if count == 1 => path.clone(),
+        _ => se_command::count(usize::try_from(count).unwrap_or(0), "fichier"),
+    }
+}
+
+/// Fichiers laissés de côté, avec leur raison.
+fn aside(ui: &mut Ui, title: &str, list: &[se_team::sync::Aside]) {
+    if list.is_empty() {
+        return;
+    }
+    ui.collapsing(format!("{title} ({})", list.len()), |ui| {
+        for a in list.iter().take(100) {
+            ui.label(RichText::new(&a.path).small());
+            note(ui, &a.why);
+        }
+    });
+}
+
+impl TeamWindow {
+    /// Le projet ouvert : l'envoyer, ou suivre ses échanges.
+    fn open_project_ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        theme::section(ui, "Projet ouvert");
+        if let Some((work, p)) = state.team.files.progress()
+            && work != Work::Sync(false)
+        {
+            let step = match (work, p.step) {
+                (_, Step::Reading) => "Lecture des fichiers",
+                (_, Step::Receiving) => "Réception",
+                (_, Step::Sending) => "Envoi",
+            };
+            ui.label(format!(
+                "{step} : {} sur {}",
+                size_text(p.done),
+                size_text(p.total)
+            ));
+            let part = p.done as f32 / p.total.max(1) as f32;
+            ui.add(egui::ProgressBar::new(part));
+            note(
+                ui,
+                "Tu peux continuer à travailler. Après une coupure, l'échange reprend où il en \
+                 était.",
+            );
+            if ui.button("Arrêter l'échange").clicked() {
+                state.team.files.stop();
+            }
+            return;
+        }
+        let Ok(dir) = state.team_dir() else {
+            note(ui, "Aucun projet ouvert.");
+            return;
+        };
+        if let Some(link) = state.team.files.linked(&dir) {
+            self.shared_ui(ui, state, &link);
+        } else if let Some(report) = state.team.files.report.clone() {
+            self.report_ui(ui, state, &report);
+        } else {
+            note(
+                ui,
+                "Il n'est que sur ce PC. Envoyé à l'équipe, il reste ici et ses changements \
+                 s'échangent tout seuls.",
+            );
+            if ui.button("Envoyer ce projet…").clicked() {
+                self.accepted.clear();
+                self.share_name = state
+                    .project
+                    .as_ref()
+                    .map(|p| p.settings.name.clone())
+                    .unwrap_or_default();
+                self.problem = state.team_examine(None).err();
+            }
+        }
+    }
+
+    /// Ce qui va partir : rien n'est envoyé avant cet accord.
+    fn report_ui(&mut self, ui: &mut Ui, state: &mut EditorState, report: &Report) {
+        ui.label(format!(
+            "{} à envoyer, {}",
+            se_command::count(report.files, "fichier"),
+            size_text(report.bytes)
+        ));
+        if state.has_unsaved_changes() {
+            note(
+                ui,
+                "La scène ouverte a des changements pas encore enregistrés : ils partiront après \
+                 Ctrl+S.",
+            );
+        }
+        if !report.suspects.is_empty() {
+            ui.label(
+                RichText::new(
+                    "Ces fichiers ressemblent à des secrets. Coche seulement ceux que toute \
+                     l'équipe peut voir.",
+                )
+                .color(color::warn()),
+            );
+            for s in report.suspects.iter().take(20) {
+                let mut yes = self.accepted.contains(&s.path);
+                if ui
+                    .checkbox(&mut yes, &s.path)
+                    .on_hover_text(&s.why)
+                    .changed()
+                {
+                    if yes {
+                        self.accepted.insert(s.path.clone());
+                    } else {
+                        self.accepted.remove(&s.path);
+                    }
+                }
+            }
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("equipe_a_envoyer")
+            .max_height(160.0)
+            .show(ui, |ui| {
+                ui.collapsing("Les plus gros fichiers", |ui| {
+                    for (path, size) in &report.biggest {
+                        note(ui, &format!("{path}, {}", size_text(*size)));
+                    }
+                });
+                aside(ui, "Laissés de côté", &report.ignored);
+                aside(ui, "À renommer pour être partagés", &report.refused);
+            });
+        egui::Grid::new("equipe_envoi")
+            .num_columns(2)
+            .show(ui, |ui| {
+                row(ui, "Nom sur le serveur", field(&mut self.share_name, ""));
+            });
+        ui.horizontal(|ui| {
+            if ui.button("Envoyer à l'équipe").clicked() {
+                let accepted = self.accepted.iter().cloned().collect();
+                self.problem = state
+                    .team_send(&self.share_name, accepted, false, None)
+                    .err();
+            }
+            if ui.button("Ne pas envoyer").clicked() {
+                state.team.files.report = None;
+            }
+        });
+    }
+
+    fn shared_ui(&mut self, ui: &mut Ui, state: &mut EditorState, link: &se_team::sync::Linked) {
+        ui.label(format!("« {} », partagé avec l'équipe", link.name));
+        let connected = state.team.saved().map(|s| s.address.to_string());
+        if connected.as_ref() != Some(&link.server) {
+            note(
+                ui,
+                &format!(
+                    "Il est partagé par un autre serveur, {} : connecte-toi à celui-là pour \
+                     échanger.",
+                    link.server
+                ),
+            );
+        }
+        let files = &state.team.files;
+        if let Some(last) = &files.last {
+            note(
+                ui,
+                &format!(
+                    "Version {}. {}",
+                    last.version,
+                    if files.error.is_some() {
+                        "Hors ligne : tes changements partiront au retour du serveur."
+                    } else if last.kept_here.is_empty() && last.waiting.is_empty() {
+                        "Tout est à jour."
+                    } else {
+                        "À jour, sauf ce qui suit."
+                    }
+                ),
+            );
+            let (kept, waiting) = (last.kept_here.clone(), last.waiting.clone());
+            let (secret, kept): (Vec<_>, Vec<_>) = kept
+                .into_iter()
+                .partition(|a| a.why.starts_with("ressemble"));
+            for s in secret.iter().take(5) {
+                ui.horizontal(|ui| {
+                    ui.label(&s.path);
+                    note(ui, &format!("reste ici : {}", s.why));
+                    if ui.button("Envoyer quand même").clicked() {
+                        self.problem = state.team_accept(s.path.clone()).err();
+                    }
+                });
+            }
+            aside(ui, "Gardés sur ce PC", &kept);
+            aside(ui, "En attente ici", &waiting);
+        } else if files.error.is_none() {
+            note(ui, "Premier échange en cours…");
+        }
+        let idle = state.team.files.progress().is_none();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(idle, egui::Button::new("Échanger maintenant"))
+                .on_hover_text("Sinon, toutes les 15 secondes et à chaque enregistrement")
+                .clicked()
+            {
+                self.problem = state.team_sync("", true, false, None).err();
+            }
+            if ui.button("Historique du projet").clicked() {
+                self.history = true;
+                self.version = None;
+                self.problem = state.team_ask(None).err();
+            }
+            if ui
+                .add_enabled(idle, egui::Button::new("Ne plus partager ici"))
+                .on_hover_text(
+                    "Le dossier redevient un projet de ce PC, avec tous ses fichiers. Rien ne \
+                     change pour l'équipe.",
+                )
+                .clicked()
+            {
+                self.problem = state.team_unlink().err();
+            }
+        });
+    }
+
+    fn history_ui(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        theme::section(ui, "Historique du projet");
+        let calling = state.team.files.calling();
+        if state.team.files.history.is_none() && !calling && state.team.files.error.is_none() {
+            // Un échange vient de le faire changer.
+            self.problem = state.team_ask(None).err();
+        }
+        let list = state.team.files.history.clone().unwrap_or_default();
+        let versions = list.as_array().map_or(&[][..], Vec::as_slice);
+        egui::ScrollArea::vertical()
+            .id_salt("equipe_historique")
+            .max_height(300.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for v in versions {
+                    let n = v["n"].as_u64().unwrap_or(0);
+                    let name = v["label"].as_str().unwrap_or_default();
+                    let mut line = format!("{n}. {}", what(v));
+                    if !name.is_empty() {
+                        line = format!("{n}. {name} : {}", what(v));
+                    }
+                    let chosen = self.version == Some(n);
+                    if ui
+                        .add(egui::Button::selectable(chosen, line).truncate())
+                        .clicked()
+                    {
+                        self.version = Some(n);
+                        self.version_name = name.to_owned();
+                        self.confirm = false;
+                    }
+                    let time = ago(v["time"].as_u64().unwrap_or(0));
+                    note(ui, &format!("     {}, {time}", author(v)));
+                }
+            });
+        if let Some(n) = self.version {
+            ui.add_space(6.0);
+            egui::Grid::new("equipe_version")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    let name = field(&mut self.version_name, "Démo du lundi");
+                    row(ui, "Nom de la version", name);
+                });
+            let last = versions.first().and_then(|v| v["n"].as_u64());
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!calling, egui::Button::new("Garder ce nom"))
+                    .clicked()
+                {
+                    let body = serde_json::json!({ "label": self.version_name });
+                    let path = format!("versions/{n}/label");
+                    self.problem = state.team_ask(Some((&path, body))).err();
+                }
+                let back = egui::Button::new("Revenir à cette version…");
+                if ui.add_enabled(!calling && last != Some(n), back).clicked() {
+                    self.confirm = true;
+                }
+            });
+            if self.confirm {
+                ui.label(format!(
+                    "Tout le projet redevient comme à la version {n}, chez toute l'équipe. C'est \
+                     une nouvelle version : rien n'est perdu."
+                ));
+                if ui.button("Oui, revenir à cette version").clicked() {
+                    self.confirm = false;
+                    let body = serde_json::json!({ "version": n });
+                    self.problem = state.team_ask(Some(("restore", body))).err();
+                }
+            }
+        }
+        ui.add_space(6.0);
+        if ui.button("Revenir aux projets").clicked() {
+            self.history = false;
+            self.problem = None;
+        }
+    }
 }

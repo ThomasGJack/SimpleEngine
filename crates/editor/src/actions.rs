@@ -1307,6 +1307,74 @@ pub const EDITOR_ACTIONS: &[EditorAction] = &[
         place: "Serveur d'équipe",
         mcp: tools(&["team_status"]),
     },
+    // Projet partagé (phase 222)
+    EditorAction {
+        label: "Ouvrir ce projet",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_open"]),
+    },
+    EditorAction {
+        label: "Envoyer ce projet…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_send"]),
+    },
+    EditorAction {
+        label: "Envoyer à l'équipe",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_project_send"]),
+    },
+    EditorAction {
+        label: "Ne pas envoyer",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("disposition : referme la liste, rien n'a été envoyé"),
+    },
+    EditorAction {
+        label: "Envoyer quand même",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly(
+            "sécurité : seule la personne décide de partager un fichier qui ressemble à un secret",
+        ),
+    },
+    EditorAction {
+        label: "Arrêter l'échange",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : la personne garde la main sur ses envois"),
+    },
+    EditorAction {
+        label: "Échanger maintenant",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_sync"]),
+    },
+    EditorAction {
+        label: "Historique du projet",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_history"]),
+    },
+    EditorAction {
+        label: "Garder ce nom",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_version_name"]),
+    },
+    EditorAction {
+        label: "Revenir à cette version…",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_restore"]),
+    },
+    EditorAction {
+        label: "Oui, revenir à cette version",
+        place: "Serveur d'équipe",
+        mcp: tools(&["team_restore"]),
+    },
+    EditorAction {
+        label: "Revenir aux projets",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("disposition : referme l'historique"),
+    },
+    EditorAction {
+        label: "Ne plus partager ici",
+        place: "Serveur d'équipe",
+        mcp: Mcp::UiOnly("sécurité : seule la personne retire son projet du partage"),
+    },
     EditorAction {
         label: "Créer un serveur d'équipe…",
         place: "Serveur d'équipe",
