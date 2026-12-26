@@ -164,7 +164,8 @@ Elle est produite à partir du moteur : 801 outils, en 76 groupes. La colonne «
 
 | Outil | Permission | Rôle |
 |---|---|---|
-| `find_tools` | read | Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils |
+| `find_tools` | read | Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; quand la demande touche à un grand sujet (ciel, eau, voiture, foule, lumière…), donne d'abord la fiche à lire ; sans argument, liste les groupes et leur nombre d'outils |
+| `tech_guide` | read | La technologie du moteur à utiliser pour un grand sujet, à lire avant de coder un effet ou un système soi-même |
 | `tool_coverage` | read | Couverture du MCP : pour chaque domaine du moteur (rendu, matériaux, lumières, terrain, végétation, animations, UI, audio, build), les outils qui le couvrent et ceux qui manquent |
 
 ## Chaleur et feu

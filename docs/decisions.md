@@ -3344,3 +3344,13 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Flèches | Déplacent l'objet choisi ; sans objet, elles déplacent la vue si la souris est dessus | Se promener sans souris, sans changer l'ancien usage |
 | Vitesse | Suit la distance de ce qu'on regarde, accélère pendant trois secondes, Maj × 4, molette pour régler | Précis dans une pièce, rapide dans une grande carte, sans réglage |
 | Boutons sur la vue | Main, + et −, tout voir, axes cliquables ; cachés pendant la partie et dans une vue étroite | Un débutant ou un pavé tactile n'a besoin d'aucun raccourci |
+
+## Fiches des technologies pour les IA — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Où l'IA les trouve | `find_tools` place la fiche du sujet avant ses outils ; la consigne de connexion n'en dit qu'une phrase | Une IA cherche avant d'agir. Une longue consigne serait lue à chaque connexion, même pour un jeu qui n'a ni ciel ni eau |
+| Contenu d'une fiche | Quoi utiliser, une recette d'appels, les réglages réalistes, le coût, comment alléger, ce qu'il ne faut pas recoder | Une liste d'outils dit ce qui existe, pas par quoi commencer |
+| Coûts | Chacun porte sa machine et cite le document du dépôt d'où il vient ; sans mesure, la fiche le dit | Un chiffre inventé serait répété par toutes les IA. Si la mesure change dans le document, un test demande de corriger la fiche |
+| Recettes | Jouées telles quelles dans l'éditeur par un test | Un exemple faux est pire que pas d'exemple |
+| Obliger l'IA | Non : elle peut toujours écrire son script ou son shader | Un jeu peut vouloir un ciel que le moteur ne fait pas |

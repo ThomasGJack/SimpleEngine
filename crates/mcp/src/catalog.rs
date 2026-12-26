@@ -295,7 +295,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "building_list",
         ],
     ),
-    ("catalogue", &["find_tools", "tool_coverage"]),
+    ("catalogue", &["find_tools", "tech_guide", "tool_coverage"]),
     (
         "boutique",
         &["store_list_items", "store_add_item", "store_purchase"],
@@ -599,7 +599,7 @@ fn permission_name(p: Permission) -> &'static str {
 }
 
 /// Première phrase d'une description.
-fn summary(description: &str) -> &str {
+pub(crate) fn summary(description: &str) -> &str {
     description
         .match_indices(". ")
         .find(|(i, _)| !description[..*i].ends_with("ex"))
@@ -610,7 +610,7 @@ pub(crate) fn defs() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "find_tools",
-            description: "Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. À appeler en premier quand on ne sait pas quel outil utiliser.",
+            description: "Trouve les outils utiles : renvoie nom, groupe, permission et résumé de chaque outil, filtrés par `query` (mots du nom ou de la description, sans accents requis) et/ou `group` ; sans argument, liste les groupes et leur nombre d'outils. `guides` : la technologie du moteur faite pour ce sujet, à lire avec tech_guide avant de coder soi-même. À appeler en premier quand on ne sait pas quel outil utiliser.",
             schema: object(
                 json!({
                     "query": { "type": "string" },
@@ -737,7 +737,7 @@ fn search_words(query: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn tokens(text: &str) -> Vec<String> {
+pub(crate) fn tokens(text: &str) -> Vec<String> {
     fold(text)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -745,7 +745,7 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn singular(word: &str) -> &str {
+pub(crate) fn singular(word: &str) -> &str {
     word.strip_suffix(['s', 'x'])
         .filter(|w| w.len() > 3)
         .unwrap_or(word)
@@ -798,7 +798,7 @@ fn same_action(a: &str, b: &str) -> bool {
 }
 
 /// Même mot, au pluriel ou à une terminaison près ; un mot court doit être exact.
-fn same_word(token: &str, word: &str) -> bool {
+pub(crate) fn same_word(token: &str, word: &str) -> bool {
     singular(token) == word || (word.len() >= 4 && token.starts_with(word))
 }
 
@@ -899,7 +899,12 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
             })
         })
         .collect();
-    if rows.is_empty() {
+    let guides = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(crate::tech::advice)
+        .unwrap_or_default();
+    if rows.is_empty() && guides.is_empty() {
         let mut groups: Vec<&str> = defs.iter().map(|d| tool_group(d.name)).collect();
         groups.sort_unstable();
         groups.dedup();
@@ -909,7 +914,12 @@ pub(crate) fn find_tools(world: &World, args: &Map<String, Value>) -> Out {
         ));
     }
     let s = format!("{total} outil(s) trouvé(s)");
-    let mut out = json!({ "tools": rows });
+    // La fiche d'abord : elle dit quoi utiliser, la liste dit seulement ce qui existe.
+    let mut out = json!({});
+    if !guides.is_empty() {
+        out["guides"] = json!(guides);
+    }
+    out["tools"] = json!(rows);
     if total > MAX_FOUND && !words.is_empty() {
         out["more"] = json!(format!(
             "{} autres outils : préciser la demande ou donner `group`",
