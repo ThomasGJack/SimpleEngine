@@ -201,7 +201,7 @@ fn draw(ui: &mut Ui, lines: &[String; 3], height: f32) {
     };
     row.layout.align_items = taffy::AlignItems::CENTER;
     let row = ui.panel(root, row);
-    let mut style = PanelStyle::column(height * 0.004).with_background(hex(0x00_00_00, 0.6), 0.0);
+    let mut style = PanelStyle::column(height * 0.004).with_background(hex(0x00_00_00, 0.8), 0.0);
     style.radius = height * 0.012;
     style.layout.align_items = taffy::AlignItems::CENTER;
     style.layout.padding = taffy::Rect {
