@@ -33,14 +33,7 @@ const WITHOUT: [(&str, &[&str]); 7] = [
     ("rien d'autre que les pas", &NOT_STEPS),
 ];
 
-const NOT_STEPS: [&str; 6] = [
-    "pose_body",
-    "pose_piece",
-    "clear",
-    "insert_seeds",
-    "insert_cloth",
-    "look_around",
-];
+const NOT_STEPS: [&str; 5] = ["pose_body", "pose_piece", "clear", "sort", "look_around"];
 
 /// Os du coureur à l'image `n`.
 type Bones = Box<dyn Fn(usize) -> Vec<Mat4>>;
