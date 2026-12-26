@@ -149,8 +149,7 @@ impl Fitted {
             self.wanted = wanted;
             self.since = self.frame;
         }
-        let missing =
-            self.programs.iter().all(|p| p.features != wanted) && wanted != Features::ALL;
+        let missing = self.programs.iter().all(|p| p.features != wanted) && wanted != Features::ALL;
         // Un seul à la fois : le pilote met jusqu'à quatre minutes à en compiler un.
         let idle = self.programs.iter().all(|p| p.pipeline.ready());
         if !missing || !idle || self.frame - self.since < STEADY_FRAMES {
