@@ -6,7 +6,21 @@
 
 local GATE_REACH: number = 6 -- distance à laquelle une porte est franchie, en mètres
 local ORANGE = { 1, 0.35, 0.03, 1 }
+local TOUCH_HINT = "Manche pour conduire, passez par la porte orange"
 local GREY = { 0.5, 0.5, 0.5, 1 }
+
+-- Au doigt, la consigne parle des commandes affichées à l'écran.
+local function touch_hint()
+    local hint = world.find("consigne")
+    if hint == nil or #input.touches() == 0 then
+        return
+    end
+    local label = entity.get(hint, "UiLabel")
+    if label.text ~= TOUCH_HINT then
+        label.text = TOUCH_HINT
+        entity.set(hint, "UiLabel", label)
+    end
+end
 
 local function seconds(time: number): string
     return string.format("%.1f s", time)
@@ -22,6 +36,7 @@ function on_tick(self: number, dt: number)
         race.next, race.lap, race.time = 1, 1, 0
     end
     race.time += dt
+    touch_hint()
 
     local p = entity.get(car, "Transform3d").translation
     local count = 0

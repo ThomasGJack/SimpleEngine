@@ -137,7 +137,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
-- **La 3D demande moins de travail aux téléphones.** Elle se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. Si le téléphone ralentit ou chauffe, la qualité baisse toute seule, puis remonte. `render_scale` et `budget` dans les `RenderSettings` de la scène changent ces choix.
+- **La 3D demande moins de travail aux téléphones.** Sur un Galaxy S22, Circuit passe de 42 à 58 images par seconde et Arène de 53 à 58. Elle se calcule sur 720 lignes au plus, puis s'agrandit ; les textes et les boutons gardent la finesse de l'écran. Si le téléphone ralentit ou chauffe, la qualité baisse toute seule, puis remonte. `render_scale` et `budget` dans les `RenderSettings` de la scène changent ces choix.
+- **Exemple Circuit :** la voiture qui sort du terrain revient au départ, et la consigne parle du manche quand on joue au doigt.
 - **Le compteur d'images ne cache plus le haut du jeu.** Il s'affiche en bas, au centre, et le journal du téléphone donne le temps de chaque étape de la 3D.
 - **La qualité automatique ne baisse plus à cause d'une seule image très longue**, comme la première d'une scène.
 - **Un jeu 3D garde ses shaders sur le téléphone.** Chaque lancement les recompilait tous. Sur un Galaxy S22, Circuit s'ouvre en 20 secondes la première fois, puis en 1 seconde.

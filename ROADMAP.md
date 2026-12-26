@@ -518,7 +518,7 @@ Une ville RP où l'on joue à plusieurs : marcher, conduire, acheter, au milieu 
 - **Livrables :** Android puis iOS, depuis `sebuild` et le bouton « Build » ; iOS demande un Mac et un compte développeur Apple.
 - **Validé si :** le Pong et une scène 3D tournent à 30 FPS ou plus sur un téléphone Android réel.
 - **Fait (Android) :** `.apk` signé depuis `sebuild`, le bouton « Build Android » et le MCP, commandes tactiles, mise en arrière-plan, textures de téléphone.
-- **Critère rempli (2026-12-26) :** Galaxy S22 (Exynos, Android 16), 3 minutes par jeu, sans plantage : Pong 59 FPS, Circuit 42 (minimum 34), Arène 53 (minimum 40), en qualité « bas ». Chargement 3D de 21 et 26 s, 1,2 Go au plus.
+- **Critère rempli (2026-12-26) :** Galaxy S22 (Exynos, Android 16), 3 minutes par jeu, sans plantage : Pong 59 FPS, Circuit 42 (minimum 34), Arène 53 (minimum 40), en qualité « bas ». Chargement 3D de 21 et 26 s, 1,2 Go au plus. Avec la 3D sur 720 lignes : Circuit 58 (minimum 54), Arène 58 (minimum 57).
 - **Reste :** iOS (la phase reste ouverte pour lui), chauffe du téléphone (Circuit passe de 46 à 39 FPS en 3 minutes), format `.aab` de Google Play, client en ligne et mods sur téléphone.
 
 ## Bloc AM — Véhicules
