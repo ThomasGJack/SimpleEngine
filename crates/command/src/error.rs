@@ -37,6 +37,10 @@ pub enum CommandError {
     #[error("{0}")]
     Io(String),
 
+    /// Refusée par la garde de l'historique ([`crate::CommandHistory::set_guard`]).
+    #[error("{0}")]
+    Refused(String),
+
     /// Rien à annuler / rétablir.
     #[error("{0}")]
     NothingTo(&'static str),

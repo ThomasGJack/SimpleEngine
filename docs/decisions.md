@@ -3507,3 +3507,35 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 **Mesuré.** Sur des voix faites par un autre logiciel, dans huit langues : 15 ms d'écart en moyenne entre le son et les lèvres, 86 ms au plus, lèvres en avance (la norme en accepte 125). Clignements à moins de 10 % des valeurs publiées sur une heure. Les lignes sont dans `88_visage.seref`.
 
 **Limites.** À partir de dix, un nombre en chiffres est lu chiffre par chiffre. Un kanji peut être lu de travers. Une barbe longue ne suit pas la mâchoire.
+
+## Travail en direct et réservations (phase 223) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Transport | Une réponse HTTPS qui ne finit pas (une ligne JSON par message) pour recevoir, des envois numérotés pour écrire | Aucune dépendance de plus, mêmes comptes, mêmes droits et même certificat que le reste. Mesuré : 78 ms en médiane, 104 ms au pire, avec 50 ms de réseau |
+| Ordre | Le serveur range toutes les commandes dans un seul ordre, refus compris ; chaque éditeur applique la sienne tout de suite et se remet d'accord | Tout le monde finit avec la même scène, sans attendre le réseau pour voir son propre geste |
+| Le serveur n'exécute rien | Il garde la scène de départ, les commandes, et qui porte quoi et où | Il ne connaît pas les composants des jeux ni des mods, et n'a pas besoin du moteur |
+| Enregistrement | Un seul éditeur, le « rédacteur » choisi par le serveur, enregistre pour tous : sur Ctrl+S de n'importe qui, sinon toutes les 2 minutes | Dix éditeurs qui enregistrent la même scène feraient dix versions et des conflits |
+| Travail non enregistré | Gardé par le serveur, même après le départ de tout le monde ou un redémarrage | Personne n'a à rester connecté pour que rien ne se perde |
+| Ce qui se modifie à plusieurs | Les scènes. Un script, un prefab, une image, un son ou un modèle : une personne à la fois | Fusionner deux versions d'un script au milieu d'une phrase le casse |
+| Réservation prise seule | Un fichier en cours d'écriture ou qui vient de changer reste 2 minutes à son auteur ; un objet, 5 secondes | Assez pour ne pas se marcher dessus, trop court pour gêner |
+| Réservation demandée | Libérée après 30 minutes sans activité, de 5 minutes à 24 heures selon le projet | Une réservation oubliée ne bloque pas l'équipe le lendemain |
+| « Demander la place » | Sans réponse ni activité pendant 5 minutes, la place se libère | Personne n'attend quelqu'un qui est parti |
+| Personne et IA | Une personne passe devant sa propre IA. Deux IA du même compte, sur deux appareils, se respectent | La personne garde la main ; deux IA ne savent rien l'une de l'autre |
+| Où se fait le refus | Sur le serveur. L'éditeur prévient avant, avec la même règle (`se_team::work`) | Le refus ne dépend pas de la bonne volonté d'une IA ; le dire avant évite de défaire un geste |
+| Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
+| Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
+
+## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Image à la taille de la vue | La texture affichée est relue telle quelle ; aucun second rendu | C'est la seule façon d'avoir la vue au pixel près, et cela ne coûte rien au jeu |
+| 1080p et 4K | Le même rendu dessine quelques images à cette taille, pendant que la vue garde la dernière. Seize images en 3D, une en 2D | L'anticrénelage et la lumière s'affinent d'une image à l'autre : une image unique serait moins belle que la vue |
+| Pendant une partie | On s'arrête d'affiner après 50 ms (deux images au moins). La relecture n'attend pas la carte graphique, et le PNG s'écrit dans un autre fil | Le but est de moins de 100 ms sans nouvelle image. Les ticks continuent |
+| Raccourci | F12 au départ. Une touche déjà prise, ou qui sert à écrire ou à jouer, est refusée avec la raison | F12 est la touche des captures dans Steam. Elle ne va pas au jeu, même quand il tient la souris |
+| Garder les panneaux | Toute la fenêtre, à sa taille | Agrandir l'interface en 4K la redessinerait autrement que ce que la personne voit |
+| Dossier | `captures/` à côté du `.seproj`. Si les assets sont à la racine du projet : `.simpleengine/captures` | L'export ne lit que les assets, et saute les dossiers cachés. `captures/` est aussi ignoré par Git et par le serveur d'équipe |
+| Outil MCP | `capture_view`, à côté de `screenshot` | `screenshot` rend une image à l'IA sans toucher au projet ; `capture_view` fait ce que fait le bouton |
+
+Dépendance ajoutée à l'éditeur : `jiff`, pour nommer les fichiers à l'heure de l'ordinateur. Elle était déjà livrée, amenée par `rmcp`.

@@ -176,21 +176,7 @@ impl Viewport {
     ) -> Result<(), String> {
         let size = (size.0.clamp(1, 8192), size.1.clamp(1, 8192));
         if self.target.as_ref().is_none_or(|(_, _, s)| *s != size) {
-            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("editor.viewport"),
-                size: wgpu::Extent3d {
-                    width: size.0,
-                    height: size.1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
-            });
+            let texture = Self::target_texture(gpu, size);
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             // egui (surface non sRGB) attend des couleurs déjà encodées en
             // gamma : il lit la même mémoire via une vue Unorm.
@@ -217,6 +203,67 @@ impl Viewport {
             self.egui_view = Some(egui_view);
             self.generation += 1;
         }
+        self.draw(gpu, engine, game_camera, game_ui)
+    }
+
+    /// Texture où dessiner la vue, à lire par egui ou à copier (captures d'écran).
+    #[must_use]
+    pub fn target_texture(gpu: &GpuContext, size: (u32, u32)) -> wgpu::Texture {
+        gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("editor.viewport"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+        })
+    }
+
+    /// Image affichée, telle qu'elle vient d'être dessinée.
+    #[must_use]
+    pub fn texture(&self) -> Option<&wgpu::Texture> {
+        self.target.as_ref().map(|(texture, ..)| texture)
+    }
+
+    /// Dessine la même vue dans `texture` ([`Self::target_texture`]) sans toucher à l'image
+    /// affichée (phase 220).
+    ///
+    /// # Errors
+    /// Voir [`Self::render`].
+    pub fn render_to(
+        &mut self,
+        gpu: &GpuContext,
+        engine: &mut Engine,
+        texture: &wgpu::Texture,
+        game_camera: bool,
+        game_ui: Option<&mut client::game_ui::GameUi>,
+    ) -> Result<(), String> {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let size = (texture.width(), texture.height());
+        let shown = self.target.replace((texture.clone(), view, size));
+        let drawn = self.draw(gpu, engine, game_camera, game_ui);
+        self.target = shown;
+        drawn
+    }
+
+    fn draw(
+        &mut self,
+        gpu: &GpuContext,
+        engine: &mut Engine,
+        game_camera: bool,
+        game_ui: Option<&mut client::game_ui::GameUi>,
+    ) -> Result<(), String> {
+        let Some(size) = self.target.as_ref().map(|t| t.2) else {
+            return Ok(());
+        };
         self.is_3d = has_3d(&mut engine.world);
         if self.is_3d {
             return self.render_3d(gpu, engine, game_camera, game_ui);

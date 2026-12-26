@@ -1789,6 +1789,7 @@ dependencies = [
  "egui_dock",
  "glam 0.34.3",
  "image 0.25.9",
+ "jiff",
  "pollster",
  "se_access",
  "se_action",
@@ -3203,6 +3204,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
