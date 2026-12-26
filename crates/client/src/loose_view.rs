@@ -307,12 +307,30 @@ fn mesh(bed: &Bed, opened: &Opened<'_>, piece: IVec2, step: i32) -> Option<MeshD
         let lower = if bare(c) { UNDER } else { 0.0 };
         bed.top(c).unwrap_or(0.0) - lower
     };
+    // Une neige tient en parois : colonne par colonne, leur crête ferait des dents de scie. L'image
+    // les adoucit ; le sol du serveur, lui, ne change pas.
+    let snow = bed.kind() == SoilKind::Snow;
+    let top = |c: IVec2| {
+        let own = top(c);
+        if !snow || bare(c.clamp(IVec2::ZERO, bed.size() - 1)) {
+            return own;
+        }
+        let near = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y].map(|d| top(c + d));
+        let steep = near.iter().map(|h| (h - own).abs()).fold(0.0, f32::max) / cell;
+        let share = ((steep - 0.5) / 1.0).clamp(0.0, 1.0);
+        if share <= 0.0 {
+            return own;
+        }
+        let far = [(1, 1), (-1, 1), (1, -1), (-1, -1)].map(|(x, z)| top(c + IVec2::new(x, z)));
+        let even = 0.25 * own + 0.125 * near.iter().sum::<f32>() + 0.0625 * far.iter().sum::<f32>();
+        own + (even - own) * share
+    };
     // Plus bas là où des grains prennent la place ; la lumière reste celle de la vraie surface.
     let shown = |c: IVec2| {
         let dug = opened.at(c);
         let deep = || bed.stack(c).map_or(0.0, |s| s.deep()) + UNDER;
         if dug > 0.0 {
-            bed.top(c).unwrap_or(0.0) - dug.min(deep())
+            top(c) - dug.min(deep())
         } else {
             top(c)
         }
