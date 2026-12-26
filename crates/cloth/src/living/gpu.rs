@@ -388,6 +388,9 @@ struct Pass {
     blocks: u32,
 }
 
+/// Pièces que la carte tend à la fois, une par groupe.
+const AT_ONCE: usize = 128;
+
 /// Étapes de `loom.wgsl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -401,12 +404,13 @@ enum Stage {
     Predict,
     Tighten,
     TightenNear,
+    TightenWide,
     HoldApart,
     Lay,
     Show,
 }
 
-const STAGES: [(Stage, &str); 13] = [
+const STAGES: [(Stage, &str); 14] = [
     (Stage::PoseBody, "pose_body"),
     (Stage::PosePiece, "pose_piece"),
     (Stage::Refine, "refine"),
@@ -417,6 +421,8 @@ const STAGES: [(Stage, &str); 13] = [
     (Stage::Predict, "predict"),
     (Stage::Tighten, "tighten"),
     (Stage::TightenNear, "tighten_near"),
+    // La même étape, avec toute la mémoire de groupe de la carte.
+    (Stage::TightenWide, "tighten_near"),
     (Stage::HoldApart, "hold_apart"),
     (Stage::Lay, "lay"),
     (Stage::Show, "show"),
@@ -501,8 +507,8 @@ pub struct GpuLoom {
     frame: [wgpu::Buffer; 4],
     outfits: HashMap<OutfitId, Outfit>,
     next: u64,
-    /// Sommets qu'un groupe garde dans sa mémoire.
-    near: u32,
+    /// Sommets qu'un groupe garde dans sa mémoire, voir [`near`].
+    near: [u32; 2],
     timer: Option<GpuTimer>,
     speeds: Speeds,
     reading: Arc<std::sync::atomic::AtomicU32>,
@@ -512,9 +518,11 @@ pub struct GpuLoom {
     left_out: Vec<String>,
 }
 
-/// Sommets qu'un groupe garde dans sa mémoire.
-fn near(gpu: &GpuContext) -> u32 {
-    gpu.device.limits().max_compute_workgroup_storage_size / 12
+/// Sommets que tient la mémoire d'un groupe : une part ordinaire, dont la carte mène beaucoup de
+/// groupes à la fois, et la plus grande.
+fn near(gpu: &GpuContext) -> [u32; 2] {
+    let most = gpu.device.limits().max_compute_workgroup_storage_size;
+    [most.min(1 << 15) / 12, most / 12]
 }
 
 fn constants(near: u32) -> String {
@@ -600,9 +608,11 @@ impl GpuLoom {
             label: Some("se_cloth.loom1"),
             entries: &[storage(0, false)],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("se_cloth.loom"),
-            source: wgpu::ShaderSource::Wgsl((constants(near(gpu)) + SHADER).into()),
+        let [module, wide] = near(gpu).map(|near| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("se_cloth.loom"),
+                source: wgpu::ShaderSource::Wgsl((constants(near) + SHADER).into()),
+            })
         });
         let layouts = [
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -622,7 +632,10 @@ impl GpuLoom {
                 device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(name),
                     layout: Some(&layouts[usize::from(*stage == Stage::Show)]),
-                    module: &module,
+                    module: match stage {
+                        Stage::TightenWide => &wide,
+                        _ => &module,
+                    },
                     entry_point: Some(name),
                     compilation_options: wgpu::PipelineCompilationOptions {
                         zero_initialize_workgroup_memory: false,
@@ -1080,13 +1093,29 @@ impl GpuLoom {
         plan.stage(Stage::InsertCloth, moving, base);
         plan.stage(Stage::LookAround, moving, base);
         // Un groupe par pièce : elle se tend en entier, lot après lot.
-        let fits = |t: &&Task| {
+        // Une pièce trop grande pour y tenir n'y mène que ses maillages grossiers.
+        let [small, most] = self.near;
+        let how = |t: &Task| {
             let moved = t.level.checked_sub(1).map_or(0, |l| 2 * count(t, l));
-            count(t, t.level).max(moved) <= self.near
+            let whole = count(t, t.level).max(moved);
+            match () {
+                () if whole <= small => Stage::TightenNear,
+                () if whole <= most => Stage::TightenWide,
+                () if moved <= small => Stage::TightenNear,
+                () if moved <= most => Stage::TightenWide,
+                () => Stage::Tighten,
+            }
         };
-        let whole = |t: &Task| [t.rec, 0, 1];
-        let near = plan.span(tasks.iter().filter(fits).map(whole), 0);
-        let large = plan.span(tasks.iter().filter(|t| !fits(t)).map(whole), 0);
+        // Deux étapes s'attendent : tant que la carte mène toutes les pièces à la fois, une seule.
+        let together = tasks.len() <= AT_ONCE && tasks.iter().any(|t| how(t) == Stage::TightenWide);
+        let how = |t: &Task| match how(t) {
+            Stage::TightenNear if together => Stage::TightenWide,
+            other => other,
+        };
+        let tighten = [Stage::TightenNear, Stage::TightenWide, Stage::Tighten].map(|stage| {
+            let mine = tasks.iter().filter(|t| how(t) == stage);
+            (stage, plan.span(mine.map(|t| [t.rec, 0, 1]), 0))
+        });
         for n in 0..steps {
             let at = Pass {
                 from_t: n as f32 / steps as f32,
@@ -1097,8 +1126,9 @@ impl GpuLoom {
                 ..base
             };
             plan.stage(Stage::Predict, moving, at);
-            plan.stage(Stage::TightenNear, near, at);
-            plan.stage(Stage::Tighten, large, at);
+            for (stage, span) in tighten {
+                plan.stage(stage, span, at);
+            }
             plan.stage(Stage::HoldApart, moving, at);
         }
         let end = Pass {

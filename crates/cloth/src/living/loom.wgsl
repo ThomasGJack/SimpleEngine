@@ -373,28 +373,40 @@ fn settle(t: Panel, p: mat3x3<f32>, taut: bool) -> mat3x3<f32> {
 }
 
 /// Lots d'un niveau, dans l'ordre : ceux d'un même lot ne partagent aucun sommet.
+/// Chacun demande son triangle du lot d'après avant de calculer le sien : le temps de l'attente
+/// sert au calcul.
 fn sweep(base: u32, mesh: u32, taut: bool, l: u32) {
     let batches = data[mesh + M_BATCHES];
     let count = data[mesh + M_BATCH_COUNT];
     let spans = data[mesh + M_SPANS];
+    let last = data[batches + count] - 1u;
+    var f = data[batches] + l;
+    var end = data[batches + 1u];
+    var t = panel(spans + min(f, last) * SPAN);
     for (var b = 0u; b < count; b++) {
-        let end = data[batches + b + 1u];
-        for (var f = data[batches + b] + l; f < end; f += TEAM) {
-            let t = panel(spans + f * SPAN);
+        let first = end + l;
+        let after = data[batches + min(b + 2u, count)];
+        let next = panel(spans + min(first, last) * SPAN);
+        while f < end {
             let ids = t.ids;
             let p = mat3x3(state[base + ids.x].xyz, state[base + ids.y].xyz, state[base + ids.z].xyz);
             let d = settle(t, p, taut);
             state[base + ids.x] = vec4(p[0] + d[0], 0.0);
             state[base + ids.y] = vec4(p[1] + d[1], 0.0);
             state[base + ids.z] = vec4(p[2] + d[2], 0.0);
+            f += TEAM;
+            if f < end { t = panel(spans + f * SPAN); }
         }
+        f = first;
+        end = after;
+        t = next;
         storageBarrier();
     }
 }
 
 /// Tend une pièce, du maillage grossier au plus fin. Un seul groupe la mène d'un bout à l'autre :
 /// attendre entre deux lots coûte bien moins qu'un lancement par lot. Pour les pièces trop grandes
-/// pour `tighten_near`.
+/// pour `tighten_near`, sur les cartes qui ont peu de mémoire de groupe.
 @compute @workgroup_size(TEAM)
 fn tighten(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let rec = blocks[pass_.first_block + g.x + g.y * GROUPS_WIDE].x;
@@ -443,8 +455,6 @@ fn put_near(i: u32, p: vec3<f32>) {
     near[i * 3u + 2u] = p.z;
 }
 
-/// Chacun demande son triangle du lot d'après avant de calculer le sien : le temps de l'attente
-/// sert au calcul.
 fn sweep_near(mesh: u32, taut: bool, l: u32) {
     let batches = data[mesh + M_BATCHES];
     let count = data[mesh + M_BATCH_COUNT];
@@ -474,6 +484,7 @@ fn sweep_near(mesh: u32, taut: bool, l: u32) {
 }
 
 /// `tighten`, les sommets gardés dans la mémoire du groupe : un lot n'attend plus celle de la carte.
+/// D'une pièce trop grande, seuls les maillages grossiers y passent.
 @compute @workgroup_size(TEAM)
 fn tighten_near(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_index) l: u32) {
     let k = g.x + g.y * GROUPS_WIDE;
@@ -515,10 +526,18 @@ fn tighten_near(@builtin(workgroup_id) g: vec3<u32>, @builtin(local_invocation_i
             workgroupBarrier();
         }
     }
+    let leashes = recs[rec + R_LEASH];
+    if all > NEAR {
+        for (var i = l; i < some; i += TEAM) { state[base + i] = vec4(near_at(i), 0.0); }
+        storageBarrier();
+        sweep(base, mesh, false, l);
+        if leashes == NONE { return; }
+        for (var i = l; i < all; i += TEAM) { leash(rec, base, leashes + i * 6u, i); }
+        return;
+    }
     for (var i = some + l; i < all; i += TEAM) { put_near(i, state[base + i].xyz); }
     workgroupBarrier();
     sweep_near(mesh, false, l);
-    let leashes = recs[rec + R_LEASH];
     for (var i = l; i < all; i += TEAM) {
         var p = near_at(i);
         if leashes != NONE && rest_of(rec, i).w < 1.0 {
