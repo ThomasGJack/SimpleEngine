@@ -7,9 +7,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
-use se_cloth::living::{Breeze, DRESSING, Loom, Mannequin, STEP, tailor};
+use se_cloth::living::{Breeze, DRESSING, Drive, GpuLoom, Loom, Mannequin, STEP, tailor};
 use se_ecs::{Clothes, GARMENTS};
-use se_render::ModelData;
+use se_render::{GpuContext, ModelData};
 
 struct Dressed {
     name: String,
@@ -150,4 +150,66 @@ fn an_unknown_garment_names_the_known_ones() {
         GARMENTS.iter().all(|g| error.to_string().contains(g.name)),
         "{error}"
     );
+}
+
+/// Le t-shirt du jeu ne tient pas dans la mémoire de groupe de toutes les cartes : ses maillages
+/// grossiers y passent seuls, pour le même résultat que le processeur.
+#[test]
+fn the_gpu_moves_a_large_shirt_like_the_cpu() {
+    let gpu = match GpuContext::new_headless() {
+        Ok(gpu) => gpu,
+        Err(e) => {
+            assert!(
+                std::env::var("SE_REQUIRE_GPU").is_err(),
+                "GPU exigé (SE_REQUIRE_GPU) : {e}"
+            );
+            return eprintln!("pas de GPU, test ignoré : {e}");
+        }
+    };
+    let (man, model) = mannequin("models/corps_reference.glb");
+    let clothes = Clothes::of(&["short", "tshirt"]);
+    let (wears, fitting) = tailor(&man, &clothes.layered(), 1).unwrap();
+    let clip = model.skeleton.clip_index("course");
+    let bones = |t: f32| {
+        let (mut pose, mut all): (Vec<Mat4>, _) = (Vec::new(), Vec::new());
+        model.skeleton.sample_pose(clip, t, true, &mut pose);
+        fitting.extend(&fitting.dressing(&pose, 0.0), &mut all);
+        all
+    };
+    let air = Breeze::even(Vec3::new(0.0, 0.0, -3.0));
+    let mut cpu = Loom::dressed(&man.body, &wears, 1, &bones(0.0));
+    for piece in &mut cpu.pieces {
+        piece.air = Some(air);
+    }
+    let mut loom = GpuLoom::new(&gpu);
+    let id = loom
+        .add(&gpu, Some(&man.body), &wears, vec![None, None])
+        .unwrap()
+        .unwrap();
+    for (t, steps) in [(0.0, 0), (1.0 / 60.0, 15)] {
+        let bones = bones(t);
+        let drive = Drive {
+            id,
+            bones: &bones,
+            pieces: vec![(1, Some(air)); 2],
+            shift: Vec3::ZERO,
+            reset: false,
+            pull: 0.0,
+            quiet: 0,
+        };
+        loom.frame(&gpu, &[drive], steps);
+        if steps > 0 {
+            cpu.follow(&wears, steps, &bones);
+        }
+    }
+    for (k, piece) in cpu.pieces.iter().enumerate() {
+        let found = loom.read(&gpu, id, k).unwrap().unwrap();
+        let mut apart: Vec<f32> = (piece.x.iter().zip(&found.x))
+            .map(|(a, b)| a.distance(*b))
+            .collect();
+        apart.sort_by(f32::total_cmp);
+        let (mean, most) = (apart[apart.len() / 2], apart[apart.len() * 95 / 100]);
+        eprintln!("pièce {k} : {mean} m au milieu, {most} pour 95 %");
+        assert!(mean < 1e-4 && most < 5e-3, "pièce {k} : {mean} {most}");
+    }
 }

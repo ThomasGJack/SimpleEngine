@@ -133,7 +133,7 @@ impl GpuContext {
         base_limits.max_compute_workgroup_storage_size = adapter
             .limits()
             .max_compute_workgroup_storage_size
-            .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 15);
+            .clamp(base_limits.max_compute_workgroup_storage_size, 1 << 16);
         wgpu::DeviceDescriptor {
             label: Some("se_render.device"),
             // Phase 60 : textures BC7 (KTX2) lues directement par le GPU quand il le peut.
