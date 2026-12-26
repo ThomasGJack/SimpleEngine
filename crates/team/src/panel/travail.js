@@ -14,6 +14,8 @@ async function workPage(id) {
       await refresh();
     } catch (e) { toast(e.message, true); }
   };
+  // « L'objet « Phare » », mais « assets/audio/ » reste tel quel.
+  const title = (what) => /^(l'|la |\d)/.test(what) ? sentence(what) : what;
   const left = (until, now) => { const s = until - now; return s < 60 ? "moins d'une minute" : Math.ceil(s / 60) + " min"; };
 
   const note = () => ask("Ce que vous faites", field("text", "Note", { maxlength: 200, placeholder: "Je dessine les icônes" }, "Toute l'équipe et ses IA la voient. Vide : retirer la note."), "Enregistrer", async (d) => {
@@ -28,7 +30,7 @@ async function workPage(id) {
     await refresh();
   });
   const place = (r) => ask("Demander la place", [
-    h("p", {}, `${sentence(r.what)}, réservé par ${author(r)}.`),
+    h("p", {}, `${title(r.what)}, réservé par ${author(r)}.`),
     field("text", "Message", { maxlength: 200, placeholder: "J'aimerais finir le port" }, "Sans réponse ni travail de sa part pendant cinq minutes, la place se libère."),
   ], "Envoyer", async (d) => {
     await api("POST", base + "/work/ask", { id: r.id, text: d.get("text") });
@@ -42,7 +44,7 @@ async function workPage(id) {
   function hold(r, now) {
     const force = !r.open_to_me && can("free_locks");
     return h("tr", {},
-      h("td", {}, h("b", {}, sentence(r.what)), " ", r.auto && badge("Automatique"),
+      h("td", {}, h("b", {}, title(r.what)), " ", r.auto && badge("Automatique"),
         r.note && h("div", { class: "muted small" }, `« ${r.note} »`),
         r.asks.map((a) => h("div", { class: "small ask" }, `${author(a)} demande la place. ${a.text}`)),
         r.answer && h("div", { class: "muted small" }, "Réponse : " + r.answer)),
@@ -59,7 +61,7 @@ async function workPage(id) {
     list.replaceChildren(
       h("section", { class: "card" }, h("h2", {}, "Dans le projet"),
         table(["Qui", "Où", "Ce qui se fait"], work.people.map((x) => h("tr", {},
-          h("td", {}, author(x), " ", x.online ? badge("En ligne", "ok") : badge("Pas là")),
+          h("td", {}, author(x), " ", x.online ? badge("Dans l'éditeur", "ok") : badge("Hors de l'éditeur")),
           h("td", { class: "muted" }, x.scene || ""),
           h("td", {}, x.note ? [`« ${x.note} » `, h("span", { class: "muted small" }, date(x.note_at))] : ""))),
           "Personne n'a ouvert ce projet dans l'éditeur en ce moment.")),
