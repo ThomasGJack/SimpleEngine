@@ -1,12 +1,12 @@
 //! Phase 188 : un essai de sable, de neige ou de boue calculé en direct sur la carte graphique,
 //! pendant que la partie tourne. Le pied et la roue suivent la descente que le calcul exact
-//! ([`Recording`]) a mesurée ; les grains, eux, ne sont jamais rejoués.
+//! ([`Trail`]) a mesurée ; les grains, eux, ne sont jamais rejoués.
 
 use std::sync::Arc;
 
 use glam::{Quat, Vec3};
 use se_ecs::{SoilKind, SoilTrial};
-use se_grains::bench::{Recording, SoilTest, matter_of};
+use se_grains::bench::{SoilTest, Trail, matter_of};
 use se_grains::trials::grip;
 use se_grains::{Heap, Matter, Shape};
 use se_render::grains::{GrainFrame, GrainMatter, GrainRoom, GrainShape, GrainSolid, MOST_BIRTHS};
@@ -19,8 +19,9 @@ const LONGEST: f32 = 1.0 / 60.0;
 pub(crate) const SLOWEST: f32 = 0.25;
 /// Avance d'une image où le temps s'arrête : assez pour faire naître des grains.
 const STILL: f32 = 1e-6;
-/// Écart entre deux images d'un enregistrement (s).
-const BETWEEN: f32 = 1.0 / 120.0;
+/// Part du chemin déjà connu parcourue à chaque image, tant que le calcul exact avance encore : le
+/// pied descend au ralenti plutôt que par à-coups.
+const EASE: f32 = 0.15;
 /// Côté d'un carreau (cellules).
 const TILE: f32 = 4.0;
 /// Fond au-dessus du bas de la zone (cellules) : son premier carreau doit rester vide.
@@ -42,7 +43,7 @@ pub struct SoilLive {
     time: f32,
     pace: f32,
     walls: Vec<GrainSolid>,
-    guide: Option<Arc<Recording>>,
+    guide: Option<Arc<Trail>>,
     births: Vec<[f32; 4]>,
     solids: Vec<GrainSolid>,
 }
@@ -72,7 +73,7 @@ impl SoilLive {
     /// Essai prêt à partir, tourné de `turn`. `guide` donne le chemin du pied ou de la roue ; sans
     /// lui, la couche reste au repos.
     #[must_use]
-    pub fn new(test: SoilTest, turn: Quat, guide: Option<Arc<Recording>>) -> Self {
+    pub fn new(test: SoilTest, turn: Quat, guide: Option<Arc<Trail>>) -> Self {
         let cell = test.cell();
         let size = test.size();
         let across = (turn * Vec3::X).abs() * size.x + (turn * Vec3::Z).abs() * size.z;
@@ -180,10 +181,9 @@ impl SoilLive {
         self.born == self.starts.len() && self.time == 0.0
     }
 
-    /// Repart du début, avec les grains déjà nés et le chemin `guide`.
-    pub fn rewind(&mut self, guide: Option<Arc<Recording>>) {
+    /// Repart du début, avec les grains déjà nés.
+    pub fn rewind(&mut self) {
         self.time = 0.0;
-        self.guide = guide;
     }
 
     /// Part de l'avance permise à chaque image : une machine lente voit l'essai au ralenti, sans
@@ -194,7 +194,7 @@ impl SoilLive {
 
     /// Chemin suivi par le pied ou la roue.
     #[must_use]
-    pub fn guide(&self) -> Option<&Arc<Recording>> {
+    pub fn guide(&self) -> Option<&Arc<Trail>> {
         self.guide.as_ref()
     }
 
@@ -203,9 +203,11 @@ impl SoilLive {
         let to = (self.born + MOST_BIRTHS).min(self.starts.len());
         self.births.clear();
         self.births.extend_from_slice(&self.starts[self.born..to]);
+        let known = self.guide.as_ref().map_or(f32::INFINITY, |g| g.known());
+        let left = (until - self.time).min((known - self.time) * EASE);
         // Le temps part quand toute la matière est là.
         let dt = if self.born == self.starts.len() {
-            (until - self.time).clamp(STILL, LONGEST * self.pace)
+            left.clamp(STILL, LONGEST * self.pace)
         } else {
             STILL
         };
@@ -214,29 +216,16 @@ impl SoilLive {
         if let Some(guide) = &self.guide {
             let middle = self.middle();
             let friction = grip(&matter_of(self.test.soil));
-            let place = |time: f32| {
-                let at = (time / BETWEEN).clamp(0.0, (guide.frames.len().max(1) - 1) as f32);
-                let (a, part) = (at as usize, at.fract());
-                let b = (a + 1).min(guide.frames.len().max(1) - 1);
-                move |i: usize| {
-                    let from = guide.frames.get(a)?.solids.get(i)?;
-                    let to = guide.frames.get(b)?.solids.get(i)?;
-                    Some((from.0.lerp(to.0, part), from.1.slerp(to.1, part)))
-                }
-            };
-            let (now, next) = (place(self.time), place(self.time + BETWEEN));
-            for (i, shape) in guide.shapes.iter().enumerate() {
-                let (Some((at, turn)), Some((to, turned))) = (now(i), next(i)) else {
-                    continue;
-                };
-                let moving = dt > STILL;
-                let rate = if moving { BETWEEN.recip() } else { 0.0 };
+            let moving = f32::from(u8::from(dt > STILL));
+            for (shape, ((at, turn), (velocity, spin))) in
+                guide.shapes().iter().zip(guide.at(self.time))
+            {
                 self.solids.push(GrainSolid {
                     shape: shape_of(shape),
                     at: middle + self.turn * at,
                     turn: self.turn * turn,
-                    velocity: self.turn * (to - at) * rate,
-                    spin: self.turn * (turned * turn.inverse()).to_scaled_axis() * rate,
+                    velocity: self.turn * velocity * moving,
+                    spin: self.turn * spin * moving,
                     friction,
                 });
             }

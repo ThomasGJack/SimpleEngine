@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use se_ecs::world::World;
 use se_ecs::{SoilBench, SoilKind, SoilTrial};
-use se_grains::bench::{Asked, BenchRequest, SoilTest, bench_command, shown_time, wait};
+use se_grains::bench::{Asked, BenchRequest, SoilTest, bench_command, shown_time, trail, wait};
 use serde_json::json;
 
 #[test]
@@ -81,4 +81,29 @@ fn a_sand_cylinder_is_recorded_and_measured() {
     assert!(sides.iter().all(|s| (0.2..0.45).contains(s)), "{sides:?}");
     let report = recording.report();
     assert!(report["verdict"].as_str().unwrap().contains("sable"));
+}
+
+/// La descente se lit pendant le calcul : le pied n'attend pas la fin de l'essai pour partir.
+#[test]
+fn the_path_of_the_foot_is_known_before_the_trial_ends() {
+    let test = SoilTest::new(SoilTrial::Step, SoilKind::Mud, Some(70.0), None).unwrap();
+    let path = trail(test);
+    let mut early = 0.0;
+    while !path.whole() {
+        let known = path.known();
+        if known.is_finite() {
+            early = known;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(early > 0.3 && early < test.seconds(), "{early} s");
+    let Asked::Ready(recording) = wait(test, Duration::from_secs(5)) else {
+        panic!("l'essai fini est gardé");
+    };
+    assert_eq!(path.shapes(), recording.shapes);
+    let middle = &recording.frames[30].solids;
+    let poses = path.at(30.0 / 120.0);
+    assert_eq!(poses.len(), middle.len());
+    assert!(poses[0].0.0.distance(middle[0].0) < 1e-3);
+    assert!(poses.iter().all(|p| p.1.0.length() < 3.0), "{poses:?}");
 }

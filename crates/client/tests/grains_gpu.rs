@@ -9,7 +9,7 @@ use client::loose_view::gpu_matter;
 use client::soil_live::SoilLive;
 use glam::{Quat, Vec3};
 use se_ecs::{SoilKind, SoilTrial};
-use se_grains::bench::{Asked, Recording, SoilTest, wait};
+use se_grains::bench::{Asked, SoilTest, Trail, trail, wait};
 use se_grains::{Heap, Matter};
 use se_render::GpuContext;
 use se_render::grains::{
@@ -217,7 +217,7 @@ fn sleeping_grains_leave_the_same_furrow() {
 
 /// Phase 188 : un essai du banc de sol, calculé en direct jusqu'au bout. Les grains sont rendus
 /// depuis le milieu du fond, dans le sens du bac.
-fn live(test: SoilTest, turn: Quat, guide: Option<Arc<Recording>>) -> Option<Vec<Vec3>> {
+fn live(test: SoilTest, turn: Quat, guide: Option<Arc<Trail>>) -> Option<Vec<Vec3>> {
     let gpu = gpu()?;
     let mut live = SoilLive::new(test, turn, guide);
     let (matter, room) = live.setup();
@@ -315,7 +315,7 @@ fn a_live_wheel_does_not_splash_mud() {
     let Asked::Ready(exact) = wait(test, Duration::from_secs(600)) else {
         panic!("le calcul exact n'a pas fini");
     };
-    let Some(grains) = live(test, Quat::IDENTITY, Some(exact.clone())) else {
+    let Some(grains) = live(test, Quat::IDENTITY, Some(trail(test))) else {
         return;
     };
     // La roue emporte un peu de boue jusqu'à son sommet, des deux façons.
@@ -333,7 +333,7 @@ fn live_step(soil: SoilKind, turn: Quat) {
     let Asked::Ready(exact) = wait(test, Duration::from_secs(600)) else {
         panic!("le calcul exact n'a pas fini");
     };
-    let Some(grains) = live(test, turn, Some(exact.clone())) else {
+    let Some(grains) = live(test, turn, Some(trail(test))) else {
         return;
     };
     let high = grains.iter().map(|p| p.y).fold(0.0, f32::max);
@@ -402,7 +402,7 @@ fn a_rewound_trial_starts_again_from_the_same_grains() {
     }
     assert_ne!(start, places(&pool), "la boue a commencé à couler");
     assert!(pool.rewind(&gpu));
-    live.rewind(None);
+    live.rewind();
     assert_eq!(start, places(&pool));
     run(&mut live, &mut pool);
     assert_eq!(places(&pool).len(), start.len(), "aucun grain perdu");
