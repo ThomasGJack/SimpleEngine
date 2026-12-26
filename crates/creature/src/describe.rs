@@ -485,7 +485,7 @@ pub fn describe(text: &str) -> Result<Described, CreatureError> {
             // « une patte plus courte » parle d'une patte, pas du nombre de pattes.
             if let Some(side) = on(2) {
                 sides[side] = Some(count);
-            } else if count > 1 {
+            } else if count != 1 {
                 total = Some(count);
             }
         } else if let Some(side) = on(1)

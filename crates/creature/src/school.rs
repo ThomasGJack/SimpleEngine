@@ -180,6 +180,7 @@ fn style(
     let mut centre = base[tail..].to_vec();
     let mut spread = vec![1.0_f32; ACTION_COUNT];
     let mut rng = BrainRng::new(77);
+    let mut stood = false;
     for round in 0..40u64 {
         // Le centre se présente aussi : il ne se perd jamais.
         let crowd: Vec<Vec<f32>> = (0..CROWD)
@@ -207,6 +208,11 @@ fn style(
             break;
         }
         let marks = marks.into_iter().collect::<Result<Vec<_>, _>>()?;
+        // Pas un relevé en mille chutes : ce corps ne saura pas, le temps servira ailleurs.
+        stood |= marks.iter().any(|m| *m >= 1.0);
+        if round == 3 && !stood {
+            break;
+        }
         let mut order: Vec<(f32, usize)> = marks
             .chunks(FALLS)
             .enumerate()
@@ -389,10 +395,14 @@ impl Board {
         }
         // La marche d'abord : un relevé finit debout, et se juge en marchant.
         let mut round = 0;
+        // Un corps qui n'arrive à rien après une leçon entière apprend plutôt à ne pas tomber.
+        let mut hopeless = false;
         while spent() < 0.9 * allowed && !stopped() {
             round += 1;
             let steady = report.crossed == TRIES && 10 * report.steady >= 9 * TRIES;
-            let up = 10 * report.rises >= 9 * TRIES;
+            let up = hopeless || 10 * report.rises >= 9 * TRIES;
+            // Sans savoir se relever, elle ne doit jamais tomber : elle continue à s'exercer.
+            let steady = steady && (!hopeless || report.steady == TRIES);
             if steady && up && report.passed() {
                 break;
             }
@@ -407,6 +417,7 @@ impl Board {
                 self.rise(plan, &brains, started, until)?
             };
             let marks = sit(plan, &next, CHECK)?;
+            hopeless |= !walking && marks.rises == 0;
             if marks.mark() >= report.mark() {
                 (brains, report) = (next, marks);
                 self.progress().report = Some(marks);

@@ -20,6 +20,7 @@ use se_physics::Physics3d;
 use serde::{Deserialize, Serialize};
 
 use crate::gait::{Brains, Command, Mind, Stance, brain_spec, check_brain, newborn};
+use crate::lessons::Lessons;
 use crate::pilot::Shared;
 use crate::plan::CreaturePlan;
 use crate::rig::{Felt, Rig};
@@ -27,7 +28,7 @@ use crate::rig::{Felt, Rig};
 /// Une créature qui marche par la physique. Sa place (`Transform3d`) est le centre de son tronc.
 #[derive(Component, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Creature {
+pub struct CreatureBody {
     /// Son corps.
     pub plan: CreaturePlan,
     /// Cerveau de marche (`.sebrain`) ; absent : ce que savent déjà les corps de sa famille.
@@ -87,7 +88,7 @@ pub struct CreatureLife {
 
 /// Créature connue du calcul.
 struct Known {
-    creature: Creature,
+    creature: CreatureBody,
     plan: Arc<CreaturePlan>,
     shared: Shared,
     /// Ce que le calcul a écrit : un autre placement est un déplacement voulu.
@@ -141,6 +142,15 @@ impl Creatures {
         }
     }
 
+    /// Bouscule `entity` : `kick` (m/s) s'ajoute à la vitesse de tout son corps.
+    pub fn push(&self, physics: &mut Physics3d, entity: Entity, kick: Vec3) -> bool {
+        let Some(known) = self.known.get(&entity) else {
+            return false;
+        };
+        known.shared.lock().rig.push(physics.rapier_mut(), kick);
+        true
+    }
+
     fn brain(&mut self, path: &str) -> Loaded {
         let root = &self.root;
         self.brains
@@ -149,7 +159,11 @@ impl Creatures {
             .clone()
     }
 
-    fn brains(&mut self, creature: &Creature) -> Result<Brains, String> {
+    /// Cerveaux de `creature` : les siens, ou ceux de sa famille.
+    ///
+    /// # Errors
+    /// Fichier absent, illisible, ou d'une autre sorte de cerveau.
+    pub fn brains(&mut self, creature: &CreatureBody) -> Result<Brains, String> {
         let innate = innate(&creature.plan);
         Ok(Brains {
             walk: match &creature.walk {
@@ -185,10 +199,10 @@ pub fn innate(_plan: &CreaturePlan) -> Brains {
 /// # Errors
 /// [`EcsError::DuplicateName`] si un autre composant porte l'un de ces noms.
 pub fn register_creature_components(registry: &mut ComponentRegistry) -> Result<(), EcsError> {
-    if registry.contains("Creature") {
+    if registry.contains("CreatureBody") {
         return Ok(());
     }
-    registry.register::<Creature>("Creature")?;
+    registry.register::<CreatureBody>("CreatureBody")?;
     registry.register::<CreatureWalk>("CreatureWalk")?;
     registry.link_entities("CreatureWalk", |v, map| link_id(v.get_mut("follow"), map));
     registry.register::<CreatureLife>("CreatureLife")
@@ -223,7 +237,11 @@ pub fn install_creatures(engine: &mut Engine, root: impl Into<PathBuf>) -> Resul
                     ..Creatures::default()
                 };
             }
+            // Une leçon parle d'une créature de la scène quittée.
+            world.insert_resource(Lessons::default());
         });
+    engine.world.insert_resource(Lessons::default());
+    crate::script::install_script_api(&mut engine.world);
     engine.add_fixed_systems(creatures_before_physics.before(se_physics::physics3d_step));
     engine.add_fixed_systems(creatures_after_physics.after(se_physics::physics3d_step));
     Ok(())
@@ -242,7 +260,13 @@ fn with_creatures(world: &mut World, run: impl FnOnce(&mut World, &mut Physics3d
 
 /// Fait naître, bouger et disparaître les corps, puis transmet les ordres.
 pub(crate) fn creatures_before_physics(world: &mut World) {
-    let mut query = world.query_filtered::<Entity, (With<Creature>, With<Transform3d>)>();
+    let better = world
+        .get_resource_mut::<Lessons>()
+        .is_some_and(|mut l| l.news());
+    if better && let Some(mut all) = world.get_resource_mut::<Creatures>() {
+        all.forget_brains();
+    }
+    let mut query = world.query_filtered::<Entity, (With<CreatureBody>, With<Transform3d>)>();
     let present: Vec<Entity> = query.iter(world).collect();
     if present.is_empty()
         && world
@@ -282,7 +306,7 @@ fn leave(physics: &mut Physics3d, all: &mut Creatures, entity: Entity) {
 /// Le corps de `entity` est celui de son composant, à la place de son `Transform3d`.
 fn settle(world: &World, physics: &mut Physics3d, all: &mut Creatures, entity: Entity) {
     let (Some(creature), Some(place)) = (
-        world.get::<Creature>(entity),
+        world.get::<CreatureBody>(entity),
         world.get::<Transform3d>(entity),
     ) else {
         return;
@@ -346,7 +370,7 @@ fn changed(world: &World, entity: Entity) -> bool {
     world
         .get_entity(entity)
         .ok()
-        .and_then(|e| e.get_ref::<Creature>().map(|r| r.is_changed()))
+        .and_then(|e| e.get_ref::<CreatureBody>().map(|r| r.is_changed()))
         .unwrap_or(false)
 }
 

@@ -6,21 +6,27 @@
 //! et se relever ([`train`]). Aucune animation n'est enregistrée.
 
 pub mod describe;
+mod draw;
 mod gait;
+mod lessons;
 mod pilot;
 mod plan;
 mod rig;
 pub mod school;
+mod script;
 pub mod skin;
 mod system;
 pub mod train;
 
 pub use describe::{Described, describe};
+pub use draw::draw;
 pub use gait::{BRAIN_RATE, Brains, Command, Mind, Stance, brain_spec, check_brain, newborn};
+pub use lessons::Lessons;
 pub use plan::{Bend, CreaturePlan, Leg, MAX_LEGS, PLAN_VERSION};
 pub use rig::{Felt, LegFelt, Rig};
+pub use script::{install_script_api, push, state_json};
 pub use system::{
-    Creature, CreatureLife, CreatureWalk, Creatures, innate, install_creatures,
+    CreatureBody, CreatureLife, CreatureWalk, Creatures, innate, install_creatures,
     register_creature_components,
 };
 

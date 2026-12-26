@@ -253,6 +253,8 @@ impl GameServer {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+        se_creature::install_creatures(&mut engine, asset_root_of(config))?;
         // Monde modifiable (phase 29) : composants connus avant de relire un instantané.
         se_building::register_building_components(&mut engine.registry)?;
         // Gameplay prêt à l'emploi (phases 48+), avant l'hôte de scripts.

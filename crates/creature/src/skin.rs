@@ -296,7 +296,8 @@ fn weights(lumps: &[Lump], p: Vec3, soft: f32) -> ([u16; 4], [f32; 4]) {
 /// Robe : dos foncé, ventre clair, fines mouchetures.
 fn coat(plan: &CreaturePlan) -> Option<Vec<u8>> {
     const SIDE: u32 = 128;
-    let mut rng = Rng::new(plan.name.bytes().fold(7, |a, b| a * 31 + u64::from(b)));
+    let seed = |a: u64, b| a.wrapping_mul(31).wrapping_add(u64::from(b));
+    let mut rng = Rng::new(plan.name.bytes().fold(7, seed));
     let mut grain = || rng.unit();
     let image = image::RgbImage::from_fn(SIDE, SIDE, |_, y| {
         let belly = (y as f32 / (SIDE - 1) as f32 - 0.55).max(0.0) / 0.45;

@@ -349,6 +349,8 @@ impl EditorState {
         );
         // Phase 205 : cordes, câbles, chaînes et ponts suspendus, autour du même pas.
         se_rope::install_ropes(&mut engine);
+        // Phase 177 : créatures qui marchent, pilotées pendant le pas de physique.
+        se_creature::install_creatures(&mut engine, assets_root.clone())?;
         if let Some(mut detail) = engine.world.get_resource_mut::<se_detail::Detail>() {
             detail.set_target(1000.0 / 60.0);
         }

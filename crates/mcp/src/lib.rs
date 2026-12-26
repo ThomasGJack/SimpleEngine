@@ -35,6 +35,7 @@ mod community;
 mod components;
 mod config;
 mod creator;
+mod creatures;
 mod crowd;
 mod debug;
 mod debugger;
