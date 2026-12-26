@@ -415,3 +415,29 @@ fn clothes_always_come_to_rest() {
         }
     }
 }
+
+/// Les mains sont retirées du contact, mais le bras reste fermé : par un bout ouvert, l'ourlet du
+/// t-shirt entrait dans le poignet et y restait pris.
+#[test]
+fn the_wrists_are_closed() {
+    let (man, model) = mannequin("models/corps_reference.glb");
+    let nodes: Vec<usize> = (model.skeleton.skins.iter())
+        .flat_map(|s| s.joints.iter().copied())
+        .collect();
+    let of_wrist = |i: u32| {
+        let s = &man.body.skin[i as usize];
+        let held = (s.joints.iter().zip(s.weights)).filter(|(j, _)| {
+            let name = &model.skeleton.nodes[nodes[**j as usize]].name;
+            name.contains("avant-bras") || name.contains("main")
+        });
+        held.map(|(_, w)| w).sum::<f32>() > 0.5
+    };
+    let arms = (man.body.faces.iter().zip(&man.body.open)).filter(|(f, _)| of_wrist(f[0]));
+    let (all, open) = arms.fold((0, 0), |(all, open), (_, rim)| {
+        (all + 1, open + usize::from(rim & 7 != 0))
+    });
+    assert!(
+        all > 200 && open == 0,
+        "{open} bords ouverts sur {all} triangles"
+    );
+}
