@@ -54,6 +54,9 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
     pool.keep_for(f32::MAX);
     pool.compute_all(all);
     let floor = vec![FLOOR; 128 * 128];
+    // Matière laissée sous la roue (m). Une roue de voiture (150 kPa) tasse 12 cm de neige fraîche
+    // à 6 cm ; à 2 cm, elle serait plus dense que la glace.
+    let sunk = if name == "neige" { 0.06 } else { 0.02 };
     // Une bande de 12 cm d'épaisseur, large de 1,2 m.
     let gap = CELL / PER_CELL.cbrt();
     let (deep, wide) = ((0.12 / gap) as usize, (1.2 / gap) as usize);
@@ -69,7 +72,7 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
     let (mut costs, mut worst) = (Vec::new(), None);
     for image in 0..images + WARM {
         let births: Vec<[f32; 4]> = left.drain(..left.len().min(MOST_BIRTHS)).collect();
-        let wheel = wheel(image);
+        let wheel = wheel(image, sunk);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let frame = GrainFrame {
             dt: DT,
@@ -105,7 +108,7 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
     let timed = pool.time_parts(gpu);
     for image in 0..if timed { 10 } else { 0 } {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        let wheel = wheel(images + WARM + image);
+        let wheel = wheel(images + WARM + image, sunk);
         let frame = GrainFrame {
             dt: DT,
             shift: Vec3::ZERO,
@@ -140,12 +143,12 @@ fn run(gpu: &GpuContext, name: &str, matter: Matter, images: usize, all: bool) -
 }
 
 /// Une roue de 33 cm qui va et vient à 3 m/s dans la bande.
-fn wheel(image: usize) -> GrainSolid {
+fn wheel(image: usize, sunk: f32) -> GrainSolid {
     let time = image as f32 * DT;
     let speed = 3.0 * (time * 2.0).cos();
     GrainSolid {
         shape: GrainShape::Wheel(0.33, 0.11),
-        at: Vec3::new(6.4, FLOOR + 0.35, 2.5 + 1.5 * (time * 2.0).sin()),
+        at: Vec3::new(6.4, FLOOR + 0.33 + sunk, 2.5 + 1.5 * (time * 2.0).sin()),
         turn: Quat::IDENTITY,
         velocity: Vec3::Z * speed,
         spin: Vec3::X * speed / 0.33,

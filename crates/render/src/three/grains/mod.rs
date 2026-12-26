@@ -516,7 +516,7 @@ impl GrainPool {
         let births = &frame.births[..frame.births.len().min(MOST_BIRTHS)];
         let speed = solids
             .iter()
-            .map(|s| s.velocity.length() + s.spin.length() * reach(&s.shape))
+            .map(pace)
             .fold(2.0, f32::max)
             .min(self.matter.sound());
         let steps = self.steps_for(frame.dt.min(0.05), speed);
@@ -816,6 +816,22 @@ fn reach(shape: &GrainShape) -> f32 {
     }
 }
 
+/// Vitesse la plus forte d'un solide là où il touche la matière. Une roue la touche par le bas :
+/// en roulant, son dessus va deux fois plus vite qu'elle, son dessous ne bouge presque pas.
+fn pace(s: &GrainSolid) -> f32 {
+    let GrainShape::Wheel(radius, half) = s.shape else {
+        return s.velocity.length() + s.spin.length() * reach(&s.shape);
+    };
+    let [axle, up, along] = [Vec3::X, Vec3::Y, Vec3::Z].map(|a| s.turn * a);
+    (0..24)
+        .map(|i| (i as f32 * std::f32::consts::TAU / 24.0).sin_cos())
+        .map(|(sin, cos)| up * cos + along * sin)
+        .filter(|way| way.y <= 0.05)
+        .flat_map(|way| [way * radius + axle * half, way * radius - axle * half])
+        .map(|arm| (s.velocity + s.spin.cross(arm)).length())
+        .fold(s.velocity.length(), f32::max)
+}
+
 fn solid(s: &GrainSolid) -> SolidUniform {
     let (kind, size) = match s.shape {
         GrainShape::Ball(radius) => (0.0, [radius, 0.0, 0.0, 0.0]),
@@ -924,5 +940,28 @@ fn passes(
         gather: make("cs_gather"),
         resolve: make("cs_resolve"),
         scatter: make("cs_scatter"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rolling_wheel_is_slow_where_it_touches() {
+        let wheel = |speed: f32, spin: f32| GrainSolid {
+            shape: GrainShape::Wheel(0.33, 0.1),
+            at: Vec3::ZERO,
+            turn: Quat::IDENTITY,
+            velocity: Vec3::Z * speed,
+            spin: Vec3::X * spin,
+            friction: 0.7,
+        };
+        // Elle roule : au plus à hauteur du moyeu, la vitesse vaut √2 fois la sienne.
+        let rolls = pace(&wheel(3.0, 3.0 / 0.33));
+        assert!((rolls - 3.0 * 2f32.sqrt()).abs() < 0.2, "{rolls}");
+        // Elle patine sur place : tout son tour va aussi vite.
+        let spins = pace(&wheel(0.0, 20.0));
+        assert!((spins - 6.6).abs() < 0.1, "{spins}");
     }
 }
