@@ -7,6 +7,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 ## [Non publié]
 
 ### Ajouté
+- **Dire à l'équipe pourquoi l'éditeur a planté, si tu le veux (phase 226).** Dans **Paramètres > Rapports et statistiques…**, deux choix séparés, refusés au départ : les plantages, et les statistiques d'usage. La fenêtre montre le contenu exact avant l'envoi et efface tout à la demande. Ton projet, tes scripts, tes échanges avec l'IA et tes noms ne partent jamais, et une IA peut lire ces choix (`reports_status`) sans pouvoir les changer. La réception n'est pas encore ouverte : pour l'instant, l'éditeur n'envoie rien.
+- **Serveur du créateur** : conservation, limites d'envoi et copies de sauvegarde se règlent dans `regles.json`. Une page `/equipe` trie les plantages par version et par carte graphique, et prépare une tâche GitHub en un clic. Effacer un joueur l'efface aussi des copies et des totaux.
 - **Une capture d'écran en un clic (phase 220).** Un bouton appareil photo sur la vue, ou F12, enregistre l'image de la scène sans la grille ni les panneaux. Pendant une partie, c'est l'image du jeu avec son interface, sans pause et sans perdre la souris. À la taille de la vue, en 1080p ou en 4K. Un aperçu propose d'ouvrir le dossier ou de copier l'image. Les fichiers vont dans `captures/`, à côté du projet, et ne partent pas avec le jeu exporté. Pour une IA : `capture_view`.
 - **Un serveur pour créer en équipe (phase 221, première partie).** Une commande l'installe sur un serveur Linux et affiche le lien d'un panneau web chiffré. On y crée les comptes par lien d'invitation, les projets, et le rôle de chacun projet par projet : chef de projet, développeur, testeur, lecteur, ou un rôle sur mesure limité à certains dossiers. Sauvegarde chaque jour, restauration entière ou d'un seul projet, mise à jour depuis le panneau.
 - **Rejoindre son équipe depuis l'éditeur** : **Fichier > Serveur d'équipe…**, coller le lien reçu, choisir un mot de passe. Un assistant aide à installer un serveur. Pour une IA : `team_status`, `team_connect`, `team_project_create`, `team_install_command`. Elle ne reçoit jamais de mot de passe, et chacun choisit ce que la sienne peut faire sur le serveur.
@@ -148,6 +150,8 @@ Chaque PR complète la section **Non publié** ; à la sortie d'une version, cet
 - **Banc de l'ECS** (`banc_ecs`, phase 218, étape 2) : le coût de chaque opération sur 100 000 et 1 000 000 d'objets, de 1 à 16 fils.
 
 ### Corrigé
+- **L'éditeur ne plante plus en se fermant** après avoir montré le panneau de l'écran de chargement. L'aperçu gardait la carte graphique ouverte pendant que le programme se terminait.
+- Une corde courte entièrement couchée contre l'objet qu'elle tient pouvait arrêter la partie.
 - **Édition à plusieurs : deux objets pouvaient recevoir le même numéro** après un enregistrement, quand un autre éditeur avait déjà créé des objets.
 - **Lumière ultra : un métal mat n'est plus trop clair.** Une partie de sa lumière directe était comptée deux fois (6 % de trop sur une boule d'acier brossé).
 - **Lumière ultra : une pièce qu'on regarde sans bouger ne s'assombrit plus.** L'image perdait un peu plus de 1 % de sa lumière en quelques secondes, à cause d'un arrondi répété.

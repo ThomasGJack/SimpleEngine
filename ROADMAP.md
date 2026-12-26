@@ -20,7 +20,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | C. Matières, météo et voitures | 3 | 7 | 0 |
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
-| Aides pour les débutants | 1 | 1 | 5 |
+| Aides pour les débutants | 1 | 2 | 4 |
 | Créer en équipe | 4 | 0 | 1 |
 
 **En cours**
@@ -51,6 +51,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | [205. Cordes, câbles, chaînes et ponts suspendus](#--phase-205--cordes-câbles-chaînes-et-ponts-suspendus) | Mesurer cent cordes actives et le pont de 200 m. |
 | [218. Notre propre ECS, à partir de Bevy](#--phase-218--notre-propre-ecs-à-partir-de-bevy) | Mesurer la vitesse et la compilation avec notre copie de l'ECS. |
 | [220. Capture d'écran en un clic dans l'éditeur](#--phase-220--capture-décran-en-un-clic-dans-léditeur) | Mesurer une capture 4K pendant une partie. |
+| [226. Rapports de plantage et usage du moteur, avec l'accord de chacun](#--phase-226--rapports-de-plantage-et-usage-du-moteur-avec-laccord-de-chacun) | Ouvrir la réception des rapports sur le serveur du projet. Rien n'est envoyé avant. |
 <!-- /avancement -->
 
 ## Règles
@@ -1826,6 +1827,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Pourquoi :** quand l'éditeur se ferme tout seul chez quelqu'un, l'équipe n'en sait rien. Des rapports envoyés avec l'accord de la personne montrent quoi corriger d'abord, et sur quelles cartes graphiques.
 - **Déjà là, à réutiliser :** rapports `.secrash` (63) ; accord, regroupement et serveur de `se_creator` (164), qui servent aujourd'hui aux jeux des créateurs.
 - **Ce qui manque :** la question posée par l'éditeur, le tri de ce qui part, la réception pour le moteur lui-même.
+- **État au 26 décembre 2026 :** codée et essayée avec un serveur local, à travers un vrai réseau : accord, nettoyage, regroupement, limites, conservation, effacement, page de l'équipe, outil MCP `reports_status`. Rien n'est installé : l'adresse de réception est vide et l'éditeur n'envoie rien. Reste à installer la réception sur le serveur du projet, avec l'accord du mainteneur, puis à refaire l'essai en HTTPS.
 - **Livrables :** l'éditeur demande, puis envoie seulement ce qui a été accepté.
   - **deux choix séparés, refusés par défaut :** « Plantages et journaux » et « Statistiques d'usage » (outils utilisés, durée, images par seconde, matériel) ;
   - **aperçu** du contenu exact avant l'envoi ; choix modifiable à tout moment dans les paramètres ;

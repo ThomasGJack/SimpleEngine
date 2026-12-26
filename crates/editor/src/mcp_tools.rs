@@ -467,6 +467,13 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::CHANGE,
         },
         ToolDef {
+            name: "reports_status",
+            description: "Rapports envoyés à l'équipe du moteur : état des deux choix de la personne, `crashes` (plantages et journaux) et `usage` (statistiques d'usage), tous deux refusés par défaut, durée de conservation, et `preview` : le contenu exact qui partirait. Lecture seule : seule la personne peut donner ou retirer son accord, dans Paramètres > Rapports et statistiques. Ne jamais le faire à sa place.",
+            schema: object(json!({})),
+            permission: Permission::Read,
+            hints: ToolHints::READ,
+        },
+        ToolDef {
             name: "list_journeys",
             description: "Liste les parcours d'éditeur fournis (créer, annuler, jouer, sauver, builder…) : `id`, `description`, nombre d'étapes. run_journey les rejoue.",
             schema: object(json!({})),
@@ -1384,6 +1391,9 @@ impl EditorState {
                 } else {
                     lines.join("\n")
                 })
+            }
+            "reports_status" => {
+                serde_json::to_string_pretty(&self.reports_status()).map_err(|e| e.to_string())
             }
             "list_journeys" => {
                 let journeys = BUILTIN

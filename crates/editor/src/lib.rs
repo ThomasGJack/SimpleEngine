@@ -30,6 +30,7 @@ pub mod prefs;
 pub mod project;
 pub mod quality;
 pub mod reader;
+pub mod reports;
 pub mod scenes;
 pub mod selection;
 pub mod shot;

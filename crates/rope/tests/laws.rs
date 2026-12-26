@@ -59,6 +59,24 @@ fn post(square: bool) -> Solid {
     Solid::fixed(1, shape, DVec3::ZERO, DQuat::from_rotation_y(turn), 0.4)
 }
 
+/// Une corde courte entièrement couchée contre l'objet qu'elle tient ne fait pas arrêter le calcul.
+#[test]
+fn a_rope_lying_wholly_on_its_load_keeps_running() {
+    let post = post(true);
+    let law = RopeKind::Rope
+        .law(f64::from(RopeKind::Rope.usual()), None)
+        .unwrap();
+    let at: Vec<DVec3> = (0..=4)
+        .map(|i| DVec3::new(0.0, 0.1 * f64::from(i), 0.0))
+        .collect();
+    let owner = Some(post.owner);
+    for skip in [[None, owner], [owner, None], [owner, owner]] {
+        let mut chain = Chain::line(&at, law, None);
+        chain.watch(std::slice::from_ref(&post), &[], (1.0 / 120.0, 0.0), skip);
+        assert!(chain.nodes.iter().all(|n| n.at.is_finite()), "{skip:?}");
+    }
+}
+
 /// Lance une corde de 4 m contre `post`, tirée par ses deux bouts : enfoncement le plus fort (m) de
 /// ses brins, puis de ses points. `shift` : écart au départ usuel.
 fn thrown(post: &Solid, kind: RopeKind, speed: f64, across: f64, shift: f64) -> [f64; 2] {
