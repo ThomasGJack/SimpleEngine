@@ -319,6 +319,26 @@ fn touched_paths(changes: &BTreeMap<String, Option<FileRef>>) -> Vec<(String, bo
         .collect()
 }
 
+/// Version d'un projet à essayer.
+pub(crate) struct TrialSource {
+    pub version: u64,
+    /// C'est l'état actuel.
+    pub latest: bool,
+    pub label: Option<String>,
+    pub engine: String,
+    pub files: Files,
+}
+
+impl TrialSource {
+    pub fn what(&self) -> String {
+        match &self.label {
+            Some(label) => format!("version {} « {label} »", self.version),
+            None if self.latest => format!("état actuel (version {})", self.version),
+            None => format!("version {}", self.version),
+        }
+    }
+}
+
 impl Team {
     pub(crate) fn repos(&self) -> MutexGuard<'_, Repos> {
         self.repos.lock().unwrap_or_else(PoisonError::into_inner)
@@ -353,6 +373,29 @@ impl Team {
             repos.insert(project.to_owned(), repo);
         }
         Ok(repos.entry(project.to_owned()).or_default())
+    }
+
+    /// Fichiers à copier pour un serveur de test ; les droits sont déjà vérifiés.
+    pub(crate) fn trial_source(&self, id: &str, version: Option<u64>) -> Res<TrialSource> {
+        let mut repos = self.repos();
+        let repo = self.repo(&mut repos, id)?;
+        let last = repo.number();
+        if last == 0 {
+            return invalid("ce projet n'a pas encore de fichiers : l'envoyer depuis l'éditeur");
+        }
+        let n = version.unwrap_or(last);
+        repo.check_version(n)?;
+        Ok(TrialSource {
+            version: n,
+            latest: n == last,
+            label: repo.labels.get(&n).cloned(),
+            engine: repo.engine().to_owned(),
+            files: if n == last {
+                repo.files.clone()
+            } else {
+                repo.at(n)
+            },
+        })
     }
 
     // ----- Lecture ---------------------------------------------------------------------

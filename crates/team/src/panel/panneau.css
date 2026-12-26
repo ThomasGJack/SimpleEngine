@@ -112,3 +112,4 @@ summary { cursor: pointer; margin-bottom: 8px; }
 .ask { color: var(--warn); }
 .crumbs { margin-bottom: 14px; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .pick { grid-template-columns: 1fr; } }
+.log { background: var(--panel2); border-radius: 10px; padding: 12px; max-height: 320px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }

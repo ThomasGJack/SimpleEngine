@@ -232,6 +232,47 @@ pub fn editor_tool_defs() -> Vec<ToolDef> {
             hints: ToolHints::SET.online(),
         },
         ToolDef {
+            name: "team_test_servers",
+            description: "Serveurs de test du projet partagé, qui tournent sur le serveur d'équipe : numéro, version du jeu, état (`starting`, `open`, `stopping`, `over`), `why` (pourquoi il s'est arrêté), joueurs, mémoire, adresse et mot de passe, limites du projet. Avec `id` : ce serveur seul et son journal, où se lisent les erreurs des scripts.",
+            schema: object(json!({ "id": { "type": "integer", "minimum": 1 } })),
+            permission: Permission::Read,
+            hints: ToolHints::READ.online(),
+        },
+        ToolDef {
+            name: "team_test_start",
+            description: "Déploie un serveur de test : le jeu du projet partagé tourne sur le serveur d'équipe, sur une copie, et les collègues peuvent y jouer ensemble. Sans `version` : l'état actuel, la scène ouverte étant d'abord enregistrée et envoyée ; avec `version` (voir team_history) : cette version. Rend son numéro ; suivre son démarrage avec team_test_servers. S'arrête seul après deux heures sans joueur. Demande la permission « déployer un serveur de test ». Pas un serveur public.",
+            schema: object(json!({ "version": { "type": "integer", "minimum": 1 } })),
+            permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_test_restart",
+            description: "Redémarre le serveur de test `id`, avec la même version du jeu et le même monde ; les joueurs reviennent seuls. Pour essayer des changements, team_test_start.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "integer", "minimum": 1 }
+            }, "required": ["id"] }),
+            permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
+            name: "team_test_stop",
+            description: "Arrête le serveur de test `id` : les joueurs sont déconnectés et le monde de cette partie est effacé. Le projet, lui, ne change pas.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "integer", "minimum": 1 }
+            }, "required": ["id"] }),
+            permission: Permission::Run,
+            hints: ToolHints::OVERWRITE.online(),
+        },
+        ToolDef {
+            name: "team_test_join",
+            description: "Ouvre le jeu sur ce PC et entre sur le serveur de test `id`, dans la version exacte qui y tourne. Les messages du jeu arrivent dans get_logs.",
+            schema: json!({ "type": "object", "properties": {
+                "id": { "type": "integer", "minimum": 1 }
+            }, "required": ["id"] }),
+            permission: Permission::Run,
+            hints: ToolHints::CHANGE.online(),
+        },
+        ToolDef {
             name: "team_install_command",
             description: "Commande qui installe un serveur d'équipe sur un serveur Linux. Avec `host` (IP ou nom) et `user` (défaut root) : la commande ssh complète, et l'assistant de l'éditeur s'ouvre rempli. C'est la personne qui la lance ; ne jamais demander sa clé SSH ni son mot de passe.",
             schema: object(json!({

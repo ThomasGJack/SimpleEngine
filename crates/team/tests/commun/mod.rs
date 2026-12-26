@@ -14,6 +14,8 @@ pub const PASSWORD: &str = "tortue-parapluie-42";
 pub struct Lab {
     pub root: PathBuf,
     pub server: Option<TeamServer>,
+    /// Serveur de jeu des serveurs de test.
+    pub game_server: Option<PathBuf>,
 }
 
 pub fn folder(name: &str) -> PathBuf {
@@ -26,9 +28,14 @@ pub fn folder(name: &str) -> PathBuf {
 
 impl Lab {
     pub fn empty(name: &str) -> Self {
+        Self::empty_with(name, None)
+    }
+
+    fn empty_with(name: &str, game_server: Option<PathBuf>) -> Self {
         let mut lab = Self {
             root: folder(name),
             server: None,
+            game_server,
         };
         lab.start();
         lab
@@ -36,7 +43,15 @@ impl Lab {
 
     /// Serveur installé, avec l'administrateur « Thomas ».
     pub fn new(name: &str) -> (Self, TeamClient) {
-        let lab = Self::empty(name);
+        Self::set_up(Self::empty(name))
+    }
+
+    /// Comme [`Self::new`], avec un serveur de jeu à lancer.
+    pub fn with_game(name: &str, program: &str) -> (Self, TeamClient) {
+        Self::set_up(Self::empty_with(name, Some(program.into())))
+    }
+
+    fn set_up(lab: Self) -> (Self, TeamClient) {
         let code = lab.team().new_setup_code().unwrap();
         let body =
             json!({ "code": code, "team": "Studio", "name": "Thomas", "password": PASSWORD });
@@ -50,6 +65,8 @@ impl Lab {
             address: "127.0.0.1".into(),
             bind: [127, 0, 0, 1].into(),
             port: 0,
+            trial_ports: (29_100, 29_149),
+            game_server: self.game_server.clone(),
             ..TeamConfig::default()
         };
         let team = Arc::new(Team::open(&self.root).unwrap());

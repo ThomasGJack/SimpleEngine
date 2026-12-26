@@ -43,6 +43,11 @@ pub struct TeamConfig {
     /// Certificat racine de cette autorité (essais).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acme_root: Option<String>,
+    /// Ports UDP des serveurs de test, du premier au dernier ; `[0, 0]` : aucun.
+    pub trial_ports: (u16, u16),
+    /// Serveur de jeu à lancer, s'il n'est pas à côté du serveur d'équipe.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_server: Option<std::path::PathBuf>,
 }
 
 impl Default for TeamConfig {
@@ -56,6 +61,8 @@ impl Default for TeamConfig {
             tls: TlsMode::Auto,
             acme_directory: "https://acme-v02.api.letsencrypt.org/directory".to_owned(),
             acme_root: None,
+            trial_ports: (27100, 27109),
+            game_server: None,
         }
     }
 }

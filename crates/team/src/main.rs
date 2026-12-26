@@ -101,6 +101,11 @@ fn run() -> Result<(), TeamError> {
             );
             Ok(())
         }
+        // Lancé par systemd pour chaque serveur de test, sans accès aux données.
+        ["essai"] => {
+            se_team::serve_trial();
+            Ok(())
+        }
         ["version" | "--version"] => {
             println!("se_team {}", env!("CARGO_PKG_VERSION"));
             Ok(())

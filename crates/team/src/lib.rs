@@ -10,6 +10,7 @@
 //! - [`room`] : connexion en direct d'un éditeur.
 //! - [`work`] : réservations, et ce qu'une modification touche.
 //! - `live` (feature `server`) : scènes modifiées à plusieurs et « Qui fait quoi ».
+//! - `trial` (feature `server`) : serveurs de test, lancés à part et sous limites.
 //! - [`Team`] (feature `server`) : comptes, projets, rôles, journal. **Toutes les permissions
 //!   sont vérifiées ici**, jamais dans le panneau ni dans l'éditeur.
 //! - [`TeamServer`] (feature `server`) : HTTPS, routes `/v1/…` et panneau web.
@@ -50,6 +51,10 @@ mod team;
 mod tls;
 #[cfg(feature = "server")]
 mod totp;
+#[cfg(feature = "server")]
+mod trial;
+#[cfg(feature = "server")]
+mod trial_run;
 
 #[cfg(feature = "server")]
 pub use backup::{BackupInfo, KEEP_DAYS};
@@ -72,6 +77,8 @@ pub use team::{
 pub use tls::fingerprint;
 #[cfg(feature = "server")]
 pub use totp::code_at as totp_code_at;
+#[cfg(feature = "server")]
+pub use trial::{TestLimits, serve_trial};
 
 /// Port par défaut : celui du HTTPS, ouvert presque partout.
 pub const DEFAULT_PORT: u16 = 443;

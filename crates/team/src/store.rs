@@ -114,6 +114,9 @@ pub struct Project {
     /// Minutes sans activité avant qu'une réservation se libère.
     #[serde(default = "hold_minutes")]
     pub hold_minutes: u64,
+    /// Limites de ses serveurs de test.
+    #[serde(default)]
+    pub tests: crate::trial::TestLimits,
 }
 
 fn hold_minutes() -> u64 {
