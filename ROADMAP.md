@@ -1761,7 +1761,8 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 - **Livrables :** le projet vit sur un serveur dédié ; chacun s'y connecte et tout le monde crée en même temps.
   - **tout circule :** scènes, objets prêts à poser, modèles, sons, textures, scripts et réglages ; seul ce qui a changé est envoyé, et un gros fichier ne retarde pas les changements de scène ;
   - **verrous :** une personne ou son IA réserve un objet, un fichier, une ressource ou une zone de la carte, avec une raison ; les autres le voient sur place, et le serveur refuse leurs changements ;
-  - **IA prévenues :** avant de travailler, l'IA lit les verrous, prend le sien et le rend après ; si la place est prise, elle dit par qui, pour quoi, et propose autre chose ;
+  - **« Qui fait quoi » :** une petite liste visible par tous dans l'éditeur ; l'IA de chaque personne y note ce sur quoi elle travaille (scènes, prefabs, scripts…) et la tient à jour, en plus des verrous ;
+  - **IA prévenues :** avant de travailler, l'IA lit cette liste et les verrous par MCP, prend le sien et le rend après ; si la place est prise, elle dit par qui, pour quoi, et propose autre chose ;
   - **verrou oublié :** il se libère quand son auteur se déconnecte, après un court délai pour une simple coupure ; un responsable peut le lever ;
   - **sécurité :** connexion chiffrée, invitation à durée limitée, comptes, droits par personne (voir, modifier, gérer) ;
   - **historique :** qui a changé quoi et quand, avec retour en arrière d'un changement ou du projet entier ;
@@ -1775,7 +1776,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - deux IA qui reçoivent la même demande ne la font pas deux fois : la seconde annonce que la partie est prise ;
   - une coupure de cinq minutes, un arrêt brutal du serveur et deux changements du même fichier ne perdent aucun travail ;
   - sans invitation valable, ou sans le droit de modifier, rien ne passe ;
-  - par MCP, poser, lire et rendre un verrou se fait en un appel chacun ; « qui travaille sur quoi ? » rend la liste.
+  - par MCP, poser, lire et rendre un verrou se fait en un appel chacun ; « qui travaille sur quoi ? » rend la même liste que l'éditeur.
 
 ### [ ] Phase 216 — Une photo devient un objet du jeu
 - **Vague :** feuille de route 3 (après la phase 192)
