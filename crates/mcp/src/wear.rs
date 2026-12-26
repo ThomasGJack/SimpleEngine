@@ -232,12 +232,11 @@ impl ToolContext<'_> {
     }
 }
 
+/// Mesure la boîte d'un modèle : coins bas et haut, dans son repère.
+type Measure<'a> = dyn Fn(&World, Entity) -> Option<(Vec3, Vec3)> + 'a;
+
 /// Point de vue qui cadre tout ce que `plan` change, de trois quarts et un peu d'en haut.
-fn view_of(
-    world: &mut World,
-    plan: &Plan,
-    measure: &dyn Fn(&World, Entity) -> Option<(Vec3, Vec3)>,
-) -> Option<Map<String, Value>> {
+fn view_of(world: &mut World, plan: &Plan, measure: &Measure<'_>) -> Option<Map<String, Value>> {
     let show = |eye: Vec3, center: Vec3| {
         let mut view = Map::new();
         view.insert("eye".into(), json!(eye.to_array()));

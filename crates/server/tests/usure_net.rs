@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use glam::Vec3;
 use se_command::CommandHistory;
 use se_ecs::world::World;
 use se_ecs::{ComponentRegistry, Name, Wear};

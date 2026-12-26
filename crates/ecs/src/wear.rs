@@ -272,32 +272,6 @@ impl Wear {
             self.scratches.remove(least);
         }
     }
-
-    /// Vérifie les valeurs.
-    ///
-    /// # Errors
-    /// Champ hors bornes.
-    pub fn validate(&self) -> Result<(), String> {
-        let sound = |name: &str, v: f32, most: f32| {
-            if v.is_finite() && (0.0..=most).contains(&v) {
-                Ok(())
-            } else {
-                Err(format!("« {name} » doit être entre 0 et {most} (reçu {v})"))
-            }
-        };
-        sound("coat", self.coat, 10_000.0)?;
-        sound("wall", self.wall, 100_000.0)?;
-        sound("dose", self.dose, f32::MAX)?;
-        sound("chalk", self.chalk, 1e6)?;
-        sound("strength", self.strength, 1.0)?;
-        if self.size.iter().any(|s| !s.is_finite() || *s <= 0.0) {
-            return Err(format!(
-                "« size » : trois tailles positives attendues, reçu {:?}",
-                self.size
-            ));
-        }
-        Ok(())
-    }
 }
 
 /// Octets au plus de la carte avant de passer aux cases de 4 bits.
@@ -307,7 +281,7 @@ const FINE_BYTES: usize = 400;
 fn pack(map: &WearMap, fine: bool) -> Vec<u8> {
     let mut out = vec![u8::from(fine)];
     for layer in map.layers() {
-        for face in layer.chunks_exact(WEAR_FACE) {
+        for face in layer.as_chunks::<WEAR_FACE>().0 {
             let most = face.iter().copied().fold(0.0f32, f32::max);
             let least = face.iter().copied().fold(f32::MAX, f32::min);
             if most <= 0.0 || !most.is_finite() {
@@ -325,7 +299,9 @@ fn pack(map: &WearMap, fine: bool) -> Vec<u8> {
                 out.extend(face.iter().map(|v| level(*v, 255.0)));
             } else {
                 out.extend(
-                    face.chunks_exact(2)
+                    face.as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|p| level(p[0], 15.0) << 4 | level(p[1], 15.0)),
                 );
             }
@@ -343,7 +319,7 @@ fn unpack(bytes: &[u8]) -> Option<WearMap> {
         Some(head)
     };
     for layer in map.layers_mut() {
-        for face in layer.chunks_exact_mut(WEAR_FACE) {
+        for face in layer.as_chunks_mut::<WEAR_FACE>().0 {
             let kind = take(1)?[0];
             if kind == 0 {
                 continue;
@@ -359,7 +335,12 @@ fn unpack(bytes: &[u8]) -> Option<WearMap> {
                     *v = most * f32::from(*b) / 255.0;
                 }
             } else {
-                for (pair, b) in face.chunks_exact_mut(2).zip(take(WEAR_FACE / 2)?) {
+                for (pair, b) in face
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(take(WEAR_FACE / 2)?)
+                {
                     pair[0] = most * f32::from(b >> 4) / 15.0;
                     pair[1] = most * f32::from(b & 15) / 15.0;
                 }
@@ -431,7 +412,9 @@ fn read_scratches<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Scratch>, D:
         return Err(bad());
     }
     Ok(rows
-        .chunks_exact(SCRATCH_BYTES)
+        .as_chunks::<SCRATCH_BYTES>()
+        .0
+        .iter()
         .take(MAX_SCRATCHES)
         .map(|row| {
             let at = |i: usize| {
@@ -511,7 +494,7 @@ mod tests {
             wall: 0.754_321,
             center: [0.012_345, 0.712_345, -0.112_345],
             size: [1.812_345, 1.412_345, 4.512_345],
-            day: 7405.123_456_789,
+            day: 7_405.123_456_789,
             dose: 1234.567,
             chalk: 1.234_567,
             strength: 0.123_456,
