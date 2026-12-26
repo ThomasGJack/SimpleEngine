@@ -71,7 +71,7 @@ La seconde commande demande `gh` avec le droit « project » (`gh auth refresh -
    git push origin vX.Y.Z
    ```
    Pour une préversion : `vX.Y.Z-beta.1` (la release est marquée « Pre-release » et n'apparaît que sur le canal Préversion du hub).
-5. Le workflow **Release** (`.github/workflows/release.yml`) prépare en 30 à 60 minutes la release, en brouillon (visible du mainteneur seul), avec :
+5. Le workflow **Release** (`.github/workflows/release.yml`) prépare en une heure environ la release, en brouillon (visible du mainteneur seul), avec :
 
 | Fichier | Contenu |
 |---|---|
@@ -87,7 +87,7 @@ GitHub ajoute aussi ses propres archives « Source code (zip / tar.gz) ».
 
 6. Télécharge l'installeur du brouillon et essaie-le : installation, ouverture de l'éditeur, un projet de la version précédente. Si tout passe, publie le brouillon (**Edit**, puis **Publish release**).
 
-Essayer l'installeur Windows **avant** de poser le tag : lance à la main le workflow **Build Windows (distribution)** sur la branche, avec une préversion dans le champ « installeur » (`0.2.1-essai.1`). Il fabrique l'installeur, sans le runtime Android, et l'essaie sur une machine neuve (`scripts/essai-installeur.ps1`). Tout reste dans les artefacts de l'exécution pendant 7 jours : ni tag, ni release.
+Essayer l'installeur Windows **avant** de poser le tag : lance à la main le workflow **Build Windows (distribution)** sur la branche, avec une préversion dans le champ « installeur » (`0.2.1-essai.1`), et `se-interne` dans « installeur_machine » pour le compiler sur le PC fixe. Il fabrique l'installeur, sans le runtime Android, et l'essaie sur une machine neuve (`scripts/essai-installeur.ps1`). Tout reste dans les artefacts de l'exécution pendant 7 jours : ni tag, ni release.
 
 Essayer de la même façon l'installeur du **brouillon** : même workflow, avec la version dans « installeur » (`0.2.1`) et le numéro de l'exécution de `release.yml` dans « installeur_de ». Il l'installe sur une machine neuve, met à jour la version publiée et désinstalle, en quatre minutes environ.
 

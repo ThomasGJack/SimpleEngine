@@ -17,6 +17,10 @@ on:
         description: "Avec « installeur » : numéro d'une exécution, ici ou de release.yml, dont l'installeur est réutilisé : seuls les essais sont faits"
         type: string
         default: ""
+      installeur_machine:
+        description: "Avec « installeur » : machine qui compile ; se-interne = PC fixe, vide = GitHub"
+        type: string
+        default: ""
   # Remplit le cache lu par les PR (une PR ne voit que son cache et celui de main).
   push:
     branches: [main]
@@ -110,7 +114,8 @@ jobs:
   # Android, sans release. La version doit être une préversion : elle ne passe pas pour la vraie.
   installeur:
     if: ${{ inputs.installeur && !inputs.installeur_de }}
-    runs-on: windows-latest
+    # Lancement à la main seulement : une PR n'arrive jamais ici.
+    runs-on: ${{ inputs.installeur_machine || 'windows-latest' }}
     timeout-minutes: 150
     permissions:
       contents: read
@@ -127,6 +132,7 @@ jobs:
             exit 1
           fi
       - uses: actions/cache/restore@v4
+        if: runner.environment == 'github-hosted'
         with:
           path: |
             ~/.cargo/registry
@@ -135,11 +141,12 @@ jobs:
           key: dist-v2-windows-${{ hashFiles('Cargo.lock') }}
           restore-keys: dist-v2-windows-
       - name: Installeur
-        shell: pwsh
+        shell: bash
         run: |
-          ./scripts/package-installer.ps1 -Version $env:VERSION -Out dist
-          $exe = "SimpleEngine-Setup-$env:VERSION-windows-x64.exe"
-          "$((Get-FileHash "dist/$exe").Hash.ToLower())  $exe" | Set-Content "dist/$exe.sha256"
+          scripts/ci-installeur-windows.sh "$VERSION"
+          cd dist
+          exe="SimpleEngine-Setup-$VERSION-windows-x64.exe"
+          sha256sum "$exe" > "$exe.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: installeur-windows
@@ -149,6 +156,10 @@ jobs:
             dist/SimpleEngine-Setup-*.sha256
           compression-level: 0
           retention-days: 7
+      - name: Rendre la place (PC fixe)
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        shell: bash
+        run: rm -rf target dist
 
   # Sur une machine neuve : installation, mise à jour depuis la dernière version publiée,
   # double-clic, éditeur resté ouvert, désinstallation.
