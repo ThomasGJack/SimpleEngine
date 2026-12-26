@@ -15,7 +15,7 @@
 # Relancer la commande met à jour. Rien n'est écrit hors de :
 #   /opt/simpleengine-equipe       programme (root)
 #   /var/lib/simpleengine-equipe   données (utilisateur simpleengine-equipe, sans mot de passe)
-#   /etc/systemd/system/simpleengine-equipe*  et  /usr/local/bin/se_team
+#   /etc/systemd/system/simpleengine*  et  /usr/local/bin/se_team
 #
 # Tout est dans des fonctions lancées à la dernière ligne : un téléchargement coupé n'exécute rien.
 set -eu
@@ -23,6 +23,8 @@ set -eu
 umask 022
 
 NAME=simpleengine-equipe
+# Sans tiret : un tiret la rangerait sous une autre tranche, où sa priorité ne compterait plus.
+SLICE=simpleengine_essais.slice
 PREFIX=/opt/simpleengine-equipe
 DATA=/var/lib/simpleengine-equipe
 UNITS=/etc/systemd/system
@@ -189,11 +191,12 @@ SocketUser=$NAME
 SocketMode=0600
 Accept=yes
 MaxConnections=50
+RemoveOnStop=yes
 
 [Install]
 WantedBy=sockets.target
 EOF
-  cat > "$UNITS/$NAME-essais.slice" <<EOF
+  cat > "$UNITS/$SLICE" <<EOF
 [Unit]
 Description=Serveurs de test SimpleEngine, tous ensemble
 
@@ -207,7 +210,7 @@ Description=Serveur de test SimpleEngine
 CollectMode=inactive-or-failed
 
 [Service]
-Slice=$NAME-essais.slice
+Slice=$SLICE
 DynamicUser=yes
 ExecStart=$PREFIX/se_team essai
 StandardInput=socket
@@ -265,7 +268,7 @@ esac
 EOF
   # Un fichier déjà là garderait ses anciens droits.
   chmod 0644 "$UNITS/$NAME.service" "$UNITS/$NAME-maj.path" "$UNITS/$NAME-maj.service" \
-    "$UNITS/$NAME-essai.socket" "$UNITS/$NAME-essai@.service" "$UNITS/$NAME-essais.slice"
+    "$UNITS/$NAME-essai.socket" "$UNITS/$NAME-essai@.service" "$UNITS/$SLICE"
   chmod 0755 /usr/local/bin/se_team
 }
 
@@ -315,14 +318,14 @@ open_firewall() { # port
 
 uninstall() {
   systemctl disable -q --now "$NAME.service" "$NAME-maj.path" "$NAME-essai.socket" 2>/dev/null || true
-  systemctl stop "$NAME-essais.slice" 2>/dev/null || true
+  systemctl stop "$SLICE" 2>/dev/null || true
   # Chemins écrits en entier : aucune variable vide ne peut élargir ces suppressions.
   rm -f /etc/systemd/system/simpleengine-equipe.service \
     /etc/systemd/system/simpleengine-equipe-maj.path \
     /etc/systemd/system/simpleengine-equipe-maj.service \
     /etc/systemd/system/simpleengine-equipe-essai.socket \
     /etc/systemd/system/simpleengine-equipe-essai@.service \
-    /etc/systemd/system/simpleengine-equipe-essais.slice \
+    /etc/systemd/system/simpleengine_essais.slice \
     /usr/local/bin/se_team
   rm -rf /opt/simpleengine-equipe
   systemctl daemon-reload

@@ -41,7 +41,7 @@ async function trialsPage(id, open) {
     render();
   });
   const join = (t) => tell("Rejoindre le serveur " + t.id,
-    h("p", {}, "Dans SimpleEngine : menu Fichier, « Serveurs de test… », puis « Rejoindre ». Le jeu s'ouvre dans la bonne version."),
+    h("p", {}, "Dans SimpleEngine : menu Fichier, « Serveurs de test… », puis « Rejoindre ». Le jeu s'ouvre dans la bonne version."),
     h("p", { class: "muted small" }, "Avec un jeu déjà exporté, utilisez cette adresse et ce mot de passe :"),
     h("p", {}, "Adresse"), copyRow(t.address), h("p", {}, "Mot de passe"), copyRow(t.password));
 

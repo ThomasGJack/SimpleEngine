@@ -94,7 +94,7 @@ impl TrialsWindow {
         note(
             ui,
             "Pour essayer à plusieurs, pas pour ouvrir le jeu au public. Le jeu tourne sur une \
-             copie : le projet ne change pas.",
+             copie, sans toucher au projet.",
         );
     }
 

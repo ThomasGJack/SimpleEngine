@@ -94,6 +94,10 @@ enum Phase {
     Over,
 }
 
+/// Ce que le serveur de jeu écrit quand [`Trials::open`] le teste : quelqu'un qui lit le journal
+/// croirait à un intrus.
+const PROBE_LINES: [&str; 2] = ["refus du client ", "- connexion sans handshake "];
+
 struct Trial {
     project: String,
     version: u64,
@@ -114,6 +118,8 @@ struct Trial {
     /// Dernière fois que quelqu'un y jouait, ou début.
     used: u64,
     log: VecDeque<String>,
+    /// Lignes que notre propre essai d'entrée va laisser dans le journal.
+    probing: [bool; 2],
     commands: Option<Box<dyn Write + Send>>,
     /// La fin est écrite dans le journal du projet.
     noted: bool,
@@ -121,6 +127,12 @@ struct Trial {
 
 impl Trial {
     fn log(&mut self, line: String) {
+        for (mine, start) in self.probing.iter_mut().zip(PROBE_LINES) {
+            if *mine && line.starts_with(start) {
+                *mine = false;
+                return;
+            }
+        }
         if self.log.len() >= LOG_LINES {
             self.log.pop_front();
         }
@@ -253,7 +265,10 @@ impl Trials {
         for line in BufReader::new(reports).lines() {
             match serde_json::from_str(&line?)? {
                 Report::Log { line } => self.with(id, |t| t.log(line)),
-                Report::Ready => self.open(id, port),
+                Report::Ready => {
+                    self.with(id, |t| t.probing = [true; 2]);
+                    self.open(id, port);
+                }
                 Report::Beat { players, memory_mb } => self.with(id, |t| {
                     t.players = players;
                     t.memory_mb = memory_mb;
@@ -487,6 +502,7 @@ impl Team {
                 memory_mb: 0,
                 used: now,
                 log: VecDeque::new(),
+                probing: [false; 2],
                 commands: None,
                 noted: false,
             },

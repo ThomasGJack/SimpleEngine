@@ -176,6 +176,8 @@ fn a_game_is_launched_joined_restarted_and_stopped() {
     assert_eq!(t["players"], 1, "{t:#}");
     assert!(t["memory_mb"].as_u64().unwrap() > 0, "{t:#}");
     assert!(t["log"].to_string().contains("Léa"), "{t:#}");
+    // Une seule entrée refusée : celle de l'intrus, pas notre propre essai.
+    assert_eq!(t["log"].to_string().matches("refus du client").count(), 1);
 
     // Redémarré, il se rejoint avec la même adresse et le même mot de passe.
     let path = format!("/projects/loup/trials/{n}");
