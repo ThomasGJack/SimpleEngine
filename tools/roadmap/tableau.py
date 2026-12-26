@@ -28,7 +28,7 @@ WAVES = [
     ("A. Mesurer et partager le temps", "A. Measure and share the time budget", [192, 218, 184, 179]),
     ("B. Bases du réalisme", "B. Foundations of realism", [186, 181, 185, 182, 190, 204, 211]),
     ("C. Matières, météo et voitures", "C. Materials, weather and cars", [183, 187, 188, 189, 191, 193, 194, 195, 205, 210]),
-    ("D. Nature, gestes et machines", "D. Nature, gestures and machines", [178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212]),
+    ("D. Nature, gestes et machines", "D. Nature, gestures and machines", [178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219]),
     ("E. Petite IA qui allège le calcul", "E. A small AI that lightens the work", [213]),
     ("Aides pour les débutants", "Help for beginners", [180, 214, 215, 216, 217]),
 ]

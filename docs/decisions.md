@@ -3356,3 +3356,17 @@ Refaire la mesure : `cargo run --release -p se_vehicle --example banc_choc`, pui
 | Coûts | Chacun porte sa machine et cite le document du dépôt d'où il vient ; sans mesure, la fiche le dit | Un chiffre inventé serait répété par toutes les IA. Si la mesure change dans le document, un test demande de corriger la fiche |
 | Recettes | Jouées telles quelles dans l'éditeur par un test | Un exemple faux est pire que pas d'exemple |
 | Obliger l'IA | Non : elle peut toujours écrire son script ou son shader | Un jeu peut vouloir un ciel que le moteur ne fait pas |
+
+## Coupe Cévenne et herbe en pente — 2026-12-26
+
+| Sujet | Décision | Raison |
+|---|---|---|
+| Place du jeu | `demos/circuit-cevenne` ; l'exemple « Circuit 3D » ne change pas | L'exemple sert d'exercice aux débutants, et une voiture de 25 Mo est trop lourde pour l'installeur |
+| Route | Dessinée point par point (`course.json`), puis construite par le moteur de courses | Un tracé tiré au sort n'a pas de ligne droite de départ ni d'enchaînements choisis |
+| Habillage | Un script reprend la route et le terrain du moteur, garde leurs formes et change leurs matières | La voiture roule sur le même sol, et le jeu reste celui que `race_*` sait modifier |
+| Rivales | Break sans habitacle ni moteur, vitres sombres, repeint au premier lancement | Cinq intérieurs invisibles auraient coûté plus que toute la course |
+| Herbe en pente | Une carte du sol dans `GrassField`, lue par le shader : hauteur sur 16 bits et quantité d'herbe | Une seule zone suit tout le circuit. Des centaines de petites zones plates auraient fait des marches |
+| Au loin | Pas d'herbe dessinée à plus de 55 m ; le sol prend la même teinte | Au-delà, un brin est plus fin qu'un pixel |
+| Heure | 10 h 36 | L'après-midi, le soleil rasant blanchissait les pentes vues à contre-jour |
+
+**Limite.** Si un réglage du jeu refait la route (`race_*`), relancer `habiller.py` : sinon la nouvelle route a les matières simples du moteur.

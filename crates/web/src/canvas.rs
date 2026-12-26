@@ -1077,7 +1077,8 @@ impl Renderer {
             if let Some(decal) = &look.decal {
                 decals.push(se_look::decal_instance(placed.matrix(), decal));
             }
-            if let Some(field) = &look.grass {
+            // Une carte du sol n'est pas lue dans le navigateur : à plat, l'herbe flotterait.
+            if let Some(field) = look.grass.as_ref().filter(|g| g.ground.is_none()) {
                 grass.push(se_look::grass_patch(placed.translation, field));
             }
             if let Some(light) = &look.light {

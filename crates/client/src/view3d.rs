@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use glam::{DVec3, Vec3};
@@ -27,6 +28,8 @@ pub struct SceneModels {
     pub(crate) asset_root: PathBuf,
     by_path: HashMap<String, ModelId>,
     missing: crate::view::Missing,
+    /// Cartes du sol de l'herbe, déjà lues (`None` : illisible, l'erreur a été dite).
+    grass_maps: HashMap<String, Option<Arc<se_render::GrassMap>>>,
     /// Matières Patine (phase 172).
     patines: crate::patine_view::Patines,
     /// Tenues des personnages posés os par os.
@@ -597,6 +600,29 @@ impl SceneModels {
         }
     }
 
+    /// Carte du sol d'une zone d'herbe, lue une seule fois. `None` : zone plate, ou carte illisible.
+    fn grass_map(&mut self, grass: &se_ecs::GrassField) -> Option<Arc<se_render::GrassMap>> {
+        let ground = grass.ground.as_ref()?;
+        let key = format!("{}|{}|{}", ground.map, ground.low, ground.high);
+        if let Some(known) = self.grass_maps.get(&key) {
+            return known.clone();
+        }
+        let path = se_core::asset_path(&self.asset_root, &ground.map);
+        let map = match ImageData::from_png_file(&path) {
+            Ok(image) => Some(Arc::new(se_render::GrassMap::new(
+                image,
+                ground.low,
+                ground.high,
+            ))),
+            Err(e) => {
+                eprintln!("[rendu] herbe : carte du sol « {} » : {e}", ground.map);
+                None
+            }
+        };
+        self.grass_maps.insert(key, map.clone());
+        map
+    }
+
     /// Cache vide ; les modèles sont cherchés dans `asset_root`.
     #[must_use]
     pub fn new(asset_root: impl Into<PathBuf>) -> Self {
@@ -617,6 +643,7 @@ impl SceneModels {
             by_path: HashMap::new(),
             dates: crate::model_dates::ModelDates::default(),
             missing: crate::view::Missing::default(),
+            grass_maps: HashMap::new(),
             patines: crate::patine_view::Patines::default(),
             outfits: crate::outfit_view::Outfits::default(),
             kept: crate::model_cache::ModelCache::default(),
@@ -2477,9 +2504,12 @@ where
             });
         }
         if let Some(grass) = entity_ref.get::<se_ecs::GrassField>() {
-            scene
-                .grass
-                .push(se_look::grass_patch(transform.translation, grass));
+            let mut patch = se_look::grass_patch(transform.translation, grass);
+            patch.ground = models.grass_map(grass);
+            // Carte absente ou abîmée : pas d'herbe plutôt qu'une nappe plate sur la route.
+            if patch.ground.is_some() == grass.ground.is_some() {
+                scene.grass.push(patch);
+            }
         }
         if let Some(light) = entity_ref.get::<se_ecs::PointLight>() {
             let mut lamp = crate::lamp_view::lamp(light, &transform);

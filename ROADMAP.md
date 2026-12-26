@@ -1557,6 +1557,32 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - **débutant :** « un moulin à eau qui fait tourner une scie » fonctionne du premier coup, et ses pièces se remplacent à la souris ;
   - par MCP, la même phrase puis « pourquoi elle ralentit ? » rend la machine, les efforts et la cause ; deux joueurs voient la même position des roues.
 
+### [ ] Phase 219 — Blocs moteur complets, avec leur vrai son
+- **Vague :** feuille de route 3 (à venir ; après les phases 183 et 195)
+- **Pourquoi :** le bruit d'un moteur se calcule déjà cylindre par cylindre, et le moteur se voit sous le capot. Mais la pièce 3D, la puissance et le son se règlent à part, et le pot d'échappement n'est qu'une longueur et un étouffement.
+- **Référence :** acoustique des tuyaux et des chambres (Munjal, *Acoustics of Ducts and Mufflers*) ; fréquence des explosions, exacte d'après le régime et le nombre de cylindres. Trois enregistrements libres (CC0) à écouter et à comparer, dont l'écoute reste à faire : Freesound 432508 (vieux V8 sans silencieux), 433866 (camion Dodge Dakota) et 865228 (Hyundai Elantra 2004). Leur régime n'est pas donné ; il se déduit de la fréquence des explosions si le nombre de cylindres est connu.
+- **Déjà là, à réutiliser :** moteur sonore calculé (`crates/audio/src/motor/`), mécanique visible (183), comparaison de sons (195), pannes et usure des pièces (183).
+- **Ce qui manque :** un échappement en vraies pièces, des détails de moteur, et un bloc où tout va ensemble.
+- **Livrables :** « un V8 6,2 L avec double sortie sport » donne d'un coup la pièce 3D, la puissance et le son.
+  - **échappement :** collecteur, catalyseur, silencieux, simple ou double sortie ; la longueur, le diamètre et le volume de chaque pièce agissent sur le son ;
+  - **moteur :** angle du V, ordre d'allumage au choix, compresseur, usure, moteur froid ou chaud ;
+  - **blocs complets :** voiture, moto et camion, à poser dans un véhicule, puis à modifier pièce par pièce ;
+  - **timbre :** comparé à de vrais moteurs, avec l'écart affiché dans le tableau de fidélité.
+- **À respecter :** tout le son est simulé. Les enregistrements servent seulement de référence d'écoute et de comparaison : aucun n'entre dans le moteur ni dans les jeux, et seuls ceux sous licence CC0 sont pris.
+- **Références que le mainteneur peut fournir :** un moteur connu enregistré à 1 000, 2 000 et 3 000 tr/min, micro à 1 m de l'échappement.
+- **Validé si :**
+
+| Essai | Résultat attendu | Tolérance |
+|---|---|---|
+| Fréquence des explosions, de 1 à 16 cylindres | régime × cylindres ÷ 120 (quatre temps) | 0,5 % |
+| Résonance d'un tuyau d'échappement simple | calcul du quart d'onde ou de la demi-onde | 3 % |
+| Atténuation d'un silencieux à une chambre | formule de Munjal | 2 dB |
+| Timbre face aux enregistrements | énergie par tiers d'octave | seuil à fixer à la première mesure |
+
+  - changer de silencieux, d'angle du V ou d'ordre d'allumage s'entend et se voit ;
+  - **coût :** dix moteurs proches coûtent moins de 1 ms de processeur par image sur le PC fixe ;
+  - **débutant :** la phrase ci-dessus suffit, par MCP ou dans l'éditeur ; deux joueurs entendent le même moteur.
+
 ## Bloc BA — Lumière et image
 
 ### [x] Phase 210 — Caméra réelle
@@ -1813,7 +1839,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
 | A. Mesurer et partager le temps | 192, puis 218 (étapes 1 et 2), 184 et 179 | Le tableau de fidélité montre chaque écart ; la porte unique de la 218 passe avant que d'autres phases citent encore `bevy_ecs` ; le socle 184, avec son budget commun, rend les suivantes presque gratuites. La copie améliorée de la 218 attend ses mesures |
 | B. Bases du réalisme | 186, 181, 185, 182, 190, 204, 211 | Lumière, corps, liquides, voiture, marche et matières servent à presque tout le reste |
 | C. Ce qui s'appuie dessus | 183, 187, 188, 189, 191, 193, 194, 195, 205, 210 | 188 après 176 ; 193 et 210 après 186 (210 aussi après 124) ; 194, 189, 191 et 205 après 184 |
-| D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 |
+| D. Nature, gestes et machines | 178, 196, 197, 198, 199, 200, 201, 202, 203, 206, 207, 208, 209, 212, 219 | 196 et 197 après 185 ; 198 après 197 ; 199 après 177, 181 et 190 ; 200 après 193 et 181 ; 201 après 181 ; 202 après 190 et 201 ; 206 après 194 ; 207 après 182 et 194 ; 208 après 196 ; 209 après 183 et 205 ; 212 après 121, 185 et 186 ; 219 après 183 et 195 |
 | E. Petite IA | 213 | Elle apprend du calcul exact : 181 et 189 doivent être finies, et 173 pour la lumière |
 | En parallèle, à tout moment | 180, 214, 215, 216, 217 | Pour les débutants, sans attendre le réalisme ; 216 et 217 après 192, et 217 de préférence avant 214 |
 
