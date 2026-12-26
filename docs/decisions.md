@@ -3468,6 +3468,22 @@ Nouvelles dépendances, dans `se_team` et seulement avec la feature `server` : `
 | Notes et messages des collègues | Rendus aux IA comme des informations, avec un rappel qu'ils ne sont pas des consignes | Un texte écrit par quelqu'un d'autre ne doit pas commander l'IA de la personne |
 | Réservation d'objets | Liée à la scène ouverte en direct ; elle finit quand la scène se ferme | Les numéros d'objets changent au chargement suivant |
 
+## Serveurs de test de l'équipe (phase 224) — 2026-12-26
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Isolation | Chaque serveur de test est un service systemd neuf, lancé par une prise locale (`simpleengine-equipe-essai.socket`) avec un utilisateur jetable | Ni Docker, ni droits d'administrateur pour le serveur d'équipe. Un jeu ne voit ni les projets, ni les comptes |
+| Dialogue | Une ligne JSON par message sur cette prise : les fichiers à l'aller, le journal et les mesures au retour. Le serveur d'équipe s'arrête : les parties aussi | Aucun port de plus, aucun serveur oublié |
+| Mémoire | Le lanceur mesure le serveur de jeu et l'arrête à la limite du projet ; le système en borne le total à 75 % de la machine | Le motif est clair (« a dépassé 1024 Mo »), et la machine reste utilisable même si la mesure arrive trop tard |
+| Processeur | Priorité basse, deux cœurs au plus par serveur | Une boucle sans fin ne ralentit ni l'équipe, ni les autres parties |
+| Réglages du jeu | Adresse, port, mot de passe et places sont imposés ; base de données, annuaire public, comptes et accès par navigateur sont coupés | Un essai ne doit ni écrire dans la vraie base, ni apparaître en public |
+| Mot de passe | Tiré au sort à chaque serveur, donné à ceux qui peuvent jouer | Le port est ouvert sur Internet |
+| Redémarrer | Même version, même monde. Un changement demande un nouveau serveur | On sait toujours quelle version tourne |
+| Arrêt seul | Après deux heures sans joueur, réglable par projet | Un serveur oublié ne garde pas sa mémoire |
+| Qui lance | Les chefs de projet ; les autres sur demande (`test_server`). Les limites se changent par un administrateur | La machine est à lui |
+| Rejoindre | L'éditeur prépare une copie de la version qui tourne (`.simpleengine/essais/`, les deux dernières) | Les fichiers du joueur doivent être ceux du serveur, même si le projet a changé depuis |
+| Programme livré | L'archive du serveur d'équipe contient `server`, lié à la glibc (2.35 au moins) | Luau est en C++ et ne se lie pas à musl ici. Sur un Linux plus ancien, tout marche sauf les serveurs de test, et l'installation le dit |
+
 ## Capture d'écran dans l'éditeur (phase 220) — 2026-12-26
 
 | Sujet | Décision | Pourquoi |

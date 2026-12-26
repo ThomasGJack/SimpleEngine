@@ -296,6 +296,9 @@ fn router(app: App) -> Router {
         .route("/projects/{id}/work/ask", post(work_ask))
         .route("/projects/{id}/work/answer", post(work_answer))
         .route("/projects/{id}/work/note", post(work_note))
+        .route("/projects/{id}/trials", get(trials).post(start_trial))
+        .route("/projects/{id}/trials/{n}", get(trial).delete(stop_trial))
+        .route("/projects/{id}/trials/{n}/restart", post(restart_trial))
         .route("/projects/{id}/objects/{hash}", get(object))
         .route("/projects/{id}/objects", post(objects))
         .route(
@@ -386,6 +389,15 @@ fn router(app: App) -> Router {
                 page(
                     "text/javascript; charset=utf-8",
                     include_bytes!("panel/travail.js"),
+                )
+            }),
+        )
+        .route(
+            "/essais.js",
+            get(|| {
+                page(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("panel/essais.js"),
                 )
             }),
         )
@@ -1245,6 +1257,58 @@ async fn archive(
     reply(run(&app, move |t| t.unpack_archive(&who, &id, &s.hash)).await?)
 }
 
+// ----- Serveurs de test ----------------------------------------------------------------
+
+async fn trials(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+) -> Reply {
+    reply(run(&app, move |t| t.trials(&who, &id)).await?)
+}
+
+#[derive(Deserialize)]
+struct Try {
+    /// Absente : l'état actuel.
+    version: Option<u64>,
+}
+
+async fn start_trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath(id): UrlPath<String>,
+    Json(what): Json<Try>,
+) -> Reply {
+    let n = run(&app, move |t| t.start_trial(&who, &id, what.version)).await?;
+    reply(json!({ "id": n }))
+}
+
+async fn trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+) -> Reply {
+    reply(run(&app, move |t| t.trial(&who, &id, n)).await?)
+}
+
+async fn restart_trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+) -> Reply {
+    run(&app, move |t| t.restart_trial(&who, &id, n)).await?;
+    done()
+}
+
+async fn stop_trial(
+    State(app): State<App>,
+    Extension(who): Who,
+    UrlPath((id, n)): UrlPath<(String, u64)>,
+) -> Reply {
+    run(&app, move |t| t.stop_trial(&who, &id, n)).await?;
+    done()
+}
+
 // ----- Serveur -------------------------------------------------------------------------
 
 async fn server_info(State(app): State<App>, Extension(who): Who) -> Reply {
@@ -1469,6 +1533,7 @@ impl TeamServer {
     pub fn start(team: Arc<Team>, mut config: TeamConfig) -> Result<Self, TeamError> {
         let certs = Arc::new(Certificates::load(team.root(), &config.address)?);
         let tls = server_config(certs.clone())?;
+        team.trials.configure(&config);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("se-equipe")
@@ -1548,6 +1613,7 @@ impl TeamServer {
 
     /// Arrête le serveur.
     pub fn stop(&mut self) {
+        self.team.trials.close();
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
@@ -1567,7 +1633,11 @@ async fn live_ticks(team: Arc<Team>) {
     loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let t = team.clone();
-        let _ = tokio::task::spawn_blocking(move || t.live_tick()).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            t.live_tick();
+            t.trial_tick();
+        })
+        .await;
     }
 }
 

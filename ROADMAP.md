@@ -21,7 +21,7 @@ Légende : **Livrables** = ce qui doit exister. **Validé si** = test concret à
 | D. Nature, gestes et machines | 0 | 0 | 15 |
 | E. Petite IA qui allège le calcul | 0 | 0 | 1 |
 | Aides pour les débutants | 1 | 2 | 4 |
-| Créer en équipe | 3 | 0 | 2 |
+| Créer en équipe | 4 | 0 | 1 |
 
 **En cours**
 
@@ -1933,7 +1933,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - une réservation oubliée se libère seule sans perdre de travail.
 - **Fait (26 décembre 2026) :** dix éditeurs, dont cinq pilotés par une IA, ont travaillé une heure sur le même projet, avec 156 528 gestes acceptés et 98 673 refusés par le serveur, et finissent avec la même scène. Une modification arrive chez les autres en 78 ms (médiane) et 104 ms au pire avec 50 ms de réseau. Essais : `crates/team/tests/direct.rs` et `crates/editor/tests/equipe.rs`. Dix éditeurs sans fenêtre sur une même machine : reste à voir sur de vrais PC, par Internet.
 
-### [ ] Phase 224 — Serveurs de test de l'équipe
+### [x] Phase 224 — Serveurs de test de l'équipe
 - **Vague :** feuille de route 3, version 0.3 (après la phase 222)
 - **Pourquoi :** le bouton Déployer actuel demande les sources du moteur, et Docker ou SSH.
 - **Déjà là, à réutiliser :** `server`, vérification qu'un joueur peut entrer et suivi de `se_deploy` (40).
@@ -1946,6 +1946,7 @@ Chaque phase porte donc trois critères : fidélité, coût maximal et débutant
   - du clic à la partie rejointe, il faut moins de 30 secondes pour un petit jeu déjà synchronisé ;
   - un script qui boucle sans fin ou remplit la mémoire ne gêne ni l'équipe ni les autres serveurs ;
   - un développeur sans ce droit est refusé, par le bouton comme par MCP.
+- **Fait (26 décembre 2026) :** « Le loup », déjà partagé, se rejoint moins d'une seconde après le clic (serveur et joueur sur la même machine). Trente secondes à côté d'une boucle sans fin, d'un tableau et d'un monde qui grossissent sans arrêt : la partie voisine continue, le serveur d'équipe répond en 2 ms, et le monde trop gros est arrêté à sa limite. Refus sans le droit, par la fenêtre et par MCP : `crates/server/tests/essais_equipe.rs`. Installation essayée sur un Ubuntu 24.04 neuf (conteneur) : chaque partie a son utilisateur jetable et ne voit ni les projets, ni les comptes. Pour rejoindre : un bouton dans l'éditeur, une adresse et un mot de passe à copier dans le panneau. Reste à voir : un vrai serveur sur Internet, et la limite de mémoire de l'ensemble (75 %), que le conteneur d'essai ne permettait pas de vérifier.
 
 ### [ ] Phase 225 — Aperçus, démos et retours
 - **Vague :** feuille de route 3, version 0.3 (après la phase 224)
