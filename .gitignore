@@ -27,3 +27,6 @@ __pycache__/
 
 # Journaux d'outils
 *.log
+
+# Voitures de course repeintes par le client au premier lancement
+peinte_*.glb

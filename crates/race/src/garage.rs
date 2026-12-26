@@ -156,6 +156,57 @@ impl RaceGame {
     }
 }
 
+impl RaceGame {
+    /// Voiture d'un joueur qui n'a rien choisi, à la place prévue pour `plain`. Quand le garage
+    /// ne propose pas ce modèle (adversaires allégés, sans habitacle), c'est la première voiture
+    /// proposée, de la couleur de la place.
+    #[must_use]
+    pub fn player_car(&self, plain: &CarSpec) -> CarSpec {
+        match self.garage.first() {
+            Some(first) if self.garage.iter().all(|c| c.model != plain.model) => CarSpec {
+                name: plain.name.clone(),
+                color: plain.color.clone(),
+                paint: true,
+                ..first.clone()
+            },
+            _ => plain.clone(),
+        }
+    }
+}
+
+/// Peint les adversaires dont la couleur est demandée (`paint`), une voiture par appel : le modèle
+/// se fabrique sur le disque au premier lancement. Sans effet quand tout est peint.
+///
+/// # Errors
+/// Modèle illisible ou sans peinture ; la voiture garde alors ses couleurs.
+pub(crate) fn paint_rivals(
+    world: &mut World,
+    assets: &Path,
+    game: &RaceGame,
+) -> Result<(), String> {
+    for (slot, car) in game.cars.iter().enumerate().skip(1).filter(|c| c.1.paint) {
+        let (path, _) = car_file(car).map_err(|e| e.to_string())?;
+        let Some(entity) = racer(world, slot as u32) else {
+            continue;
+        };
+        if world.get::<Model3d>(entity).is_none_or(|m| m.model == path)
+            || world.get::<PaintRefused>(entity).is_some()
+        {
+            continue;
+        }
+        if let Err(e) = write_car(assets, car) {
+            world.entity_mut(entity).insert(PaintRefused);
+            return Err(e);
+        }
+        return dress(world, entity, car).map_err(|e| e.to_string());
+    }
+    Ok(())
+}
+
+/// Peinture impossible, déjà dite : ne pas recommencer à chaque image.
+#[derive(se_ecs::component::Component)]
+struct PaintRefused;
+
 /// Le matériau `name` est de la peinture de carrosserie.
 fn is_paint(name: &str) -> bool {
     let name = name.to_lowercase();
@@ -405,6 +456,69 @@ mod tests {
         assert!(err.contains("Orvane, Molosse"), "{err}");
         assert!(pick("", "bleuté fluo").unwrap_err().contains("rouge"));
         assert!(pick(&"a".repeat(500), "").is_err());
+    }
+
+    #[test]
+    fn a_player_never_drives_a_car_the_garage_does_not_offer() {
+        let mut game = game();
+        assert_eq!(game.player_car(&game.cars[1]), game.cars[1]);
+        game.garage = vec![game.cars[0].clone()];
+        game.cars[1].color = "#1f5fd0".to_owned();
+        let car = game.player_car(&game.cars[1]);
+        assert_eq!(car.model, game.cars[0].model);
+        assert_eq!(
+            (car.name.as_str(), car.color.as_str(), car.paint),
+            ("Léa", "#1f5fd0", true)
+        );
+        assert_eq!(game.player_car(&game.cars[0]), game.cars[0]);
+    }
+
+    #[test]
+    fn rivals_are_painted_one_by_one() {
+        let dir = std::env::temp_dir().join(format!("se_rivales_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("models/voitures")).unwrap();
+        let glb = write_glb(&car_model(&CarSpec::default()).unwrap());
+        std::fs::write(dir.join("models/voitures/orvane.glb"), glb).unwrap();
+        let mut game = game();
+        for (car, color) in game.cars.iter_mut().zip(["#c96a16", "#1f4fb0", "#1f6b3c"]) {
+            car.model = Some("models/voitures/orvane.glb".to_owned());
+            car.color = color.to_owned();
+            car.paint = true;
+        }
+        let mut world = World::new();
+        for (slot, car) in game.cars.iter().enumerate() {
+            world.spawn((
+                RaceCar {
+                    slot: slot as u32,
+                    name: car.name.clone(),
+                    traffic: false,
+                },
+                Model3d {
+                    model: car.model.clone().unwrap(),
+                    ..Model3d::default()
+                },
+            ));
+        }
+        let shown = |world: &mut World| -> Vec<bool> {
+            (0..3)
+                .map(|slot| {
+                    let e = racer(world, slot).unwrap();
+                    let model = world.get::<Model3d>(e).unwrap().model.clone();
+                    model.contains("peinte_") && dir.join(model).is_file()
+                })
+                .collect()
+        };
+        // La voiture du joueur n'est repeinte que par son propre choix.
+        paint_rivals(&mut world, &dir, &game).unwrap();
+        assert_eq!(shown(&mut world), [false, true, false]);
+        paint_rivals(&mut world, &dir, &game).unwrap();
+        paint_rivals(&mut world, &dir, &game).unwrap();
+        assert_eq!(shown(&mut world), [false, true, true]);
+        // Un modèle illisible se dit une fois.
+        game.cars[2].model = Some("models/voitures/absente.glb".to_owned());
+        assert!(paint_rivals(&mut world, &dir, &game).is_err());
+        assert!(paint_rivals(&mut world, &dir, &game).is_ok());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

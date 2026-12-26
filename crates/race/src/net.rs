@@ -391,12 +391,16 @@ impl RaceHost {
         let mut changed = false;
         for (slot, plain) in game.cars.iter().enumerate() {
             let slot = slot as u32;
-            let wanted = players
-                .iter()
-                .find(|p| p.1 == slot)
-                .and_then(|p| self.choices.get(&p.0))
-                // Couleur seule : la voiture prévue à cette place est repeinte.
-                .and_then(|choice| game.choose(plain, choice).ok());
+            let wanted = match players.iter().find(|p| p.1 == slot) {
+                Some((client, _)) => {
+                    let own = game.player_car(plain);
+                    // Couleur seule : la voiture prévue à cette place est repeinte.
+                    let chosen = (self.choices.get(client))
+                        .and_then(|choice| game.choose(&own, choice).ok());
+                    chosen.or_else(|| (own.paint || own != *plain).then_some(own))
+                }
+                None => plain.paint.then(|| plain.clone()),
+            };
             if self.dressed.get(&slot) == wanted.as_ref() {
                 continue;
             }
